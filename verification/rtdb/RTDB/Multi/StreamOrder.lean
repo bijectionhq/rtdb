@@ -50,7 +50,7 @@ theorem another_stream_s_progress_never_refuses_a_frame (writer : Nat) (p : Plac
   unfold admits
   have same : bump streams other v b.shard = streams b.shard := by
     unfold bump
-    rw [if_neg (fun h => elsewhere h.symm)]
+    rw [ite_eq_right (fun h => elsewhere h.symm)]
   rw [same]
 
 theorem a_frame_at_or_below_its_stream_s_last_is_refused (outstanding : List Nat) {last v : Nat} (rest : List Nat)
@@ -96,7 +96,7 @@ theorem pairwise_filter {α : Type} {R : α → α → Prop} (q : α → Bool) :
       by_cases hq : q a = true
       · have e : (a :: rest).filter q = a :: rest.filter q := List.filter_cons_of_pos hq
         rw [e]
-        exact List.Pairwise.cons (fun b hb => head b (List.mem_of_mem_filter hb)) (ih tail)
+        exact List.Pairwise.cons (fun b hb => head b ((List.mem_filter.mp hb).1)) (ih tail)
       · have e : (a :: rest).filter q = rest.filter q := List.filter_cons_of_neg hq
         rw [e]
         exact ih tail
@@ -199,9 +199,9 @@ def decodeOffset (e : Encoded) : Option Int :=
 theorem a_nonnegative_offset_carries_no_sign (o : Int) (nonneg : 0 ≤ o) : (encodeOffset o).negative = false := by
   unfold encodeOffset
   by_cases z : o = 0
-  · rw [if_pos z]
+  · rw [ite_eq_left z]
   · have n : ¬ (o < 0) := by omega
-    rw [if_neg z, if_neg n]
+    rw [ite_eq_right z, ite_eq_right n]
 
 theorem a_sign_without_an_offset_is_refused (m : Int) : decodeOffset ⟨false, true, m⟩ = none := rfl
 
@@ -209,23 +209,23 @@ theorem an_offset_decodes_to_itself (o : Int) (lo : -9223372036854775808 ≤ o) 
     decodeOffset (encodeOffset o) = some o := by
   unfold encodeOffset
   by_cases z : o = 0
-  · rw [if_pos z, z]
+  · rw [ite_eq_left z, z]
     rfl
-  · rw [if_neg z]
+  · rw [ite_eq_right z]
     by_cases n : o < 0
-    · rw [if_pos n]
+    · rw [ite_eq_left n]
       show (if -o = 0 then none else signed (-o) true) = some o
       have nz : ¬ (-o = 0) := by omega
       have fits : -o ≤ 9223372036854775808 := by omega
-      rw [if_neg nz]
+      rw [ite_eq_right nz]
       unfold signed
-      rw [if_pos rfl, if_pos fits, Int.neg_neg]
-    · rw [if_neg n]
+      rw [ite_eq_left rfl, ite_eq_left fits, Int.neg_neg]
+    · rw [ite_eq_right n]
       show (if o = 0 then none else signed o false) = some o
       unfold signed
-      rw [if_neg z]
+      rw [ite_eq_right z]
       show (if o ≤ 9223372036854775807 then some o else none) = some o
-      rw [if_pos hi]
+      rw [ite_eq_left hi]
 
 /-- Every decoded offset has exactly the encoding it was read from: a header has one encoding. -/
 theorem a_header_offset_has_one_encoding {e : Encoded} {o : Int} (nonneg : 0 ≤ e.magnitude)
@@ -242,36 +242,36 @@ theorem a_header_offset_has_one_encoding {e : Encoded} {o : Int} (nonneg : 0 ≤
     cases d
   · have unfolded : (if m = 0 then none else signed m false) = some o := decoded
     by_cases z : m = 0
-    · rw [if_pos z] at unfolded
+    · rw [ite_eq_left z] at unfolded
       cases unfolded
-    · rw [if_neg z] at unfolded
+    · rw [ite_eq_right z] at unfolded
       unfold signed at unfolded
-      rw [if_neg nf] at unfolded
+      rw [ite_eq_right nf] at unfolded
       by_cases b : m ≤ 9223372036854775807
-      · rw [if_pos b] at unfolded
+      · rw [ite_eq_left b] at unfolded
         have same : o = m := (Option.some.inj unfolded).symm
         have hn : ¬ (m < 0) := by omega
         rw [same]
         unfold encodeOffset
-        rw [if_neg z, if_neg hn, if_pos (rfl : true = true)]
-      · rw [if_neg b] at unfolded
+        rw [ite_eq_right z, ite_eq_right hn, ite_eq_left (rfl : true = true)]
+      · rw [ite_eq_right b] at unfolded
         cases unfolded
   · have unfolded : (if m = 0 then none else signed m true) = some o := decoded
     by_cases z : m = 0
-    · rw [if_pos z] at unfolded
+    · rw [ite_eq_left z] at unfolded
       cases unfolded
-    · rw [if_neg z] at unfolded
+    · rw [ite_eq_right z] at unfolded
       unfold signed at unfolded
-      rw [if_pos (rfl : true = true)] at unfolded
+      rw [ite_eq_left (rfl : true = true)] at unfolded
       by_cases b : m ≤ 9223372036854775808
-      · rw [if_pos b] at unfolded
+      · rw [ite_eq_left b] at unfolded
         have same : o = -m := (Option.some.inj unfolded).symm
         have h1 : ¬ (-m = 0) := by omega
         have h2 : -m < 0 := by omega
         rw [same]
         unfold encodeOffset
-        rw [if_neg h1, if_pos h2, Int.neg_neg, if_pos (rfl : true = true)]
-      · rw [if_neg b] at unfolded
+        rw [ite_eq_right h1, ite_eq_left h2, Int.neg_neg, ite_eq_left (rfl : true = true)]
+      · rw [ite_eq_right b] at unfolded
         cases unfolded
 
 /-! ## (e) A stream's index -/
@@ -307,7 +307,7 @@ theorem a_push_keeps_both_coordinates_increasing {idx next : Index} {lsn version
     unfold Bounded at bounded ⊢
     have empty : frames = [] := bounded.1 rfl
     rw [empty]
-    refine ⟨List.Pairwise.cons (fun _ h => by cases h) List.Pairwise.nil, fun h => by cases h, ?_⟩
+    refine ⟨List.Pairwise.cons (fun _ h => by cases h) List.Pairwise.nil, fun h => (by cases h), ?_⟩
     intro f hf l hl
     have e : l = (lsn, version) := (Option.some.inj hl).symm
     have hf' : f = (lsn, version) := List.mem_singleton.mp hf
@@ -317,16 +317,16 @@ theorem a_push_keeps_both_coordinates_increasing {idx next : Index} {lsn version
     have p : (if lsn ≤ l.1 ∨ version ≤ l.2 then none
         else some (⟨frames ++ [(lsn, version)], some (lsn, version)⟩ : Index)) = some next := pushed
     by_cases behind : lsn ≤ l.1 ∨ version ≤ l.2
-    · rw [if_pos behind] at p
+    · rw [ite_eq_left behind] at p
       cases p
-    · rw [if_neg behind] at p
+    · rw [ite_eq_right behind] at p
       cases p
       unfold Bounded at bounded ⊢
       have below : ∀ f ∈ frames, f.1 < lsn ∧ f.2 < version := by
         intro f hf
         have bound := bounded.2 f hf l rfl
         exact ⟨by omega, by omega⟩
-      refine ⟨?_, fun h => by cases h, ?_⟩
+      refine ⟨?_, fun h => (by cases h), ?_⟩
       · show (frames ++ [(lsn, version)]).Pairwise (fun a b => a.1 < b.1 ∧ a.2 < b.2)
         rw [List.pairwise_append]
         refine ⟨inc, List.Pairwise.cons (fun _ h => by cases h) List.Pairwise.nil, ?_⟩

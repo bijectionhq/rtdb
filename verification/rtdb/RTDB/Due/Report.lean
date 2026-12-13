@@ -261,7 +261,7 @@ theorem a_bracketed_seal_keeps_the_report_a_superset (v lsn : Nat) (prior : Posi
   have h2 : prior.version < v + 1 := by omega
   have hc : Position.cmp ⟨v + 1, .cover⟩ prior = .gt := by
     simp only [Position.cmp]
-    rw [if_neg h1, if_pos h2]
+    rw [ite_eq_right h1, ite_eq_left h2]
   refine ⟨?_, joinSets_left _ _, joinSets_right _ _, ?_⟩
   · simp [applyReport, hc]
   · simp [applyReport, Position.cmp, Stage.cmp]
@@ -275,7 +275,7 @@ theorem an_unbracketed_seal_keeps_the_superset_when_the_standing_covers_it (v ls
   have h2 : prior.version < v + 1 := by omega
   have hc : Position.cmp ⟨v + 1, .sealed lsn⟩ prior = .gt := by
     simp only [Position.cmp]
-    rw [if_neg h1, if_pos h2]
+    rw [ite_eq_right h1, ite_eq_left h2]
   exact ⟨covered, by simp [applyReport, hc]⟩
 
 /-- A park's cover is the parked set, which covers what the serving head owes. -/

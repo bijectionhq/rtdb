@@ -332,16 +332,16 @@ theorem project_known_iff (c : Certified) (after through : Nat) :
       c.certifiedPrefix ≤ after ∧ after ≤ through ∧ ∀ g, after < g → g ≤ through → c.frames g = true := by
   unfold project
   by_cases hb : after < c.certifiedPrefix ∨ through < after
-  · rw [if_pos hb]
+  · rw [ite_eq_left hb]
     constructor
     · intro h
       cases h
     · intro ⟨h1, h2, _⟩
       exfalso
       omega
-  · rw [if_neg hb]
+  · rw [ite_eq_right hb]
     by_cases he : after = through
-    · rw [if_pos he]
+    · rw [ite_eq_left he]
       subst he
       constructor
       · intro _
@@ -351,12 +351,12 @@ theorem project_known_iff (c : Certified) (after through : Nat) :
         omega
       · intro _
         rfl
-    · rw [if_neg he]
+    · rw [ite_eq_right he]
       have hc := filter_length_eq_length_iff (f := c.frames) (List.range' (after + 1) (through - after))
       rw [List.length_range'] at hc
       unfold countIn
       by_cases hk : ((List.range' (after + 1) (through - after)).filter c.frames).length = through - after
-      · rw [if_pos hk]
+      · rw [ite_eq_left hk]
         have hall := hc.mp hk
         constructor
         · intro _
@@ -367,7 +367,7 @@ theorem project_known_iff (c : Certified) (after through : Nat) :
           omega
         · intro _
           rfl
-      · rw [if_neg hk]
+      · rw [ite_eq_right hk]
         constructor
         · intro h
           cases h
@@ -391,12 +391,12 @@ theorem a_gap_projects_unknown {c : Certified} {after through g : Nat}
 theorem a_range_below_the_certified_prefix_projects_unknown {c : Certified} {after through : Nat}
     (h : after < c.certifiedPrefix) : project c after through = .unknown := by
   unfold project
-  rw [if_pos (Or.inl h)]
+  rw [ite_eq_left (Or.inl h)]
 
 theorem an_inverted_range_projects_unknown {c : Certified} {after through : Nat}
     (h : through < after) : project c after through = .unknown := by
   unfold project
-  rw [if_pos (Or.inr h)]
+  rw [ite_eq_left (Or.inr h)]
 
 /-- `Coverage::Unknown => Keep(UnknownCoverage)`, whatever the rest of the evidence says, including evidence that is
 missing. -/
@@ -455,9 +455,9 @@ theorem a_held_floor_stays_known_through_compaction {c : Certified} {p through :
   have hb := compact_through_below_pin retainedFrom puncturedThrough settledThrough p
   unfold compact
   by_cases hle : compactThrough retainedFrom puncturedThrough settledThrough (some p) ≤ c.certifiedPrefix
-  · rw [if_pos hle]
+  · rw [ite_eq_left hle]
     exact ⟨h1, h2, h3⟩
-  · rw [if_neg hle]
+  · rw [ite_eq_right hle]
     refine ⟨?_, h2, ?_⟩
     · show compactThrough retainedFrom puncturedThrough settledThrough (some p) ≤ p
       omega
@@ -518,7 +518,7 @@ theorem a_hold_is_dropped_only_and_unlapsed {ending : Ending} {tombstonePresent 
 theorem an_upper_bound_never_lapses_a_hold (deadline lower upper : Time) (below : lower < deadline) :
     lapsed (some ⟨lower, upper⟩) deadline = false := by
   show decide (deadline ≤ lower) = false
-  exact decide_eq_false (by omega)
+  exact decide_eq_false (Int.not_le.mpr below)
 
 /-- Whole-database destroy releases the hold early. -/
 theorem a_destroyed_lineage_releases_the_hold (ending : Ending) (tombstonePresent : Bool)
@@ -674,10 +674,10 @@ theorem an_unsealed_fork_ends_at_its_inherited_cut {database : Db} {endPosition 
     e.kind = .unsealedFork inheritedCut ∧ e.endPosition = inheritedCut := by
   unfold Ending.unsealedFork at h
   by_cases he : endPosition = inheritedCut
-  · rw [if_pos he] at h
+  · rw [ite_eq_left he] at h
     cases h
     exact ⟨rfl, he⟩
-  · rw [if_neg he] at h
+  · rw [ite_eq_right he] at h
     cases h
 
 /-! ## Disposer runs

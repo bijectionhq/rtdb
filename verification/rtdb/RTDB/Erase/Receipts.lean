@@ -221,12 +221,12 @@ theorem absence_of_both_ledger_entries_and_notice_refuses (receiptAt : Nat) (lis
     ledgerDecision receiptAt listed none = .missingNotice := by
   simp [ledgerDecision, absent, previous]
 
-def admitsRecorded (at : Nat) (pendingReceipt : Option (Nat × Bool)) : Prop :=
-  pendingReceipt = some (at, true)
+def admitsRecorded («at» : Nat) (pendingReceipt : Option (Nat × Bool)) : Prop :=
+  pendingReceipt = some («at», true)
 
-theorem recording_an_erase_requires_the_exact_pending_position {at pendingAt : Nat} {pending : Bool}
-    (admitted : admitsRecorded at (some (pendingAt, pending))) : pendingAt = at ∧ pending = true := by
-  have pair : (pendingAt, pending) = (at, true) := Option.some.inj admitted
+theorem recording_an_erase_requires_the_exact_pending_position {«at» pendingAt : Nat} {pending : Bool}
+    (admitted : admitsRecorded «at» (some (pendingAt, pending))) : pendingAt = «at» ∧ pending = true := by
+  have pair : (pendingAt, pending) = («at», true) := Option.some.inj admitted
   exact ⟨congrArg Prod.fst pair, congrArg Prod.snd pair⟩
 
 inductive EraseDeadline where
@@ -262,10 +262,10 @@ theorem a_settled_timed_erase_uses_its_preceding_deadline [DecidableEq Basis]
     (original : deadlineAt (position basis - 1) = .due deadline) :
     settledDeadline minimum position basis pending deadlineAt = some deadline := by
   unfold settledDeadline
-  rw [if_neg cleared, terminal, original] <;> rfl
+  rw [ite_eq_right cleared, terminal, original] <;> rfl
 
 def needsMasking (newest masked : Option Nat) : Prop :=
-  ∃ at, newest = some at ∧ ∀ before, masked = some before → before < at
+  ∃ «at», newest = some «at» ∧ ∀ before, masked = some before → before < «at»
 
 theorem a_new_ledger_entry_requires_masking_an_unrooted_publication {newest masked : Nat}
     (fresh : masked < newest) : needsMasking (some newest) (some masked) := by
@@ -408,7 +408,7 @@ theorem a_listed_receipt_entry_is_recorded {receiptAt position : Nat} {written :
     ∃ ledgerAt, ledgerEntry receiptAt written owed = .recorded ledgerAt := by
   unfold ledgerEntry
   by_cases current : receiptAt ∈ written
-  · exact ⟨receiptAt, if_pos current⟩
+  · exact ⟨receiptAt, ite_eq_left current⟩
   · have previous : receiptAt - 1 ∈ written := by
       simp [erasePositions] at receipt
       rcases receipt with same | same
@@ -416,7 +416,7 @@ theorem a_listed_receipt_entry_is_recorded {receiptAt position : Nat} {written :
         exact absurd listed current
       · subst same
         exact listed
-    exact ⟨receiptAt - 1, by rw [if_neg current, if_pos previous]⟩
+    exact ⟨receiptAt - 1, by rw [ite_eq_right current, ite_eq_left previous]⟩
 
 theorem entry_to_mark_of_recorded {store : LedgerStore} {receiptAt ledgerAt : Nat} {owed : Option Nat}
     (recorded : ledgerEntry receiptAt store.listed owed = .recorded ledgerAt) :

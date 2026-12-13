@@ -52,11 +52,11 @@ theorem two_shards_never_name_the_same_catalog (hash : Nat → Nat → Nat) (db 
   unfold catalogId at same
   by_cases h : s = 0 <;> by_cases h' : s' = 0
   · rw [h, h']
-  · rw [if_pos h, if_neg h'] at same
+  · rw [ite_eq_left h, ite_eq_right h'] at same
     exact absurd same.symm (apart s' h')
-  · rw [if_neg h, if_pos h'] at same
+  · rw [ite_eq_right h, ite_eq_left h'] at same
     exact absurd same (apart s h)
-  · rw [if_neg h, if_neg h'] at same
+  · rw [ite_eq_right h, ite_eq_right h'] at same
     exact inj s s' same
 
 /-- `flush_shard`'s catalog: kept when already under the shard's id, else renamed to it. -/
@@ -67,8 +67,8 @@ theorem a_shard_root_is_named_under_its_shard_s_catalog (current : Nat) (hash : 
     flushId current hash db shard = catalogId hash db shard := by
   unfold flushId
   by_cases h : current = catalogId hash db shard
-  · rw [if_pos h, h]
-  · rw [if_neg h]
+  · rw [ite_eq_left h, h]
+  · rw [ite_eq_right h]
 
 /-- `flush_shard`'s `(frontier, through)`: the last frame's version (or the applied version, if newer) and position;
 the applied version and position 0 with no frame. -/
@@ -218,9 +218,9 @@ theorem the_read_changes_only_the_shard_roots (head : Catalog) (published : List
     (readRoots head published).rest = head.rest ∧ (readRoots head published).roots = published := by
   unfold readRoots
   by_cases h : published = head.roots
-  · rw [if_pos h]
+  · rw [ite_eq_left h]
     exact ⟨rfl, h.symm⟩
-  · rw [if_neg h]
+  · rw [ite_eq_right h]
     exact ⟨rfl, rfl⟩
 
 /-- With everything else folded alike from home's stream, the replay's image is the published one, field by field. -/

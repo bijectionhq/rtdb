@@ -101,14 +101,14 @@ theorem define_keeps (defs : Defs) (table version : Nat) (time : Int) (u : Nat) 
     d ∈ define defs table version time u := by
   rw [define]
   by_cases hu : u = table
-  · rw [if_pos hu]
+  · rw [ite_eq_left hu]
     exact List.mem_append.mpr (Or.inl h)
-  · rw [if_neg hu]
+  · rw [ite_eq_right hu]
     exact h
 
 theorem define_adds (defs : Defs) (table version : Nat) (time : Int) :
     (⟨version, some time⟩ : Defined) ∈ define defs table version time table := by
-  rw [define, if_pos rfl]
+  rw [define, ite_eq_left rfl]
   exact List.mem_append.mpr (Or.inr (List.mem_singleton.mpr rfl))
 
 theorem the_shard_keeps_what_it_held : ∀ (s : FoldMeta) (gs : List Global) (t : Nat) (d : Defined),
@@ -198,7 +198,7 @@ theorem an_idle_shard_keeps_its_rows_and_cut (s : Shard) (position : Nat) (cap :
     (idle : s.position = 0 ∨ s.time ≤ cap) :
     shardRestored s position cap r = some { s with fold := replicaRestored s.fold cap } := by
   unfold shardRestored
-  rw [if_pos idle]
+  rw [ite_eq_left idle]
 
 theorem a_shard_that_wrote_after_the_cap_is_restored_in_place (s : Shard) (position : Nat) (cap : Int) (r : Nat)
     (wrote : s.position ≠ 0) (after : cap < s.time) (below : s.position < r) :
@@ -209,7 +209,7 @@ theorem a_shard_that_wrote_after_the_cap_is_restored_in_place (s : Shard) (posit
   have m := Nat.min_le_right position s.position
   have n2 : ¬ (r ≤ s.position ∨ s.position < min position s.position ∨ s.time ≤ cap) := by omega
   unfold shardRestored restoredInPlace
-  rw [if_neg n1, if_neg n2]
+  rw [ite_eq_right n1, ite_eq_right n2]
 
 /-- With every row of the shard at or below its head, restoring to `min(position, p_s)` keeps exactly the rows home's
 restore to `position` keeps at N = 1. -/
@@ -230,16 +230,16 @@ theorem whichever_path_the_shard_s_definitions_are_those_set_by_the_cap (s s' : 
     (r : Nat) (restored : shardRestored s position cap r = some s') : s'.fold.defs = keptBy cap s.fold.defs := by
   unfold shardRestored at restored
   by_cases idle : s.position = 0 ∨ s.time ≤ cap
-  · rw [if_pos idle] at restored
+  · rw [ite_eq_left idle] at restored
     have e := Option.some.inj restored
     subst e
     rfl
-  · rw [if_neg idle] at restored
+  · rw [ite_eq_right idle] at restored
     unfold restoredInPlace at restored
     by_cases refused : r ≤ s.position ∨ s.position < min position s.position ∨ s.time ≤ cap
-    · rw [if_pos refused] at restored
+    · rw [ite_eq_left refused] at restored
       cases restored
-    · rw [if_neg refused] at restored
+    · rw [ite_eq_right refused] at restored
       have e := Option.some.inj restored
       subst e
       rfl

@@ -199,12 +199,12 @@ theorem the_erasure_kind_is_one_erase_only_submit (t : Transact) :
     · intro h
       by_cases c : o = true ∧ s.ErasesOnly
       · exact ⟨s, rfl, c.1, c.2⟩
-      · rw [if_neg c] at h
+      · rw [ite_eq_right c] at h
         exact absurd h (by decide)
     · rintro ⟨s', h, o', c⟩
       have same : s = s' := Option.some.inj h
       rw [← same] at c
-      rw [if_pos (show o = true ∧ s.ErasesOnly from ⟨o', c⟩)]
+      rw [ite_eq_left (show o = true ∧ s.ErasesOnly from ⟨o', c⟩)]
 
 /-- The classification law: a transaction is the erasure kind iff it is one typed submit, every operation of either
 branch erases (and there is one), its alternative's condition adds nothing, and it has no otherwise branch. -/
@@ -224,9 +224,9 @@ theorem kind_is_write_unless_erasure (t : Transact) (h : transactKind t ≠ .era
   · rfl
   · rw [kind_of_some] at h ⊢
     by_cases c : o = true ∧ s.ErasesOnly
-    · rw [if_pos c] at h
+    · rw [ite_eq_left c] at h
       exact absurd rfl h
-    · rw [if_neg c]
+    · rw [ite_eq_right c]
 
 theorem an_op_that_is_no_erase_in_either_branch_makes_a_write (t : Transact) (s : Submit) (op : Op)
     (submitted : t.submit = some s) (present : op ∈ s.allOps) (writes : op.isErase = false) :
@@ -352,10 +352,10 @@ theorem a_granted_erasure_passes_a_suspended_scope_only_under_erase_rights (t : 
       epochHolds = true ∧ erases = true ∧ transactKind t = .erasure := by
   unfold grantedKind
   by_cases c : transactKind t = .erasure ∧ erases = true
-  · rw [if_pos c]
+  · rw [ite_eq_left c]
     show epochHolds = true ↔ _
     exact ⟨fun h => ⟨h, c.2, c.1⟩, fun h => h.1⟩
-  · rw [if_neg c]
+  · rw [ite_eq_right c]
     show (epochHolds && !true) = true ↔ _
     constructor
     · intro h
@@ -566,19 +566,19 @@ theorem a_suspended_submit_exchange_wakes_for_erasure_only_on_an_erase_only_firs
       ∃ r, frame = some r ∧ r.ErasesOnly ∧ transactKind r.lower = .erasure := by
   unfold suspendedRetry at woken
   by_cases c : route = .submit ∧ ownAuthority = true
-  · rw [if_pos c] at woken
+  · rw [ite_eq_left c] at woken
     unfold suspendedSubmitPurpose at woken
     cases frame with
     | none => simp [submitFrameErasesOnly] at woken
     | some r =>
       by_cases e : submitFrameErasesOnly (some r) = true
-      · rw [if_pos e] at woken
+      · rw [ite_eq_left e] at woken
         cases woken
         exact ⟨rfl, c.1, c.2, r, rfl, (a_frame_erases_only_iff_its_lowered_branches_do r).mpr e,
           (the_wake_and_the_writer_classify_erasure_by_one_function r).mp e⟩
-      · rw [if_neg e] at woken
+      · rw [ite_eq_right e] at woken
         cases woken
-  · rw [if_neg c] at woken
+  · rw [ite_eq_right c] at woken
     simp at woken
 
 /-- A first submit that is not the erasure kind never wakes a suspended database: the refusal stands. -/
@@ -713,9 +713,9 @@ theorem an_erasure_derives_tables_iff_it_is_the_erasure_kind (T : Tables) (t : T
   · simp [erasureDerivedTables, transactKind]
   · rw [derived_of_some, kind_of_some]
     by_cases c : o = true ∧ s.ErasesOnly
-    · rw [if_pos c, if_pos c]
+    · rw [ite_eq_left c, ite_eq_left c]
       exact ⟨fun _ => rfl, fun _ => rfl⟩
-    · rw [if_neg c, if_neg c]
+    · rw [ite_eq_right c, ite_eq_right c]
       exact ⟨fun h => absurd h (by decide), fun h => absurd h (by decide)⟩
 
 theorem nothing_is_derived_for_a_write (T : Tables) (t : Transact) (effects : List Effect)
@@ -774,10 +774,10 @@ theorem without_a_hold_an_erasure_derives_only_change_entries (T : Tables) (s : 
     ds = effects.filterMap (Effect.erasedChanges T) := by
   rw [derived_of_some] at derived
   by_cases c : o = true ∧ s.ErasesOnly
-  · rw [if_pos c, noHold] at derived
+  · rw [ite_eq_left c, noHold] at derived
     simp at derived
     exact derived.symm
-  · rw [if_neg c] at derived
+  · rw [ite_eq_right c] at derived
     cases derived
 
 /-- The short cut of `tx_commits_beyond_erasure` decides as `effects_commit_beyond_erasure` would. -/
@@ -785,8 +785,8 @@ theorem the_short_cut_decides_as_the_full_classification (T : Tables) (request :
     (effects : List Effect) : txCommitsBeyondErasure T request effects = effectsCommitBeyondErasure T request effects := by
   unfold txCommitsBeyondErasure
   by_cases someCommits : effects.any Effect.commitsBeyondErasure = true
-  · rw [if_pos someCommits]
-  · rw [if_neg someCommits]
+  · rw [ite_eq_left someCommits]
+  · rw [ite_eq_right someCommits]
     symm
     unfold effectsCommitBeyondErasure
     apply List.any_eq_false.mpr

@@ -33,19 +33,17 @@ theorem insert_once_never_replaces [DecidableEq V] {stored next : Nat → Option
     simp only [held, Option.some.injEq] at inserted
     subst inserted
     refine ⟨by simp, fun position other => by simp [other], fun previous recorded => ?_⟩
-    rw [held] at recorded
     cases recorded
   | some previous =>
     simp only [held] at inserted
     by_cases same : previous = value
-    · rw [if_pos same] at inserted
+    · rw [ite_eq_left same] at inserted
       simp only [Option.some.injEq] at inserted
       subst inserted
       refine ⟨by rw [held, same], fun _ _ => rfl, fun earlier recorded => ?_⟩
-      rw [held] at recorded
       simp only [Option.some.injEq] at recorded
       rw [← recorded, same]
-    · rw [if_neg same] at inserted
+    · rw [ite_eq_right same] at inserted
       cases inserted
 
 /-- A readback at an occupied position with a different leaf is refused. -/
@@ -54,7 +52,7 @@ theorem a_different_leaf_at_a_certified_position_is_refused [DecidableEq V] {sto
     insertOnce stored slot value = none := by
   unfold insertOnce
   simp only [held]
-  exact if_neg different
+  exact ite_eq_right different
 
 /-- An erase armed in the placed history. -/
 structure Arm where
@@ -79,17 +77,17 @@ abbrev clipAdmits (h : Placed Seal Digest) (after through cut : Nat) (digest : D
     ∀ arm ∈ h.arms, arm.ledgerEntry ≤ through → arm.acknowledgement ≤ cut ∧ arm.ledgerEntry ≤ masking
 
 /-- `Clip::permits_puncture`. -/
-abbrev permitsPuncture (h : Placed Seal Digest) (first through position : Nat) (seal : Seal) (digest : Digest) :
+abbrev permitsPuncture (h : Placed Seal Digest) (first through position : Nat) («seal» : Seal) (digest : Digest) :
     Prop :=
-  first ≤ position ∧ position ≤ through ∧ h.frames position = some (seal, digest)
+  first ≤ position ∧ position ≤ through ∧ h.frames position = some («seal», digest)
 
 /-- A punctured record is the certified frame with its own leaf and digest, below the checkpoint, and every
 erase whose ledger entry is at or before it was acknowledged by that checkpoint and is masked. -/
 theorem a_punctured_record_is_certified {h : Placed Seal Digest} {after through cut first position masking : Nat}
-    {checkpoint : Digest} {seal : Seal} {digest : Digest}
+    {checkpoint : Digest} {«seal» : Seal} {digest : Digest}
     (clipped : clipAdmits h after through cut checkpoint masking)
-    (permitted : permitsPuncture h first through position seal digest) :
-    h.frames position = some (seal, digest) ∧ position ≤ cut ∧ h.catalogs cut = some checkpoint ∧
+    (permitted : permitsPuncture h first through position «seal» digest) :
+    h.frames position = some («seal», digest) ∧ position ≤ cut ∧ h.catalogs cut = some checkpoint ∧
       ∀ arm ∈ h.arms, arm.ledgerEntry ≤ position → arm.acknowledgement ≤ cut ∧ arm.ledgerEntry ≤ masking := by
   obtain ⟨ended, anchored, _, _, arms⟩ := clipped
   obtain ⟨_, within, framed⟩ := permitted
@@ -125,7 +123,7 @@ theorem the_mutant_clips_under_a_checkpoint_before_the_acknowledgement :
 /-- `PlacedHistory::arm`: the ledger entry at or before the receipt, acknowledged later by the frame holding
 the acknowledgement's own digest. -/
 abbrev armAdmits (h : Placed Seal Digest) (acknowledgement receipt ledgerEntry : Nat) (digest : Digest) : Prop :=
-  ledgerEntry ≤ receipt ∧ receipt < acknowledgement ∧ ∃ seal, h.frames acknowledgement = some (seal, digest)
+  ledgerEntry ≤ receipt ∧ receipt < acknowledgement ∧ ∃ «seal», h.frames acknowledgement = some («seal», digest)
 
 theorem an_armed_erase_is_acknowledged_after_its_ledger_entry {h : Placed Seal Digest}
     {acknowledgement receipt ledgerEntry : Nat} {digest : Digest}

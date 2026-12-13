@@ -255,24 +255,24 @@ theorem point_keys_are_sound (pre : Nat → Nat) (placed : Bool) (iids : List Na
   by_cases p : placed = true
   · have keys : pointKeys pre placed iids = .places (iids.map (fun i => .slot (pre i))) := by
       unfold pointKeys
-      rw [if_pos p]
+      rw [ite_eq_left p]
     rw [keys]
     show ∀ i, i ∈ iids → rowPlace pre placed i ∈ iids.map (fun i => RowPlace.slot (pre i))
     intro i hi
     have current : rowPlace pre placed i = .slot (pre i) := by
       unfold rowPlace
-      rw [if_pos p]
+      rw [ite_eq_left p]
     rw [current]
     exact List.mem_map.mpr ⟨i, hi, rfl⟩
   · have keys : pointKeys pre placed iids = .places [.home] := by
       unfold pointKeys
-      rw [if_neg p]
+      rw [ite_eq_right p]
     rw [keys]
     show ∀ i, i ∈ iids → rowPlace pre placed i ∈ [RowPlace.home]
     intro i hi
     have current : rowPlace pre placed i = .home := by
       unfold rowPlace
-      rw [if_neg p]
+      rw [ite_eq_right p]
     rw [current]
     exact List.mem_cons_self
 
@@ -453,7 +453,7 @@ theorem a_read_over_a_placed_owner_without_a_reader_is_refused {running : Nat �
     rw [stopped] at served
     cases served
   unfold freshOver
-  rw [if_neg notAll]
+  rw [ite_eq_right notAll]
 
 /-- (f) A read over `every_shard` answers only where every placed owner and home has a reader here. -/
 theorem a_read_over_every_shard_answers_only_over_served_owners {running : Nat → Bool} {ranged : List Nat}
@@ -462,7 +462,7 @@ theorem a_read_over_every_shard_answers_only_over_served_owners {running : Nat �
   unfold freshOver at answered
   by_cases allServed : (everyShard ranged).all running = true
   · exact List.all_eq_true.mp allServed
-  · rw [if_neg allServed] at answered
+  · rw [ite_eq_right allServed] at answered
     cases answered
 
 /-- `merged_changes`: the feed's progress, each stream's `complete`, is the fresh read's version over `every_shard`; a
@@ -502,7 +502,7 @@ theorem nothing_is_provable_through_an_unserved_shard {running : Nat → Bool} (
     {shards : List Nat} {s : Nat} (held : s ∈ shards) (stopped : running s = false) :
     provableOver running applied top shards = 0 := by
   unfold provableOver
-  rw [if_pos (List.any_eq_true.mpr ⟨s, held, by simp [stopped]⟩)]
+  rw [ite_eq_left (List.any_eq_true.mpr ⟨s, held, by simp [stopped]⟩)]
 
 /-- (f) Over served shards the provable version is at or below each one's `applied`: each holds a frame at or above it. -/
 theorem the_provable_version_is_at_most_every_served_shard_s_applied {running : Nat → Bool} (applied : Nat → Nat)
@@ -513,7 +513,7 @@ theorem the_provable_version_is_at_most_every_served_shard_s_applied {running : 
     obtain ⟨t, present, unserved⟩ := List.any_eq_true.mp anyUnserved
     simp [served t present] at unserved
   unfold provableOver
-  rw [if_neg noneUnserved]
+  rw [ite_eq_right noneUnserved]
   exact foldr_min_le_mem top _ _ (List.mem_map.mpr ⟨s, held, rfl⟩)
 
 /-- (f) `provable_through` over `every_shard` with a placed owner stopped is 0. -/
@@ -834,11 +834,11 @@ theorem rows_of_a_key : ∀ (parts : List (List (Nat × Nat))) (seen : List Nat)
     rw [List.filter_append, ih]
     by_cases seenK : k ∈ seen
     · have grown : k ∈ seen ++ (part.filter (unseen seen)).map Prod.fst := List.mem_append.mpr (Or.inl seenK)
-      rw [filter_seen_key part seen k seenK, if_pos grown, if_pos seenK, List.append_nil]
-    · rw [filter_keep_key part seen k seenK, if_neg seenK]
+      rw [filter_seen_key part seen k seenK, ite_eq_left grown, ite_eq_left seenK, List.append_nil]
+    · rw [filter_keep_key part seen k seenK, ite_eq_right seenK]
       cases anyK : part.any (keyed k) with
       | true =>
-        rw [if_pos (grown_of_any part seen k seenK anyK), List.append_nil]
+        rw [ite_eq_left (grown_of_any part seen k seenK anyK), List.append_nil]
         simp [firstHolding, anyK]
       | false =>
         have empty : part.filter (keyed k) = [] :=
@@ -846,7 +846,7 @@ theorem rows_of_a_key : ∀ (parts : List (List (Nat × Nat))) (seen : List Nat)
             have anyTrue : part.any (keyed k) = true := List.any_eq_true.mpr ⟨r, m, isK⟩
             rw [anyK] at anyTrue
             exact absurd anyTrue (by decide))
-        rw [if_neg (still_unseen part seen k seenK anyK), empty, List.nil_append]
+        rw [ite_eq_right (still_unseen part seen k seenK anyK), empty, List.nil_append]
         simp [firstHolding, anyK]
 
 /-- (e) Each `(table, iid)` of a version is emitted by one part only, the first holding it, with every write of that
@@ -854,7 +854,7 @@ part to it: a version two parts hold (a cross-shard version, or one batch held t
 and a batch writing an iid twice keeps both rows. -/
 theorem each_key_of_a_version_comes_from_one_part (parts : List (List (Nat × Nat))) (k : Nat) :
     (rowsOf [] parts).filter (keyed k) = firstHolding k parts := by
-  rw [rows_of_a_key parts [] k, if_neg (show k ∉ ([] : List Nat) by simp)]
+  rw [rows_of_a_key parts [] k, ite_eq_right (show k ∉ ([] : List Nat) by simp)]
 
 /-! ## Controls -/
 

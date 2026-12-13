@@ -127,9 +127,9 @@ def RootsBelow (L : Ledger) : Prop := ∀ s ∈ L.shards, L.root s < L.tail
 theorem mem_grown (L : Ledger) (s x : Nat) (hx : x ∈ (if s ∈ L.shards then L.shards else L.shards ++ [s])) :
     x ∈ L.shards ∨ x = s := by
   by_cases hs : s ∈ L.shards
-  · rw [if_pos hs] at hx
+  · rw [ite_eq_left hs] at hx
     exact Or.inl hx
-  · rw [if_neg hs] at hx
+  · rw [ite_eq_right hs] at hx
     rcases List.mem_append.mp hx with m | m
     · exact Or.inl m
     · exact Or.inr (List.mem_singleton.mp m)
@@ -148,7 +148,7 @@ theorem appended_root_of_mem (L : Ledger) (s b x : Nat) (hx : x ∈ L.shards) :
     (L.appended s L.tail b).root x = L.root x := by
   show (if x = s ∧ s ∉ L.shards then L.tail - 1 else L.root x) = L.root x
   have n : ¬ (x = s ∧ s ∉ L.shards) := fun ⟨e, h⟩ => h (e ▸ hx)
-  rw [if_neg n]
+  rw [ite_eq_right n]
 
 theorem appended_keeps_roots_below (L : Ledger) (s b : Nat) (rb : RootsBelow L) :
     RootsBelow (L.appended s L.tail b) := by
@@ -156,9 +156,9 @@ theorem appended_keeps_roots_below (L : Ledger) (s b : Nat) (rb : RootsBelow L) 
   rw [appended_tail]
   show (if x = s ∧ s ∉ L.shards then L.tail - 1 else L.root x) < L.tail + 1
   by_cases c : x = s ∧ s ∉ L.shards
-  · rw [if_pos c]
+  · rw [ite_eq_left c]
     omega
-  · rw [if_neg c]
+  · rw [ite_eq_right c]
     rcases mem_grown L s x hx with m | e
     · have := rb x m
       omega
@@ -175,14 +175,14 @@ theorem rooted_keeps_roots_below (L : Ledger) (s through : Nat) (rb : RootsBelow
   intro x hx
   show (if x = s then (if s ∈ L.shards then max (L.root s) through else through) else L.root x) < L.tail
   by_cases e : x = s
-  · rw [if_pos e]
+  · rw [ite_eq_left e]
     by_cases hs : s ∈ L.shards
-    · rw [if_pos hs, Nat.max_def]
+    · rw [ite_eq_left hs, Nat.max_def]
       have := rb s hs
       split <;> omega
-    · rw [if_neg hs]
+    · rw [ite_eq_right hs]
       exact below
-  · rw [if_neg e]
+  · rw [ite_eq_right e]
     rcases mem_grown L s x hx with m | e'
     · exact rb x m
     · exact absurd e' e
@@ -223,11 +223,11 @@ theorem appended_keeps_trimmed (L : Ledger) (s b : Nat) (wf : L.WF) (tr : L.Trim
           omega
       have rs : L.replayStart x = L.root x + 1 := by
         unfold Ledger.replayStart
-        rw [if_pos has]
+        rw [ite_eq_left has]
       have has' := appended_hasAbove_of L s b x hx has
       have rs' : (L.appended s L.tail b).replayStart x = L.root x + 1 := by
         unfold Ledger.replayStart
-        rw [if_pos has', appended_root_of_mem L s b x hx]
+        rw [ite_eq_left has', appended_root_of_mem L s b x hx]
       have le := toMin x (mem_grow L s x hx)
       omega
   · have e : f = ⟨L.tail, s, b⟩ := List.mem_singleton.mp new
@@ -236,9 +236,9 @@ theorem appended_keeps_trimmed (L : Ledger) (s b : Nat) (wf : L.WF) (tr : L.Trim
     have rootLow : (L.appended s L.tail b).root s < L.tail := by
       show (if s = s ∧ s ∉ L.shards then L.tail - 1 else L.root s) < L.tail
       by_cases hs : s ∈ L.shards
-      · rw [if_neg (fun c => c.2 hs)]
+      · rw [ite_eq_right (fun c => c.2 hs)]
         exact rb s hs
-      · rw [if_pos ⟨rfl, hs⟩]
+      · rw [ite_eq_left ⟨rfl, hs⟩]
         omega
     have has' : (L.appended s L.tail b).hasAbove s = true := by
       unfold Ledger.hasAbove
@@ -247,7 +247,7 @@ theorem appended_keeps_trimmed (L : Ledger) (s b : Nat) (wf : L.WF) (tr : L.Trim
       simp [rootLow]
     have rs : (L.appended s L.tail b).replayStart s = (L.appended s L.tail b).root s + 1 := by
       unfold Ledger.replayStart
-      rw [if_pos has']
+      rw [ite_eq_left has']
     have memS : s ∈ (L.appended s L.tail b).shards := by
       show s ∈ (if s ∈ L.shards then L.shards else L.shards ++ [s])
       split
@@ -376,43 +376,43 @@ theorem held_grows_only_by_what_the_fit_check_does_not_bound {ovh mgf : Nat} {G 
     Good G' ∧ G'.L.u = G.L.u ∧ held G' ≤ M + x.bytes ∧ LabelOk G.L.u ovh mgf x := by
   unfold held at hh
   cases st with
-  | reserveFit G s frames b notHome rest admitted fit =>
+  | reserveFit s frames b notHome rest admitted fit =>
     refine ⟨⟨good.wf, good.roots, good.pos, good.trimmed⟩, rfl, ?_, fit_label_ok _ _ _⟩
     have e := trimmed_sumAll G.L (good.trimmed rest)
     have f : G.L.above + G.reserved + b ≤ 2 * G.L.u := of_decide_eq_true fit
     show G.L.sumAll + (G.reserved + b) ≤ M + 0
     omega
-  | reserveOver G s frames b notHome rest admitted over =>
+  | reserveOver s frames b notHome rest admitted over =>
     refine ⟨⟨good.wf, good.roots, good.pos, good.trimmed⟩, rfl, ?_, ?_⟩
     · show G.L.sumAll + (G.reserved + b) ≤ M + b
       omega
-    · exact ⟨fun h => by cases h, fun _ => an_unfit_batch_is_within_max_batch_bytes admitted⟩
-  | land G s b converts =>
+    · exact ⟨fun h => (by cases h), fun _ => an_unfit_batch_is_within_max_batch_bytes admitted⟩
+  | land s b converts =>
     refine ⟨appended_gate_good' G s b (G.reserved - b) good, rfl, ?_, fit_label_ok _ _ _⟩
     have e := sumAll_appended G.L s G.L.tail b
     show (G.L.appended s G.L.tail b).sumAll + (G.reserved - b) ≤ M + 0
     omega
-  | release G b =>
+  | release b =>
     refine ⟨⟨good.wf, good.roots, good.pos, good.trimmed⟩, rfl, ?_, fit_label_ok _ _ _⟩
     show G.L.sumAll + (G.reserved - b) ≤ M + 0
     omega
-  | homeData G b =>
-    refine ⟨appended_gate_good G 0 b good, rfl, ?_, ⟨fun h => by cases h, fun h => by cases h⟩⟩
+  | homeData b =>
+    refine ⟨appended_gate_good G 0 b good, rfl, ?_, ⟨fun h => (by cases h), fun h => by cases h⟩⟩
     have e := sumAll_appended G.L 0 G.L.tail b
     show (G.L.appended 0 G.L.tail b).sumAll + G.reserved ≤ M + b
     omega
-  | control G b =>
-    refine ⟨appended_gate_good G 0 b good, rfl, ?_, ⟨fun h => by cases h, fun h => by cases h⟩⟩
+  | control b =>
+    refine ⟨appended_gate_good G 0 b good, rfl, ?_, ⟨fun h => (by cases h), fun h => by cases h⟩⟩
     have e := sumAll_appended G.L 0 G.L.tail b
     show (G.L.appended 0 G.L.tail b).sumAll + G.reserved ≤ M + b
     omega
-  | root G s through below =>
+  | root s through below =>
     refine ⟨⟨rooted_keeps_wf G.L s through good.wf, rooted_keeps_roots_below G.L s through good.roots below,
       good.pos, fun h => by cases h⟩, rfl, ?_, fit_label_ok _ _ _⟩
     have e : (G.L.rooted s through).sumAll = G.L.sumAll := rfl
     show (G.L.rooted s through).sumAll + G.reserved ≤ M + 0
     omega
-  | trim G =>
+  | trim =>
     refine ⟨⟨trim_keeps_wf G.L good.wf, good.roots, good.pos, fun _ => trim_trims G.L good.wf⟩, rfl, ?_,
       fit_label_ok _ _ _⟩
     have le : G.L.trim.sumAll ≤ G.L.sumAll := sumBytes_filter_le _ _
@@ -686,17 +686,27 @@ inductive LStep (ovh mgf : Nat) : LGate → LGate → LLabel → Prop
   | reserve (G : LGate) (s b frames : Nat) (e : Bool) (adm : ladmission ovh mgf G s b frames = some e) :
       LStep ovh mgf G { G with reserved := G.reserved + b, spent := spentAfter e G.spent } (reserveLabel e s b)
   | land (G : LGate) (b : Nat) (lag : Option Nat) (converts : b ≤ G.reserved) :
-      LStep ovh mgf G { G with above := G.above + b, reserved := G.reserved - b,
-        closed := closeAt G.u (G.above + b) G.closed, laggard := lag } .quiet
+      LStep ovh mgf G { G with
+        above := G.above + b
+        reserved := G.reserved - b
+        closed := closeAt G.u (G.above + b) G.closed
+        laggard := lag } .quiet
   | release (G : LGate) (b : Nat) : LStep ovh mgf G { G with reserved := G.reserved - b } .quiet
   | control (G : LGate) (b : Nat) (lag : Option Nat) :
-      LStep ovh mgf G { G with above := G.above + b, closed := closeAt G.u (G.above + b) G.closed, laggard := lag,
+      LStep ovh mgf G { G with
+        above := G.above + b
+        closed := closeAt G.u (G.above + b) G.closed
+        laggard := lag
         control := G.control + 1 } (.control b)
   | root (G : LGate) (lag : Option Nat) : LStep ovh mgf G { G with laggard := lag } .quiet
   | endRound (G : LGate) : LStep ovh mgf G { G with spent := false, control := 0 } .roundEnd
   | dropped (G : LGate) (p kept : Nat) (lag : Option Nat) (forgets : kept ≤ G.above) :
-      LStep ovh mgf G { G with above := kept, floor := max G.floor p, logFloor := max G.logFloor p,
-        closed := reopenAt G.u kept G.closed, laggard := lag } (.trimmed p)
+      LStep ovh mgf G { G with
+        above := kept
+        floor := max G.floor p
+        logFloor := max G.logFloor p
+        closed := reopenAt G.u kept G.closed
+        laggard := lag } (.trimmed p)
   | dropFailed (G : LGate) : LStep ovh mgf G G .quiet
 
 inductive LRun (ovh mgf : Nat) : LGate → LGate → List LLabel → Prop
@@ -712,15 +722,15 @@ theorem ladmission_cases {ovh mgf : Nat} {G : LGate} {s b frames : Nat} {e : Boo
       ((e = false ∧ (lheld G = 0 ∨ lheld G + b ≤ 2 * G.u)) ∨ (e = true ∧ lexempt G s = true)) := by
   unfold ladmission at h
   by_cases c1 : mgf < frames ∨ batchCap G.u ovh frames < b
-  · rw [if_pos c1] at h
+  · rw [ite_eq_left c1] at h
     cases h
-  · rw [if_neg c1] at h
+  · rw [ite_eq_right c1] at h
     have parts := not_or.mp c1
     have cap : frames ≤ mgf ∧ b ≤ batchCap G.u ovh frames := ⟨Nat.le_of_not_lt parts.1, Nat.le_of_not_lt parts.2⟩
     by_cases c2 : G.closed = true ∧ lexempt G s = false
-    · rw [if_pos c2] at h
+    · rw [ite_eq_left c2] at h
       cases h
-    · rw [if_neg c2] at h
+    · rw [ite_eq_right c2] at h
       have gate : G.closed = false ∨ lexempt G s = true := by
         cases hc : G.closed with
         | false => exact Or.inl rfl
@@ -729,15 +739,15 @@ theorem ladmission_cases {ovh mgf : Nat} {G : LGate} {s b frames : Nat} {e : Boo
           | true => exact Or.inr rfl
           | false => exact absurd ⟨hc, he⟩ c2
       by_cases c3 : lheld G = 0 ∨ lheld G + b ≤ 2 * G.u
-      · rw [if_pos c3] at h
+      · rw [ite_eq_left c3] at h
         have same : false = e := Option.some.inj h
         exact ⟨cap.1, cap.2, gate, Or.inl ⟨same.symm, c3⟩⟩
-      · rw [if_neg c3] at h
+      · rw [ite_eq_right c3] at h
         by_cases c4 : lexempt G s = true
-        · rw [if_pos c4] at h
+        · rw [ite_eq_left c4] at h
           have same : true = e := Option.some.inj h
           exact ⟨cap.1, cap.2, gate, Or.inr ⟨same.symm, c4⟩⟩
-        · rw [if_neg c4] at h
+        · rw [ite_eq_right c4] at h
           cases h
 
 /-- (1b, 1e1455a412) Home's data batch is admitted as any shard's: under the cap, and fitting (or over an empty log),
@@ -821,30 +831,30 @@ theorem reopenAt_low {u kept a : Nat} {c : Bool} (le : kept ≤ a) (lo : c = fal
 
 /-- A new ledger (`TrimLedger::new`) holds the latch. -/
 theorem a_new_ledger_holds_the_latch (u : Nat) (pos : 0 < u) : LInv ⟨u, 0, 0, false, false, none, 0, 0, 0⟩ := by
-  refine ⟨fun h => by cases h, fun _ => ?_, rfl⟩
+  refine ⟨fun h => (by cases h), fun _ => ?_, rfl⟩
   show 0 < 2 * u
   omega
 
 theorem a_step_keeps_the_latch_and_the_trim_point {ovh mgf : Nat} {G G' : LGate} {l : LLabel}
     (st : LStep ovh mgf G G' l) (inv : LInv G) : LInv G' := by
   cases st with
-  | reserve G s b frames e adm => exact ⟨inv.high, inv.low, inv.floors⟩
-  | land G b lag converts =>
+  | reserve s b frames e adm => exact ⟨inv.high, inv.low, inv.floors⟩
+  | land b lag converts =>
     refine ⟨?_, ?_, inv.floors⟩
     · show closeAt G.u (G.above + b) G.closed = true → 2 * G.u ≤ G.above + b
       exact closeAt_high (Nat.le_add_right _ _) inv.high
     · show closeAt G.u (G.above + b) G.closed = false → G.above + b < 2 * G.u
       exact closeAt_low
-  | release G b => exact ⟨inv.high, inv.low, inv.floors⟩
-  | control G b lag =>
+  | release b => exact ⟨inv.high, inv.low, inv.floors⟩
+  | control b lag =>
     refine ⟨?_, ?_, inv.floors⟩
     · show closeAt G.u (G.above + b) G.closed = true → 2 * G.u ≤ G.above + b
       exact closeAt_high (Nat.le_add_right _ _) inv.high
     · show closeAt G.u (G.above + b) G.closed = false → G.above + b < 2 * G.u
       exact closeAt_low
-  | root G lag => exact ⟨inv.high, inv.low, inv.floors⟩
-  | endRound G => exact ⟨inv.high, inv.low, inv.floors⟩
-  | dropped G p kept lag forgets =>
+  | root lag => exact ⟨inv.high, inv.low, inv.floors⟩
+  | endRound => exact ⟨inv.high, inv.low, inv.floors⟩
+  | dropped p kept lag forgets =>
     refine ⟨?_, ?_, ?_⟩
     · show reopenAt G.u kept G.closed = true → 2 * G.u ≤ kept
       exact reopenAt_high
@@ -852,7 +862,7 @@ theorem a_step_keeps_the_latch_and_the_trim_point {ovh mgf : Nat} {G G' : LGate}
       exact reopenAt_low forgets inv.low
     · show max G.floor p = max G.logFloor p
       rw [inv.floors]
-  | dropFailed G => exact inv
+  | dropFailed => exact inv
 
 /-- (2, 58eb0287a0) Over any run the gate is closed exactly while the log above the committed trim point is at or above
 `2U`, and (3) the committed trim point is the point home's log was last dropped below. -/
@@ -874,32 +884,32 @@ theorem closed_iff_at_or_above_2u {G : LGate} (inv : LInv G) : G.closed = true �
 theorem only_a_successful_drop_reopens_the_gate {ovh mgf : Nat} {G G' : LGate} {l : LLabel}
     (st : LStep ovh mgf G G' l) (was : G.closed = true) (now : G'.closed = false) : ∃ p, l = .trimmed p := by
   cases st with
-  | reserve G s b frames e adm =>
+  | reserve s b frames e adm =>
     have c : G.closed = false := now
     rw [was] at c
     cases c
-  | land G b lag converts =>
+  | land b lag converts =>
     have c : closeAt G.u (G.above + b) G.closed = false := now
     rw [was] at c
     simp [closeAt] at c
-  | release G b =>
+  | release b =>
     have c : G.closed = false := now
     rw [was] at c
     cases c
-  | control G b lag =>
+  | control b lag =>
     have c : closeAt G.u (G.above + b) G.closed = false := now
     rw [was] at c
     simp [closeAt] at c
-  | root G lag =>
+  | root lag =>
     have c : G.closed = false := now
     rw [was] at c
     cases c
-  | endRound G =>
+  | endRound =>
     have c : G.closed = false := now
     rw [was] at c
     cases c
-  | dropped G p kept lag forgets => exact ⟨p, rfl⟩
-  | dropFailed G =>
+  | dropped p kept lag forgets => exact ⟨p, rfl⟩
+  | dropFailed =>
     rw [was] at now
     cases now
 
@@ -939,14 +949,14 @@ theorem a_closed_gate_asks_a_trim_round (due : Bool) {G : LGate} (closed : G.clo
 theorem only_a_successful_drop_moves_the_ledger_s_trim_point {ovh mgf : Nat} {G G' : LGate} {l : LLabel}
     (st : LStep ovh mgf G G' l) (notDrop : ∀ p, l ≠ .trimmed p) : G'.floor = G.floor ∧ G.above ≤ G'.above := by
   cases st with
-  | reserve G s b frames e adm => exact ⟨rfl, Nat.le_refl _⟩
-  | land G b lag converts => exact ⟨rfl, Nat.le_add_right _ _⟩
-  | release G b => exact ⟨rfl, Nat.le_refl _⟩
-  | control G b lag => exact ⟨rfl, Nat.le_add_right _ _⟩
-  | root G lag => exact ⟨rfl, Nat.le_refl _⟩
-  | endRound G => exact ⟨rfl, Nat.le_refl _⟩
-  | dropped G p kept lag forgets => exact absurd rfl (notDrop p)
-  | dropFailed G => exact ⟨rfl, Nat.le_refl _⟩
+  | reserve s b frames e adm => exact ⟨rfl, Nat.le_refl _⟩
+  | land b lag converts => exact ⟨rfl, Nat.le_add_right _ _⟩
+  | release b => exact ⟨rfl, Nat.le_refl _⟩
+  | control b lag => exact ⟨rfl, Nat.le_add_right _ _⟩
+  | root lag => exact ⟨rfl, Nat.le_refl _⟩
+  | endRound => exact ⟨rfl, Nat.le_refl _⟩
+  | dropped p kept lag forgets => exact absurd rfl (notDrop p)
+  | dropFailed => exact ⟨rfl, Nat.le_refl _⟩
 
 /-- (3) A root, which raises the candidate trim point, frees nothing the gate holds and leaves the latch: what an
 admission reads is measured from the committed trim point, so admitting inside a round is sound (the premise "no
@@ -977,7 +987,7 @@ theorem step_spends {ovh mgf : Nat} {G G' : LGate} {l : LLabel} (st : LStep ovh 
     (notEnd : l ≠ .roundEnd) :
     (G.spent = true → G'.spent = true) ∧ (uncheckedOf l = 1 → G.spent = false ∧ G'.spent = true) ∧ uncheckedOf l ≤ 1 := by
   cases st with
-  | reserve G t b frames e adm =>
+  | reserve t b frames e adm =>
     cases e with
     | false =>
       refine ⟨fun h => h, fun h => ?_, ?_⟩
@@ -990,13 +1000,13 @@ theorem step_spends {ovh mgf : Nat} {G G' : LGate} {l : LLabel} (st : LStep ovh 
         · exact h
       have ex' : G.laggard = some t ∧ G.spent = false := by simpa [lexempt] using ex
       exact ⟨fun _ => rfl, fun _ => ⟨ex'.2, rfl⟩, by simp [reserveLabel, uncheckedOf]⟩
-  | land G b lag converts => exact ⟨fun h => h, fun h => by simp [uncheckedOf] at h, by simp [uncheckedOf]⟩
-  | release G b => exact ⟨fun h => h, fun h => by simp [uncheckedOf] at h, by simp [uncheckedOf]⟩
-  | control G b lag => exact ⟨fun h => h, fun h => by simp [uncheckedOf] at h, by simp [uncheckedOf]⟩
-  | root G lag => exact ⟨fun h => h, fun h => by simp [uncheckedOf] at h, by simp [uncheckedOf]⟩
-  | endRound G => exact absurd rfl notEnd
-  | dropped G p kept lag forgets => exact ⟨fun h => h, fun h => by simp [uncheckedOf] at h, by simp [uncheckedOf]⟩
-  | dropFailed G => exact ⟨fun h => h, fun h => by simp [uncheckedOf] at h, by simp [uncheckedOf]⟩
+  | land b lag converts => exact ⟨fun h => h, fun h => (by simp [uncheckedOf] at h), by simp [uncheckedOf]⟩
+  | release b => exact ⟨fun h => h, fun h => (by simp [uncheckedOf] at h), by simp [uncheckedOf]⟩
+  | control b lag => exact ⟨fun h => h, fun h => (by simp [uncheckedOf] at h), by simp [uncheckedOf]⟩
+  | root lag => exact ⟨fun h => h, fun h => (by simp [uncheckedOf] at h), by simp [uncheckedOf]⟩
+  | endRound => exact absurd rfl notEnd
+  | dropped p kept lag forgets => exact ⟨fun h => h, fun h => (by simp [uncheckedOf] at h), by simp [uncheckedOf]⟩
+  | dropFailed => exact ⟨fun h => h, fun h => (by simp [uncheckedOf] at h), by simp [uncheckedOf]⟩
 
 /-- (1a, e7816550d9 and 54b6c07121) Within a round (no `end_round`), the gate lands at most one batch the fit check would
 refuse, whatever its shard and however the laggard changes (a root raised by a failed `enforce_trim` included), and none
@@ -1012,22 +1022,22 @@ theorem a_round_lands_at_most_one_unchecked_batch_whatever_its_shard {ovh mgf : 
     obtain ⟨keep, once, atMost⟩ := step_spends st (noEnd l List.mem_cons_self)
     show uncheckedOf l + uncheckedCount ls ≤ (if G.spent = true then 0 else 1)
     by_cases hs : G.spent = true
-    · rw [if_pos hs]
-      rw [if_pos (keep hs)] at rest
+    · rw [ite_eq_left hs]
+      rw [ite_eq_left (keep hs)] at rest
       have notOne : uncheckedOf l ≠ 1 := fun h => by
         have unspent := (once h).1
         rw [hs] at unspent
         cases unspent
       omega
-    · rw [if_neg hs]
+    · rw [ite_eq_right hs]
       by_cases one : uncheckedOf l = 1
-      · rw [if_pos (once one).2] at rest
+      · rw [ite_eq_left (once one).2] at rest
         omega
       · have r1 : uncheckedCount ls ≤ 1 := by
           by_cases h1 : G₁.spent = true
-          · rw [if_pos h1] at rest
+          · rw [ite_eq_left h1] at rest
             omega
-          · rw [if_neg h1] at rest
+          · rw [ite_eq_right h1] at rest
             exact rest
         omega
 
@@ -1053,7 +1063,7 @@ theorem a_live_step_grows_only_by_its_unchecked_batch_or_control_frame {ovh mgf 
   have k2 : maxBatch G.u ovh mgf ≤ M := Nat.le_trans (Nat.le_max_right _ _) hM'
   unfold lheld at hh
   cases st with
-  | reserve G s b frames e adm =>
+  | reserve s b frames e adm =>
     obtain ⟨hfr, hcap, -, kinds⟩ := ladmission_cases adm
     have big : b ≤ maxBatch G.u ovh mgf :=
       Nat.le_trans hcap (a_batch_under_its_cap_is_within_max_batch_bytes G.u ovh frames mgf hfr)
@@ -1075,31 +1085,31 @@ theorem a_live_step_grows_only_by_its_unchecked_batch_or_control_frame {ovh mgf 
         injection h' with _ hb
         rw [← hb]
         exact big
-  | land G b lag converts =>
+  | land b lag converts =>
     refine ⟨rfl, ?_, fun t b' h => by simp at h⟩
     show G.above + b + (G.reserved - b) ≤ M + 0
     omega
-  | release G b =>
+  | release b =>
     refine ⟨rfl, ?_, fun t b' h => by simp at h⟩
     show G.above + (G.reserved - b) ≤ M + 0
     omega
-  | control G b lag =>
+  | control b lag =>
     refine ⟨rfl, ?_, fun t b' h => by simp at h⟩
     show G.above + b + G.reserved ≤ M + b
     omega
-  | root G lag =>
+  | root lag =>
     refine ⟨rfl, ?_, fun t b' h => by simp at h⟩
     show G.above + G.reserved ≤ M + 0
     omega
-  | endRound G =>
+  | endRound =>
     refine ⟨rfl, ?_, fun t b' h => by simp at h⟩
     show G.above + G.reserved ≤ M + 0
     omega
-  | dropped G p kept lag forgets =>
+  | dropped p kept lag forgets =>
     refine ⟨rfl, ?_, fun t b' h => by simp at h⟩
     show kept + G.reserved ≤ M + 0
     omega
-  | dropFailed G =>
+  | dropFailed =>
     refine ⟨rfl, ?_, fun t b' h => by simp at h⟩
     show G.above + G.reserved ≤ M + 0
     omega
@@ -1202,7 +1212,7 @@ theorem a_closed_round_grows_only_by_its_control_frames_and_the_unchecked_batch 
     lheld G' ≤ lheld G + l.bytes := by
   unfold lheld
   cases st with
-  | reserve G s b frames e adm =>
+  | reserve s b frames e adm =>
     cases e with
     | false =>
       have noBytes := a_closed_gate_admits_no_bytes_but_the_unchecked_batch inv pos closed adm
@@ -1211,25 +1221,25 @@ theorem a_closed_round_grows_only_by_its_control_frames_and_the_unchecked_batch 
     | true =>
       show G.above + (G.reserved + b) ≤ G.above + G.reserved + b
       omega
-  | land G b lag converts =>
+  | land b lag converts =>
     show G.above + b + (G.reserved - b) ≤ G.above + G.reserved + 0
     omega
-  | release G b =>
+  | release b =>
     show G.above + (G.reserved - b) ≤ G.above + G.reserved + 0
     omega
-  | control G b lag =>
+  | control b lag =>
     show G.above + b + G.reserved ≤ G.above + G.reserved + b
     omega
-  | root G lag =>
+  | root lag =>
     show G.above + G.reserved ≤ G.above + G.reserved + 0
     omega
-  | endRound G =>
+  | endRound =>
     show G.above + G.reserved ≤ G.above + G.reserved + 0
     omega
-  | dropped G p kept lag forgets =>
+  | dropped p kept lag forgets =>
     show kept + G.reserved ≤ G.above + G.reserved + 0
     omega
-  | dropFailed G =>
+  | dropFailed =>
     show G.above + G.reserved ≤ G.above + G.reserved + 0
     omega
 

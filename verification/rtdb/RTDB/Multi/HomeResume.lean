@@ -326,7 +326,7 @@ theorem the_cut_time_covers_every_adopted_frame :
     by_cases skipped : f.1 ≤ cut.position
     · have folded : foldAdopted cut (f :: rest) = foldAdopted cut rest := by
         simp only [foldAdopted]
-        rw [if_pos skipped]
+        rw [ite_eq_left skipped]
       rw [folded]
       have sub : Mono ((cut.position, cut.time) :: rest) := by
         apply mono_sub _ mono
@@ -346,7 +346,7 @@ theorem the_cut_time_covers_every_adopted_frame :
       · exact covered g later
     · have folded : foldAdopted cut (f :: rest) = foldAdopted ⟨f.1, f.2⟩ rest := by
         simp only [foldAdopted]
-        rw [if_neg skipped]
+        rw [ite_eq_right skipped]
       rw [folded]
       have sub : Mono ((f.1, f.2) :: rest) := by
         apply mono_sub _ mono

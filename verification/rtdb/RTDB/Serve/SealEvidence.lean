@@ -23,9 +23,9 @@ def bindsCut (evidence : Evidence) (cut : Nat) : Prop :=
 
 def answersKind (asked : Kind) (evidence : Option Evidence) : Prop :=
   match asked, evidence with
-  | .exact, some seal => seal.kind = .exact ∧ seal.hasGenesis = true
+  | .exact, some «seal» => «seal».kind = .exact ∧ «seal».hasGenesis = true
   | .exact, none => False
-  | .covering, some seal => seal.kind = .covering
+  | .covering, some «seal» => «seal».kind = .covering
   | .covering, none => True
 
 theorem an_exact_reply_inlines_genesis_and_binds_the_cut
@@ -39,7 +39,7 @@ theorem an_exact_reply_inlines_genesis_and_binds_the_cut
   | some ends =>
       obtain ⟨previousLast, last⟩ := ends
       refine ⟨genesis, previousLast, last, ?_, ?_⟩
-      · simp [span]
+      · rfl
       · simpa [bindsCut, exactKind, span] using bound
 
 theorem exact_rejects_an_absent_or_covering_seal (covering : Evidence)
@@ -49,7 +49,7 @@ theorem exact_rejects_an_absent_or_covering_seal (covering : Evidence)
 
 def custodyAdmitted (verifiedUnderGenesis : Evidence → Prop) (cut : Nat) : Option Evidence → Prop
   | none => True
-  | some seal => answersKind .exact (some seal) ∧ verifiedUnderGenesis seal ∧ bindsCut seal cut
+  | some «seal» => answersKind .exact (some «seal») ∧ verifiedUnderGenesis «seal» ∧ bindsCut «seal» cut
 
 theorem custody_evidence_is_self_contained_and_authenticates_the_cut
     (verifiedUnderGenesis : Evidence → Prop) {evidence : Evidence} {cut : Nat}
@@ -92,28 +92,28 @@ def genesisEnd (chainBase : Nat → Digest) (segment predecessorEnd : Nat) : Bat
 
 inductive Traversal (link : Digest → Leaf → Digest) : BatchEnd Digest → BatchEnd Digest → Prop where
   | nil (start : BatchEnd Digest) : Traversal link start start
-  | extend {from current : BatchEnd Digest} {seal : SignedSpan Digest}
-      (path : Traversal link from current) (startsAt : seal.before = current)
-      (sameSegment : seal.after.segment = current.segment) (advances : current.last < seal.after.last)
-      (honest : ∃ leaves : List Leaf, seal.after.chain = leaves.foldl link current.chain) :
-      Traversal link from seal.after
+  | extend {«from» current : BatchEnd Digest} {«seal» : SignedSpan Digest}
+      (path : Traversal link «from» current) (startsAt : «seal».before = current)
+      (sameSegment : «seal».after.segment = current.segment) (advances : current.last < «seal».after.last)
+      (honest : ∃ leaves : List Leaf, «seal».after.chain = leaves.foldl link current.chain) :
+      Traversal link «from» «seal».after
 
 theorem a_linked_path_extends_the_starting_history {link : Digest → Leaf → Digest}
-    {from target : BatchEnd Digest} (path : Traversal link from target) :
-    target.segment = from.segment ∧ from.last ≤ target.last ∧
-      ∃ leaves : List Leaf, leaves.foldl link from.chain = target.chain := by
+    {«from» target : BatchEnd Digest} (path : Traversal link «from» target) :
+    target.segment = «from».segment ∧ «from».last ≤ target.last ∧
+      ∃ leaves : List Leaf, leaves.foldl link «from».chain = target.chain := by
   induction path with
-  | nil start => exact ⟨rfl, Nat.le_refl _, [], rfl⟩
+  | nil => exact ⟨rfl, Nat.le_refl _, [], rfl⟩
   | extend _ _ sameSegment advances honest ih =>
-      obtain ⟨same, monotone, prefix, digest⟩ := ih
+      obtain ⟨same, monotone, «prefix», digest⟩ := ih
       obtain ⟨batch, extension⟩ := honest
-      exact ⟨sameSegment.trans same, Nat.le_trans monotone (Nat.le_of_lt advances), prefix ++ batch,
+      exact ⟨sameSegment.trans same, Nat.le_trans monotone (Nat.le_of_lt advances), «prefix» ++ batch,
         by rw [List.foldl_append, digest, ← extension]⟩
 
 theorem a_linked_path_extends_a_genesis_history {link : Digest → Leaf → Digest}
-    {from target : BatchEnd Digest} (path : Traversal link from target)
+    {«from» target : BatchEnd Digest} (path : Traversal link «from» target)
     (chainBase : Nat → Digest) (history : List Leaf)
-    (known : history.foldl link (chainBase from.segment) = from.chain) :
+    (known : history.foldl link (chainBase «from».segment) = «from».chain) :
     ∃ suffix : List Leaf,
       (history ++ suffix).foldl link (chainBase target.segment) = target.chain := by
   obtain ⟨segment, _, suffix, finalDigest⟩ := a_linked_path_extends_the_starting_history path
@@ -136,7 +136,10 @@ theorem different_spans_starting_at_one_end_equivocate [DecidableEq Digest]
   have afterB : a.before.last ≠ b.after.last := by omega
   by_cases sameEnd : a.after.last = b.after.last
   · simp [equivocation, segment, sameEnd, different]
-  · simp [equivocation, segment, sameEnd, afterA, afterB, starts] <;> omega
+  · unfold equivocation
+    refine ⟨segment, ?_⟩
+    rw [ite_eq_right sameEnd, ite_eq_right afterA, ite_eq_right afterB, starts, Nat.max_self]
+    exact Nat.lt_min.mpr ⟨by omega, bAdvances⟩
 
 theorem a_reseal_that_changes_its_signed_span_equivocates [DecidableEq Digest]
     {a b : SignedSpan Digest} (segment : a.after.segment = b.after.segment)
@@ -145,10 +148,10 @@ theorem a_reseal_that_changes_its_signed_span_equivocates [DecidableEq Digest]
 
 inductive Linked : BatchEnd Digest → List (SignedSpan Digest) → Prop where
   | nil (start : BatchEnd Digest) : Linked start []
-  | cons {start : BatchEnd Digest} {seal : SignedSpan Digest} {tail : List (SignedSpan Digest)}
-      (begins : seal.before = start) (segment : seal.after.segment = start.segment)
-      (advances : start.last < seal.after.last) (rest : Linked seal.after tail) :
-      Linked start (seal :: tail)
+  | cons {start : BatchEnd Digest} {«seal» : SignedSpan Digest} {tail : List (SignedSpan Digest)}
+      (begins : «seal».before = start) (segment : «seal».after.segment = start.segment)
+      (advances : start.last < «seal».after.last) (rest : Linked «seal».after tail) :
+      Linked start («seal» :: tail)
 
 def sharePath : List (SignedSpan Digest) → List (SignedSpan Digest) → Prop
   | [], _ => True
@@ -181,8 +184,8 @@ theorem divergent_paths_exhibit_equivocation [DecidableEq Digest]
 
 private theorem a_span_starts_at_or_after_its_path_origin
     {start : BatchEnd Digest} {spans : List (SignedSpan Digest)} (path : Linked start spans)
-    {seal : SignedSpan Digest} (member : seal ∈ spans) :
-    start.last ≤ seal.before.last ∧ (seal.before.last = start.last → seal.before = start) := by
+    {«seal» : SignedSpan Digest} (member : «seal» ∈ spans) :
+    start.last ≤ «seal».before.last ∧ («seal».before.last = start.last → «seal».before = start) := by
   induction path with
   | nil => simp at member
   | cons begins _ advances _ ih =>
@@ -193,8 +196,8 @@ private theorem a_span_starts_at_or_after_its_path_origin
       exact ⟨by omega, fun same => by omega⟩
 
 private theorem a_span_in_a_path_advances {start : BatchEnd Digest} {spans : List (SignedSpan Digest)}
-    (path : Linked start spans) {seal : SignedSpan Digest} (member : seal ∈ spans) :
-    seal.before.last < seal.after.last := by
+    (path : Linked start spans) {«seal» : SignedSpan Digest} (member : «seal» ∈ spans) :
+    «seal».before.last < «seal».after.last := by
   induction path with
   | nil => simp at member
   | cons begins _ advances _ ih =>
@@ -389,7 +392,7 @@ theorem an_empty_fence_has_distinct_trusted_members_at_the_certified_end
   exact ⟨belongs, signature, atEnd, endChain atEnd⟩
 
 inductive TerminalEvidence where
-  | exact (seal : Evidence)
+  | exact («seal» : Evidence)
   | fenceBacked (parked : ParkedFence)
 
 def terminalFenceAdmitted (trusted : Nat → FenceReply → Prop) (quorum : Nat)
@@ -401,7 +404,7 @@ def terminalEvidenceAdmitted (verifiedUnderGenesis : Evidence → Prop)
     (trusted : Nat → FenceReply → Prop) (quorum : Nat)
     (cut : FenceCut) (settledCheckpoint : Option FenceCheckpoint) : Option TerminalEvidence → Prop
   | none => False
-  | some (.exact seal) => custodyAdmitted verifiedUnderGenesis cut.through (some seal)
+  | some (.exact «seal») => custodyAdmitted verifiedUnderGenesis cut.through (some «seal»)
   | some (.fenceBacked parked) =>
       settledCheckpoint = some parked.checkpoint ∧ terminalFenceAdmitted trusted quorum cut parked
 
@@ -414,7 +417,7 @@ theorem a_new_terminal_fence_uses_the_parked_register
     (winner : keepTerminalEvidence none parked exactSeal = some (.fenceBacked kept)) :
     parked = some kept := by
   cases exactSeal with
-  | some seal => simp [keepTerminalEvidence] at winner
+  | some «seal» => simp [keepTerminalEvidence] at winner
   | none =>
     cases parked with
     | none => simp [keepTerminalEvidence] at winner
@@ -508,15 +511,15 @@ theorem terminal_recovery_at_another_end_stays_deciding
 
 theorem terminal_recovery_with_a_bad_batch_signature_stays_deciding
     (verifiedUnderGenesis : Evidence → Prop) (trusted : Nat → FenceReply → Prop)
-    (quorum : Nat) (cut : FenceCut) (seal : Evidence)
-    (positive : cut.through ≠ 0) (bad : ¬ verifiedUnderGenesis seal) :
+    (quorum : Nat) (cut : FenceCut) («seal» : Evidence)
+    (positive : cut.through ≠ 0) (bad : ¬ verifiedUnderGenesis «seal») :
     recoverTerminal verifiedUnderGenesis trusted quorum cut (some cut.through)
-      (some (.exact seal)) none = .deciding := by
-  have unfit := a_custody_seal_with_a_bad_signature_is_refused verifiedUnderGenesis seal cut.through bad
+      (some (.exact «seal»)) none = .deciding := by
+  have unfit := a_custody_seal_with_a_bad_signature_is_refused verifiedUnderGenesis «seal» cut.through bad
   simp [recoverTerminal, positive, terminalEvidenceAdmitted, unfit]
 
 def writerBatch : TerminalEvidence → Option Evidence
-  | .exact seal => some seal
+  | .exact «seal» => some «seal»
   | .fenceBacked _ => none
 
 theorem a_fence_checkpoint_cannot_supply_a_writer_batch (parked : ParkedFence) :
@@ -621,7 +624,7 @@ noncomputable def recoverSplit (verifiedUnderGenesis : Evidence → Prop)
   | .successor _ => .deciding
   | .split _ _ =>
     if 0 < cut.through ∧ decision.position = cut.through ∧ decision.systemTime.isSome = true then
-      recoverTerminal (fun seal => verifiedUnderGenesis seal ∧ seal.genesisDatabase = cut.database)
+      recoverTerminal (fun «seal» => verifiedUnderGenesis «seal» ∧ «seal».genesisDatabase = cut.database)
         trusted quorum cut (matchedEnd decision head) kept settledCheckpoint
     else .deciding
 
@@ -634,19 +637,19 @@ theorem split_recovery_requires_a_matching_timed_end_and_verified_evidence
     (∃ children digest, decision.cause = .split children digest) ∧
       0 < cut.through ∧ decision.position = cut.through ∧ decision.systemTime.isSome = true ∧
       matchedEnd decision head = some cut.through ∧
-      terminalEvidenceAdmitted (fun seal => verifiedUnderGenesis seal ∧ seal.genesisDatabase = cut.database)
+      terminalEvidenceAdmitted (fun «seal» => verifiedUnderGenesis «seal» ∧ «seal».genesisDatabase = cut.database)
         trusted quorum cut settledCheckpoint kept := by
   cases cause : decision.cause with
   | successor memo => simp [recoverSplit, cause] at sealed
   | split children digest =>
     by_cases timed : 0 < cut.through ∧ decision.position = cut.through ∧ decision.systemTime.isSome = true
     · have recovered : recoverTerminal
-          (fun seal => verifiedUnderGenesis seal ∧ seal.genesisDatabase = cut.database)
+          (fun «seal» => verifiedUnderGenesis «seal» ∧ «seal».genesisDatabase = cut.database)
           trusted quorum cut (matchedEnd decision head) kept settledCheckpoint = .sealed := by
         simpa [recoverSplit, cause, timed] using sealed
       obtain ⟨bound, ready⟩ := (terminal_recovery_requires_the_original_end_and_kept_evidence_at_a_positive_cut
         _ trusted quorum cut _ kept settledCheckpoint).mp recovered
-      exact ⟨⟨children, digest, cause⟩, timed.1, timed.2.1, timed.2.2, bound,
+      exact ⟨⟨children, digest, rfl⟩, timed.1, timed.2.1, timed.2.2, bound,
         ready.resolve_left (Nat.ne_of_gt timed.1)⟩
     · simp [recoverSplit, cause, timed] at sealed
 
@@ -660,8 +663,8 @@ theorem a_split_receipt_replays_the_same_verified_positive_cut
       replayKept (.sealed decision) kept = some (decision, evidence) ∧
       replayKept (.dropped decision) kept = some (decision, evidence) ∧
       match evidence with
-      | .exact seal => seal.genesisDatabase = cut.database ∧
-          custodyAdmitted verifiedUnderGenesis cut.through (some seal)
+      | .exact «seal» => «seal».genesisDatabase = cut.database ∧
+          custodyAdmitted verifiedUnderGenesis cut.through (some «seal»)
       | .fenceBacked parked => settledCheckpoint = some parked.checkpoint ∧
           terminalFenceAdmitted trusted quorum cut parked := by
   obtain ⟨_, _, _, _, _, checked⟩ := split_recovery_requires_a_matching_timed_end_and_verified_evidence sealed
@@ -670,7 +673,7 @@ theorem a_split_receipt_replays_the_same_verified_positive_cut
   | some evidence =>
     refine ⟨evidence, rfl, rfl, rfl, ?_⟩
     cases evidence with
-    | exact seal =>
+    | exact «seal» =>
       obtain ⟨kind, ⟨signature, database⟩, span⟩ := checked
       exact ⟨database, kind, signature, span⟩
     | fenceBacked parked => exact checked

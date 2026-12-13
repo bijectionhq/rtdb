@@ -38,7 +38,7 @@ def checkedAdd (a b : Nat) : Option Nat :=
 
 theorem checkedAdd_some {a b : Nat} (fits : a + b < wordLimit) : checkedAdd a b = some (a + b) := by
   unfold checkedAdd
-  rw [if_pos fits]
+  rw [ite_eq_left fits]
 
 theorem checkedAdd_eq {a b c : Nat} (sum : checkedAdd a b = some c) : a + b = c := by
   unfold checkedAdd at sum
@@ -340,7 +340,7 @@ theorem grantLoop_cons_ok {line : Line} {coordinates : Coordinates} {gate : Gate
     | nil =>
       simp at granted
       subst granted
-      exact ⟨head, [], by simp [one], rfl, Or.inl ⟨rfl, rfl⟩⟩
+      exact ⟨head, [], by simp, rfl, Or.inl ⟨rfl, rfl⟩⟩
     | cons following more =>
       cases versionStep : checkedAdd version request.slots.count with
       | none => simp [versionStep] at granted
@@ -354,8 +354,8 @@ theorem grantLoop_cons_ok {line : Line} {coordinates : Coordinates} {gate : Gate
           | ok tail =>
             simp [versionStep, lsnStep, inner] at granted
             subst granted
-            exact ⟨head, tail, by simp [one], rfl,
-              Or.inr ⟨version', lsn', by simp [versionStep], by simp [lsnStep], by simp [inner]⟩⟩
+            exact ⟨head, tail, by simp, rfl,
+              Or.inr ⟨version', lsn', by simp, by simp, by simp [inner]⟩⟩
 
 /-- The grants of a batch from `version` at `lsn` on: each at its own version, that version its log position plus
 the offset (`check_aligned`), its terminal exactly when it is framed, and the next request's version and log position
@@ -405,7 +405,7 @@ theorem loop_times {coordinates : Coordinates} {gate : Gate} {floor : Int} (batc
     intro version lsn previous grants granted
     simp only [grantLoop] at granted
     cases granted
-    exact ⟨fun _ member => by cases member, List.Pairwise.nil⟩
+    exact ⟨fun _ member => (by cases member), List.Pairwise.nil⟩
   | cons request rest ih =>
     intro version lsn previous grants granted
     obtain ⟨head, tail, one, rfl, more⟩ := grantLoop_cons_ok granted
@@ -418,7 +418,7 @@ theorem loop_times {coordinates : Coordinates} {gate : Gate} {floor : Int} (batc
     have tailFacts : (∀ granted ∈ tail, ∀ t, granted.time = .ok t → Above (advance previous head.time) t) ∧
         tail.Pairwise Increasing := by
       rcases more with ⟨_, rfl⟩ | ⟨version', lsn', _, _, inner⟩
-      · exact ⟨fun _ member => by cases member, List.Pairwise.nil⟩
+      · exact ⟨fun _ member => (by cases member), List.Pairwise.nil⟩
       · exact ih _ _ _ _ inner
     refine ⟨?_, List.pairwise_cons.mpr ⟨?_, tailFacts.2⟩⟩
     · intro member memberIn t assigned
@@ -567,7 +567,7 @@ theorem took_realigns {coordinates : Coordinates} {home taken : Home} {granted :
     taken.last = granted.last ∧ taken.last + 1 = taken.nextLsn + coordinates.offset := by
   unfold took at taking
   by_cases atNext : coordinates.version home.nextLsn = some granted.version
-  · rw [if_pos atNext] at taking
+  · rw [ite_eq_left atNext] at taking
     have sameVersion := version_eq atNext
     cases lsnIs : coordinates.lsn granted.last with
     | none => simp [lsnIs] at taking
@@ -585,7 +585,7 @@ theorem took_realigns {coordinates : Coordinates} {home taken : Home} {granted :
           max home.last granted.last + 1 = nextLsn + coordinates.offset
         rw [keep]
         exact ⟨rfl, by omega⟩
-  · rw [if_neg atNext] at taking
+  · rw [ite_eq_right atNext] at taking
     cases taking
 
 theorem a_reservation_takes_its_own_version_first {coordinates : Coordinates} {after : Predecessor} {floor : Int}

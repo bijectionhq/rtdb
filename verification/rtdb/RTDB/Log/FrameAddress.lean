@@ -100,11 +100,11 @@ theorem an_address_is_at_its_position_plus_the_offset {coordinates : Coordinates
       frame.ordinal = coordinates.ordinal := by
   unfold address version at addressed
   by_cases fits : 0 ≤ (lsn : Int) + coordinates.offset
-  · rw [if_pos fits] at addressed
+  · rw [ite_eq_left fits] at addressed
     simp only [Option.map_some, Option.some.injEq] at addressed
     subst addressed
     exact ⟨Int.toNat_of_nonneg fits, rfl, rfl⟩
-  · rw [if_neg fits] at addressed
+  · rw [ite_eq_right fits] at addressed
     cases addressed
 
 /-- The name does not depend on the log position: two frames of one stream and ordinal at one version, whatever their
@@ -202,11 +202,11 @@ theorem a_version_at_its_position_has_offset_zero {coordinates : Coordinates} {l
     (at_position : version coordinates lsn = some lsn) : coordinates.offset = 0 := by
   unfold version at at_position
   by_cases fits : 0 ≤ (lsn : Int) + coordinates.offset
-  · rw [if_pos fits, Option.some.injEq] at at_position
+  · rw [ite_eq_left fits, Option.some.injEq] at at_position
     have cast := Int.toNat_of_nonneg fits
     rw [at_position] at cast
     omega
-  · rw [if_neg fits] at at_position
+  · rw [ite_eq_right fits] at at_position
     cases at_position
 
 /-- Every genesis `encode_genesis` accepts, created, forked or empty-loss, is sealed under home's coordinates. -/
@@ -219,20 +219,21 @@ theorem every_accepted_genesis_is_sealed_at_home {kind : Genesis} {stream coordi
     cases accepted
   | some held =>
     rw [required] at accepted
+    change (if version held lsn = some lsn then some held else none) = some coordinates at accepted
     by_cases at_position : version held lsn = some lsn
-    · rw [if_pos at_position, Option.some.injEq] at accepted
+    · rw [ite_eq_left at_position, Option.some.injEq] at accepted
       subst accepted
       unfold requireAligned at required
       by_cases shaped : 0 ≤ stream.offset ∧ stream = aligned stream.offset
-      · rw [if_pos shaped, Option.some.injEq] at required
+      · rw [ite_eq_left shaped, Option.some.injEq] at required
         subst required
         have zero := a_version_at_its_position_has_offset_zero at_position
         have home := shaped.2
         rw [zero] at home
         exact home
-      · rw [if_neg shaped] at required
+      · rw [ite_eq_right shaped] at required
         cases required
-    · rw [if_neg at_position] at accepted
+    · rw [ite_eq_right at_position] at accepted
       cases accepted
 
 /-- The fork-birth law for every genesis the encoder accepts: the filter staged at `FrameAddress::birth(lsn)` and the

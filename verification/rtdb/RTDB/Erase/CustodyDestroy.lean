@@ -22,7 +22,7 @@ theorem a_nonfinal_disposal_waits_exactly_on_its_origin (origin : Nat) (owed : L
 
 theorem a_final_disposal_waits_on_the_whole_family (origin : Nat) (owed : List Due) :
     disposalMayDelete origin true owed = true ↔ owed = [] := by
-  simp [disposalMayDelete, waitsOn, relevant]
+  cases owed <;> simp [disposalMayDelete, waitsOn, relevant]
 
 def covers (markOrigin : Nat) (through : Option Nat) (due : Due) : Bool :=
   decide (markOrigin = due.origin) && through.any (fun n => decide (due.revocation ≤ n))
@@ -30,7 +30,7 @@ def covers (markOrigin : Nat) (through : Option Nat) (due : Due) : Bool :=
 theorem destroy_checks_the_origin_and_revocation (markOrigin : Nat) (through : Option Nat) (due : Due) :
     covers markOrigin through due = true ↔
       markOrigin = due.origin ∧ ∃ n, through = some n ∧ due.revocation ≤ n := by
-  cases through <;> simp [covers, Bool.and_eq_true_iff]
+  cases through <;> simp [covers]
 
 structure Revocation where
   dueWritten : Prop
@@ -134,7 +134,7 @@ theorem a_wait_raises_only_in_the_margin_or_without_a_witness
     (due : Option Due) (pagingFrom : Int) (upper : Option Int) :
     raisesIncident due pagingFrom upper = true ↔
       due.isSome = true ∧ (upper = none ∨ ∃ witness, upper = some witness ∧ pagingFrom ≤ witness) := by
-  cases upper <;> simp [raisesIncident, withinMargin, Bool.and_eq_true_iff]
+  cases upper <;> simp [raisesIncident, withinMargin]
 
 inductive MissingKey where
   | erased | revoked | fault

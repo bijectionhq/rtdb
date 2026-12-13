@@ -36,16 +36,24 @@ theorem an_annex_raise_preserves_the_scope_cut_and_feed (head updated : Head) (e
 
 def sealHead (head : Head) (expected writerEpoch : Nat) (recorded : Cut) : Option Head :=
   if expected = head.version then
-    some { head with version := head.version + 1, lastSeal := head.version + 1,
-      writerEpoch := writerEpoch, recorded := recorded, feedTail := head.feedTail + 1 }
+    some { head with
+      version := head.version + 1
+      lastSeal := head.version + 1
+      writerEpoch := writerEpoch
+      recorded := recorded
+      feedTail := head.feedTail + 1 }
   else none
 
 theorem a_seal_inherits_the_annex_from_the_version_it_replaces (head installed : Head)
     (expected writerEpoch : Nat) (recorded : Cut)
     (won : sealHead head expected writerEpoch recorded = some installed) : installed.floor = head.floor := by
   by_cases current : expected = head.version
-  · have eq : { head with version := head.version + 1, lastSeal := head.version + 1,
-        writerEpoch := writerEpoch, recorded := recorded, feedTail := head.feedTail + 1 } = installed := by
+  · have eq : { head with
+        version := head.version + 1
+        lastSeal := head.version + 1
+        writerEpoch := writerEpoch
+        recorded := recorded
+        feedTail := head.feedTail + 1 } = installed := by
       simpa [sealHead, current] using won
     exact (congrArg Head.floor eq).symm
   · simp [sealHead, current] at won
@@ -129,27 +137,27 @@ def floorBasis (floor : Cut) (readTime : Int) (newestFirst : List Root) : Option
   newestFirst.find? (atOrBelow floor readTime)
 
 def retireRoot (database : Nat) (observation : FloorObservation) (readTime : Int)
-    (published : List Root) (protected : Bool) (root : Root) : Bool :=
+    (published : List Root) («protected» : Bool) (root : Root) : Bool :=
   match confirmedFloor database observation with
   | none => false
-  | some floor => decide (root.database = database) && atOrBelow floor readTime root && !protected &&
+  | some floor => decide (root.database = database) && atOrBelow floor readTime root && !«protected» &&
       decide (floorBasis floor readTime published ≠ some root)
 
 theorem reclamation_cannot_use_an_unfinished_raise (database : Nat) (pack : Pack) (root : Root)
-    (readTime : Int) (published : List Root) (protected : Bool) :
+    (readTime : Int) (published : List Root) («protected» : Bool) :
     retirePack database .waiting pack = false ∧
-      retireRoot database .waiting readTime published protected root = false := ⟨rfl, rfl⟩
+      retireRoot database .waiting readTime published «protected» root = false := ⟨rfl, rfl⟩
 
 theorem the_basis_at_or_below_the_floor_is_retained (head : Head) (readTime : Int)
-    (published : List Root) (protected : Bool) (root : Root)
+    (published : List Root) («protected» : Bool) (root : Root)
     (basis : floorBasis head.floor readTime published = some root) :
-    retireRoot head.database (.returned head) readTime published protected root = false ∧
-    retireRoot head.database (.read head) readTime published protected root = false := by
+    retireRoot head.database (.returned head) readTime published «protected» root = false ∧
+    retireRoot head.database (.read head) readTime published «protected» root = false := by
   simp [retireRoot, confirmedFloor, basis]
 
 theorem root_reclamation_uses_its_own_observed_annex (database : Nat) (observation : FloorObservation)
-    (readTime : Int) (published : List Root) (protected : Bool) (root : Root)
-    (retired : retireRoot database observation readTime published protected root = true) :
+    (readTime : Int) (published : List Root) («protected» : Bool) (root : Root)
+    (retired : retireRoot database observation readTime published «protected» root = true) :
     ∃ head, (observation = .returned head ∨ observation = .read head) ∧
       head.database = root.database ∧ root.position ≤ head.floor.position ∧
       root.time ≤ head.floor.time.getD (-9223372036854775808) := by
@@ -159,7 +167,7 @@ theorem root_reclamation_uses_its_own_observed_annex (database : Nat) (observati
       have eligible : root.database = database ∧
           (root.position ≤ floor.position ∧ root.time ≤ floor.time.getD (-9223372036854775808) ∧
           root.time ≤ readTime) ∧
-          protected = false ∧ floorBasis floor readTime published ≠ some root := by
+          «protected» = false ∧ floorBasis floor readTime published ≠ some root := by
         simpa [retireRoot, selected, atOrBelow, and_assoc] using retired
       obtain ⟨head, source, named, annex⟩ := confirmed_floor_names_the_head_and_database database observation floor selected
       exact ⟨head, source, named.trans eligible.1.symm, annex.symm ▸ eligible.2.1.1, annex.symm ▸ eligible.2.1.2.1⟩

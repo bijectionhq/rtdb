@@ -7,11 +7,11 @@ open RTDB.Query.TypedRange
 abbrev Database := Nat
 abbrev Iid := Nat
 
-def matches (ranges : List Range) (id : EntityId) : Prop :=
+def «matches» (ranges : List Range) (id : EntityId) : Prop :=
   ∃ range ∈ ranges, range.contains id
 
 theorem matches_the_authenticated_handle (ranges : List Range) (id : EntityId) :
-    matches ranges id ↔ ∃ range ∈ ranges, range.inHalfOpen id.handleBytes := by
+    «matches» ranges id ↔ ∃ range ∈ ranges, range.inHalfOpen id.handleBytes := by
   constructor
   · rintro ⟨range, member, inside⟩
     exact ⟨range, member, (contains_iff_half_open range id).mp inside⟩
@@ -24,7 +24,7 @@ structure Version where
   time : Int
 
 def matchesThrough (ranges : List Range) (tₑ : Int) (version : Version) : Prop :=
-  version.time ≤ tₑ ∧ matches ranges version.id
+  version.time ≤ tₑ ∧ «matches» ranges version.id
 
 def select (ranges : List Range) (tₑ : Int) (versions : List Version) (iid : Iid) : Prop :=
   ∃ version ∈ versions, version.iid = iid ∧ matchesThrough ranges tₑ version
@@ -53,7 +53,7 @@ def Covered (names : Iid → Prop) (ranges : List Range) (tₑ : Int) (versions 
   ∀ version ∈ versions, matchesThrough ranges tₑ version → names version.iid
 
 def Sound (names : Iid → Prop) (ranges : List Range) (ids : Iid → EntityId) : Prop :=
-  ∀ iid, names iid → matches ranges (ids iid)
+  ∀ iid, names iid → «matches» ranges (ids iid)
 
 theorem selected_names_are_sound {ranges tₑ versions ids}
     (identity : ∀ version ∈ versions, version.id = ids version.iid) :
@@ -147,9 +147,10 @@ theorem a_fork_inherits_coverage_of_its_selected_versions {ranges tₑ retained 
     (covered : Covered names ranges tₑ retained)
     (fromRoot : ∀ version ∈ inherited, version ∈ retained) :
     Covered names ranges tₑ inherited :=
-  fun version member matches => covered version (fromRoot version member) matches
+  fun version member «matches» => covered version (fromRoot version member) «matches»
 
-theorem spent_covers_forkable_roots {plan : Plan} {rooted covered ranges issuer roots}
+theorem spent_covers_forkable_roots {plan : Plan} {rooted covered ranges issuer}
+    {roots : Database → List Version}
     (spent : plan.spent rooted covered) (issuerResolves : Covered issuer ranges plan.time (roots plan.issuer))
     (completeCovers : ∀ db ∈ plan.scope, ∀ record ∈ plan.records, record.database = db →
       record.resolver.complete plan.time → Covered record.names ranges plan.time (roots db)) :

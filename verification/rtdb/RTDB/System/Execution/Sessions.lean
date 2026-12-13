@@ -75,12 +75,12 @@ private theorem silent_command_emits_no_requests {command : Database.Command}
     cases observation <;> cases phase : replica.writer.phase <;>
       simp [Database.Command.step, Database.Command.event, Database.Observation.event,
         Writer.Session.step, phase, Database.Command.logRequest] <;>
-      repeat' first | (solve | simp_all [Database.Command.logRequest]) | split
+      repeat' first | (solve | simp_all) | split
   | installed _ | replay _ =>
     cases phase : replica.writer.phase <;>
       simp [Database.Command.step, Database.Command.event, Writer.Session.step, phase,
         Database.Command.logRequest, Writer.Session.ready_eq] <;>
-      repeat' first | (solve | simp_all [Database.Command.logRequest]) | split
+      repeat' first | (solve | simp_all) | split
 
 theorem emitted_request_has_demand {Value : Type} {backend : Backend Value}
     {state : State backend} {action : Action backend} {request : Request}

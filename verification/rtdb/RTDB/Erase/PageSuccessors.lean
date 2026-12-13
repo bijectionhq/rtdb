@@ -83,7 +83,8 @@ def swap (current : LeafState) (over : List Link) (addition : Link) (outside : B
 theorem a_changed_predecessor_refuses_the_whole_leaf_edit (current : LeafState) (over : List Link)
     (addition : Link) (outside : Bool) (changed : current.links.filter (fun link => decide (link ≠ addition)) ≠ over) :
     swap current over addition outside = none := by
-  simp [swap, changed]
+  unfold swap
+  rw [ite_eq_right changed]
 
 theorem a_landed_edit_inserts_the_successor_and_punctures_only_with_no_outside_reach
     {current next : LeafState} {over : List Link} {addition : Link} {outside : Bool}
@@ -91,10 +92,14 @@ theorem a_landed_edit_inserts_the_successor_and_punctures_only_with_no_outside_r
     addition ∈ next.links ∧ next.punctured = (current.punctured || !outside) := by
   by_cases still : current.links.filter (fun link => decide (link ≠ addition)) = over
   · have same : (⟨addition :: over, current.punctured || !outside⟩ : LeafState) = next := by
-      simpa [swap, still] using landed
+      unfold swap at landed
+      rw [ite_eq_left still, still] at landed
+      exact Option.some.inj landed
     subst next
     exact ⟨by simp, rfl⟩
-  · simp [swap, still] at landed
+  · unfold swap at landed
+    rw [ite_eq_right still] at landed
+    cases landed
 
 theorem a_competing_visible_link_invalidates_an_older_edit
     {over : List Link} {lineage : List Nat} {racing addition : Link}

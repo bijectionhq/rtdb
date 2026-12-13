@@ -100,7 +100,7 @@ theorem owning_every_place_retains_everything : ∀ (cls : Classes) (es : List E
   | _, [] => rfl
   | cls, e :: rest => by
     simp only [retain]
-    rw [if_pos (keeps_everything_where_every_place_is_owned cls e),
+    rw [ite_eq_left (keeps_everything_where_every_place_is_owned cls e),
       owning_every_place_retains_everything (classAfter cls e) rest]
 
 /-- An effect kept under every class is kept wherever it lies in the transaction. -/
@@ -112,13 +112,13 @@ theorem an_effect_kept_under_every_class_survives (owns : Place → Bool) (e : E
     simp only [retain]
     rcases List.mem_cons.mp h with same | later
     · have kx : keeps cls owns x = true := same ▸ always cls
-      rw [if_pos kx]
+      rw [ite_eq_left kx]
       exact List.mem_cons.mpr (Or.inl same)
     · have ih := an_effect_kept_under_every_class_survives owns e always (classAfter cls x) rest later
       by_cases k : keeps cls owns x = true
-      · rw [if_pos k]
+      · rw [ite_eq_left k]
         exact List.mem_cons.mpr (Or.inr ih)
-      · rw [if_neg k]
+      · rw [ite_eq_right k]
         exact ih
 
 theorem a_global_effect_is_kept_whatever_is_owned (cls : Classes) (owns : Place → Bool) :
@@ -143,12 +143,12 @@ theorem a_store_effect_is_kept_only_where_home_is_owned (owns : Place → Bool) 
   | cls, x :: rest, h => by
     simp only [retain] at h
     by_cases k : keeps cls owns x = true
-    · rw [if_pos k] at h
+    · rw [ite_eq_left k] at h
       rcases List.mem_cons.mp h with same | later
       · rw [← same] at k
         exact k
       · exact a_store_effect_is_kept_only_where_home_is_owned owns (classAfter cls x) rest later
-    · rw [if_neg k] at h
+    · rw [ite_eq_right k] at h
       exact a_store_effect_is_kept_only_where_home_is_owned owns (classAfter cls x) rest h
 
 /-- A row effect is kept iff the place its table's current class gives it is owned. -/
@@ -167,7 +167,7 @@ theorem a_home_table_s_row_lies_at_home (cls : Classes) (t p : Nat) (home : cls 
 theorem a_placed_table_s_row_lies_at_its_prefix (cls : Classes) (t p : Nat) (placed : cls t = true) :
     placeOf cls t p = .placed p := by
   unfold placeOf
-  rw [if_pos placed]
+  rw [ite_eq_left placed]
 
 /-! ## (a) The replay and the writer restrict alike -/
 
@@ -246,7 +246,7 @@ theorem the_replay_s_moving_cut_skips_what_its_starting_cut_skips (first last pl
     · have step : replayTail first last place rooted keep applied (f :: rest) =
           (f.version, keep f.effects) :: replayTail first last place rooted keep f.version rest := by
         simp only [replayTail]
-        rw [if_pos h]
+        rw [ite_eq_left h]
       have holds : first ≤ f.lsn ∧ f.lsn ≤ last ∧ f.version ≤ place ∧ rooted < f.version ∧ applied < f.version := by
         unfold replayPicks at h
         exact of_decide_eq_true h
@@ -265,7 +265,7 @@ theorem the_replay_s_moving_cut_skips_what_its_starting_cut_skips (first last pl
     · have step : replayTail first last place rooted keep applied (f :: rest) =
           replayTail first last place rooted keep applied rest := by
         simp only [replayTail]
-        rw [if_neg h]
+        rw [ite_eq_right h]
       rw [step, the_replay_s_moving_cut_skips_what_its_starting_cut_skips first last place rooted keep applied rest
         restSorted]
       unfold pick
@@ -368,11 +368,11 @@ theorem the_listed_root_is_the_giver_s_under_its_digest (giver digest : Nat) :
   | x :: rest, r, h => by
     simp only [listed] at h
     by_cases c : x.shard = giver ∧ x.digest = digest
-    · rw [if_pos c] at h
+    · rw [ite_eq_left c] at h
       have e : x = r := Option.some.inj h
       rw [← e]
       exact ⟨List.mem_cons.mpr (Or.inl rfl), c.1, c.2⟩
-    · rw [if_neg c] at h
+    · rw [ite_eq_right c] at h
       have later := the_listed_root_is_the_giver_s_under_its_digest giver digest rest r h
       exact ⟨List.mem_cons.mpr (Or.inr later.1), later.2⟩
 

@@ -53,7 +53,7 @@ theorem after_the_place_the_giver_routes_nothing_of_the_moved_places {owner : Na
     {giver receiver anchor : Nat} (other : receiver ≠ giver) (moved : inR anchor = true) :
     routes (placed owner inR receiver) giver anchor = false := by
   unfold routes placed
-  rw [if_pos moved]
+  rw [ite_eq_left moved]
   exact decide_eq_false other
 
 /-! ## (b) Adoption waits for the giver's completeness -/
@@ -72,9 +72,9 @@ theorem an_incomplete_giver_is_never_adopted {adopted : List Nat} {place : Nat} 
     adoption adopted false place ≠ .adopts := by
   unfold adoption
   by_cases h : place ∈ adopted
-  · rw [if_pos h]
+  · rw [ite_eq_left h]
     decide
-  · rw [if_neg h]
+  · rw [ite_eq_right h]
     decide
 
 /-! ## (c) The receiver's state restricted to `R` is the giver's at `v` -/
@@ -128,7 +128,7 @@ theorem the_receiver_holds_the_giver_s_state_for_the_moved_places (root frames :
   unfold within adopted giverAt
   rw [List.filter_append, List.filter_append]
   congr 1
-  rw [filter_filter_of_imp (fun f => inR f.2) (fun f => owns f.2) (fun f h => covers f.2 h)]
+  rw [filter_filter_of_imp (α := Nat × Nat) (fun f => inR f.2) (fun f => owns f.2) (fun f h => covers f.2 h)]
   have same : frames.filter (fun f => decide (frontier < f.1 ∧ f.1 ≤ v)) = frames.filter (fun f => decide (f.1 ≤ v)) := by
     have both : ∀ (l : List (Nat × Nat)), (∀ f ∈ l, frontier < f.1) →
         l.filter (fun f => decide (frontier < f.1 ∧ f.1 ≤ v)) = l.filter (fun f => decide (f.1 ≤ v)) := by
@@ -196,11 +196,11 @@ theorem a_second_adoption_appends_nothing (marks : List Nat) (place : Nat) {afte
     (first : appendAdopted marks place = some after) : appendAdopted after place = none := by
   unfold appendAdopted at first ⊢
   by_cases h : place ∈ marks
-  · rw [if_pos h] at first
+  · rw [ite_eq_left h] at first
     cases first
-  · rw [if_neg h] at first
+  · rw [ite_eq_right h] at first
     cases first
-    rw [if_pos (List.mem_cons.mpr (Or.inl rfl))]
+    rw [ite_eq_left (List.mem_cons.mpr (Or.inl rfl))]
 
 /-! ## (e) The reference spans the `Place` and the tail -/
 
@@ -257,7 +257,7 @@ theorem a_tail_below_the_head_applies_nothing {state : List Nat} {applied versio
     rw [List.any_eq_true]
     exact ⟨(version, true), held, by simp [below]⟩
   unfold applyTail
-  rw [if_pos hit]
+  rw [ite_eq_left hit]
 
 /-- `retire`: a shard other than home ends only once it owns no place. -/
 def retires (shard : Nat) (owned : List Nat) : Bool := decide (shard ≠ 0) && owned.isEmpty

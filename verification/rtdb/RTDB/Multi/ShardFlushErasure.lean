@@ -155,7 +155,7 @@ def Inv (f : Flush) : Prop :=
 
 theorem a_fresh_flush_holds_the_invariant (handed : Option Mark) : Inv ⟨handed, none, none, [], []⟩ := by
   unfold Inv
-  exact ⟨fun m hm => by cases hm, fun m hm => by cases hm⟩
+  exact ⟨fun m hm => (by cases hm), fun m hm => by cases hm⟩
 
 theorem a_step_keeps_the_marks (f : Flush) (s : Step) (inv : Inv f) : Inv (f.step s) := by
   unfold Inv at inv ⊢
@@ -202,18 +202,21 @@ theorem a_step_keeps_the_marks (f : Flush) (s : Step) (inv : Inv f) : Inv (f.ste
           { f with flushHeld := none, dbHeld := f.dbHeld, flushFiles := [], dbFiles := f.flushFiles ++ f.dbFiles } := by
         simp only [Flush.step, hu]
       rw [stepped]
-      refine ⟨fun m hm => by cases hm, ?_⟩
+      refine ⟨fun m hm => (by cases hm), ?_⟩
       intro m hm
       have joined : m ∈ f.flushFiles ++ f.dbFiles := hm
       rw [empty, List.nil_append] at joined
       exact inDb m joined
     | some u =>
       have stepped : f.step .rooted =
-          { f with flushHeld := none, dbHeld := some (merge f.dbHeld u), flushFiles := [],
+          { f with
+            flushHeld := none
+            dbHeld := some (merge f.dbHeld u)
+            flushFiles := []
             dbFiles := f.flushFiles ++ f.dbFiles } := by
         simp only [Flush.step, hu]
       rw [stepped]
-      refine ⟨fun m hm => by cases hm, ?_⟩
+      refine ⟨fun m hm => (by cases hm), ?_⟩
       intro m hm
       refine ⟨merge f.dbHeld u, rfl, ?_⟩
       intro i

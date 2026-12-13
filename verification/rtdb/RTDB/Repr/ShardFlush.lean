@@ -120,12 +120,12 @@ variable [DecidableEq Shard]
 complete against its own frontier (`flush_shard` for a shard, `flush_home` for home), plus each shard's stream in
 `(frontier, v]`, sees exactly the events at or below `v`. -/
 theorem an_exact_read_across_published_roots_sees_every_version_at_or_below_it
-    {history : List (Event Shard Place Row)} {tableOf : Row → Table} {shards : List Shard}
+    {history : List (ShardImage.Event Shard Place Row)} {tableOf : Row → Table} {shards : List Shard}
     {roots : Shard → RootImage Table} {v : Version}
     (serves : ∀ shard ∈ shards, (roots shard).frontier ≤ v)
     (published : ∀ shard ∈ shards, PublishedJudged H L (roots shard))
     (tracked : ∀ shard ∈ shards, Tracked history tableOf shard (roots shard))
-    (listed : ∀ event ∈ history, event.shard ∈ shards) (event : Event Shard Place Row) :
+    (listed : ∀ event ∈ history, event.shard ∈ shards) (event : ShardImage.Event Shard Place Row) :
     event ∈ exactRead history tableOf shards roots v ↔ event ∈ history ∧ event.version ≤ v := by
   apply an_exact_read_sees_every_version_at_or_below_it serves _ tracked listed
   intro shard inShards
@@ -139,7 +139,7 @@ namespace Controls
 def pastTheFrontier : RootImage Nat := ⟨⟨4⟩, [0], fun _ => ⟨5⟩, fun _ => ⟨5⟩⟩
 
 /-- Mutation: the check dropped: an incomplete root is published. -/
-def flushShardUnchecked (root : RootImage Table) (head rebased : H) : Flushed Table H := ⟨some root, true, rebased⟩
+def flushShardUnchecked (root : RootImage Table) (_head rebased : H) : Flushed Table H := ⟨some root, true, rebased⟩
 
 theorem dropping_the_check_publishes_an_incomplete_root :
     (flushShardUnchecked pastTheFrontier () ()).published = some pastTheFrontier ∧
@@ -152,7 +152,7 @@ theorem dropping_the_check_publishes_an_incomplete_root :
 
 /-- Mutation: home's check dropped (the root of roots before 2de839ddcb): home's incomplete root is published and its
 group appended. -/
-def flushHomeUnchecked (root : RootImage Table) (head rebased : H) (log appended : L) : Flushed Table H × L :=
+def flushHomeUnchecked (root : RootImage Table) (_head rebased : H) (_log appended : L) : Flushed Table H × L :=
   (⟨some root, true, rebased⟩, appended)
 
 theorem dropping_home_s_check_publishes_an_incomplete_root_of_roots :

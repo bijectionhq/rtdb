@@ -84,10 +84,10 @@ theorem a_drop_clears_what_it_needs (e : Nat → Option Nat) (c : Catalog) (D : 
   rintro ⟨te, he, hr, hle⟩
   simp only [dropWith] at hle hr
   by_cases hd : D t = true
-  · rw [if_pos hd, he] at hle
+  · rw [ite_eq_left hd, he] at hle
     simp only [raiseAt] at hle
     split at hle <;> omega
-  · rw [if_neg hd] at hle
+  · rw [ite_eq_right hd] at hle
     exact hd ((hD t).2 ⟨te, he, hr, hle⟩)
 
 theorem a_flushed_root_needs_no_drop (e : Nat → Option Nat) (c : Catalog) (t : Nat) : ¬ needs e (flushDrop e c) t :=

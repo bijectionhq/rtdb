@@ -28,7 +28,7 @@ namespace RTDB.Serve.ForkBirthRetention
 
 structure Evidence where
   /-- `log.scoped_heads` is present. -/
-  scoped : Bool
+  «scoped» : Bool
   /-- `is_forked_genesis_segment`: the head says forked or SucceedsLoss. -/
   forked : Bool
   /-- The genesis segment holding the signed birth is not yet disposed. -/
@@ -40,7 +40,7 @@ structure Evidence where
   deriving DecidableEq
 
 /-- The durable copy `require_durable_fork_birth` reads. -/
-def durable (e : Evidence) : Bool := if e.scoped then e.slot else e.archive
+def durable (e : Evidence) : Bool := if e.«scoped» then e.slot else e.archive
 
 /-- The birth is readable from the log or from its durable copy. -/
 def retained (e : Evidence) : Bool := !e.forked || e.genesis || durable e
@@ -58,7 +58,7 @@ def Guards.code : Guards := ⟨true, true, true⟩
 /-- `ensure_durable_fork_birth`: a forked genesis still on the log is copied to its durable place. -/
 def keepBirth (e : Evidence) : Evidence :=
   if e.forked && e.genesis then
-    (if e.scoped then { e with slot := true } else { e with archive := true })
+    (if e.«scoped» then { e with slot := true } else { e with archive := true })
   else e
 
 inductive Floor where
@@ -70,7 +70,7 @@ inductive Floor where
 /-- `fork_birth_proof` for a forked or SucceedsLoss head. -/
 def floor (g : Guards) (e : Evidence) : Floor :=
   if e.slot then .found
-  else if e.scoped then .missing
+  else if e.«scoped» then .missing
   else if e.archive then .found
   else if e.genesis then .found
   else if g.refuse then .missing
@@ -80,7 +80,7 @@ inductive Step (g : Guards) : Evidence → Evidence → Prop where
   | keep {e : Evidence} : Step g e (keepBirth e)
   | dispose {e : Evidence} (allowed : g.require = false ∨ e.forked = false ∨ durable e = true) :
       Step g e { e with genesis := false }
-  | move {e : Evidence} (scopedHead : e.scoped = true) : Step g e { e with slot := e.slot && g.carry }
+  | move {e : Evidence} (scopedHead : e.«scoped» = true) : Step g e { e with slot := e.slot && g.carry }
 
 inductive Reach (g : Guards) (e0 : Evidence) : Evidence → Prop where
   | refl : Reach g e0 e0
@@ -93,18 +93,18 @@ theorem a_step_keeps_the_birth_retained {e e' : Evidence} (step : Step Guards.co
   | keep =>
     revert kept
     cases e with
-    | mk scoped forked genesis slot archive =>
-      cases scoped <;> cases forked <;> cases genesis <;> cases slot <;> cases archive <;> decide
+    | mk «scoped» forked genesis slot archive =>
+      cases «scoped» <;> cases forked <;> cases genesis <;> cases slot <;> cases archive <;> decide
   | dispose allowed =>
     revert kept allowed
     cases e with
-    | mk scoped forked genesis slot archive =>
-      cases scoped <;> cases forked <;> cases genesis <;> cases slot <;> cases archive <;> decide
+    | mk «scoped» forked genesis slot archive =>
+      cases «scoped» <;> cases forked <;> cases genesis <;> cases slot <;> cases archive <;> decide
   | move scopedHead =>
     revert kept scopedHead
     cases e with
-    | mk scoped forked genesis slot archive =>
-      cases scoped <;> cases forked <;> cases genesis <;> cases slot <;> cases archive <;> decide
+    | mk «scoped» forked genesis slot archive =>
+      cases «scoped» <;> cases forked <;> cases genesis <;> cases slot <;> cases archive <;> decide
 
 theorem reach_retained {e0 e : Evidence} (born : e0.genesis = true) (reach : Reach Guards.code e0 e) :
     retained e = true := by
@@ -130,15 +130,15 @@ theorem a_pool_move_keeps_the_birth_slot (e : Evidence) :
 /-- The floor of a forked head never answers that there is no birth. -/
 theorem the_floor_never_reports_no_birth (e : Evidence) : floor Guards.code e ≠ .noBirth := by
   cases e with
-  | mk scoped forked genesis slot archive =>
-    cases scoped <;> cases forked <;> cases genesis <;> cases slot <;> cases archive <;> decide
+  | mk «scoped» forked genesis slot archive =>
+    cases «scoped» <;> cases forked <;> cases genesis <;> cases slot <;> cases archive <;> decide
 
 theorem a_retained_disposed_birth_is_found (e : Evidence) (kept : retained e = true) (forked : e.forked = true)
     (disposed : e.genesis = false) : floor Guards.code e = .found := by
   revert kept forked disposed
   cases e with
-  | mk scoped forked genesis slot archive =>
-    cases scoped <;> cases forked <;> cases genesis <;> cases slot <;> cases archive <;> decide
+  | mk «scoped» forked genesis slot archive =>
+    cases «scoped» <;> cases forked <;> cases genesis <;> cases slot <;> cases archive <;> decide
 
 /-- From a birth still on its genesis segment, through any keeping, disposals and pool moves, a forked database
 whose genesis is gone still finds its birth. -/

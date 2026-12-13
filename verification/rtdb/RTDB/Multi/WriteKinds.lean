@@ -132,9 +132,9 @@ theorem a_decision_appends_at_its_grant {floor : Nat} {g : Grant} {w : Win} {v :
     (d : decideAt floor g w = .appended v e) : v = g.version := by
   unfold decideAt at d
   by_cases p : pending floor g w = true
-  · rw [if_pos p] at d
+  · rw [ite_eq_left p] at d
     cases d
-  · rw [if_neg p] at d
+  · rw [ite_eq_right p] at d
     injection d with hv he
     exact hv.symm
 
@@ -163,9 +163,9 @@ theorem a_write_at_or_past_its_deadline_is_refused {floor : Nat} {g : Grant} {w 
     (d : decideAt floor g w = .appended v e) (hb : w.before = some b) (past : b ≤ g.time) : e = true := by
   unfold decideAt at d
   by_cases p : pending floor g w = true
-  · rw [if_pos p] at d
+  · rw [ite_eq_left p] at d
     cases d
-  · rw [if_neg p] at d
+  · rw [ite_eq_right p] at d
     injection d with hv he
     rw [← he]
     unfold expiredAt
@@ -223,25 +223,25 @@ theorem a_home_only_write_runs_only_on_home {shard a : Nat} (admitted : admitAt 
   by_cases z : shard = 0
   · exact z
   · unfold admitAt at admitted
-    rw [if_neg (fun h : shard = 0 ∧ true = true ∧ a ≠ 0 => z h.1)] at admitted
+    rw [ite_eq_right (fun h : shard = 0 ∧ true = true ∧ a ≠ 0 => z h.1)] at admitted
     by_cases h1 : a ≠ shard
-    · rw [if_pos h1] at admitted
+    · rw [ite_eq_left h1] at admitted
       cases admitted
-    · rw [if_neg h1, if_pos (show shard ≠ 0 ∧ true = true from ⟨z, rfl⟩)] at admitted
+    · rw [ite_eq_right h1, ite_eq_left (show shard ≠ 0 ∧ true = true from ⟨z, rfl⟩)] at admitted
       cases admitted
 
 theorem a_home_only_write_on_another_shard_is_moved_to_home {s : Nat} (other : s ≠ 0) :
     admitAt s s true = some (.moved 0) := by
   unfold admitAt
-  rw [if_neg (fun h : s = 0 ∧ true = true ∧ s ≠ 0 => other h.1), if_neg (show ¬ (s ≠ s) from fun h => h rfl),
-    if_pos (show s ≠ 0 ∧ true = true from ⟨other, rfl⟩)]
+  rw [ite_eq_right (fun h : s = 0 ∧ true = true ∧ s ≠ 0 => other h.1), ite_eq_right (show ¬ (s ≠ s) from fun h => h rfl),
+    ite_eq_left (show s ≠ 0 ∧ true = true from ⟨other, rfl⟩)]
 
 theorem a_row_write_runs_on_its_anchor_s_owner (a : Nat) : admitAt (routeTo false a) a false = none := by
   show admitAt a a false = none
   unfold admitAt
-  rw [if_neg (fun h : a = 0 ∧ false = true ∧ a ≠ 0 => absurd h.2.1 (by decide)),
-    if_neg (show ¬ (a ≠ a) from fun h => h rfl),
-    if_neg (show ¬ (a ≠ 0 ∧ false = true) from fun h => absurd h.2 (by decide))]
+  rw [ite_eq_right (fun h : a = 0 ∧ false = true ∧ a ≠ 0 => absurd h.2.1 (by decide)),
+    ite_eq_right (show ¬ (a ≠ a) from fun h => h rfl),
+    ite_eq_right (show ¬ (a ≠ 0 ∧ false = true) from fun h => absurd h.2 (by decide))]
 
 theorem a_home_only_write_anchored_at_home_runs_on_home : admitAt (routeTo true 0) 0 true = none := by
   decide
@@ -277,7 +277,7 @@ theorem a_home_only_write_anchored_off_home_is_refused_definitely_at_home {s : N
   refine ⟨rfl, ?_, rfl⟩
   show admitAt 0 s true = some (.homeOnlyAnchorElsewhere s)
   unfold admitAt
-  rw [if_pos (show 0 = 0 ∧ true = true ∧ s ≠ 0 from ⟨rfl, rfl, other⟩)]
+  rw [ite_eq_left (show 0 = 0 ∧ true = true ∧ s ≠ 0 from ⟨rfl, rfl, other⟩)]
 
 /-- (c) It is refused on its first attempt, before any `Moved`, whatever the reroutes left: the lane answers the
 definite refusal and never reroutes it. -/

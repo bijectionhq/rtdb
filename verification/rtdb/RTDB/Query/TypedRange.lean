@@ -63,11 +63,8 @@ theorem integer_payload_order (left right : BitVec 64) :
   rw [← unsigned_word_order_matches_lexicographic_bytes _ _ sameWidth,
     integer_payload_word, integer_payload_word]
   have compared := flipped_sign_bit_refines_unsigned_long_order (left ^^^ signMask) (right ^^^ signMask)
-  have decision : decide (left.toInt < right.toInt) =
-      decide ((left ^^^ signMask).toNat < (right ^^^ signMask).toNat) := by
-    simpa only [signMask, BitVec.xor_assoc, BitVec.xor_self, BitVec.xor_zero,
-      BitVec.slt_eq_decide, BitVec.ult_eq_decide] using compared
-  exact (decide_eq_decide.mp decision).symm
+  simp only [signMask, BitVec.xor_assoc, BitVec.xor_self, BitVec.xor_zero] at compared
+  rw [← BitVec.ult_iff_toNat_lt, ← BitVec.slt_iff_toInt_lt, compared, signMask]
 
 inductive EntityId where
   | string (utf8 : List Byte)
@@ -83,7 +80,7 @@ def EntityId.rank : EntityId → Nat
   | .uuid _ => 3
   | .binary _ => 4
 
-def EntityId.tag (id : EntityId) : Byte := ⟨id.rank, by cases id <;> decide⟩
+def EntityId.tag (id : EntityId) : Byte := ⟨id.rank, by cases id <;> simp only [rank] <;> decide⟩
 
 def EntityId.payload : EntityId → List Byte
   | .string utf8 | .keyword utf8 | .binary utf8 => utf8
@@ -145,7 +142,7 @@ theorem contains_iff_half_open (range : Range) (id : EntityId) :
     exact and_congr (not_congr (parts_before_handle id.tag id.payload start)) Iff.rfl
   | some stop =>
     have upper : (¬ ¬ partsBefore (id.tag, id.payload) (encodingParts stop)) ↔
-        precedes id.handleBytes stop := not_not.trans (parts_before_handle id.tag id.payload stop)
+        precedes id.handleBytes stop := Classical.not_not.trans (parts_before_handle id.tag id.payload stop)
     exact and_congr (not_congr (parts_before_handle id.tag id.payload start)) upper
 
 def between (start : EntityId) (stop : Option EntityId) : Option Range :=
@@ -158,7 +155,7 @@ def between (start : EntityId) (stop : Option EntityId) : Option Range :=
 
 theorem between_refuses_mixed_endpoints (start stop : EntityId) (mixed : start.rank ≠ stop.rank) :
     between start (some stop) = none := by
-  simp only [between, mixed, false_and, if_false]
+  simp only [between, mixed, false_and, ite_false]
 
 theorem typed_endpoints_membership (id start : EntityId) (stop : Option EntityId) :
     (⟨start.handleBytes, stop.map EntityId.handleBytes⟩ : Range).contains id ↔

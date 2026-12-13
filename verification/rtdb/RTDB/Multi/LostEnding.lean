@@ -160,10 +160,10 @@ theorem at_most_immediate_retries_in_a_row : ∀ (k count : Nat), atOnce count k
     simp only [atOnce]
     by_cases within : count + 1 ≤ immediateRetries
     · have flag : (refusedAgain count).2 = true := by simp [refusedAgain, within]
-      rw [if_pos flag]
+      rw [ite_eq_left flag]
       omega
     · have flag : ¬ (refusedAgain count).2 = true := by simp [refusedAgain, within]
-      rw [if_neg flag]
+      rw [ite_eq_right flag]
       have : immediateRetries - (count + 1) = 0 := by omega
       omega
 

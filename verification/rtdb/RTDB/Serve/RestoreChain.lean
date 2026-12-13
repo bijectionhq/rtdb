@@ -158,7 +158,7 @@ theorem verify_some {start : Expected} {entries : List Link} {pageEnd : PageEnd}
   unfold verify at verified
   by_cases zero : start = .marker 0
   · simp [zero] at verified
-  · rw [if_neg zero] at verified
+  · rw [ite_eq_right zero] at verified
     cases walked : walk start entries with
     | none => simp [walked] at verified
     | some after =>
@@ -186,7 +186,7 @@ theorem no_entry_follows_a_birth {start : Expected} {newer older : Link} {rest :
 marker, and a page from a head without a restore has no entry. -/
 theorem the_first_entry_is_bound_to_the_start {start : Start} {opening : Link} {rest : List Link}
     {pageEnd : PageEnd} {chainEnd : ChainEnd} (verified : verify start.expected (opening :: rest) pageEnd = some chainEnd) :
-    (start = .fromHead (some oldest)) ∨ (∃ marker, start = .fromMarker marker ∧ opening.marker = marker ∧ marker ≠ 0) := by
+    (start = .fromHead (some opening)) ∨ (∃ marker, start = .fromMarker marker ∧ opening.marker = marker ∧ marker ≠ 0) := by
   obtain ⟨nonzero, after, walked, _⟩ := verify_some verified
   have admitted := (walk_cons walked).1
   cases start with

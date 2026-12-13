@@ -75,8 +75,8 @@ structure CatalogAt {Value Image : Type} (view : Log.View (Database.Slot Value))
   floor : PointTrace.Floor
   applied : Catalog.AppliedTrace contents catalog tail floor view.head (compactionDenotation decode view)
 
-/-- Rereads at a fixed cut preserve the winner and erasure decision over a published compaction trace. -/
-theorem compacted_reread_keeps_admitted_point {Value Image : Type} {backend : Backend Value}
+/-- Rereads at a fixed cut preserve masked winners over a published compaction trace. -/
+theorem compacted_reread_preserves_winners {Value Image : Type} {backend : Backend Value}
     (run : Run (machine backend)) (db : DatabaseId) (grows : JournalGrows run db)
     {decode : Nat → Core.Batch Value → List (Piece Image)} {contents : Catalog.File → List (Piece Image)}
     (positioned : ∀ position batch, ∀ piece ∈ decode position batch, piece.event.pos = position)
@@ -94,8 +94,7 @@ theorem compacted_reread_keeps_admitted_point {Value Image : Type} {backend : Ba
     let reread := { point with seen := ((run.state after).database db).journal.view.head }
     let earlierView := Catalog.represented contents first.catalog first.tail
     let laterView := Catalog.represented contents next.catalog next.tail
-    (point.refuses earlierView ↔ reread.refuses laterView) ∧
-      (¬ point.refuses earlierView → ∀ event, point.wins earlierView event ↔ reread.wins laterView event) := by
+    ∀ event, point.wins earlierView event ↔ reread.wins laterView event := by
   let oldLog := ((run.state before).database db).journal.view
   let newLog := ((run.state after).database db).journal.view
   have extended : oldLog.history <+: newLog.history := ((logPort run db grows).grows ordered).1
@@ -131,7 +130,7 @@ theorem compacted_reread_keeps_admitted_point {Value Image : Type} {backend : Ba
   have erasesAfter (event : Event Image) (later : afterPrior.erases event) : oldLog.head < event.pos := by
     obtain ⟨_, piece, present, rfl⟩ := later
     exact followingPos piece present
-  apply Catalog.catalog_substitution_at_admitted_point point newLog.head contents first.catalog next.catalog
+  apply Catalog.catalog_substitution_preserves_winners point newLog.head contents first.catalog next.catalog
     first.tail next.tail prior afterPrior first.floor next.floor oldLog.head newLog.head
     first.applied nextTrace admitted stillAdmitted advance beforeSeen writesAfter
     (fun event erased => Nat.lt_of_le_of_lt atPoint (erasesAfter event erased))

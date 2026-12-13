@@ -98,7 +98,7 @@ theorem a_successful_heads_floor_is_authenticated (observed : Observation) (cut 
       have sameCut := congrArg Prod.fst pair
       have sameProof := congrArg Prod.snd pair
       refine ⟨sameCut, ?_⟩
-      rw [← sameCut, ← sameProof]
+      cases pair
       exact valid
     · simp [headsFloor, found, valid] at reported
 

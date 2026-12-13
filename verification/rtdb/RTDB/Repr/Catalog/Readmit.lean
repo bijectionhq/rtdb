@@ -211,7 +211,7 @@ theorem merged_files_given (hn : name ∈ giver.files) (hl : giver.life name = s
 
 theorem merged_life_given (hn : name ∈ giver.files) (hl : giver.life name = some l) :
     (merged receiver giver holds own giverId v).life name = some (readmitLife giver holds own giverId v name l) := by
-  simp only [merged, mergedLife, givenLife, if_pos hn, hl]
+  simp only [merged, mergedLife, givenLife, ite_eq_left hn, hl]
 
 /-- Every live file of the giver becomes live here, as this catalog's own, with `first` unchanged. -/
 theorem a_readmitted_file_is_live_and_this_catalog_s (hn : name ∈ giver.files) (hl : giver.life name = some l) :
@@ -331,12 +331,12 @@ theorem a_replayed_readmission_is_already_applied (h : refusal receiver giver ow
   have hret : ¬ receiver.retired = true := by
     intro hr
     unfold refusal at h
-    rw [if_pos hr] at h
+    rw [ite_eq_left hr] at h
     cases h
   have hne : ¬ ∀ n ∈ giver.files, giver.life n = none := by
     intro he
     unfold refusal at h
-    rw [if_neg hret, if_pos he] at h
+    rw [ite_eq_right hret, ite_eq_left he] at h
     cases h
   have hall : ∀ n ∈ giver.files, giver.life n = none ∨
       (n ∈ (merged receiver giver holds own giverId v).files ∧
@@ -347,8 +347,8 @@ theorem a_replayed_readmission_is_already_applied (h : refusal receiver giver ow
     | some l' => exact Or.inr ⟨merged_files_given hn hl', _, merged_life_given hn hl', rfl⟩
   have hr : refusal (merged receiver giver holds own giverId v) giver own = some .alreadyApplied := by
     unfold refusal
-    rw [if_neg (show ¬ (merged receiver giver holds own giverId v).retired = true from hret), if_neg hne,
-      if_pos hall]
+    rw [ite_eq_right (show ¬ (merged receiver giver holds own giverId v).retired = true from hret), ite_eq_right hne,
+      ite_eq_left hall]
   simp only [readmit, hr]
 
 /-- Control: re-admitting a clean file with `producer` left as the giver judges it as inherited, admitted at 0, so an
@@ -447,42 +447,42 @@ def composedMask (own : Db) (place : Nat) (moved : Cell → Bool)
     (home : Listing Db Cell) (giver : Option (Listing Db Cell)) (cell : Cell) : Bool :=
   retained own place moved home cell || donated moved giver cell
 
-def withMask (entry : Listing Db Cell) (mask : Cell → Bool) (at : Nat) : Listing Db Cell :=
-  if mask = entry.owned then entry else { entry with owned := mask, maskAt := some at }
+def withMask (entry : Listing Db Cell) (mask : Cell → Bool) («at» : Nat) : Listing Db Cell :=
+  if mask = entry.owned then entry else { entry with owned := mask, maskAt := some «at» }
 
-def newLife (own giverId : Db) (at : Nat) (giverErase : Option Nat) (prior : Life Db) : Life Db :=
-  { admitted := if eraseTaints giverErase prior giverId none then 0 else at
+def newLife (own giverId : Db) («at» : Nat) (giverErase : Option Nat) (prior : Life Db) : Life Db :=
+  { admitted := if eraseTaints giverErase prior giverId none then 0 else «at»
     lowest := prior.lowest
     producer := own
     carried := none }
 
-def composeFile (own giverId : Db) (place at : Nat) (moved : Cell → Bool)
+def composeFile (own giverId : Db) (place «at» : Nat) (moved : Cell → Bool)
     (giverErase : Option Nat) (home giver : Option (Listing Db Cell)) : Option (Listing Db Cell) :=
   match home, giver with
-  | some entry, giver => some (withMask entry (composedMask own place moved entry giver) at)
+  | some entry, giver => some (withMask entry (composedMask own place moved entry giver) «at»)
   | none, some entry =>
     if ∃ cell, donated moved (some entry) cell = true then
-      some ⟨newLife own giverId at giverErase entry.life, entry.sourceCatalog, donated moved (some entry), some at⟩
+      some ⟨newLife own giverId «at» giverErase entry.life, entry.sourceCatalog, donated moved (some entry), some «at»⟩
     else none
   | none, none => none
 
-theorem withMask_reads (entry : Listing Db Cell) (mask : Cell → Bool) (at : Nat) :
-    (withMask entry mask at).owned = mask := by
+theorem withMask_reads (entry : Listing Db Cell) (mask : Cell → Bool) («at» : Nat) :
+    (withMask entry mask «at»).owned = mask := by
   by_cases same : mask = entry.owned
   · simp [withMask, same]
   · simp [withMask, same]
 
-theorem retained_lifetime_and_mask_stamp {entry : Listing Db Cell} {mask : Cell → Bool} {at : Nat} :
-    (withMask entry mask at).life = entry.life ∧
-      (withMask entry mask at).maskAt = if mask = entry.owned then entry.maskAt else some at := by
+theorem retained_lifetime_and_mask_stamp {entry : Listing Db Cell} {mask : Cell → Bool} {«at» : Nat} :
+    (withMask entry mask «at»).life = entry.life ∧
+      (withMask entry mask «at»).maskAt = if mask = entry.owned then entry.maskAt else some «at» := by
   by_cases same : mask = entry.owned <;> simp [withMask, same]
 
 /-- Every visible row comes from the home portion the Place did not remove
 or from an owned giver cell in the moved portion. -/
-theorem composed_file_reads_exact_cells (own giverId : Db) (place at : Nat)
+theorem composed_file_reads_exact_cells (own giverId : Db) (place «at» : Nat)
     (moved : Cell → Bool) (giverErase : Option Nat) (home giver : Option (Listing Db Cell))
     (cell : Cell) :
-    reads (composeFile own giverId place at moved giverErase home giver) cell =
+    reads (composeFile own giverId place «at» moved giverErase home giver) cell =
       ((home.map (fun entry => retained own place moved entry cell)).getD false ||
         donated moved giver cell) := by
   cases home with
@@ -493,25 +493,26 @@ theorem composed_file_reads_exact_cells (own giverId : Db) (place at : Nat)
     | none => simp [composeFile, donated, reads]
     | some entry =>
       by_cases present : ∃ c, donated moved (some entry) c = true
-      · rw [composeFile, if_pos present]
+      · rw [composeFile, ite_eq_left present]
+        rfl
       · have empty : donated moved (some entry) cell = false :=
           Bool.eq_false_iff.mpr (fun owns => present ⟨cell, owns⟩)
-        simp only [composeFile, if_neg present]
+        simp only [composeFile, ite_eq_right present]
         change false = (false || donated moved (some entry) cell)
         simp [empty]
 
-theorem unique_file_survives_composition (own giverId : Db) (place at : Nat)
+theorem unique_file_survives_composition (own giverId : Db) (place «at» : Nat)
     (moved : Cell → Bool) (giverErase : Option Nat) (home giver : Name → Option (Listing Db Cell))
     (cell : Cell)
     (placeOrdersHome : moved cell = true →
       ∀ name entry, home name = some entry → entry.owned cell = true → admittedIn entry.life own < place)
     (uniqueSource : ∃ name, reads (if moved cell then giver name else home name) cell = true ∧
       ∀ other, reads (if moved cell then giver other else home other) cell = true → other = name) :
-    ∃ name, reads (composeFile own giverId place at moved giverErase (home name) (giver name)) cell = true ∧
-      ∀ other, reads (composeFile own giverId place at moved giverErase (home other) (giver other)) cell = true →
+    ∃ name, reads (composeFile own giverId place «at» moved giverErase (home name) (giver name)) cell = true ∧
+      ∀ other, reads (composeFile own giverId place «at» moved giverErase (home other) (giver other)) cell = true →
         other = name := by
   have exactSource (name : Name) :
-      reads (composeFile own giverId place at moved giverErase (home name) (giver name)) cell = true ↔
+      reads (composeFile own giverId place «at» moved giverErase (home name) (giver name)) cell = true ↔
         reads (if moved cell then giver name else home name) cell = true := by
     rw [composed_file_reads_exact_cells]
     cases mode : moved cell with
@@ -530,17 +531,17 @@ theorem unique_file_survives_composition (own giverId : Db) (place at : Nat)
   exact ⟨name, (exactSource name).mpr visible, fun other visible => unique other ((exactSource other).mp visible)⟩
 
 theorem donated_tainted_file_needs_the_latest_erase_witness {own giverId : Db}
-    {life : Life Db} {homeErase giverErase : Option Nat} {at : Nat}
+    {life : Life Db} {homeErase giverErase : Option Nat} {«at» : Nat}
     (tainted : eraseTaints giverErase life giverId none) :
     ∃ erase, laterErase homeErase giverErase = some erase ∧
-      ∀ witness, eraseTaints (some erase) (newLife own giverId at giverErase life) own witness ↔
+      ∀ witness, eraseTaints (some erase) (newLife own giverId «at» giverErase life) own witness ↔
         witness ≠ some erase := by
   obtain ⟨giverEnd, bound, taintedAt⟩ := tainted
   have positive : 0 < giverEnd := by
     have denied : ¬ giverEnd ≤ admittedIn life giverId := fun h => taintedAt (.inl h)
     omega
   obtain ⟨erase, latest, order⟩ := laterErase_right homeErase giverEnd
-  have admission : admittedIn (newLife own giverId at giverErase life) own = 0 := by
+  have admission : admittedIn (newLife own giverId «at» giverErase life) own = 0 := by
     simp [newLife, admittedIn, show eraseTaints giverErase life giverId none from ⟨giverEnd, bound, taintedAt⟩]
   refine ⟨erase, ?_, ?_⟩
   · rw [bound]
@@ -578,12 +579,12 @@ def publicationRefusal (own : Db) (base : Nat) (pending : List (Nat × (Cell →
       admittedIn entry.life own < place ∧ ∃ cell, entry.owned cell = true ∧ moved cell = true then some .mergePending
   else none
 
-theorem changed_mask_refuses_stale_input {own : Db} {entry : Listing Db Cell} {base at : Nat}
+theorem changed_mask_refuses_stale_input {own : Db} {entry : Listing Db Cell} {base «at» : Nat}
     {mask : Cell → Bool} {pending : List (Nat × (Cell → Bool))}
-    (changed : mask ≠ entry.owned) (stale : base < at) :
-    publicationRefusal own base pending (withMask entry mask at) = some .inputMaskChanged := by
-  have stamped : ∃ stamp, (withMask entry mask at).maskAt = some stamp ∧ base < stamp :=
-    ⟨at, by simp [withMask, changed], stale⟩
+    (changed : mask ≠ entry.owned) (stale : base < «at») :
+    publicationRefusal own base pending (withMask entry mask «at») = some .inputMaskChanged := by
+  have stamped : ∃ stamp, (withMask entry mask «at»).maskAt = some stamp ∧ base < stamp :=
+    ⟨«at», by simp [withMask, changed], stale⟩
   simp [publicationRefusal, stamped]
 
 theorem pending_place_refuses_older_input_at_a_moved_cell {own : Db} {entry : Listing Db Cell}

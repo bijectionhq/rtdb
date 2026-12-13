@@ -86,12 +86,12 @@ theorem a_step_never_lowers_the_epoch (s : Stream) (event : Event) : s.epoch ≤
     by_cases current : e = s.epoch
     · have stepped : s.step (.arrive e v) = { s with landed := s.landed ++ [(e, v)] } := by
         simp only [Stream.step]
-        rw [if_pos current]
+        rw [ite_eq_left current]
       rw [stepped]
       exact Nat.le_refl _
     · have stepped : s.step (.arrive e v) = s := by
         simp only [Stream.step]
-        rw [if_neg current]
+        rw [ite_eq_right current]
       rw [stepped]
       exact Nat.le_refl _
   | fence => exact Nat.le_succ _
@@ -104,7 +104,7 @@ theorem a_step_after_the_fence_adds_no_old_frame {s : Stream} {e : Nat} (fenced 
     by_cases current : e' = s.epoch
     · have stepped : s.step (.arrive e' v) = { s with landed := s.landed ++ [(e', v)] } := by
         simp only [Stream.step]
-        rw [if_pos current]
+        rw [ite_eq_left current]
       rw [stepped]
       have other : ¬ e' = e := by
         intro same
@@ -113,7 +113,7 @@ theorem a_step_after_the_fence_adds_no_old_frame {s : Stream} {e : Nat} (fenced 
       simp [readEnd, other]
     · have stepped : s.step (.arrive e' v) = s := by
         simp only [Stream.step]
-        rw [if_neg current]
+        rw [ite_eq_right current]
       rw [stepped]
   | fence => rfl
 
@@ -163,14 +163,14 @@ theorem a_request_is_answered_by_a_receipt_iff_its_frame_landed (receipts : List
     by_cases found : (version, key) ∈ receipts
     · exact found
     · unfold answer at answered
-      rw [if_neg found] at answered
+      rw [ite_eq_right found] at answered
       cases answered
   · intro found
     unfold answer
-    rw [if_pos found]
+    rw [ite_eq_left found]
   · intro missing
     unfold answer
-    rw [if_neg missing]
+    rw [ite_eq_right missing]
 
 /-- (b) The writer holds the fence's epoch, `epoch + 1`, which is the current one: its next batch is not stale. -/
 theorem the_writer_holds_the_current_epoch {s : Stream} {e : Nat} (current : s.epoch = e) :
@@ -189,13 +189,13 @@ theorem no_granted_version_is_outstanding_after_the_fence {h h' : Home} {shard t
   intro g hg mem
   simp only [Home.step] at fenced
   by_cases taken : through ≤ h.last
-  · rw [if_pos taken] at fenced
+  · rw [ite_eq_left taken] at fenced
     have same := Option.some.inj fenced
     rw [← same] at mem
     have kept : g ∈ upd h.outstanding shard ((h.outstanding shard).filter (fun x => decide (through < x))) shard := mem
     rw [upd_self, List.mem_filter] at kept
     exact absurd (of_decide_eq_true kept.2) (Nat.not_lt.mpr (below g hg))
-  · rw [if_neg taken] at fenced
+  · rw [ite_eq_right taken] at fenced
     cases fenced
 
 /-! ## Home's own writer: its marker settles its end, and its unlanded versions are released -/
@@ -236,7 +236,7 @@ theorem nothing_lands_once_home_settled :
       | lands vs =>
         have e : s.step (.lands vs) = s := by
           simp only [HomeStream.step]
-          rw [if_pos h]
+          rw [ite_eq_left h]
         rw [e]
         exact ⟨rfl, h⟩
       | commits => exact ⟨rfl, rfl⟩
@@ -272,9 +272,9 @@ theorem upTo_has (through g : Nat) (le : g ≤ through) :
         · exact h
       have ih := upTo_has through g le os h'
       by_cases c : o ≤ through
-      · simp only [upTo, if_pos c, inB, Bool.or_eq_true]
+      · simp only [upTo, ite_eq_left c, inB, Bool.or_eq_true]
         exact Or.inr ih
-      · simp only [upTo, if_neg c]
+      · simp only [upTo, ite_eq_right c]
         exact ih
 
 /-- `Home::release` only removes. -/
@@ -284,10 +284,10 @@ theorem release_keeps_only (vs : List Nat) (v : Nat) :
   | o :: os => fun h => by
     simp only [release] at h
     by_cases c : inB o vs = true
-    · rw [if_pos c] at h
+    · rw [ite_eq_left c] at h
       have rest := release_keeps_only vs v os h
       simp [inB, rest]
-    · rw [if_neg c] at h
+    · rw [ite_eq_right c] at h
       simp only [inB, Bool.or_eq_true] at h ⊢
       rcases h with h | h
       · exact Or.inl h

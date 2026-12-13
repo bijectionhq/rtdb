@@ -72,7 +72,7 @@ theorem chains_compose (link : D → D → D) (ev : Nat → D) (c : D) (lo p q :
 /-! ## One flush -/
 
 /-- The chain `append_rooted` seals for a `RootPublish` at `p` (covering `p − 1`) from the anchor `(c0, from)`. -/
-def seal (link : D → D → D) (ev : Nat → D) (anchor : D × Nat) (p : Nat) : D :=
+def «seal» (link : D → D → D) (ev : Nat → D) (anchor : D × Nat) (p : Nat) : D :=
   chainThrough link ev anchor.1 anchor.2 (p - 1)
 
 /-- `FlushRead::chain_at(through)` from the newest root's `(chain, through + 1)`. -/
@@ -80,14 +80,14 @@ def chainAt (link : D → D → D) (ev : Nat → D) (newest : D × Nat) (through
   chainThrough link ev newest.1 newest.2 through
 
 /-- After a flush the anchor is the sealed chain and the `RootPublish`'s position. -/
-def afterFlush (link : D → D → D) (ev : Nat → D) (anchor : D × Nat) (p : Nat) : D × Nat := (seal link ev anchor p, p)
+def afterFlush (link : D → D → D) (ev : Nat → D) (anchor : D × Nat) (p : Nat) : D × Nat := («seal» link ev anchor p, p)
 
 theorem the_sealed_chain_is_chain_at_the_beacon (link : D → D → D) (ev : Nat → D) (anchor : D × Nat) (p : Nat) :
-    seal link ev anchor p = chainAt link ev anchor (p - 1) := rfl
+    «seal» link ev anchor p = chainAt link ev anchor (p - 1) := rfl
 
 /-- The anchor after a flush is the new root's `(chain, through + 1)`, the one `chain_from` reads off it. -/
 theorem the_anchor_is_the_new_root_s (link : D → D → D) (ev : Nat → D) (anchor : D × Nat) (p : Nat) (hp : 1 ≤ p) :
-    afterFlush link ev anchor p = (seal link ev anchor p, (p - 1) + 1) := by
+    afterFlush link ev anchor p = («seal» link ev anchor p, (p - 1) + 1) := by
   simp only [afterFlush]
   congr 1
   omega
@@ -112,7 +112,7 @@ theorem every_root_s_chain_is_the_log_s_chain_at_its_beacon (link : D → D → 
   | p :: rest, a, hf, ha, hasc => by
     have hp : a.2 ≤ p := hasc.1
     have hnext : (afterFlush link ev a p).1 = chainThrough link ev c0 from0 ((afterFlush link ev a p).2 - 1) := by
-      simp only [afterFlush, seal]
+      simp only [afterFlush, «seal»]
       rw [ha]
       exact chains_compose link ev c0 from0 a.2 p (by omega) hf hp
     have := every_root_s_chain_is_the_log_s_chain_at_its_beacon link ev c0 from0 h0 rest (afterFlush link ev a p)
@@ -165,31 +165,31 @@ def link (c e : Nat) : Nat := c + e + 1
 def ev (i : Nat) : Nat := i
 
 /-- From the seed 0 at position 1, a root at 4 seals the chain over frames 1, 2 and 3 (its beacon at 3). -/
-theorem the_root_at_four_seals_frames_one_to_three : seal link ev (0, 1) 4 = 9 := by decide
+theorem the_root_at_four_seals_frames_one_to_three : «seal» link ev (0, 1) 4 = 9 := by decide
 
 /-- Mutation: the `RootPublish` keeps `chain: [0; 32]`. -/
-theorem an_unsealed_root_differs : (0 : Nat) ≠ seal link ev (0, 1) 4 := by decide
+theorem an_unsealed_root_differs : (0 : Nat) ≠ «seal» link ev (0, 1) 4 := by decide
 
 /-- Mutation: linking from the beacon's successor (through `p − 2`) drops the beacon's evidence. -/
-theorem dropping_the_beacon_differs : chainThrough link ev 0 1 (4 - 2) ≠ seal link ev (0, 1) 4 := by decide
+theorem dropping_the_beacon_differs : chainThrough link ev 0 1 (4 - 2) ≠ «seal» link ev (0, 1) 4 := by decide
 
 /-- Mutation: after the first root the anchor keeps its old position, so the second root links frames 1 to 3 again. With
 the anchor moved, the second root's chain is the log's chain at its beacon. -/
 theorem a_stale_anchor_relinks_the_first_root_s_frames :
-    chainThrough link ev (seal link ev (0, 1) 4) 1 (6 - 1) ≠ seal link ev (afterFlush link ev (0, 1) 4) 6 ∧
-      seal link ev (afterFlush link ev (0, 1) 4) 6 = chainThrough link ev 0 1 (6 - 1) := by
+    chainThrough link ev («seal» link ev (0, 1) 4) 1 (6 - 1) ≠ «seal» link ev (afterFlush link ev (0, 1) 4) 6 ∧
+      «seal» link ev (afterFlush link ev (0, 1) 4) 6 = chainThrough link ev 0 1 (6 - 1) := by
   decide
 
 /-- Ablation: an anchor never moved from the seed gives the same chain, by composition; it only reads the whole log,
 which fails once the log is trimmed. -/
 theorem a_frozen_seed_anchor_gives_the_same_chain :
-    seal link ev (0, 1) 6 = seal link ev (afterFlush link ev (0, 1) 4) 6 := by
+    «seal» link ev (0, 1) 6 = «seal» link ev (afterFlush link ev (0, 1) 4) 6 := by
   decide
 
 /-- Mutation: the `RootPublish` goes in the same append as its records; the chain read before that append sees only the
 frames durable before the group (here frame 1 of a group at 2 and 3), not its records. -/
 theorem sealing_before_the_records_land_misses_them :
-    chainThrough link ev 0 1 (2 - 1) ≠ seal link ev (0, 1) 4 := by
+    chainThrough link ev 0 1 (2 - 1) ≠ «seal» link ev (0, 1) 4 := by
   decide
 
 end Controls

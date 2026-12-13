@@ -335,7 +335,7 @@ theorem no_event_arms_a_version (g : Gate) (e : Event) : ∀ v ∈ (step g e).ar
   intro v hv
   have kept : v ∈ settle g.armed (settled g.outstanding e) := hv
   unfold settle at kept
-  exact List.mem_of_mem_filter kept
+  exact (List.mem_filter.mp kept).1
 
 theorem a_granted_global_shuts_the_gate (v : Nat) (g : Gate) {shard : Nat} (notHome : shard ≠ home) :
     mayGrant shard (arm v g).armed = false :=
@@ -642,7 +642,7 @@ theorem a_read_back_keeps_the_shipped_list_in_version_order {globals : List Nat}
 theorem a_found_frame_that_ships_is_shipped (globals : List Nat) (v : Nat) {shipsAt : Nat → Bool}
     (shipping : shipsAt v = true) : v ∈ recoverGlobals globals v .found shipsAt := by
   show v ∈ (if shipsAt v then insRecovered v globals else globals)
-  rw [if_pos shipping]
+  rw [ite_eq_left shipping]
   unfold insRecovered
   split
   · assumption

@@ -74,17 +74,17 @@ theorem walk_known_covers {last : Nat} :
     intro through gathered edges known p low high
     simp only [walk] at known
     by_cases skipped : range.last < through
-    · rw [if_pos skipped] at known
+    · rw [ite_eq_left skipped] at known
       obtain ⟨found, member, covers⟩ := more known p low high
       exact ⟨found, List.mem_cons.mpr (Or.inr member), covers⟩
-    · rw [if_neg skipped] at known
+    · rw [ite_eq_right skipped] at known
       by_cases gap : through < range.first
-      · rw [if_pos gap] at known
+      · rw [ite_eq_left gap] at known
         simp at known
-      · rw [if_neg gap] at known
+      · rw [ite_eq_right gap] at known
         by_cases ends : last ≤ range.last
         · exact ⟨range, List.mem_cons.mpr (Or.inl rfl), by omega, by omega⟩
-        · rw [if_neg ends] at known
+        · rw [ite_eq_right ends] at known
           by_cases inside : p ≤ range.last
           · exact ⟨range, List.mem_cons.mpr (Or.inl rfl), by omega, inside⟩
           · obtain ⟨found, member, covers⟩ := more known p (by omega) high
@@ -107,7 +107,7 @@ theorem walk_known_keeps_edges {last : Nat} :
     have fromRange : ∀ other ∈ rest, apartRanges range other := (List.pairwise_cons.mp apart).1
     simp only [walk] at known
     by_cases skipped : range.last < through
-    · rw [if_pos skipped] at known
+    · rw [ite_eq_left skipped] at known
       obtain ⟨kept, later⟩ := more restApart known
       refine ⟨kept, ?_⟩
       intro other member p low high first lastBound e row
@@ -116,13 +116,13 @@ theorem walk_known_keeps_edges {last : Nat} :
         exfalso
         omega
       · exact later other member p low high first lastBound e row
-    · rw [if_neg skipped] at known
+    · rw [ite_eq_right skipped] at known
       by_cases gap : through < range.first
-      · rw [if_pos gap] at known
+      · rw [ite_eq_left gap] at known
         simp at known
-      · rw [if_neg gap] at known
+      · rw [ite_eq_right gap] at known
         by_cases ends : last ≤ range.last
-        · rw [if_pos ends] at known
+        · rw [ite_eq_left ends] at known
           simp only [Option.some.injEq] at known
           subst known
           refine ⟨fun e mem => List.mem_append.mpr (Or.inl mem), ?_⟩
@@ -135,7 +135,7 @@ theorem walk_known_keeps_edges {last : Nat} :
               omega
             · exfalso
               omega
-        · rw [if_neg ends] at known
+        · rw [ite_eq_right ends] at known
           obtain ⟨kept, later⟩ := more restApart known
           refine ⟨fun e mem => kept e (List.mem_append.mpr (Or.inl mem)), ?_⟩
           intro other member p low high first lastBound e row
@@ -154,7 +154,7 @@ theorem known_coverage_is_contiguous {ranges : List (Range Edge)} {first last : 
   intro p low high
   have ordered : ¬ last < first := by omega
   unfold covered at known
-  rw [if_neg ordered] at known
+  rw [ite_eq_right ordered] at known
   exact walk_known_covers known p low high
 
 /-- A requested coordinate outside every certified range makes the lookup unknown. -/
@@ -176,7 +176,7 @@ theorem known_coverage_keeps_every_in_range_edge {ranges : List (Range Edge)} {f
   intro range member p low high
   have ordered : ¬ last < first := by omega
   unfold covered at known
-  rw [if_neg ordered] at known
+  rw [ite_eq_right ordered] at known
   exact (walk_known_keeps_edges apart known).2 range member p low high
 
 /-- Two adjacent certified ranges compose into one known lookup across both. -/
@@ -192,7 +192,7 @@ theorem adjacent_ranges_compose (left right : Range Edge) (nonempty : left.first
   have n5 : ¬ right.last < left.last + 1 := by omega
   have n6 : ¬ left.last + 1 < right.first := by omega
   have y7 : right.last ≤ right.last := Nat.le_refl _
-  simp only [covered, walk, if_neg n1, if_neg n2, if_neg n3, if_neg n4, if_neg n5, if_neg n6, if_pos y7]
+  simp only [covered, walk, ite_eq_right n1, ite_eq_right n2, ite_eq_right n3, ite_eq_right n4, ite_eq_right n5, ite_eq_right n6, ite_eq_left y7]
 
 /-- The mutant that drops the gap test: it gathers from a range that starts after the current coordinate. -/
 def walkWithoutGapTest (last : Nat) : Nat → List Edge → List (Range Edge) → Option (List Edge)
@@ -244,10 +244,10 @@ theorem complete_intake_is_certified_at_the_exact_cut {certified : Certified Src
     obtain ⟨cut, listed⟩ := pair
     simp only [stored] at inventory
     by_cases same : cut = head
-    · rw [if_pos same] at inventory
+    · rw [ite_eq_left same] at inventory
       simp only [Option.some.injEq] at inventory
-      rw [stored, same, inventory]
-    · rw [if_neg same] at inventory
+      rw [same, inventory]
+    · rw [ite_eq_right same] at inventory
       simp at inventory
 
 /-- An intake certificate at a different cut cannot authorize disposal at the head. -/

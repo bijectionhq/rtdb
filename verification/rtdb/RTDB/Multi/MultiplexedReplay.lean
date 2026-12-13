@@ -298,7 +298,7 @@ theorem an_admitted_frame_lies_above_its_stream_s_last {scope : Scope} {through 
   refine ⟨above, ?_⟩
   show bumped st.last f.stream.ordinal f.version f.stream.ordinal = some f.version
   unfold bumped
-  rw [if_pos rfl]
+  rw [ite_eq_left rfl]
 
 theorem the_epoch_check_names_the_shard_s_current_epoch_and_home_s (p : Placement) (writer s epoch homeEpoch : Nat) :
     checkEpochs p writer (.shard s epoch homeEpoch) = true ↔ homeEpoch = writer ∧ p.epochs s = some epoch := by
@@ -310,7 +310,7 @@ theorem a_fresh_frame_off_its_current_epochs_is_refused (scope : Scope) (through
   have c : true = true ∧ rooted through f.version = false ∧ checkEpochs st.placement f.entryEpoch f.stream = false :=
     ⟨rfl, fresh, stale⟩
   unfold step stepWith
-  rw [if_pos c]
+  rw [ite_eq_left c]
 
 theorem an_admitted_fresh_frame_names_its_current_epochs {scope : Scope} {through : Option Nat} {st st' : State}
     {f : Frame} (h : step scope through st f = some st') (fresh : rooted through f.version = false) :
@@ -349,9 +349,9 @@ theorem placeOf_in_every_scope (scope : Scope) (f : Frame) (homeOnly : f.stream 
     | shard k =>
       show placeOf (if k = s then Folds.all else Folds.nothing) f.record = none
       by_cases hk : k = s
-      · rw [if_pos hk]
+      · rw [ite_eq_left hk]
         exact none_
-      · rw [if_neg hk]
+      · rw [ite_eq_right hk]
         rfl
 
 /-- Every scope's replay holds the placement map home's stream leaves, so the epoch check (V9) reads the same map in
@@ -421,7 +421,7 @@ theorem another_stream_s_frame_folds_nothing (scope : Scope) (through : Option N
       | shard k =>
         show (if k = s then Folds.all else Folds.nothing) = .nothing
         have ne : k ≠ s := fun c => notOwn (by subst c; rfl)
-        rw [if_neg ne]
+        rw [ite_eq_right ne]
   unfold contribution contributionWith
   rw [nothing]
   simp [selected]
@@ -465,7 +465,7 @@ theorem home_folds_no_other_stream (s e he : Nat) : folds true .home (.shard s e
 
 theorem a_shard_folds_its_own_stream_whole (k e he : Nat) : folds true (.shard k) (.shard k e he) = .all := by
   show (if k = k then Folds.all else Folds.nothing) = .all
-  rw [if_pos rfl]
+  rw [ite_eq_left rfl]
 
 theorem a_shard_folds_home_s_stream_through_its_globals (k : Nat) : folds true (.shard k) .home = .global := rfl
 
@@ -485,7 +485,7 @@ theorem a_whole_fold_is_of_the_scope_s_own_stream (scope : Scope) (s : Stream) (
       · exact hk.symm
       · have n : folds true (.shard k) (.shard a b c) = .nothing := by
           show (if k = a then Folds.all else Folds.nothing) = .nothing
-          rw [if_neg hk]
+          rw [ite_eq_right hk]
         rw [n] at h
         cases h
 
@@ -507,10 +507,10 @@ theorem a_step_keeps_the_decided_versions_increasing {scope : Scope} {through : 
     obtain ⟨l, hl0, hvl⟩ := bound v hv
     unfold bumped
     by_cases ho : scope.own = f.stream.ordinal
-    · rw [if_pos ho]
+    · rw [ite_eq_left ho]
       rw [ho] at hl0
       exact ⟨f.version, rfl, Nat.le_of_lt (Nat.lt_of_le_of_lt hvl (above l hl0))⟩
-    · rw [if_neg ho]
+    · rw [ite_eq_right ho]
       exact ⟨l, hl0, hvl⟩
   unfold Ordered
   by_cases c : rooted through f.version = false ∧ folds true scope f.stream = .all ∧ f.record.isTx = true
@@ -518,13 +518,13 @@ theorem a_step_keeps_the_decided_versions_increasing {scope : Scope} {through : 
     have grown : (advanced (folds true scope) through st f (bumped st.last f.stream.ordinal f.version) placement).decided =
         st.decided ++ [f.version] := by
       unfold advanced
-      exact if_pos c
+      exact ite_eq_left c
     have lastOwn :
         (advanced (folds true scope) through st f (bumped st.last f.stream.ordinal f.version) placement).last scope.own =
           some f.version := by
       show bumped st.last f.stream.ordinal f.version scope.own = some f.version
       unfold bumped
-      rw [if_pos ho.symm]
+      rw [ite_eq_left ho.symm]
     refine ⟨?_, ?_⟩
     · rw [grown, List.pairwise_append]
       refine ⟨pw, by simp, ?_⟩
@@ -545,7 +545,7 @@ theorem a_step_keeps_the_decided_versions_increasing {scope : Scope} {through : 
   · have kept : (advanced (folds true scope) through st f (bumped st.last f.stream.ordinal f.version) placement).decided =
         st.decided := by
       unfold advanced
-      exact if_neg c
+      exact ite_eq_right c
     refine ⟨?_, ?_⟩
     · rw [kept]
       exact pw

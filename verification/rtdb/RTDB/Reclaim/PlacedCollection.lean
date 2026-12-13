@@ -69,7 +69,7 @@ theorem unknown_coverage_never_permits_removal (key : Key) :
 
 theorem decision_of_live {h : History Key Digest} {through : Option Nat} {anchor : Option (Nat × Digest)}
     (live : ¬ h.disposed = true) : decision (some h) through anchor = liveDecision h through anchor :=
-  if_neg live
+  ite_eq_right live
 
 /-- Every removal a pass performs is either of a recorded disposal, or certified by known coverage at the
 newest root's exact anchor and missed by every replica frame after it. -/
@@ -94,10 +94,10 @@ theorem a_permitted_removal_is_disposed_or_known {history : Option (History Key 
         | none => exact False.elim live
         | some root =>
           by_cases known : collectionKnown h root cut
-          · have same : liveDecision h (some cut) (some root) = .live h root.1 cut := if_pos known
+          · have same : liveDecision h (some cut) (some root) = .live h root.1 cut := ite_eq_left known
             rw [same] at live
             exact Or.inr ⟨h, cut, root, rfl, by simpa using disposed, rfl, rfl, known, live⟩
-          · have same : liveDecision h (some cut) (some root) = .unknown := if_neg known
+          · have same : liveDecision h (some cut) (some root) = .unknown := ite_eq_right known
             rw [same] at live
             exact False.elim live
 
@@ -142,7 +142,7 @@ theorem the_unknown_branch_mutant_removes_without_evidence (h : History Key Dige
   have undisposed : ¬ h.disposed = true := by simp [live]
   have same : decision (some h) (some cut) (some root) = .unknown := by
     rw [decision_of_live undisposed]
-    exact if_neg unknown
+    exact ite_eq_right unknown
   rw [same]
   exact ⟨True.intro, unknown_coverage_never_permits_removal key⟩
 

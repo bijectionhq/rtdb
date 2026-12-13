@@ -88,10 +88,10 @@ theorem an_accepted_frame_keeps_its_shape (b : CopiedBody) (accepted : copiedAcc
 theorem a_copied_frame_never_drops_a_record (b c : CopiedBody) (copied : copiedFrameShape b = some c) : c = b := by
   unfold copiedFrameShape at copied
   by_cases accepted : copiedAccepts b = true
-  · rw [if_pos accepted] at copied
+  · rw [ite_eq_left accepted] at copied
     cases copied
     exact an_accepted_frame_keeps_its_shape b accepted
-  · rw [if_neg accepted] at copied
+  · rw [ite_eq_right accepted] at copied
     cases copied
 
 theorem decoding_a_copied_tail_gives_back_its_frames (accepts : Frame α → Prop) (encode : Frame α → β)

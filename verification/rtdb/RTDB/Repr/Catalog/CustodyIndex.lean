@@ -55,8 +55,8 @@ def join (left right : Index) : Index :=
 
 theorem index_of_records (groups : List Group) : Records groups (indexOf groups) := by
   by_cases wide : maxListed < (distinct groups).length
-  · simpa only [indexOf, if_pos wide, Records] using wide
-  · simp only [indexOf, if_neg wide, Records]
+  · simpa only [indexOf, ite_eq_left wide, Records] using wide
+  · simp only [indexOf, ite_eq_right wide, Records]
     exact ⟨distinct_nodup groups, Nat.le_of_not_gt wide, fun group => mem_distinct group groups⟩
 
 private theorem records_congr {left right : List Group} {index : Index}
@@ -64,7 +64,7 @@ private theorem records_congr {left right : List Group} {index : Index}
     Records right index := by
   cases index with
   | none =>
-    have length := distinct_length_mono (left := left) (right := right) (fun member => (same _).mp member)
+    have length := distinct_length_mono (left := left) (right := right) (fun group member => (same group).mp member)
     exact Nat.lt_of_lt_of_le recorded length
   | some listed =>
     exact ⟨recorded.1, recorded.2.1, fun group => (recorded.2.2 group).trans (same group)⟩
@@ -75,11 +75,11 @@ theorem join_records {left right : List Group} {leftIndex rightIndex : Index}
   cases leftIndex with
   | none =>
     cases rightIndex <;>
-      exact Nat.lt_of_lt_of_le leftRecorded (distinct_length_mono (List.mem_append_left right))
+      exact Nat.lt_of_lt_of_le leftRecorded (distinct_length_mono (fun _ member => List.mem_append_left right member))
   | some leftListed =>
     cases rightIndex with
     | none =>
-      exact Nat.lt_of_lt_of_le rightRecorded (distinct_length_mono (List.mem_append_right left))
+      exact Nat.lt_of_lt_of_le rightRecorded (distinct_length_mono (fun _ member => List.mem_append_right left member))
     | some rightListed =>
       apply records_congr (index_of_records (leftListed ++ rightListed))
       intro group
@@ -269,7 +269,7 @@ def BoundedIndex.exclusions : BoundedIndex → List Group
 
 def BoundedIndex.mayHold (index : BoundedIndex) (group : Group) : Prop :=
   match index with
-  | .listed listed => group ∈ listed
+  | .listed groups => group ∈ groups
   | .any excluded => group ∉ excluded
 
 def BoundedIndex.bounded (index : BoundedIndex) : Prop := index.groups.length ≤ maxListed
@@ -325,8 +325,8 @@ theorem with_covers_new_and_existing_groups (index : BoundedIndex) (added group 
 
 def BoundedIndex.join : BoundedIndex → BoundedIndex → BoundedIndex
   | .listed left, .listed right => measured (indexOf (left ++ right))
-  | .listed listed, .any excluded | .any excluded, .listed listed =>
-    .any (excluded.filter fun group => decide (group ∉ listed))
+  | .listed groups, .any excluded | .any excluded, .listed groups =>
+    .any (excluded.filter fun group => decide (group ∉ groups))
   | .any left, .any right => .any (left.filter fun group => decide (group ∈ right))
 
 theorem join_covers_both (left right : BoundedIndex) (group : Group)
@@ -372,7 +372,7 @@ theorem join_bounded {left right : BoundedIndex} (leftBound : left.bounded) (rig
 
 def BoundedIndex.filtered (index : BoundedIndex) (groups : List Group) : BoundedIndex :=
   match index with
-  | .listed listed => .listed listed
+  | .listed members => .listed members
   | .any excluded => anyExcluding (excluded ++ groups)
 
 def writtenFile (pages : List (List Group)) (masked : List Group) : BoundedIndex :=
@@ -394,8 +394,12 @@ theorem written_file_covers_every_row_group (pages : List (List Group)) (masked 
     (present : group ∈ pages.flatMap id) : (writtenFile pages masked).mayHold group := by
   cases index : fileIndex pages with
   | none =>
+    rw [writtenFile, index]
     intro excluded
-    exact maskApplied group present (written_file_exclusions_were_masked pages masked group excluded)
+    have excludedInFile : group ∈ (writtenFile pages masked).exclusions := by
+      rw [writtenFile, index]
+      exact excluded
+    exact maskApplied group present (written_file_exclusions_were_masked pages masked group excludedInFile)
   | some listed =>
     have covered := file_never_omits_group pages group present
     rw [index] at covered
@@ -424,11 +428,11 @@ def readSummary : Summary → Option BoundedIndex
 theorem summary_preserves_a_valid_index (index : BoundedIndex) (valid : wireValid index.groups) :
     readSummary (writeSummary index) = some index := by
   cases index with
-  | listed listed => exact if_pos valid
+  | listed listed => exact ite_eq_left valid
   | any excluded =>
     cases excluded with
     | nil => rfl
-    | cons first rest => exact if_pos ⟨by simp, valid⟩
+    | cons first rest => exact ite_eq_left ⟨by simp, valid⟩
 
 def fileSummaryIndex (summary : Option Summary) : BoundedIndex :=
   (summary.bind readSummary).getD (.any [])

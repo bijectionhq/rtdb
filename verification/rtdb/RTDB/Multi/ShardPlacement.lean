@@ -110,20 +110,20 @@ theorem mem_out {s e : Nat} {r r' : Range} (h : r' ∈ out s e r) :
     (¬ (r.start < e ∧ s < r.stop) ∧ r' = r) := by
   unfold out at h
   by_cases ho : r.start < e ∧ s < r.stop
-  · rw [if_pos ho] at h
+  · rw [ite_eq_left ho] at h
     refine Or.inl ⟨ho.1, ho.2, ?_⟩
     rcases List.mem_append.mp h with h | h
     · by_cases h1 : r.start < s
-      · rw [if_pos h1, List.mem_singleton] at h
+      · rw [ite_eq_left h1, List.mem_singleton] at h
         exact Or.inl ⟨h1, h⟩
-      · rw [if_neg h1] at h
+      · rw [ite_eq_right h1] at h
         exact absurd h (by simp)
     · by_cases h2 : e < r.stop
-      · rw [if_pos h2, List.mem_singleton] at h
+      · rw [ite_eq_left h2, List.mem_singleton] at h
         exact Or.inr ⟨h2, h⟩
-      · rw [if_neg h2] at h
+      · rw [ite_eq_right h2] at h
         exact absurd h (by simp)
-  · rw [if_neg ho, List.mem_singleton] at h
+  · rw [ite_eq_right ho, List.mem_singleton] at h
     exact Or.inr ⟨ho, h⟩
 
 theorem out_sub {s e : Nat} {r r' : Range} (h : r' ∈ out s e r) :
@@ -144,21 +144,21 @@ theorem out_complete {s e p : Nat} {r : Range} (hc : covers r p) (hn : ¬ (s ≤
   unfold covers at hc
   unfold out
   by_cases ho : r.start < e ∧ s < r.stop
-  · rw [if_pos ho]
+  · rw [ite_eq_left ho]
     by_cases hp : p < s
     · have h1 : r.start < s := by omega
       refine ⟨⟨r.start, s, r.shard⟩, List.mem_append.mpr (Or.inl ?_), rfl, ?_⟩
-      · rw [if_pos h1]
+      · rw [ite_eq_left h1]
         exact List.mem_singleton.mpr rfl
       · simp only [covers]
         omega
     · have h2 : e < r.stop := by omega
       refine ⟨⟨e, r.stop, r.shard⟩, List.mem_append.mpr (Or.inr ?_), rfl, ?_⟩
-      · rw [if_pos h2]
+      · rw [ite_eq_left h2]
         exact List.mem_singleton.mpr rfl
       · simp only [covers]
         omega
-  · rw [if_neg ho]
+  · rw [ite_eq_right ho]
     exact ⟨r, List.mem_singleton.mpr rfl, rfl, hc⟩
 
 theorem out_unique {s e p : Nat} {r r₁ r₂ : Range} (hse : s < e) (h₁ : r₁ ∈ out s e r) (h₂ : r₂ ∈ out s e r)
@@ -235,9 +235,9 @@ theorem owns_append {a b : List Range} {p k : Nat} : owns (a ++ b) p k ↔ owns 
 theorem mem_inserted {s e shard : Nat} {r : Range} (m : r ∈ inserted s e shard) : shard ≠ 0 ∧ r = ⟨s, e, shard⟩ := by
   unfold inserted at m
   by_cases h0 : shard = 0
-  · rw [if_pos h0] at m
+  · rw [ite_eq_left h0] at m
     exact absurd m (by simp)
-  · rw [if_neg h0, List.mem_singleton] at m
+  · rw [ite_eq_right h0, List.mem_singleton] at m
     exact ⟨h0, m⟩
 
 theorem inserted_owns {s e shard p k : Nat} :
@@ -252,7 +252,7 @@ theorem inserted_owns {s e shard p k : Nat} :
     exact ⟨h0, c.1, c.2, sh⟩
   · rintro ⟨h0, h1, h2, sh⟩
     unfold owns inserted
-    rw [if_neg h0]
+    rw [ite_eq_right h0]
     exact ⟨⟨s, e, shard⟩, List.mem_singleton.mpr rfl, by unfold covers; exact ⟨h1, h2⟩, sh⟩
 
 theorem step_owns {acc : List Range} {s e shard p k : Nat} :
@@ -334,7 +334,7 @@ theorem placeAll_ok {shard : Nat} {places : List Placed} :
     | home =>
       by_cases h0 : shard = 0
       · simp only [placeAll] at h
-        rw [if_pos h0] at h
+        rw [ite_eq_left h0] at h
         obtain ⟨s', p', f⟩ := ih h hs hp
         refine ⟨s', p', fun p k => ⟨fun hin => ?_, fun hout => ?_⟩⟩
         · simp only [inPlaces] at hin
@@ -342,15 +342,15 @@ theorem placeAll_ok {shard : Nat} {places : List Placed} :
         · simp only [inPlaces] at hout
           exact (f p k).2 hout
       · simp only [placeAll] at h
-        rw [if_neg h0] at h
+        rw [ite_eq_right h0] at h
         cases h
     | prefixes s e =>
       by_cases hes : e ≤ s
       · simp only [placeAll] at h
-        rw [if_pos hes] at h
+        rw [ite_eq_left hes] at h
         cases h
       · simp only [placeAll] at h
-        rw [if_neg hes] at h
+        rw [ite_eq_right hes] at h
         have hse : s < e := by omega
         obtain ⟨s', p', f⟩ := ih h (step_separate hse hs) (step_proper hse hp)
         refine ⟨s', p', fun p k => ⟨fun hin => ?_, fun hout => ?_⟩⟩
@@ -380,13 +380,13 @@ theorem a_place_folds_into_the_placement_map {m m' : Placement} {places : List P
     (shard ≠ 0 → ∀ cur, m.epochs shard = some cur → cur ≤ epoch) := by
   unfold place at h
   by_cases h1 : ver ≤ m.version
-  · rw [if_pos h1] at h
+  · rw [ite_eq_left h1] at h
     cases h
-  rw [if_neg h1] at h
+  rw [ite_eq_right h1] at h
   by_cases h2 : shard ≠ 0 ∧ ∃ cur, m.epochs shard = some cur ∧ epoch < cur
-  · rw [if_pos h2] at h
+  · rw [ite_eq_left h2] at h
     cases h
-  rw [if_neg h2] at h
+  rw [ite_eq_right h2] at h
   cases hr : placeAll shard places m.ranges with
   | error refused => simp [hr] at h
   | ok ranges =>
@@ -397,16 +397,16 @@ theorem a_place_folds_into_the_placement_map {m m' : Placement} {places : List P
       fun p k hout => (f p k).2 hout, ?_, ?_, ?_, ?_⟩
     · intro h0
       show (if shard = 0 then m.epochs else fun k => if k = shard then some epoch else m.epochs k) shard = some epoch
-      rw [if_neg h0]
+      rw [ite_eq_right h0]
       simp
     · intro h0
       show (if shard = 0 then m.epochs else fun k => if k = shard then some epoch else m.epochs k) = m.epochs
-      rw [if_pos h0]
+      rw [ite_eq_left h0]
     · intro k hk
       show (if shard = 0 then m.epochs else fun k => if k = shard then some epoch else m.epochs k) k = m.epochs k
       by_cases h0 : shard = 0
-      · rw [if_pos h0]
-      · rw [if_neg h0]
+      · rw [ite_eq_left h0]
+      · rw [ite_eq_right h0]
         simp [hk]
     · intro h0 cur hc
       exact (Nat.lt_or_ge epoch cur).resolve_left (fun hlt => h2 ⟨h0, cur, hc, hlt⟩)
@@ -472,16 +472,16 @@ theorem placeAll_refuses {shard : Nat} {places : List Placed} :
         obtain ⟨refused, hr⟩ := @ih acc hrest
         refine ⟨refused, ?_⟩
         simp only [placeAll]
-        rw [if_pos h0]
+        rw [ite_eq_left h0]
         exact hr
       · refine ⟨.homeStaysWithHome, ?_⟩
         simp only [placeAll]
-        rw [if_neg h0]
+        rw [ite_eq_right h0]
     | prefixes s e =>
       by_cases hes : e ≤ s
       · refine ⟨.emptyRange, ?_⟩
         simp only [placeAll]
-        rw [if_pos hes]
+        rw [ite_eq_left hes]
       · have hrest : ∃ x ∈ rest, bad shard x := by
           rcases List.mem_cons.mp hx with he | hx'
           · rw [he] at hb
@@ -491,14 +491,14 @@ theorem placeAll_refuses {shard : Nat} {places : List Placed} :
         obtain ⟨refused, hr⟩ := @ih (step acc s e shard) hrest
         refine ⟨refused, ?_⟩
         simp only [placeAll]
-        rw [if_neg hes]
+        rw [ite_eq_right hes]
         exact hr
 
 /-- (c) A `Place` at or below the map's version is refused. -/
 theorem a_place_at_or_below_the_map_s_version_is_refused {m : Placement} {places : List Placed}
     {shard epoch ver : Nat} (h : ver ≤ m.version) : place m places shard epoch ver = .error .order := by
   unfold place
-  rw [if_pos h]
+  rw [ite_eq_left h]
 
 /-- (c) V9: a `Place` naming an epoch below the shard's current one is refused. -/
 theorem a_lower_epoch_is_refused {m : Placement} {places : List Placed} {shard epoch ver cur : Nat}
@@ -506,18 +506,18 @@ theorem a_lower_epoch_is_refused {m : Placement} {places : List Placed} {shard e
     place m places shard epoch ver = .error .staleEpoch := by
   unfold place
   have hn : ¬ ver ≤ m.version := fun hle => Nat.lt_irrefl _ (Nat.lt_of_lt_of_le hv hle)
-  rw [if_neg hn, if_pos (show shard ≠ 0 ∧ ∃ cur, m.epochs shard = some cur ∧ epoch < cur from ⟨h0, cur, hc, hlt⟩)]
+  rw [ite_eq_right hn, ite_eq_left (show shard ≠ 0 ∧ ∃ cur, m.epochs shard = some cur ∧ epoch < cur from ⟨h0, cur, hc, hlt⟩)]
 
 /-- (c) A `Place` giving `Home` to a shard other than home, or naming an empty prefix range, is refused. -/
 theorem a_home_or_empty_range_is_refused {m : Placement} {places : List Placed} {shard epoch ver : Nat}
     (hx : ∃ x ∈ places, bad shard x) : ∃ refused, place m places shard epoch ver = .error refused := by
   unfold place
   by_cases h1 : ver ≤ m.version
-  · exact ⟨.order, by rw [if_pos h1]⟩
-  · rw [if_neg h1]
+  · exact ⟨.order, by rw [ite_eq_left h1]⟩
+  · rw [ite_eq_right h1]
     by_cases h2 : shard ≠ 0 ∧ ∃ cur, m.epochs shard = some cur ∧ epoch < cur
-    · exact ⟨.staleEpoch, by rw [if_pos h2]⟩
-    · rw [if_neg h2]
+    · exact ⟨.staleEpoch, by rw [ite_eq_left h2]⟩
+    · rw [ite_eq_right h2]
       obtain ⟨refused, hr⟩ := placeAll_refuses (acc := m.ranges) hx
       exact ⟨refused, by simp only [hr]⟩
 

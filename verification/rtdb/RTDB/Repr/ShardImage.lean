@@ -49,9 +49,9 @@ theorem a_recorded_frontier_differs_from_its_position (frontier : Version) (thro
   refine ⟨?_, by simp [recordFrontier]⟩
   intro recorded
   by_cases same : frontier = ⟨through⟩
-  · rw [recordFrontier, if_pos same] at recorded
+  · rw [recordFrontier, ite_eq_left same] at recorded
     cases recorded
-  · rw [recordFrontier, if_neg same] at recorded
+  · rw [recordFrontier, ite_eq_right same] at recorded
     exact same (Option.some.inj recorded)
 
 /-- One entry of the root of roots, as an exact read selects it. -/

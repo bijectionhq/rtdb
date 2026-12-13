@@ -52,8 +52,8 @@ theorem rolled_chain (token : Token) (head : Head) (chain : RollChain token.plac
     RollChain (token.rolled head).placedAt (token.rolled head).head := by
   by_cases allowed : CanRoll token.head head
   · have extended : RollChain token.placedAt head := RollChain.next chain allowed
-    simpa only [Token.rolled, if_pos allowed, Token.placedAt] using extended
-  · simp only [Token.rolled, if_neg allowed, Token.placed, Token.placedAt]
+    simpa only [Token.rolled, ite_eq_left allowed, Token.placedAt] using extended
+  · simp only [Token.rolled, ite_eq_right allowed, Token.placed, Token.placedAt]
     exact RollChain.initial
 
 theorem continues_minted_iff (current : Token) (minted : Head)
@@ -97,10 +97,10 @@ theorem roll_from_minted_iff (minted head : Head) :
       exact Or.inr allowed
     · intro _
       have rolled : (Token.placed minted).rolled head = ⟨head, .sameWriterRoll minted⟩ :=
-        if_pos allowed
+        ite_eq_left allowed
       rw [rolled]
       exact Or.inr rfl
-  · have fresh : (Token.placed minted).rolled head = Token.placed head := if_neg allowed
+  · have fresh : (Token.placed minted).rolled head = Token.placed head := ite_eq_right allowed
     simp only [fresh, fresh_continues_minted_iff, allowed, or_false]
 
 theorem fresh_head_refuses_an_earlier_placement (earlier : Token) (head : Head)
@@ -119,7 +119,8 @@ theorem fresh_head_refuses_an_earlier_placement (earlier : Token) (head : Head)
     · exact different (samePlacement.trans same.symm)
     · rcases changed with otherDatabase | advanced
       · exact otherDatabase ((congrArg Head.database samePlacement).trans later.1.symm)
-      · rw [congrArg Head.version samePlacement] at advanced
+      · have versions : head.version = earlier.placedAt.version := congrArg Head.version samePlacement
+        rw [versions] at advanced
         exact Nat.not_lt_of_ge (Nat.le_of_lt later.2) advanced
 
 private def rollWithoutDatabase (token : Token) (head : Head) : Token :=

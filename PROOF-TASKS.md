@@ -12,6 +12,23 @@ No prover runs until the final pass: a written task names its checker command in
 - status: todo
 - In `verification/rtdb/RTDB/Writer/AnchoredReceipts.lean`, change the source citation for `TableIids::at` from `keys/src/lineage.rs` to `value/src/id.rs`.
 
+## Restore-chain start binding with an independent oldest link
+
+- status: todo
+- obligation: The original `the_first_entry_is_bound_to_the_start` in `d3244e7ae5` claimed that a verified nonempty page from a head implies `start = .fromHead (some oldest)` for an independent implicit `oldest`.
+- reason: A verified singleton page starting from its opening link and ending at birth is a counterexample whenever `oldest` differs from the opening link.
+- The checked start-binding law ties the authenticated head to the actual opening link.
+- Any independent oldest-link assertion needs its own premise linking that value to the verified walk.
+
+## Published compaction and legacy point erasure refusals
+
+- status: todo
+- files: `verification/rtdb/RTDB/Repr/Catalog/Representation.lean` and `verification/rtdb/RTDB/System/Execution/Compaction.lean`.
+- obligation: The former `catalog_substitution_at_admitted_point` and `compacted_reread_keeps_admitted_point` required `(point.refuses earlierView ↔ reread.refuses laterView) ∧ (¬ point.refuses earlierView → ∀ event, point.wins earlierView event ↔ reread.wins laterView event)` under their original trace hypotheses.
+- reason: `fe3063f73d` removed `Point.refuses` when P11 changed point reads to erase-filtered winners.
+- The current applied trace tracks winner equality, which also holds for two views with no winners when only one view carries a later erase marker.
+- The checked winner laws cover the current observation, and reintroducing a refusal observation would require an explicit source-level contract and evidence for it.
+
 ## P1 Catalog per-file custody taint
 - status: written 38fb692767
 - files: `rust/crates/index/src/catalog/publish_step.rs` (`revocation_taints_input`, `revocation_witness_covers_input`; add their `spec fn`s and `verus_spec` ensures there), `verification/verus/catalog_publish/laws.rs`, `verification/verus/catalog_publish/area.json`; callers for context: `rust/crates/index/src/catalog/taint.rs` (`Revocation::taints`), `rust/crates/index/src/catalog/publish.rs` (`TableCat::decide_files`, `decide_derived`), `rust/crates/index/src/catalog/pages.rs` (`TableTries::of`, the `CatalogEvent::Revoke` step arm).

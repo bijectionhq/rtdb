@@ -59,7 +59,7 @@ theorem tail_across_is_the_stream_s_frames_in_range (homeVs ownVs : List Nat) (s
   unfold tailAcross
   congr 1
   · by_cases h : after < since
-    · rw [if_pos h]
+    · rw [ite_eq_left h]
       apply List.filter_congr
       intro v hv
       have hs : v ≤ since := homeBelow v hv
@@ -67,13 +67,13 @@ theorem tail_across_is_the_stream_s_frames_in_range (homeVs ownVs : List Nat) (s
         rw [Nat.min_def]
         split <;> constructor <;> intro _ <;> omega
       simp [inRange, hmin, hs]
-    · rw [if_neg h]
+    · rw [ite_eq_right h]
       refine (filter_nil_of homeVs (fun v hv => ?_)).symm
       have hs : v ≤ since := homeBelow v hv
       have hn : ¬ after < v := by omega
       simp [inRange, hn]
   · by_cases h : since < through
-    · rw [if_pos h]
+    · rw [ite_eq_left h]
       apply List.filter_congr
       intro v hv
       have hs : since < v := ownAbove v hv
@@ -81,7 +81,7 @@ theorem tail_across_is_the_stream_s_frames_in_range (homeVs ownVs : List Nat) (s
         rw [Nat.max_def]
         split <;> constructor <;> intro _ <;> omega
       simp [inRange, hmax, hs]
-    · rw [if_neg h]
+    · rw [ite_eq_right h]
       refine (filter_nil_of ownVs (fun v hv => ?_)).symm
       have hs : since < v := ownAbove v hv
       have hn : ¬ v ≤ through := by omega

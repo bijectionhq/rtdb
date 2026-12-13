@@ -92,7 +92,7 @@ theorem unavailable_witness_refuses (cutoff : Time) : ¬ accepted cutoff none :=
 theorem passing_any_missed_deadline_refuses {cutoff recorded lower : Time}
     (bounded : cutoff ≤ recorded) (late : recorded < lower) : ¬ accepted cutoff (some lower) := by
   rw [fresh_witness_uses_inclusive_aggregate_bound]
-  omega
+  exact Int.not_le.mpr (Int.lt_of_le_of_lt bounded late)
 
 theorem recorded_bound_matches_receipt (entry : Entry) (receiptMicros : Nat)
     (receipt : receiptMicros = entry.recordedMicros) :

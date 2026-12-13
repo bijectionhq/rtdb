@@ -260,13 +260,13 @@ theorem checks_refuses {issuedAt now maxSkew watermark : Int} {refusal : Answer 
     refusal = .expired ∨ refusal = .skewed := by
   unfold checks at refused
   by_cases expired : issuedAt ≤ watermark
-  · rw [if_pos expired] at refused
+  · rw [ite_eq_left expired] at refused
     exact Or.inl (Option.some.inj refused).symm
-  · rw [if_neg expired] at refused
+  · rw [ite_eq_right expired] at refused
     by_cases ahead : now + maxSkew < issuedAt
-    · rw [if_pos ahead] at refused
+    · rw [ite_eq_left ahead] at refused
       exact Or.inr (Option.some.inj refused).symm
-    · rw [if_neg ahead] at refused
+    · rw [ite_eq_right ahead] at refused
       cases refused
 
 theorem admitStep_dispatch {issuedAt now maxSkew watermark : Int} {fingerprint : Nat}
@@ -275,7 +275,7 @@ theorem admitStep_dispatch {issuedAt now maxSkew watermark : Int} {fingerprint :
     watermark < issuedAt := by
   unfold admitStep at dispatches
   by_cases expired : issuedAt ≤ watermark
-  · rw [if_pos expired] at dispatches
+  · rw [ite_eq_left expired] at dispatches
     cases dispatches
   · exact Int.not_le.mp expired
 
@@ -285,13 +285,13 @@ theorem admitStep_replay {issuedAt now maxSkew watermark : Int} {fingerprint : N
     existing = some ⟨fingerprint, some outcome⟩ := by
   unfold admitStep at replays
   by_cases expired : issuedAt ≤ watermark
-  · rw [if_pos expired] at replays
+  · rw [ite_eq_left expired] at replays
     cases replays
-  · rw [if_neg expired] at replays
+  · rw [ite_eq_right expired] at replays
     by_cases ahead : now + maxSkew < issuedAt
-    · rw [if_pos ahead] at replays
+    · rw [ite_eq_left ahead] at replays
       cases replays
-    · rw [if_neg ahead] at replays
+    · rw [ite_eq_right ahead] at replays
       cases existing with
       | none => simp [receiptStep] at replays
       | some held =>
@@ -552,7 +552,6 @@ theorem step_preserves {r : Race} {w w' : World Out} (inv : Inv r w) (step : Ste
     exact inv_set inv kept rises (fun _ => rfl) old
   | finishApplied c outcome beganUnder confirmedUnder dispatched applies =>
     refine inv_set inv kept rises (fun _ => rfl) ?_
-    show some ⟨(r.caller c).fingerprint, some outcome⟩ = some ⟨(r.caller c).fingerprint, some outcome⟩
     rfl
   | finishLost c outcome beganUnder confirmedUnder dispatched refused =>
     have old : beganUnder < r.issuedAt := by

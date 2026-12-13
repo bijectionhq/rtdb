@@ -78,11 +78,11 @@ theorem committed_without_receipt_expires {state : State} (sound : Invariant sta
     unfold scanSince
     split
     · decide
-    · simp [seen]
-  simp only [decideRequest, noReceipt, Bool.false_eq_true, if_false]
+    · simp
+  simp only [decideRequest, noReceipt, Bool.false_eq_true, ite_false]
   split
   · rfl
-  · simp only [recorded, denied, if_false]
+  · simp only [recorded, denied, ite_false]
 
 theorem uncommitted_attempt_with_complete_suffix_executes (state : State) (start : Nat)
     (noReceipt : state.receipt = false) (noFrame : state.frame = false)
@@ -119,7 +119,7 @@ theorem recorded_retry_past_scan_budget_expires (state : State) (start : Nat)
     (pastBudget : maxScanRecords < state.head - start) : decideRequest state = .keyExpired := by
   have unknown : scanSince state start = .unknown := by
     unfold scanSince
-    rw [if_pos (Or.inr (Or.inl pastBudget))]
+    rw [ite_eq_left (Or.inr (Or.inl pastBudget))]
   cases frame : state.frame <;> simp [decideRequest, noReceipt, recorded, frame, unknown]
 
 theorem recorded_frame_blocks_execution (state : State)

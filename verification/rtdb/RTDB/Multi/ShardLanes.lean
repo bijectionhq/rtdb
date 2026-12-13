@@ -49,10 +49,10 @@ theorem a_request_is_queued_only_at_a_running_owner (running : Nat → Bool) (ow
     (queued : dispatch running owner = .queued shard) : shard = owner ∧ running owner = true := by
   unfold dispatch at queued
   by_cases r : running owner = true
-  · rw [if_pos r] at queued
+  · rw [ite_eq_left r] at queued
     cases queued
     exact ⟨rfl, r⟩
-  · rw [if_neg r] at queued
+  · rw [ite_eq_right r] at queued
     cases queued
 
 /-- A queue dropped at a park answers every request it held, each by closing its reply. -/
@@ -95,9 +95,9 @@ theorem no_request_is_dropped_or_duplicated_across_a_rest (runsAgain : Bool) (qu
     (resumeQueue runsAgain queue).1 ++ (resumeQueue runsAgain queue).2 = queue := by
   unfold resumeQueue
   by_cases r : runsAgain = true
-  · rw [if_pos r]
+  · rw [ite_eq_left r]
     exact List.append_nil queue
-  · rw [if_neg r]
+  · rw [ite_eq_right r]
     exact List.nil_append queue
 
 /-! ## (d) No task waits on its own progress -/

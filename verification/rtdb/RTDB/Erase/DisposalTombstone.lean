@@ -102,7 +102,7 @@ theorem a_new_tombstone_follows_resolution_and_final_retirement_for_its_database
       | true =>
         cases retirement : succeeds (.record database) with
         | false => simp [disposalPlan, completedEffects, resolution, parent, retirement] at marked
-        | true => simp [resolution, retirement]
+        | true => simp
 
 def mayForgetChild (marked stillChild pinned : Bool) : Bool := marked && !stillChild && !pinned
 

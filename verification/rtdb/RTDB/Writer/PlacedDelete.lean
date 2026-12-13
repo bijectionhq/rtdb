@@ -72,9 +72,9 @@ theorem noteKeyed_iid [DecidableEq Iid] {row : Option (PlacedRow Iid)} {iid : Ii
     rfl
   | some held =>
     by_cases same : held.iid = iid
-    · simp only [noteKeyed, if_pos same] at h
+    · simp only [noteKeyed, ite_eq_left same] at h
       cases write <;> (cases h; exact same)
-    · simp only [noteKeyed, if_neg same] at h
+    · simp only [noteKeyed, ite_eq_right same] at h
       cases write <;> cases hd : held.deleted <;> cases hv : held.vacated <;> simp [hd, hv] at h <;> (subst h; rfl)
 
 /-- A delete at the iid the row is keyed at is always admitted. -/

@@ -69,15 +69,15 @@ theorem fold_cases (h : History Obj) (retained : Nat) :
   | none => exact Or.inl rfl
   | some through =>
     by_cases advance : h.prefixThrough < through
-    · exact Or.inr ⟨through, rfl, advance, if_pos advance⟩
-    · exact Or.inl (if_neg advance)
+    · exact Or.inr ⟨through, rfl, advance, ite_eq_left advance⟩
+    · exact Or.inl (ite_eq_right advance)
 
 theorem fold_of_target {h : History Obj} {retained through : Nat}
     (target : foldTarget h retained = some through) (advance : h.prefixThrough < through) :
     fold h retained = foldAt h through := by
   unfold fold
   simp only [target]
-  exact if_pos advance
+  exact ite_eq_left advance
 
 theorem fold_target_bounds {h : History Obj} {retained through : Nat}
     (target : foldTarget h retained = some through) :
@@ -138,7 +138,7 @@ theorem fold_keeps_every_entry_above_its_watermark (h : History Obj) (retained p
     exact ⟨rfl, rfl⟩
   · rw [folded] at above ⊢
     have later : through < p := above
-    exact ⟨if_pos later, if_pos later⟩
+    exact ⟨ite_eq_left later, ite_eq_left later⟩
 
 /-- Catalog anchors at or above `W` are unchanged. -/
 theorem fold_keeps_every_anchor_at_its_watermark (h : History Obj) (retained c : Nat)
@@ -147,7 +147,7 @@ theorem fold_keeps_every_anchor_at_its_watermark (h : History Obj) (retained c :
   · rw [same]
   · rw [folded] at atOrAbove ⊢
     have later : through ≤ c := atOrAbove
-    exact if_pos later
+    exact ite_eq_left later
 
 /-- Every frame lies above `W`. -/
 def framesAbove (h : History Obj) : Prop :=
@@ -163,7 +163,7 @@ theorem fold_keeps_frames_above_its_watermark (h : History Obj) (retained : Nat)
     show through < p
     by_cases later : through < p
     · exact later
-    · have gone : (foldAt h through).frames p = none := if_neg later
+    · have gone : (foldAt h through).frames p = none := ite_eq_right later
       rw [gone] at present
       simp at present
 
@@ -172,9 +172,9 @@ theorem fold_erase_keeps (through : Nat) : ∀ (arms : List Arm) (erase : Nat), 
   | arm :: rest, erase => by
     simp only [foldErase]
     by_cases acked : arm.acknowledgement ≤ through
-    · rw [if_pos acked]
+    · rw [ite_eq_left acked]
       exact Nat.le_trans (Nat.le_max_left erase arm.ledgerEntry) (fold_erase_keeps through rest _)
-    · rw [if_neg acked]
+    · rw [ite_eq_right acked]
       exact fold_erase_keeps through rest erase
 
 theorem fold_erase_covers (through : Nat) : ∀ (arms : List Arm) (erase : Nat),
@@ -184,7 +184,7 @@ theorem fold_erase_covers (through : Nat) : ∀ (arms : List Arm) (erase : Nat),
     simp only [foldErase]
     rcases List.mem_cons.mp member with same | later
     · rw [same] at acked ⊢
-      rw [if_pos acked]
+      rw [ite_eq_left acked]
       exact Nat.le_trans (Nat.le_max_right erase first.ledgerEntry) (fold_erase_keeps through rest _)
     · exact fold_erase_covers through rest _ arm later acked
 
@@ -197,7 +197,7 @@ theorem fold_erase_is_an_armed_entry (through : Nat) : ∀ (arms : List Arm) (er
   | arm :: rest, erase => by
     simp only [foldErase]
     by_cases acked : arm.acknowledgement ≤ through
-    · rw [if_pos acked]
+    · rw [ite_eq_left acked]
       rcases fold_erase_is_an_armed_entry through rest (max erase arm.ledgerEntry) with
         same | ⟨other, member, otherAcked, value⟩
       · rw [same]
@@ -205,7 +205,7 @@ theorem fold_erase_is_an_armed_entry (through : Nat) : ∀ (arms : List Arm) (er
         · exact Or.inr ⟨arm, List.mem_cons.mpr (Or.inl rfl), acked, Nat.max_eq_right larger⟩
         · exact Or.inl (Nat.max_eq_left (by omega))
       · exact Or.inr ⟨other, List.mem_cons.mpr (Or.inr member), otherAcked, value⟩
-    · rw [if_neg acked]
+    · rw [ite_eq_right acked]
       rcases fold_erase_is_an_armed_entry through rest erase with same | ⟨other, member, otherAcked, value⟩
       · exact Or.inl same
       · exact Or.inr ⟨other, List.mem_cons.mpr (Or.inr member), otherAcked, value⟩
@@ -291,9 +291,9 @@ theorem readback_keeps_frames_owned {l : Lineage} {h : History Obj} {base positi
   · apply owned p
     unfold readback at present
     by_cases skip : position ≤ h.prefixThrough
-    · rw [if_pos skip] at present
+    · rw [ite_eq_left skip] at present
       exact present
-    · rw [if_neg skip] at present
+    · rw [ite_eq_right skip] at present
       simpa [same] using present
 
 theorem fold_keeps_frames_owned (l : Lineage) (h : History Obj) (retained : Nat) (owned : ownsFrames l h) :
@@ -305,10 +305,10 @@ theorem fold_keeps_frames_owned (l : Lineage) (h : History Obj) (retained : Nat)
     intro p present
     apply owned p
     by_cases later : through < p
-    · have kept : (foldAt h through).frames p = h.frames p := if_pos later
+    · have kept : (foldAt h through).frames p = h.frames p := ite_eq_left later
       rw [kept] at present
       exact present
-    · have gone : (foldAt h through).frames p = none := if_neg later
+    · have gone : (foldAt h through).frames p = none := ite_eq_right later
       rw [gone] at present
       simp at present
 

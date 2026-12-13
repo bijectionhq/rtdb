@@ -61,6 +61,8 @@ theorem marker_drop_preserves_winners (pieces : List (Piece Image)) (bound cut s
     ∀ valid event, Winner (den (dropMarkers bound pieces)) cut seen iid valid event ↔
       Winner (den pieces) cut seen iid valid event := by
   simp only [Winner, marker_drop_preserves_candidates pieces bound absorbed]
+  intros
+  trivial
 
 def pruneSystemCells (floor : Int) (cells : List Span) : List Span :=
   cells.filter fun cell => decide (floor < cell.upper)

@@ -27,7 +27,7 @@ structure Metadata where
   birth : Option ForkBirth
 
 structure Opening where
-  meta : Metadata
+  «meta» : Metadata
   digest : Bytes
   leaf : Bytes
 
@@ -67,18 +67,18 @@ def Hashes.restoreDigest (hashes : Hashes) (saltR : Bytes32) (canonical : Bytes)
 def Hashes.forkFilterDigest (hashes : Hashes) (saltF : Bytes32) (filter : Bytes) : Bytes32 :=
   hashes.domainDigest .forkFilterV2 saltF filter
 
-def openFields (hashes : Hashes) (meta : Metadata) (payload : Payload) : Opening :=
-  ⟨meta, hashes.hidingDigest payload.salt payload.plaintext, hashes.recordLeaf payload.salt payload.plaintext⟩
+def openFields (hashes : Hashes) («meta» : Metadata) (payload : Payload) : Opening :=
+  ⟨«meta», hashes.hidingDigest payload.salt payload.plaintext, hashes.recordLeaf payload.salt payload.plaintext⟩
 
 structure SealedFrame (Ciphertext : Type) where
   opening : Opening
   commit : Bytes
   ciphertext : Ciphertext
 
-def sealFrame (hashes : Hashes) (encrypt : Payload → Ciphertext) (meta : Metadata)
+def sealFrame (hashes : Hashes) (encrypt : Payload → Ciphertext) («meta» : Metadata)
     (salt : Bytes32) (plaintext : Bytes) : SealedFrame Ciphertext :=
   let payload : Payload := ⟨salt, plaintext⟩
-  let opening := openFields hashes meta payload
+  let opening := openFields hashes «meta» payload
   ⟨opening, hashes.commitment opening, encrypt payload⟩
 
 inductive ReadAnswer where
@@ -91,23 +91,23 @@ def checkRead (hashes : Hashes) (signedAt : Nat → Nat → Bytes → Bool)
     match decrypted with
     | none => .absent
     | some payload =>
-        let recomputed := openFields hashes frame.opening.meta payload
+        let recomputed := openFields hashes frame.opening.«meta» payload
         if recomputed.digest = frame.opening.digest ∧ hashes.commitment recomputed = frame.commit ∧
-            agrees frame.opening.meta payload.plaintext = true then
+            agrees frame.opening.«meta» payload.plaintext = true then
           .plaintext payload.plaintext
         else .writerFault
   else .writerFault
 
 theorem an_honest_frame_reopens_under_its_original_signed_commitment
-    (hashes : Hashes) (encrypt : Payload → Ciphertext) (meta : Metadata) (salt : Bytes32) (plain : Bytes)
+    (hashes : Hashes) (encrypt : Payload → Ciphertext) («meta» : Metadata) (salt : Bytes32) (plain : Bytes)
     (signedAt : Nat → Nat → Bytes → Bool) (agrees : Metadata → Bytes → Bool) (segment position : Nat)
-    (signed : signedAt segment position (sealFrame hashes encrypt meta salt plain).commit = true)
-    (matches : agrees meta plain = true) :
-    checkRead hashes signedAt agrees segment position (sealFrame hashes encrypt meta salt plain)
+    (signed : signedAt segment position (sealFrame hashes encrypt «meta» salt plain).commit = true)
+    («matches» : agrees «meta» plain = true) :
+    checkRead hashes signedAt agrees segment position (sealFrame hashes encrypt «meta» salt plain)
       (some ⟨salt, plain⟩) = .plaintext plain := by
   simp only [sealFrame] at signed
   simp only [openFields] at signed
-  simp [checkRead, sealFrame, openFields, signed, matches]
+  simp [checkRead, sealFrame, openFields, signed, «matches»]
 
 theorem a_read_returns_content_only_after_both_commitment_checks
     (hashes : Hashes) (signedAt : Nat → Nat → Bytes → Bool) (agrees : Metadata → Bytes → Bool)
@@ -115,24 +115,24 @@ theorem a_read_returns_content_only_after_both_commitment_checks
     (read : checkRead hashes signedAt agrees segment position frame decrypted = .plaintext plain) :
     hashes.commitment frame.opening = frame.commit ∧ signedAt segment position frame.commit = true ∧
       ∃ payload, decrypted = some payload ∧ payload.plaintext = plain ∧
-        (openFields hashes frame.opening.meta payload).digest = frame.opening.digest ∧
-        hashes.commitment (openFields hashes frame.opening.meta payload) = frame.commit ∧
-        agrees frame.opening.meta plain = true := by
+        (openFields hashes frame.opening.«meta» payload).digest = frame.opening.digest ∧
+        hashes.commitment (openFields hashes frame.opening.«meta» payload) = frame.commit ∧
+        agrees frame.opening.«meta» plain = true := by
   by_cases bound : hashes.commitment frame.opening = frame.commit ∧ signedAt segment position frame.commit = true
   · cases decrypted with
     | none => simp [checkRead, bound] at read
     | some payload =>
-        let opening := openFields hashes frame.opening.meta payload
+        let opening := openFields hashes frame.opening.«meta» payload
         by_cases privateCheck : opening.digest = frame.opening.digest ∧ hashes.commitment opening = frame.commit ∧
-            agrees frame.opening.meta payload.plaintext = true
-        · have checked : (openFields hashes frame.opening.meta payload).digest = frame.opening.digest ∧
-              hashes.commitment (openFields hashes frame.opening.meta payload) = frame.commit ∧
-              agrees frame.opening.meta payload.plaintext = true := privateCheck
+            agrees frame.opening.«meta» payload.plaintext = true
+        · have checked : (openFields hashes frame.opening.«meta» payload).digest = frame.opening.digest ∧
+              hashes.commitment (openFields hashes frame.opening.«meta» payload) = frame.commit ∧
+              agrees frame.opening.«meta» payload.plaintext = true := privateCheck
           have same : payload.plaintext = plain := by simpa [checkRead, bound, checked] using read
           exact ⟨bound.1, bound.2, payload, rfl, same, checked.1, checked.2.1, same ▸ checked.2.2⟩
-        · have invalid : ¬ ((openFields hashes frame.opening.meta payload).digest = frame.opening.digest ∧
-              hashes.commitment (openFields hashes frame.opening.meta payload) = frame.commit ∧
-              agrees frame.opening.meta payload.plaintext = true) := privateCheck
+        · have invalid : ¬ ((openFields hashes frame.opening.«meta» payload).digest = frame.opening.digest ∧
+              hashes.commitment (openFields hashes frame.opening.«meta» payload) = frame.commit ∧
+              agrees frame.opening.«meta» payload.plaintext = true) := privateCheck
           simp [checkRead, bound, invalid] at read
   · simp [checkRead, bound] at read
 
@@ -353,7 +353,7 @@ theorem the_birth_digest_verifies_the_opening_of_its_payload
     verifyFilterOpening hashes true (birthWithFilter hashes cut payload (some filter))
       (forkFilterOpening hashes payload filter) = some filter := by
   unfold verifyFilterOpening
-  exact if_pos ⟨rfl, rfl⟩
+  exact ite_eq_left ⟨rfl, rfl⟩
 
 theorem no_keyless_opening_carries_the_record_salt
     {hashes : Hashes} (separated : Separated hashes) (payload : Payload) (canonical filter : Bytes)
@@ -396,7 +396,7 @@ theorem a_v1_filter_digest_verifies_no_opening
       opening.canonicalFilter same).1
     cases domains
   · unfold verifyFilterOpening
-    exact if_neg bound
+    exact ite_eq_right bound
 
 /-- An opening built from the record salt itself verifies no birth digest made from its payload. -/
 theorem an_opening_with_the_record_salt_does_not_verify
@@ -413,7 +413,7 @@ theorem an_opening_with_the_record_salt_does_not_verify
       (hashes.forkFilterSalt payload.salt) payload.salt filter filter same).2.1
     exact separated.subSalt_moves .forkFilterSalt payload.salt salts
   · unfold verifyFilterOpening
-    exact if_neg bound
+    exact ite_eq_right bound
 
 /-- Hiding by reduction: whatever recovers the record salt from an opening's public fields (its sub-salt and body)
 inverts the sub-salt hash, so the opening yields the record salt only through a SHA-256 preimage. -/
@@ -613,11 +613,11 @@ theorem a_released_restore_record_carries_the_recomputed_digest {kind : RecordKi
     kind = .restored ∧ headerDigest = some recomputed := by
   unfold openPayload at released
   by_cases agrees : restoreAgrees kind headerDigest recomputed = true
-  · rw [if_pos agrees] at released
+  · rw [ite_eq_left agrees] at released
     cases released
     have recomputedDigest : decide (headerDigest = some recomputed) = true := agrees
     exact ⟨rfl, of_decide_eq_true recomputedDigest⟩
-  · rw [if_neg agrees] at released
+  · rw [ite_eq_right agrees] at released
     cases released
 
 theorem a_mismatched_restore_digest_is_a_writer_fault {headerDigest : Option Bytes32} {recomputed : Bytes32}

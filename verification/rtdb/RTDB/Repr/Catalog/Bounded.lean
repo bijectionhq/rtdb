@@ -38,6 +38,7 @@ theorem the_split_form_agrees_on_an_aligned_map (offset catalogFolded applying e
     acceptsErasePosition (catalogFolded + offset) (applying + offset) (eraseLsn + offset) ↔
       acceptsErasePositionSplit catalogFolded applying eraseLsn := by
   unfold acceptsErasePosition acceptsErasePositionSplit
+  unfold Pos at *
   constructor
   · intro ⟨before, same⟩
     exact ⟨by omega, by omega⟩
@@ -52,14 +53,15 @@ theorem the_split_stream_form_reads_the_erase_record (offset catalogFolded apply
   unfold acceptsErasePositionAt alignedLsn
   constructor
   · intro ⟨eraseLsn, found, accepted⟩
-    rw [if_pos (Nat.le_add_left offset erase)] at found
+    rw [ite_eq_left (Nat.le_add_left offset erase)] at found
     have same : erase = eraseLsn := by
-      have := Option.some.inj found
+      have exactLsn := Option.some.inj found
+      unfold Pos at *
       omega
     subst same
     exact accepted
   · intro accepted
-    exact ⟨erase, by rw [if_pos (Nat.le_add_left offset erase), Nat.add_sub_cancel], accepted⟩
+    exact ⟨erase, by rw [ite_eq_left (Nat.le_add_left offset erase), Nat.add_sub_cancel], accepted⟩
 
 /-- With `d = 0` the two forms are one, so the existing version theorem is the instance. -/
 theorem the_forms_coincide_at_offset_zero (catalog applying erase : Pos) :
@@ -72,7 +74,7 @@ theorem an_erase_folds_only_at_its_own_record_under_an_offset :
     acceptsErasePosition (2 + 3) (5 + 3) (5 + 3) ∧ ¬ acceptsErasePosition (2 + 3) (6 + 3) (5 + 3) ∧
       acceptsErasePositionAt 3 2 5 (5 + 3) ∧ ¬ acceptsErasePositionSplit 2 5 (5 + 3) := by
   unfold acceptsErasePosition acceptsErasePositionAt acceptsErasePositionSplit alignedLsn
-  refine ⟨⟨by omega, rfl⟩, fun ⟨_, same⟩ => by omega, ⟨5, by decide, by omega, rfl⟩, fun ⟨_, same⟩ => by omega⟩
+  refine ⟨⟨by decide, rfl⟩, by decide, ⟨5, by decide, by decide, rfl⟩, by decide⟩
 
 def retry (state : State) (pub : Publication) : Bool :=
   !pub.outputs.isEmpty && pub.outputs.all (fun file => state.view.bornNames.contains file.name) &&

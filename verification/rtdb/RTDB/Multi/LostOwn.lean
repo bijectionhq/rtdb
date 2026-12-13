@@ -137,9 +137,9 @@ def forward (fwd : List Nat) (x : Nat) : List Nat := if x ∈ fwd then fwd else 
 theorem forward_keeps_once (fwd : List Nat) (x v : Nat) (h : occ v fwd ≤ 1) : occ v (forward fwd x) ≤ 1 := by
   unfold forward
   by_cases hx : x ∈ fwd
-  · rw [if_pos hx]
+  · rw [ite_eq_left hx]
     exact h
-  · rw [if_neg hx, occ_append]
+  · rw [ite_eq_right hx, occ_append]
     by_cases hv : x = v
     · rw [hv] at hx
       rw [occ_zero_of_not_mem v fwd hx]

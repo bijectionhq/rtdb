@@ -78,17 +78,17 @@ theorem an_undone_basis_is_refused_on_every_shard {undone : Nat → Bool} {acros
     claimCut undone across head head.db pos batchTime cutTime = .undone := by
   have h : head.db = head.db ∧ undone pos = true := ⟨rfl, hit⟩
   unfold claimCut
-  rw [if_pos h]
+  rw [ite_eq_left h]
 
 theorem without_cross_shard_reads_the_claim_is_exact {undone : Nat → Bool} {head : Head} {db pos : Nat}
     (batchTime cutTime : Nat → Option Int) (kept : ¬ (db = head.db ∧ undone pos = true)) :
     claimCut undone none head db pos batchTime cutTime = exact head db pos batchTime := by
   unfold claimCut
-  rw [if_neg kept]
+  rw [ite_eq_right kept]
   by_cases same : db = head.db
-  · rw [if_pos same]
+  · rw [ite_eq_left same]
     all_goals rfl
-  · rw [if_neg same]
+  · rw [ite_eq_right same]
     all_goals rfl
 
 theorem a_foreign_basis_is_exact_whatever_was_read_across {undone : Nat → Bool} {across : Option Nat} {head : Head}
@@ -96,11 +96,11 @@ theorem a_foreign_basis_is_exact_whatever_was_read_across {undone : Nat → Bool
     claimCut undone across head db pos batchTime cutTime = .unknown := by
   have kept : ¬ (db = head.db ∧ undone pos = true) := fun h => foreign h.1
   unfold claimCut
-  rw [if_neg kept, if_neg foreign]
+  rw [ite_eq_right kept, ite_eq_right foreign]
   show exact head db pos batchTime = .unknown
   have h : db ≠ head.db ∨ head.position < pos := Or.inl foreign
   unfold exact
-  rw [if_pos h]
+  rw [ite_eq_left h]
 
 theorem a_basis_above_the_read_version_is_refused {undone : Nat → Bool} {head : Head} {pos below : Nat}
     (batchTime cutTime : Nat → Option Int) (kept : undone pos = false) (above : below < pos) :
@@ -110,9 +110,9 @@ theorem a_basis_above_the_read_version_is_refused {undone : Nat → Bool} {head 
     rw [kept] at h
     cases h.2
   unfold claimCut
-  rw [if_neg notUndone, if_pos rfl]
+  rw [ite_eq_right notUndone, ite_eq_left rfl]
   show (if below < pos then Answer.unknown else _) = Answer.unknown
-  rw [if_pos above]
+  rw [ite_eq_left above]
 
 theorem a_basis_at_or_below_the_read_version_takes_the_cross_shard_time {undone : Nat → Bool} {head : Head}
     {pos below : Nat} {t : Int} (batchTime cutTime : Nat → Option Int) (kept : undone pos = false) (within : pos ≤ below)
@@ -124,12 +124,12 @@ theorem a_basis_at_or_below_the_read_version_takes_the_cross_shard_time {undone 
     cases h.2
   have notAbove : ¬ below < pos := by omega
   unfold claimCut
-  rw [if_neg notUndone, if_pos rfl]
+  rw [ite_eq_right notUndone, ite_eq_left rfl]
   show (if below < pos then Answer.unknown else
     match cutTime pos with
     | some t => Answer.cut t
     | none => if pos = 0 then Answer.cut timeMin else Answer.unknown) = Answer.cut t
-  rw [if_neg notAbove, merged]
+  rw [ite_eq_right notAbove, merged]
   all_goals rfl
 
 theorem a_missing_cross_shard_time_above_zero_is_refused {undone : Nat → Bool} {head : Head} {pos below : Nat}
@@ -143,14 +143,14 @@ theorem a_missing_cross_shard_time_above_zero_is_refused {undone : Nat → Bool}
   have notAbove : ¬ below < pos := by omega
   have nonzero : ¬ pos = 0 := by omega
   unfold claimCut
-  rw [if_neg notUndone, if_pos rfl]
+  rw [ite_eq_right notUndone, ite_eq_left rfl]
   show (if below < pos then Answer.unknown else
     match cutTime pos with
     | some t => Answer.cut t
     | none => if pos = 0 then Answer.cut timeMin else Answer.unknown) = Answer.unknown
-  rw [if_neg notAbove, missing]
+  rw [ite_eq_right notAbove, missing]
   show (if pos = 0 then Answer.cut timeMin else Answer.unknown) = Answer.unknown
-  rw [if_neg nonzero]
+  rw [ite_eq_right nonzero]
 
 /-! ## The fan-out and the merge -/
 
@@ -218,7 +218,7 @@ theorem a_write_at_the_old_place_fails_the_claim_on_the_new_place_s_shard {owner
     (beforeDecision : w ≤ v - 1) :
     unchanged basis (readOn owner writesAt (pointShard owner old) old (v - 1)) = false := by
   unfold readOn pointShard
-  rw [if_pos rfl]
+  rw [ite_eq_left rfl]
   unfold unchanged
   apply Bool.eq_false_iff.mpr
   intro all

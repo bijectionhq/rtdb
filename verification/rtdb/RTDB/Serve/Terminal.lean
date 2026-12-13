@@ -255,12 +255,11 @@ theorem matched_split_end_has_the_same_ordered_children_and_position (decision :
     | split expected digest =>
       by_cases same : children = expected ∧ endPosition = decision.position
       · have report : endPosition = reported := by simpa [matchedEnd, cause, same] using checked
-        have ordered : decision.cause = .split children digest :=
-          cause.trans (by rw [same.1])
-        exact ⟨⟨digest, ordered⟩, same.2, report⟩
+        exact ⟨⟨digest, by rw [same.1]⟩, same.2, report⟩
       · simp [matchedEnd, cause, same] at checked
   · rintro ⟨⟨digest, cause⟩, position, report⟩
-    simp [matchedEnd, cause, position, report]
+    exact (by simp [matchedEnd, cause, position] : matchedEnd decision (.split endPosition children) =
+      some decision.position).trans (congrArg some (position.symm.trans report))
 
 def splitPairs (decision : Decision) : Option (List SplitChild) :=
   match decision.cause with
@@ -297,7 +296,9 @@ theorem split_needs_a_matching_dropped_register (record : Record)
     constructor
     · rintro ⟨⟨digest, cause⟩, position, report⟩
       exact ⟨decision, digest, rfl, cause, position, report⟩
-    · rintro ⟨dropped, digest, rfl, cause, position, report⟩
+    · rintro ⟨dropped, digest, same, cause, position, report⟩
+      have eq := Record.dropped.inj same
+      subst dropped
       exact ⟨⟨digest, cause⟩, position, report⟩
 
 theorem nonterminal_head_cannot_witness_disposal (head : Head) (witness : Option Decision)

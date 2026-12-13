@@ -289,7 +289,7 @@ theorem applied_trace_observation {floor : Floor} {point : Point}
     (admitted : floor.admits head point) : SamePoint point (represented contents catalog tail) history :=
   (applied_trace_preserves_admitted_points trace).observe admitted
 
-theorem catalog_substitution_at_admitted_point (point : Point) (nextSeen : Nat)
+theorem catalog_substitution_preserves_winners (point : Point) (nextSeen : Nat)
     (contents : File → List (Piece Image)) (earlier later : TableCat)
     (earlierTail laterTail : List (Piece Image)) (prior suffix : Den Image)
     (floor nextFloor : Floor) (head nextHead : Pos)
@@ -306,8 +306,7 @@ theorem catalog_substitution_at_admitted_point (point : Point) (nextSeen : Nat)
     let reread := { point with seen := nextSeen }
     let earlierView := represented contents earlier earlierTail
     let laterView := represented contents later laterTail
-    (point.refuses earlierView ↔ reread.refuses laterView) ∧
-      (¬ point.refuses earlierView → ∀ event, point.wins earlierView event ↔ reread.wins laterView event) :=
+    ∀ event, point.wins earlierView event ↔ reread.wins laterView event :=
   substitution_at_point point nextSeen _ _ prior suffix
     (applied_trace_observation earlierTrace admitted) (applied_trace_observation laterTrace stillAdmitted)
     advanced observed writesAfter markersAfter untouched
@@ -321,6 +320,6 @@ theorem catalog_substitution_at_admitted_point (point : Point) (nextSeen : Nat)
 #print axioms applied_marker_merge_preserves_future_points
 #print axioms applied_trace_preserves_admitted_points
 #print axioms applied_trace_observation
-#print axioms catalog_substitution_at_admitted_point
+#print axioms catalog_substitution_preserves_winners
 
 end RTDB.Repr.Catalog

@@ -202,7 +202,7 @@ theorem no_frame_a_replay_reads_lies_below_the_trim_point (L : Ledger) (wf : L.W
     exact List.any_eq_true.mpr ⟨f, hf, by simp [Ledger.aboveRoot, read]⟩
   have rs : L.replayStart f.shard = L.root f.shard + 1 := by
     unfold Ledger.replayStart
-    rw [if_pos has]
+    rw [ite_eq_left has]
   have le : L.trimPoint ≤ L.replayStart f.shard := minOver_le L.replayStart L.tail L.shards f.shard (wf f hf).1
   omega
 
@@ -256,7 +256,7 @@ theorem rooted_keeps_wf (L : Ledger) (s through : Nat) (wf : L.WF) : (L.rooted s
 theorem trim_keeps_wf (L : Ledger) (wf : L.WF) : L.trim.WF := by
   unfold Ledger.WF at wf ⊢
   intro f hf
-  exact wf f (List.mem_of_mem_filter hf)
+  exact wf f ((List.mem_filter.mp hf).1)
 
 theorem appended_keeps_reads {T : Nat} (L : Ledger) (s bytes : Nat) (wf : L.WF) (r : Reads T L) :
     Reads T (L.appended s L.tail bytes) := by
@@ -272,7 +272,7 @@ theorem appended_keeps_reads {T : Nat} (L : Ledger) (s bytes : Nat) (wf : L.WF) 
       have hn : ¬ (f.shard = s ∧ s ∉ L.shards) := fun ⟨e, ns⟩ => ns (e ▸ mem)
       have same : (L.appended s L.tail bytes).root f.shard = L.root f.shard := by
         show (if f.shard = s ∧ s ∉ L.shards then L.tail - 1 else L.root f.shard) = L.root f.shard
-        rw [if_neg hn]
+        rw [ite_eq_right hn]
       rw [same] at h
       exact fr f old h
     · have e : f = ⟨L.tail, s, bytes⟩ := List.mem_singleton.mp new
@@ -291,18 +291,18 @@ theorem rooted_keeps_reads {T : Nat} (L : Ledger) (s through : Nat) (wf : L.WF) 
     show L.root f.shard ≤ (if f.shard = s then (if s ∈ L.shards then max (L.root s) through else through)
       else L.root f.shard)
     by_cases e : f.shard = s
-    · rw [if_pos e]
+    · rw [ite_eq_left e]
       have mem : s ∈ L.shards := e ▸ (wf f hf).1
-      rw [if_pos mem, e]
+      rw [ite_eq_left mem, e]
       omega
-    · rw [if_neg e]
+    · rw [ite_eq_right e]
       exact Nat.le_refl _
   omega
 
 theorem trim_keeps_reads {T : Nat} (L : Ledger) (r : Reads T L) : Reads T L.trim := by
   unfold Ledger.Reads at r ⊢
   obtain ⟨tl, fr⟩ := r
-  exact ⟨tl, fun f hf h => fr f (List.mem_of_mem_filter hf) h⟩
+  exact ⟨tl, fun f hf h => fr f ((List.mem_filter.mp hf).1) h⟩
 
 theorem steps_keep_reads (T : Nat) : ∀ (ops : List Op) (L : Ledger), L.WF → Reads T L →
     (L.steps ops).WF ∧ Reads T (L.steps ops) := by
@@ -411,7 +411,7 @@ theorem a_refused_batch_releases_its_versions (L : Ledger) (s : Nat) (versions r
     rw [refused]
     exact Bool.false_ne_true
   unfold gateSubmit
-  rw [if_neg n]
+  rw [ite_eq_right n]
   exact ⟨rfl, fun v hv => List.mem_append.mpr (Or.inr hv)⟩
 
 /-! ## (d) The bound -/
@@ -432,7 +432,7 @@ theorem trim_keeps_hasAbove (L : Ledger) (wf : L.WF) (s : Nat) : L.trim.hasAbove
   constructor
   · intro h
     obtain ⟨f, hf, hp⟩ := List.any_eq_true.mp h
-    exact List.any_eq_true.mpr ⟨f, List.mem_of_mem_filter hf, hp⟩
+    exact List.any_eq_true.mpr ⟨f, (List.mem_filter.mp hf).1, hp⟩
   · intro h
     obtain ⟨f, hf, hp⟩ := List.any_eq_true.mp h
     refine List.any_eq_true.mpr ⟨f, ?_, hp⟩
@@ -521,7 +521,7 @@ theorem a_flush_at_the_tail_leaves_its_shard_idle (L : Ledger) (wf : L.WF) (s : 
   unfold Ledger.WF at wf
   have high : L.tail - 1 ≤ (L.rooted s (L.tail - 1)).root s := by
     show L.tail - 1 ≤ (if s = s then (if s ∈ L.shards then max (L.root s) (L.tail - 1) else L.tail - 1) else L.root s)
-    rw [if_pos rfl]
+    rw [ite_eq_left rfl]
     split <;> omega
   have none_ : ∀ f ∈ (L.rooted s (L.tail - 1)).frames, (L.rooted s (L.tail - 1)).aboveRoot s f = false := by
     intro f hf

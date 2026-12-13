@@ -62,11 +62,11 @@ theorem count_ge (G : Nat) : ∀ (q : List Batch) (t f : Nat), t ≤ count G t f
   | b :: rest, t, f => by
     simp only [count]
     by_cases hA : 0 < t ∧ (b.alone = true ∨ G < f + b.frames)
-    · rw [if_pos hA] <;> exact Nat.le_refl _
-    · rw [if_neg hA]
+    · rw [ite_eq_left hA] <;> exact Nat.le_refl _
+    · rw [ite_eq_right hA]
       by_cases hB : b.alone = true
-      · rw [if_pos hB]; exact Nat.le_succ _
-      · rw [if_neg hB]; exact Nat.le_trans (Nat.le_succ _) (count_ge G rest (t + 1) (f + b.frames))
+      · rw [ite_eq_left hB]; exact Nat.le_succ _
+      · rw [ite_eq_right hB]; exact Nat.le_trans (Nat.le_succ _) (count_ge G rest (t + 1) (f + b.frames))
 
 /-- Past the first batch: what the loop takes after `t > 0` batches is within the queue, takes no `alone` batch, and
 keeps the group within `G` frames unless it takes nothing. -/
@@ -80,7 +80,7 @@ theorem past_the_first (G : Nat) : ∀ (rest : List Batch) (t f : Nat), 0 < t �
     exact ⟨by simp, Or.inl rfl, fun c hc => by simp at hc⟩
   | c :: rest, t, f, ht => by
     by_cases hA : 0 < t ∧ (c.alone = true ∨ G < f + c.frames)
-    · have hc : count G t f (c :: rest) = t := by simp only [count]; rw [if_pos hA]
+    · have hc : count G t f (c :: rest) = t := by simp only [count]; rw [ite_eq_left hA]
       rw [hc, Nat.sub_self]
       exact ⟨by simp, Or.inl rfl, fun d hd => by simp at hd⟩
     · have hnot : c.alone = false ∧ f + c.frames ≤ G := by
@@ -92,7 +92,7 @@ theorem past_the_first (G : Nat) : ∀ (rest : List Batch) (t f : Nat), 0 < t �
         · exact Nat.le_of_not_lt (fun h => this (Or.inr h))
       have hB : ¬c.alone = true := by rw [hnot.1]; decide
       have hc : count G t f (c :: rest) = count G (t + 1) (f + c.frames) rest := by
-        simp only [count]; rw [if_neg hA, if_neg hB]
+        simp only [count]; rw [ite_eq_right hA, ite_eq_right hB]
       have ih := past_the_first G rest (t + 1) (f + c.frames) (Nat.succ_pos _)
       have hge := count_ge G rest (t + 1) (f + c.frames)
       generalize hn : count G (t + 1) (f + c.frames) rest = n at ih hge
@@ -121,8 +121,8 @@ theorem count_zero_cons (G : Nat) (b : Batch) (rest : List Batch) :
 theorem count_pos (G : Nat) (b : Batch) (rest : List Batch) : 1 ≤ count G 0 0 (b :: rest) := by
   rw [count_zero_cons]
   by_cases hB : b.alone = true
-  · rw [if_pos hB] <;> exact Nat.le_refl _
-  · rw [if_neg hB]; exact count_ge G rest 1 b.frames
+  · rw [ite_eq_left hB] <;> exact Nat.le_refl _
+  · rw [ite_eq_right hB]; exact count_ge G rest 1 b.frames
 
 theorem a_group_is_a_nonempty_prefix (G : Nat) (b : Batch) (rest : List Batch) :
     group G (b :: rest) ≠ [] ∧ ∃ tail, group G (b :: rest) ++ tail = b :: rest := by
@@ -140,9 +140,9 @@ theorem a_group_of_two_or_more_holds_at_most_G_frames (G : Nat) (q : List Batch)
   | nil => simp [group, count] at two
   | cons b rest =>
     by_cases hB : b.alone = true
-    · have : count G 0 0 (b :: rest) = 1 := by rw [count_zero_cons, if_pos hB]
+    · have : count G 0 0 (b :: rest) = 1 := by rw [count_zero_cons, ite_eq_left hB]
       simp [group, this] at two
-    · have hc : count G 0 0 (b :: rest) = count G 1 b.frames rest := by rw [count_zero_cons, if_neg hB]
+    · have hc : count G 0 0 (b :: rest) = count G 1 b.frames rest := by rw [count_zero_cons, ite_eq_right hB]
       have tail := past_the_first G rest 1 b.frames (by decide)
       have hge := count_ge G rest 1 b.frames
       unfold group at two ⊢
@@ -162,12 +162,12 @@ theorem an_alone_batch_is_a_group_of_its_own (G : Nat) (q : List Batch) (c : Bat
   | nil => simp [group, count] at hc
   | cons b rest =>
     by_cases hB : b.alone = true
-    · have h1 : count G 0 0 (b :: rest) = 1 := by rw [count_zero_cons, if_pos hB]
+    · have h1 : count G 0 0 (b :: rest) = 1 := by rw [count_zero_cons, ite_eq_left hB]
       have hg : group G (b :: rest) = [b] := by simp [group, h1]
       rw [hg] at hc ⊢
       simp only [List.mem_singleton] at hc
       rw [hc]
-    · have hc1 : count G 0 0 (b :: rest) = count G 1 b.frames rest := by rw [count_zero_cons, if_neg hB]
+    · have hc1 : count G 0 0 (b :: rest) = count G 1 b.frames rest := by rw [count_zero_cons, ite_eq_right hB]
       have tail := past_the_first G rest 1 b.frames (by decide)
       have hge := count_ge G rest 1 b.frames
       unfold group at hc
@@ -242,11 +242,11 @@ theorem cut_lsn_is_the_frame_s_own_position : ∀ (idx : List (Nat × Nat)) (l v
     simp only [lookup]
     simp only [List.mem_cons, Prod.mk.injEq] at hm
     by_cases hw : w = v
-    · rw [if_pos hw]
+    · rw [ite_eq_left hw]
       rcases hm with ⟨hl, _⟩ | hm
       · rw [hl]
       · exact absurd hw.symm (hd.1 (l, v) hm)
-    · rw [if_neg hw]
+    · rw [ite_eq_right hw]
       rcases hm with ⟨_, hv⟩ | hm
       · exact absurd hv.symm hw
       · exact cut_lsn_is_the_frame_s_own_position rest l v hd.2 hm

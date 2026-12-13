@@ -174,10 +174,10 @@ theorem decide_cross_writes {effects : List Effect} {own : Nat} {participants ev
     missedShards effects own participants every = [] ∧ written = shares effects own participants every := by
   unfold decideCross at h
   by_cases nothingMissed : (missedShards effects own participants every).isEmpty = true
-  · rw [if_pos nothingMissed] at h
+  · rw [ite_eq_left nothingMissed] at h
     cases h
     exact ⟨by simpa using nothingMissed, rfl⟩
-  · rw [if_neg nothingMissed] at h
+  · rw [ite_eq_right nothingMissed] at h
     cases h
 
 /-- A kept shard is a participant once nothing was missed. -/

@@ -104,7 +104,7 @@ theorem inside_bounds {within : Option Window} {t : Int} (inside : outside withi
   | notBefore bound =>
     have h : (if t < bound then some Side.early else none) = none := judged
     by_cases lt : t < bound
-    · rw [if_pos lt] at h
+    · rw [ite_eq_left lt] at h
       cases h
     · refine ⟨fun low e => ?_, fun high e => ?_⟩
       · have same : bound = low := Option.some.inj e
@@ -115,7 +115,7 @@ theorem inside_bounds {within : Option Window} {t : Int} (inside : outside withi
   | before bound =>
     have h : (if bound ≤ t then some Side.late else none) = none := judged
     by_cases le : bound ≤ t
-    · rw [if_pos le] at h
+    · rw [ite_eq_left le] at h
       cases h
     · refine ⟨fun low e => ?_, fun high e => ?_⟩
       · have absent : (none : Option Int) = some low := e
@@ -127,11 +127,11 @@ theorem inside_bounds {within : Option Window} {t : Int} (inside : outside withi
     have h : (if t < lo then some Side.early else if hi ≤ t then some Side.late else none) = none :=
       judged
     by_cases lt : t < lo
-    · rw [if_pos lt] at h
+    · rw [ite_eq_left lt] at h
       cases h
-    · rw [if_neg lt] at h
+    · rw [ite_eq_right lt] at h
       by_cases le : hi ≤ t
-      · rw [if_pos le] at h
+      · rw [ite_eq_left le] at h
         cases h
       · refine ⟨fun low e => ?_, fun high e => ?_⟩
         · have same : lo = low := Option.some.inj e
@@ -186,25 +186,25 @@ theorem early_is_below_not_before (w : Window) (t : Int) (early : judge w t = so
     have h : (if t < bound then some Side.early else none) = some Side.early := early
     by_cases lt : t < bound
     · exact ⟨bound, rfl, lt⟩
-    · rw [if_neg lt] at h
+    · rw [ite_eq_right lt] at h
       cases h
   | before bound =>
     have h : (if bound ≤ t then some Side.late else none) = some Side.early := early
     by_cases le : bound ≤ t
-    · rw [if_pos le] at h
+    · rw [ite_eq_left le] at h
       cases h
-    · rw [if_neg le] at h
+    · rw [ite_eq_right le] at h
       cases h
   | between lo hi =>
     have h : (if t < lo then some Side.early else if hi ≤ t then some Side.late else none) =
         some Side.early := early
     by_cases lt : t < lo
     · exact ⟨lo, rfl, lt⟩
-    · rw [if_neg lt] at h
+    · rw [ite_eq_right lt] at h
       by_cases le : hi ≤ t
-      · rw [if_pos le] at h
+      · rw [ite_eq_left le] at h
         cases h
-      · rw [if_neg le] at h
+      · rw [ite_eq_right le] at h
         cases h
 
 /-- `Outside(Late)` means the assigned time is at or past `before`. -/
@@ -214,26 +214,26 @@ theorem late_is_at_or_past_before (w : Window) (t : Int) (late : judge w t = som
   | notBefore bound =>
     have h : (if t < bound then some Side.early else none) = some Side.late := late
     by_cases lt : t < bound
-    · rw [if_pos lt] at h
+    · rw [ite_eq_left lt] at h
       cases h
-    · rw [if_neg lt] at h
+    · rw [ite_eq_right lt] at h
       cases h
   | before bound =>
     have h : (if bound ≤ t then some Side.late else none) = some Side.late := late
     by_cases le : bound ≤ t
     · exact ⟨bound, rfl, le⟩
-    · rw [if_neg le] at h
+    · rw [ite_eq_right le] at h
       cases h
   | between lo hi =>
     have h : (if t < lo then some Side.early else if hi ≤ t then some Side.late else none) =
         some Side.late := late
     by_cases lt : t < lo
-    · rw [if_pos lt] at h
+    · rw [ite_eq_left lt] at h
       cases h
-    · rw [if_neg lt] at h
+    · rw [ite_eq_right lt] at h
       by_cases le : hi ≤ t
       · exact ⟨hi, rfl, le⟩
-      · rw [if_neg le] at h
+      · rw [ite_eq_right le] at h
         cases h
 
 /-! Negative controls: each drops one guard of `Guards.code` and breaks the law named beside it. -/

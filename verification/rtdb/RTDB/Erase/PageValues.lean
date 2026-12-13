@@ -30,7 +30,8 @@ theorem the_rebuilt_put_leg_is_exactly_the_uncovered_payloads (hides : Key → C
   | nil => rfl
   | cons row rest before =>
     cases operation : row.op <;> cases hidden : hides row.iid row.coord <;>
-      simp [redact, putValue, Operation.isErase, operation, hidden, before]
+      simp [redact, putValue, Operation.isErase, operation, hidden, before] <;>
+      simpa only [List.filterMap_cons, putValue] using before
 
 theorem the_slotted_payload_cannot_change_the_rebuilt_page (hides : Key → Coord → Bool)
     (iid : Key) (coord : Coord) (left right : Value) (leftValid rightValid : RTDB.Core.Span)

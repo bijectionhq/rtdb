@@ -124,8 +124,9 @@ def chainBroken (l : Lineage) (r : Restore) : Bool :=
 def homeRestored (f : Fold) (r : Record) : Option Fold :=
   if r.restore.marker ≤ f.headPosition ∨ f.headPosition < r.restore.position ∨ f.headTime ≤ r.restore.cap then none
   else if chainBroken f.lineage r.restore then none
-  else some { f with lineage := push f.lineage r,
-    forkCaps := f.forkCaps ++ [(r.restore.marker, r.restore.position, r.restore.cap)],
+  else some { f with
+    lineage := push f.lineage r
+    forkCaps := f.forkCaps ++ [(r.restore.marker, r.restore.position, r.restore.cap)]
     pins := match r.keptName with | some (child, _) => child :: f.pins | none => f.pins }
 
 /-- `FoldMeta::restored_global_replica`: only the global replica goes back; the lineage records the restore. -/

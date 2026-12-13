@@ -27,8 +27,8 @@ inductive Probe (edges : List BirthEdge) (patch : Nat → Nat → Prop) (candida
         Probe edges patch candidate edge.child edge.owner
 
 theorem Probe.reverse {edges : List BirthEdge} {patch : Nat → Nat → Prop}
-    {candidate from to : Nat} (probe : Probe edges patch candidate from to) :
-    Probe edges patch candidate to from := by
+    {candidate «from» to : Nat} (probe : Probe edges patch candidate «from» to) :
+    Probe edges patch candidate to «from» := by
   cases probe with
   | down edge indexed live shared => exact .up edge indexed live shared
   | up edge indexed live shared => exact .down edge indexed live shared
@@ -36,12 +36,12 @@ theorem Probe.reverse {edges : List BirthEdge} {patch : Nat → Nat → Prop}
 inductive ProbePath (edges : List BirthEdge) (patch : Nat → Nat → Prop) (candidate : Nat) :
     Nat → Nat → Prop where
   | here (database : Nat) : ProbePath edges patch candidate database database
-  | step {from next to : Nat} : Probe edges patch candidate from next →
-      ProbePath edges patch candidate next to → ProbePath edges patch candidate from to
+  | step {«from» next to : Nat} : Probe edges patch candidate «from» next →
+      ProbePath edges patch candidate next to → ProbePath edges patch candidate «from» to
 
 theorem ProbePath.append {edges : List BirthEdge} {patch : Nat → Nat → Prop}
-    {candidate from middle to : Nat} (first : ProbePath edges patch candidate from middle) :
-    ProbePath edges patch candidate middle to → ProbePath edges patch candidate from to := by
+    {candidate «from» middle to : Nat} (first : ProbePath edges patch candidate «from» middle) :
+    ProbePath edges patch candidate middle to → ProbePath edges patch candidate «from» to := by
   induction first with
   | here _ =>
     intro last
@@ -51,8 +51,8 @@ theorem ProbePath.append {edges : List BirthEdge} {patch : Nat → Nat → Prop}
     exact .step hop (ih last)
 
 theorem ProbePath.reverse {edges : List BirthEdge} {patch : Nat → Nat → Prop}
-    {candidate from to : Nat} (path : ProbePath edges patch candidate from to) :
-    ProbePath edges patch candidate to from := by
+    {candidate «from» to : Nat} (path : ProbePath edges patch candidate «from» to) :
+    ProbePath edges patch candidate to «from» := by
   induction path with
   | here database => exact .here database
   | step hop _ ih => exact ih.append (.step hop.reverse (.here _))
@@ -115,14 +115,20 @@ theorem a_collection_effect_requires_a_clear_reach_check_and_path_guard
     (allowed : collectionAllowed eligible reader lastCheck = .ok true) :
     eligible = true ∧ reader = .ok none ∧ lastCheck = .ok true := by
   cases eligible with
-  | false => simp [collectionAllowed] at allowed
+  | false =>
+    change Except.ok false = Except.ok true at allowed
+    cases allowed
   | true =>
     cases reader with
-    | error _ => simp [collectionAllowed] at allowed
+    | error error =>
+      change Except.error error = Except.ok true at allowed
+      cases allowed
     | ok owner =>
       cases owner with
-      | none => exact ⟨rfl, rfl, by simpa [collectionAllowed] using allowed⟩
-      | some _ => simp [collectionAllowed] at allowed
+      | none => exact ⟨rfl, rfl, allowed⟩
+      | some _ =>
+        change Except.ok false = Except.ok true at allowed
+        cases allowed
 
 theorem a_failed_reach_read_propagates_before_the_effect (error : Error) (lastCheck : Except Error Bool) :
     collectionAllowed true (.error error) lastCheck = .error error := rfl
@@ -326,11 +332,11 @@ theorem a_disposal_sweeps_only_after_phase_one_drains_or_a_covered_leaf_birth_re
   unfold proceedsToSweep at sweeps
   by_cases drained : pending = 0
   · exact .inl drained
-  · rw [if_neg drained] at sweeps
+  · rw [ite_eq_right drained] at sweeps
     right
     unfold leafBirthRelease at sweeps
     by_cases ready : check.ready = true
-    · rw [if_pos ready] at sweeps
+    · rw [ite_eq_left ready] at sweeps
       refine ⟨ready, ?_⟩
       cases retry with
       | error _ => simp at sweeps
@@ -338,7 +344,7 @@ theorem a_disposal_sweeps_only_after_phase_one_drains_or_a_covered_leaf_birth_re
         cases remaining with
         | zero => exact .inl rfl
         | succ _ => exact .inr (every_kept_key_is_a_protected_page_or_shared_through_the_birth kept sweeps)
-    · rw [if_neg ready] at sweeps
+    · rw [ite_eq_right ready] at sweeps
       simp at sweeps
 
 /-- Released with records still pending, every still-stored object they name is a protected page of the birth or

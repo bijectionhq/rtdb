@@ -69,9 +69,9 @@ theorem partAt_some {H : Type} (part : Read H) (c : Cut) (b : Read H) (h : partA
     b = { head := part.head, cut := c } ∧ c.db = part.cut.db ∧ part.cut.position ≤ c.position := by
   unfold partAt at h
   by_cases hc : c.db ≠ part.cut.db ∨ c.position < part.cut.position
-  · rw [if_pos hc] at h
+  · rw [ite_eq_left hc] at h
     simp at h
-  · rw [if_neg hc] at h
+  · rw [ite_eq_right hc] at h
     simp only [Option.some.injEq] at h
     refine ⟨h.symm, ?_, ?_⟩
     · exact Classical.byContradiction (fun hne => hc (Or.inl hne))
@@ -292,12 +292,12 @@ structure Finished (E V : Type) where
   anchor : Place
   claim : V
 
-def finish {E Ev V : Type} (seal : Ev → V) (anchor : Place) (effects : E) (evidence : Ev) : Finished E V :=
-  { effects := effects, anchor := anchor, claim := seal evidence }
+def finish {E Ev V : Type} («seal» : Ev → V) (anchor : Place) (effects : E) (evidence : Ev) : Finished E V :=
+  { effects := effects, anchor := anchor, claim := «seal» evidence }
 
 /-- The anchor only chooses the shard that decides the request: two anchors seal the same claim. -/
-theorem the_anchor_never_chooses_the_claim {E Ev V : Type} (seal : Ev → V) (a b : Place) (effects : E)
-    (evidence : Ev) : (finish seal a effects evidence).claim = (finish seal b effects evidence).claim :=
+theorem the_anchor_never_chooses_the_claim {E Ev V : Type} («seal» : Ev → V) (a b : Place) (effects : E)
+    (evidence : Ev) : (finish «seal» a effects evidence).claim = (finish «seal» b effects evidence).claim :=
   rfl
 
 /-! ## Controls -/

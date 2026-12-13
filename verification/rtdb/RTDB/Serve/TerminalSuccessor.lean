@@ -349,10 +349,12 @@ theorem a_new_decision_requires_a_checked_parked_head (placement : Placement) (e
       expected.time = recorded ∧ checked = .atCut := by
   apply (an_order_checks_the_parked_position_time_and_successor placement expected checked).mp
   cases selected : route placement expected checked with
-  | none => simp [selected] at begun
+  | none =>
+    rw [selected] at begun
+    cases begun
   | some mode =>
       cases mode with
-      | order => simp [selected]
+      | order => rfl
       | recover => exact False.elim (recovery_cannot_begin_a_new_decision record decision (by simpa [selected] using begun))
 
 def terminalEnd (expected actual : Nat) : Option Nat := if expected = actual then some actual else none

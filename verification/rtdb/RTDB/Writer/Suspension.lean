@@ -254,12 +254,12 @@ theorem a_retry_begins_at_the_verified_cut (fence released verified : Nat)
     scanFrom fence released (some verified) = verified := Nat.max_eq_left aboveFence
 
 inductive Reading where
-  | erasure (from ending : Nat)
-  | nonErasure (from ending position : Nat)
-  | unread (from ending : Nat)
+  | erasure («from» ending : Nat)
+  | nonErasure («from» ending position : Nat)
+  | unread («from» ending : Nat)
 
-def Reading.from : Reading → Nat
-  | .erasure from _ | .nonErasure from _ _ | .unread from _ => from
+def Reading.«from» : Reading → Nat
+  | .erasure «from» _ | .nonErasure «from» _ _ | .unread «from» _ => «from»
 
 def Reading.ending : Reading → Nat
   | .erasure _ ending | .nonErasure _ ending _ | .unread _ ending => ending
@@ -374,13 +374,13 @@ theorem a_covered_drop_cannot_cross_the_release_cut (covered released ending : N
   Nat.le_trans allowed (Nat.min_le_right ..)
 
 theorem a_read_before_the_flag_cannot_seal_after_the_park
-    (headAt : Nat → Nat) (read admission flag park seal : Nat)
+    (headAt : Nat → Nat) (read admission flag park «seal» : Nat)
     (ordered : read ≤ admission) (oldAdmission : admission < flag) (flagged : flag ≤ park)
-    (afterPark : park ≤ seal) (advances : ∀ observed, observed < park → headAt observed < headAt park)
+    (afterPark : park ≤ «seal») (advances : ∀ observed, observed < park → headAt observed < headAt park)
     (monotone : ∀ a b, a ≤ b → headAt a ≤ headAt b) :
-    headAt read ≠ headAt seal := by
+    headAt read ≠ headAt «seal» := by
   have advanced := advances read (by omega)
-  have reached := monotone park seal afterPark
+  have reached := monotone park «seal» afterPark
   exact Nat.ne_of_lt (Nat.lt_of_lt_of_le advanced reached)
 
 end RTDB.Writer.Suspension

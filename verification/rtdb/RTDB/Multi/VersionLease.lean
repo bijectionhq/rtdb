@@ -100,7 +100,7 @@ theorem an_old_lease_version_is_complete_only_once_the_head_reaches_it (floor v 
       | false =>
         have hc : belowLost (some floor) (some h) v = true := by simp [belowLost, hv, hd]
         rw [hc] at complete
-        exact absurd complete Bool.true_ne_false
+        exact Bool.noConfusion complete
     exact ⟨h, rfl, hle⟩
 
 /-- `landed_own`: a landed frame raises the head, and clears the unknown floor once above it. -/

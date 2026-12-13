@@ -193,6 +193,7 @@ theorem pendingWindow_none {window : Window} {lo : Int} (h : pendingWindow windo
   · simp [hw, checkNotBefore, hn, lower] at h
   · omega
 
+omit [DecidableEq Key] in
 theorem decided_shape {s : State Key Body} {r : Request Key Body} {w : Witness} {receipt : Receipt Body}
     (h : decideRequest s r w = .decided receipt) :
     s.staged r.key = none ∧ s.durable r.key = none ∧ pendingWindow r.window w.lo = none ∧
@@ -212,6 +213,7 @@ theorem decided_shape {s : State Key Body} {r : Request Key Body} {w : Witness} 
 
 /-! ## Laws -/
 
+omit [DecidableEq Key] in
 /-- `lo < not_before` with no receipt for the key answers `window-pending` with `retry_after = not_before − lo > 0`. -/
 theorem a_lower_bound_before_not_before_is_window_pending (s : State Key Body) (r : Request Key Body) (w : Witness)
     (n : Int) (hs : s.staged r.key = none) (hd : s.durable r.key = none) (hw : r.window.empty = false)
@@ -222,6 +224,7 @@ theorem a_lower_bound_before_not_before_is_window_pending (s : State Key Body) (
   refine ⟨?_, by omega⟩
   simp [decideRequest, hs, hd, hp]
 
+omit [DecidableEq Key] in
 /-- A witness straddling `not_before` (`lo < N ≤ hi`) is window-pending although the time it would assign is at least
 `N`: the window is judged on the lower bound only. -/
 theorem a_straddling_witness_is_window_pending (s : State Key Body) (r : Request Key Body) (w : Witness) (n : Int)
@@ -232,6 +235,7 @@ theorem a_straddling_witness_is_window_pending (s : State Key Body) (r : Request
   have := assign_ge_hi s.predecessor w.hi
   omega
 
+omit [DecidableEq Key] in
 /-- `window-pending` is answered only below `not_before`, only for a key with no receipt, with `retry_after = N − lo`. -/
 theorem window_pending_only_below_not_before (s : State Key Body) (r : Request Key Body) (w : Witness) (wait : Int)
     (h : decideRequest s r w = .notYet wait) :
@@ -251,6 +255,7 @@ theorem window_pending_only_below_not_before (s : State Key Body) (r : Request K
         obtain ⟨hw, n, hn, lower, hwait⟩ := pendingWindow_some hp
         exact ⟨by simp [hs], by simp [hd], hw, n, hn, lower, by omega⟩
 
+omit [DecidableEq Key] in
 /-- A committed write is never before `not_before`: it was admitted with `N ≤ lo`, and its time is `≥ hi ≥ lo`. -/
 theorem a_committed_write_is_never_before_not_before (s : State Key Body) (r : Request Key Body) (w : Witness)
     (receipt : Receipt Body) (h : decideRequest s r w = .decided receipt) (committed : receipt.committed = true)
@@ -267,6 +272,7 @@ theorem a_committed_write_is_never_before_not_before (s : State Key Body) (r : R
   have ht : (decidedReceipt s r w).time = assign s.predecessor w.hi := rfl
   exact ⟨hlo, valid, by omega, by omega⟩
 
+omit [DecidableEq Key] in
 /-- Commit requires the witnessed lower bound to have reached `not_before` (never the upper bound or another clock). -/
 theorem a_commit_requires_the_lower_bound_at_not_before (s : State Key Body) (r : Request Key Body) (w : Witness)
     (receipt : Receipt Body) (h : decideRequest s r w = .decided receipt) (committed : receipt.committed = true)
@@ -297,12 +303,14 @@ theorem only_a_decided_answer_changes_the_state (s : State Key Body) (r : Reques
   | conflict => exact Or.inr ⟨rfl, rfl⟩
   | notYet wait => exact Or.inr ⟨rfl, rfl⟩
 
+omit [DecidableEq Key] in
 /-- The ledger lookup runs before the window: a matching durable receipt answers whatever the witness. -/
 theorem a_durable_receipt_answers_before_the_window (s : State Key Body) (r : Request Key Body) (w : Witness)
     (stored : Receipt Body) (hs : s.staged r.key = none) (hd : s.durable r.key = some stored)
     (same : stored.body = r.body) : decideRequest s r w = .answered stored := by
   simp [decideRequest, hs, hd, same]
 
+omit [DecidableEq Key] in
 /-- A different body under the same key conflicts only against a durable receipt. -/
 theorem a_different_body_conflicts_only_with_a_durable_receipt (s : State Key Body) (r : Request Key Body)
     (w : Witness) (h : decideRequest s r w = .conflict) :
@@ -321,6 +329,7 @@ theorem a_different_body_conflicts_only_with_a_durable_receipt (s : State Key Bo
       · simp [hs, hd, same] at h
       · exact ⟨stored, by simp [hd], same⟩
 
+omit [DecidableEq Key] in
 /-- A key still being decided answers `pending`, never a conflict or a second decision. -/
 theorem a_key_being_decided_is_pending (s : State Key Body) (r : Request Key Body) (w : Witness)
     (staged : Receipt Body) (hs : s.staged r.key = some staged) : decideRequest s r w = .pending := by
@@ -396,6 +405,7 @@ theorem a_timed_write_at_or_past_its_deadline_is_one_receipted_refusal (s : Stat
   refine ⟨?_, rfl, rfl, one.1, one.2, retry⟩
   simp [decidedReceipt, Window.expired, hb, late]
 
+omit [DecidableEq Key] in
 /-- Conversely, a decided write over a non-empty window is refused only when its assigned time has reached its
 deadline. -/
 theorem a_refused_write_is_past_its_deadline (s : State Key Body) (r : Request Key Body) (w : Witness)
@@ -429,6 +439,7 @@ theorem a_grant_s_bound_is_a_lower_bound_on_now (fresh : Witness) (carried now :
     fresh.lo ≤ grantLo fresh carried ∧ carried ≤ grantLo fresh carried ∧ grantLo fresh carried ≤ now := by
   refine ⟨?_, ?_, ?_⟩ <;> unfold grantLo <;> split <;> omega
 
+omit [DecidableEq Key] in
 /-- A shard writer's committed write is never before `not_before`: decided at the grant's bound, `not_before` is at most
 that bound, hence at most the time of the decision. -/
 theorem a_shard_write_commits_only_once_now_reaches_not_before (s : State Key Body) (r : Request Key Body)

@@ -201,7 +201,8 @@ def liveStep (service : Service) (quarantine : Option Quarantine) : Event → Li
   | .verifyQuarantine verifiedThrough =>
     match quarantine with
     | some existing =>
-      .ok (.live service (some { evidence := existing.evidence,
+      .ok (.live service (some {
+        evidence := existing.evidence
         verifiedThrough := some (match existing.verifiedThrough with
           | none => verifiedThrough
           | some v => max v verifiedThrough) }))
@@ -312,7 +313,7 @@ theorem a_stale_erase_returns_the_current_head_and_identity (identity : Suspensi
         (.eraseWhileSuspended expected nextCut nonEraseAt) =
       .refused (.headMismatch cut.position cut.version identity) := by
   simp only [liveStep]
-  rw [if_pos stale]
+  rw [ite_eq_left stale]
 
 /-- An erase while suspended is admitted only at the current head and version. -/
 theorem an_admitted_erase_names_the_current_head (identity : SuspensionId) (cut : Cut) (verified : Nat)
@@ -334,7 +335,7 @@ theorem a_stale_resume_returns_the_current_head_and_identity (identity : Suspens
     liveStep (.suspended identity cut verified none retired) none (.beginResume expected retireThrough) =
       .refused (.headMismatch cut.position cut.version identity) := by
   simp only [liveStep]
-  rw [if_pos stale]
+  rw [ite_eq_left stale]
 
 /-- A resume is admitted only at the current head and version. -/
 theorem an_admitted_resume_names_the_current_head (identity : SuspensionId) (cut : Cut) (verified : Nat)

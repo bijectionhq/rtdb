@@ -235,7 +235,7 @@ theorem forwarded_is_the_rest {p q : List Nat} (rising : (p ++ q).Pairwise (· <
 theorem a_settled_writer_holds_home_s_stream {w : Writer} {rest : List Nat}
     (rising : (w.applied ++ rest).Pairwise (· < ·)) (positive : ∀ v ∈ rest, 1 ≤ v) (unknown : w.uncertain = true) :
     (settle w (w.applied ++ rest)).applied = w.applied ++ rest := by
-  rw [settle, if_pos unknown]
+  rw [settle, ite_eq_left unknown]
   show w.applied ++ (w.applied ++ rest).filter (fun v => decide (top w.applied < v)) = w.applied ++ rest
   rw [forwarded_is_the_rest rising positive]
 
@@ -247,7 +247,7 @@ theorem the_next_decision_sees_the_lost_batch_iff_it_landed {w : Writer} {rest :
 
 theorem a_settled_writer_is_certain {w : Writer} (stream : List Nat) (unknown : w.uncertain = true) :
     (settle w stream).uncertain = false := by
-  rw [settle, if_pos unknown]
+  rw [settle, ite_eq_left unknown]
   rfl
 
 /-! ## Controls -/

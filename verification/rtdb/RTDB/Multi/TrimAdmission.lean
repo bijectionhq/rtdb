@@ -71,7 +71,7 @@ theorem release_drops (versions : List Nat) (v : Nat) (hv : inB v versions = tru
   | o :: os => by
     by_cases ho : inB o versions = true
     · simp only [release]
-      rw [if_pos ho]
+      rw [ite_eq_left ho]
       exact release_drops versions v hv os
     · have hne : v ≠ o := by
         intro e
@@ -84,7 +84,7 @@ theorem a_refused_batch_appends_nothing_and_releases_its_versions (h : Home) (ve
     (cutoff : Option Nat) (lower : Nat) (refused : admitTerms empty cutoff lower = false) :
     (refuse h versions empty cutoff lower).log = h.log ∧
       ∀ v, inB v versions = true → inB v (refuse h versions empty cutoff lower).outstanding = false := by
-  rw [refuse, if_neg (show ¬ (admitTerms empty cutoff lower = true) by simp [refused])]
+  rw [refuse, ite_eq_right (show ¬ (admitTerms empty cutoff lower = true) by simp [refused])]
   exact ⟨rfl, fun v hv => release_drops versions v hv h.outstanding⟩
 
 theorem a_landed_batch_was_admitted (h : Home) (versions : List Nat) (empty : Bool) (cutoff : Option Nat)

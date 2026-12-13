@@ -61,8 +61,8 @@ theorem step_keeps (s : Sys) (ev : Ev) (h : s.pe = s.w ∧ s.pe ≤ s.cur) :
     (step s ev).pe = (step s ev).w ∧ (step s ev).pe ≤ (step s ev).cur ∧ s.cur ≤ (step s ev).cur := by
   obtain ⟨h1, h2⟩ := h
   cases ev
-  · simp only [step]; refine ⟨?_, ?_, ?_⟩ <;> omega
-  · simp only [step]; refine ⟨?_, ?_, ?_⟩ <;> omega
+  · exact ⟨h1, Nat.le_succ_of_le h2, Nat.le_succ _⟩
+  · exact ⟨rfl, Nat.le_refl _, Nat.le_refl _⟩
 
 theorem invariant : ∀ (evs : List Ev) (s : Sys), s.pe = s.w ∧ s.pe ≤ s.cur →
     (run s evs).pe = (run s evs).w ∧ (run s evs).pe ≤ (run s evs).cur ∧ s.cur ≤ (run s evs).cur

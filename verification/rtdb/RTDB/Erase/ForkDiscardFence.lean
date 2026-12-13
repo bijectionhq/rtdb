@@ -77,10 +77,10 @@ theorem an_unborn_end_carries_the_expected_receipt {Db Key : Type} [DecidableEq 
     stored = expectedReceipt child feedKey reservation decision ∧ ended = child := by
   unfold retiredUnborn at unborn
   by_cases same : stored = expectedReceipt child feedKey reservation decision
-  · rw [if_pos same] at unborn
+  · rw [ite_eq_left same] at unborn
     simp only [Option.some.injEq] at unborn
     exact ⟨same, unborn.symm⟩
-  · rw [if_neg same] at unborn
+  · rw [ite_eq_right same] at unborn
     cases unborn
 
 /-- The mutant that rebuilds the retirement from the decoded receipt alone. -/

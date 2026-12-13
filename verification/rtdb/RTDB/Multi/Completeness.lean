@@ -107,7 +107,7 @@ theorem bound_filter (o : Nat → List Nat) (s' s v : Nat) (p : Nat → Bool) (o
   by_cases e : s = s'
   · subst e
     rw [upd_self] at hx
-    exact out x (List.mem_of_mem_filter hx)
+    exact out x ((List.mem_filter.mp hx).1)
   · rw [upd_other o _ e] at hx
     exact out x hx
 

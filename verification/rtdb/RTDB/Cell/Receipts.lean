@@ -202,9 +202,9 @@ theorem the_watermark_never_regresses {Key Out : Type} (pool : Pool Key Out) (th
     pool.expiredThrough ≤ (advance pool through).expiredThrough ∧ through ≤ (advance pool through).expiredThrough ∧
       (advance pool through).receipts = pool.receipts := by
   by_cases behind : through ≤ pool.expiredThrough
-  · rw [advance, if_pos behind]
+  · rw [advance, ite_eq_left behind]
     exact ⟨Int.le_refl _, behind, rfl⟩
-  · rw [advance, if_neg behind]
+  · rw [advance, ite_eq_right behind]
     exact ⟨Int.le_of_lt (Int.not_le.mp behind), Int.le_refl _, rfl⟩
 
 theorem an_expired_key_stays_expired {Key Out : Type} [DecidableEq Key] (pool : Pool Key Out) (through : Int)

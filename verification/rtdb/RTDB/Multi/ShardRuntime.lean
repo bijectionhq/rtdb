@@ -98,9 +98,9 @@ theorem a_request_runs_at_most_reroutes_plus_one_times : ∀ (hops : Nat) (outco
     · rw [mv, serve_moved]
       by_cases lt : hops < reroutes
       · have ih := a_request_runs_at_most_reroutes_plus_one_times (hops + 1) rest (Nat.succ_le_of_lt lt)
-        rw [if_pos lt, List.length_cons]
+        rw [ite_eq_left lt, List.length_cons]
         omega
-      · rw [if_neg lt, List.length_cons, List.length_nil]
+      · rw [ite_eq_right lt, List.length_cons, List.length_nil]
         omega
     · rw [serve_answer hops rest o mv, List.length_cons, List.length_nil]
       omega
@@ -116,9 +116,9 @@ theorem the_runs_are_moved_answers_then_at_most_one_other : ∀ (hops : Nat) (ou
       by_cases lt : hops < reroutes
       · obtain ⟨k, tail, e, short⟩ := the_runs_are_moved_answers_then_at_most_one_other (hops + 1) rest
         refine ⟨k + 1, tail, ?_, short⟩
-        rw [serve_moved, if_pos lt, e, List.replicate_succ, List.cons_append]
+        rw [serve_moved, ite_eq_left lt, e, List.replicate_succ, List.cons_append]
       · refine ⟨0, [.moved], ?_, Nat.le_refl _⟩
-        rw [serve_moved, if_neg lt]
+        rw [serve_moved, ite_eq_right lt]
         all_goals rfl
     · refine ⟨0, [o], ?_, Nat.le_refl _⟩
       rw [serve_answer hops rest o mv]
@@ -142,13 +142,13 @@ def splitRoots (giver receiver : Nat) (held moved : List Nat) (roots : Nat → O
 theorem the_receiver_s_listed_root_names_the_moved_places (giver receiver : Nat) (held moved : List Nat)
     (roots : Nat → Option Root) (other : receiver ≠ giver) :
     splitRoots giver receiver held moved roots receiver = some ⟨receiver, moved⟩ := by
-  rw [splitRoots, if_neg other, if_pos rfl]
+  rw [splitRoots, ite_eq_right other, ite_eq_left rfl]
 
 theorem the_giver_s_listed_root_names_only_the_kept_places (giver receiver : Nat) (held moved : List Nat)
     (roots : Nat → Option Root) :
     splitRoots giver receiver held moved roots giver = some ⟨giver, held.filter (fun p => !decide (p ∈ moved))⟩ ∧
       ∀ p ∈ held.filter (fun p => !decide (p ∈ moved)), p ∉ moved := by
-  refine ⟨by rw [splitRoots, if_pos rfl], ?_⟩
+  refine ⟨by rw [splitRoots, ite_eq_left rfl], ?_⟩
   intro p hp gone
   have kept := (List.mem_filter.mp hp).2
   simp [gone] at kept

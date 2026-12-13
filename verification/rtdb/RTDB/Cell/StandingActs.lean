@@ -76,7 +76,7 @@ inductive Tenancy where
 /-- What each store call of the plan answers: `true` where it errs; `seal` is `none` where `apply_seal` errs. -/
 structure Faults where
   coverReport : Bool
-  seal : Option Sealed
+  «seal» : Option Sealed
   quarantine : Bool
   postRecords : Bool
   exactReport : Bool
@@ -85,7 +85,7 @@ structure Faults where
 /-- The step of the plan whose error propagated. -/
 inductive Stage where
   | coverReport
-  | seal
+  | «seal»
   | quarantine
   | postRecords
   | exactReport
@@ -101,7 +101,7 @@ inductive PlanResult where
 the equivocation arm, and otherwise as it was. -/
 def tenancyAfter (kind : SealKind) (f : Faults) (t : Tenancy) : Tenancy :=
   if f.coverReport then t else
-  match f.seal with
+  match f.«seal» with
   | none => t
   | some .equivocated => if f.quarantine then t else .released
   | some (.sealed _) => if kind.releasesTenancy then .released else t
@@ -109,8 +109,8 @@ def tenancyAfter (kind : SealKind) (f : Faults) (t : Tenancy) : Tenancy :=
 /-- The plan's answer: the first error in the order cover report, seal, post-seal records, exact report, hygiene. -/
 def planResult (f : Faults) : PlanResult :=
   if f.coverReport then .failed .coverReport else
-  match f.seal with
-  | none => .failed .seal
+  match f.«seal» with
+  | none => .failed .«seal»
   | some .equivocated => if f.quarantine then .failed .quarantine else .ok .equivocated
   | some (.sealed v) =>
     if f.postRecords then .failed .postRecords
@@ -121,13 +121,13 @@ def planResult (f : Faults) : PlanResult :=
 /-- C1b: once a releasing seal has landed, the tenancy is released whatever the post-seal records, the exact report
 and the hygiene answer. -/
 theorem a_landed_releasing_seal_releases_the_tenancy (kind : SealKind) (f : Faults) (t : Tenancy) (v : Nat)
-    (releasing : kind.releasesTenancy = true) (covered : f.coverReport = false) (landed : f.seal = some (.sealed v)) :
+    (releasing : kind.releasesTenancy = true) (covered : f.coverReport = false) (landed : f.«seal» = some (.sealed v)) :
     tenancyAfter kind f t = .released := by
   simp [tenancyAfter, releasing, covered, landed]
 
 /-- An exact report that fails after the park landed fails the act, and leaves no seat held. -/
 theorem a_failed_exact_report_after_a_landed_park_still_releases (f : Faults) (t : Tenancy) (v : Nat)
-    (covered : f.coverReport = false) (landed : f.seal = some (.sealed v)) (recorded : f.postRecords = false)
+    (covered : f.coverReport = false) (landed : f.«seal» = some (.sealed v)) (recorded : f.postRecords = false)
     (failing : f.exactReport = true) :
     planResult f = .failed .exactReport ∧ tenancyAfter .park f t = .released := by
   constructor
@@ -136,7 +136,7 @@ theorem a_failed_exact_report_after_a_landed_park_still_releases (f : Faults) (t
 
 /-- Failing hygiene after the park landed fails the act, and leaves no seat held. -/
 theorem a_failed_hygiene_after_a_landed_park_still_releases (f : Faults) (t : Tenancy) (v : Nat)
-    (covered : f.coverReport = false) (landed : f.seal = some (.sealed v)) (recorded : f.postRecords = false)
+    (covered : f.coverReport = false) (landed : f.«seal» = some (.sealed v)) (recorded : f.postRecords = false)
     (reported : f.exactReport = false) (failing : f.hygiene = true) :
     planResult f = .failed .hygiene ∧ tenancyAfter .park f t = .released := by
   constructor
@@ -144,13 +144,13 @@ theorem a_failed_hygiene_after_a_landed_park_still_releases (f : Faults) (t : Te
   · simp [tenancyAfter, SealKind.releasesTenancy, covered, landed]
 
 /-- A seal that did not land releases nothing. -/
-theorem an_unlanded_seal_keeps_the_tenancy (kind : SealKind) (f : Faults) (t : Tenancy) (erred : f.seal = none) :
+theorem an_unlanded_seal_keeps_the_tenancy (kind : SealKind) (f : Faults) (t : Tenancy) (erred : f.«seal» = none) :
     tenancyAfter kind f t = t := by
   cases h : f.coverReport <;> simp [tenancyAfter, h, erred]
 
 /-- A non-releasing seal (a `Seat` or a `CommitStanding`) never releases the tenancy on landing. -/
 theorem a_seat_or_standing_commit_keeps_the_tenancy (kind : SealKind) (f : Faults) (t : Tenancy) (v : Nat)
-    (keeping : kind.releasesTenancy = false) (landed : f.seal = some (.sealed v)) :
+    (keeping : kind.releasesTenancy = false) (landed : f.«seal» = some (.sealed v)) :
     tenancyAfter kind f t = t := by
   cases h : f.coverReport <;> simp [tenancyAfter, h, keeping, landed]
 
@@ -169,7 +169,7 @@ def suspendStanding (current : Standing) (identity : SuspensionId) (cut : Cut) :
 landing releases its seat, whatever the exact report and the hygiene answer. -/
 theorem a_landed_suspension_is_suspended_and_holds_no_seat (retired : Nat) (quarantine : Option Quarantine)
     (identity : SuspensionId) (cut : Cut) (f : Faults) (t : Tenancy) (v : Nat) (covered : f.coverReport = false)
-    (landed : f.seal = some (.sealed v)) :
+    (landed : f.«seal» = some (.sealed v)) :
     suspendStanding (.live (.serving retired) quarantine) identity cut =
         some (.live (.suspended identity cut cut.position none retired) quarantine) ∧
       (Service.suspended identity cut cut.position none retired).requiresIdleParked = true ∧
@@ -340,13 +340,13 @@ def atHead : Expected := { position := 10, version := 3 }
 
 /-- The park lands and the exact report fails. -/
 def failingReport : Faults :=
-  { coverReport := false, seal := some (.sealed 8), quarantine := false, postRecords := false, exactReport := true,
+  { coverReport := false, «seal» := some (.sealed 8), quarantine := false, postRecords := false, exactReport := true,
     hygiene := false }
 
 /-- Mutation (before C1b): the tenancy is released only once the whole plan has succeeded. -/
 def tenancyReleasedOnSuccess (kind : SealKind) (f : Faults) (t : Tenancy) : Tenancy :=
   if f.coverReport then t else
-  match f.seal with
+  match f.«seal» with
   | none => t
   | some .equivocated => if f.quarantine then t else .released
   | some (.sealed _) =>

@@ -238,7 +238,8 @@ theorem fork_uses_the_pinned_root_and_selected_visibility {parent child pinned c
     let next := fork parent child pinned (some cut)
     next.head.position = pinned ∧ next.ancestors = (parent.head.database, pinned) :: parent.ancestors ∧
       next.caps = parent.caps ++ [⟨pinned, cut.position, cut.time⟩] := by
-  simp [fork, earlier]
+  simp [fork]
+  exact ⟨cut, ⟨rfl, earlier⟩, rfl, rfl⟩
 
 theorem fork_carries_nonversioned_state (parent : State) (child pinned : Nat) (selected : Option Cut) :
     let next := fork parent child pinned selected

@@ -76,18 +76,18 @@ theorem place_keeps_epochs_at_least {p q : Placement} {shard epoch s a : Nat}
     (placed : p.place shard epoch = some q) (held : AtLeast a (p.epochs s)) : AtLeast a (q.epochs s) := by
   unfold Placement.place at placed
   by_cases hh : shard = home
-  · rw [if_pos hh] at placed
+  · rw [ite_eq_left hh] at placed
     cases placed
     exact held
-  · rw [if_neg hh] at placed
+  · rw [ite_eq_right hh] at placed
     by_cases hb : belowCurrent epoch (p.epochs shard) = true
-    · rw [if_pos hb] at placed
+    · rw [ite_eq_left hb] at placed
       cases placed
-    · rw [if_neg hb] at placed
+    · rw [ite_eq_right hb] at placed
       cases placed
       show AtLeast a (if s = shard then some epoch else p.epochs s)
       by_cases hs : s = shard
-      · rw [if_pos hs]
+      · rw [ite_eq_left hs]
         rw [hs] at held
         revert held hb
         cases p.epochs shard with
@@ -99,7 +99,7 @@ theorem place_keeps_epochs_at_least {p q : Placement} {shard epoch s a : Nat}
           simp only [AtLeast] at held ⊢
           simp only [belowCurrent, decide_eq_true_eq] at hb
           omega
-      · rw [if_neg hs]
+      · rw [ite_eq_right hs]
         exact held
 
 /-- A shard's epoch never falls: whatever `Place` records fold later, it stays at least what it was. -/
@@ -188,7 +188,7 @@ theorem every_refusal_is_stale (writer : Nat) (p : Placement) (streams : Nat →
 theorem home_appends_its_own_frames_only_under_the_writer_epoch {writer : Nat} {p : Placement} {epoch homeEpoch : Nat}
     (cur : current writer p home epoch homeEpoch = true) : epoch = writer ∧ homeEpoch = writer := by
   unfold current at cur
-  rw [if_pos rfl] at cur
+  rw [ite_eq_left rfl] at cur
   simp only [Bool.and_eq_true, decide_eq_true_eq] at cur
   exact ⟨cur.2, cur.1⟩
 
@@ -196,7 +196,7 @@ theorem a_shard_appends_only_under_the_map_s_epoch {writer : Nat} {p : Placement
     (notHome : shard ≠ home) (cur : current writer p shard epoch homeEpoch = true) :
     p.epochs shard = some epoch ∧ homeEpoch = writer := by
   unfold current at cur
-  rw [if_neg notHome] at cur
+  rw [ite_eq_right notHome] at cur
   simp only [Bool.and_eq_true, decide_eq_true_eq] at cur
   exact ⟨cur.2, cur.1⟩
 
@@ -232,10 +232,10 @@ theorem a_refused_batch_appends_nothing_of_itself (writer : Nat) (streams : Nat 
   have na : ¬ (admits writer g.placement streams outstanding b = true) := by
     intro ha
     unfold admitBatch at refused
-    rw [if_pos ha] at refused
+    rw [ite_eq_left ha] at refused
     cases refused
   unfold offer
-  rw [if_neg na]
+  rw [ite_eq_right na]
   exact ⟨rfl, rfl, rfl⟩
 
 theorem offer_keeps_epochs_at_least {writer : Nat} {streams : Nat → Option Nat} {outstanding : Nat → List Nat}
@@ -243,14 +243,14 @@ theorem offer_keeps_epochs_at_least {writer : Nat} {streams : Nat → Option Nat
     AtLeast a ((offer writer streams outstanding g b).placement.epochs s) := by
   unfold offer
   by_cases ha : admits writer g.placement streams outstanding b = true
-  · rw [if_pos ha]
+  · rw [ite_eq_left ha]
     show AtLeast a ((if b.shard = home then foldPlaces g.placement b.places else g.placement).epochs s)
     by_cases hh : b.shard = home
-    · rw [if_pos hh]
+    · rw [ite_eq_left hh]
       exact foldPlaces_keeps a s b.places g.placement held
-    · rw [if_neg hh]
+    · rw [ite_eq_right hh]
       exact held
-  · rw [if_neg ha]
+  · rw [ite_eq_right ha]
     exact held
 
 /-! ## (b) The fence -/
@@ -261,19 +261,19 @@ def fence (p : Placement) (shard epoch : Nat) : Option Placement := p.place shar
 theorem the_fence_bumps_the_epoch {p q : Placement} {shard epoch : Nat} (notHome : shard ≠ home)
     (now : p.epochs shard = some epoch) (fenced : fence p shard epoch = some q) : q.epochs shard = some (epoch + 1) := by
   unfold fence Placement.place at fenced
-  rw [if_neg notHome, now] at fenced
+  rw [ite_eq_right notHome, now] at fenced
   have nb : ¬ (belowCurrent (epoch + 1) (some epoch) = true) := by
     simp only [belowCurrent, decide_eq_true_eq]
     omega
-  rw [if_neg nb] at fenced
+  rw [ite_eq_right nb] at fenced
   cases fenced
   show (if shard = shard then some (epoch + 1) else p.epochs shard) = some (epoch + 1)
-  rw [if_pos rfl]
+  rw [ite_eq_left rfl]
 
 theorem not_current_above {writer : Nat} {p : Placement} {shard epoch homeEpoch : Nat} (notHome : shard ≠ home)
     (fenced : AtLeast (epoch + 1) (p.epochs shard)) : current writer p shard epoch homeEpoch = false := by
   unfold current
-  rw [if_neg notHome]
+  rw [ite_eq_right notHome]
   revert fenced
   cases p.epochs shard with
   | none =>
@@ -314,7 +314,7 @@ theorem offer_adds_no_fenced_frame {writer : Nat} {streams : Nat → Option Nat}
     (h : (shard, epoch, v) ∈ (offer writer streams outstanding g b).appended) : (shard, epoch, v) ∈ g.appended := by
   unfold offer at h
   by_cases ha : admits writer g.placement streams outstanding b = true
-  · rw [if_pos ha] at h
+  · rw [ite_eq_left ha] at h
     have h' : (shard, epoch, v) ∈ g.appended ++ b.frames.map (fun w => (b.shard, b.epoch, w)) := h
     rw [List.mem_append] at h'
     rcases h' with old | added
@@ -325,7 +325,7 @@ theorem offer_adds_no_fenced_frame {writer : Nat} {streams : Nat → Option Nat}
       have cur := admitted_is_current ha
       rw [hw.1, hw.2.1, not_current_above notHome fenced] at cur
       cases cur
-  · rw [if_neg ha] at h
+  · rw [ite_eq_right ha] at h
     exact h
 
 /-- Within one group and across later groups alike: once the map holds the shard above `epoch`, no batch the group
@@ -355,9 +355,9 @@ theorem the_fence_s_place_fences_the_rest_of_its_group {writer : Nat} {streams :
     (bumped : AtLeast (epoch + 1) ((foldPlaces g.placement b.places).epochs shard)) :
     AtLeast (epoch + 1) ((offer writer streams outstanding g b).placement.epochs shard) := by
   unfold offer
-  rw [if_pos accepted]
+  rw [ite_eq_left accepted]
   show AtLeast (epoch + 1) ((if b.shard = home then foldPlaces g.placement b.places else g.placement).epochs shard)
-  rw [if_pos homeBatch]
+  rw [ite_eq_left homeBatch]
   exact bumped
 
 /-- `Home::fence`'s holes: the shard's outstanding versions at or below the fence's version leave the set. -/

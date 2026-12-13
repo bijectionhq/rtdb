@@ -78,7 +78,7 @@ theorem a_cross_shard_move_takes_both_shards (owner : Nat → Nat) (self a b : N
     exact other (h.1.trans h.2.symm)
   refine ⟨self :: [owner a, owner b], ?_, by simp, by simp, by simp⟩
   unfold crossParticipants
-  rw [hr, if_neg hn]
+  rw [hr, ite_eq_right hn]
 
 /-- A move between two places of the anchor's shard is a one-shard write, as at N = 1. -/
 theorem a_move_within_the_anchor_s_shard_is_not_cross_shard (owner : Nat → Nat) (self a b : Nat)
@@ -86,7 +86,7 @@ theorem a_move_within_the_anchor_s_shard_is_not_cross_shard (owner : Nat → Nat
   have hr : (rowPlaces (move a b)).map owner = [owner a, owner b] := rfl
   have hall : [owner a, owner b].all (fun s => decide (s = self)) = true := by simp [ha, hb]
   unfold crossParticipants
-  rw [hr, if_pos hall]
+  rw [hr, ite_eq_left hall]
 
 /-- `misplaced_row` at a one-shard write's admission: admitted only while every row place is this shard's. -/
 def decideAlone (owner : Nat → Nat) (self : Nat) (ops : List RowOp) : Bool :=
@@ -105,13 +105,13 @@ theorem a_move_across_shards_never_decides_alone (owner : Nat → Nat) (self a b
 
 /-- A decision's effect: one that writes no row (`Meta`, `Place`), or a row effect at its place. -/
 inductive Effect where
-  | meta
+  | «meta»
   | put (place : Nat)
   | deletePlaced (place : Nat)
   deriving DecidableEq
 
 def effectPlace : Effect → Option Nat
-  | .meta => none
+  | .«meta» => none
   | .put p => some p
   | .deletePlaced p => some p
 
@@ -177,10 +177,10 @@ theorem every_row_effect_is_in_a_written_share (owner : Nat → Nat) (self : Nat
   have hk : kept owner self effects (owner p) = true := by simp [kept, hw]
   unfold splitShares at h
   by_cases hm : missed owner self participants every effects = []
-  · rw [if_pos hm] at h
+  · rw [ite_eq_left hm] at h
     cases h
     exact List.mem_map.mpr ⟨owner p, List.mem_filter.mpr ⟨hev, hk⟩, rfl⟩
-  · rw [if_neg hm] at h
+  · rw [ite_eq_right hm] at h
     cases h
 
 /-- A shard that writes a row and is no participant makes the split a miss: no share at all is written. -/
@@ -198,7 +198,7 @@ theorem a_writing_non_participant_writes_no_share (owner : Nat → Nat) (self : 
     simp at hmem
   refine ⟨?_, hmem⟩
   unfold splitShares
-  rw [if_neg hne]
+  rw [ite_eq_right hne]
 
 /-! ## All or nothing, and concurrent writes -/
 
@@ -284,7 +284,7 @@ theorem dropping_the_delete_s_shard_takes_a_move_for_a_one_shard_write :
 shares commit the row is still at its old place, and at its new one. -/
 def shareDeleteAtNew (owner : Nat → Nat) (newPlace s : Nat) (effects : List Effect) : List Effect :=
   effects.filter (fun e => match e with
-    | .meta => true
+    | .«meta» => true
     | .put p => decide (owner p = s)
     | .deletePlaced _ => decide (owner newPlace = s))
 

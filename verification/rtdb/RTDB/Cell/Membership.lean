@@ -115,7 +115,7 @@ theorem control_registration_replaces_an_expired_lease {Tag : Type} [DecidableEq
 theorem control_registration_refuses_a_live_lease {Tag : Type} [DecidableEq Tag]
     (tag : Tag) (now expiresAt : Int) (live : now < expiresAt) :
     controlRegistrationApplies now (some (tag, expiresAt)) none = false := by
-  simp [controlRegistrationApplies, not_le_of_gt live]
+  simp [controlRegistrationApplies, Int.not_le_of_gt live]
 
 theorem control_renewal_uses_the_expected_tag {Tag : Type} [DecidableEq Tag]
     (held expected : Tag) (now expiresAt : Int) :

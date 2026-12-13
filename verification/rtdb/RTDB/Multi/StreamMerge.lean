@@ -210,14 +210,14 @@ theorem merge_ok {reads : List StreamRead} {after f : Nat} {out : List (Nat × N
       adjDup out = false := by
   unfold merge at h
   by_cases ho : reads.all (fun r => ordered r.frames) = true
-  · rw [if_pos ho] at h
+  · rw [ite_eq_left ho] at h
     by_cases hd : adjDup ((collected reads after (frontier reads after)).mergeSort byVersion) = true
-    · rw [if_pos hd] at h
+    · rw [ite_eq_left hd] at h
       cases h
-    · rw [if_neg hd] at h
+    · rw [ite_eq_right hd] at h
       cases h
       exact ⟨rfl, rfl, by simpa using hd⟩
-  · rw [if_neg ho] at h
+  · rw [ite_eq_right ho] at h
     cases h
 
 /-- Every frame of every stream above `after` and at or below the frontier is delivered, tagged with its stream, and
@@ -277,7 +277,7 @@ theorem a_stream_out_of_order_is_refused (reads : List StreamRead) (after : Nat)
     have hthis := List.all_eq_true.mp hall r hr
     simp [bad] at hthis
   unfold merge
-  rw [if_neg hn]
+  rw [ite_eq_right hn]
 
 theorem distinct_keys : ∀ (l : List (Nat × Nat)) (x y : Nat × Nat), l.Pairwise (fun a b => a.2 < b.2) →
     x ∈ l → y ∈ l → x ≠ y → x.2 ≠ y.2

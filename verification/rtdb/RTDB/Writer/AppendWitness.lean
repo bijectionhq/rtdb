@@ -14,12 +14,12 @@ theorem first_witness_covering_the_original_supplies_its_clock
     (earlier : ∀ witness ∈ prior, witness.through < original) (covers : original ≤ own.through) :
     ownWitness (prior ++ own :: later) original = some own := by
   induction prior with
-  | nil => simp [ownWitness, List.find?_cons, covers]
+  | nil => simp [ownWitness, covers]
   | cons witness rest ih =>
     have before := earlier witness (by simp)
     have remaining := ih (fun next member => earlier next (List.mem_cons_of_mem _ member))
     simp only [ownWitness] at remaining
-    simp [ownWitness, List.find?_cons, Nat.not_le_of_lt before, remaining]
+    simp [ownWitness, Nat.not_le_of_lt before, remaining]
 
 def writerSettles (appendUpper : Option Int) (receiptTime cutoff : Int)
     (terminal reserved : Nat) : Bool :=

@@ -339,7 +339,7 @@ theorem gaps_cover : ∀ (l : List (Nat × Nat)) (n p : Nat), n ≤ p → p < TO
     · have hlt : n < r.1 := Nat.lt_of_le_of_lt hn hp
       refine ⟨(n, r.1), ?_, hn, hp⟩
       simp only [gapsFrom]
-      rw [if_pos hlt]
+      rw [ite_eq_left hlt]
       exact List.mem_cons_self
     · have hge : r.2 ≤ p := by
         rcases Nat.lt_or_ge p r.2 with h | h
@@ -389,7 +389,7 @@ theorem sorted_starts (ranges : List PRange) (wf : WellFormed ranges) :
 theorem sharesOf_nonhome (ranges : List PRange) {s : Nat} (hs : s ≠ 0) :
     sharesOf ranges s = (ranges.filter (fun ρ => ρ.shard == s)).map (fun ρ => prefixes ρ.start ρ.stop) := by
   unfold sharesOf
-  exact if_pos hs
+  exact ite_eq_left hs
 
 /-- Home alone is read whole. -/
 theorem sharesOf_alone : sharesOf [] 0 = [.whole] := by
@@ -406,7 +406,7 @@ theorem sharesOf_home (ranges : List PRange) (hne : ranges ≠ []) :
     | nil => exact absurd rfl hne
     | cons ρ rest => simp [others]
   unfold sharesOf
-  rw [if_neg h0, if_neg h1]
+  rw [ite_eq_right h0, ite_eq_right h1]
 
 theorem mem_parts {ranges : List PRange} {S : List Nat} {y : Nat × Share} (hy : y ∈ parts ranges S) :
     y.1 ∈ S ∧ y.2 ∈ sharesOf ranges y.1 := by
@@ -437,11 +437,11 @@ theorem serving_owner (ranges : List PRange) (wf : WellFormed ranges) (s : Nat) 
         simp at hρ
       · rw [sharesOf_home ranges hne] at hx
         rcases List.mem_append.mp hx with hg | hh
-        · obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hg
-          have hb := gaps_bounds _ 0 (sorted_starts ranges wf) g hg
+        · obtain ⟨g, inGap, rfl⟩ := List.mem_map.mp hg
+          have hb := gaps_bounds _ 0 (sorted_starts ranges wf) g inGap
           have ⟨lo, hi⟩ := (serves_prefixes g.1 g.2 i hb.2.1).mp h
           intro ρ hρ
-          exact gaps_out _ 0 (sorted_others ranges) (sorted_wf ranges wf) g hg (i / REST) lo hi
+          exact gaps_out _ 0 (sorted_others ranges) (sorted_wf ranges wf) g inGap (i / REST) lo hi
             (ρ.start, ρ.stop) ((mem_sortedOthers ranges _).mpr ⟨ρ, hρ, rfl⟩)
         · rw [List.mem_singleton] at hh
           subst hh
@@ -620,7 +620,7 @@ theorem served_rows_are_scanned (x : Share) (c : Cls) (rows : List Nat) (i : Nat
   cases hx : ofTable x c with
   | none =>
     rw [hx] at hs
-    exact absurd hs (by decide)
+    cases hs
   | some confined =>
     rw [hx] at hs
     exact List.mem_filter.mpr ⟨hr, hs⟩

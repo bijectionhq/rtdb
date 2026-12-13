@@ -32,10 +32,10 @@ private theorem quiet_covers_the_shortened_window {quiet margin precision error 
   have spent : window + effective ≤ quiet * 2 := by
     dsimp [window, effective]
     omega
-  have coversDrift := (Nat.mul_le_mul_right error spent).trans enough
+  have coversDrift := Nat.le_trans (Nat.mul_le_mul_right error spent) enough
   have before : window * (scale + error) + effective * error ≤ effective * scale := calc
     _ = window * scale + (window + effective) * error := by
-      rw [Nat.mul_add, Nat.add_mul]
+      rw [Nat.mul_add, Nat.add_mul, Nat.add_assoc]
     _ ≤ window * scale + margin * scale := Nat.add_le_add_left coversDrift _
     _ = effective * scale := by rw [← Nat.add_mul, splitQuiet]
   have sumRates : effective * (scale - error) + effective * error = effective * scale := by
@@ -56,9 +56,9 @@ theorem integer_margin_covers_clock_rate_and_timer_precision {quietMs error : Na
     (quiet_covers_the_shortened_window (precision := nanosPerMillisecond) rate covers
       (by simpa only [headLeaseWindow, Nat.add_mul, Nat.one_mul] using nonempty))
 
-theorem keeper_counter_rounding_costs_at_most_one_millisecond {from to quietMs : Nat}
-    (waited : quietMs ≤ to / nanosPerMillisecond - from / nanosPerMillisecond) :
-    quietMs * nanosPerMillisecond - nanosPerMillisecond ≤ to - from := by
+theorem keeper_counter_rounding_costs_at_most_one_millisecond {«from» to quietMs : Nat}
+    (waited : quietMs ≤ to / nanosPerMillisecond - «from» / nanosPerMillisecond) :
+    quietMs * nanosPerMillisecond - nanosPerMillisecond ≤ to - «from» := by
   unfold nanosPerMillisecond at *
   omega
 

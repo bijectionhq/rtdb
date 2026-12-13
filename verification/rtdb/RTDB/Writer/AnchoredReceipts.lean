@@ -86,7 +86,7 @@ theorem an_anchored_request_splits_at_its_place (tag place payload : List B) (fo
       rw [List.length_append, four]
       omega
     unfold firstChunk
-    rw [if_pos long, List.take_left' four, List.drop_left' four]
+    rw [ite_eq_left long, List.take_left' four, List.drop_left' four]
   show splitAnchor tag (tag ++ place ++ payload) = (.inPlace place, payload)
   unfold splitAnchor
   rw [List.append_assoc, stripPrefix_append]
@@ -117,6 +117,7 @@ theorem a_record_s_anchor_is_its_request_s (t : B) (ts payload : List B) (anchor
     have split := an_anchored_request_splits_at_its_place (t :: ts) place payload formed
     exact ⟨by rw [requestAnchor, split], by rw [split]⟩
 
+omit [DecidableEq B] in
 /-- Dropping the anchor from the canonical bytes, which the digest covers, makes two requests of one encoding at
 different anchors digest alike: the bytes must carry it. -/
 theorem the_canonical_bytes_separate_anchors (tag place payload : List B) (four : place.length = 4) :
@@ -181,10 +182,10 @@ theorem an_id_names_its_anchor (ids : Ids B K Iid) (anchor : Place B) (key : K) 
       omega
     have chunk : firstChunk 4 (place ++ (ids.home key).take 12) = some (place, (ids.home key).take 12) := by
       unfold firstChunk
-      rw [if_pos long, List.take_left' four, List.drop_left' four]
+      rw [ite_eq_left long, List.take_left' four, List.drop_left' four]
     show receiptAnchor ids (place ++ (ids.home key).take 12) key = some (.inPlace place)
     unfold receiptAnchor
-    rw [if_neg distinct, chunk]
+    rw [ite_eq_right distinct, chunk]
     simp [twelve]
 
 /-- The decision reads a request's receipt at the iid staging writes its row under, for every anchor. -/

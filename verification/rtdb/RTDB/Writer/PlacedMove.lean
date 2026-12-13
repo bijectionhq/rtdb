@@ -57,10 +57,10 @@ theorem a_put_at_a_new_iid_moves_only_after_a_delete [DecidableEq Iid] {held key
     {write : PlacedWrite} (other : held.iid ≠ iid) (h : noteKeyed (some held) iid write = some keyed) :
     write = .put ∧ held.deleted = true ∧ held.vacated = none ∧
       keyed = { iid, deleted := false, vacated := some held.iid } := by
-  simp only [noteKeyed, if_neg other] at h
+  simp only [noteKeyed, ite_eq_right other] at h
   cases write with
-  | delete => cases hd : held.deleted <;> cases hv : held.vacated <;> simp [hd, hv] at h
-  | other => cases hd : held.deleted <;> cases hv : held.vacated <;> simp [hd, hv] at h
+  | delete => simp at h
+  | other => simp at h
   | put =>
     cases hd : held.deleted with
     | false => cases hv : held.vacated <;> simp [hd, hv] at h
@@ -91,7 +91,7 @@ theorem noteKeyed_covers [DecidableEq Iid] {row : Option (PlacedRow Iid)} {iid :
   subst hrow
   simp only [Covers] at covered ⊢
   by_cases same : held.iid = iid
-  · simp only [noteKeyed, if_pos same] at h
+  · simp only [noteKeyed, ite_eq_left same] at h
     cases write <;> (cases h; exact covered)
   · obtain ⟨_, _, fresh, rfl⟩ := a_put_at_a_new_iid_moves_only_after_a_delete same h
     rcases covered with wasHere | away
@@ -230,8 +230,8 @@ theorem a_moved_row_lies_only_at_its_new_iid [DecidableEq Iid] {row : PutRow Iid
   by_cases atNew : iid = row.new
   · simp [stageBatch, stageMoves, moveDelete, stagePuts, read, moved, liveAfter, atNew]
   · by_cases atOld : iid = previous
-    · simp [stageBatch, stageMoves, moveDelete, stagePuts, read, moved, liveAfter, atNew, atOld]
-    · simp [stageBatch, stageMoves, moveDelete, stagePuts, read, moved, liveAfter, atNew, atOld]
+    · simp [stageBatch, stageMoves, moveDelete, stagePuts, read, moved, liveAfter, atOld]
+    · simp [stageBatch, stageMoves, moveDelete, stagePuts, read, moved, liveAfter, atOld]
 
 /-! ## The decision's tallies -/
 

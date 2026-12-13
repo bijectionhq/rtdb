@@ -102,9 +102,9 @@ theorem landing_keeps_the_stream_increasing :
     apply landing_keeps_the_stream_increasing rest
     unfold land
     by_cases admitted : admits stream offer.1 offer.2 = true
-    · rw [if_pos admitted]
+    · rw [ite_eq_left admitted]
       exact an_admitted_frame_keeps_the_stream_increasing increasing admitted
-    · rw [if_neg admitted]
+    · rw [ite_eq_right admitted]
       exact increasing
 
 /-- (a) In an increasing stream, the `Slot` at `v` lies above every frame before it and below every frame after it. -/
@@ -252,10 +252,10 @@ theorem an_apply_iff_committed_with_a_share (slot : Slot) (p : Participant) :
     ending slot p = .applyShare ↔ (slot.decided = some .committed ∧ p.share = true) := by
   unfold ending
   by_cases h : slot.decided = some .committed ∧ p.share = true
-  · rw [if_pos h]
+  · rw [ite_eq_left h]
     exact ⟨fun _ => h, fun _ => rfl⟩
-  · rw [if_neg h]
-    exact ⟨fun e => by cases e, fun c => absurd c h⟩
+  · rw [ite_eq_right h]
+    exact ⟨fun e => (by cases e), fun c => absurd c h⟩
 
 /-- (f) A decided slot admits no `Settle`: after the installed end none of the fenced epoch lands. -/
 theorem no_settle_is_admitted_once_decided {slot : Slot} {x : End} (decided : slot.decided = some x)
@@ -273,9 +273,9 @@ theorem install_keeps {slot : Slot} {x : End} (coordinator epoch : Nat) (decided
     (install coordinator epoch slot).decided = some x := by
   unfold install
   by_cases fenced : slot.coordinator = coordinator ∧ slot.epoch < epoch
-  · rw [if_pos fenced]
+  · rw [ite_eq_left fenced]
     exact decideOnce_keeps _ decided
-  · rw [if_neg fenced]
+  · rw [ite_eq_right fenced]
     exact decided
 
 /-- (f) The installed end decides every slot of the fenced epochs. -/
@@ -283,7 +283,7 @@ theorem the_installed_end_decides_every_slot_of_the_fenced_epochs {slot : Slot} 
     (fenced : slot.coordinator = coordinator ∧ slot.epoch < epoch) :
     ∃ x, (install coordinator epoch slot).decided = some x := by
   unfold install
-  rw [if_pos fenced]
+  rw [ite_eq_left fenced]
   cases h : slot.decided with
   | none => exact ⟨.voided, decideOnce_first _ h⟩
   | some x => exact ⟨x, decideOnce_keeps _ h⟩
@@ -338,8 +338,8 @@ def endAt (v : Nat) (o : Held) : Held := if o.version = v then { o with ended :=
 theorem endAt_version (v : Nat) (o : Held) : (endAt v o).version = o.version := by
   unfold endAt
   by_cases h : o.version = v
-  · rw [if_pos h]
-  · rw [if_neg h]
+  · rw [ite_eq_left h]
+  · rw [ite_eq_right h]
 
 /-- (c) An ending that `may_end` lets go keeps the participant's endings in slot order. -/
 theorem ending_in_slot_order_keeps_the_order {slots : List Held} {s : Held} (order : InOrder slots)
@@ -352,10 +352,10 @@ theorem ending_in_slot_order_keeps_the_order {slots : List Held} {s : Held} (ord
   rw [Bool.and_eq_true, List.all_eq_true] at due
   by_cases oAt : o.version = s.version
   · unfold endAt
-    rw [if_pos oAt]
+    rw [ite_eq_left oAt]
   · have oSame : endAt s.version o = o := by
       unfold endAt
-      rw [if_neg oAt]
+      rw [ite_eq_right oAt]
     rw [oSame]
     by_cases tAt : t.version = s.version
     · have below := due.2 o ho
@@ -363,7 +363,7 @@ theorem ending_in_slot_order_keeps_the_order {slots : List Held} {s : Held} (ord
       simpa [lower'] using below
     · have tSame : endAt s.version t = t := by
         unfold endAt
-        rw [if_neg tAt]
+        rw [ite_eq_right tAt]
       rw [tSame] at ended'
       exact order t ht ended' o ho lower'
 
@@ -528,7 +528,7 @@ theorem a_held_home_refuses_a_restore_or_placement {p : HomePart} {kind : Kind} 
   have refused : refuses p kind true = true := by
     simp only [refuses, moves, opened, Option.isSome_some, Bool.and_self]
   simp only [homeStep]
-  rw [if_pos refused]
+  rw [ite_eq_left refused]
 
 theorem a_home_step_keeps_its_records_out_of_its_slot (p : HomePart) (s : HomeStep) (inv : HomeInv p) :
     HomeInv (homeStep p s) := by
@@ -539,7 +539,7 @@ theorem a_home_step_keeps_its_records_out_of_its_slot (p : HomePart) (s : HomeSt
     by_cases free : p.slot = none
     · have stepped : homeStep p .openSlot = { p with slot := some p.fresh, fresh := p.fresh + 1 } := by
         simp only [homeStep]
-        rw [if_pos free]
+        rw [ite_eq_left free]
       rw [stepped]
       refine ⟨fun w hw => Nat.lt_succ_of_lt (below w hw), ?_⟩
       intro v hv
@@ -548,7 +548,7 @@ theorem a_home_step_keeps_its_records_out_of_its_slot (p : HomePart) (s : HomeSt
       exact ⟨Nat.lt_succ_self _, below⟩
     · have stepped : homeStep p .openSlot = p := by
         simp only [homeStep]
-        rw [if_neg free]
+        rw [ite_eq_right free]
       rw [stepped]
       exact ⟨below, slotted⟩
   | ending =>
@@ -560,7 +560,7 @@ theorem a_home_step_keeps_its_records_out_of_its_slot (p : HomePart) (s : HomeSt
     by_cases refused : refuses p kind afterSlot = true
     · have stepped : homeStep p (.record kind afterSlot) = p := by
         simp only [homeStep]
-        rw [if_pos refused]
+        rw [ite_eq_left refused]
       rw [stepped]
       exact ⟨below, slotted⟩
     · by_cases moving : (afterSlot && kind.movesFold) = true
@@ -574,7 +574,7 @@ theorem a_home_step_keeps_its_records_out_of_its_slot (p : HomePart) (s : HomeSt
         have stepped : homeStep p (.record kind afterSlot) =
             { p with changes := p.fresh :: p.changes, fresh := p.fresh + 1 } := by
           simp only [homeStep]
-          rw [if_neg refused, if_pos moving]
+          rw [ite_eq_right refused, ite_eq_left moving]
         rw [stepped]
         refine ⟨?_, ?_⟩
         · intro w hw
@@ -588,7 +588,7 @@ theorem a_home_step_keeps_its_records_out_of_its_slot (p : HomePart) (s : HomeSt
           exact absurd slotIs (by simp)
       · have stepped : homeStep p (.record kind afterSlot) = { p with fresh := p.fresh + 1 } := by
           simp only [homeStep]
-          rw [if_neg refused, if_neg moving]
+          rw [ite_eq_right refused, ite_eq_right moving]
         rw [stepped]
         refine ⟨fun w hw => Nat.lt_succ_of_lt (below w hw), ?_⟩
         intro v hv

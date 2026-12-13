@@ -112,7 +112,8 @@ def landedOnRetry (outcome : AppendOutcome) (afterRoll : Option Segment) (retryL
 theorem a_seat_resend_does_not_duplicate_a_landing (outcome : AppendOutcome)
     (afterRoll : Option Segment) (recoveredUnknown retryLanded : Bool) :
     landedOnFirst outcome recoveredUnknown + landedOnRetry outcome afterRoll retryLanded ≤ 1 := by
-  cases outcome <;> cases afterRoll <;> cases recoveredUnknown <;> cases retryLanded <;> decide
+  cases outcome <;> cases afterRoll <;> cases recoveredUnknown <;> cases retryLanded <;>
+    simp [landedOnFirst, landedOnRetry]
 
 theorem a_won_roll_keeps_the_recovered_segment (seat : Seat) (fresh : Segment) :
     seat.stand.segment ∈ (finishRoll seat (.won fresh)).stand.tail := by
