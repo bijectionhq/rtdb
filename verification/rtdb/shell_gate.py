@@ -987,7 +987,7 @@ class ShellTests(unittest.TestCase):
             ("a minter writes the Home prefix or the exact row cell (HP-4)",
              "Self::Home => HOME_UNIT_PREFIX,", ("Self::Home => 0,",)),
             ("Place publishes the prefix from the same authorized cell capture (HP-4)",
-             "Ok(Response::new(place_reply(cell, owner_hint)))", ("Ok(Response::new(place_reply(Cell::Home, owner_hint)))",)),
+             "Ok(Response::new(place_reply(cell)))", ("Ok(Response::new(place_reply(Cell::Home)))",)),
             ("Place computes the advertised prefix before encoding the optional row cell (HP-4)",
              "let unit_prefix = verbs::advertises_home_unit_prefix().then(|| Cell::unit_prefix(cell));",
              ("let unit_prefix = None;", "let unit_prefix = verbs::advertises_home_unit_prefix().then(|| cell.number().unwrap_or(0));")),
@@ -2815,8 +2815,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "derived-read-footprint", "the ordered decision routes authenticated witness evidence to its complete-commit judge",
-            "Some(Ok(witness)) => witnessed_changes(view, &self.definitions, witness, request.visibility.read_scope(), false)?,",
-            ("Some(Ok(_)) => WitnessCheck::Checked { first: None, expiry: None },",),
+            "Some(Ok(OpenedWitness::Derived(witness))) => witnessed_changes(view, &self.definitions, witness, request.visibility.read_scope(), false)?,",
+            ("Some(Ok(OpenedWitness::Derived(_))) => WitnessCheck::Checked { first: None, expiry: None },",),
         )
 
     def test_witness_admission_requires_its_cut_above_both_floors(self):
@@ -14695,7 +14695,7 @@ class ShellTests(unittest.TestCase):
     def test_shard_tenure_grants_carry_the_current_fold_gate(self):
         for law, original, mutant in (
             ("an unavailable fence register refuses a fresh custody claim with indeterminate prior use (R84 Appendix F L2)",
-             "rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE", "rtdb_typed::errors::FENCE_LINEAGE_SUPERSEDED"),
+             "rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE,", "rtdb_typed::errors::FENCE_LINEAGE_SUPERSEDED,"),
             ("an unavailable fence register refuses a fresh custody claim with indeterminate prior use (R84 Appendix F L2)",
              "Err(registers_unavailable().with_prior_use_unknown())", "Err(registers_unavailable())"),
         ):
@@ -15452,7 +15452,7 @@ class ShellTests(unittest.TestCase):
              "self.visibility.get(table).map(String::as_str).or_else(|| self.view.view.label_column(table))",
              "self.visibility.get(table).map(String::as_str)"),
             ("a typed submit places the admitted principal scope on the writer decision",
-             "visibility.with_bound_authority(authority), turn, work, progress, fences, order.custody_edep, self.descendant_reader.clone(), &self.cancellation",
+             "visibility, turn, work, progress, fences, order.custody_edep, self.descendant_reader.clone(), &self.cancellation",
              "ReaderScope::Unrestricted.for_decision(), turn, work, progress, fences, order.custody_edep, self.descendant_reader.clone(), &self.cancellation"),
         ):
             self.check_rejected_replacements("decisions-refuse", law, original, (replacement,))
@@ -18595,7 +18595,7 @@ class ShellTests(unittest.TestCase):
              "inventory.add_lazy::<crate::history::custody_edep::CustodyEdepHistory>()",
              ("inventory.add::<crate::history::custody_edep::CustodyEdepHistory>()",)),
             ("PO-1 an unstamped checkpoint omits the cover register",
-             "if !self.custody_edep.is_empty() {", ("if true {",)),
+             "if !self.custody_edep.is_empty() {\n            sections.push(Framed::encode(&self.custody_edep)?.into_untyped());", ("if true {\n            sections.push(Framed::encode(&self.custody_edep)?.into_untyped());",)),
             ("R123 the register joins the section at the stamped head cut",
              "self.join_edep_at(self.cut.basis.version(), stamp.0, inventory)",
              ("self.join_edep_at(Version(1), stamp.0, inventory)",)),
@@ -18605,7 +18605,7 @@ class ShellTests(unittest.TestCase):
     def test_r123_ordinary_handoff_mutants(self):
         for law, original, mutants in (
             ('PO-1 unenrolled owner checkpoints omit the register',
-             'if !self.custody_edep.is_empty() {', ('if true {',)),
+             'if !self.custody_edep.is_empty() {\n            sections.push(Framed::encode(&self.custody_edep)?.into_untyped());', ('if true {\n            sections.push(Framed::encode(&self.custody_edep)?.into_untyped());',)),
         ):
             self.check_rejected_replacements("edep-merge-final-register", law, original, mutants)
 
@@ -18759,10 +18759,13 @@ class ShellTests(unittest.TestCase):
     def test_r103_read_reply_edep_mutants(self):
         for law, original, mutant in (
             ("R103 both live refusal exits carry examined evidence",
-             "yield reply(Outcome::Refusal(read_refusal_with_work(Verb::Read, reason, &work, verifier)));\n                    break;",
+             "yield reply(Outcome::Refusal(read_refusal_with_work(Verb::Read, reason, &work)));\n                    break;",
              "yield reply(Outcome::Refusal(proto::Refusal::for_verb(Verb::Read, reason, true)));\n                    break;"),
             ("R103 sealed and live refusals encode the same report maximum",
-             "attach_read_evidence(&mut refusal, work.evidence());", ""),
+             "attach_read_evidence(&mut refusal, work.evidence())", "Ok(())"),
+            ("R103 both live refusal exits carry examined evidence",
+             "yield reply(Outcome::Refusal(read_refusal_with_work(Verb::Read, reason, &work)));\n                return;",
+             "yield reply(Outcome::Refusal(proto::Refusal::for_verb(Verb::Read, reason, true)));\n                return;"),
         ):
             self.check_rejected_replacements("read-reply-edep", law, original, (mutant,))
 

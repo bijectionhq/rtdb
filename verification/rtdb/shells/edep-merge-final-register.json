@@ -5,7 +5,7 @@
         "rust/crates/fold-persisted/src/history.rs"
       ],
       "require": {
-        "PO-1 unenrolled owner checkpoints omit the register": "if\\s*!self\\.custody_edep\\.is_empty\\(\\)\\s*\\{"
+        "PO-1 unenrolled owner checkpoints omit the register": "if !self\\.custody_edep\\.is_empty\\(\\) \\{\\s*sections\\.push\\(Framed::encode\\(&self\\.custody_edep\\)\\?\\.into_untyped\\(\\)\\);\\s*\\}"
       }
     }
   ]

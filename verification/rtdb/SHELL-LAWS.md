@@ -5334,3 +5334,14 @@ No shared descriptor source changed in S3E.
 | `multi-replay` · open checks the published catalog and fold digests after installation | MOVED CONTROL | `fold-persisted/src/catalog/roots.rs` computes both digests at the published position. The mutants still remove each comparison separately. |
 | `reclaim-wiring` · a loss durable point comes only from the checked head RootBasis::Lost | MOVED CONTROL | `log/src/lost_end.rs` matches the checkpoint as a struct variant and uses its authenticated position. The mutant still substitutes zero. |
 | `disposal-tombstone` · only the observed immutable tombstone version is deleted | MOVED CONTROL | The control targets the standalone create in `unit-store/src/reclaim_ledger.rs::write_tombstone` after the segment-drop claim added a second create. The mutant substitutes a replace on the tombstone only. |
+
+## Gate debt · read and custody evidence
+
+| Shell and law | Classification | Live binding and control |
+| --- | --- | --- |
+| `derived-read-footprint` · the ordered decision routes authenticated witness evidence to its complete-commit judge | MOVED CONTROL | `tx/src/transact/adapter_resolve/predecessor.rs` matches the derived variant of the opened evidence. The mutant bypasses its judge. |
+| `decisions-refuse` · a typed submit places the admitted principal scope on the writer decision | MOVED CONTROL | `adapter-server/src/data/adapter.rs` sends the previously checked decision visibility directly. The mutant still substitutes unrestricted visibility. |
+| `read-reply-edep` · R103 both live refusal exits and the sealed refusal carry the examined evidence | MOVED CONTROL | `adapter-server/src/protocol/verbs.rs` shares a verifier-free response encoder. Mutants now bypass each live exit independently and omit the evidence from the shared encoder. |
+| `edep-merge-final-register` and `edep-xact-share` · PO-1 empty cover registers are omitted | MOVED CONTROL | `fold-persisted/src/history.rs` now checks a nonempty register at encoding and at validation. The mutant targets the encoding branch and makes it write an empty register. Both shells now require the guard on encoding itself. |
+| `shard-tenure-fences` · an unavailable register refuses a fresh claim with indeterminate prior use | MOVED CONTROL | `tx/src/transact/fences.rs` contains the production error and now also an assertion using its constant. The mutant substitutes the production code only. |
+| `home-unit-prefix` · Place publishes the prefix from the same authorized cell capture | MOVED CONTROL | `adapter-server/src/data/service.rs` passes the authorized cell into the owner-hint-free reply. The mutant substitutes Home for the captured cell. |
