@@ -1109,12 +1109,13 @@ impl HomeLog for SegmentHomeLog {
         // or its share of a cross-shard transaction. Where the custody root holds no enrollment and no frame edits one, the
         // projection matches nothing, and the frames append as they did.
         let mut edited = Vec::with_capacity(frames.len());
+        let facts = self.db_log.record_facts();
         if let Some(sink) = &self.deadlines {
             for frame in &frames {
                 if let Some(reporter) = &sink.reporter
                     && !matches!(&frame.record, Record::Shard(ShardRecord::Copy { .. }))
                 {
-                    rtdb_writer::due::arm_index_stages(reporter.as_ref(), sink.home.0, &frame.record, &frame.sections).await?;
+                    rtdb_writer::due::arm_index_stages(reporter.as_ref(), sink.home.0, &frame.record, &frame.sections, facts).await?;
                 }
                 // The deadlines a frame arms name the shard of its stream as their hint (SHARD-v2 R4). The owner's staged
                 // automatic-expiry delta settles under this append's reservation, with the frame (SHARD-v2 R69).
@@ -1122,7 +1123,7 @@ impl HomeLog for SegmentHomeLog {
                     edited.push(None);
                     continue;
                 };
-                edited.push(DeadlineEdits::of_owner_frame(&frame.record, &frame.sections, &frame.expiries, &sink.keys, sink.reporter.is_some(), &frame.guarded)?
+                edited.push(DeadlineEdits::of_owner_frame(&frame.record, &frame.sections, &frame.expiries, facts, &sink.keys, sink.reporter.is_some(), &frame.guarded)?
                     .map(|edits| edits.by_shard(shard)));
             }
             if !edited.iter().flatten().any(DeadlineEdits::has_reaction_edits) && !self.holds_enrollments().await? {
@@ -1133,7 +1134,7 @@ impl HomeLog for SegmentHomeLog {
         }
         let edits_registry = edited.iter().flatten().any(DeadlineEdits::edits_reaction_registry);
         let gated = self.hold_gate.as_ref().map(|_| HoldGate::classify(frames.iter().map(|frame| {
-            rtdb_tx::log_entry::HoldFrame(frame.coordinates.stream, &frame.record, &frame.sections)
+            rtdb_tx::log_entry::HoldFrame(frame.coordinates.stream, &frame.record, &frame.sections, facts)
         }))).transpose()?;
         let hold_marks = gated.as_ref().map(|_| frames.iter().map(|frame| frame.hold_mask.clone()).collect::<Vec<_>>());
         for frame in frames {
@@ -1535,7 +1536,7 @@ impl HomeLog for MemoryHomeLog {
         let mut edits = Vec::new();
         for frame in &frames {
             let Some(shard) = stream_shard(frame.coordinates.stream) else { continue };
-            if let Some(edited) = DeadlineEdits::of_owner_frame(&frame.record, &frame.sections, &frame.expiries, &self.keys, true, &frame.guarded)? {
+            if let Some(edited) = DeadlineEdits::of_owner_frame(&frame.record, &frame.sections, &frame.expiries, &rtdb_shard_proof::PlacedRecordFacts, &self.keys, true, &frame.guarded)? {
                 edits.push(edited.by_shard(shard));
             }
         }

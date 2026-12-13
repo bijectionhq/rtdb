@@ -927,7 +927,7 @@ impl XactLedger {
 
     /// Restores a durable write-ahead grant, even when no Mark had listed it before Home failed.
     pub(crate) fn restore_scoped(&mut self, v: Version, grant: &rtdb_fold_persisted::history::ScopedGrantEntry) {
-        let scope = grant.scope();
+        let scope = super::sharded::scoped_erasure::grant_scope(grant);
         if !self.scoped.contains_key(&v) && self.end(v).is_none() {
             let coordinator = ShardId(grant.coordinator);
             let participants = grant.participants();

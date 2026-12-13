@@ -786,10 +786,12 @@ pub trait DueReporter: Send + Sync {
 pub async fn arm_index_stages(
     reporter: &dyn DueReporter, database: Uuid,
     record: &rtdb_format::log_record::ContinuingRecord, sections: &rtdb_history::Entry,
+    facts: &dyn rtdb_format::log_record::RecordFacts,
 ) -> Result<()> {
     use rtdb_typed::{judge::BatchOutcome, submit::{Lineage, Write}};
 
-    let Some(tx) = rtdb_tx::log_entry::frame_transaction(record, sections)? else { return Ok(()); };
+    let projection = rtdb_format::log_record::record_projection(record, facts)?;
+    let Some(tx) = rtdb_tx::log_entry::frame_transaction(&projection, sections)? else { return Ok(()); };
     let Some(frame) = tx.adapter_frame().map(rtdb_tx::adapter::SubmitFrame::decode).transpose()? else {
         return Ok(());
     };

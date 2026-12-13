@@ -2423,3 +2423,10 @@ entity PendingOwnerHistoryHold {
 
 -- The installed shard runtime supplies the independent owner databases an erase reaches and the placement of its follow-up dues.
 -- The base runtime has no independent owner stream and arms single-log follow-ups.
+
+-- SHARD decision 16 gives placed operation consumers the installed RecordFacts interpreter, beside FrameFacts.
+-- A reader without the interpreter refuses a critical operation with RECORD_EXTENSION_UNSUPPORTED.
+-- For an admitted operation, its own share supplies row deadline and reaction edits, and its committed shares supply masking and suspension classification.
+-- A refused or voided decision contributes no shares.
+-- A copied share consumes its holder's reaction custody.
+-- The DedicatedTurnEdit section owns reservation events under decision 16.1.

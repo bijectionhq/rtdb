@@ -73,14 +73,14 @@ async fn takeover_frame_time(owner_only: bool) {
         let receiver = uuid::Uuid::from_u128(53);
         let prepare = rtdb_tx::log_entry::encode_continuing_with(
             &rtdb_format::log_record::ContinuingRecord::Shard(ShardRecord::Prepare { shard: ShardId(1), database: receiver, capacity: 2 }),
-            &rtdb_history::Entry::default(), &rtdb_shard_proof::PlacedRecordCodec,
+            &rtdb_history::Entry::default(), &rtdb_shard_proof::PlacedRecordFacts,
         ).unwrap();
         let fold = [5; 32];
         let control_time = 47;
         let mark = rtdb_tx::log_entry::encode_continuing_with(&rtdb_format::log_record::ContinuingRecord::Shard(ShardRecord::Mark {
             w: 2, lease_v: 2, lease_t: control_time, lease_r: 0, last_grant: LastGrant::Full(Vec::new()),
             issued: Vec::new(), home_epoch: head.version.0, fold, time_floor: Some(control_time), tenure_from: None,
-        }), &rtdb_history::Entry::default(), &rtdb_shard_proof::PlacedRecordCodec).unwrap();
+        }), &rtdb_history::Entry::default(), &rtdb_shard_proof::PlacedRecordFacts).unwrap();
         let record = |digest, coordinates, time, placed, commitment, body: &[u8]| {
             let header = FrameHeader::decode(&PlacedFrameHeader {
                 segment: writer.segment().id, digest: [digest; 32], coordinates, time, commitment, placed,

@@ -1025,18 +1025,17 @@ impl rtdb_fold_persisted::derived::DerivedPublisher for PlannedPublisher<'_> {
 mod append;
 pub(super) use append::{Append, AppendFailed, Appended, Authority, Prepared, Sending, Sent};
 
-pub fn record_min_commit_ts(record: &Record, sections: &rtdb_history::Entry) -> Option<Timestamp> {
+pub fn record_min_commit_ts(
+    record: &Record, sections: &rtdb_history::Entry, facts: &dyn rtdb_format::log_record::RecordFacts,
+) -> Result<Option<Timestamp>> {
+    let projection = rtdb_format::log_record::record_projection(record, facts)?;
     if let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(sections).ok().flatten() {
-        return Some(tx.commit_ts());
+        return Ok(Some(tx.commit_ts()));
     }
-    match record {
-        // A cross-shard decision carries the shares it commits (SHARD-v2 §4): the earliest commit time of them.
-        Record::Shard(record) => rtdb_tx::log_entry::carried_shares(record).into_iter().filter_map(|share| {
-            let TransactionRecord::Tx(tx) = rtdb_tx::log_entry::share_transaction(share).ok()?;
-            Some(tx.commit_ts())
-        }).min(),
-        _ => None,
-    }
+    Ok(projection.shares().iter().filter_map(|&share| {
+        let TransactionRecord::Tx(tx) = rtdb_tx::log_entry::share_transaction(share).ok()?;
+        Some(tx.commit_ts())
+    }).min())
 }
 
 /// The append attempt failure that the deadline port shares with its caller.

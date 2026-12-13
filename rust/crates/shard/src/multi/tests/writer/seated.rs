@@ -1474,7 +1474,7 @@ async fn a_shard_s_log_bytes_do_not_depend_on_other_shards_traffic() {
         }
         let frames = writer.shard_databases().unwrap().reader(database).await.unwrap().stream_end(shard, Version(0)).await.unwrap();
         let bytes = frames.iter()
-            .map(|frame| rtdb_tx::log_entry::copied_frame(frame.version, &frame.record, &frame.sections, &rtdb_shard_proof::PlacedRecordCodec).unwrap().len()).sum::<usize>();
+            .map(|frame| rtdb_tx::log_entry::copied_frame(frame.version, &frame.record, &frame.sections, &rtdb_shard_proof::PlacedRecordFacts).unwrap().len()).sum::<usize>();
         // Home's log holds no frame of shard 1's stream.
         let end = writer.segment_log().head().await.unwrap();
         let mut records = writer.segment_log().records(Lsn(1)..=end);

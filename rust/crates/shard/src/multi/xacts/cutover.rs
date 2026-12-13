@@ -481,7 +481,7 @@ mod tests {
         let entry = rtdb_history::Entry::new(vec![source]).unwrap();
         let mut body = 11u64.to_be_bytes().to_vec();
         body.extend(entry.encode().unwrap());
-        Framed::encode(&rtdb_shard_proof::PlacedRecordCodec.encode(&ShardRecord::Adopted {
+        Framed::encode(&rtdb_shard_proof::PlacedRecordFacts.encode(&ShardRecord::Adopted {
             place: 12, from, root: None, giver_edep: None, tail: AdoptedTail::Copied(vec![body]),
         }).unwrap()).unwrap().into_untyped()
     }
@@ -614,7 +614,7 @@ mod tests {
         let current = Uuid::from_u128(2);
         let foreign = Uuid::from_u128(3);
         let decode_shard = |version: u64, stream, record: ShardRecord| {
-            let frame = Framed::encode(&rtdb_shard_proof::PlacedRecordCodec.encode(&record).unwrap()).unwrap().into_untyped();
+            let frame = Framed::encode(&rtdb_shard_proof::PlacedRecordFacts.encode(&record).unwrap()).unwrap().into_untyped();
             let operation = scan_xact_cutover(&frame).unwrap();
             CutoverFrame { stream, version: Version(version), operation }
         };
@@ -783,7 +783,7 @@ mod tests {
         let grant = mark(None);
         let debt = mark(Some(ShardId::HOME));
         assert_ne!(grant, debt);
-        let section = Framed::encode(&rtdb_shard_proof::PlacedRecordCodec.encode(&debt).unwrap()).unwrap().into_untyped();
+        let section = Framed::encode(&rtdb_shard_proof::PlacedRecordFacts.encode(&debt).unwrap()).unwrap().into_untyped();
         assert!(matches!(
             scan_xact_cutover(&section).unwrap(),
             XactCutoverScan::Mark { through: 12, last_grant: LastGrant::Full(grants) }
@@ -813,7 +813,7 @@ mod tests {
         };
         let opening = prepared().fold_record(&grant(10, 0), 9).unwrap();
         let classify = |v, marked| {
-            let frame = Framed::encode(&rtdb_shard_proof::PlacedRecordCodec.encode(&grant(v, marked)).unwrap()).unwrap().into_untyped();
+            let frame = Framed::encode(&rtdb_shard_proof::PlacedRecordFacts.encode(&grant(v, marked)).unwrap()).unwrap().into_untyped();
             let operation = scan_xact_cutover(&frame).unwrap();
             assert_eq!(operation, XactCutoverScan::ScopedGrant { coordinator, v, marked });
             (FrameStream::Control, operation)

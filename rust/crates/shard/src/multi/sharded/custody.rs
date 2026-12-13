@@ -326,17 +326,17 @@ pub(super) async fn publish_scoped_masks(core: &mut WriterCore, through: Version
             evidence.push((erase.v, share.shard, scoped_evidence(&tx, &meta, owner)?));
         }
         let publishers = placement.scoped_erase_publishers(erase.v.0, &durable)?;
-        grants.push(rtdb_writer::erasure::scoped::ScopedEraseGrant {
+        grants.push(super::scoped_erasure::ScopedEraseGrant {
             publishers, version: erase.v, time, erase_by: rtdb_history::erasure_time::legal_erase_by(time),
             inflight: core.options().erase_inflight, durable, shards: shards.clone(),
         });
     }
-    let mut ledger = core.erasure().recover_scoped_erases(grants).await?;
+    let mut ledger = super::scoped_erasure::recover_scoped_erases(core, grants).await?;
     for erase in &owed {
         match erase.end {
             crate::XactEnd::Commit => {}
-            crate::XactEnd::Refuse => ledger.observe_outcome(erase.v, rtdb_writer::erasure::scoped::ScopedEraseOutcome::Refuse)?,
-            crate::XactEnd::Void => ledger.observe_outcome(erase.v, rtdb_writer::erasure::scoped::ScopedEraseOutcome::Void)?,
+            crate::XactEnd::Refuse => ledger.observe_outcome(erase.v, super::scoped_erasure::ScopedEraseOutcome::Refuse)?,
+            crate::XactEnd::Void => ledger.observe_outcome(erase.v, super::scoped_erasure::ScopedEraseOutcome::Void)?,
         }
     }
     // The participants' reports: each one's share of the `Xact`, the copy it folds at `v`, names what it erased (K6, K7).
@@ -345,7 +345,7 @@ pub(super) async fn publish_scoped_masks(core: &mut WriterCore, through: Version
             .ok_or_else(|| invalid("A scoped erase's report names no owed erase"))?;
         ledger.report_commit(v, participant, scope, report)?;
     }
-    let marked = core.erasure().publish_scoped_erases(&mut ledger).await?;
+    let marked = super::scoped_erasure::publish_scoped_erases(core, &mut ledger).await?;
     // K8: the acknowledgement waits until the mark passed every committed erase through this one.
     let last = owed.iter().filter(|erase| erase.end == crate::XactEnd::Commit).map(|erase| erase.v).max();
     if last.is_some_and(|last| marked.is_none_or(|marked| marked < last)) {

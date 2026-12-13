@@ -7,12 +7,12 @@ trait OperationBytes {
 
 impl OperationBytes for ShardRecord {
     fn operation_bytes(&self) -> Result<Vec<u8>> {
-        Schema::encode(&PlacedRecordCodec.encode(self)?)
+        Schema::encode(&PlacedRecordFacts.encode(self)?)
     }
 }
 
 fn open(bytes: &[u8]) -> Result<ShardRecord> {
-    PlacedRecordCodec.open(&Record::try_decode(bytes)?)
+    PlacedRecordFacts.open(&Record::try_decode(bytes)?)
 }
 
 use rtdb_value::coord::Cut as Basis;
@@ -139,8 +139,8 @@ fn held_round_trips_in_the_shard_family_and_requires_a_later_terminal_slot() {
         v, coordinator: ShardId(2), coordinator_epoch: 7, transaction: [4; 32], terminal_at, terminal_time,
     };
     let record = held(10, 12, Timestamp(0));
-    let section = rtdb_value::schema::Framed::encode(&PlacedRecordCodec.encode(&record).unwrap()).unwrap();
-    assert_eq!(PlacedRecordCodec.open(&section.into_untyped().decode::<Record>().unwrap()).unwrap(), record.clone());
+    let section = rtdb_value::schema::Framed::encode(&PlacedRecordFacts.encode(&record).unwrap()).unwrap();
+    assert_eq!(PlacedRecordFacts.open(&section.into_untyped().decode::<Record>().unwrap()).unwrap(), record.clone());
     assert_eq!(open(&record.clone().operation_bytes().unwrap()).unwrap(), record);
     for (v, terminal_at) in [(10, 11), (u64::MAX, u64::MAX)] {
         let invalid = held(v, terminal_at, Timestamp(0)).operation_bytes().unwrap();
@@ -192,8 +192,8 @@ fn r90_hold_spec_round_trips_in_the_holder_and_coordinator_streams() {
         },
     ];
     for record in records {
-        let framed = rtdb_value::schema::Framed::encode(&PlacedRecordCodec.encode(&record).unwrap()).unwrap();
-        assert_eq!(PlacedRecordCodec.open(&framed.into_untyped().decode::<Record>().unwrap()).unwrap(), record.clone());
+        let framed = rtdb_value::schema::Framed::encode(&PlacedRecordFacts.encode(&record).unwrap()).unwrap();
+        assert_eq!(PlacedRecordFacts.open(&framed.into_untyped().decode::<Record>().unwrap()).unwrap(), record.clone());
     }
 
     let mut body = Vec::new();
@@ -339,9 +339,9 @@ fn the_reserved_shard_record_kinds_round_trip_at_their_own_tags() {
         prost::encoding::encode_key(field, prost::encoding::WireType::LengthDelimited, &mut key);
         assert_eq!(&encoded[..key.len()], &key[..], "{record:?}");
         assert_eq!(open(&encoded).unwrap(), record);
-        let section = rtdb_value::schema::Framed::encode(&PlacedRecordCodec.encode(&record).unwrap()).unwrap().into_untyped();
+        let section = rtdb_value::schema::Framed::encode(&PlacedRecordFacts.encode(&record).unwrap()).unwrap().into_untyped();
         assert_eq!(section.bytes(), &encoded);
-        assert_eq!(PlacedRecordCodec.open(&section.decode::<Record>().unwrap()).unwrap(), record);
+        assert_eq!(PlacedRecordFacts.open(&section.decode::<Record>().unwrap()).unwrap(), record);
     }
 }
 

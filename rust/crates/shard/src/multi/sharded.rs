@@ -69,6 +69,7 @@ mod retention;
 mod topology_control;
 mod roots;
 mod custody;
+pub(super) mod scoped_erasure;
 mod loss;
 
 pub use loss::OwnerLoss;
@@ -1457,8 +1458,8 @@ impl Sharded {
 /// applied no erasure carries none, so a database that never purges a generation publishes exactly what it did before.
 fn scoped_evidence(
     share: &rtdb_tx::transact::ResolvedTransact, meta: &rtdb_fold_persisted::history::DbHead, owner: uuid::Uuid,
-) -> Result<rtdb_writer::erasure::scoped::ScopedEraseEvidence> {
-    let mut evidence = rtdb_writer::erasure::scoped::ScopedEraseEvidence {
+) -> Result<scoped_erasure::ScopedEraseEvidence> {
+    let mut evidence = scoped_erasure::ScopedEraseEvidence {
         purged_generations: share.purged_generations()?, custody_edep: share.custody_edep(), ..Default::default()
     };
     for effect in share.effects() {

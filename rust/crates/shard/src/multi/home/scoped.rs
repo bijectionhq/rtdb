@@ -111,7 +111,7 @@ impl Home {
         for (&v, grant) in state.meta.shard_placement().unit_scopes().grants().range(marked.0.saturating_add(1)..=through.0) {
             let landed = state.xacts.scoped_landed(Version(v))?;
             owed.push(ScopedOwed {
-                v: Version(v), end: landed.end, scope: landed.scope.clone().unwrap_or_else(|| grant.scope()), writes: landed.writes.clone(),
+                v: Version(v), end: landed.end, scope: landed.scope.clone().unwrap_or_else(|| crate::multi::sharded::scoped_erasure::grant_scope(grant)), writes: landed.writes.clone(),
             });
         }
         Some(owed)

@@ -1,6 +1,5 @@
 //! Home's ordered publication of scoped erases (SHARD-v2 R56 K7–K8).
 
-
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
 use rtdb_fold_core::erasure::{EraseInflight, EraseMark};
@@ -12,7 +11,7 @@ use rtdb_value::{
 };
 use uuid::Uuid;
 
-use super::ErasureView;
+use rtdb_writer::WriterCore;
 
 /// Publication inputs from the durable grant and its placement.
 /// `shards` names every separate shard database at the granted cut, including those outside the participant set.
@@ -66,7 +65,7 @@ struct OwedErase {
 
 impl OwedErase {
     fn decide(&mut self, outcome: ScopedEraseOutcome) -> Result<()> {
-        if matches!(&outcome, ScopedEraseOutcome::Commit(scope) if *scope != self.grant.durable.scope()) {
+        if matches!(&outcome, ScopedEraseOutcome::Commit(scope) if *scope != grant_scope(&self.grant.durable)) {
             return Err(invalid(self.grant.version, "The committed scoped erase differs from its durable grant"));
         }
         if let Some(recorded) = &self.outcome {
@@ -198,64 +197,66 @@ impl ScopedEraseLedger {
     }
 }
 
-impl ErasureView<'_> {
-    /// Opens the publication book after home has read its installed end and recovered every durable scoped grant.
-    /// Replay definite outcomes from the installed coordinator streams and redeliver the participants' durable reports.
-    pub async fn recover_scoped_erases(
-        &self, installed: impl IntoIterator<Item = ScopedEraseGrant> + Send,
-    ) -> Result<ScopedEraseLedger> {
-        let database = self.database.options.database;
-        let marks = self.database.options.masking_marks.as_ref().ok_or_else(|| {
-            Anomaly::from_code(ERASE_LEDGER, "Scoped erasure requires a durable masking mark")
-        })?;
-        let marked = marks.read(database).await?.erase.map(Version);
-        if let Some(through) = marked {
-            self.finish_mark_publication(through.0).await?;
-        }
-        ScopedEraseLedger::recover(database, marked, installed)
+/// Opens the publication book after home has read its installed end and recovered every durable scoped grant.
+/// Replay definite outcomes from the installed coordinator streams and redeliver the participants' durable reports.
+pub async fn recover_scoped_erases(
+    core: &WriterCore, installed: impl IntoIterator<Item = ScopedEraseGrant> + Send,
+) -> Result<ScopedEraseLedger> {
+    let database = core.options().database;
+    let marks = core.options().masking_marks.as_ref().ok_or_else(|| {
+        Anomaly::from_code(ERASE_LEDGER, "Scoped erasure requires a durable masking mark")
+    })?;
+    let marked = marks.read(database).await?.erase.map(Version);
+    if let Some(through) = marked {
+        core.erasure().finish_mark_publication(through.0).await?;
     }
+    ScopedEraseLedger::recover(database, marked, installed)
+}
 
-    /// Writes and marks the ready prefix, stopping at the first uncertain grant or incomplete commit.
-    /// Home is the single publisher; the mutable book remains exclusively borrowed through each mark write.
-    pub async fn publish_scoped_erases(&self, owed: &mut ScopedEraseLedger) -> Result<Option<Version>> {
-        let database = self.database.options.database;
-        if owed.database != database {
-            return Err(Anomaly::from_code(ERASE_LEDGER, "The scoped erase ledger belongs to a different home"));
-        }
-        let ledger = self.database.erase_ledger();
-        while let Some(ready) = owed.next_ready()? {
-            let grant = ready.grant;
-            let position = grant.version.0;
-            let lineage = std::iter::once(database)
-                .chain(rtdb_unit_store::crypt::lineage::descendants(self.database.store.as_ref(), database).await?)
-                .collect();
-            let publication = self.database.flush_read().publications()?.publication();
-            ledger.write_with_confirmed_kept_totals(publication.store.as_ref(), OwedEntry {
-                position, t_e: grant.time, erase_by: grant.erase_by,
-                erased: &ready.erased, versions: &ready.versions, units: &ready.scope.digests().collect::<Vec<_>>(),
-                anchors: ready.scope.units.iter().copied().collect(),
-                resolves: ready.scope.resolves.as_slice(), scope: lineage, shards: grant.shards.into_values().collect(),
-                inflight: grant.inflight,
-            }, ready.kept_totals, ready.purged_generations, ready.custody_edep,
-                grant.publishers.into_iter().map(|publisher| publisher.0).collect()).await?;
-            self.arm_after_erase(position).await?;
-            self.arm_scoped_purge().await?;
-            if self.publish_mask(&ledger, position).await? != position {
-                return Err(invalid(grant.version, "Another erase publisher passed the scoped erase"));
-            }
-            owed.published(grant.version);
-        }
-        Ok(owed.marked_through())
+/// Writes and marks the ready prefix, stopping at the first uncertain grant or incomplete commit.
+/// Home is the single publisher; the mutable book remains exclusively borrowed through each mark write.
+pub async fn publish_scoped_erases(core: &WriterCore, owed: &mut ScopedEraseLedger) -> Result<Option<Version>> {
+    let database = core.options().database;
+    if owed.database != database {
+        return Err(Anomaly::from_code(ERASE_LEDGER, "The scoped erase ledger belongs to a different home"));
     }
+    let ledger = core.erasure().ledger();
+    while let Some(ready) = owed.next_ready()? {
+        let grant = ready.grant;
+        let position = grant.version.0;
+        let lineage = std::iter::once(database)
+            .chain(rtdb_unit_store::crypt::lineage::descendants(core.unit_store().as_ref(), database).await?)
+            .collect();
+        let publication = core.flush_read().publications()?.publication();
+        ledger.write_with_confirmed_kept_totals(publication.store.as_ref(), OwedEntry {
+            position, t_e: grant.time, erase_by: grant.erase_by,
+            erased: &ready.erased, versions: &ready.versions, units: &ready.scope.digests().collect::<Vec<_>>(),
+            anchors: ready.scope.units.iter().copied().collect(),
+            resolves: ready.scope.resolves.as_slice(), scope: lineage, shards: grant.shards.into_values().collect(),
+            inflight: grant.inflight,
+        }, ready.kept_totals, ready.purged_generations, ready.custody_edep,
+            grant.publishers.into_iter().map(|publisher| publisher.0).collect()).await?;
+        core.erasure().arm_after_erase(position).await?;
+        arm_scoped_purge(core).await?;
+        if core.erasure().publish_mask(&ledger, position).await? != position {
+            return Err(invalid(grant.version, "Another erase publisher passed the scoped erase"));
+        }
+        owed.published(grant.version);
+    }
+    Ok(owed.marked_through())
+}
 
-    async fn arm_scoped_purge(&self) -> Result<()> {
-        use crate::due::{DuePurpose, DueSet, ReportPosition};
-        if let Some(reporter) = &self.database.options.due_reporter {
-            let set = DueSet::from_iter([DuePurpose::Erase { due_at_micros: None }]);
-            reporter.report(self.database.options.database, ReportPosition::cover(0), &set).await?;
-        }
-        Ok(())
+async fn arm_scoped_purge(core: &WriterCore) -> Result<()> {
+    use rtdb_writer::due::{DuePurpose, DueSet, ReportPosition};
+    if let Some(reporter) = &core.options().due_reporter {
+        let set = DueSet::from_iter([DuePurpose::Erase { due_at_micros: None }]);
+        reporter.report(core.options().database, ReportPosition::cover(0), &set).await?;
     }
+    Ok(())
+}
+
+pub(crate) fn grant_scope(grant: &ScopedGrantEntry) -> ScopedErase {
+    ScopedErase { units: grant.units.clone(), plan: grant.plan, resolves: grant.resolves }
 }
 
 fn unknown(version: Version) -> Anomaly {
@@ -283,7 +284,7 @@ mod tests {
         }
     }
 
-    fn scope() -> ScopedErase { grant(5).durable.scope() }
+    fn scope() -> ScopedErase { grant_scope(&grant(5).durable) }
 
     #[test]
     fn scoped_generation_reports_join_by_the_highest_purged_generation() {
@@ -302,7 +303,6 @@ mod tests {
 
     #[test]
     fn scoped_erase_joins_all_admitted_dependencies_even_for_an_empty_owner() {
-
 
         let first = 7;
         let empty = 42;

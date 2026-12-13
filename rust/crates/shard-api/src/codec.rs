@@ -32,7 +32,7 @@ fn record_bytes(record: &Record) -> Result<Vec<u8>> {
     match record {
         Record::Beacon => Ok(Vec::new()),
         Record::Shard(operation) => {
-            let placed = rtdb_shard_proof::PlacedRecordCodec.encode(operation)?;
+            let placed = rtdb_shard_proof::PlacedRecordFacts.encode(operation)?;
             let mut out = PEER_OPERATION_HEADER.to_vec();
             out.extend(Schema::encode(&placed)?);
             Ok(out)
@@ -48,7 +48,7 @@ fn record_from(bytes: &[u8]) -> Result<Record> {
     }
     let payload = bytes.strip_prefix(PEER_OPERATION_HEADER).ok_or_else(||
         Anomaly::from_code(rtdb_format::errors::INVALID_LOG_ENVELOPE, "Unknown log format or version"))?;
-    Ok(Record::Shard(rtdb_shard_proof::PlacedRecordCodec.open(&Operation::try_decode(payload)?)?))
+    Ok(Record::Shard(rtdb_shard_proof::PlacedRecordFacts.open(&Operation::try_decode(payload)?)?))
 }
 
 fn sections_bytes(sections: &Entry) -> Result<Vec<u8>> { Schema::encode(sections) }

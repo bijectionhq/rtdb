@@ -83,7 +83,7 @@ async fn a_split_into_stage_2_adopts_the_giver_s_tail_into_the_receiver_s_own_lo
             panic!("the receiver's first own frame is its copied Adopted: {:?}", records[0]);
         };
         assert_eq!((at, place, from), (adopted.through, handoff.place.0, ShardId(1)));
-        let copied: Vec<u64> = copies.iter().map(|bytes| rtdb_tx::log_entry::decode_copied(bytes, &rtdb_shard_proof::PlacedRecordCodec).unwrap().0.0).collect();
+        let copied: Vec<u64> = copies.iter().map(|bytes| rtdb_tx::log_entry::decode_copied(bytes, &rtdb_shard_proof::PlacedRecordFacts).unwrap().0.0).collect();
         assert!(copied.contains(&written), "the giver's write is copied into the receiver's log");
         assert!(!database.log.frames().iter().any(|(_, frame)| frame.coordinates.stream.ordinal() == receiver.0),
             "home's log holds nothing of the receiver's stream");

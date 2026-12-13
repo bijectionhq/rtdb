@@ -87,14 +87,64 @@ pub trait RecordCodec: Send + Sync {
     fn open(&self, record: &Record) -> Result<ShardRecord>;
 }
 
-pub struct AlignedRecordCodec;
+pub struct AlignedRecordFacts;
 
-impl RecordCodec for AlignedRecordCodec {
+impl RecordCodec for AlignedRecordFacts {
     fn encode(&self, _: &ShardRecord) -> Result<Record> {
         Err(extension_unsupported())
     }
 
     fn open(&self, _: &Record) -> Result<ShardRecord> {
+        Err(extension_unsupported())
+    }
+}
+
+
+/// A validated operation's effects as needed by record-independent consumers.
+#[derive(Debug)]
+pub enum RecordProjection<'a> {
+    /// No row writes, advancing placement, or local share.
+    None,
+    /// Commits independently of transaction effects.
+    Structural { visible: bool },
+    /// A coordinator decision and the nonempty shares it commits.
+    Commit { local: Option<shard::ShareRef<'a>>, shares: Vec<shard::ShareRef<'a>> },
+    /// An installed copy, with a share only if it carries writes.
+    Copy(Option<shard::ShareRef<'a>>),
+}
+
+impl<'a> RecordProjection<'a> {
+    pub fn local_share(&self) -> Option<shard::ShareRef<'a>> {
+        match self {
+            Self::Commit { local, .. } | Self::Copy(local) => *local,
+            Self::None | Self::Structural { .. } => None,
+        }
+    }
+
+    pub fn shares(&self) -> &[shard::ShareRef<'a>] {
+        match self {
+            Self::Commit { shares, .. } => shares,
+            Self::Copy(share) => share.as_slice(),
+            Self::None | Self::Structural { .. } => &[],
+        }
+    }
+}
+
+/// Record facts for base consumers. An extension is opened and projected by the same installed implementation.
+pub trait RecordFacts: RecordCodec {
+    fn placed_projection<'a>(&self, record: &'a ShardRecord) -> Result<RecordProjection<'a>>;
+}
+
+/// Reservations remain in their separate edit section and have no operation projection.
+pub fn record_projection<'a>(record: &'a ContinuingRecord, facts: &dyn RecordFacts) -> Result<RecordProjection<'a>> {
+    match record {
+        ContinuingRecord::Beacon | ContinuingRecord::Reservation(_) => Ok(RecordProjection::None),
+        ContinuingRecord::Shard(extension) => facts.placed_projection(extension),
+    }
+}
+
+impl RecordFacts for AlignedRecordFacts {
+    fn placed_projection<'a>(&self, _: &'a ShardRecord) -> Result<RecordProjection<'a>> {
         Err(extension_unsupported())
     }
 }

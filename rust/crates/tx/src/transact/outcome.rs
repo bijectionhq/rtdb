@@ -1064,14 +1064,14 @@ mod tests {
 
         let erase = record(vec![marker(b"a"), marker(b"b")], Metadata::default());
         assert_eq!(closed_by(erase.effects()), vec![UnitDigest::of(b"a"), UnitDigest::of(b"b")]);
-        assert!(crate::log_entry::gates_shard_grants(&entry_of(erase)).unwrap(), "an erase by unit gates grants to other shards");
+        assert!(crate::log_entry::gates_shard_grants(&entry_of(erase), &rtdb_format::log_record::AlignedRecordFacts).unwrap(), "an erase by unit gates grants to other shards");
 
         let docs = Effect::Put {
             table: TableRef::new("public", "docs"), valid: Interval::ALL, cells: StructFields::from([("_id".to_owned(), Value::I64(1))]),
         };
         let write = record(vec![docs], Metadata::default());
         assert!(closed_by(write.effects()).is_empty());
-        assert!(!crate::log_entry::gates_shard_grants(&entry_of(write)).unwrap(), "a row write closes no unit");
+        assert!(!crate::log_entry::gates_shard_grants(&entry_of(write), &rtdb_format::log_record::AlignedRecordFacts).unwrap(), "a row write closes no unit");
     }
 
     /// SHARD-v2 R44: a kept count's event round-trips with its expiry evidence, and an event whose carried identity is not the
@@ -1193,9 +1193,11 @@ mod tests {
             scoped: None,
         };
         let copy = ShardRecord::Copy { v: 9, kind: CopyKind::Xact { share: payload.clone(), sections: Vec::new() } };
-        assert_eq!(crate::log_entry::carried_shares(&xact), vec![rtdb_format::log_record::shard::ShareRef { payload: &payload, sections: &[] }]);
-        assert_eq!(crate::log_entry::carried_shares(&copy), vec![rtdb_format::log_record::shard::ShareRef { payload: &payload, sections: &[] }]);
-        for carried in [crate::log_entry::carried_shares(&xact), crate::log_entry::carried_shares(&copy)] {
+        let ShardRecord::Xact { writes, .. } = &xact else { unreachable!() };
+        let xact_share = vec![writes[0].as_ref()];
+        assert_eq!(xact_share, vec![rtdb_format::log_record::shard::ShareRef { payload: &payload, sections: &[] }]);
+        assert_eq!(copy.share_of().map(|(_, share)| share).into_iter().collect::<Vec<_>>(), vec![rtdb_format::log_record::shard::ShareRef { payload: &payload, sections: &[] }]);
+        for carried in [xact_share, copy.share_of().map(|(_, share)| share).into_iter().collect::<Vec<_>>()] {
             let TransactionRecord::Tx(decoded) = crate::log_entry::share_transaction(carried[0]).unwrap();
             assert_eq!(decoded.text_erase().map(|section| section.cut()), Some(cut));
         }
@@ -1219,7 +1221,7 @@ mod tests {
         share.appended = Some(crate::transact::MetadataSections::routed(None, None, Some(addresses.clone())));
         let payload = TransactionRecord::Tx(share).encode().unwrap().to_vec();
         let copy = ShardRecord::Copy { v: 3, kind: CopyKind::Xact { share: payload.clone(), sections: Vec::new() } };
-        let carried = crate::log_entry::carried_shares(&copy);
+        let carried = copy.share_of().map(|(_, share)| share).into_iter().collect::<Vec<_>>();
         let TransactionRecord::Tx(decoded) = crate::log_entry::share_transaction(carried[0]).unwrap();
         assert_eq!(decoded.row_addresses(), Some(&addresses), "the signed receipts survive the encoding and the copy");
         assert!(decoded.text_erase().is_none());

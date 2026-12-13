@@ -399,7 +399,7 @@ impl LogShardDatabases {
             log, writer: Arc::new(Seat::reading(segment, tail, move || now())),
             epoch: WriterEpoch(observed.version.0), witnessed: self.witnessed(),
         };
-        Ok(SegmentLog::new(database).with_record_protection(Arc::clone(&self.protection)).seated(seat))
+        Ok(SegmentLog::new(database).with_record_facts(&rtdb_shard_proof::PlacedRecordFacts).with_record_protection(Arc::clone(&self.protection)).seated(seat))
     }
 
     pub(in crate::multi) async fn owner_cutover_end(&self, log: &DatabaseLog) -> Result<Lsn> {
@@ -507,7 +507,7 @@ impl LogShardDatabases {
     /// appends nothing, and a lost home's transient seats retire with it.
     fn segment_home_log(&self, database: Uuid, seat: SeatedLog, head: Lsn, writes: bool) -> Result<(SegmentLog, Arc<dyn HomeLog>)> {
         let epoch = seat.epoch;
-        let db_log = SegmentLog::new(database).with_record_protection(Arc::clone(&self.protection)).seated(seat);
+        let db_log = SegmentLog::new(database).with_record_facts(&rtdb_shard_proof::PlacedRecordFacts).with_record_protection(Arc::clone(&self.protection)).seated(seat);
         let mut segment = SegmentHomeLog::new(db_log.clone(), Arc::clone(&self.store), epoch, head)?;
         if writes && self.registering {
             let hold_gate = rtdb_writer::erasure::descendant_hold_gate(

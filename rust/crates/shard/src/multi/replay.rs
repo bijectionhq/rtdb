@@ -8,7 +8,7 @@ use rtdb_fold_persisted::catalog::roots::Catalogs;
 use rtdb_format::log_record::{ContinuingRecord as Record, shard::{AdoptedTail, ShardId, ShardRecord}};
 use rtdb_history::frame_header::FrameStream;
 use rtdb_log::segment_log::{Entry, SegmentLog, log_record_regressed};
-use rtdb_shard_proof::PlacedRecordCodec;
+use rtdb_shard_proof::PlacedRecordFacts;
 use rtdb_tx::transact::{Receipt, TransactionRecord};
 use rtdb_value::{coord::Version, error::{Anomaly, Result as TxResult}};
 use rtdb_tx::replay::{Committed, PlacedReplay, ReplayError};
@@ -198,7 +198,7 @@ impl PlacedReplay for HomeReplay {
             }
             AdoptedTail::Copied(copied) => {
                 for bytes in copied {
-                    let (held, record, sections) = rtdb_tx::log_entry::decode_copied(bytes, &PlacedRecordCodec)?;
+                    let (held, record, sections) = rtdb_tx::log_entry::decode_copied(bytes, &PlacedRecordFacts)?;
                     if held <= place {
                         frames.extend(adopted_frame(held, &record, &sections)?);
                     }

@@ -8883,7 +8883,7 @@ class ShellTests(unittest.TestCase):
             ("a participant confirms carries only for its database at the granted cut",
              "total.database != *owner.as_bytes()", "false"),
             ("a commit or a report agrees with the full durable scope and its origin",
-             "*scope != self.grant.durable.scope()", "scope.units != self.grant.durable.units"),
+             "*scope != grant_scope(&self.grant.durable)", "scope.units != self.grant.durable.units"),
             ("the ledger carries the scoped erase's recorded closure and inherited origin",
              "resolves: ready.scope.resolves.as_slice(),", "resolves: &[],"),
             ("the scoped ledger stores confirmed carries without enlisting unrelated shards",
@@ -8900,15 +8900,15 @@ class ShellTests(unittest.TestCase):
             ("home writes the granted cut and whole shard inventory before arming purge and observing publication",
              "shards: grant.shards.into_values().collect()", "shards: Vec::new()"),
             ("home writes the granted cut and whole shard inventory before arming purge and observing publication",
-             "self.arm_scoped_purge().await?;", ""),
+             "arm_scoped_purge(core).await?;", ""),
             ("home writes the granted cut and whole shard inventory before arming purge and observing publication",
-             "self.publish_mask(&ledger, position).await? != position", "false"),
+             "core.erasure().publish_mask(&ledger, position).await? != position", "false"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         self.check_forbidden_replacements(
             shell, "scoped publication never arms a family resolution wake (R52, R56 K12)",
-            "self.arm_scoped_purge().await?;", (
-                "self.arm_family_resolution(position).await?;\n            self.arm_scoped_purge().await?;",
+            "arm_scoped_purge(core).await?;", (
+                "self.arm_family_resolution(position).await?;\n            arm_scoped_purge(core).await?;",
                 "reporter.report(database, mark, &DueSet::from_iter([DuePurpose::ResolveFamily { position }])).await?;",
             ))
 
@@ -9191,7 +9191,7 @@ class ShellTests(unittest.TestCase):
              "fn may_gate(request: &GuardedWrite) -> bool {\n    request.adapter.is_some()",
              "fn may_gate(request: &GuardedWrite) -> bool {\n    false && request.adapter.is_some()"),
             ("a transaction frame ships exactly when it gates shard grants or a shard's replay folds it",
-             "rtdb_tx::log_entry::gates_shard_grants(&entry).unwrap_or(true)", "true"),
+             "rtdb_tx::log_entry::gates_shard_grants(&entry, &rtdb_shard_proof::PlacedRecordFacts).unwrap_or(true)", "true"),
             ("a transaction frame ships exactly when it gates shard grants or a shard's replay folds it",
              " || rtdb_tx::log_entry::folds_on_shards(&entry).unwrap_or(true)", ""),
             ("a transaction frame ships exactly when it gates shard grants or a shard's replay folds it",
@@ -15038,7 +15038,7 @@ class ShellTests(unittest.TestCase):
              "assert_eq!(copied_frame(Version(4), &place, &window).unwrap_err().code, crate::errors::COPIED_FRAME_AMBIGUOUS);",
              "let _ = copied_frame(Version(4), &place, &window);"),
             ("a unit test pins that decode_copied inverts copied_frame on records, beacons and sections entries",
-             "assert_eq!(decode_copied(&bytes, &rtdb_shard_proof::PlacedRecordCodec).unwrap(), (version, record, sections));",
+             "assert_eq!(decode_copied(&bytes, &rtdb_shard_proof::PlacedRecordFacts).unwrap(), (version, record, sections));",
              "let _ = decode_copied(&bytes);"),
             (merge, "giver_root.frontier, handoff.place",
              "Version(0), handoff.place"),
@@ -15155,8 +15155,8 @@ class ShellTests(unittest.TestCase):
              '.is_some_and(|current| current.checked_add(1) == Some(*epoch))\n                && PlacedRange::coalesced(',
              ('.is_some_and(|current| true)\n                && PlacedRange::coalesced(',)),
             ('a version lease, a retention-only record and every other shard record gate nobody, and only a visible-class record gates every shard',
-             'Record::Shard(_) => None,\n        _ => rtdb_tx::log_entry::gates_shard_grants(&probe(record, sections)).unwrap_or(true).then_some(Reach::Visible),',
-             ('Record::Shard(_) => Some(Reach::Visible),\n        _ => rtdb_tx::log_entry::gates_shard_grants(&probe(record, sections)).unwrap_or(true).then_some(Reach::Visible),', 'Record::Shard(_) => None,\n        _ => Some(Reach::Visible),',)),
+             'Record::Shard(_) => None,\n        _ => rtdb_tx::log_entry::gates_shard_grants(&probe(record, sections), &rtdb_shard_proof::PlacedRecordFacts).unwrap_or(true).then_some(Reach::Visible),',
+             ('Record::Shard(_) => Some(Reach::Visible),\n        _ => rtdb_tx::log_entry::gates_shard_grants(&probe(record, sections), &rtdb_shard_proof::PlacedRecordFacts).unwrap_or(true).then_some(Reach::Visible),', 'Record::Shard(_) => None,\n        _ => Some(Reach::Visible),',)),
             ('a global record home begins takes its reach from its class',
              'let reach = gate.then(|| reach_of(state.meta.shard_placement(), &record, &sections)).flatten();',
              ('let reach = gate.then_some(Reach::Visible);',)),
@@ -17823,12 +17823,14 @@ class ShellTests(unittest.TestCase):
         joined = "every frame joins the one ordered append in arrival order, whatever it edits: a frame that edits row deadlines is no group of its own (SHARD-v2 R16)"
         for law, original, replacement in (
             ("the relocated shard runtime can settle deadline edits through the writer port",
-             "pub fn of_frame(\n        record: &rtdb_format::log_record::Record", "pub(crate) fn of_frame(\n        record: &rtdb_format::log_record::Record"),
+             "pub fn of_frame(\n        record: &rtdb_format::log_record::ContinuingRecord", "pub(crate) fn of_frame(\n        record: &rtdb_format::log_record::Record"),
             ("the relocated shard runtime can settle deadline edits through the writer port",
              "    pub async fn append(\n        &self, edits: &DeadlineBatch", "    pub(crate) async fn append(\n        &self, edits: &DeadlineBatch"),
+            ("the placed append obtains its deadline projection from its installed record facts",
+             "let facts = self.db_log.record_facts();", "let facts = &rtdb_format::log_record::AlignedRecordFacts;"),
             (settles, "DeadlineBatch::from_frames(edited)", "None::<DeadlineBatch>"),
             (settles, "writer.append(&batch, &records, AppendKind::Other)", "writer.append(&batch, &records[..1], AppendKind::Other)"),
-            (settles, "DeadlineEdits::of_owner_frame(&frame.record, &frame.sections, &frame.expiries, &sink.keys, sink.reporter.is_some(), &frame.guarded)?", "None"),
+            (settles, "DeadlineEdits::of_owner_frame(&frame.record, &frame.sections, &frame.expiries, facts, &sink.keys, sink.reporter.is_some(), &frame.guarded)?", "None"),
             (joined, "            at = next(at)?;\n        }\n        if at == first",
              "            at = next(at)?;\n            if edited.last().is_some_and(Option::is_some) { break; }\n        }\n        if at == first"),
             ("a reservation an earlier seat left on the head is decided before a new one is made (SHARD-v2 R12)",
@@ -17852,10 +17854,10 @@ class ShellTests(unittest.TestCase):
     def test_a_deadline_settlement_opens_only_the_transaction_from_its_own_frame(self):
         for law, original, replacement in (
             ("a participant's copy and a coordinator's Xact settle the share they carry, which holds the rows their shard owns alone (SHARD-v2 R12)",
-             "                    let TransactionRecord::Tx(tx) = share_transaction(share)?;\n                    Some(tx)",
-             "                    let TransactionRecord::Tx(tx) = share_transaction(&[])?;\n                    Some(tx)"),
+             "    let TransactionRecord::Tx(tx) = share_transaction(share)?;\n    Ok(Some(tx))",
+             "    let TransactionRecord::Tx(tx) = share_transaction(&[])?;\n    Ok(Some(tx))"),
             ("both deadline paths settle the transaction selected from their own frame",
-             "let Some(tx) = rtdb_tx::log_entry::frame_transaction(record, sections)? else { return Ok(None) };\n        Self::of_frame_transaction(&tx, staged)",
+             "let Some(tx) = rtdb_tx::log_entry::frame_transaction(&projection, sections)? else { return Ok(None) };\n        Self::of_frame_transaction(&tx, staged)",
              "return Ok(None);"),
             ("both deadline paths settle the transaction selected from their own frame",
              "..Self::of_frame_transaction(&tx, staged)?.unwrap_or_else",
@@ -18942,7 +18944,7 @@ class ShellTests(unittest.TestCase):
             ("a coordinator's own Xact share, folded after its append, publishes its delta as a copy does (SHARD-v2 R69)",
              "self.note_folded(&applied);\n                        self.arm_applied_scope_jobs", "self.arm_applied_scope_jobs"),
             ("an owner's append stages its frame's automatic-expiry delta under that append's reservation (SHARD-v2 R69)",
-             "&frame.sections, &frame.expiries, &sink.keys", "&frame.sections, &Default::default(), &sink.keys"),
+             "&frame.sections, &frame.expiries, facts, &sink.keys", "&frame.sections, &Default::default(), facts, &sink.keys"),
             ("an own-log append carries each frame's automatic-expiry delta to its log (SHARD-v2 R69)",
              "expiries: frame.expiries.clone(),", "expiries: Default::default(),"),
             ("a handoff carries the moved cells' automatic expiries in its slot snapshot, and the giver releases them once the receiver holds them (SHARD-v2 R69, R57 §1)",
@@ -24679,7 +24681,7 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "suspension", "both commit paths enforce the append backstop", append, ("",),
         )
-        filter_record = "WriterAdmission::Suspended { .. } if commits_beyond_erasure(entry)? => self.database.require_unsuspended(),"
+        filter_record = "WriterAdmission::Suspended { .. } if commits_beyond_erasure(entry, self.database.db_log.record_facts())? => self.database.require_unsuspended(),"
         self.check_rejected_replacements(
             "suspension", "the append backstop rejects records that commit more than an erase",
             filter_record, ("",),

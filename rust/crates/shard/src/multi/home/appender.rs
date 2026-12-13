@@ -115,9 +115,13 @@ impl Home {
                     continue;
                 }
                 let fence_verdict = match &fence {
-                    Ok(Some(fence)) if !on_behalf && batch.frames.iter().any(|frame| {
-                        rtdb_writer::writer::record_min_commit_ts(&frame.record, &frame.sections).is_some_and(|ts| ts < *fence)
-                    }) => Err(stale("The census read fence advanced past the grant's commit time")),
+                    Ok(Some(fence)) if !on_behalf => batch.frames.iter().try_for_each(|frame| {
+                        let time = rtdb_writer::writer::record_min_commit_ts(&frame.record, &frame.sections, &rtdb_shard_proof::PlacedRecordFacts)?;
+                        if time.is_some_and(|ts| ts < *fence) {
+                            return Err(stale("The census read fence advanced past the grant's commit time"));
+                        }
+                        Ok(())
+                    }),
                     Ok(_) => Ok(()),
                     Err(error) => Err(error.clone()),
                 };

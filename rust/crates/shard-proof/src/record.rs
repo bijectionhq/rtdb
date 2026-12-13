@@ -3,12 +3,12 @@
 mod wire;
 
 use prost::Message;
-use rtdb_format::log_record::{Record, RecordCodec, shard::{ShardId, ShardRecord, LastGrant}};
+use rtdb_format::log_record::{Record, RecordCodec, RecordFacts, RecordProjection, shard::{Share, ShardId, ShardRecord, LastGrant, XactOutcome}};
 use rtdb_value::{error::{Anomaly, Result}, schema::{Framed, Schema, behind_schema}};
 
-pub struct PlacedRecordCodec;
+pub struct PlacedRecordFacts;
 
-impl RecordCodec for PlacedRecordCodec {
+impl RecordCodec for PlacedRecordFacts {
     fn encode(&self, record: &ShardRecord) -> Result<Record> {
         Record::try_decode(&wire::Record::from_shard(record)?.encode_to_vec())
     }
@@ -23,6 +23,28 @@ impl RecordCodec for PlacedRecordCodec {
             return Err(invalid("Noncanonical shard operation"));
         }
         Ok(record)
+    }
+}
+
+
+impl RecordFacts for PlacedRecordFacts {
+    fn placed_projection<'a>(&self, record: &'a ShardRecord) -> Result<RecordProjection<'a>> {
+        use RecordProjection::{Commit, Copy, None, Structural};
+        let local = || record.share_of().map(|(_, share)| share);
+        Ok(match record {
+            ShardRecord::Xact { outcome: XactOutcome::Commit, writes, .. } => Commit {
+                local: local(),
+                shares: writes.iter().filter(|share| !share.payload.is_empty()).map(Share::as_ref).collect(),
+            },
+            ShardRecord::Copy { .. } => Copy(local()),
+            ShardRecord::Xact { .. } | ShardRecord::Held { .. } => None,
+            ShardRecord::Place { .. } | ShardRecord::Stream { .. } => Structural { visible: true },
+            ShardRecord::Adopted { .. } | ShardRecord::Prepare { .. } | ShardRecord::Mark { .. }
+            | ShardRecord::Adoption { .. } | ShardRecord::ScopedGrant { .. } | ShardRecord::Lease { .. }
+            | ShardRecord::FenceIntent { .. } | ShardRecord::LossBatch { .. } | ShardRecord::LossOwnerDecided { .. }
+            | ShardRecord::ShardLossDeclared { .. } | ShardRecord::ShardSuccession { .. } | ShardRecord::OwnerSegment { .. }
+            | ShardRecord::ScanCovered { .. } | ShardRecord::CutoverChecked { .. } => Structural { visible: false },
+        })
     }
 }
 

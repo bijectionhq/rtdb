@@ -5786,3 +5786,9 @@ Written and unrun under resume item 31. No Cargo commands were invoked.
 - `cargo test --locked -p rtdb-tx external_redemption_and_installation_fit_share_the_create_once_decision`
 - `cargo test --locked -p rtdb-writer pipelined_redeems_use_the_first_durable_revocation_position`
 - `cargo test --locked -p rtdb-writer first_external_issue_is_refused_before_opening_the_founder`
+
+## Record-family erasure and serving facts
+
+- Run `cargo test --locked -p rtdb-shard --test record_facts`, `cargo test --locked -p rtdb-shard --lib scoped_erasure`, `cargo test --locked -p rtdb-writer --test row_deadline_port`, and `cargo test --locked -p rtdb-host --features shard --test placed_typed commit_relative_deadlines_share_the_cross_owner_grant`.
+- Check a placed database with the interpreter removed, and both the coordinator and the participant's durable slots after installing it.
+- Run the Cargo-backed vocabulary check and the full shell mutation suite during the verification pass.

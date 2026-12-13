@@ -7,7 +7,6 @@ use uuid::Uuid;
 
 use super::{HeadState, WriterCore};
 
-pub mod scoped;
 mod adoption;
 pub(super) use adoption::{ProbeProgress, ProbeRound};
 mod hold;
@@ -304,7 +303,7 @@ impl ErasureView<'_> {
     /// Every mask publication runs in its own `Publishing` instance gating every unit (§2.10-H.16.1, HG6): the
     /// instance is added, every stream of the issuer's subtree settles for it, the mask publishes and its mark is
     /// verified, and only then is the instance removed. A stopped publisher's instance is resumed by the next one.
-    async fn publish_mask(&self, ledger: &rtdb_fold_persisted::ledger::erase_ledger::EraseLedger, position: u64) -> Result<u64> {
+    pub async fn publish_mask(&self, ledger: &rtdb_fold_persisted::ledger::erase_ledger::EraseLedger, position: u64) -> Result<u64> {
         let store = self.database.store.as_ref();
         let issuer = self.database.options.database;
         let mut fence = HoldFence::publication(self.database.family_lineage(), issuer, position);
@@ -319,8 +318,13 @@ impl ErasureView<'_> {
         Ok(marked)
     }
 
+    /// The database's one erase ledger for its installed writer.
+    pub fn ledger(&self) -> rtdb_fold_persisted::ledger::erase_ledger::EraseLedger {
+        self.database.erase_ledger()
+    }
+
     /// Recovery releases the publications whose marks already landed (acc6f0928c's rule, kept).
-    async fn finish_mark_publication(&self, through: u64) -> Result<()> {
+    pub async fn finish_mark_publication(&self, through: u64) -> Result<()> {
         HoldFence::release_published(
             self.database.store.as_ref(), self.database.family_lineage(), self.database.options.database, through,
         ).await
@@ -332,7 +336,7 @@ impl ErasureView<'_> {
     /// entry's shard databases were read from; at N = 1 the one owner is unsharded. The due runner fires each at its
     /// owner's writer, so nothing else wakes the database for them. Armed before the masking mark passes the erase, so a
     /// writer that stops in between arms them again; arming one again arms the same due.
-    async fn arm_after_erase(&self, position: u64) -> Result<()> {
+    pub async fn arm_after_erase(&self, position: u64) -> Result<()> {
         use crate::due::{AfterErase, OwesAfterErase};
         let Some(reporter) = &self.database.options.due_reporter else { return Ok(()) };
         let issuer = self.database.options.database;

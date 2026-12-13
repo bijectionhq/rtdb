@@ -1394,11 +1394,11 @@ fn a_hold_release_gates_no_grant_and_is_folded_on_shards() -> Result<()> {
         assert_eq!((hold.family(), hold.schema()), (ScopedHoldEdit::NAME, ScopedHoldEdit::ID));
         assert_eq!((batch.family(), batch.schema()), (TxBatch::NAME, TxBatch::ID));
     }
-    assert!(!crate::log_entry::gates_shard_grants(&retention)?, "a hold release gates no grant");
+    assert!(!crate::log_entry::gates_shard_grants(&retention, &rtdb_format::log_record::AlignedRecordFacts)?, "a hold release gates no grant");
     assert!(crate::log_entry::folds_on_shards(&retention)?, "a shard's replay folds it, so home ships it");
 
     let empty = entry_of(Metadata::default())?;
-    assert!(!crate::log_entry::gates_shard_grants(&empty)?);
+    assert!(!crate::log_entry::gates_shard_grants(&empty, &rtdb_format::log_record::AlignedRecordFacts)?);
     assert!(!crate::log_entry::folds_on_shards(&empty)?, "a transaction with no global effect ships nothing");
     Ok(())
 }

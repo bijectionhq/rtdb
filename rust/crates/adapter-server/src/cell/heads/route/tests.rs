@@ -740,6 +740,7 @@ async fn private_restore_retry(placed: bool) {
     let storage = cell.storage().reattached(|ports| {
         ports.plane = Some(Arc::new(rtdb_shard::ShardPlane::default()));
         ports.frame_facts = Some(&PlacedFrameFacts);
+        ports.record_facts = Some(&rtdb_shard_proof::PlacedRecordFacts);
     });
     let memory = MemoryKeepers::new(3, 3, Q.as_millis() as u64).in_cell(cell_id()).unwrap();
     let scope = Scope { cell: cell_id(), pool: pool_id() };

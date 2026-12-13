@@ -288,7 +288,8 @@ impl Cell {
             }),
             ports: PoolPorts {
                 masking_marks: Some(masking_marks()), plane: Some(Arc::new(crate::ShardPlane::default())),
-                frame_facts: Some(&rtdb_shard_proof::PlacedFrameFacts), ..PoolPorts::default()
+                frame_facts: Some(&rtdb_shard_proof::PlacedFrameFacts),
+                record_facts: Some(&rtdb_shard_proof::PlacedRecordFacts), ..PoolPorts::default()
             },
         });
         let passes = erasure_storage(&passes_opener, registers, objects.clone());
@@ -304,6 +305,7 @@ impl Cell {
                 masking_marks: Some(masking_marks()),
                 row_deadline_store: Some(rtdb_store::register::RegisterStore::in_memory()),
                 frame_facts: Some(&rtdb_shard_proof::PlacedFrameFacts),
+                record_facts: Some(&rtdb_shard_proof::PlacedRecordFacts),
                 plane: Some(Arc::new(crate::ShardPlane::default())), ..PoolPorts::default()
             },
         });

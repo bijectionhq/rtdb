@@ -66,7 +66,7 @@ pub(super) async fn own_log_of(database: &Database, shard: ShardId) -> Arc<dyn H
 /// The versions an `Adopted` frame carries copied.
 fn copied_versions(record: &Record) -> Vec<u64> {
     let Record::Shard(ShardRecord::Adopted { tail: AdoptedTail::Copied(copies), .. }) = record else { panic!("a copied Adopted: {record:?}") };
-    copies.iter().map(|bytes| rtdb_tx::log_entry::decode_copied(bytes, &rtdb_shard_proof::PlacedRecordCodec).unwrap().0.0).collect()
+    copies.iter().map(|bytes| rtdb_tx::log_entry::decode_copied(bytes, &rtdb_shard_proof::PlacedRecordFacts).unwrap().0.0).collect()
 }
 
 pub(super) const ROOMY: u64 = 16 << 20;

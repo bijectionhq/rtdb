@@ -28,7 +28,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_format::log_record::shard::{FreezeAttempt, ScopedErase, ShardId};
+use rtdb_format::log_record::shard::{FreezeAttempt, ShardId};
 use rtdb_typed::erase::binding::{BindingPoint, BoundUnit};
 use rtdb_value::{cell::Cell, error::{Anomaly, Result}, id::Place, unit_digest::UnitAnchorKey};
 use serde::{Deserialize, Serialize};
@@ -254,8 +254,6 @@ pub struct ScopedGrantEntry {
 
 impl ScopedGrantEntry {
     pub fn participants(&self) -> BTreeSet<ShardId> { self.participants.iter().map(|&shard| ShardId(shard)).collect() }
-
-    pub fn scope(&self) -> ScopedErase { ScopedErase { units: self.units.clone(), plan: self.plan, resolves: self.resolves } }
 }
 
 /// What a `Place` carries of the giver's unit scopes to its receiver (K13): the anchors of the cells it moves, every marker

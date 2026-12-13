@@ -128,7 +128,10 @@ async fn a_placed_typed_table_is_read_by_point_scan_and_rank_across_its_owners()
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn commit_relative_deadlines_share_the_cross_owner_grant() {
-    use rtdb_history::row_deadline::Edit;
+    use rtdb_fold_persisted::row_deadlines::RowDeadlineIndex;
+    use rtdb_history::row_deadline::{Edit, RowAddress, Slot};
+    use rtdb_log::deadline::RowDeadlineHead;
+    use rtdb_store::register::{Db, Pool};
     use rtdb_typed::submit::DeadlineMinimumArm::{Absolute, CommitRelative};
     use rtdb_value::{coord::{DatabaseId, LogId}, place::row_key};
 
@@ -175,6 +178,22 @@ async fn commit_relative_deadlines_share_the_cross_owner_grant() {
     let Some(adapter::Evidence::Applied { row_deadlines: initial, .. }) = &set.adapter else { panic!("expected an applied set") };
     assert_eq!(initial.len(), 2);
     assert!(initial.iter().all(|edit| edit.armed.unwrap().at_micros == set.system_time.0 + 10_000));
+
+    let deadline_storage = cell.storage().row_deadline_store().unwrap();
+    let pool = Pool::new("pool");
+    for (shard, place) in [ShardId::HOME, ShardId(1)].into_iter().zip(&places) {
+        let row_key = row_key(place, b"r");
+        let owner = *reads.deadline_holders(id, &table, &row_key).unwrap().one().unwrap();
+        assert_eq!(owner.shard, shard);
+        let log = cell.logs().observer(owner.database);
+        let observed = log.head().await.unwrap();
+        let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.unwrap() else { panic!("owner deadline index is open") };
+        let index = RowDeadlineIndex::new(deadline_storage, &cell.memory, &pool, Db(owner.database));
+        let slots = index.slots(roots, &RowAddress { table: table.clone(), row_key: row_key.clone() }).await.unwrap();
+        let Some(Slot::Armed(armed)) = slots.get("wake") else { panic!("shard {shard:?} has its durable deadline") };
+        let expected = initial.iter().find(|edit| edit.address.key.bytes.as_ref() == row_key.as_slice()).unwrap().armed.unwrap();
+        assert_eq!((armed.event_id, armed.at_micros), (expected.event_id, expected.at_micros));
+    }
 
     clock.fetch_add(10, Ordering::SeqCst);
     let (moved, _) = send(3, places.iter().map(|place| {

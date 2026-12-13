@@ -178,7 +178,7 @@ impl ShardWriter {
                 self.reopen_row_expiry();
                 if let AdoptedTail::Copied(copied) = tail {
                     for bytes in copied {
-                        let (held, record, sections) = rtdb_tx::log_entry::decode_copied(bytes, &rtdb_shard_proof::PlacedRecordCodec)?;
+                        let (held, record, sections) = rtdb_tx::log_entry::decode_copied(bytes, &rtdb_shard_proof::PlacedRecordFacts)?;
                         if held.0 <= *place {
                             self.fold_copied(held, &record, &sections).await?;
                         }

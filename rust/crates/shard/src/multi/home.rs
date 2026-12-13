@@ -607,7 +607,7 @@ pub(crate) fn ships_to_shards(record: &Record, sections: &rtdb_history::Entry) -
         return true;
     }
     let entry = probe(record, sections);
-    rtdb_tx::log_entry::gates_shard_grants(&entry).unwrap_or(true) || rtdb_tx::log_entry::folds_on_shards(&entry).unwrap_or(true)
+    rtdb_tx::log_entry::gates_shard_grants(&entry, &rtdb_shard_proof::PlacedRecordFacts).unwrap_or(true) || rtdb_tx::log_entry::folds_on_shards(&entry).unwrap_or(true)
 }
 
 /// Whether `sections` carry a `HistoryFloorRaised` (SHARD-v2 A13): the visible-class global a shard acknowledges.
@@ -660,7 +660,7 @@ pub(crate) fn reach_of(placement: &ShardPlacement, record: &Record, sections: &r
         // SHARD-v2 R60 L1, L2: a declared loss and its succession gate every shard's grants, and wait on no A20.
         Record::Shard(ShardRecord::ShardLossDeclared { .. } | ShardRecord::ShardSuccession { .. }) => Some(Reach::Visible),
         Record::Shard(_) => None,
-        _ => rtdb_tx::log_entry::gates_shard_grants(&probe(record, sections)).unwrap_or(true).then_some(Reach::Visible),
+        _ => rtdb_tx::log_entry::gates_shard_grants(&probe(record, sections), &rtdb_shard_proof::PlacedRecordFacts).unwrap_or(true).then_some(Reach::Visible),
     }
 }
 
@@ -995,7 +995,7 @@ impl Home {
     /// window only once the gap after the last has passed, unless no shard other than home holds a grant it would hold
     /// back. One that gates nobody never waits.
     async fn await_window(&self, sections: &rtdb_history::Entry) -> Result<()> {
-        let visible = rtdb_tx::log_entry::gates_shard_grants(&probe(&Record::Beacon, sections)).unwrap_or(true);
+        let visible = rtdb_tx::log_entry::gates_shard_grants(&probe(&Record::Beacon, sections), &rtdb_shard_proof::PlacedRecordFacts).unwrap_or(true);
         if !visible {
             return Ok(());
         }

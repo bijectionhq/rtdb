@@ -125,6 +125,7 @@ impl OwnerPoolResolver for PoolLog {
 pub struct PoolPorts {
     pub head_extension: Option<&'static dyn rtdb_fold_persisted::HeadExtension>,
     pub frame_facts: Option<&'static dyn rtdb_history::frame_facts::FrameFacts>,
+    pub record_facts: Option<&'static dyn rtdb_format::log_record::RecordFacts>,
     /// The writer's sole upward call to report its whole `DueSet` and arm row deadlines (Pass C T16, Amendment 7).
     pub due_reporter: Option<Arc<dyn crate::due::DueReporter>>,
     /// Where each database's writer advances its masking mark, which its descendants read in place of its ledgers;
@@ -389,7 +390,8 @@ impl DatabaseOpener {
             plane: self.ports.plane.clone().unwrap_or_else(|| Arc::new(crate::pipeline::plane::NoPlane)),
         };
         let protection = options.record_keys.protection(db_id, founder);
-        let db_log = SegmentLog::new(db_id).with_frame_facts(self.frame_facts());
+        let db_log = SegmentLog::new(db_id).with_frame_facts(self.frame_facts())
+            .with_record_facts(self.ports.record_facts.unwrap_or(&rtdb_format::log_record::AlignedRecordFacts));
         WriterCore::open(options, db_log, protection)
     }
 

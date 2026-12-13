@@ -91,7 +91,7 @@ pub struct LogRecordProtection {
 /// The signed-header and opened-record rules installed for one stream.
 pub trait FrameAgreement: Send + Sync {
     fn record_codec(&self) -> &'static dyn rtdb_format::log_record::RecordCodec {
-        &rtdb_format::log_record::AlignedRecordCodec
+        &rtdb_format::log_record::AlignedRecordFacts
     }
 
     fn coordinates(&self, header: &FrameHeader) -> Result<FrameCoordinates>;

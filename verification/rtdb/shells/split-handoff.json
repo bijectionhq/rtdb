@@ -30,11 +30,10 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/log_entry.rs"
+        "rust/crates/shard-proof/src/record.rs"
       ],
       "require": {
-        "Adopted never masks": "Record::Shard\\(ShardRecord::Place\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Adopted\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*=>\\s*false,",
-        "Adopted commits beyond an erasure": "Record::Shard\\(ShardRecord::Place\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Adopted\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*=>\\s*true,"
+        "Adopted has no row share and is structural": "ShardRecord::Adopted \\{ \\.\\. \\} \\| ShardRecord::Prepare[\\s\\S]*?\\| ShardRecord::CutoverChecked \\{ \\.\\. \\} => Structural \\{ visible: false \\},"
       }
     },
     {
@@ -60,6 +59,22 @@
       ],
       "require": {
         "a merge takes the tail only once the giver is complete through the Place": "if\\s*!home\\.complete_through\\(shard,\\s*handoff\\.place\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::GIVER_INCOMPLETE,\\s*\\\"The\\s+giver\\s+holds\\s+a\\s+version\\s+below\\s+the\\s+Place\\s+it\\s+has\\s+not\\s+written;\\s*merge\\s+once\\s+it\\s+is\\s+complete\\\"\\)\\);\\s*\\}\\s*(?://[^\\n]*\\s*)*giver\\.catch_up\\(\\)\\.await\\?;\\s*let\\s+merge\\s*=\\s*MergeRoot[^;]*;\\s*let\\s+adopted\\s*=\\s*if\\s+home_writer\\.adopted\\(handoff\\.place\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/log_record.rs"
+      ],
+      "require": {
+        "Adopted never masks because structural records expose no shares": "pub fn shares\\(&self\\) -> &\\[shard::ShareRef<\\x27a>\\] \\{[\\s\\S]*?Self::None \\| Self::Structural \\{ \\.\\. \\} => &\\[\\],"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/log_entry.rs"
+      ],
+      "require": {
+        "Adopted commits beyond an erasure because it is structural": "let projection = record_projection\\(&entry\\.record, facts\\)\\?;[\\s\\S]*?if matches!\\(entry\\.record, Record::Reservation\\(_\\)\\) \\|\\| matches!\\(projection, RecordProjection::Structural \\{ \\.\\. \\}\\) \\{\\s*return Ok\\(true\\);\\s*\\}"
       }
     }
   ]

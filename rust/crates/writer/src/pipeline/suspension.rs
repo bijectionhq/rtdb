@@ -194,7 +194,7 @@ impl WriteView<'_> {
         let from = next(state.stream.lsn(Version(after)).unwrap_or(Lsn(0)))?;
         if from < floor { return Ok(None); }
         match self.database.db_log.find_tx(from..=head, |lsn, bytes|
-            commits_beyond_erasure(&self.database.db_log.decode(lsn, bytes)?)
+            commits_beyond_erasure(&self.database.db_log.decode(lsn, bytes)?, self.database.db_log.record_facts())
         ).await {
             Ok(None) => Ok(Some(read)),
             Ok(Some(lsn)) => {
@@ -230,7 +230,7 @@ impl WriteView<'_> {
         let admission = self.database.seat.admission.suspension;
         match admission {
             WriterAdmission::Serving { .. } => Ok(()),
-            WriterAdmission::Suspended { .. } if commits_beyond_erasure(entry)? => self.database.require_unsuspended(),
+            WriterAdmission::Suspended { .. } if commits_beyond_erasure(entry, self.database.db_log.record_facts())? => self.database.require_unsuspended(),
             WriterAdmission::Suspended { .. } => Ok(()),
         }
     }

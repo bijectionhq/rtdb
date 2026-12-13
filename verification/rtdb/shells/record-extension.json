@@ -6,7 +6,7 @@
       ],
       "require": {
         "the operation family keeps its identity and carries only the tag and original bytes": "pub enum Record \\{[\\s\\S]*?Beacon,[\\s\\S]*?Extension \\{ tag: u32, bytes: Vec<u8> \\},\\s*\\}[\\s\\S]*?const NAME: &\\x27static str = \"rtdb.format.ShardOperation\";\\s*const ID: SchemaId = SchemaId\\(\\*b\"RTDB shard operation section v1\\\\0\"\\);[\\s\\S]*?Ok\\(Self::Extension \\{ tag: extension_tag\\(bytes\\)\\?, bytes: bytes.to_vec\\(\\) \\}\\)",
-        "the aligned codec refuses critical operations typed": "impl RecordCodec for AlignedRecordCodec \\{[\\s\\S]*?fn open\\(&self, _: &Record\\) -> Result<ShardRecord> \\{\\s*Err\\(extension_unsupported\\(\\)\\)\\s*\\}[\\s\\S]*?Anomaly::from_code\\(crate::errors::RECORD_EXTENSION_UNSUPPORTED,",
+        "the aligned codec refuses critical operations typed": "impl RecordCodec for AlignedRecordFacts \\{[\\s\\S]*?fn open\\(&self, _: &Record\\) -> Result<ShardRecord> \\{\\s*Err\\(extension_unsupported\\(\\)\\)\\s*\\}[\\s\\S]*?Anomaly::from_code\\(crate::errors::RECORD_EXTENSION_UNSUPPORTED,",
         "the base validates the one outer field before it may be carried": "if !PLACED_TAGS\\.contains\\(&tag\\) \\|\\| wire != WireType::LengthDelimited \\{[\\s\\S]*?if usize::try_from\\(length\\)\\.ok\\(\\) != Some\\(payload.len\\(\\)\\) \\{[\\s\\S]*?if !bytes.starts_with\\(&prefix\\) \\{"
       }
     },

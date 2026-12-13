@@ -21,9 +21,9 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "a refused or voided decision masks nothing, and an Xact or a Copy masks as the shares it carries do": "pub\\(crate\\)\\s*fn\\s*masking\\(record:\\s*&Record\\)\\s*->\\s*Result<bool>\\s*\\{(?:(?!\\n\\}\\n)[\\s\\S])*?Record::Shard\\(record\\s*@\\s*\\(ShardRecord::Xact\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Copy\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*=>\\s*\\{\\s*let\\s*mut\\s*masks\\s*=\\s*false;\\s*for\\s*share\\s*in\\s*carried_shares\\(record\\)\\s*\\{\\s*let\\s*TransactionRecord::Tx\\(tx\\)\\s*=\\s*share_transaction\\(share\\)\\?;\\s*masks\\s*\\|=\\s*tx\\.effects\\(\\)\\.iter\\(\\)\\.any\\(effect_masks\\);\\s*\\}\\s*masks\\s*\\}",
+        "a refused or voided decision masks nothing, and an Xact or a Copy masks as the shares it carries do": "pub fn masking\\(record: &Record, facts: &dyn RecordFacts\\) -> Result<bool> \\{\\s*let mut masks = false;\\s*for &share in record_projection\\(record, facts\\)\\?\\.shares\\(\\) \\{\\s*let TransactionRecord::Tx\\(tx\\) = share_transaction\\(share\\)\\?;\\s*masks \\|= tx\\.effects\\(\\)\\.iter\\(\\)\\.any\\(effect_masks\\);\\s*\\}\\s*Ok\\(masks\\)",
         "a transaction's batch masks by its effects, as an Apply's share does": "Ok\\(match\\s*TransactionRecord::from_entry\\(sections\\)\\?\\s*\\{\\s*Some\\(TransactionRecord::Tx\\(tx\\)\\)\\s*=>\\s*tx\\.effects\\(\\)\\.iter\\(\\)\\.any\\(effect_masks\\),\\s*None\\s*=>\\s*false,\\s*\\}\\)",
-        "a refused or voided decision commits nothing beyond erasure, and an Xact or a Copy commits as the shares it carries do": "pub\\s*fn\\s*commits_beyond_erasure\\(entry:\\s*&Entry<Record>\\)\\s*->\\s*Result<bool>\\s*\\{(?:(?!\\n\\}\\n)[\\s\\S])*?Record::Shard\\(record\\s*@\\s*\\(ShardRecord::Xact\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Copy\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*=>\\s*\\{\\s*let\\s*mut\\s*beyond\\s*=\\s*false;\\s*for\\s*share\\s*in\\s*carried_shares\\(record\\)\\s*\\{\\s*let\\s*TransactionRecord::Tx\\(tx\\)\\s*=\\s*share_transaction\\(share\\)\\?;\\s*beyond\\s*\\|=\\s*tx_commits_beyond_erasure\\(\\&tx\\);\\s*\\}\\s*beyond\\s*\\}",
+        "a refused or voided decision commits nothing beyond erasure, and an Xact or a Copy commits as the shares it carries do": "pub fn commits_beyond_erasure\\(entry: &Entry<Record>, facts: &dyn RecordFacts\\) -> Result<bool> \\{\\s*let projection = record_projection\\(&entry\\.record, facts\\)\\?;(?:(?!\\n\\}\\n)[\\s\\S])*?let\\s*mut\\s*beyond\\s*=\\s*false;\\s*for\\s*&share\\s*in\\s*projection\\.shares\\(\\)\\s*\\{\\s*let\\s*TransactionRecord::Tx\\(tx\\)\\s*=\\s*share_transaction\\(share\\)\\?;\\s*beyond\\s*\\|=\\s*tx_commits_beyond_erasure\\(\\&tx\\);\\s*\\}\\s*Ok\\(beyond\\)",
         "a share that is not one resolved transaction is refused share-invalid, and the share a participant folds is decoded so": "pub\\s*fn\\s*share_transaction\\(share:\\s*ShareRef<'_>\\)\\s*->\\s*Result<TransactionRecord>\\s*\\{\\s*TransactionRecord::from_share\\(share\\)\\s*\\}[\\s\\S]*?pub\\s*fn\\s*share_for\\((?:(?!\\n\\}\\n)[\\s\\S])*?\\{\\s*let\\s*TransactionRecord::Tx\\(tx\\)\\s*=\\s*share_transaction\\(share\\)\\?;"
       }
     },
@@ -73,6 +73,23 @@
       ],
       "require": {
         "the cross-shard records are Xact, Copy and Held (R87 X.11)": "fn\\s*cross_shard\\(record:\\s*\\&ShardRecord\\)\\s*\\->\\s*bool\\s*\\{\\s*matches!\\(record,\\s*ShardRecord::Xact\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Copy\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Held\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-proof/src/record.rs"
+      ],
+      "require": {
+        "only a committed decision exposes nonempty participant shares": "ShardRecord::Xact \\{ outcome: XactOutcome::Commit, writes, \\.\\. \\} => Commit \\{\\s*local: local\\(\\),\\s*shares: writes\\.iter\\(\\)\\.filter\\(\\|share\\| !share\\.payload\\.is_empty\\(\\)\\)\\.map\\(Share::as_ref\\)\\.collect\\(\\),\\s*\\},\\s*ShardRecord::Copy \\{ \\.\\. \\} => Copy\\(local\\(\\)\\),\\s*ShardRecord::Xact \\{ \\.\\. \\} \\| ShardRecord::Held \\{ \\.\\. \\} => None,",
+        "projection asks the original share selector for the local versioned share": "let local = \\|\\| record\\.share_of\\(\\)\\.map\\(\\|\\(_, share\\)\\| share\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/log_record.rs"
+      ],
+      "require": {
+        "only committed decisions and nonempty copies expose shares for effects": "pub fn shares\\(&self\\) -> &\\[shard::ShareRef<\\x27a>\\] \\{\\s*match self \\{\\s*Self::Commit \\{ shares, \\.\\. \\} => shares,\\s*Self::Copy\\(share\\) => share\\.as_slice\\(\\),\\s*Self::None \\| Self::Structural \\{ \\.\\. \\} => &\\[\\],"
       }
     }
   ]

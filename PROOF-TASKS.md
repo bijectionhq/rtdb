@@ -6010,3 +6010,9 @@ Model reseal as replacement by an injective generation unit and prove that closi
   An installed interpreter still verifies the full canonical payload.
 - maps-to: `spec/history.allium` critical operation contract, `spec/shard.allium` authenticated catalog selector, and seam decisions 15, 16 and 16.1.
 - mutation-controls: treat ShardOperation admission as placed, retain a second digest, admit tag 59, skip the installed canonicality check, or turn the uninstalled refusal into either a successful opening or a commitment fault.
+
+- status: todo
+- files: `rust/crates/tx/src/log_entry.rs`, `rust/crates/format/src/log_record.rs`, `rust/crates/shard-proof/src/record.rs`, `rust/crates/shard/src/multi/sharded/scoped_erasure.rs`, `rust/crates/writer/src/pipeline/writer/row_deadlines.rs`
+- obligation: installed record facts preserve exact masking, suspension classification, hold admission, share deadlines and copied reaction custody; the scoped ledger still publishes the granted prefix under its own mark.
+- maps-to: SHARD decision 16, R12, R56 K7–K8, R73; Writer.Suspension and Multi.CrossFold.
+- mutation-controls: uninstalled placed projection, omit the local share or a writing participant, copy treated as a coordinator decision, void exposes writes, omit the scoped ledger's inherited origin.

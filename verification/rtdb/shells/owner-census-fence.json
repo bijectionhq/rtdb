@@ -6,7 +6,7 @@
       ],
       "require": {
         "the owner reads the durable census fence in its append round, releasing rejected versions (R87 §2.1 M5a)": "Ok\\(_\\) => break self\\.admit_append\\(&batch\\)\\.await,[\\s\\S]*?if let Err\\(error\\) = admitted \\{\\s*drop\\(self\\.report\\(Report::Release\\(versions\\)\\)\\.await\\);\\s*return Err\\(error\\);[\\s\\S]*?match self\\.append\\(&batch\\)\\.await",
-        "the owner refuses commit times strictly below the freshly read fence (R87 §2.1 M5a)": "if let Some\\(fence\\) = log\\.census_fence\\(\\)\\.await\\?\\s*&& batch\\.frames\\.iter\\(\\)\\.any\\(\\|frame\\| \\{\\s*rtdb_writer::writer::record_min_commit_ts\\(&frame\\.record, &frame\\.sections\\)\\.is_some_and\\(\\|ts\\| ts < fence\\)\\s*\\}\\)\\s*\\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::SHARD_STALE,"
+        "the owner refuses commit times strictly below the freshly read fence (R87 §2.1 M5a)": "if let Some\\(fence\\) = log\\.census_fence\\(\\)\\.await\\? \\{\\s*for frame in &batch\\.frames \\{\\s*let time = rtdb_writer::writer::record_min_commit_ts\\(&frame\\.record, &frame\\.sections, &rtdb_shard_proof::PlacedRecordFacts\\)\\?;\\s*if time\\.is_some_and\\(\\|ts\\| ts < fence\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::SHARD_STALE,"
       }
     },
     {

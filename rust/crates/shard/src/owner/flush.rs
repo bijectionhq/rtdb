@@ -70,7 +70,7 @@ pub struct UnpublishedGate<P: crate::OwnerPort + ?Sized> {
 
 /// The bytes of the frame's canonical log entry.
 pub(crate) fn frame_bytes(record: &rtdb_format::log_record::ContinuingRecord, sections: &rtdb_history::Entry) -> u64 {
-    rtdb_tx::log_entry::encode_continuing_with(record, sections, &rtdb_shard_proof::PlacedRecordCodec).map_or(0, |bytes| bytes.len() as u64)
+    rtdb_tx::log_entry::encode_continuing_with(record, sections, &rtdb_shard_proof::PlacedRecordFacts).map_or(0, |bytes| bytes.len() as u64)
 }
 
 impl<P: crate::OwnerPort + ?Sized> UnpublishedGate<P> {

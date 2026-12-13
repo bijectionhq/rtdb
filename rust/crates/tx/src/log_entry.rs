@@ -1,7 +1,7 @@
 //! The transaction's records as its log carries them: each [`Record`] encoded into a log entry, and classified masking or not.
 //! The log band frames the bytes (`SegmentLog::frame`); what a record means is the writer's.
 
-use rtdb_format::log_record::{AlignedRecordCodec, Record as Operation, RecordCodec, ContinuingRecord as Record, reservation::ReservationRecord, shard::{Share, ShareRef, ShardRecord, XactOutcome}};
+use rtdb_format::log_record::{AlignedRecordFacts, Record as Operation, RecordCodec, RecordFacts, RecordProjection, ContinuingRecord as Record, record_projection, reservation::ReservationRecord, shard::{ShareRef, ShardRecord}};
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, Entry, PreparedFrame, commitment::StoredFrame, opened_charge}};
 use logkeeper_contract::Lsn;
 use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameStream, HeaderInput};
@@ -13,21 +13,22 @@ use sha2::{Digest, Sha256};
 
 use rtdb_unit_store::crypt::lineage::hold_fence::{FrameClass, GatedFrame, HoldWrites};
 
-pub struct HoldFrame<'a>(pub FrameStream, pub &'a Record, pub &'a HistoryEntry);
+pub struct HoldFrame<'a>(pub FrameStream, pub &'a Record, pub &'a HistoryEntry, pub &'a dyn RecordFacts);
 
 impl FrameClass for HoldFrame<'_> {
     fn gated(&self) -> Result<Option<GatedFrame>> {
-        let Self(stream, record, sections) = self;
+        let Self(stream, record, sections, facts) = self;
+        let projection = record_projection(record, *facts)?;
         if *stream == FrameStream::Control {
             return Ok(None);
         }
         if sections.section(<rtdb_history::lineage::Restored as Schema>::NAME).is_some() {
             return Ok(Some(GatedFrame::Restore));
         }
-        if let Record::Shard(ShardRecord::Xact { outcome: XactOutcome::Commit, writes, .. }) = record {
+        if let RecordProjection::Commit { shares, .. } = projection {
             let mut written = HoldWrites::default();
-            for share in writes.iter().filter(|share| !share.payload.is_empty()) {
-                let TransactionRecord::Tx(tx) = share_transaction(share.as_ref())?;
+            for share in shares {
+                let TransactionRecord::Tx(tx) = share_transaction(share)?;
                 let share = hold_writes(tx.effects());
                 written.units.extend(share.units);
                 written.masked.extend(share.masked);
@@ -126,7 +127,7 @@ impl RecordLog for SegmentLog {
             Record::Beacon | Record::Reservation(_) => sections_time(&entry.sections)?,
             Record::Shard(_) => return Err(rtdb_format::log_record::extension_unsupported()),
         };
-        let PreparedContinuing { payload, folds_witness, masks } = prepare_continuing_payload(&entry.record, &entry.sections, &AlignedRecordCodec)?;
+        let PreparedContinuing { payload, folds_witness, masks } = prepare_continuing_payload(&entry.record, &entry.sections, &AlignedRecordFacts)?;
         let header = match restored_control_fields(lsn, coordinates, &entry.sections)? {
             Some(fields) => HeaderInput::Restored { fields },
             None => HeaderInput::Continuing { time },
@@ -254,11 +255,11 @@ pub struct PreparedContinuing {
 }
 
 pub fn prepare_continuing_payload(
-    record: &Record, sections: &HistoryEntry, codec: &dyn RecordCodec,
+    record: &Record, sections: &HistoryEntry, facts: &dyn RecordFacts,
 ) -> Result<PreparedContinuing> {
-    let payload = encode_continuing_with(record, sections, codec)?;
+    let payload = encode_continuing_with(record, sections, facts)?;
     let folds_witness = sections.section(<rtdb_fold_persisted::sections::RootPublish as Schema>::NAME).is_none();
-    let masks = masking(record)? || sections_masking(sections)?;
+    let masks = masking(record, facts)? || sections_masking(sections)?;
     Ok(PreparedContinuing { payload, folds_witness, masks })
 }
 
@@ -437,35 +438,13 @@ pub(crate) fn sections_masking(sections: &HistoryEntry) -> Result<bool> {
 /// Whether `record` can change what a cut below its own position reads: a row it erases (CONTRACT §5a).
 /// A reader may serve such a cut from a head behind the log only while no masking record lies between
 /// that head and the log's.
-pub(crate) fn masking(record: &Record) -> Result<bool> {
-    Ok(match record {
-        Record::Beacon | Record::Reservation(_) => false,
-        // A placement moves who writes a place, never a version a cut reads; an adoption takes over frames already in
-        // the log, and hides none of them.
-        Record::Shard(ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) => false,
-        // Stage 2's records name where a shard's stream lives and how far home grants (SHARD-v1 §9, V7): no row of any
-        // cut.
-        Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. }) => false,
-        // The scoped erase's control record (SHARD-v2 §5.1): home's write-ahead grant, no row.
-        Record::Shard(ShardRecord::ScopedGrant { .. } | ShardRecord::Lease { .. } | ShardRecord::FenceIntent { .. }
-            | ShardRecord::LossBatch { .. } | ShardRecord::LossOwnerDecided { .. }) => false,
-        // A declared loss and its succession (SHARD-v2 R60 L1, L2) name who writes a stream from which cut: no row. What they
-        // undo is undone by the `Restored` that follows them, which masks as a restore does.
-        Record::Shard(ShardRecord::ShardLossDeclared { .. } | ShardRecord::ShardSuccession { .. }) => false,
-        // An owner segment's registration (R79 §3.2) names where a stream's frames lie: no row.
-        Record::Shard(ShardRecord::OwnerSegment { .. }) => false,
-        Record::Shard(ShardRecord::ScanCovered { .. } | ShardRecord::Held { .. } | ShardRecord::CutoverChecked { .. }) => false,
-        // The cross-shard protocol (SHARD-v2 §4): a refused or voided decision folds no row; an `Xact` or a copy of it
-        // masks as a share it folds does.
-        Record::Shard(record @ (ShardRecord::Xact { .. } | ShardRecord::Copy { .. })) => {
-            let mut masks = false;
-            for share in carried_shares(record) {
-                let TransactionRecord::Tx(tx) = share_transaction(share)?;
-                masks |= tx.effects().iter().any(effect_masks);
-            }
-            masks
-        }
-    })
+pub fn masking(record: &Record, facts: &dyn RecordFacts) -> Result<bool> {
+    let mut masks = false;
+    for &share in record_projection(record, facts)?.shares() {
+        let TransactionRecord::Tx(tx) = share_transaction(share)?;
+        masks |= tx.effects().iter().any(effect_masks);
+    }
+    Ok(masks)
 }
 
 /// The code of the refusal of a cross-shard share that is not one resolved transaction.
@@ -473,7 +452,7 @@ pub const SHARD_SHARE_INVALID: &str = "rtdb.shard/share-invalid";
 
 /// Encodes the one sectioned body used by continuing log entries and copied tails.
 pub fn encode_continuing(record: &Record, sections: &HistoryEntry) -> Result<Vec<u8>> {
-    encode_continuing_with(record, sections, &AlignedRecordCodec)
+    encode_continuing_with(record, sections, &AlignedRecordFacts)
 }
 
 pub fn encode_continuing_with(record: &Record, sections: &HistoryEntry, codec: &dyn RecordCodec) -> Result<Vec<u8>> {
@@ -497,7 +476,7 @@ pub enum ContinuingBody {
 }
 
 pub fn decode_continuing(bytes: &[u8]) -> Result<(Record, HistoryEntry)> {
-    decode_continuing_with(bytes, &AlignedRecordCodec)
+    decode_continuing_with(bytes, &AlignedRecordFacts)
 }
 
 pub fn decode_continuing_with(bytes: &[u8], codec: &dyn RecordCodec) -> Result<(Record, HistoryEntry)> {
@@ -587,19 +566,6 @@ pub fn copied_transaction(sections: &HistoryEntry) -> Result<Option<TransactionR
 /// The transaction a participant's share folds, with its placed-only sections paired.
 pub fn share_transaction(share: ShareRef<'_>) -> Result<TransactionRecord> {
     TransactionRecord::from_share(share)
-}
-
-/// Every non-empty cross-shard share `record` carries: a committed `Xact`'s, one per participant that writes, and a
-/// copy's own (SHARD-v2 §4). Nothing for a refused or voided decision.
-pub fn carried_shares(record: &ShardRecord) -> Vec<ShareRef<'_>> {
-    use rtdb_format::log_record::shard::CopyKind;
-    match record {
-        ShardRecord::Xact { outcome: XactOutcome::Commit, writes, .. } => {
-            writes.iter().filter(|share| !share.payload.is_empty()).map(Share::as_ref).collect()
-        }
-        ShardRecord::Copy { kind: CopyKind::Xact { share, sections }, .. } if !share.is_empty() => vec![ShareRef { payload: share, sections }],
-        _ => Vec::new(),
-    }
 }
 
 /// The transaction shard `own` folds from a cross-shard share (SHARD-v1 §6.3 step 6), its placement read from `head`:
@@ -753,7 +719,8 @@ fn tx_commits_beyond_erasure(tx: &crate::transact::ResolvedTransact) -> bool {
 }
 
 /// Whether `entry` commits more than an erase: a transaction with any other effect, a history window or a restore.
-pub fn commits_beyond_erasure(entry: &Entry<Record>) -> Result<bool> {
+pub fn commits_beyond_erasure(entry: &Entry<Record>, facts: &dyn RecordFacts) -> Result<bool> {
+    let projection = record_projection(&entry.record, facts)?;
     if entry.sections.sections().iter().any(|section| matches!(section.family(),
         <rtdb_fold_persisted::sections::HistoryWindow as Schema>::NAME
         | <rtdb_fold_persisted::history::StagingRootEdit as Schema>::NAME
@@ -767,25 +734,15 @@ pub fn commits_beyond_erasure(entry: &Entry<Record>) -> Result<bool> {
     {
         return Ok(true);
     }
-    Ok(match &entry.record {
-        Record::Beacon => false,
-        Record::Reservation(_) => true,
-        Record::Shard(ShardRecord::Held { .. }) => false,
-        Record::Shard(ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) => true,
-        Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. }) => true,
-        Record::Shard(ShardRecord::ScopedGrant { .. } | ShardRecord::Lease { .. } | ShardRecord::FenceIntent { .. }
-            | ShardRecord::LossBatch { .. } | ShardRecord::LossOwnerDecided { .. }) => true,
-        Record::Shard(ShardRecord::ShardLossDeclared { .. } | ShardRecord::ShardSuccession { .. } | ShardRecord::OwnerSegment { .. }) => true,
-        Record::Shard(ShardRecord::ScanCovered { .. } | ShardRecord::CutoverChecked { .. }) => true,
-        Record::Shard(record @ (ShardRecord::Xact { .. } | ShardRecord::Copy { .. })) => {
-            let mut beyond = false;
-            for share in carried_shares(record) {
-                let TransactionRecord::Tx(tx) = share_transaction(share)?;
-                beyond |= tx_commits_beyond_erasure(&tx);
-            }
-            beyond
-        }
-    })
+    if matches!(entry.record, Record::Reservation(_)) || matches!(projection, RecordProjection::Structural { .. }) {
+        return Ok(true);
+    }
+    let mut beyond = false;
+    for &share in projection.shares() {
+        let TransactionRecord::Tx(tx) = share_transaction(share)?;
+        beyond |= tx_commits_beyond_erasure(&tx);
+    }
+    Ok(beyond)
 }
 
 /// Whether `entry`, appended by home, is a global record of the visible class (SHARD-v1 V6), which no grant to another
@@ -793,7 +750,8 @@ pub fn commits_beyond_erasure(entry: &Entry<Record>) -> Result<bool> {
 /// `Stream`, a `Restored`, any masking record, or an erase by unit, whose marker rows every shard's ledger of closed
 /// units folds at the record's version (SHARD-v2 A13, [`crate::erased_units::closed_by`]). Retention records (pins, holds, the window)
 /// are global but never gate a grant, except a history floor raise, which gates until every shard folded it (A13).
-pub fn gates_shard_grants(entry: &Entry<Record>) -> Result<bool> {
+pub fn gates_shard_grants(entry: &Entry<Record>, facts: &dyn RecordFacts) -> Result<bool> {
+    let projection = record_projection(&entry.record, facts)?;
     if sections_masking(&entry.sections)? {
         return Ok(true);
     }
@@ -829,11 +787,7 @@ pub fn gates_shard_grants(entry: &Entry<Record>) -> Result<bool> {
     {
         return Ok(true);
     }
-    Ok(match &entry.record {
-        Record::Shard(ShardRecord::Place { .. } | ShardRecord::Stream { .. }) => true,
-        Record::Shard(_) => false,
-        record => masking(record)?,
-    })
+    Ok(matches!(projection, RecordProjection::Structural { visible: true }))
 }
 
 /// Whether a shard's replay of home's log folds `entry`'s transaction, which home must therefore ship to every shard
@@ -854,34 +808,6 @@ mod tests {
 
     use super::*;
 
-    #[test]
-    fn hold_gate_exempts_control_beacons_and_xact_obligations() {
-        use rtdb_format::log_record::shard::{CopyKind, ShardId};
-        let empty = HistoryEntry::default();
-        let decision = |outcome| Record::Shard(ShardRecord::Xact {
-            v: 10, transaction: [1; 32], coordinator: ShardId::HOME,
-            outcome, writes: Vec::new(), scoped: None,
-        });
-        let records = [
-            Record::Beacon,
-            Record::Shard(ShardRecord::Held { hold: None,
-                v: 10, terminal_at: 12, coordinator: ShardId(1), coordinator_epoch: 1,
-                transaction: [1; 32], terminal_time: Timestamp(12),
-            }),
-            Record::Shard(ShardRecord::Copy { v: 10, kind: CopyKind::Xact { share: vec![1], sections: Vec::new() } }),
-            Record::Shard(ShardRecord::Copy { v: 10, kind: CopyKind::Void }),
-            decision(XactOutcome::Refuse),
-            decision(XactOutcome::Void),
-        ];
-        for record in records {
-            assert!(HoldFrame(FrameStream::Home, &record, &empty).gated().unwrap().is_none());
-        }
-        let control = Record::Shard(ShardRecord::FenceIntent { shard: ShardId(1), epoch: 1, batch: None });
-        assert!(HoldFrame(FrameStream::Control, &control, &empty).gated().unwrap().is_none());
-        let commit = decision(XactOutcome::Commit);
-        assert!(HoldFrame(FrameStream::Control, &commit, &empty).gated().unwrap().is_none());
-        assert!(matches!(HoldFrame(FrameStream::Home, &commit, &empty).gated().unwrap(), Some(GatedFrame::Commit(_))));
-    }
 
     #[test]
     fn hold_gate_resolves_exact_erase_units_only_from_its_own_family_erase_batch() {
@@ -1106,7 +1032,7 @@ mod tests {
         }
         let window_entry = section_entry(&rtdb_fold_persisted::sections::HistoryWindow { micros: 5 });
         assert!(!sections_masking(&window_entry.sections).unwrap());
-        assert!(commits_beyond_erasure(&window_entry).unwrap());
+        assert!(commits_beyond_erasure(&window_entry, &AlignedRecordFacts).unwrap());
         let punctured_entry = section_entry(&rtdb_fold_persisted::sections::Punctured {
             issuer: rtdb_value::coord::DatabaseId([1; 16]), erase: Version(3),
         });
@@ -1131,8 +1057,8 @@ mod tests {
             coordinates: FrameCoordinates::default(),
         };
         assert!(sections_masking(&lineage_mask.sections).unwrap(), "a lineage mask is masking");
-        assert!(!commits_beyond_erasure(&lineage_mask).unwrap(), "a lineage mask is admitted on a suspended child as an erase effect");
-        assert!(gates_shard_grants(&lineage_mask).unwrap(), "a lineage mask is a visible-class global record");
+        assert!(!commits_beyond_erasure(&lineage_mask, &AlignedRecordFacts).unwrap(), "a lineage mask is admitted on a suspended child as an erase effect");
+        assert!(gates_shard_grants(&lineage_mask, &AlignedRecordFacts).unwrap(), "a lineage mask is a visible-class global record");
     }
 
     fn entry_of(record: Record) -> Entry<Record> {
@@ -1162,14 +1088,14 @@ mod tests {
         let issued_under = FenceIssuer { store_epoch: 0, generation: NonZeroU64::new(1).unwrap(), lineage };
         let edits = FenceEdits::new(FenceNamespace([8; 32]), FenceIncarnation { database, marker: Version(0) },
             vec![FenceWrite::Confirm { lineage, issued_under }]).unwrap();
-        assert!(gates_shard_grants(&section_entry(&edits)).unwrap());
+        assert!(gates_shard_grants(&section_entry(&edits), &AlignedRecordFacts).unwrap());
         let open = FencesEnrolled {
             incarnation: FenceIncarnation { database, marker: Version(0) },
             open: NonZeroU64::MIN,
             tags: Default::default(),
         };
-        assert!(gates_shard_grants(&section_entry(&open)).unwrap());
-        assert!(!gates_shard_grants(&entry_of(Record::Beacon)).unwrap());
+        assert!(gates_shard_grants(&section_entry(&open), &AlignedRecordFacts).unwrap());
+        assert!(!gates_shard_grants(&entry_of(Record::Beacon), &AlignedRecordFacts).unwrap());
     }
 
     /// An unplaced database's continuing header binds its segment and digest
@@ -1190,103 +1116,11 @@ mod tests {
         assert_eq!(FrameHeader::decode(&expected).unwrap(), header);
     }
 
-
-    #[test]
-    fn a_place_is_classified_unmasking_and_committing_beyond_erasure() {
-        use rtdb_format::log_record::shard::{PlaceRange, ShardId};
-        let place = entry_of(Record::Shard(ShardRecord::Place { places: vec![PlaceRange::Prefixes { start: [1, 0, 0, 0], end: None }], shard: ShardId(1), epoch: 1, seat: None }));
-        assert!(!masking(&place.record).unwrap());
-        assert!(commits_beyond_erasure(&place).unwrap());
-    }
-
-    #[test]
-    fn an_adopted_tail_is_classified_unmasking_committing_beyond_erasure_and_gating_no_grant() {
-        use rtdb_format::log_record::shard::{AdoptedTail, ShardId};
-        let adopted = entry_of(Record::Shard(ShardRecord::Adopted { place: 4, from: ShardId(1), root: None, giver_edep: None, tail: AdoptedTail::Reference { first: 2, last: 3 } }));
-        assert!(!masking(&adopted.record).unwrap());
-        assert!(commits_beyond_erasure(&adopted).unwrap());
-        assert!(!gates_shard_grants(&adopted).unwrap());
-    }
-
-    #[test]
-    fn only_the_visible_class_of_global_records_gates_a_shard_grant() {
-        use rtdb_format::log_record::shard::{PlaceRange, ShardId};
-        let place = entry_of(Record::Shard(ShardRecord::Place { places: vec![PlaceRange::Home], shard: ShardId::HOME, epoch: 0, seat: None }));
-        assert!(gates_shard_grants(&place).unwrap());
-        assert!(gates_shard_grants(&section_entry(&rtdb_history::lineage::Restored {
-            cap: 4, position: Version(3), at: rtdb_value::coord::Lsn(10), root: [1; 32], kept: None, scope_change: None,
-            previous_marker: None,
-        })).unwrap());
-        assert!(gates_shard_grants(&section_entry(&rtdb_fold_persisted::sections::Punctured {
-            issuer: rtdb_value::coord::DatabaseId([1; 16]), erase: Version(3),
-        })).unwrap());
-        assert!(gates_shard_grants(&section_entry(&rtdb_fold_persisted::sections::HistoryFloorRaised {
-            position: Version(3), time: 30,
-        })).unwrap(), "a history floor raise is visible-class: no shard is granted above it before it folded it (A13)");
-        for retention in [
-            section_entry(&rtdb_fold_persisted::sections::HistoryWindow { micros: 1 }),
-            entry_of(Record::Beacon),
-            entry_of(Record::Shard(ShardRecord::Mark { time_floor: None, tenure_from: None, issued: Vec::new(), w: 9, lease_v: 9, lease_t: 1, lease_r: 0, last_grant: rtdb_format::log_record::shard::LastGrant::Delta(Vec::new()), home_epoch: 0, fold: [0; 32] })),
-            entry_of(Record::Shard(ShardRecord::Copy { v: 2, kind: rtdb_format::log_record::shard::CopyKind::Void })),
-        ] {
-            assert!(!gates_shard_grants(&retention).unwrap());
-        }
-    }
-
-    #[test]
-    fn the_cross_shard_records_fold_no_row_but_a_committed_share_and_gate_no_grant() {
-        use rtdb_format::log_record::shard::{CopyKind, Share, ShardId, XactOutcome};
-        let refused = ShardRecord::Xact { v: 7, transaction: [1; 32], coordinator: ShardId(1), outcome: XactOutcome::Refuse, writes: Vec::new(), scoped: None };
-        let refuse_copy = ShardRecord::Copy { v: 7, kind: CopyKind::Refuse };
-        let void_copy = ShardRecord::Copy { v: 7, kind: CopyKind::Void };
-        let empty = ShardRecord::Copy { v: 7, kind: CopyKind::Xact { share: Vec::new(), sections: Vec::new() } };
-        for record in [refused, refuse_copy, void_copy, empty] {
-            let entry = entry_of(Record::Shard(record));
-            assert!(!masking(&entry.record).unwrap());
-            assert!(!commits_beyond_erasure(&entry).unwrap());
-            assert!(!gates_shard_grants(&entry).unwrap());
-        }
-        let invalid_share = b"not-a-resolved-tx".to_vec();
-        assert_eq!(share_transaction(ShareRef { payload: &invalid_share, sections: &[] }).unwrap_err().code.name, SHARD_SHARE_INVALID);
-        let copy = entry_of(Record::Shard(ShardRecord::Copy { v: 7, kind: CopyKind::Xact { share: invalid_share.clone(), sections: Vec::new() } }));
-        assert_eq!(masking(&copy.record).unwrap_err().code.name, SHARD_SHARE_INVALID, "a share is one resolved transaction");
-        assert_eq!(commits_beyond_erasure(&copy).unwrap_err().code.name, SHARD_SHARE_INVALID);
-        let xact = entry_of(Record::Shard(ShardRecord::Xact {
-            v: 7, transaction: [1; 32], coordinator: ShardId(1), outcome: XactOutcome::Commit, writes: vec![Share { kind: rtdb_format::log_record::shard::ShareKind::Coordinator, hold: None, shard: ShardId(1), payload: invalid_share, sections: Vec::new() }],
-            scoped: None,
-        }));
-        assert_eq!(masking(&xact.record).unwrap_err().code.name, SHARD_SHARE_INVALID, "an xact's shares are resolved transactions");
-    }
-
-
-
-
-
-
-
-
-
-    #[test]
-    fn stage_2_s_records_mask_nothing_and_commit_more_than_an_erase() {
-        use rtdb_format::log_record::shard::{ShardId, ShardRecord};
-        let database = uuid::Uuid::from_u128(1);
-        for record in [
-            ShardRecord::Prepare { shard: ShardId(1), database, capacity: 16 }, ShardRecord::Stream { shard: ShardId(1), database },
-            ShardRecord::Mark { time_floor: None, tenure_from: None, issued: Vec::new(), w: 9, lease_v: 9, lease_t: 1, lease_r: 0, last_grant: rtdb_format::log_record::shard::LastGrant::Delta(Vec::new()), home_epoch: 0, fold: [0; 32] },
-        ] {
-            let entry = entry_of(Record::Shard(record));
-            assert!(!masking(&entry.record).unwrap());
-            assert!(commits_beyond_erasure(&entry).unwrap());
-        }
-        let stream = entry_of(Record::Shard(ShardRecord::Stream { shard: ShardId(1), database }));
-        assert!(gates_shard_grants(&stream).unwrap(), "a stream's move is placement, of the visible class (V6)");
-    }
-
     #[test]
     fn a_tail_of_flushes_and_a_history_window_narrowing_leaves_an_older_committed_head_serving_and_an_applied_notice_does_not() {
         let committed = 10;
         let last_masking = |tail: &[Entry<Record>]| (committed + 1..).zip(tail)
-            .filter(|(_, entry)| sections_masking(&entry.sections).unwrap() || masking(&entry.record).unwrap())
+            .filter(|(_, entry)| sections_masking(&entry.sections).unwrap() || masking(&entry.record, &AlignedRecordFacts).unwrap())
             .map(|(at, _)| at)
             .last()
             .unwrap_or(committed - 1);
@@ -1337,19 +1171,12 @@ mod tests {
 
 /// The transaction a frame carries: its own, or the share of a cross-shard transaction it folds.
 pub fn frame_transaction(
-    record: &rtdb_format::log_record::ContinuingRecord, sections: &rtdb_history::Entry,
+    projection: &RecordProjection<'_>, sections: &rtdb_history::Entry,
 ) -> Result<Option<crate::transact::ResolvedTransact>> {
-    Ok(match TransactionRecord::from_entry(sections)? {
-        Some(TransactionRecord::Tx(tx)) => Some(tx),
-        None => match record {
-            rtdb_format::log_record::ContinuingRecord::Shard(record) => match record.share_of() {
-                Some((_, share)) => {
-                    let TransactionRecord::Tx(tx) = share_transaction(share)?;
-                    Some(tx)
-                }
-                None => None,
-            },
-            _ => None,
-        },
-    })
+    if let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(sections)? {
+        return Ok(Some(tx));
+    }
+    let Some(share) = projection.local_share() else { return Ok(None); };
+    let TransactionRecord::Tx(tx) = share_transaction(share)?;
+    Ok(Some(tx))
 }

@@ -1898,6 +1898,7 @@ mod tests {
             cell.create(DATABASE).await;
             let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
                 ports.plane = Some(Arc::new(rtdb_shard::ShardPlane::default()));
+                ports.record_facts = Some(&rtdb_shard_proof::PlacedRecordFacts);
             }));
             let raw = Arc::new(logs.writer(DATABASE, 1).await.unwrap());
             raw.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
@@ -1988,6 +1989,7 @@ mod tests {
             cell.create(DATABASE).await;
             let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
                 ports.plane = Some(Arc::new(rtdb_shard::ShardPlane::default()));
+                ports.record_facts = Some(&rtdb_shard_proof::PlacedRecordFacts);
             }));
             let raw = Arc::new(logs.writer(DATABASE, 1).await.unwrap());
             raw.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
@@ -2147,6 +2149,7 @@ mod tests {
             cell.create(DATABASE).await;
             let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
                 ports.plane = Some(Arc::new(rtdb_shard::ShardPlane::default()));
+                ports.record_facts = Some(&rtdb_shard_proof::PlacedRecordFacts);
             }));
             let raw = Arc::new(logs.writer(DATABASE, 1).await.unwrap());
             if placed_database {

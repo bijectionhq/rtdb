@@ -200,6 +200,7 @@ pub struct SegmentLog {
     seat: Option<SeatedLog>,
     protection: Option<Arc<dyn commitment::RecordProtection>>,
     frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
+    record_facts: &'static dyn rtdb_format::log_record::RecordFacts,
     fork_birth: Option<(rtdb_history::lineage::ForkedBirth, Option<Bytes>)>,
 }
 
@@ -363,7 +364,8 @@ pub struct Framed {
 impl SegmentLog {
     pub fn new(database: Uuid) -> Self {
         Self { database, tail: Arc::default(), seat: None, protection: None,
-            frame_facts: &rtdb_history::frame_facts::AlignedFacts, fork_birth: None }
+            frame_facts: &rtdb_history::frame_facts::AlignedFacts,
+            record_facts: &rtdb_format::log_record::AlignedRecordFacts, fork_birth: None }
     }
 
     pub fn with_frame_facts(self, frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts) -> Self {
@@ -375,9 +377,15 @@ impl SegmentLog {
             .map_or(self.frame_facts, |registers| registers.facts)
     }
 
+    pub fn with_record_facts(self, record_facts: &'static dyn rtdb_format::log_record::RecordFacts) -> Self {
+        Self { record_facts, ..self }
+    }
+
+    pub fn record_facts(&self) -> &'static dyn rtdb_format::log_record::RecordFacts { self.record_facts }
+
     pub fn record_codec(&self) -> &'static dyn rtdb_format::log_record::RecordCodec {
         self.protection.as_deref().map_or(
-            &rtdb_format::log_record::AlignedRecordCodec, |protection| protection.record_codec(),
+            &rtdb_format::log_record::AlignedRecordFacts, |protection| protection.record_codec(),
         )
     }
 

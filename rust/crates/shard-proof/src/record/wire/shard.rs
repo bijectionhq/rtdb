@@ -288,7 +288,7 @@ mod cutover_tests {
 
     fn decode(xact: Xact) -> Result<ShardRecord> {
         let record = Record::try_decode(&super::super::Record { kind: Some(Kind::Xact(xact)) }.encode_to_vec())?;
-        crate::PlacedRecordCodec.open(&record)
+        crate::PlacedRecordFacts.open(&record)
     }
 
     /// R87 X.37.1 (shell share-kind-strict): every decoder reads each share's one kind, and refuses an absent or unknown kind
@@ -1328,8 +1328,8 @@ mod tests {
             issued: vec![MarkIssued { shard: ShardId(1), version: 52 }],
         };
         use rtdb_format::log_record::RecordCodec;
-        let operation = crate::PlacedRecordCodec.encode(&lease).unwrap();
-        assert_eq!(crate::PlacedRecordCodec.open(&operation).unwrap(), lease);
+        let operation = crate::PlacedRecordFacts.encode(&lease).unwrap();
+        assert_eq!(crate::PlacedRecordFacts.open(&operation).unwrap(), lease);
         let invalid = Lease {
             lease_v: 50, lease_t: 90, lease_r: 10, home_epoch: 3, tenure_from: Some(51), issued: vec![],
         };

@@ -46,6 +46,10 @@ impl super::Extension for Extension {
         &rtdb_shard_proof::PlacedCutVerifier
     }
 
+    fn record_facts(&self) -> &'static dyn rtdb_format::log_record::RecordFacts {
+        &rtdb_shard_proof::PlacedRecordFacts
+    }
+
     fn frame_facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts {
         &rtdb_shard_proof::PlacedFrameFacts
     }

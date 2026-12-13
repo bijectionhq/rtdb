@@ -109,7 +109,7 @@ impl Authority {
                 return Err(AttemptError::Local(order_error("A frame's append position does not hold the version its grant gave it")));
             }
             if let Some(reporter) = &self.due_reporter {
-                crate::due::arm_index_stages(reporter.as_ref(), self.db_log.database, &write.entry.record, &write.entry.sections)
+                crate::due::arm_index_stages(reporter.as_ref(), self.db_log.database, &write.entry.record, &write.entry.sections, self.db_log.record_facts())
                     .await.map_err(AttemptError::Local)?;
             }
             let frame = if let Some(sample) = write.idle_time.take() {
@@ -187,8 +187,12 @@ impl Authority {
                 && let Some(fence) = reader.read(&cell, db).await.map_err(AttemptError::BeforeAppend)?
             {
                 let fence = Timestamp(fence);
-                if writes.iter().any(|write| record_min_commit_ts(&write.entry.record, &write.entry.sections).is_some_and(|ts| ts < fence)) {
-                    return Err(AttemptError::BeforeAppend(census_fence_advanced()));
+                for write in &writes {
+                    let earliest = record_min_commit_ts(&write.entry.record, &write.entry.sections, self.db_log.record_facts())
+                        .map_err(AttemptError::BeforeAppend)?;
+                    if earliest.is_some_and(|ts| ts < fence) {
+                        return Err(AttemptError::BeforeAppend(census_fence_advanced()));
+                    }
                 }
             }
         }
@@ -214,7 +218,7 @@ impl Authority {
     pub(in crate::pipeline) async fn send(&self, batch: Prepared, kind: AppendKind) -> Sending {
         let ticket = if let Some(gate) = &self.hold_gate {
             let gated = match HoldGate::classify(batch.writes.iter().map(|write| {
-                rtdb_tx::log_entry::HoldFrame(self.stream.stream, &write.entry.record, &write.entry.sections)
+                rtdb_tx::log_entry::HoldFrame(self.stream.stream, &write.entry.record, &write.entry.sections, self.db_log.record_facts())
             })) {
                 Ok(gated) => gated,
                 Err(error) => return Sending::Refused(AttemptError::BeforeAppend(error), batch),

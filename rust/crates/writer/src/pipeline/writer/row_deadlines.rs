@@ -141,8 +141,10 @@ impl DeadlineEdits {
     /// the share ([`AutomaticExpiryEdits::staged`]).
     pub fn of_frame(
         record: &rtdb_format::log_record::ContinuingRecord, sections: &rtdb_history::Entry, staged: &AutomaticExpiryEdits,
+        facts: &dyn rtdb_format::log_record::RecordFacts,
     ) -> Result<Option<Self>> {
-        let Some(tx) = rtdb_tx::log_entry::frame_transaction(record, sections)? else { return Ok(None) };
+        let projection = rtdb_format::log_record::record_projection(record, facts)?;
+        let Some(tx) = rtdb_tx::log_entry::frame_transaction(&projection, sections)? else { return Ok(None) };
         Self::of_frame_transaction(&tx, staged)
     }
 
@@ -170,11 +172,13 @@ impl DeadlineEdits {
     /// ([`GuardedElsewhere`]). A copy ignores it.
     pub fn of_owner_frame(
         record: &rtdb_format::log_record::ContinuingRecord, sections: &rtdb_history::Entry, staged: &AutomaticExpiryEdits,
+        facts: &dyn rtdb_format::log_record::RecordFacts,
         keys: &rtdb_keys::lineage::LineageKeys, can_arm: bool, guarded: &GuardedElsewhere,
     ) -> Result<Option<Self>> {
-        let Some(tx) = rtdb_tx::log_entry::frame_transaction(record, sections)? else { return Ok(None) };
-        let custody = match record {
-            rtdb_format::log_record::ContinuingRecord::Shard(rtdb_format::log_record::shard::ShardRecord::Copy { .. }) => ReactionCustody::Copied,
+        let projection = rtdb_format::log_record::record_projection(record, facts)?;
+        let Some(tx) = rtdb_tx::log_entry::frame_transaction(&projection, sections)? else { return Ok(None) };
+        let custody = match projection {
+            rtdb_format::log_record::RecordProjection::Copy(_) => ReactionCustody::Copied,
             _ => ReactionCustody::Decided(guarded.clone()),
         };
         let edits_registry = reaction_mutations(&tx)?.is_some_and(|(_, ops)| ops.iter().any(|edit| {

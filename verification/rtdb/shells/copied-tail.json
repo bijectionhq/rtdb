@@ -41,7 +41,7 @@
         "rust/crates/shard/src/multi/replay.rs"
       ],
       "require": {
-        "a copied Adopted folds only the giver frames at or below its Place": "AdoptedTail::Copied\\(copied\\)\\s*=>\\s*\\{\\s*for\\s*bytes\\s*in\\s*copied\\s*\\{\\s*let\\s*\\(held,\\s*record,\\s*sections\\)\\s*=\\s*rtdb_tx::log_entry::decode_copied\\(bytes, &PlacedRecordCodec\\)\\?;\\s*if\\s*held\\s*<=\\s*place\\s*\\{\\s*frames\\.extend\\(adopted_frame\\(held,\\s*\\&record,\\s*\\&sections\\)\\?\\);"
+        "a copied Adopted folds only the giver frames at or below its Place": "AdoptedTail::Copied\\(copied\\)\\s*=>\\s*\\{\\s*for\\s*bytes\\s*in\\s*copied\\s*\\{\\s*let\\s*\\(held,\\s*record,\\s*sections\\)\\s*=\\s*rtdb_tx::log_entry::decode_copied\\(bytes, &PlacedRecordFacts\\)\\?;\\s*if\\s*held\\s*<=\\s*place\\s*\\{\\s*frames\\.extend\\(adopted_frame\\(held,\\s*\\&record,\\s*\\&sections\\)\\?\\);"
       }
     },
     {
@@ -49,7 +49,7 @@
         "rust/crates/shard/src/write/agreement.rs"
       ],
       "require": {
-        "a unit test pins that decode_copied inverts copied_frame on records, beacons and sections entries": "#\\[test\\]\\s*fn\\s+a_copied_adopted_frame_round_trips_its_version_record_and_sections\\(\\)\\s*\\{[\\s\\S]*?for\\s*\\(version,\\s*record,\\s*sections\\)\\s*in\\s*frames\\s*\\{\\s*let\\s+bytes\\s*=\\s*copied_frame\\(version,\\s*&record,\\s*&sections, &rtdb_shard_proof::PlacedRecordCodec\\)\\.unwrap\\(\\);\\s*assert_eq!\\(decode_copied\\(&bytes, &rtdb_shard_proof::PlacedRecordCodec\\)\\.unwrap\\(\\),\\s*\\(version,\\s*record,\\s*sections\\)\\);"
+        "a unit test pins that decode_copied inverts copied_frame on records, beacons and sections entries": "#\\[test\\]\\s*fn\\s+a_copied_adopted_frame_round_trips_its_version_record_and_sections\\(\\)\\s*\\{[\\s\\S]*?for\\s*\\(version,\\s*record,\\s*sections\\)\\s*in\\s*frames\\s*\\{\\s*let\\s+bytes\\s*=\\s*copied_frame\\(version,\\s*&record,\\s*&sections, &rtdb_shard_proof::PlacedRecordFacts\\)\\.unwrap\\(\\);\\s*assert_eq!\\(decode_copied\\(&bytes, &rtdb_shard_proof::PlacedRecordFacts\\)\\.unwrap\\(\\),\\s*\\(version,\\s*record,\\s*sections\\)\\);"
       }
     },
     {
@@ -57,7 +57,7 @@
         "rust/crates/shard/src/write/agreement.rs"
       ],
       "require": {
-        "a unit test pins that copied_frame refuses a record with sections and round-trips a Beacon with sections": "assert_eq!\\(copied_frame\\(Version\\(4\\),\\s*&place,\\s*&window, &rtdb_shard_proof::PlacedRecordCodec\\)\\.unwrap_err\\(\\)\\.code,\\s*rtdb_tx::errors::COPIED_FRAME_AMBIGUOUS\\);[\\s\\S]*?let\\s+bytes\\s*=\\s*copied_frame\\(Version\\(4\\),\\s*&Record::Beacon,\\s*&window, &rtdb_shard_proof::PlacedRecordCodec\\)\\.unwrap\\(\\);\\s*assert_eq!\\(decode_copied\\(&bytes, &rtdb_shard_proof::PlacedRecordCodec\\)\\.unwrap\\(\\),\\s*\\(Version\\(4\\),\\s*Record::Beacon,\\s*window\\),"
+        "a unit test pins that copied_frame refuses a record with sections and round-trips a Beacon with sections": "assert_eq!\\(copied_frame\\(Version\\(4\\),\\s*&place,\\s*&window, &rtdb_shard_proof::PlacedRecordFacts\\)\\.unwrap_err\\(\\)\\.code,\\s*rtdb_tx::errors::COPIED_FRAME_AMBIGUOUS\\);[\\s\\S]*?let\\s+bytes\\s*=\\s*copied_frame\\(Version\\(4\\),\\s*&Record::Beacon,\\s*&window, &rtdb_shard_proof::PlacedRecordFacts\\)\\.unwrap\\(\\);\\s*assert_eq!\\(decode_copied\\(&bytes, &rtdb_shard_proof::PlacedRecordFacts\\)\\.unwrap\\(\\),\\s*\\(Version\\(4\\),\\s*Record::Beacon,\\s*window\\),"
       }
     }
   ]

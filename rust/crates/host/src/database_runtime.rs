@@ -18,6 +18,7 @@ use rtdb_cell::shard_node::forwarded::SeatedRequests;
 use rtdb_effects::Effects;
 use rtdb_history::admission::SchemaInventory;
 use rtdb_history::frame_facts::{AlignedFacts, FrameFacts};
+use rtdb_format::log_record::{AlignedRecordFacts, RecordFacts};
 use rtdb_fold_persisted::{BaseHead, HeadExtension};
 use rtdb_identity::NodeIdentity;
 use rtdb_keys::StorageDomain;
@@ -76,6 +77,7 @@ pub(crate) struct PoolRuntime<'a> {
 trait Extension: Send + Sync {
     fn cut_verifier(&self) -> &'static dyn CutVerifier;
     fn frame_facts(&self) -> &'static dyn FrameFacts;
+    fn record_facts(&self) -> &'static dyn RecordFacts;
     fn operator_commands(&self) -> &'static [OperatorCommand];
     fn admin(&self) -> &'static dyn AdminExtension;
     fn due_handler(&self) -> &'static dyn DueExtension;
@@ -151,6 +153,7 @@ impl Installation {
         ports.plane = Some(plane);
         ports.head_extension = self.heads;
         ports.frame_facts = Some(self.frame_facts());
+        ports.record_facts = Some(self.extension.as_ref().map_or(&AlignedRecordFacts, |extension| extension.record_facts()));
         ports
     }
 

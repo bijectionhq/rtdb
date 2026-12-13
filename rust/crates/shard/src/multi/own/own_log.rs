@@ -473,13 +473,14 @@ impl OwnLogPort {
             return Ok(());
         }
         let log = self.log();
-        if let Some(fence) = log.census_fence().await?
-            && batch.frames.iter().any(|frame| {
-                rtdb_writer::writer::record_min_commit_ts(&frame.record, &frame.sections).is_some_and(|ts| ts < fence)
-            })
-        {
-            return Err(Anomaly::from_code(crate::errors::SHARD_STALE,
-                "The census read fence advanced past the grant's commit time"));
+        if let Some(fence) = log.census_fence().await? {
+            for frame in &batch.frames {
+                let time = rtdb_writer::writer::record_min_commit_ts(&frame.record, &frame.sections, &rtdb_shard_proof::PlacedRecordFacts)?;
+                if time.is_some_and(|ts| ts < fence) {
+                    return Err(Anomaly::from_code(crate::errors::SHARD_STALE,
+                        "The census read fence advanced past the grant's commit time"));
+                }
+            }
         }
         admit_terms(batch, log.witnessed_lower())
     }
@@ -896,7 +897,7 @@ pub async fn fail_over_own(
 /// The giver frames `frames` as stage 2's copied adopted tail ([`rtdb_tx::log_entry::copied_frame`]): a giver's own
 /// log is not the receiver's, so the receiver's `Adopted` carries them rather than referencing them.
 pub fn copied(frames: &[CommittedFrame]) -> Result<rtdb_format::log_record::shard::AdoptedTail> {
-    frames.iter().map(|frame| rtdb_tx::log_entry::copied_frame(frame.version, &frame.record, &frame.sections, &rtdb_shard_proof::PlacedRecordCodec)).collect::<Result<Vec<_>>>()
+    frames.iter().map(|frame| rtdb_tx::log_entry::copied_frame(frame.version, &frame.record, &frame.sections, &rtdb_shard_proof::PlacedRecordFacts)).collect::<Result<Vec<_>>>()
         .map(rtdb_format::log_record::shard::AdoptedTail::Copied)
 }
 
