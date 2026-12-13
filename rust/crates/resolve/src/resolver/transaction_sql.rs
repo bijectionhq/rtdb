@@ -180,7 +180,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
             },
             Ddl::CreateSearchIndex { name, table, columns, analyzer, history, if_not_exists, prepare } => {
                 if table.database != self.reads.context.database { return Err(rtdb_plan::table_not_found("A search index cannot cover another database's table")); }
-                if TableRef::retired_owned_schema(&table.table.schema) { check_table(&table.table)?; }
+                check_table(&table.table)?;
                 rtdb_format::derived::IndexDeclaration::validate_name(&name)?;
                 if if_not_exists && self.writes.buffer.index_declaration_by_name(&name).is_some() { return Ok(()); }
                 let kind = rtdb_format::derived::KindId::literal("search");

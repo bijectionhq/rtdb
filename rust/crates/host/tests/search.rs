@@ -193,6 +193,24 @@ async fn search_index_definitions_are_catalog_declarations_in_xt_indexes() {
 }
 
 #[tokio::test]
+async fn search_index_creation_refuses_reserved_schemas() {
+    let node = placed(options(), services()).await;
+    let mut session = node.node.session("rtdb", placed::principal()).unwrap();
+    for sql_text in [
+        "CREATE SEARCH INDEX reserved ON information_schema.columns (column_name)",
+        "CREATE SEARCH INDEX reserved ON pg_catalog.pg_class (relname)",
+    ] {
+        let error = match session.state_mut().execute_tx(vec![sql(sql_text).into()], AutonomousTxOptions::default()).await {
+            Ok(result) => result.error().expect("reserved schema must abort").clone(),
+            Err(error) => error,
+        };
+        assert_eq!(error.code, rtdb_resolve::errors::FORBIDDEN_TABLE);
+    }
+    drop(session);
+    node.stop().await;
+}
+
+#[tokio::test]
 async fn the_lane_records_a_signed_section_on_every_settled_search_trie() {
     let options = options();
     let placed = placed(options, services()).await;

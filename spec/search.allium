@@ -40,6 +40,7 @@ entity SearchIndex {
 -- The SQL scalar validates each candidate against the full grammar.
 -- A signed document section includes rows whose score is zero or null.
 -- Historical and current SQL search share the same signed projection regardless of the declaration's history option.
+-- CREATE SEARCH INDEX applies the reserved-schema write restriction to its target before staging an index declaration.
 -- An admitted search whose grammar cannot use a term intersection nominates candidates from the signed document section for exact SQL evaluation.
 -- Home SQL apply and replay publish independent text statistics epochs from the signed changes under the label of each source version.
 -- New SQL checkpoints retain version-local numeric histories, including the future valid-time boundaries of each source version.
