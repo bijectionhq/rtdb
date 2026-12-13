@@ -49,23 +49,11 @@ impl JobDispatcher {
         dispatch_remote(self.workers.as_ref(), workers, request).await
     }
 
-    /// One pass over `db_id`'s retirements, compactions, missing sections and artefacts: at home's root, then at the newest root
-    /// of each shard whose writer runs under `db_writer`, each shard's jobs planned over its own catalog and published into it by
-    /// its own writer (SHARD-v2 §2, §5.1 K11). Returns whether any observed work needs another pass.
+    /// One pass over the newest Home catalog and its router maintenance.
     pub async fn pass(&self, db_id: Uuid, db_writer: &dyn JobWriter, cancellation: &CancellationToken) -> Result<bool> {
         let mut replan = false;
         if let Some(root) = db_writer.job_root().await? {
             replan = self.pass_at(db_id, db_writer, root, cancellation).await?;
-            for owned in db_writer.owner_roots().await? {
-                if cancellation.is_cancelled() { break; }
-                match self.pass_at(db_id, db_writer, owned, cancellation).await {
-                    Ok(owed) => replan |= owed,
-                    Err(error) => {
-                        replan = true;
-                        tracing::warn!(shard = owned.owner(), code = %error.code.name, "A shard's job pass failed");
-                    }
-                }
-            }
         }
         let router_work = db_writer.maintain_routers(cancellation).await?;
         Ok(replan || router_work)
@@ -99,14 +87,6 @@ impl JobDispatcher {
 
     pub fn domain_jobs(&self) -> &Arc<DomainJobs> { &self.jobs }
 
-    /// The newest root of the catalog `root` lies in: home's, or that of the shard `root` names.
-    async fn current_root(db_writer: &dyn JobWriter, root: &JobRoot) -> Result<Option<JobRoot>> {
-        match root.owner {
-            None => db_writer.job_root().await,
-            Some(owner) => Ok(db_writer.owner_roots().await?.into_iter().find(|current| current.owner == Some(owner))),
-        }
-    }
-
     /// One pass over the catalog `root` lies in.
     async fn pass_at(&self, db_id: Uuid, db_writer: &dyn JobWriter, root: JobRoot, cancellation: &CancellationToken) -> Result<bool> {
         let mut replan = self.jobs.retire_artefacts(db_id, root, db_writer, cancellation).await
@@ -122,7 +102,7 @@ impl JobDispatcher {
         replan |= !requests.is_empty();
         let decisions = self.publish_requests(db_writer, requests, cancellation).await?;
         // A writer with an unflushed tail can defer publishing the root of an applied compaction.
-        if let Some(after) = Self::current_root(db_writer, &root).await?
+        if let Some(after) = db_writer.job_root().await?
             && (after.through != root.through || after.digest != root.digest || !decisions.contains(&Decision::Applied))
         {
             let sections = self.jobs.section_requests(db_id, after).await?;
@@ -132,7 +112,7 @@ impl JobDispatcher {
             }
             self.publish_requests(db_writer, sections.requests, cancellation).await?;
         }
-        if let Some(root) = Self::current_root(db_writer, &root).await? {
+        if let Some(root) = db_writer.job_root().await? {
             let requests = self.jobs.artefact_requests(db_id, root, cancellation).await?;
             replan |= !requests.is_empty();
             self.publish_requests(db_writer, requests, cancellation).await?;

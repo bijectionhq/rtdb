@@ -112,20 +112,6 @@ fn a_pre_shard_frame_unit_name_maps_to_stream_0_ordinal_0_at_its_log_position() 
     assert_eq!(differential::normalize_unit("pages/abc"), "pages/abc");
 }
 
-/// Home's catalog id is the database's own, so at N = 1 every store unit keeps its name; another shard's catalog id
-/// is another, so its units never collide with home's.
-#[test]
-fn home_s_catalog_id_is_the_database_s_own_so_n1_unit_names_keep_their_bytes() {
-    use rtdb_value::coord::SpaceId;
-    use rtdb_fold_persisted::catalog::{catalog_id, database_id, shard_catalog_id};
-
-    let id = SpaceId([3; 32]);
-    assert_eq!(shard_catalog_id(id, HOME_OWNER), id);
-    assert_ne!(shard_catalog_id(id, 1), id);
-    assert_ne!(shard_catalog_id(id, 1), shard_catalog_id(id, 2));
-    assert_eq!(catalog_id(differential::DATABASE, HOME_OWNER), database_id(differential::DATABASE));
-}
-
 /// At N = 1 a current frame off home's stream or away from its log position is a difference, whatever the baseline.
 #[test]
 fn compare_flags_a_frame_that_is_not_home_s_at_its_log_position() {

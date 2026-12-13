@@ -34,10 +34,6 @@ pub(super) struct TopPage {
     pub(super) tail: TopTail,
     #[serde(skip)]
     pub(super) pruning_frontiers: Vec<(u32, Timestamp)>,
-    /// The page of the head's anchor table (SHARD-v2 §5.1 §2), written after the pruning frontiers only where the shard
-    /// anchors a unit, so a database never placed writes the bytes it wrote before.
-    #[serde(skip)]
-    pub(super) anchors: Option<WireRef>,
     #[serde(skip)]
     pub(super) extension_refs: Option<Bytes>,
 }
@@ -79,7 +75,6 @@ impl TopPage {
             census: self.census.map(WireRef::into_ref),
             schema: self.schema.map(WireRef::into_ref),
             stats: self.stats.map(WireRef::into_ref),
-            anchors: self.anchors.map(WireRef::into_ref),
             sketches: self.sketches.into_iter().map(|sketch| sketch.page.into_ref()).collect(),
             tables: self.tables.into_iter().map(|table| (table.oid, table.page.into_ref())).collect(),
         }
@@ -91,7 +86,6 @@ pub(super) struct TopDependencies {
     pub(super) census: Option<PageRef>,
     pub(super) schema: Option<PageRef>,
     pub(super) stats: Option<PageRef>,
-    pub(super) anchors: Option<PageRef>,
     pub(super) sketches: Vec<PageRef>,
     pub(super) tables: Vec<(u32, PageRef)>,
 }
@@ -307,19 +301,15 @@ pub(super) fn decode<T: for<'de> Deserialize<'de>>(bytes: &[u8]) -> Result<T> {
 }
 
 /// A top page's bytes: its positional fields, then its tail only where the tail records something, then its pruning
-/// frontiers only where it holds one, then its anchor table's page only where it names one. Each part is written wherever a
-/// later one is, so the parts are read in order.
+/// frontiers only where it holds one. The tail precedes any pruning frontiers.
 pub(super) fn encode_top(page: &TopPage) -> Result<Bytes> {
     let fault = |error: bincode::Error| Anomaly::from_code(crate::errors::PAGE_ENCODE, error.to_string());
     let mut bytes = bincode::serialize(page).map_err(fault)?;
-    if !page.tail.is_empty() || !page.pruning_frontiers.is_empty() || page.anchors.is_some() {
+    if !page.tail.is_empty() || !page.pruning_frontiers.is_empty() {
         bincode::serialize_into(&mut bytes, &page.tail).map_err(fault)?;
     }
-    if !page.pruning_frontiers.is_empty() || page.anchors.is_some() {
+    if !page.pruning_frontiers.is_empty() {
         bincode::serialize_into(&mut bytes, &page.pruning_frontiers).map_err(fault)?;
-    }
-    if let Some(anchors) = &page.anchors {
-        bincode::serialize_into(&mut bytes, anchors).map_err(fault)?;
     }
     Ok(Bytes::from(bytes))
 }
@@ -353,10 +343,11 @@ pub(super) fn decode_top(bytes: &[u8]) -> Result<TopPage> {
                 return Err(corrupt("A top page's pruning frontiers are malformed"));
             }
             if !rest.is_empty() {
-                page.anchors = Some(bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?);
+                let _: WireRef = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
                 if !rest.is_empty() {
                     return Err(corrupt("Bytes follow a top page's anchor table"));
                 }
+                return Err(super::super::extension::retired_layout());
             }
         }
     }

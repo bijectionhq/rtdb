@@ -47,6 +47,30 @@
       "require": {
         "A retired critical wire field refuses before Prost can discard it": "let \\(tag, wire\\) = decode_key\\(&mut fields\\)\\.map_err\\(malformed_reply\\)\\?;\\s*if schema\\.critical\\.contains\\(&tag\\) \\{\\s*return Err\\(crate::status::edep_refusal\\(super::certificate::unsupported_extension\\(\\)\\)\\);"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/pages/codec.rs"
+      ],
+      "require": {
+        "a top page refuses the retired anchor-table reference": "if !rest\\.is_empty\\(\\) \\{\\s*let _: WireRef = bincode::deserialize_from\\(&mut rest\\)[\\s\\S]*?return Err\\(super::super::extension::retired_layout\\(\\)\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/evidence/retired_wire.rs"
+      ],
+      "require": {
+        "a reserved protobuf field is refused before decode": "return Err\\(Status::invalid_argument\\(\"Message carries a retired protobuf field\"\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/proto/rtdb.data.v1.proto"
+      ],
+      "require": {
+        "ChangesOpen reserves the retired certificate reuse flag": "message ChangesOpen \\{[^}]*?reserved 13;\\s*reserved \"reuse_certificates\";"
+      }
     }
   ]
 }

@@ -161,7 +161,6 @@ impl ReachWalk {
             self.census.extend(dependencies.census);
             self.ready.extend(dependencies.schema);
             self.ready.extend(dependencies.stats);
-            self.ready.extend(dependencies.anchors);
             if sketches {
                 self.ready.extend(dependencies.sketches);
             }

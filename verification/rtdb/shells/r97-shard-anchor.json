@@ -2,22 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/anchor_table.rs"
-      ],
-      "require": {
-        "R97 the anchor table persists the exact cell beside every digest (K13)": "bytes\\.push\\(flags\\);\\s*bytes\\.extend_from_slice\\(\\&unit\\.cell_number\\(\\)\\.to_be_bytes\\(\\)\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/fold-persisted/src/catalog/anchor_table.rs"
-      ],
-      "require": {
-        "R97 root recovery rejects a digest-only row and restores the persisted key (K13)": "if\\ flags\\ \\&\\ R97\\ ==\\ 0\\ \\{\\s*\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ return\\ Err\\(malformed\\(\"a\\ row\\ has\\ no\\ durable\\ R97\\ anchor\\ cell\"\\)\\);\\s*\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\}\\s*\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ let\\ unit\\ =\\ UnitAnchorKey::from_parts\\(read_cell\\(\\&mut\\ rest\\)\\?,\\ digest\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/fold-persisted/src/history/unit_scope.rs"
       ],
       "require": {

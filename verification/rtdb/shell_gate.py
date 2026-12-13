@@ -506,8 +506,9 @@ class ShellTests(unittest.TestCase):
 
     def test_retained_job_roots_and_due_targets_keep_home_coordinates(self):
         self.check_rejected_replacements(
-            "owner-catalog-maintenance", "a retained job root names a non-Home owner and omits the Home ordinal",
-            "owner: (owner != HOME_OWNER).then_some(owner)", ("owner: Some(owner)",),
+            "owner-catalog-maintenance", "a job root preserves the Home wire field and refuses a non-Home owner",
+            "if owner.is_some_and(|owner| owner != HOME_OWNER) {",
+            ("if false {",),
         )
         self.check_rejected_replacements(
             "shard-due-route", "a retained due target keeps the Home default and the retired owner payload",
@@ -516,6 +517,15 @@ class ShellTests(unittest.TestCase):
 
     def test_s3e_refuses_retired_artifacts_before_interpreting_them(self):
         for law, original, mutant in (
+            ("a top page refuses the retired anchor-table reference",
+             "let _: WireRef = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;\n                if !rest.is_empty() {\n                    return Err(corrupt(\"Bytes follow a top page's anchor table\"));\n                }\n                return Err(super::super::extension::retired_layout());",
+             "let _: WireRef = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;"),
+            ("a reserved protobuf field is refused before decode",
+             'return Err(Status::invalid_argument("Message carries a retired protobuf field"));',
+             'return Ok(());'),
+            ("ChangesOpen reserves the retired certificate reuse flag",
+             'reserved 13;\n  reserved "reuse_certificates";',
+             'bool reuse_certificates = 13;'),
             ("An admitted retired catalog has no base runtime",
              "if self.admits_placed_family() {\n            return Err(Anomaly::from_code(rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED,",
              "if false {\n            return Err(Anomaly::from_code(rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED,"),
@@ -931,12 +941,6 @@ class ShellTests(unittest.TestCase):
             self.assertEqual(check_shell(root, manifest), [])
     def test_r97_shard_anchor_routes_and_recovers_the_bound_cell(self):
         for law, original, mutants in (
-            ('R97 the anchor table persists the exact cell beside every digest (K13)',
-             'bytes.push(flags);\n            bytes.extend_from_slice(&unit.cell_number().to_be_bytes());',
-             ('bytes.extend_from_slice(&0u64.to_be_bytes());', 'bytes.extend_from_slice(&unit.cell_number().to_le_bytes());')),
-            ('R97 root recovery rejects a digest-only row and restores the persisted key (K13)',
-             'if flags & R97 == 0 {\n                return Err(malformed("a row has no durable R97 anchor cell"));\n            }\n            let unit = UnitAnchorKey::from_parts(read_cell(&mut rest)?, digest);',
-             ('let unit = UnitAnchorKey::from_parts(read_cell(&mut rest)?, digest);', 'if flags & R97 == 0 {\n                return Err(malformed("a row has no durable R97 anchor cell"));\n            }\n            let unit = UnitAnchorKey::from_parts(0, digest);')),
             ('R97 handoff selects whole anchors by their bound cells (K13)',
              'anchors: self.anchors.iter().filter(|(unit, _)| holds(unit.cell())).map(|(unit, anchor)| (*unit, anchor.clone())).collect(),',
              ('anchors: self.anchors.iter().map(|(unit, anchor)| (*unit, anchor.clone())).collect(),', 'anchors: self.anchors.iter().filter(|(unit, _)| holds(unit.cell().place().anchor_cell())).map(|(unit, anchor)| (*unit, anchor.clone())).collect(),')),
@@ -7944,42 +7948,6 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    def test_retained_anchors_are_compacted_to_tombstones_by_the_owners_next_root(self):
-        # SHARD-v2 §5.1 §2, K11 (R56): a shard's anchor table persists only as the catalog page its root names, written from the live
-        # rows whenever they changed and never in the placement snapshot; an install restores it. Once a purged unit's live row is its
-        # tombstone, the compaction job writes the owner's root, home's or a seat's, before it answers wherever the owner's current
-        # root still names an older row, so the new page holds the tombstone alone; the older page retires with its root.
-        shell = "anchor-table-compaction"
-        for law, original, mutants in (
-            ("a tombstone is never purged: a row that is already its tombstone is no hit, and the rewrite keeps the row rather than removing it (SHARD-v2 §5.1 §2)",
-             "self.0.get(*unit).is_some_and(|row| row != *tombstone)", ("self.0.get(*unit).is_some_and(|_row| true)", "self.0.contains_key(*unit)")),
-            ("a compacted row decodes only as the tombstone of a closed unit (SHARD-v2 §5.1 §2)",
-             "if rows.values().any(|row| row.compacted && !is_tombstone(row)) {", ("if false {",)),
-            ("a tombstone holds no place, parent, child or freeze (SHARD-v2 §5.1 §2)",
-             "row.closed.is_some() && row.compacted && row.places.is_empty()", ("row.closed.is_some() && row.compacted",)),
-            ("a root records its head's anchor table on a page of its own whenever it records the head (SHARD-v2 §5.1 §2, R56)",
-             "        self.record_anchors(anchors);\n", ("        let _ = anchors;\n",)),
-            ("a fork catalog keeps Home anchors and rebuilds any mixed page for the child (SHARD-v2 §5.1 §2, R56, HP-2)",
-             "let anchors = self.root.anchors.table.for_birth();", ("let anchors = AnchorTable::default();",)),
-            ("a fork anchor page retains only Home anchors (SHARD-v2 §5.1 §2, R56, HP-2)",
-             "Self(self.0.iter().filter(|(unit, _)| unit.cell().is_home())",
-             ("Self(self.0.iter()", "Self(self.0.iter().filter(|(unit, _)| !unit.cell().is_home())")),
-            ("a root names a new anchor-table page only where the head's rows changed, and none where it anchors no unit (SHARD-v2 §5.1 §2, R56)",
-             "if table == *self.anchors.table && (table.is_empty() || self.anchors.page.is_some()) { return; }",
-             ("if true { return; }", "if table == *self.anchors.table { return; }")),
-            ("a root names a new anchor-table page only where the head's rows changed, and none where it anchors no unit (SHARD-v2 §5.1 §2, R56)",
-             "self.anchors = if table.is_empty() { AnchorImage::default() } else {", ("self.anchors = if false { AnchorImage::default() } else {",)),
-            ("an install restores the head's anchors from the anchor-table page its root names (SHARD-v2 §5.1 §2, R56)",
-             "extension.open_anchors(head, &self.anchors.table)", ("Ok(head)",)),
-            ("an install refuses an anchor-table page that anchors no unit, which no root names (SHARD-v2 §5.1 §2)",
-             "if table.is_empty() {\n            return Err(corrupt(", ("if false {\n            return Err(corrupt(",)),
-            ("a top page writes its anchor-table reference last and only where it names one, so a database never placed writes the bytes it wrote before (SHARD-v2 §5.1 §2, N = 1)",
-             "if let Some(anchors) = &page.anchors {", ("if let Some(anchors) = Some(&page.anchors) {",)),
-            ("a root reaches its anchor-table page, which is collected only once no retained root names it (SHARD-v2 §5.1 §2)",
-             "self.ready.extend(dependencies.anchors);", ("let _ = dependencies.anchors;",)),
-        ):
-            self.check_rejected_replacements(shell, law, original, mutants)
-
     def test_a_remote_owner_stages_through_its_seat_and_home_never_calls_a_seat(self):
         # SHARD-v2 R37, R57 §7 (remote-staging): rtdb.shard.v1 is seat-to-home only, so home builds each Stage and Abandon edit of an
         # owner seated on another node, posts it to the seat's staging mail, and the seat pulls it, appends it to its own stream and
@@ -13206,16 +13174,8 @@ class ShellTests(unittest.TestCase):
     def test_the_mark_fold_inputs_incarnation_tables_pruning_and_n1(self):
         """R79 §3.1, §6, CR6, CR8: the fold's incarnation, placed tables and pruning, and N = 1 header bytes."""
         for law, original, mutants in (
-            ("a replay that folds a Restored marker names the marker's home log position as the fold's incarnation (R79 §6)",
-             "home_position: Some(rtdb_value::coord::Lsn(lsn.0)),",
-             ("home_position: Some(rtdb_value::coord::Lsn(frame_version.0)),", "home_position: None,")),
-            ("a replay that folds a Restored marker names the marker's home log position as the fold's incarnation (R79 §6)",
-             "self.install_restore_census(frame_version, restored.with_meta(Arc::new(meta))).await?;",
-             ("self.install_restore_census(frame_version, restored).await?;",)),
             ("the incarnation is the Restored marker's header control fields: its log position, its cap and its version (R79 §6)",
              "cap_position: restored.position,", ("cap_position: coordinates.version(marker_position)?,",)),
-            ("a raised history floor prunes the Mark fold in the fold of home's own record, so every replay prunes alike (R79 §3.1, CR6)",
-             "return Ok(extension.prune_below(next, Version(floor), Version(history_floor)));", ("return Ok(next);",)),
             ("the N = 1 structural law refuses a PLACED or HEADER_CONTROL header written through today's writer (R79 CR8)",
              "        if header.requires_extension() {\n            broken.push(", ("        if false {\n            broken.push(",)),
         ):
@@ -17821,9 +17781,6 @@ class ShellTests(unittest.TestCase):
              ("if let Some(fence) = self.reservation_fence {\n            let _ = fence;",)),
             ("the restore fence round-trips a root and the rebuilt book refuses below it (SHARD-v2 R60 §3)",
              "            reservation_fence,\n        })", ("            reservation_fence: None,\n        })",)),
-            ("an in-place replay fences the reservation journal through its installed extension (SHARD-v2 R60 §3)",
-             "extension.restored(restored.meta.as_ref().clone(), rtdb_fold_persisted::HeadRestore {",
-             ("ignored(restored.meta.as_ref().clone(), rtdb_fold_persisted::HeadRestore {",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -18513,19 +18470,16 @@ class ShellTests(unittest.TestCase):
         # output carrying its unit set as at home; its removal standing, and the throttle of its writes, are its own database's.
         shell = "owner-catalog-maintenance"
         for law, original, mutants in (
-            ("a shard's job root is read under the shard's own catalog id, home's under the database's (SHARD-v2 §2, §5.1 K11)",
-             "rtdb_fold_persisted::catalog::catalog_id(db_id, self.owner())",
-             ("rtdb_fold_persisted::catalog::catalog_id(db_id, ShardId::HOME)", "rtdb_fold_persisted::catalog::database_id(db_id)")),
-            ("a job pass plans at every shard root running under the writer, after home's (SHARD-v2 §2, §5.1 K11)",
-             "for owned in db_writer.owner_roots().await? {",
-             ("for owned in Vec::<JobRoot>::new() {", "for owned in db_writer.owner_roots().await.unwrap_or_default() {")),
-            ("a job pass plans at every shard root running under the writer, after home's (SHARD-v2 §2, §5.1 K11)",
+            ("a Home job reads its root under the database catalog id",
+             "rtdb_fold_persisted::catalog::database_id(db_id), rtdb_value::coord::Lsn(self.through)",
+             ("rtdb_fold_persisted::catalog::database_id(Uuid::nil()), rtdb_value::coord::Lsn(self.through)",)),
+            ("a job pass plans at the newest Home root",
              "replan = self.pass_at(db_id, db_writer, root, cancellation).await?;", ("replan = false;",)),
             ("a built job is published against the root it was planned at (SHARD-v2 §2)",
              "db_writer.publish_job(&request.root, record", ("db_writer.publish_job(&root_of_home, record",)),
             ("a root's catalog is installed where its owner's flush wrote it (SHARD-v2 §2)",
              "let name = root.top_page(db_id);",
-             ("let name = rtdb_fold_persisted::catalog::root_name(rtdb_fold_persisted::catalog::database_id(db_id), rtdb_value::coord::Lsn(root.through));",)),
+             ("let name = root.top_page(Uuid::nil());",)),
             ("a removal scan keeps the verdicts of every other catalog (SHARD-v2 §5.1 K11)",
              "if now.is_some() { self.verdicts().remove(&catalog.database_id()); }", ("if now.is_some() { self.verdicts().clear(); }",)),
         ):

@@ -51,17 +51,16 @@ use crate::catalog::Decision;
 use super::publish::{CatalogEvent, CatalogRefusal, Leaf, Life, LiveFile, MergeFence, OwnedCells, TableCat, TableRetirement};
 use rtdb_value::cell::CellMask;
 use rtdb_fold_core::publish_step::{accepts_erase_position, covers_cut};
-use crate::catalog::{AnchorTable, SketchDrop, SketchGeneration, TableCatalog};
+use crate::catalog::{SketchDrop, SketchGeneration, TableCatalog};
 
 pub mod read;
 mod root;
 mod census_pages;
 mod masks;
-mod shards;
+mod retained;
 mod sketch_images;
 mod tables;
 
-pub use shards::shard_catalog_id;
 
 use read::{PageCache, PageStore};
 use root::RootImage;
@@ -108,10 +107,6 @@ pub fn root_name(database_id: SpaceId, through: Lsn) -> ObjectName { ObjectName 
 pub fn database_id(database: uuid::Uuid) -> SpaceId {
     rtdb_value::coord::SpaceId::catalog(database.into())
 }
-
-/// The id `shard`'s catalog pages and roots are named under in `database`: [`database_id`] for home, so a database of
-/// one shard names every page as it always did, and [`shard_catalog_id`] of it for every other shard.
-pub fn catalog_id(database: uuid::Uuid, shard: u32) -> SpaceId { shard_catalog_id(database_id(database), shard) }
 
 /// The top page address and digest recorded for a database root.
 pub fn root_ref(db_id: uuid::Uuid, through: Lsn, digest: [u8; 32]) -> ObjectRef {
@@ -184,9 +179,9 @@ impl CatalogDelta {
             return Err(crate::catalog::extension::missing_admission());
         }
         top.require_distinct_table_oids()?;
-        let TopDependencies { meta, census, schema, stats, anchors, sketches, tables } = top.dependencies();
+        let TopDependencies { meta, census, schema, stats, sketches, tables } = top.dependencies();
         let mut edges = BTreeMap::new();
-        let root_children = tables.iter().map(|(_, page)| page).chain(&meta).chain(&census).chain(&schema).chain(&stats).chain(&anchors)
+        let root_children = tables.iter().map(|(_, page)| page).chain(&meta).chain(&census).chain(&schema).chain(&stats)
             .chain(&sketches).copied().map(PageRef::edge).collect();
         edges.insert(root.name, root_children);
         if let Some(census) = census {
@@ -201,10 +196,6 @@ impl CatalogDelta {
             edges.insert(page.name, Vec::new());
         }
         if let Some(page) = stats && delta_page::<StatsPage>(&pages, page)?.is_some() {
-            edges.insert(page.name, Vec::new());
-        }
-        if let Some(page) = anchors && let Some(bytes) = delta_bytes(&pages, page)? {
-            AnchorTable::decode(bytes)?;
             edges.insert(page.name, Vec::new());
         }
         for page in sketches {
@@ -428,16 +419,6 @@ impl TableTries {
 impl BoundedCatalog {
 
 
-    /// Partition for new files of a locally partitioned table.
-    pub fn publication_partition(&self) -> Vec<u8> {
-        self.store.codec.catalog_extension().map_or_else(Vec::new, |codec| codec.publication_partition(self))
-    }
-
-    /// Whether this image can prune history against its own local frontier.
-    pub fn allows_local_pruning(&self) -> bool {
-        self.store.codec.catalog_extension().is_none_or(|codec| codec.allows_local_pruning(self))
-    }
-
     /// `names` keys the names of the top pages this catalog writes: its lineage's [`ObjectNameKey`].
     pub fn empty(database_id: SpaceId, schema: TableCatalog, store: Arc<UnitStore>, names: ObjectNameKey, cache: Arc<PageCache>) -> Self {
         // A seeded schema's page is named by the first step or fold metadata, so a delta from this image writes it.
@@ -545,7 +526,7 @@ impl BoundedCatalog {
 
     /// This image named under the catalog id `database_id`: the same tables, files and fold metadata, whose next root is
     /// written under that id. A shard split off another takes over the giver's files under its own catalog id
-    /// ([`shard_catalog_id`]), and no file is copied (SHARD-v1 §9 step 6).
+    /// and no file is copied.
     pub fn with_catalog_id(&self, database_id: SpaceId) -> Self {
         let mut next = self.clone();
         if next.root.database_id != database_id {

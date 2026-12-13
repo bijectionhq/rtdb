@@ -252,7 +252,6 @@ async fn open_inherited_catalog(database: Uuid, parent: Uuid, pin: ForkPin, birt
         BirthRoot { version: parent_head.basis.version(), time: parent_head.system_time }
     };
     let mut meta = DbHead::fork_child_at_root(&parent_meta, *parent.as_bytes(), *database.as_bytes(), pin.root_lsn, root, cut, edge, catalogs.fold_meta_limits)
-        .and_then(|child| catalogs.head_codec().inherit_birth_anchors(&parent_meta, child))
         .map_err(|error| refused(&error))?;
     let system_time = meta.head().system_time;
     meta.census_fold_mut().start_moments(birth_time);
@@ -440,8 +439,18 @@ mod tests {
 
         struct SelectedHead;
         impl HeadExtension for SelectedHead {
-            fn register_schemas(&self, inventory: &mut SchemaInventory) -> Result<()> {
-                crate::history::test_admission::register_retired_family(inventory)
+            fn inventory(&self) -> Result<SchemaInventory> {
+                let mut inventory = base_inventory();
+                crate::history::test_admission::register_retired_family(&mut inventory)?;
+                Ok(inventory)
+            }
+
+            fn open(&self, snapshots: &rtdb_history::Entry, inventory: &SchemaInventory, frontier: Version) -> Result<DbHead> {
+                crate::BaseHead.open(snapshots, inventory, frontier)
+            }
+
+            fn checkpoint(&self, head: &DbHead, inventory: &SchemaInventory) -> Result<rtdb_history::Entry> {
+                crate::BaseHead.checkpoint(head, inventory)
             }
         }
 

@@ -195,3 +195,6 @@ invariant CoveredArtefactMatchesOwnerView {
             (rec.state == published and cat.tries.contains(rec.trie) and cat.tries[rec.trie].owner_view == rec.owner_view)
                 implies rec.format_generation >= 0
 }
+
+-- Home checkpoints keep format 27 and its existing positional encoding.
+-- The catalog reader refuses a retired anchor-table reference with the unsupported-format anomaly.

@@ -151,10 +151,8 @@ impl PendingCut {
 /// A single-owner publication records its history readers, including the durable lane hold, at this root.
 fn root_reader_pin(
     head: &rtdb_fold_persisted::head::HeadState, root: &RootPublish,
-    codec: &dyn rtdb_fold_persisted::HeadExtension,
 ) -> Option<Timestamp> {
-    let lease = codec.carries_reader_lease(&head.meta).then_some(root.reader_lease_floor);
-    head.meta.oldest_pin().into_iter().chain(lease).min()
+    head.meta.oldest_pin().into_iter().chain([root.reader_lease_floor]).min()
 }
 
 impl Committed {
@@ -277,7 +275,7 @@ impl Committed {
                 let mut state = Self::over(head, catalogs, receipt_retention, next(root.through)?, Some(root_published)).await?;
                 // As `open` folds the `RootPublish` it opened from.
                 let head = state.transactions.head().clone();
-                let catalog = Arc::new(head.catalog().with_published(root.root_publish.t_through, head.meta.readable_window(), root_reader_pin(&head, &root.root_publish, state.head_extension)));
+                let catalog = Arc::new(head.catalog().with_published(root.root_publish.t_through, head.meta.readable_window(), root_reader_pin(&head, &root.root_publish)));
                 state.transactions.rebase(head.with_catalog(catalog))?;
                 state.require_depth(cold)?;
                 state.opened_before_publish = true;
@@ -495,7 +493,7 @@ impl Committed {
         if let Some(root) = &state.root {
             // The opened root's own `RootPublish` is rooted, so it is folded here, as the writer folded it on applying it.
             let head = state.transactions.head().clone();
-            let catalog = Arc::new(head.catalog().with_published(root.root_publish.t_through, head.meta.readable_window(), root_reader_pin(&head, &root.root_publish, state.head_extension)));
+            let catalog = Arc::new(head.catalog().with_published(root.root_publish.t_through, head.meta.readable_window(), root_reader_pin(&head, &root.root_publish)));
             state.transactions.rebase(head.with_catalog(catalog)).map_err(|error| ReplayError::failed(error, None))?;
         }
         if state.root.is_none() && forked.is_some() {
@@ -879,7 +877,7 @@ impl Committed {
             if fork.filter().map(|digest| digest.0) != self.expected_fork_filter_digest {
                 return Err(invalid("The genesis opens another filter than its birth root"));
             }
-            let inherited = meta.inherited_birth_admission(self.head_extension)?;
+            let inherited = meta.inherited_birth_admission()?;
             if admission != inherited {
                 return Err(invalid("The genesis does not admit exactly its inherited lazy families"));
             }
@@ -905,8 +903,7 @@ impl Committed {
                 }
                 family if rtdb_fold_persisted::history::IndexHead::is_control(family) => {
                     if !self.rooted(frame_version) {
-                        let extension = self.head_extension;
-                        self.transactions.fold_control(|meta| meta.fold_control_with(section, frame_version.0, extension))?;
+                        self.transactions.fold_control(|meta| meta.fold_control(section, frame_version.0))?;
                     }
                 }
                 <rtdb_fold_persisted::sections::Punctured as rtdb_value::schema::Schema>::NAME => {
@@ -960,14 +957,9 @@ impl Committed {
                             scope_change,
                             previous_marker: previous_marker.map(|marker| marker.0),
                         };
-                        // R79 §6: the incarnation is the marker's home log position, the one its header's control fields name.
                         let restored = self.transactions.head().restored(restore)?;
                         let restored = restored.with_restored_custody_edep(frame_version, &entry.sections)?;
-                        let extension = self.head_extension;
-                        let meta = extension.restored(restored.meta.as_ref().clone(), rtdb_fold_persisted::HeadRestore {
-                            marker: frame_version, cap: position, cap_time: Timestamp(cap), home_position: Some(rtdb_value::coord::Lsn(lsn.0)),
-                        });
-                        self.install_restore_census(frame_version, restored.with_meta(Arc::new(meta))).await?;
+                        self.install_restore_census(frame_version, restored).await?;
                     }
                 }
                 <rtdb_fold_persisted::sections::CensusSnapshot as rtdb_value::schema::Schema>::NAME => {
@@ -1089,7 +1081,7 @@ impl Committed {
                         if root_publish.reader_lease_floor > unpinned.read_floor() {
                             return Err(invalid("The published reader lease floor exceeds the history floor"));
                         }
-                        let catalog = image.with_fold(floor).with_published(root_publish.t_through, window, root_reader_pin(&head, &root_publish, self.head_extension));
+                        let catalog = image.with_fold(floor).with_published(root_publish.t_through, window, root_reader_pin(&head, &root_publish));
                         self.transactions.rebase(head.with_catalog(Arc::new(catalog)))?;
                         self.root_catalog = Some(image);
                         self.root_publishes = Some(match self.root_publishes.take() {
@@ -1363,7 +1355,7 @@ mod stream_index_tests {
         let lsn = Lsn(8);
         assert_eq!(state.stream.version(lsn).unwrap(), Version(48));
         let coordinates = state.stream;
-        let sections = state.transactions.head().meta.inherited_birth_admission(catalogs.head_codec()).unwrap().as_ref()
+        let sections = state.transactions.head().meta.inherited_birth_admission().unwrap().as_ref()
             .map(rtdb_history::Entry::single).transpose().unwrap().unwrap_or_default();
         let entries = |version: Version| {
             let cut = TimedCut { basis: Cut::new(parent.into_bytes(), version.0), system_time };

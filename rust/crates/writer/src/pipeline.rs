@@ -660,9 +660,7 @@ impl WriterCore {
 
 
 
-    /// The lowest system time a pinned reader holds on this database's own retention: the bound its history floor and
-    /// compaction horizon stay at or below. A database of shards holds home's pins here; each other shard's own
-    /// database drops nothing a pin names (its roots publish the lowest floor).
+    /// The lowest system time held by a reader, which bounds the history floor and compaction horizon.
     pub fn pinned_floor_time(&self) -> Option<Timestamp> {
         self.read_pins.floor_time()
     }

@@ -6,7 +6,7 @@
 //!   `log-records/{db}/{lsn:016x}` and is now sealed as `log-records/{db}/{stream:08x}/{version:016x}/{ordinal:08x}`,
 //!   and at N = 1 the stream and ordinal are 0 and the version is the log position (F3);
 //! - byte-identical store units, the root top pages among them, which at N = 1 elide every empty optional field (F6),
-//!   and keep their names: home's catalog id is the database's own (`shard_catalog_id(id, HOME) == id`);
+//!   and keep their names under the database's catalog id;
 //! - every frame on home's stream at its log position: offset 0, ordinal 0 (the header's offset is signed since F2, and
 //!   an aligned frame keeps its pre-SHARD bytes).
 //!

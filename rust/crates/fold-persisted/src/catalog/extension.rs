@@ -5,8 +5,6 @@ use std::collections::BTreeMap;
 use rtdb_format::log_record::scope::PlaceRange;
 use rtdb_value::{cell::CellMask, coord::Version, error::Anomaly, object::ObjectRef};
 
-use super::BoundedCatalog;
-
 
 /// File masks and their pages, projected for the ordinary table and file walks.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -29,14 +27,6 @@ impl CatalogRefs {
         self.places.is_none() && self.pending.is_empty()
             && self.composed.is_empty() && self.masks.is_empty()
     }
-}
-
-pub trait CatalogExtension: Send + Sync {
-
-
-    fn publication_partition(&self, catalog: &BoundedCatalog) -> Vec<u8>;
-
-    fn allows_local_pruning(&self, catalog: &BoundedCatalog) -> bool;
 }
 
 pub(crate) fn required_extension() -> Anomaly {

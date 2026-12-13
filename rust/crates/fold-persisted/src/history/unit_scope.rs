@@ -372,7 +372,7 @@ impl UnitScopes {
     pub fn anchor(&self, unit: &UnitAnchorKey) -> Option<&UnitAnchor> { self.anchors.get(unit) }
 
     /// The tombstone of every anchor the post-purge compaction already reduced (§2): what the anchor table a root names holds of
-    /// a purged unit once the owner's next root is written ([`crate::catalog::AnchorTable::compactable`]).
+    /// a purged unit once its next root is written.
     pub fn tombstones(&self) -> BTreeMap<UnitAnchorKey, UnitAnchor> {
         self.anchors.iter().filter(|(_, anchor)| anchor.compacted).map(|(unit, anchor)| (*unit, anchor.clone())).collect()
     }

@@ -1,4 +1,3 @@
-use rtdb_value::coord::HOME_OWNER;
 use rtdb_format::log_record::scope::PlaceRange;
 use rtdb_store::ObjectRead;
 
@@ -15,8 +14,6 @@ use crate::catalog::TableMeta;
 fn catalog_page_and_root_keys_preserve_persisted_bytes() {
     let database = uuid::Uuid::from_bytes(std::array::from_fn(|index| index as u8));
     let space = super::database_id(database);
-    assert_eq!(hex(&shard_catalog_id(space, 7).0),
-        "7288396f292adede8184e7993fde6dbb39d09188e5f2cb26560bccfd1e51765f");
     let page = ObjectName { space: space.into(), seq: 5 };
     assert_eq!(page_key(&page).unwrap().as_str(),
         "catalog/c6c0b7123312536c562d38ab19a48f203ed08715d546fbf282df786630b5e49e/0000000000000005");
@@ -773,7 +770,7 @@ async fn a_reopened_catalog_keeps_each_tables_index_declarations() {
 }
 
 #[tokio::test]
-async fn a_catalog_of_one_shard_writes_a_top_page_that_ends_after_its_positional_fields() {
+async fn a_home_catalog_writes_a_top_page_that_ends_after_its_positional_fields() {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
     let first = empty.step(Version(2), &flush(0, 1, 100)).unwrap().with_frontier(Version(2), Lsn(2));
@@ -788,9 +785,22 @@ async fn a_catalog_of_one_shard_writes_a_top_page_that_ends_after_its_positional
     let mut trailing = top.to_vec();
     trailing.extend(bincode::serialize(&TopTail::default()).unwrap());
     assert!(decode_top(&trailing).is_err(), "an empty tail is not canonical");
-    let database = uuid::Uuid::from_u128(7);
-    assert_eq!(catalog_id(database, HOME_OWNER), super::database_id(database), "home names its pages as before shards");
-    assert_ne!(catalog_id(database, 1), super::database_id(database));
+}
+
+#[test]
+fn a_catalog_top_page_refuses_a_retired_anchor_reference() {
+    let page = TopPage {
+        format: PAGE_FORMAT, database_id: [3; 32], version_line: [3; 32], at: 1, next_page: 0,
+        fold: FoldImage::default(), head: TopMeta::Inline(Vec::new()), census: None, schema: None, stats: None,
+        sketches: Vec::new(), tables: Vec::new(), tail: TopTail::default(), pruning_frontiers: Vec::new(),
+        extension_refs: None,
+    };
+    let mut bytes = encode_top(&page).unwrap().to_vec();
+    bincode::serialize_into(&mut bytes, &TopTail::default()).unwrap();
+    bincode::serialize_into(&mut bytes, &page.pruning_frontiers).unwrap();
+    let anchor = WireRef::of(PageRef { name: ObjectName { space: database_id().into(), seq: 5 }, digest: [1; 32] });
+    bincode::serialize_into(&mut bytes, &anchor).unwrap();
+    assert_eq!(decode_top(&bytes).err().unwrap().code, crate::errors::FORMAT_UNSUPPORTED);
 }
 
 #[test]
@@ -936,7 +946,7 @@ async fn a_birth_refuses_owners_whose_shares_overlap_or_are_empty() {
     let cache = PageCache::new(MemoryBudget::new(1 << 20));
     let home = BoundedCatalog::empty(database_id(), placed_registry(), store, rtdb_keys::memory::object_name_key(), cache)
         .step(Version(2), &flush(0, 1, 101)).unwrap();
-    let owner = home.with_catalog_id(shard_catalog_id(database_id(), 1));
+    let owner = home.with_catalog_id(SpaceId([7; 32]));
     let refused = home.compose_birth(SpaceId([4; 32]), Version(5), &[(&owner, upper_cells()), (&owner, upper_cells())]).await.unwrap_err();
     assert_eq!(refused.code.name, crate::errors::BIRTH_COMPOSE.name);
     assert!(home.compose_birth(SpaceId([4; 32]), Version(5), &[(&owner, CellMask::default())]).await.is_err());
@@ -975,7 +985,7 @@ async fn a_range_filtered_catalog_keeps_each_file_s_segment_unit_filter() {
     let giver = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), cache)
         .step(Version(3), &CatalogEvent::Publish(crate::catalog::PublishRecord::new(&publication, vec![file]).unwrap())).unwrap();
     let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x60, 0, 0, 0]) }];
-    let receiver = giver.with_catalog_id(shard_catalog_id(database_id(), 2)).with_places(Some(places)).unwrap();
+    let receiver = giver.with_catalog_id(SpaceId([8; 32])).with_places(Some(places)).unwrap();
     let held = receiver.tries(&table()).await.unwrap();
     assert_eq!(held.files().len(), 1);
     assert_eq!(held.files()[0].descriptor.unit_filter, Some(filter), "the by-reference file keeps its filter under the receiver's places");

@@ -56,19 +56,13 @@ pub trait SuccessorSource: Send + Sync {
 /// The writer of one database, as its job loop reaches it: the roots it plans at, and the publication of each result.
 #[async_trait::async_trait]
 pub trait JobWriter: Send + Sync {
-    /// The newest root the writer published, which a pass plans at; `None` before its first. Home's, at N > 1.
+    /// The newest Home root the writer published, which a pass plans at.
     async fn job_root(&self) -> Result<Option<JobRoot>>;
 
-    /// The newest root of each shard other than home whose writer runs under this one, each published into the shard's own
-    /// catalog (SHARD-v2 §2, §5.1 K11): a pass plans each shard's compactions, sections and artefacts at its own root, as it plans
-    /// home's at [`Self::job_root`]. None at N = 1.
-    async fn owner_roots(&self) -> Result<Vec<JobRoot>>;
-
-    /// The current catalog owners from placement, including separately seated writers.
+    /// The available Home catalog for retirement.
     async fn retirement_owners(&self) -> Result<Vec<super::RetirementOwner>>;
 
-    /// Publishes a job's output planned at `root`, against the chain's ledgers as `planned` records them, ordered between writes:
-    /// into the catalog of the shard `root` lies in, by that shard's writer ([`JobRoot::owner`]).
+    /// Publishes a job's output over the planned root and ledger mark, in Home write order.
     async fn publish_job(&self, root: &JobRoot, record: PublishRecord, planned: LedgerMark) -> Result<Decision>;
 
     /// Advances the ordered router lifecycle and reports whether it made progress or is still waiting on work.

@@ -333,14 +333,6 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/replay.rs"
-      ],
-      "require": {
-        "an in-place replay fences the reservation journal through its installed extension (SHARD-v2 R60 §3)": "let\\s+extension\\s*=\\s*self\\.head_extension;\\s*let\\s+meta\\s*=\\s*extension\\.restored\\(restored\\.meta\\.as_ref\\(\\)\\.clone\\(\\),\\s*rtdb_fold_persisted::HeadRestore\\s*\\{\\s*marker:\\s*frame_version,\\s*cap:\\s*position,\\s*cap_time:\\s*Timestamp\\(cap\\),\\s*home_position:\\s*Some\\(rtdb_value::coord::Lsn\\(lsn\\.0\\)\\),\\s*\\}\\);\\s*self\\.install_restore_census\\(frame_version,\\s*restored\\.with_meta\\(Arc::new\\(meta\\)\\)\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/fold-persisted/src/history/reservation.rs"
       ],
       "require": {

@@ -119,10 +119,6 @@ pub async fn flush_cut(
             "The frozen cut precedes a table's flushed position",
         ));
     }
-    // A shard flushing some places names its placed tables' level-0 files by the places' common prefix (SHARD-v1 §11
-    // F7). A catalog owning every place, the one shard of a database of one shard, and every table not placed keep the
-    // empty partition.
-    let partition = catalog.publication_partition();
     let mut names = FreshNames::new();
     let mut publications = Vec::new();
     for (table, live) in tables {
@@ -131,9 +127,8 @@ pub async fn flush_cut(
             continue;
         }
         let table_oid = catalog.table_catalog().require_entry(table)?.oid;
-        let part = if catalog.table_catalog().placement(table).is_home() { Vec::new() } else { partition.clone() };
         let store = stores.publication(table);
-        let mut file = write_l0(live, part, through, &store, memory, seed, &mut names).await?;
+        let mut file = write_l0(live, Vec::new(), through, &store, memory, seed, &mut names).await?;
         // The table's index sections, frozen with its rows, are written beside its file and sealed with it (wave 46 I1).
         let sections: Vec<_> = frozen.sections(table).map(|(key, head)| (key.clone(), head.section())).collect();
         file.sections = write_sections(sections, &store, &mut names).await?;

@@ -889,12 +889,11 @@ impl Head<HostRegisters> {
 
 
     /// Repeats the lazy families the birth root carries in the new log's genesis.
-    pub fn inherited_birth_admission(&self, extension: &dyn crate::HeadExtension) -> Result<Option<SchemaAdmitted>> {
+    pub fn inherited_birth_admission(&self) -> Result<Option<SchemaAdmitted>> {
         let mut families = Vec::new();
         if !self.index.custody_edep.is_empty() {
             families.extend([CustodyEdep::NAME, CustodyEdepHistory::NAME]);
         }
-        families.extend_from_slice(extension.birth_families(self));
         if families.is_empty() {
             return Ok(None);
         }
@@ -969,20 +968,10 @@ impl Head<HostRegisters> {
     /// advances the head (spec/history.allium `ControlEntryFoldsAtTheHead`). A refusal, a register cap exceeded
     /// included, leaves this head standing.
     pub fn fold_control(&self, section: &Section, version: u64) -> Result<Self> {
-        self.fold_control_with(section, version, &crate::BaseHead)
-    }
-
-    pub fn fold_control_with(
-        &self, section: &Section, version: u64, extension: &dyn crate::HeadExtension,
-    ) -> Result<Self> {
         if !IndexHead::is_control(section.family()) {
             return Err(invalid(format!("Section family {} is not a control section", section.family())));
         }
         let record = IndexFamily::decode(section)?.ok_or_else(|| invalid("A control section decodes to no index family"))?;
-        let floor = match &record {
-            IndexFamily::HistoryFloorRaised(raise) => Some(raise.position.0),
-            _ => None,
-        };
         let mut next = self.clone();
         let index = Arc::make_mut(&mut next.index);
         let cut = index.cut;
@@ -990,12 +979,6 @@ impl Head<HostRegisters> {
         index.fold(record, cut, &SchemaInventory::default())?;
         index.cut = cut;
         index.require_limits()?;
-        // R79 §3.1: the Mark fold's trail and owner segment index are pruned at the history floor home's log raises, so every
-        // replay of that log prunes alike (CR6). A database never placed holds no fold, and keeps its bytes.
-        if let Some(floor) = floor {
-            let history_floor = index.retention.raised.map_or(0, |raised| raised.position);
-            return Ok(extension.prune_below(next, Version(floor), Version(history_floor)));
-        }
         Ok(next)
     }
 }

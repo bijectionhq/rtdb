@@ -51,11 +51,17 @@ pub struct JobRoot {
     /// see [`JobRoot::frontier`]. A request without it, every request of a database of one stream, reads as `None`.
     #[serde(default)]
     pub frontier: Option<u64>,
-    /// The shard other than home whose own catalog the root lies in (SHARD-v2 §2, §5.1 K11): its jobs are planned over that
-    /// shard's files and published into that shard's catalog by its writer. `None` for home's root, which is every root of a
-    /// database of one shard: a request without it, every request before shards had jobs of their own, reads as home's.
-    #[serde(default)]
-    pub owner: Option<u32>,
+    /// Preserves the legacy wire field of a Home job.
+    #[serde(default, deserialize_with = "home_job_owner")]
+    owner: Option<u32>,
+}
+
+fn home_job_owner<'de, D: serde::Deserializer<'de>>(source: D) -> std::result::Result<Option<u32>, D::Error> {
+    let owner = Option::<u32>::deserialize(source)?;
+    if owner.is_some_and(|owner| owner != HOME_OWNER) {
+        return Err(serde::de::Error::custom("The job root must name Home"));
+    }
+    Ok(owner)
 }
 
 impl JobRoot {
@@ -70,19 +76,10 @@ impl JobRoot {
         Self { through, digest, horizon, epoch, frontier: (frontier != through).then_some(frontier), owner: None }
     }
 
-    /// Addresses this publication at the catalog of its admitted owner.
-    pub fn for_owner(self, owner: u32) -> Self {
-        Self { owner: (owner != HOME_OWNER).then_some(owner), ..self }
-    }
-
-    /// The shard whose own catalog the root lies in: home for a root that names none.
-    pub fn owner(&self) -> u32 { self.owner.unwrap_or(HOME_OWNER) }
-
-    /// The top page this root names in the database `db_id`: under the catalog id of its owner, which is the database's own for
-    /// home ([`rtdb_fold_persisted::catalog::catalog_id`]).
+    /// The top page of the database at the job's physical position.
     pub fn top_page(&self, db_id: uuid::Uuid) -> rtdb_value::object::ObjectName {
         rtdb_fold_persisted::catalog::root_name(
-            rtdb_fold_persisted::catalog::catalog_id(db_id, self.owner()), rtdb_value::coord::Lsn(self.through),
+            rtdb_fold_persisted::catalog::database_id(db_id), rtdb_value::coord::Lsn(self.through),
         )
     }
 }
@@ -288,24 +285,19 @@ use std::sync::Mutex;
         assert_eq!(serde_json::from_slice::<JobRoot>(&serde_json::to_vec(&split).unwrap()).unwrap(), split);
     }
 
-    /// SHARD-v2 §2, §5.1 K11 (R56): a shard's own root is planned at under its shard's catalog id, and crosses to a worker with its
-    /// owner; home's root, and every request that names no owner, names the database's own catalog as before.
     #[test]
-    fn a_shard_s_job_root_names_its_own_catalog_and_home_s_names_the_database_s() {
-        use rtdb_fold_persisted::catalog::{catalog_id, database_id, root_name};
+    fn a_home_job_root_keeps_its_wire_field_and_refuses_another_owner() {
+        use rtdb_fold_persisted::catalog::{database_id, root_name};
+
         let db = uuid::Uuid::from_bytes([5; 16]);
         let home = JobRoot::covering(9, 9, [2; 32], Timestamp::MIN, 1);
-        assert_eq!((home.owner, home.owner()), (None, HOME_OWNER));
         assert_eq!(home.top_page(db), root_name(database_id(db), rtdb_value::coord::Lsn(9)));
-        let owned = JobRoot::covering(40, 7, [3; 32], Timestamp(5), 3).for_owner(2);
-        assert_eq!((owned.owner, owned.through, owned.frontier(), owned.digest, owned.epoch), (Some(2), 7, 40, [3; 32], 3));
-        assert_eq!(owned.top_page(db), root_name(catalog_id(db, 2), rtdb_value::coord::Lsn(7)));
-        assert_ne!(owned.top_page(db), JobRoot { owner: None, ..owned }.top_page(db));
-        assert_eq!(serde_json::from_slice::<JobRoot>(&serde_json::to_vec(&owned).unwrap()).unwrap(), owned);
-        let mut legacy = serde_json::to_value(home).unwrap();
-        legacy.as_object_mut().unwrap().remove("owner");
-        assert_eq!(serde_json::from_value::<JobRoot>(legacy).unwrap(), home, "a request without an owner reads as home's");
-        assert_eq!(owned.for_owner(HOME_OWNER).owner, None);
+        let mut wire = serde_json::to_value(home).unwrap();
+        assert!(wire["owner"].is_null());
+        wire.as_object_mut().unwrap().remove("owner");
+        assert_eq!(serde_json::from_value::<JobRoot>(wire.clone()).unwrap(), home);
+        wire["owner"] = serde_json::json!(2);
+        assert!(serde_json::from_value::<JobRoot>(wire).is_err());
     }
 
     #[test]

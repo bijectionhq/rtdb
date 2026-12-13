@@ -1,25 +1,21 @@
 //! The section schemas, snapshot fold and root obligations installed for a database.
 
 use rtdb_history::{Entry, admission::SchemaInventory};
-use rtdb_value::{coord::{Lsn, Version}, error::Result, object::ObjectRef, timestamp::Timestamp};
+use rtdb_value::{coord::Version, error::Result};
 
-use crate::{catalog::{AnchorTable, placed, roots::base_inventory}, history::DbHead};
+use crate::{catalog::{placed, roots::base_inventory}, history::DbHead};
 
-/// The authenticated marker and cut of a restore that has just folded.
-#[derive(Clone, Copy)]
-pub struct HeadRestore {
-    pub marker: Version,
-    pub cap: Version,
-    pub cap_time: Timestamp,
-    pub home_position: Option<Lsn>,
+/// Opens and checkpoints a Home head under its schema inventory.
+pub trait HeadExtension: std::any::Any + Send + Sync {
+    fn inventory(&self) -> Result<SchemaInventory>;
+    fn open(&self, snapshots: &Entry, inventory: &SchemaInventory, frontier: Version) -> Result<DbHead>;
+    fn checkpoint(&self, head: &DbHead, inventory: &SchemaInventory) -> Result<Entry>;
 }
 
-pub trait HeadExtension: std::any::Any + Send + Sync {
-    fn catalog_extension(&self) -> Option<&'static dyn crate::catalog::CatalogExtension> { None }
+pub struct BaseHead;
 
-    fn restored(&self, head: DbHead, _restore: HeadRestore) -> DbHead { head }
-
-    fn register_schemas(&self, inventory: &mut SchemaInventory) -> Result<()>;
+impl HeadExtension for BaseHead {
+    fn inventory(&self) -> Result<SchemaInventory> { Ok(base_inventory()) }
 
     fn open(&self, snapshots: &Entry, inventory: &SchemaInventory, frontier: Version) -> Result<DbHead> {
         if let Some(section) = snapshots.sections().iter().find(|section| placed([(section.family(), section.schema())])) {
@@ -31,58 +27,6 @@ pub trait HeadExtension: std::any::Any + Send + Sync {
     fn checkpoint(&self, head: &DbHead, inventory: &SchemaInventory) -> Result<Entry> {
         head.admitted_schemas().require_readable_by(inventory)?;
         Entry::new(head.base_checkpoint_sections()?)
-    }
-
-    /// Whether a retained Home log reads frame coordinates from more than its aligned stream.
-    fn reads_multiplexed_home(&self, _head: &crate::head::HeadState) -> bool { false }
-
-    /// Whether the root carries the aligned writer's reader lease floor.
-    fn carries_reader_lease(&self, _head: &DbHead) -> bool { true }
-
-    fn checkpoint_anchors(&self, _head: &DbHead) -> Result<AnchorTable> {
-        Ok(AnchorTable::default())
-    }
-
-    fn open_anchors(&self, head: DbHead, anchors: &AnchorTable) -> Result<DbHead> {
-        if !anchors.is_empty() {
-            return Err(rtdb_history::frame_header::extension_unsupported());
-        }
-        Ok(head)
-    }
-
-    fn birth_families(&self, _head: &DbHead) -> &'static [&'static str] { &[] }
-
-    fn inherit_birth_anchors(&self, _parent: &DbHead, child: DbHead) -> Result<DbHead> { Ok(child) }
-
-    /// Prunes extension state after the common history floor advances.
-    fn prune_below(&self, head: DbHead, _floor: Version, _history_floor: Version) -> DbHead { head }
-
-    fn merge_finished(&self, _head: &DbHead, _place: Version) -> bool { false }
-
-    fn referenced_roots(&self, _head: &DbHead) -> Result<Vec<ObjectRef>> {
-        Ok(Vec::new())
-    }
-}
-
-impl dyn HeadExtension + '_ {
-    pub fn inventory(&self) -> Result<SchemaInventory> {
-        let mut inventory = base_inventory();
-        self.register_schemas(&mut inventory)?;
-        Ok(inventory)
-    }
-}
-
-/// The ordinary head and its shared section families.
-pub struct BaseHead;
-
-impl HeadExtension for BaseHead {
-    fn checkpoint(&self, head: &DbHead, inventory: &SchemaInventory) -> Result<Entry> {
-        head.admitted_schemas().require_readable_by(inventory)?;
-        Entry::new(head.base_checkpoint_sections()?)
-    }
-
-    fn register_schemas(&self, _inventory: &mut SchemaInventory) -> Result<()> {
-        Ok(())
     }
 }
 

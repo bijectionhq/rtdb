@@ -410,7 +410,6 @@
    "rtdb.budget/invalid-log-epoch",
    "rtdb.budget/invalid-log-offset",
    "rtdb.catalog/absorbed-sketches",
-   "rtdb.catalog/anchor-table",
    "rtdb.catalog/corrupt-page",
    "rtdb.catalog/delta",
    "rtdb.catalog/delta-base",
@@ -15753,6 +15752,12 @@
     "error.code rtdb/repurge-unavailable",
     "error.code rtdb/shard-frame-stale",
     "error.code rtdb/stream-regressed"
+   ],
+   "reason": "S3E retire"
+  },
+  {
+   "names": [
+    "error.code rtdb.catalog/anchor-table"
    ],
    "reason": "S3E retire"
   }

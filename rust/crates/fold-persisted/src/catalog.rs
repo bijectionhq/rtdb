@@ -1,4 +1,3 @@
-mod anchor_table;
 mod erasure_behind;
 mod extension;
 mod page_view;
@@ -18,14 +17,14 @@ mod trie_catalog;
 mod unit_filter;
 mod unit_set;
 
-pub use extension::{CatalogExtension, CatalogMasks, CatalogRefs};
+pub use extension::{CatalogMasks, CatalogRefs};
 pub use page_view::{page_overlay, page_view};
 pub use placed::{placed, selects_placed};
 pub(crate) use placed::RETIRED_RESTORE_CAUSE;
 pub use pages::{
     AbsorbedSketches, BoundedCatalog, CatalogChanges, ComposedBirth, CatalogDelta, FoldImage, OutputSketches,
-    CatalogFile, TableTries, catalog_id, database_id, page_key, root_key,
-    root_name, root_ref, shard_catalog_id, write_census_snapshot,
+    CatalogFile, TableTries, database_id, page_key, root_key,
+    root_name, root_ref, write_census_snapshot,
 };
 pub use pages::read::{DEFAULT_SKETCH_FETCHES, PageCache, reachable_index_pages, reachable_pages};
 pub use erasure_behind::{ErasureBehind, ErasureBehindRegistry, ErasureStage, ErasureStep};
@@ -42,7 +41,6 @@ pub use registry::{
     TableCatalog, TableMeta,
 };
 pub use successors::{NoSuccessors, Successors};
-pub use anchor_table::AnchorTable;
 pub use rtdb_typed::{erase::hold_unit, seek::is_held_units};
 pub use unit_filter::{
     SegmentUnits, UnitEvidence, erasure_units_of, event_units, held_copy_source, require_hold_selected, unit_anchor_keys_of,

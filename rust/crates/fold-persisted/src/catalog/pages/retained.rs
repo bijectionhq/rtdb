@@ -1,46 +1,12 @@
 //! Catalog naming and retained image access.
 
-use rtdb_value::coord::HOME_OWNER;
 use std::sync::Arc;
 
-use {rtdb_value::object::{ObjectRef}, rtdb_value::coord::SpaceId};
-use rtdb_format::log_record::scope::{PlaceRange};
+use rtdb_value::object::ObjectRef;
+use rtdb_format::log_record::scope::PlaceRange;
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
-use sha2::{Digest as _, Sha256};
 
 use super::BoundedCatalog;
-
-/// The id the pages and roots of `shard`'s catalog are named under, in the database whose catalog id is `database_id`.
-/// Home's is the database's own, so a database of one shard names every page as it did before shards. Every other
-/// shard's is derived from the database's and the shard's number, so no two shards of one database, and no shard and
-/// another database, name one page alike.
-pub fn shard_catalog_id(database_id: SpaceId, shard: u32) -> SpaceId {
-    if shard == HOME_OWNER { return database_id; }
-    let mut hash = Sha256::new();
-    hash.update(b"rtdb.db.catalog-shard-id.v1");
-    hash.update(database_id.0);
-    hash.update(shard.to_be_bytes());
-    SpaceId(hash.finalize().into())
-}
-
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-
-    #[test]
-    fn home_keeps_the_database_s_catalog_id_and_every_other_shard_names_its_own() {
-        let database = SpaceId([5; 32]);
-        assert_eq!(shard_catalog_id(database, HOME_OWNER), database);
-        let (one, two) = (shard_catalog_id(database, 1), shard_catalog_id(database, 2));
-        assert!(one != database && two != database && one != two);
-        assert_ne!(shard_catalog_id(SpaceId([6; 32]), 1), one);
-    }
-
-
-
-}
 
 impl BoundedCatalog {
     /// The places this catalog's shard owns, `None` for all of them, as the catalog of a database of one shard owns.
