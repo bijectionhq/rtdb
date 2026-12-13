@@ -6482,6 +6482,7 @@ Rust regressions and the new static mutation control are written and remain unru
 
 ### Authz deny by default
 
+- Release-note contract. Requalify the existing closed-birth regression with `cargo test --locked -p rtdb-adapter-server default_closed_heads_hide_unprovisioned_databases_from_routes_and_sealed_reads` and run the documentation mutants in `ShellTests.test_authz_release_notes_mutants`.
 - OIDC startup and validity, written and unrun. Run `cargo test --locked -p rtdb-auth --test oidc`, `cargo test --locked -p rtdb-host --test config oidc`, and `cargo test --locked -p rtdb-host --test authz_noninterference oidc_login_requires_the_configured_resource_binding -- --ignored`.
   Requalify `cargo test --locked -p rtdb-flight-sql --lib auth::tests`, `cargo test --locked -p rtdb-host --features hosted --test native caller_or_node_cancellation_drops_inflight_identity_refresh_before_query_admission`, and `cargo test --locked -p rtdb-host --features hosted --test flight change_feed_revoked_configured_authority_between_snapshot_and_delivery_delivers_nothing`.
   Run the OIDC source mutants in `ShellTests.test_oidc_validity_mutants` for missing audience, lifetime, equality, exchange timing and refresh.

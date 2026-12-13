@@ -398,6 +398,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("oidc-validity", law, original, mutants)
 
+    def test_authz_release_notes_mutants(self):
+        for law, original, mutant in (
+            ("the release notes identify the tenant cutover and closed legacy births",
+             "have no tenant fact and stay closed after upgrade.",
+             "remain open after upgrade."),
+            ("the release notes record the deny-by-default operator contract",
+             "`/metrics` and `/system/*` require authentication",
+             "`/metrics` and `/system/*` are accessible without credentials"),
+        ):
+            self.check_rejected_replacements("authz-release-notes", law, original, (mutant,))
+
     def test_authz_diagnostic_disclosure_mutants(self):
         for law, original, mutants in (
             ("only a nonempty database tag identifies a database series",

@@ -1,5 +1,7 @@
 = Release packaging
 
+See the link:CHANGELOG.adoc[release notes] for operator-facing changes and upgrade requirements.
+
 `build.py` packages the Multi cell image with S3 registers and AWS Private CA support.
 It retains the cell executable, its compiled build report, the embedded build metadata and the selected time-zone data.
 `matrix.json` declares the Linux platforms and Cargo features for the image.

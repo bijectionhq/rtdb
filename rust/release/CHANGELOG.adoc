@@ -1,0 +1,17 @@
+= RTDB release notes
+
+== Unreleased
+
+=== Authorization defaults and tenant cutover
+
+Databases born before `9ba4914889` have no tenant fact and stay closed after upgrade.
+This is a hard cutover with zero existing users and no compatibility switch.
+
+* User-list and OIDC logins require an explicit matching login rule.
+* A configured account without a database grant has no access to that database.
+* Client listeners refuse startup without authentication configured.
+  Passwordless root requires the explicit `authn: !SingleRootUser {insecureLocal: true}` opt-in and loopback listeners.
+* The health listener defaults to localhost.
+  `/metrics` and `/system/*` require authentication and are served only over loopback.
+* OIDC requires a nonempty configured audience and a matching UserInfo audience.
+  Tokens require a finite positive lifetime and expire at the deadline.
