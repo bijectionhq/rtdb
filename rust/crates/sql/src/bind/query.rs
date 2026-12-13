@@ -624,6 +624,12 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             crate::expression::aggregate_calls(having, &mut aggregate_calls)?;
             self.expressions.report.aggregate_notices(having);
         }
+        let definitions = crate::window::NamedWindows::resolve(select.named_windows)?;
+        for call in crate::window::select_calls(projection, order_by) {
+            definitions.aggregate_calls(call, &mut aggregate_calls)?;
+        }
+        let mut aggregate_spans = BTreeSet::new();
+        aggregate_calls.retain(|(span, _)| aggregate_spans.insert(*span));
         let inferred_scope =
             (groups.is_empty() && !empty_grouping_set && !aggregate_calls.is_empty()).then(|| input.schema().clone());
         let mut replacements = BTreeMap::new();
@@ -779,20 +785,10 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             input.attach(ExpressionAttachment::Filter(predicate))?;
         }
         let definitions = crate::window::NamedWindows::resolve(select.named_windows)?;
-        let mut windows = Vec::new();
-        for item in projection {
-            if let ast::SelectItem::Expr { expr, .. } = item {
-                crate::expression::window_calls(expr, &mut windows);
-            }
-        }
-        for order in order_by.into_iter().flatten() {
-            crate::expression::window_calls(&order.expr, &mut windows);
-        }
-        let schema = input.relational_schema()?;
         let mut bound: Vec<crate::window::BoundWindow> = Vec::new();
-        for function in windows {
+        for function in crate::window::select_calls(projection, order_by) {
             let window =
-                crate::window::bind_window(&mut self.expression_binder(), schema, input.scope(), function, replacements, &definitions)?;
+                crate::window::bind_window(&mut self.expression_binder(), input, function, replacements, &definitions)?;
             let field = window.output().clone();
             replacements.insert(ReplacementKey::Window(function.span), field);
             match bound.last_mut() {

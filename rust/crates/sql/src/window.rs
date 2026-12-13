@@ -6,6 +6,7 @@ use rtdb_value::error::{Anomaly, Result};
 
 use crate::bind::{error, grammar_rejected, identifier, identifiers, unsupported};
 use crate::expression::{ExpressionBinder, Replacements};
+use crate::subquery::ExpressionInput;
 
 pub(crate) struct BoundWindow {
     keys: Vec<NamedExpr>,
@@ -87,6 +88,27 @@ impl<'a> NamedWindows<'a> {
         Ok(windows)
     }
 
+    fn specification<'spec>(&self, reference: &'spec ast::WindowRef) -> Result<WindowSpecification<'spec>>
+    where
+        'a: 'spec,
+    {
+        match reference {
+            ast::WindowRef::Named(name) => self.named(name),
+            ast::WindowRef::Inline(specification) => self.inline(specification),
+        }
+    }
+
+    pub(crate) fn aggregate_calls(&self, call: &ast::Expr, output: &mut Vec<(rtdb_sql_syntax::Span, ast::Expr)>) -> Result<()> {
+        let ast::ExprKind::Call { over: Some(reference), .. } = &call.kind else {
+            return Err(error("Expected a window function call"));
+        };
+        let specification = self.specification(reference)?;
+        for key in specification.partition_by.iter().chain(specification.order_by.iter().map(|order| &order.expr)) {
+            crate::expression::aggregate_calls(key, output)?;
+        }
+        Ok(())
+    }
+
     fn named(&self, name: &ast::Ident) -> Result<WindowSpecification<'a>> {
         let name = identifier(name).normalized();
         self.0.get(&name).copied().ok_or_else(|| error(format!("Unknown window {name}")))
@@ -121,10 +143,22 @@ impl<'a> NamedWindows<'a> {
     }
 }
 
+pub(crate) fn select_calls<'a>(projection: &'a [ast::SelectItem], order_by: Option<&'a [ast::OrderByExpr]>) -> Vec<&'a ast::Expr> {
+    let mut windows = Vec::new();
+    for item in projection {
+        if let ast::SelectItem::Expr { expr, .. } = item {
+            crate::expression::window_calls(expr, &mut windows);
+        }
+    }
+    for order in order_by.into_iter().flatten() {
+        crate::expression::window_calls(&order.expr, &mut windows);
+    }
+    windows
+}
+
 pub(crate) fn bind_window(
     expressions: &mut ExpressionBinder<'_, '_>,
-    schema: &Schema,
-    scope: crate::subquery::ExpressionScope<'_>,
+    input: &mut ExpressionInput<'_>,
     call: &ast::Expr,
     replacements: &Replacements,
     definitions: &NamedWindows<'_>,
@@ -152,11 +186,7 @@ pub(crate) fn bind_window(
             grammar_rejected(format!("{construct} on {name}"))
         }
     };
-    let specification = match over {
-        Some(ast::WindowRef::Inline(specification)) => definitions.inline(specification)?,
-        Some(ast::WindowRef::Named(name)) => definitions.named(name)?,
-        None => return Err(error("Expected an OVER clause")),
-    };
+    let specification = definitions.specification(over.as_ref().ok_or_else(|| error("Expected an OVER clause"))?)?;
     if specification.has_frame {
         return Err(unsupported("Window frames are unsupported"));
     }
@@ -187,7 +217,7 @@ pub(crate) fn bind_window(
             if null_treatment.is_some() {
                 return Err(Anomaly::from_code(crate::errors::LEAD_LAG_IGNORE_NULLS, "LEAD/LAG IGNORE NULLS is not currently supported"));
             }
-            let Expr::Column { id: column, .. } = expressions.expr_in(arguments[0], scope, replacements)? else {
+            let Expr::Column { id: column, .. } = expressions.expr_in(arguments[0], input.scope(), replacements)? else {
                 return Err(Anomaly::from_code(crate::errors::LEAD_LAG_EXPR, "LEAD/LAG currently only supports column references, not arbitrary expressions"));
             };
             if name == "lead" {
@@ -211,7 +241,7 @@ pub(crate) fn bind_window(
             if !matches!(column.kind, ast::ExprKind::Ident(_) | ast::ExprKind::CompoundIdent(_)) {
                 return Err(grammar_rejected("A non-column-reference window partition key"));
             }
-            match expressions.expr_in(column, scope, replacements)? {
+            match expressions.expr_in(column, input.scope(), replacements)? {
                 Expr::Column { id, .. } => Ok(id),
                 _ => Err(error("Window partitions require column references")),
             }
@@ -228,7 +258,10 @@ pub(crate) fn bind_window(
             ) {
                 return Err(error("Window ORDER BY has no output ordinal positions"));
             }
-            let expr = crate::expression::sql_order_key(expressions.expr_in(&order.expr, scope, replacements)?)?;
+            if crate::expression::contains_subquery(&order.expr) {
+                return Err(error("Subqueries are not allowed in this context"));
+            }
+            let expr = crate::expression::sql_order_key(expressions.projected_expr(&order.expr, input, replacements)?)?;
             let descending = order.descending.unwrap_or(false);
             let name = format!("_ob{}", expressions.allocate_symbol()?);
             let field = expressions.internal_field(name, expr.data_type())?;
@@ -237,7 +270,7 @@ pub(crate) fn bind_window(
             Ok(SortExpr { expr: key, descending, nulls_first: order.nulls_first.unwrap_or(descending) })
         })
         .collect::<Result<Vec<_>>>()?;
-    let field = expressions.internal_field(result_name, function.result_type(schema)?)?;
+    let field = expressions.internal_field(result_name, function.result_type(input.relational_schema()?)?)?;
     Ok(BoundWindow { keys, partition_by, order_by, expressions: vec![WindowExpr { field, function }] })
 }
 
