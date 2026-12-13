@@ -8,15 +8,6 @@
         "registration is one-way: it never goes back, not even when the database is merged back to one shard (SHARD-v2 §5.1 R56)": "Self\\s*\\{\\s*registration:\\s*self\\.registration\\.max\\(registration\\),\\s*\\.\\.self\\.clone\\(\\)\\s*\\}",
         "a database registers from its first Prepare and scopes its erases from its first Place, never before (SHARD-v2 §5.1 K1, K3)": "pub\\s+fn\\s+registers\\(&self\\)\\s*->\\s*bool\\s*\\{\\s*self\\.registration\\s*>=\\s*Registration::Scanning\\s*\\}[\\s\\S]*?pub\\s+fn\\s+scoped\\(&self\\)\\s*->\\s*bool\\s*\\{\\s*self\\.registration\\s*>=\\s*Registration::Placed\\s*\\}"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/publication/directory.rs"
-      ],
-      "require": {
-        "a staged part's registrations are its body's units at the cells its writes land, checked inside its part's cell range (SHARD-v2 §5.1 §6 step 2, R56)": "let\\s+body\\s*=\\s*match\\s+self\\.read_body\\(&part\\)\\.await\\s*\\{\\s*Ok\\(body\\)\\s*=>\\s*body,[\\s\\S]*?\\};\\s*let\\s+units\\s*=\\s*body\\.validate_stage\\(snapshot,\\s*address\\.cell\\)\\s*\\.map_err\\(\\|_\\|\\s*invalid\\(\"A staged part's writes lie outside its part's cell range\"\\)\\)\\?;\\s*parts\\.push\\(\\(row\\.key,\\s*units\\.anchored_registrations\\(\\)\\.collect\\(\\)\\)\\);",
-        "the staged scan resumes strictly after the last part it read (SHARD-v2 §5.1 §6 step 2, R56)": "let\\s+start\\s*=\\s*after\\.map_or_else\\(Vec::new,\\s*\\|key\\|\\s*\\{\\s*let\\s+mut\\s+next\\s*=\\s*key\\.to_vec\\(\\);\\s*next\\.push\\(0\\);\\s*next\\s*\\}\\);"
-      }
     }
   ]
 }

@@ -399,7 +399,11 @@ mod tests {
         let part = Part::fragment(vec![], primary, None, fallback).unwrap();
         let bindings = part.stage_binding_refs().map(|(location, binding)| (location, binding.clone())).collect();
         let location = StageBindingLocation { mutation_ordinal: 1, binding_ref_index: 1 };
-        assert_eq!(part.stage_bindings().get(&unit.anchor()), Some(&location));
+        assert_eq!(part.stage_binding_refs().map(|(location, _)| location).collect::<Vec<_>>(), [
+            StageBindingLocation { mutation_ordinal: 1, binding_ref_index: 0 },
+            location,
+            StageBindingLocation { mutation_ordinal: 1, binding_ref_index: 2 },
+        ]);
 
         let error = rtdb_tx::errors::staged_binding_closed(location);
         let status = stage_refusal(error, &bindings);

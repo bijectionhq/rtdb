@@ -131,7 +131,7 @@ impl MemoryDatabase {
         }
         if self.member.is_none() { return Err(Refusal::EvidenceUnavailable); }
         if !self.receipts.contains_key(&(principal, request.retry_key.clone())) {
-            request.require_reaction_admission(false, false).map_err(|error| Refusal::Reaction(Box::new(error)))?;
+            request.require_reaction_admission(false).map_err(|error| Refusal::Reaction(Box::new(error)))?;
         }
         let normalized = request.all_guards().filter_map(Guard::predicate).any(Predicate::has_membership).then(|| {
             let mut request = request.clone();

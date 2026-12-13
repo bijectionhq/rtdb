@@ -9,7 +9,7 @@ use rtdb_fold_persisted::{
 };
 use rtdb_format::cow_page::{PageDescriptor, RootRef};
 use rtdb_unit_store::{
-    allocation::ObjectAllocator, keyrings::KeyringRegions,
+    allocation::ObjectAllocator,
     reclaim_ledger::{CollectionRecords, StagedPayloadKey}, unit_name::UnitName, unit_store::UnitStore,
 };
 use rtdb_value::{error::Result, object::PhysicalObjectName, unit_digest::ProtectedUnits};
@@ -25,17 +25,12 @@ pub(super) struct PublicationPages {
     allocator: ObjectAllocator,
     database: Uuid,
     epoch: u64,
-    lineage: rtdb_keys::names::LineageId,
     next: Lsn,
 }
 
-/// Retires the key custody of every protected staged payload `database` claimed under a writer epoch at or below `epoch` that
-/// no root of `roots` references (R37): the one staging root at N = 1, every owner's in a database of shards (SHARD-v2 R37,
-/// R57 §7), where a part lives at the owner of its cells, a handoff installs it at the receiver before the giver retires it,
-/// and a seat appends what home posted it. A payload any root names keeps its key; a newer writer's claim is left to that
-/// writer; a custody record of another lineage is refused.
-pub(in crate::pipeline) async fn retire_unheld_payloads(
-    store: &Arc<UnitStore>, database: Uuid, epoch: u64, lineage: rtdb_keys::names::LineageId, roots: &[StagingRoot],
+/// Retire only allocations absent from the installed Home staging root and claimed through this epoch.
+pub(super) async fn retire_unheld_payloads(
+    store: &Arc<UnitStore>, database: Uuid, epoch: u64, lineage: rtdb_keys::names::LineageId, root: &StagingRoot,
 ) -> Result<()> {
     let records = CollectionRecords::new(store);
     let mut after = None;
@@ -44,11 +39,7 @@ pub(in crate::pipeline) async fn retire_unheld_payloads(
         let (page, next) = records.staged_payload_page(database, after.as_ref()).await?;
         if held.is_none() && !page.is_empty() {
             let reader = StagingPageReader::new(store);
-            let mut every = BTreeSet::new();
-            for root in roots {
-                every.extend(root.protected_payloads(&reader).await?);
-            }
-            held = Some(every);
+            held = Some(root.protected_payloads(&reader).await?);
         }
         for payload in page {
             if payload.epoch > epoch || held.as_ref().is_some_and(|held| held.contains(&payload.address)) {
@@ -69,16 +60,14 @@ impl WriterCore {
     /// The caller holds the single-log order point after settling all ambiguous appends.
     /// Compare custody with the installed root so a prepared edit, lost reply or older checkpoint cannot retire a live part.
     pub(in crate::pipeline) async fn retire_staged_payload_keys(&self) -> Result<()> {
-        if self.options.shards.get() != 1 { return Ok(()); }
         let authority = self.authority()?;
         if !self.flush_read().settled_for_flush(authority)? { return Err(rtdb_log::no_writer()); }
         let root = self.state().transactions.head().meta.staging_root().clone();
-        retire_unheld_payloads(&self.store, self.options.database, authority.epoch.0, self.options.units.lineage(), &[root]).await
+        retire_unheld_payloads(&self.store, self.options.database, authority.epoch.0, self.options.units.lineage(), &root).await
     }
 
     /// Removes active parts that carry a unit closed by an ordered erase, then settles their keys and orphan allocations.
     pub(in crate::pipeline) async fn discard_stages_closed_at(&mut self, position: u64) -> Result<()> {
-        if self.options.shards.get() != 1 { return Ok(()); }
         let Some(owed) = self.state().transactions.owed_notice().filter(|owed| owed.at().0 == position) else {
             return Ok(());
         };
@@ -107,7 +96,6 @@ impl WriterCore {
             allocator: ObjectAllocator::fresh(),
             database: self.options.database,
             epoch: authority.epoch.0,
-            lineage: self.options.units.lineage(),
             next: rtdb_log::segment_log::next(self.state().head)?,
         })
     }
@@ -154,72 +142,13 @@ impl AllocatedPageStore for PublicationPages {
     }
 }
 
-/// The writer's allocated-page port as the staging ground it supplies the shard runtime of a database of shards with
-
-#[async_trait::async_trait]
-impl crate::publication::StagingPages for PublicationPages {
-    fn store(&self) -> &dyn AllocatedPageStore { self }
-
-    async fn finish(&self) -> Result<()> { Ok(self.output.keys.publish().await?) }
-
-    async fn retire_unheld_payloads(&self, roots: &[StagingRoot]) -> Result<()> {
-        retire_unheld_payloads(&self.reader, self.database, self.epoch, self.lineage, roots).await
-    }
-
-    async fn staged_payload_retired(&self, page: &RootRef) -> Result<bool> {
-        let object = ObjectKey::new(page.object_key())?;
-        let header = self.reader.header_of(&object).await?;
-        let seal = header.seal;
-        if header.length != page.length || seal.lineage != self.lineage {
-            return Ok(false);
-        }
-        let keys = self.reader.keys();
-        let ring = keys.fresh(&object, seal).await?;
-        if !ring.objects().any(|(ordinal, name)| ordinal == u32::from(seal.object) && name == object.as_str()) {
-            return Ok(false);
-        }
-        let page_count = header.page_count().max(1);
-        if keys.lost_pages(&object, seal, page_count).await?.len() != page_count as usize {
-            return Ok(false);
-        }
-        // The freshly witnessed punctures precede settlement, which acknowledges them in the recovery region.
-        Ok(matches!(keys.settle(seal.ring()).await?, KeyringRegions::Live | KeyringRegions::Retired))
-    }
-}
-
-impl WriterCore {
-    /// `pages` as the staging ground of one operation of the shard runtime, charged against `limit` (SHARD-v2 R37, R57 §7).
-    pub(super) fn ground_of(&self, pages: PublicationPages, limit: u64) -> crate::publication::StagingGround {
-        crate::publication::StagingGround { pages: Arc::new(pages), memory: Arc::clone(&self.options.memory), limit }
-    }
-
-    /// Allocates staging directory pages for a seated owner's handoff, under Home's current publication authority.
-    #[allow(clippy::too_many_arguments)]
-    pub fn handoff_staging_ground(
-        reader: Arc<UnitStore>, output: Publication, database: Uuid, epoch: u64,
-        lineage: rtdb_keys::names::LineageId, next: Lsn,
-        memory: Arc<rtdb_budget::memory::MemoryBudget>, limit: u64,
-    ) -> crate::publication::StagingGround {
-        let pages = PublicationPages { reader, output, allocator: ObjectAllocator::fresh(), database, epoch, lineage, next };
-        crate::publication::StagingGround { pages: Arc::new(pages), memory, limit }
-    }
-
-    /// A staging ground over this writer's allocated-page port, for one operation of the shard runtime that edits a shard's
-    /// staging root (a handoff that carries staged parts with their cells, SHARD-v2 R57 §7): it serves that operation only.
-    pub fn staging_ground(&self) -> Result<crate::publication::StagingGround> {
-        let pages = self.publication_pages()?;
-        Ok(self.ground_of(pages, self.options.staging_stock_bytes))
-    }
-}
-
 pub(super) enum StagingRootInstall<'a> {
     Stage { units: &'a rtdb_tx::publication::StageUnits, staging_limit: u64, lease_cutoff: Option<Timestamp> },
     Abandon,
 }
 
 impl WriterCore {
-    /// Refuses reaction edits where the database settles no row deadlines durably (SHARD-v2 R73): the enrollments and custody
-
+    /// Reaction edits require a durable deadline index.
     pub(super) fn require_reaction_index(&self) -> Result<()> {
         if self.options.row_deadline_store.is_none() {
             return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_TIMER, "Reaction edits require a durable deadline index"));
@@ -235,14 +164,9 @@ impl WriterCore {
     ) -> Result<crate::publication::StagedPart> {
         use rtdb_tx::publication::StageLease;
 
-        part.require_reaction_admission(self.head().meta.placed())?;
+        part.require_reaction_admission()?;
         self.begin_publication(admission, id).await?;
         self.require_open_publication(id).await?;
-        // SHARD-v2 R73, R37, R57 §7: a database of shards stages a part carrying reaction edits at its owner under the admission
-
-        // owner, whose assembled decision judges the publisher's read authority.
-        // A lease is admitted here, on the keepers' witness, before the part is staged anywhere; a database of shards enforces its
-        // cutoff at the owner's own append, judged on home's witnessed grant time (SHARD-v2 R37, R71).
         let part = if let Some(lease) = part.stage_lease() {
             const MAX_LEASE_MICROS: i64 = 30_000_000;
             let until = match lease { StageLease::Requested { until } | StageLease::Admitted { until, .. } => until };
@@ -280,9 +204,6 @@ impl WriterCore {
             None
         };
         let pages = self.publication_pages()?;
-        // A database of shards stages the part at the owner of its cells, through its shard runtime (SHARD-v2 R37, R57 §7).
-        // A protected part attaches its units at their anchors and captures its decision fold set at its owner there (R56 K3, K9);
-        // the marks are read after its units were checked open, as at one owner.
         let directory = crate::publication::Directory::new(&pages, &self.options.memory);
         let meta = &self.state().transactions.head().meta;
         let predecessor = meta.staging_root().clone();
@@ -329,7 +250,6 @@ impl WriterCore {
         let retention = rtdb_tx::transact::adapter_receipt_retention(self.options.adapter_receipt_retention, meta.readable_window());
         let micros = i64::try_from(retention.as_micros()).unwrap_or(i64::MAX);
         let expires_at = Timestamp(witnessed.upper().0.saturating_add(micros));
-        // A database of shards releases the parts at every owner that holds them (SHARD-v2 R37, R57 §7).
         let (released, edit) = directory.abandon(meta.staging_root(), id, manifest, witnessed.lower(), expires_at).await?;
         if let Some(edit) = edit {
             pages.finish().await?;
@@ -365,9 +285,7 @@ impl WriterCore {
         self.publish_publication_ordered(admission, id, manifest, tail, within, visibility, Default::default(), false, None, Default::default()).await
     }
 
-    /// [`Self::publish_publication`] under the caller's reservation `turn` (SHARD-v2 R40): the assembled decision, at the single
-    /// log or at the owner or coordinator of a database of shards, is ordered by the database's one book like a submission, and
-    /// settles the turn with its receipt. A settled receipt answers a retry before fresh turn admission.
+    /// Orders Publish under the caller's reservation turn and classifies retained results before fresh admission.
     pub(in crate::pipeline) async fn publish_publication_ordered(
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
         manifest: [u8; 32], tail: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed::submit::HistoryWindow>,
@@ -392,8 +310,7 @@ impl WriterCore {
         }).await.map_err(Anomaly::with_prior_use_unknown)?;
         if let Some(receipt) = retry {
             self.require_admitted(RequestKind::Write).map_err(Anomaly::with_prior_use_unknown)?;
-            // A database of shards answers a retry of a Publish that erased by unit once the masking mark passed its scoped
-            // erase, as it answered the first time (SHARD-v2 §5.1 K8).
+            // Resume erasure obligations from the retained decision before answering.
             self.erasure_work().finish_owed_erasure().await.map_err(Anomaly::with_prior_use_unknown)?;
             self.retire_staged_payload_keys().await.map_err(Anomaly::with_prior_use_unknown)?;
             return Ok(receipt);
@@ -404,8 +321,6 @@ impl WriterCore {
         }
         self.require_keyed_turn(&turn).map_err(Anomaly::with_prior_use_unknown)?;
         let pages = self.publication_pages()?;
-        // A database of shards publishes the parts every owner holds as one `Xact` decision, home's receipt, settled at each
-        // owner in its share (SHARD-v2 R37, R57 §7).
         let directory = crate::publication::Directory::new(&pages, &self.options.memory);
         let current = self.state().transactions.head();
         let holds = rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(self.buffers.object_store()), self.options.database);
@@ -437,11 +352,6 @@ impl WriterCore {
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
     ) -> Result<()> {
         self.refresh_for_write().await?;
-        // A database of shards stages and publishes through its running shard runtime (SHARD-v2 R37); one configured for shards
-        // whose runtime has not started has no owner to stage at yet.
-        if self.options.shards.get() != 1 {
-            return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "A sharded publication requires its running shard runtime"));
-        }
         if !(16..=64).contains(&id.key.len()) {
             return Err(Anomaly::from_code(rtdb_tx::errors::INVALID_IDEMPOTENCY_KEY, "A publication key must contain 16 to 64 bytes"));
         }

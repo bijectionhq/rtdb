@@ -263,25 +263,12 @@ impl Part {
         })
     }
 
-    /// The exact sealed proposals a placed Stage must check in both of its arms.
-    pub fn stage_bindings(&self) -> crate::anchors::StageBindings {
-        let mut proposals = crate::anchors::StageBindings::new();
-        for (location, binding) in self.stage_binding_refs() {
-            proposals.entry(binding.intent.unit().anchor()).or_insert(location);
-        }
-        proposals
-    }
-
     pub fn carries_erasure(&self) -> bool {
         self.ops().any(|op| matches!(op, Mutation::Erase(_)))
     }
 
-    pub fn require_reaction_admission(&self, placed: bool) -> rtdb_value::error::Result<()> {
-        rtdb_typed::submit::reaction::require_admission(self.ops(), placed, true)
-    }
-
-    pub fn has_reaction_edits(&self) -> bool {
-        self.ops().any(|op| matches!(op, Mutation::Reaction(_)))
+    pub fn require_reaction_admission(&self) -> rtdb_value::error::Result<()> {
+        rtdb_typed::submit::reaction::require_admission(self.ops(), true)
     }
 
     fn condition_adds(&self) -> &[BoundedAdd] {

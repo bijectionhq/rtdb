@@ -8114,23 +8114,6 @@ class ShellTests(unittest.TestCase):
              "            let start = u64::from(start as u32);\n            carve(&mut next, start, end);"))
 
 
-    def test_first_split_scan_skips_only_proven_retired(self):
-        shell = "first-split-scan-skips-only-proven-retired"
-        for law, original, mutants in (
-            ("an unreadable staged part is skipped only with proof of retirement (R87 §8(b).1)",
-             "if self.retired_for_scan(&part, custody).await.unwrap_or(false) {",
-             ("if true {", "if self.retired_for_scan(&part, custody).await.unwrap_or(true) {")),
-            ("the part's protected payload pages must each prove retirement (R87 §8(b).1)",
-             "if !custody.staged_payload_retired(page).await? {", ("if false {",)),
-            ("the named allocation's punctures are witnessed before both regions settle (R87 §8(b).1)",
-             "if keys.lost_pages(&object, seal, page_count).await?.len() != page_count as usize {",
-             ("if false {",)),
-            ("the named allocation's punctures are witnessed before both regions settle (R87 §8(b).1)",
-             "Ok(matches!(keys.settle(seal.ring()).await?, KeyringRegions::Live | KeyringRegions::Retired))",
-             ("Ok(true)",)),
-        ):
-            self.check_rejected_replacements(shell, law, original, mutants)
-
     def test_first_split_live_scan(self):
         shell = "first-split-live-scan"
         for law, original, mutants in (
@@ -8153,10 +8136,6 @@ class ShellTests(unittest.TestCase):
             ("placed files use their page index to skip unrelated data pages and other tables read whole (R87 §8(b))",
              "route_pages(storage, memory, || Ok(()), slug, trie, intersects).await?;",
              ("route_pages(storage, memory, || Ok(()), slug, trie, |_, _| true).await?;",)),
-            ("each staged part is opened whole even when the moved range does not include it (R87 §8(b))",
-             'let part = StagingPartRef::decode(&row.value).map_err(|_| invalid("A staged part reference is malformed"))?;\n            let body =',
-             ('let part = StagingPartRef::decode(&row.value).map_err(|_| invalid("A staged part reference is malformed"))?;\n'
-              '            if part.units.is_empty() { continue; }\n            let body =',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -8172,12 +8151,6 @@ class ShellTests(unittest.TestCase):
             ("a database registers from its first Prepare and scopes its erases from its first Place, never before (SHARD-v2 §5.1 K1, K3)",
              "pub fn scoped(&self) -> bool { self.registration >= Registration::Placed }",
              ("pub fn scoped(&self) -> bool { self.registration >= Registration::Scanning }",)),
-            ("a staged part's registrations are its body's units at the cells its writes land, checked inside its part's cell range (SHARD-v2 §5.1 §6 step 2, R56)",
-             "let units = body.validate_stage(snapshot, address.cell)",
-             ("let units = body.validate_stage(snapshot, PartCell::HOME)",)),
-            ("the staged scan resumes strictly after the last part it read (SHARD-v2 §5.1 §6 step 2, R56)",
-             "let mut next = key.to_vec();\n            next.push(0);\n            next",
-             ("let next = key.to_vec();\n            next",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -8251,8 +8224,10 @@ class ShellTests(unittest.TestCase):
         for prefix, original, mutants in (
             ("a stage lease is admitted at the writer", "until <= witnessed.upper() || until.0 > witnessed.lower().0.saturating_add(MAX_LEASE_MICROS)",
              ("until <= witnessed.lower()", "until <= witnessed.upper()")),
-            ("a part lapses", "part.lease_until.is_some_and(|until| until <= witnessed_lo)",
-             ("part.lease_until.is_some_and(|until| until < witnessed_lo)", "part.lease_until.is_none_or(|until| until <= witnessed_lo)")),
+            ("Stage append rechecks", "if witnessed.upper() >= cutoff",
+             ("if witnessed.upper() > cutoff", "if witnessed.lower() >= cutoff")),
+            ("the Home append cutoff", "previous.min(until)",
+             ("previous.max(until)", "until")),
             ("a renewal installs", "previous.lease_until.is_none_or(|held| *until > held)",
              ("previous.lease_until.is_none_or(|held| *until >= held)",)),
             ("a lease admitted at or after", "lease.is_none_or(|(_, observed)| observed >= previous_until)",
@@ -10410,15 +10385,11 @@ class ShellTests(unittest.TestCase):
              "payload.epoch > epoch || held.as_ref().is_some_and(|held| held.contains(&payload.address))",
              "payload.epoch > epoch"),
             ("only a settled root can release an unheld staged payload at or below the writer epoch",
-             "every.extend(root.protected_payloads(&reader).await?);", "let _ = root;"),
+             "held = Some(root.protected_payloads(&reader).await?);", "held = Some(BTreeSet::new());"),
             ("only a settled root can release an unheld staged payload at or below the writer epoch",
-             "authority.epoch.0, self.options.units.lineage(), &[root]).await", "u64::MAX, self.options.units.lineage(), &[root]).await"),
-            ("a sharded ground retires custody at its own writer epoch and lineage, against every root it is given (SHARD-v2 R37, R57 §7)",
-             "retire_unheld_payloads(&self.reader, self.database, self.epoch, self.lineage, roots).await",
-             "retire_unheld_payloads(&self.reader, self.database, u64::MAX, self.lineage, roots).await"),
-            ("a sharded ground retires custody at its own writer epoch and lineage, against every root it is given (SHARD-v2 R37, R57 §7)",
-             "retire_unheld_payloads(&self.reader, self.database, self.epoch, self.lineage, roots).await",
-             "retire_unheld_payloads(&self.reader, self.database, self.epoch, self.lineage, &roots[..1]).await"),
+             "if payload.seal.lineage != lineage {", "if false {"),
+            ("only a settled root can release an unheld staged payload at or below the writer epoch",
+             "authority.epoch.0, self.options.units.lineage(), &root).await", "u64::MAX, self.options.units.lineage(), &root).await"),
             ("an erased staged part is removed from the ordered root before puncture",
              "self.writes().append_sections(epoch, rtdb_history::Entry::single(&removal.edit)?).await?;", ""),
             ("staged payload custody survives until the puncture has settled in both regions",
@@ -19178,8 +19149,11 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(shell, "a sealed layout guard compares authenticated predecessor layout and authority (R74)",
             "view.reads.reaction_layout(witness.id) == Some((witness.principal, witness.layout))",
             ("true", "view.reads.reaction_layout(witness.id).is_some()"))
-        self.check_rejected_replacements(shell, "placed and inline admission examine every decoded reaction edit (R74)",
-            "edit.require_placed_admission()?;", ("",))
+        self.check_rejected_replacements(shell, "inline and staged admission validate every decoded reaction edit and order Repartition through Publish (R74)",
+            "edit.check()?;", ("",))
+        self.check_rejected_replacements(shell, "inline and staged admission validate every decoded reaction edit and order Repartition through Publish (R74)",
+            "if !publication && matches!(edit, ReactionMutation::Repartition { .. })",
+            ("if false && matches!(edit, ReactionMutation::Repartition { .. })",))
         self.check_rejected_replacements(shell, "conversion retires only the exact old generation and coalesces current slots (R74)",
             "let mut slots = self.slots(roots, &wake.row).await?;", ("let mut slots = Slots::default();",))
         self.check_rejected_replacements(shell, "only the exact event of an older reaction generation converts (R74)",

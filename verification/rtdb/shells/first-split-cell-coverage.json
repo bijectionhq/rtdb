@@ -2,14 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/publication/directory.rs"
-      ],
-      "require": {
-        "each staged part is opened whole even when the moved range does not include it (R87 \u00a78(b))": "let part = StagingPartRef::decode\\(&row\\.value\\)[^\\n]*;\\s*let body = match self\\.read_body\\(&part\\)\\.await"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/maintenance/src/unit_backfill.rs"
       ],
       "require": {

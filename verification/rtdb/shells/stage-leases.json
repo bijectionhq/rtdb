@@ -11,10 +11,18 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/publication/directory/lease.rs"
+        "rust/crates/writer/src/pipeline/writer/publication.rs"
       ],
       "require": {
-        "a part lapses when the keepers' lower bound reaches its deadline, and a part without a lease never lapses (SHARD-v2 R71)": "part\\.lease_until\\.is_some_and\\(\\|until\\| until <= witnessed_lo\\)"
+        "Stage append rechecks the strict lease cutoff after preparation": "(?s)if let Some\\(cutoff\\) = lease_cutoff \\{\\s*let witnessed = self\\.write_state\\.writer\\.as_ref\\(\\)\\.ok_or_else\\(no_writer\\)\\?\\.keeper_time\\.witness\\(\\)\\.await\\?;\\s*if witnessed\\.upper\\(\\) >= cutoff \\{\\s*return Err\\(.*?\\}\\s*\\}\\s*self\\.writes\\(\\)\\.append_sections"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/publication/directory.rs"
+      ],
+      "require": {
+        "the Home append cutoff includes the held and proposed deadlines": "(?s)pub\\(crate\\) async fn stage_lease_cutoff\\(.*?let previous = self\\.leaf\\(root, &entry_key\\(id, address\\)\\)\\.await\\?;\\s*Ok\\(Some\\(previous\\.and_then\\(\\|part\\| part\\.lease_until\\)\\.map_or\\(until, \\|previous\\| previous\\.min\\(until\\)\\)\\)\\)"
       }
     },
     {

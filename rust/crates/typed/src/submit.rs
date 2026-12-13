@@ -852,8 +852,8 @@ impl Submit {
         self.all_ops().any(|op| matches!(op, Mutation::Reaction(_)))
     }
 
-    pub fn require_reaction_admission(&self, placed: bool, publication: bool) -> rtdb_value::error::Result<()> {
-        reaction::require_admission(self.all_ops(), placed, publication)
+    pub fn require_reaction_admission(&self, publication: bool) -> rtdb_value::error::Result<()> {
+        reaction::require_admission(self.all_ops(), publication)
     }
 
     /// Every bounded add of either branch and of the condition.

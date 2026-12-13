@@ -616,13 +616,10 @@ fn placed_layout_unsupported() -> Anomaly {
 }
 
 /// Check both request arms before ordering or storing any mutation.
-pub fn require_admission<'a>(ops: impl IntoIterator<Item = &'a super::Mutation>, placed: bool, publication: bool) -> Result<()> {
+pub fn require_admission<'a>(ops: impl IntoIterator<Item = &'a super::Mutation>, publication: bool) -> Result<()> {
     for op in ops {
         let super::Mutation::Reaction(edit) = op else { continue; };
         edit.check()?;
-        if placed {
-            edit.require_placed_admission()?;
-        }
         if !publication && matches!(edit, ReactionMutation::Repartition { .. }) {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                 "Repartition requires a selected Publish or PublishPages arm"));

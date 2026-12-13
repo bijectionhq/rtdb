@@ -3547,12 +3547,10 @@ Model reseal as replacement by an injective generation unit and prove that closi
 ## R87 §8(b).1 first-split staged retirement
 
 - status: retired (S3E, GONE-WITH-MECHANISM)
-- former status: todo
-- files: `rust/crates/writer/src/publication/directory.rs` (`Directory::staged_registrations`, `retired_for_scan`), `rust/crates/writer/src/multi/writer/publication.rs` (`PublicationPages::staged_payload_retired`), `rust/crates/fold-persisted/src/history/staging/objects.rs` (`StagingPartRef::protected_payload_pages`).
-- obligation: `OnlyProvenRetirementSkips` requires proof that each exact named protected allocation has no readable pages in either region before an unreadable part can advance the scan cursor.
-  The scan refuses retryably on an unexplained read failure, missing key evidence or unsettled recovery copy.
-- maps-to: R87 §8(b).1, SHARD-v2 R37 and R56 X12, `spec/shard.allium` `AFirstPlaceFollowsHomesRegistrationScan`, `verification/tla/FirstSplitStagedRetirement.tla`.
-- mutation-controls: `verification/rtdb/shell_gate.py::test_first_split_scan_skips_only_proven_retired` and `tlc-first-split-staged-retirement-skip-on-read-error`.
+- The first split and its exceptional cursor advancement are gone.
+- Home Publish authenticates each held body before judgment.
+- Home retirement requires a settled prefix, absence from the installed root, the current lineage, and a custody claim no newer than the writer epoch.
+- The both-region custody settlement remains bound by `staged-publication`.
 
 ## R88 split receiver authority (SHARD-v2 §2, §7)
 

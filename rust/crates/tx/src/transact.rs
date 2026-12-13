@@ -436,9 +436,9 @@ async fn open_adapter_guards(
 }
 
 impl GuardedWrite {
-    pub fn require_reaction_admission(&self, placed: bool) -> Result<()> {
+    fn require_reaction_admission(&self) -> Result<()> {
         if let Some(adapter) = &self.adapter {
-            adapter.submit.require_reaction_admission(placed, adapter.publication_manifest.is_some())?;
+            adapter.submit.require_reaction_admission(adapter.publication_manifest.is_some())?;
         }
         Ok(())
     }

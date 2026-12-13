@@ -5088,3 +5088,12 @@ No shared descriptor source changed in S3E.
 | `purge-receipt` RE5(a) · A placed owner's rewrite waits for a durable root that records the completion | **GONE BY DESIGN** | Home erase settlement still requires a completed attributed claim, clear staging or settled disposal, and both key regions. |
 | `purge-frontier` RE5(a) and RE5(b) · Log, checkpoint and compare placed completions and re-purge inherited files | **GONE BY DESIGN** | S3E removed the live producers and E3 retires the progress facts. Registered fork roots, source cuts and independent coverage checks still govern inherited bases. |
 | `purge-receipt` · Only authenticated supported progress facts can discharge a family member | **REBOUND** | The digest-verified progress codec denies unknown fact kinds and fields before folding them. |
+
+### PC-D11 after S3E
+
+| Law | Disposition and control |
+| --- | --- |
+| A placed staging ground checks every owner root before puncture | GONE BY DESIGN with owner handoff. The Home custody law still rejects retiring through an unsettled prefix, a newer claim, a held reference, or a foreign lineage. The both-region settlement law stays at the custody ledger. |
+| A first-split scan can skip an unreadable staged part only with exact retirement proof | GONE BY DESIGN with the first split, along with selective split registration and its resume cursor. A fresh Home Publish still requires every named body to open and agree with its retained custody. Stage still checks the body and its cell before holding it. |
+| A placed lapse discard releases only leased parts at the witnessed deadline | GONE BY DESIGN with placed lapse discard. The Home lease shell requires the append cutoff to include both deadlines, rejects equality at append and at Publish, and keeps the bound on new leases. The Home regression holds stock through lapse and releases it through Abandon. |
+| Shared reaction admission checks every decoded edit | MOVED to the Home request and Stage paths, preserving validation of both arms and rejecting inline Repartition. The deleted placed publication admission predicate does not apply to a catalog the selector already refuses. |

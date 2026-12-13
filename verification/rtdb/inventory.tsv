@@ -2586,7 +2586,7 @@ verification/rtdb/shells/fired-row-dues.json	-	shell	keep	eg-multi-route	a fire 
 verification/rtdb/shells/first-placement-junction.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/first-split-cell-coverage.json	-	shell	keep	r-shard-xact	the split scans only the uncovered ranges it is about to move (R87 §8(b)) [rtdb-fold-persisted, rtdb-writer, rtdb-maintenance]	design	active
 verification/rtdb/shells/first-split-live-scan.json	-	shell	keep	r-shard-xact	home resumes its lanes after Prepare and holds the catalog before launching the scan (R87 §8(b)) [rtdb-unit-store, rtdb-erasure, rtdb-tx, rtdb-format, rtdb-fold-persisted, rtdb-writer]	design	active
-verification/rtdb/shells/first-split-scan-skips-only-proven-retired.json	-	shell	keep	r-w6-tenure	an unreadable staged part is skipped only with proof of retirement (R87 §8(b).1) [rtdb-writer]	design	active
+verification/rtdb/shells/first-split-scan-skips-only-proven-retired.json	-	shell	retire	s3e-d11	first-split staged scan gone with placed runtime	design	retired
 verification/rtdb/shells/first-split.json	-	shell	keep	eg-multi-route	the first Place of a database never appends before its registration scan completes (SHARD-v2 §5.1 X12, R56) [rtdb-cell, rtdb-fold-persisted, rtdb-writer]	design	active
 verification/rtdb/shells/floor-evidence.json	-	shell	keep	r-shard-xact	the signed version of every history boundary is checked for undo [rtdb-cell, rtdb-fold-persisted, rtdb-writer, rtdb-erasure, rtdb-unit-store]	design	active
 verification/rtdb/shells/floor-raise-normalised-over-batch-times.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired

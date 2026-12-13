@@ -136,6 +136,8 @@ rule ReleaseAbandonedPublication {
 -- A stage can carry a keeper-time lease with a deadline at most thirty seconds from admission.
 -- The leaf authenticates its lease, and renewing the same live body requires its expected digest.
 -- A renewal preserves the body's manifest identity and can only increase the deadline.
+-- An edit with a lease appends only with a fresh keeper upper bound strictly before both the proposed deadline and any deadline of the replaced leaf.
+-- Lapse alone leaves the part and its stock held in the Home directory.
 -- A lease-bearing Publish requires every staged leg to carry a lease and its deciding commit time to precede every deadline.
 -- A lapsed leg refuses the whole decision with no edits, and a retained Publish receipt still answers its original decision.
 -- Stage can retain a checked prefix for a public, non-expiring Unchanged guard, including a guard in the shared condition.

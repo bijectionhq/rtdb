@@ -52,7 +52,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
             Refusal::Unauthorized,
         ))));
     }
-    request.require_reaction_admission(view.meta().placed())?;
+    request.require_reaction_admission()?;
     let fence_gate = super::super::FenceGate::for_predecessor(view.meta(), adapter.fence_gate);
     if let Err(refusal) = fence_gate.require_incarnation(adapter.fences.expected_incarnation) {
         return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal))));
@@ -61,8 +61,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
         let refusal = Refusal::Fence(rtdb_typed::fence::FenceRefusal::FencesUnenrolled { fence });
         return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal))));
     }
-    // A publication settles its staged parts: at its one owner by `publication_settlement`, or, across the owners of a database
-    // of shards, by each owner's edit, which the shard runtime judges at that owner and installs in its share (SHARD-v2 R37).
+    // The applied publication settles its staged parts in the same decision.
     if adapter.publication_manifest.is_some() && adapter.publication_settlement.is_none() {
         return Err(invalid_record());
     }

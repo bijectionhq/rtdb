@@ -2440,6 +2440,8 @@ mod waiting_tests {
         let late = writer.stage_publication_part(admission, &id, key(2), Some(second.part), part(50_000), 4096).await;
         assert!(late.is_err());
         assert_eq!(writer.head().meta.staging_root(), &root);
+        assert_eq!(writer.abandon_publication(admission, &id, renewed.manifest).await.unwrap(), root.charged_bytes());
+        assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
     }
 
     /// SHARD-v2 R40: a staged Publish at a single log carries a reservation turn and is ordered by the writer's own book like any
@@ -2923,15 +2925,11 @@ mod waiting_tests {
         assert_eq!(refusal.erased_unit(), Some(b"unit/subject".as_slice()));
     }
 
-    /// SHARD-v2 R37, R57 §7: in a database of shards a part lives at the owner of its cells, a handoff installs it at the
-    /// receiver before the giver retires it, and a seat appends what home posted it, so custody is judged against every owner's
-    /// root. Guessed fixture (unrun): two roots of one writer stand for a split's giver, which kept the second part, and its
-    /// receiver, which holds the first.
     #[tokio::test]
-    async fn protected_payload_keys_survive_while_any_owner_s_root_names_them() {
+    async fn staged_payload_retirement_respects_the_home_root_and_writer_epoch() {
         use crate::test_support::{Cell, DATABASE};
         use rtdb_blob::{error::Error, key::ObjectKey};
-        use rtdb_fold_persisted::history::StagingPageReader;
+        use rtdb_fold_persisted::history::{StagingPageReader, StagingRoot};
         use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
 
         let cell = Cell::new();
@@ -2939,47 +2937,33 @@ mod waiting_tests {
         let mut writer = cell.writer(DATABASE, 1).await;
         let bind = writer.writes().adapter_writer().await.unwrap();
         let admission = PublicationAdmission { writer: bind, grant: None };
-        let publication = |key| PublicationId { database: bind.db_log, principal: [1; 32], key: vec![key; 16] };
+        let id = PublicationId { database: bind.db_log, principal: [1; 32], key: vec![2; 16] };
         let key = PartKey { cell: PartCell::HOME, name: b"part".to_vec() };
-        let protected = |unit: &[u8]| Part::new(Vec::new(), vec![adapter::Mutation::Add(BoundedAdd {
-            units_on_create: [unit.to_vec()].into(), ..add()
+        let body = Part::new(Vec::new(), vec![adapter::Mutation::Add(BoundedAdd {
+            units_on_create: [b"unit/held".to_vec()].into(), ..add()
         })], None).unwrap();
+        let staged = writer.stage_publication_part(admission, &id, key, None, body, 4096).await.unwrap();
         let store = cell.units();
-        let read = StagingPageReader::new(&store);
-        let moved = writer.stage_publication_part(admission, &publication(2), key.clone(), None, protected(b"unit/moved"), 4096).await.unwrap();
-        let receiver = writer.head().meta.staging_root().clone();
-        writer.stage_publication_part(admission, &publication(3), key, None, protected(b"unit/kept"), 4096).await.unwrap();
-        let both = writer.head().meta.staging_root().clone();
-        let first = receiver.protected_payloads(&read).await.unwrap();
-        let moved_object = ObjectKey::new(first.first().unwrap().to_string()).unwrap();
-        let kept_object = ObjectKey::new(both.protected_payloads(&read).await.unwrap().difference(&first).next().unwrap().to_string()).unwrap();
+        let root = writer.head().meta.staging_root();
+        let reader = StagingPageReader::new(&store);
+        let payloads = root.protected_payloads(&reader).await.unwrap();
+        let object = ObjectKey::new(payloads.first().unwrap().to_string()).unwrap();
 
-        // The giver's root once it retired the moved part: only the kept one.
-        let pages = writer.publication_pages().unwrap();
-        let directory = crate::publication::Directory::new(&pages, &writer.options.memory);
-        let holding = directory.holding(&both, &publication(2)).await.unwrap();
-        let witnessed = rtdb_value::timestamp::Timestamp(0);
-        let (_, edit) = directory.abandon_held(&holding, &publication(2), moved.manifest, witnessed, witnessed).await.unwrap();
-        let giver = edit.expect("the giver releases the moved part").next;
-        pages.finish().await.unwrap();
+        super::publication::retire_unheld_payloads(
+            &store, DATABASE, bind.epoch.checked_sub(1).unwrap(), writer.options.units.lineage(), &StagingRoot::EMPTY,
+        ).await.unwrap();
+        assert!(store.read_object(&object, rtdb_store::ObjectRead::Fresh).await.is_ok());
 
-        let lineage = writer.options.units.lineage();
-        super::publication::retire_unheld_payloads(&store, DATABASE, 1, lineage, &[giver.clone(), receiver]).await.unwrap();
-        assert!(store.read_object(&moved_object, rtdb_store::ObjectRead::Fresh).await.is_ok(), "the receiver's root keeps the moved key");
-        assert!(store.read_object(&kept_object, rtdb_store::ObjectRead::Fresh).await.is_ok(), "the giver's root keeps its own key");
-        super::publication::retire_unheld_payloads(&store, DATABASE, 1, lineage, &[giver]).await.unwrap();
-        assert!(matches!(store.read_object(&moved_object, rtdb_store::ObjectRead::Fresh).await, Err(Error::KeyPunctured { .. })),
-            "a key no owner's root names retires");
-        assert!(store.read_object(&kept_object, rtdb_store::ObjectRead::Fresh).await.is_ok());
-        // A newer writer's claim is that writer's to retire.
-        super::publication::retire_unheld_payloads(&store, DATABASE, 0, lineage, &[]).await.unwrap();
-        assert!(store.read_object(&kept_object, rtdb_store::ObjectRead::Fresh).await.is_ok());
+        writer.retire_staged_payload_keys().await.unwrap();
+        assert!(store.read_object(&object, rtdb_store::ObjectRead::Fresh).await.is_ok());
+        writer.abandon_publication(admission, &id, staged.manifest).await.unwrap();
+        assert!(matches!(store.read_object(&object, rtdb_store::ObjectRead::Fresh).await, Err(Error::KeyPunctured { .. })));
     }
 
     #[tokio::test]
-    async fn a_split_scan_skips_a_punctured_part_but_retries_an_unexplained_read_failure() {
+    async fn publish_rejects_an_unreadable_home_part_without_settling_its_stock() {
         use crate::test_support::{Cell, DATABASE};
-        use rtdb_blob::key::ObjectKey;
+        use rtdb_blob::{error::MISSING_OBJECT, key::ObjectKey};
         use rtdb_fold_persisted::history::StagingPageReader;
         use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
 
@@ -2988,34 +2972,25 @@ mod waiting_tests {
         let mut writer = cell.writer(DATABASE, 1).await;
         let bind = writer.writes().adapter_writer().await.unwrap();
         let admission = PublicationAdmission { writer: bind, grant: None };
-        let store = cell.units();
-        let reader = StagingPageReader::new(&store);
-        let stage = |id| PublicationId { database: bind.db_log, principal: [1; 32], key: vec![id; 16] };
-        let part = || Part::new(Vec::new(), vec![adapter::Mutation::Add(BoundedAdd {
+        let id = PublicationId { database: bind.db_log, principal: [1; 32], key: vec![2; 16] };
+        let key = PartKey { cell: PartCell::HOME, name: b"part".to_vec() };
+        let body = Part::new(Vec::new(), vec![adapter::Mutation::Add(BoundedAdd {
             units_on_create: [b"unit/counter".to_vec()].into(), ..add()
         })], None).unwrap();
-        let key = PartKey { cell: PartCell::HOME, name: b"part".to_vec() };
-
-        let reply = writer.stage_publication_part(admission, &stage(2), key.clone(), None, part(), 4096).await.unwrap();
-        let snapshot = writer.head().clone();
-        writer.abandon_publication(admission, &stage(2), reply.manifest).await.unwrap();
-        let pages = writer.publication_pages().unwrap();
-        let memory = Arc::clone(&writer.options.memory);
-        let directory = crate::publication::Directory::new(&pages, &memory);
-        let scanned = directory.staged_registrations(snapshot.meta.staging_root(), snapshot.snapshot(), None, 1, &pages)
-            .await.unwrap();
-        assert_eq!(scanned.len(), 1);
-        assert!(scanned[0].1.is_empty());
-        assert!(directory.staged_registrations(snapshot.meta.staging_root(), snapshot.snapshot(), Some(&scanned[0].0), 1, &pages)
-            .await.unwrap().is_empty());
-
-        writer.stage_publication_part(admission, &stage(3), key, None, part(), 4096).await.unwrap();
-        let head = writer.head();
-        let payloads = head.meta.staging_root().protected_payloads(&reader).await.unwrap();
+        let staged = writer.stage_publication_part(admission, &id, key, None, body, 4096).await.unwrap();
+        let store = cell.units();
+        let reader = StagingPageReader::new(&store);
+        let cut = writer.head().cut();
+        let root = writer.head().meta.staging_root().clone();
+        let payloads = root.protected_payloads(&reader).await.unwrap();
         let object = ObjectKey::new(payloads.first().unwrap().to_string()).unwrap();
         store.delete(&object).await.unwrap();
-        assert_eq!(directory.staged_registrations(head.meta.staging_root(), head.snapshot(), None, 1, &pages)
-            .await.unwrap_err().code, crate::errors::INCOMPLETE);
+
+        let error = writer.publish_publication(admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted())
+            .await.unwrap_err();
+        assert_eq!(error.code, MISSING_OBJECT);
+        assert_eq!(writer.head().cut(), cut);
+        assert_eq!(writer.head().meta.staging_root(), &root);
     }
 
     #[tokio::test]

@@ -14,8 +14,6 @@ use rtdb_tx::{publication::{self, Part, PartCell, PartKey, PublicationId, Public
 use rtdb_typed::submit::HistoryWindow;
 use rtdb_value::{error::{Anomaly, Result}, hash::Digest, labels::DecisionVisibility, timestamp::Timestamp, unit_digest::UnitDigest};
 
-mod lease;
-
 const ABANDON_PRUNE_PAGE: usize = 64;
 
 pub struct Directory<'a> {
@@ -51,7 +49,7 @@ impl PreparedStagePart {
     }
 }
 
-/// A participant's staging-root transition and the payload references it passes to erasure custody.
+/// A staging-root transition and the payload references it passes to erasure custody.
 #[derive(Debug)]
 pub struct StagedUnitRemoval {
     pub edit: StagingRootEdit,
@@ -63,9 +61,19 @@ impl<'a> Directory<'a> {
         Self { pages, memory }
     }
 
+    /// The strict append bound for a lease-bearing Stage is the earlier of the held and proposed deadlines.
+    pub(crate) async fn stage_lease_cutoff(
+        &self, root: &StagingRoot, id: &PublicationId, address: &PartKey, part: &Part,
+    ) -> Result<Option<Timestamp>> {
+        let Some(rtdb_tx::publication::StageLease::Admitted { until, .. }) = part.stage_lease() else {
+            return Ok(None);
+        };
+        let previous = self.leaf(root, &entry_key(id, address)).await?;
+        Ok(Some(previous.and_then(|part| part.lease_until).map_or(until, |previous| previous.min(until))))
+    }
+
     /// Stages one part of `id` in `root` (`expected` the digest it replaces), charged against `limit`; answers the part and
-    /// the manifest of what `root` holds of the publication, with the edit that installs it. A database of shards stages each
-    /// part at the owner of its cells' first cell, in that owner's root (SHARD-v2 R37, R57 §7).
+    /// the manifest of what `root` holds of the publication, with the edit that installs it.
     #[allow(clippy::too_many_arguments)]
     pub async fn stage(
         &self, root: &StagingRoot, id: &PublicationId, address: PartKey, expected: Option<Digest>,
@@ -281,62 +289,6 @@ impl<'a> Directory<'a> {
         Ok(Some(StagedUnitRemoval { edit, retired_parts: retired.into_iter().map(|(_, _, part)| part).collect() }))
     }
 
-    /// The open staged parts under `root` after the directory key `after` (from the first for `None`), at most `limit` of them,
-    /// each by its directory key with every (unit, cell) its rows attach, as `snapshot`'s tables place them (SHARD-v2 §5.1 §6
-    /// step 2, R56): what the first split's registration scan registers for the parts staged before the database registered units. A part
-    /// that carries no unit attaches nothing. An unreadable protected body is covered only by durable retirement of its
-    /// keys (R87 §8(b).1). The root is left as it is.
-    pub async fn staged_registrations(
-        &self, root: &StagingRoot, snapshot: &Snapshot, after: Option<&[u8]>, limit: usize, custody: &dyn super::StagingPages,
-    ) -> Result<Vec<(Vec<u8>, Vec<(rtdb_value::unit_digest::UnitAnchorKey, rtdb_value::cell::Cell)>)>> {
-        let Some(directory) = root.directory() else { return Ok(Vec::new()); };
-        let start = after.map_or_else(Vec::new, |key| {
-            let mut next = key.to_vec();
-            next.push(0);
-            next
-        });
-        // Every directory key is a 32-byte receipt key, a zero separator, a cell and a name: none reaches this bound.
-        let mut end = vec![0xff; 32];
-        end.push(1);
-        let mut rows = Vec::new();
-        let limit = limit.max(1);
-        cow_tree::visit(self.pages, directory, start..end, &|_| true, self.memory, |row| {
-            rows.push(row);
-            Ok(rows.len() < limit)
-        }).await?;
-        let mut parts = Vec::with_capacity(rows.len());
-        for row in rows {
-            let address = parse_entry(&row.key)?;
-            let part = StagingPartRef::decode(&row.value).map_err(|_| invalid("A staged part reference is malformed"))?;
-            let body = match self.read_body(&part).await {
-                Ok(body) => body,
-                Err(error) => {
-                    if self.retired_for_scan(&part, custody).await.unwrap_or(false) {
-                        parts.push((row.key, Vec::new()));
-                        continue;
-                    }
-                    return Err(Anomaly::from_code(crate::errors::INCOMPLETE,
-                        "A staged part in the split snapshot is unreadable without proof of durable retirement")
-                        .with_context("read-code", error.code.name.to_owned().into()));
-                }
-            };
-            let units = body.validate_stage(snapshot, address.cell)
-                .map_err(|_| invalid("A staged part's writes lie outside its part's cell range"))?;
-            parts.push((row.key, units.anchored_registrations().collect()));
-        }
-        Ok(parts)
-    }
-
-    async fn retired_for_scan(&self, part: &StagingPartRef, custody: &dyn super::StagingPages) -> Result<bool> {
-        let Some(pages) = part.protected_payload_pages() else { return Ok(false); };
-        for page in pages {
-            if !custody.staged_payload_retired(page).await? {
-                return Ok(false);
-            }
-        }
-        Ok(true)
-    }
-
     /// Opaque directory keys indexed under a unit digest at the held root.
     pub async fn part_keys_for_unit(&self, root: &StagingRoot, unit: UnitDigest) -> Result<Vec<Vec<u8>>> {
         let Some(custody) = root.unit_custody() else { return Ok(Vec::new()); };
@@ -501,6 +453,24 @@ mod tests {
     use rtdb_blob::key::ObjectKey;
     use rtdb_fold_persisted::cow_tree::PackedPageStore;
     use rtdb_value::{cell::Cell, coord::LogId};
+
+    #[tokio::test]
+    async fn lease_cutoff_uses_the_earlier_held_and_proposed_deadline() {
+        use rtdb_tx::publication::StageLease;
+
+        let pages = PackedPageStore::default();
+        let memory = MemoryBudget::new(1 << 20);
+        let directory = Directory::new(&pages, &memory);
+        let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: vec![3; 16] };
+        let key = PartKey { cell: PartCell::HOME, name: vec![4] };
+        let body = |until| Part::new(Vec::new(), Vec::new(), None).unwrap()
+            .with_stage_lease(Some(StageLease::Admitted { until: Timestamp(until), witnessed_upper: Timestamp(10) }));
+        let (_, edit) = directory.stage(&StagingRoot::EMPTY, &id, key.clone(), None, body(40), 4096, None).await.unwrap();
+        let held = edit.unwrap().next;
+        assert_eq!(directory.stage_lease_cutoff(&StagingRoot::EMPTY, &id, &key, &body(60)).await.unwrap(), Some(Timestamp(60)));
+        assert_eq!(directory.stage_lease_cutoff(&held, &id, &key, &body(60)).await.unwrap(), Some(Timestamp(40)));
+        assert_eq!(directory.stage_lease_cutoff(&held, &id, &key, &body(20)).await.unwrap(), Some(Timestamp(20)));
+    }
 
     #[tokio::test]
     async fn staged_unit_custody_follows_acknowledged_replacement_and_release() {
