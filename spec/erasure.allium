@@ -3,6 +3,10 @@
 -- family, how the purge leaves them in place, and the status and receipt an erase answers.
 -- Future family-head activation requires the shared FamilyHead model in verification/tla.
 -- It specifies the witness-selected preparation, original outcomes, late accepted prefixes, holds and recovery shipping before the active rules below may change.
+-- Each regional preparation registers custody before acquiring its digest objects.
+-- Only a quorum-confirmed committed entry at the preparation's successor revision resolves its outcome and permits regional settlement to fence that preparation.
+-- An exact digest object is reclaimable after its preparation epoch closes if the committed chain and all other protected custody exclude it.
+-- The effect fences further writes for that preparation and compares the physical object and its live protection before deletion.
 -- The future PC-D10 binding scenario places source-scope closure, source registration and retirement on the same head.
 -- Fresh source use requires both fixed expiries above the fresh keeper lower bound and the committed retired-through floor.
 -- A recorded binding opens from its carried issuance proof after loss of the original source suffix.

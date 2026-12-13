@@ -5942,6 +5942,8 @@ Rust regressions are written and remain unrun under resume item 31.
   Run `cargo test --locked -p rtdb-keys family_head::tests` in the owner phase.
   Run `(cd verification/rtdb && python3 -B -m unittest shell_gate.ShellTests.test_family_head_mutants)` for the targeted static controls.
   Pair the final family transitions with the E2 witness and media adapters before testing quorum loss, durable preparation custody and the activation epoch.
+  Exercise partial regional settlement, retry from a regional preparation record after loss of the original caller, and a late create racing a settlement fence.
+  Qualify exact digest reclamation of a loser and retention of any object shared with committed or independently registered custody.
 
 ## Record-family review installed record facts
 

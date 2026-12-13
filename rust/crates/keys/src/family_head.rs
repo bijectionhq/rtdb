@@ -92,9 +92,17 @@ pub trait FamilyMaterial: Send + Sync {
     fn region(&self) -> &str;
 
     /// Create by digest and verify the header and its complete referenced state,
-    /// including reused material. The region keeps preparation custody live
-    /// until the witness commits this candidate or proves it lost.
+    /// including reused material. Durably register custody before writing or
+    /// acquiring material. The registration retains the exact header so the
+    /// regional custody owner can request settlement after an interrupted caller.
     async fn prepare(&self, header: &FamilyHeader) -> Result<()>;
+
+    /// Settle the exact preparation using its original witness outcome. This is
+    /// idempotent and fences late prepares even if this region has no material yet.
+    /// A digest becomes reclaimable only once the witness has closed its preparation
+    /// epoch and the committed chain and all other protected custody exclude it.
+    /// Guard the exact physical deletion against new admissions of that material.
+    async fn settle(&self, preparation: &ResolvedPreparation<'_>) -> Result<()>;
 
     /// Fetch by the exact digest and verify all material required to open the
     /// selected state. A missing object, corrupt material or outage is an error.
@@ -105,6 +113,17 @@ pub trait FamilyMaterial: Send + Sync {
 pub enum AdvanceOutcome {
     Committed(HeadIdentity),
     Superseded { winner: HeadIdentity },
+}
+
+/// A preparation paired with the quorum-confirmed outcome at its exact revision.
+pub struct ResolvedPreparation<'a> {
+    header: &'a FamilyHeader,
+    outcome: AdvanceOutcome,
+}
+
+impl ResolvedPreparation<'_> {
+    pub fn header(&self) -> &FamilyHeader { self.header }
+    pub fn outcome(&self) -> AdvanceOutcome { self.outcome }
 }
 
 pub struct FamilyHead {
@@ -146,10 +165,6 @@ impl FamilyHead {
     }
 
     pub async fn commit(&self, header: &FamilyHeader) -> Result<AdvanceOutcome> {
-        if header.family() != &self.family {
-            return Err(Anomaly::from_code(KEY_HOME_FAULT, "Family header belongs to another founder or domain"));
-        }
-
         if let Some(outcome) = self.outcome(header).await? {
             return Ok(outcome);
         }
@@ -163,7 +178,28 @@ impl FamilyHead {
         Err(Anomaly::from_code(KEY_HOME_FAULT, "Family witness did not record its acknowledged advance"))
     }
 
+    /// Resolve a durably registered preparation from the witness and settle
+    /// regional custody. An open epoch stays pending. Regional failures can be
+    /// retried independently of the already recorded commit outcome.
+    pub async fn settle_preparation(&self, header: &FamilyHeader) -> Result<Option<AdvanceOutcome>> {
+        let Some(outcome) = self.outcome(header).await? else {
+            return Ok(None);
+        };
+        let preparation = ResolvedPreparation { header, outcome };
+        let (serving, recovery) = tokio::join!(
+            self.serving.settle(&preparation),
+            self.recovery.settle(&preparation),
+        );
+        serving?;
+        recovery?;
+        Ok(Some(outcome))
+    }
+
     async fn outcome(&self, header: &FamilyHeader) -> Result<Option<AdvanceOutcome>> {
+        if header.family() != &self.family {
+            return Err(Anomaly::from_code(KEY_HOME_FAULT, "Family header belongs to another founder or domain"));
+        }
+
         let live = self.witness.read_index(&self.family).await?;
         if live == header.predecessor() {
             return Ok(None);

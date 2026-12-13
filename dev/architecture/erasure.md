@@ -149,6 +149,11 @@ The finite model has independent regional preparations and reads based on the wi
 It exercises exact retry after competition, post-expiry tenure fencing, restore invalidation and terminal recovery evidence.
 The model is awaiting verification and the later E2 and E4 runtime integration.
 
+The passive key-home protocol settles each registered preparation against the witness entry at its original revision.
+Each regional adapter fences late writers and releases that preparation's custody idempotently.
+An object whose preparation epoch has closed can be reclaimed when the committed chain and all other protected custody exclude its digest.
+Regional settlement is retried independently of the already recorded commit outcome.
+
 The PC-D10 scenario shares the witness with source registration and closure retirement.
 Fresh admission checks both the source and target scopes and retains the original mint expiry across a bound raise.
 Historical verification can read the carried issuance proof after loss of the source suffix.

@@ -46,9 +46,15 @@ impl FamilyWitness for Journal {
 
 struct Region {
     name: &'static str,
-    headers: Mutex<Vec<FamilyHeader>>,
+    material: Mutex<RegionalMaterial>,
     unavailable: AtomicBool,
     return_other_header: AtomicBool,
+}
+
+#[derive(Default)]
+struct RegionalMaterial {
+    headers: Vec<FamilyHeader>,
+    settled: Vec<(HeadIdentity, AdvanceOutcome)>,
 }
 
 #[async_trait]
@@ -59,9 +65,31 @@ impl FamilyMaterial for Region {
         if self.unavailable.load(SeqCst) {
             return Err(Anomaly::from_code(KEY_HOME, "Unavailable region"));
         }
-        let mut headers = self.headers.lock();
-        if !headers.contains(header) {
-            headers.push(header.clone());
+        let mut material = self.material.lock();
+        if material.settled.iter().any(|(identity, outcome)| {
+            *identity == header.identity() && matches!(outcome, AdvanceOutcome::Superseded { .. })
+        }) {
+            return Err(Anomaly::from_code(KEY_HOME, "Preparation epoch closed"));
+        }
+        if !material.headers.contains(header) {
+            material.headers.push(header.clone());
+        }
+        Ok(())
+    }
+
+    async fn settle(&self, preparation: &ResolvedPreparation<'_>) -> Result<()> {
+        if self.unavailable.load(SeqCst) {
+            return Err(Anomaly::from_code(KEY_HOME, "Unavailable region"));
+        }
+        let header = preparation.header();
+        let outcome = preparation.outcome();
+        let mut material = self.material.lock();
+        let entry = (header.identity(), outcome);
+        if !material.settled.contains(&entry) {
+            material.settled.push(entry);
+        }
+        if matches!(outcome, AdvanceOutcome::Superseded { .. }) {
+            material.headers.retain(|stored| stored.identity() != header.identity());
         }
         Ok(())
     }
@@ -71,7 +99,7 @@ impl FamilyMaterial for Region {
             return Err(Anomaly::from_code(KEY_HOME, "Unavailable region"));
         }
         let return_other_header = self.return_other_header.load(SeqCst);
-        self.headers.lock().iter()
+        self.material.lock().headers.iter()
             .find(|header| return_other_header || (header.family() == family && header.identity() == head))
             .cloned()
             .ok_or_else(|| Anomaly::from_code(KEY_HOME, "Unknown family head"))
@@ -81,7 +109,7 @@ impl FamilyMaterial for Region {
 fn region(name: &'static str) -> Arc<Region> {
     Arc::new(Region {
         name,
-        headers: Mutex::default(),
+        material: Mutex::default(),
         unavailable: AtomicBool::new(false),
         return_other_header: AtomicBool::new(false),
     })
@@ -113,13 +141,55 @@ async fn incomplete_preparation_never_commits_a_family_head() {
     recovery.unavailable.store(true, SeqCst);
 
     assert!(home.commit(&candidate).await.is_err());
-    assert_eq!(serving.headers.lock().as_slice(), [candidate.clone()]);
+    assert_eq!(serving.material.lock().headers.as_slice(), [candidate.clone()]);
     assert!(journal.entries.lock().is_empty());
     assert!(home.read().await.is_err());
 
     recovery.unavailable.store(false, SeqCst);
     assert_eq!(home.commit(&candidate).await.unwrap(), AdvanceOutcome::Committed(candidate.identity()));
-    assert_eq!(recovery.headers.lock().as_slice(), [candidate]);
+    assert_eq!(recovery.material.lock().headers.as_slice(), [candidate]);
+}
+
+#[tokio::test]
+async fn preparation_settlement_uses_the_original_witness_winner_in_both_regions() {
+    let (home, journal, serving, recovery) = family_head();
+    let winner = successor(&home, None, 1);
+    let loser = successor(&home, None, 2);
+    serving.prepare(&loser).await.unwrap();
+    recovery.prepare(&loser).await.unwrap();
+    assert_eq!(home.settle_preparation(&loser).await.unwrap(), None);
+
+    home.commit(&winner).await.unwrap();
+    let tip = successor(&home, Some(winner.identity()), 3);
+    home.commit(&tip).await.unwrap();
+    journal.unavailable.store(true, SeqCst);
+    assert!(home.settle_preparation(&loser).await.is_err());
+    for region in [&serving, &recovery] {
+        assert!(region.material.lock().settled.is_empty());
+        assert!(region.material.lock().headers.contains(&loser));
+    }
+
+    journal.unavailable.store(false, SeqCst);
+    serving.unavailable.store(true, SeqCst);
+    assert!(home.settle_preparation(&loser).await.is_err());
+    assert!(serving.material.lock().headers.contains(&loser));
+    assert!(!recovery.material.lock().headers.contains(&loser));
+    serving.unavailable.store(false, SeqCst);
+    for _ in 0..2 {
+        assert_eq!(
+            home.settle_preparation(&loser).await.unwrap(),
+            Some(AdvanceOutcome::Superseded { winner: winner.identity() }),
+        );
+    }
+    assert_eq!(
+        home.settle_preparation(&winner).await.unwrap(),
+        Some(AdvanceOutcome::Committed(winner.identity())),
+    );
+    for region in [&serving, &recovery] {
+        assert!(region.prepare(&loser).await.is_err());
+        assert_eq!(region.material.lock().headers.as_slice(), [winner.clone(), tip.clone()]);
+        assert_eq!(region.material.lock().settled.len(), 2);
+    }
 }
 
 #[tokio::test]

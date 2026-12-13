@@ -19344,6 +19344,11 @@ class ShellTests(unittest.TestCase):
              "header.family() != &self.family"),
             ("a retry behind the live tip recovers the original revision and compares the candidate",
              "self.witness.committed_at(&self.family, candidate.revision).await?", "live"),
+            ("regional custody settles only after the witness closes the original revision",
+             "self.recovery.settle(&preparation)", "self.recovery.prepare(header)"),
+            ("an open preparation epoch stays pending",
+             "if live == header.predecessor() {\n            return Ok(None);",
+             "if live == header.predecessor() {\n            return Ok(Some(AdvanceOutcome::Committed(header.identity())));"),
         ):
             self.check_rejected_replacements("family-head", law, original, (mutant,))
 
