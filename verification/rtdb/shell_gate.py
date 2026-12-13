@@ -4764,7 +4764,7 @@ class ShellTests(unittest.TestCase):
             ("predicate-erasure", "the entry captures admission time scope and configured bound",
              "versions: owed.versions(),", "versions: &[],"),
             ("predicate-erasure", "the entry captures admission time scope and configured bound",
-             "let shards = if head.meta.placed() {", "let shards = if true {"),
+             "let shards = Vec::new();\n        let publication", "let shards = vec![database];\n        let publication"),
             ("placed-row-keys", "a placed delete never masks",
              "Effect::EraseVersions { .. } | Effect::FamilyErase { .. } => true,", "Effect::FamilyErase { .. } => true,"),
         ):
@@ -5232,9 +5232,6 @@ class ShellTests(unittest.TestCase):
              "(position.part, position.after.clone())", "(position.part, None)"),
             ("LW hosted family pages scan bindings and lineage attachments under the same exclusive keyset",
              "Some(MemberSubjectPosition { table, part, after: page.next })",
-             "Some(MemberSubjectPosition { table, part, after: None })"),
-            ("LW hosted family pages scan bindings and lineage attachments under the same exclusive keyset",
-             "Some(MemberSubjectPosition { table, part: part + 1, after: None })",
              "Some(MemberSubjectPosition { table, part, after: None })"),
             ("LW hosted family pages scan bindings and lineage attachments under the same exclusive keyset",
              "Some(MemberSubjectPosition { table: 1, part: 0, after: None })",
@@ -7087,11 +7084,9 @@ class ShellTests(unittest.TestCase):
             ("a family member reads every other chain ledger's masking mark afresh before it decides a write (R5b)",
              "        self.refresh_ledgers_now().await?;\n        self.resolve_family_erasures().await\n    }",
              "        self.refresh_ledgers().await?;\n        self.resolve_family_erasures().await\n    }"),
-            ("local member resolution uses ordered apply or a scoped derived erase and marks the result (R56 K12)",
+            ("local member resolution uses ordered apply and marks the result (R56 K12)",
              "for erase in self.database.erasure_reader.current().unresolved() {", "for erase in [] {"),
-            ("local member resolution uses ordered apply or a scoped derived erase and marks the result (R56 K12)",
-             "self.database.plane().resolve_family(self.database, &resolution).await?", "Box::pin(self.database.writes().apply_resolution(&resolution)).await?"),
-            ("local member resolution uses ordered apply or a scoped derived erase and marks the result (R56 K12)",
+            ("local member resolution uses ordered apply and marks the result (R56 K12)",
              "                self.database.erasure().ensure_owed_ledger_entry(receipt.basis.position()).await?;\n", ""),
             ("a serial write decision holds the family closure before it reads (R5b)",
              "let closure = self.database.erasure_work().hold_family_closure().await;\n        self.database.require_speculative_basis(basis)?;\n        closure?;",
@@ -19972,8 +19967,8 @@ class ShellTests(unittest.TestCase):
     def test_r103_registry_discovery_rejects_refusal_without_edep(self):
         self.check_rejected_replacements(
             "registry-discovery-edep", "R103 a refused live witness carries the report of its own discovery",
-            "changes_read_refusal(refusal_of(&error), &report, self.opened.cut_verifier)",
-            ("changes_read_refusal(refusal_of(&error), &ReadReport::default())",),
+            "                    Err(error) => invalid.push((id, changes_read_refusal(refusal_of(&error), &report))),\n                }",
+            ("                    Err(error) => invalid.push((id, changes_read_refusal(refusal_of(&error), &ReadReport::default()))),\n                }",),
         )
 
     def test_r103_read_reply_edep_mutants(self):

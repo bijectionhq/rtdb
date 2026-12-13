@@ -14,7 +14,7 @@
         "rust/crates/cell/src/lifecycle/seats/fork.rs"
       ],
       "require": {
-        "the unplaced fork compares the batch with an LSN from the parent stream map": "(?s)let at = match runtime\\.lifecycle\\.fork\\(ForkRequest::Position \\{.*?version: Version\\(cut\\.position\\),\\s*\\}\\)\\.await\\? \\{\\s*ForkComposition::LogPosition\\(at\\) => at,\\s*ForkComposition::RequiresCertificate => return Err\\(evidence_mismatch\\(\\)\\),.*?if exact\\.holds\\(at\\).*?exact\\.reseals\\(&asked\\)"
+        "the unplaced fork compares the batch with an LSN from the parent stream map": "let at = match runtime\\.lifecycle\\.fork\\(ForkRequest::Position \\{[\\s\\S]*?version: Version\\(cut\\.position\\),\\s*\\}\\)\\.await\\? \\{\\s*ForkComposition::LogPosition\\(at\\) => at,\\s*ForkComposition::RequiresCertificate => return Err\\(evidence_mismatch\\(\\)\\),\\s*\\};\\s*let exact = if let Head::End \\{ end, \\.\\. \\} = head \\{\\s*if at > \\*end \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_writer::errors::CUT_UNSEALABLE,[\\s\\S]*?if exact\\.holds\\(at\\)[\\s\\S]*?exact\\.reseals\\(&asked\\)"
       }
     }
   ]

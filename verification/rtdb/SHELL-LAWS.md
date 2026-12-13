@@ -4727,7 +4727,15 @@ No shared descriptor source changed in S3E.
 - `cut-coordinate-ports` · receipt and restore project a version through the writer's stream map · `rust/crates/writer/src/pipeline/cut_evidence.rs`
 - `due-coordinates` · fired discovery returns the owner of the verified slot (R82) · `rust/crates/cell/src/head_access/row_deadlines.rs`
 - `edep-wire-cutover` · D5 admits only matching cut and dependency openings · `rust/crates/adapter-api/src/evidence/edep.rs`
-- `erased-units` · local member resolution uses ordered apply or a scoped derived erase and marks the result (R56 K12) · `rust/crates/writer/src/pipeline/erasure.rs`
+- `erased-units` · local member resolution uses ordered apply or a scoped derived erase and marks the result (R56 K12) moves to local member resolution uses ordered apply and marks the result (R56 K12) · `rust/crates/writer/src/pipeline/erasure.rs`
+  The scoped derived-erase branch is GONE-WITH-MECHANISM.
+  The local pending-erase loop, ordered apply, stage discard and ledger mark stay bound.
+- The placed `OwnerReader` branch and continuation to another owner part are GONE-WITH-MECHANISM.
+  The hosted family page still binds the table scan, admitted cut and exclusive keyset through the single-log reader and returned cursor.
+- The scoped head's R79 placed opening and nonempty placement evidence are GONE-WITH-MECHANISM.
+  The v15 predecessor opening keeps the two empty slots, and both base evidence slots are encoded and decoded in order.
+- The placed fork image arm and collection wrapper are GONE-WITH-MECHANISM.
+  Terminal fork bounds and reconciliation before loss release stay bound.
 - `erased-units` · opening the minting cell reads only the captured catalog · `rust/crates/adapter-server/src/data/adapter.rs`
 - `fired-row-dues` · pending due disclosure uses the selected owner image and its captured reader scope · `rust/crates/cell/src/head_access/row_deadlines.rs`
 - `fired-row-dues` · unrestricted pending dues check the captured Home row without requiring a declaration · `rust/crates/cell/src/head_access/row_deadlines.rs`

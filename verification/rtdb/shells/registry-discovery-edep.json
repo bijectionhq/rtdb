@@ -5,7 +5,7 @@
         "rust/crates/adapter-server/src/data/adapter/change_feed.rs"
       ],
       "require": {
-        "R103 a refused live witness carries the report of its own discovery": "(?s)for\\s+\\(id,\\s+witness,\\s+scope\\)\\s+in\\s+interests\\.witness_candidates\\(\\&activity,\\s+WallTime::from_micros\\(now\\.0\\)\\)\\s+\\{.*?let\\s+report\\s+=\\s+ReadReport::default\\(\\);.*?adapter_live_witness\\(head,\\s+witness,\\s+scope,\\s+now,\\s+\\&report\\)\\.await\\s+\\{.*?Err\\(error\\)\\s+=>\\s+invalid\\.push\\(\\(id,\\s+changes_read_refusal\\(refusal_of\\(\\&error\\),\\s+\\&report,\\s+self\\.opened\\.cut_verifier\\)\\)\\),"
+        "R103 a refused live witness carries the report of its own discovery": "(?s)for\\s+\\(id,\\s+witness,\\s+scope\\)\\s+in\\s+interests\\.witness_candidates\\(\\&activity,\\s+WallTime::from_micros\\(now\\.0\\)\\)\\s+\\{.*?let\\s+report\\s+=\\s+ReadReport::default\\(\\);.*?adapter_live_witness\\(head,\\s+witness,\\s+scope,\\s+now,\\s+\\&report\\)\\.await\\s+\\{.*?Ok\\(\\(LiveWitness::Stable \\{ expiry \\}, _\\)\\)\\s*=>\\s*\\{[^}]*\\}\\s*Err\\(error\\)\\s+=>\\s+invalid\\.push\\(\\(id,\\s+changes_read_refusal\\(refusal_of\\(\\&error\\),\\s+\\&report\\)\\)\\),"
       }
     },
     {
