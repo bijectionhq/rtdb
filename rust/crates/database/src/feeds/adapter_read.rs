@@ -184,8 +184,6 @@ pub(crate) async fn read_typed_at(
         recorded_answers.reserve(queries.len());
         for (index, (query, answer)) in queries.iter().zip(&result.answers).enumerate() {
             let recorded = RecordedAnswer::record(&source, &mut admission, &definitions, cut, incarnation, scope, query, answer).await?;
-            // A signed-replay answer of a placed database is recorded too (SHARD-v2 R38): its record is divided across the owners
-            // the read pinned ([`AnswerOwners`]), and the guard judge replays it over every owner at its own pin.
             if recorded.is_none() && let Some(inputs) = result.fuse_inputs.get(&index) {
                 let mut records = Vec::with_capacity(inputs.len());
                 for (component, input) in query.fuse_queries().expect("fusion inputs have queries").zip(inputs) {

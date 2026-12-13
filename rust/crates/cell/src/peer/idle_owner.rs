@@ -24,12 +24,13 @@ pub(crate) const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
 #[serde(deny_unknown_fields)]
 pub(super) struct OwnerOpen {
     db_id: DatabaseId,
-    shard: Option<u32>,
+    #[serde(rename = "shard")]
+    owner: Option<u32>,
 }
 
 impl Dialer {
     pub(crate) async fn open_idle_owner(&self, addr: &str, pool: &Pool, db_id: DatabaseId) -> Result<NetStream> {
-        self.open_owner(addr, pool, OwnerOpen { db_id, shard: None }).await
+        self.open_owner(addr, pool, OwnerOpen { db_id, owner: None }).await
     }
 
 
@@ -62,7 +63,7 @@ impl IdleOwnerProtocol {
 }
 
 pub(super) fn admits_idle_owner(own: &PoolAddress, peer: &Certified, opening: &OwnerOpen) -> bool {
-    own.is_data() && peer.scope.same_pool(own) && opening.shard.is_none()
+    own.is_data() && peer.scope.same_pool(own) && opening.owner.is_none()
 }
 
 #[async_trait::async_trait]
