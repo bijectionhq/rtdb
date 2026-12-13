@@ -10,7 +10,8 @@ use std::collections::BTreeMap;
 
 use logkeeper_contract::Lsn;
 use rtdb_format::log_record::shard::{ShardId, XactOutcome};
-use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameStream};
+use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
+use rtdb_shard_proof::{PlacedFrameHeader, PlacedTime};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::coord::Version;
 use rtdb_value::timestamp::Timestamp;
@@ -168,7 +169,7 @@ pub struct GlobalApplied {
 impl LogRecord {
     /// The record's coordinates as its header carries them.
     pub fn coordinates(&self) -> Result<FrameCoordinates> {
-        Ok(FrameHeader::decode(&self.header)?.coordinates())
+        Ok(PlacedFrameHeader::decode(&self.header)?.coordinates)
     }
 
     /// The record's version, read back through its header.
@@ -188,8 +189,8 @@ impl LogRecord {
     /// encoded header like every record the protocol model writes.
     pub fn appended(lsn: Lsn, coordinates: FrameCoordinates, body: Body, step: u64) -> Result<Self> {
         let time = match &body {
-            Body::Tx { time, .. } | Body::Xact { time, .. } => ContinuingTime::Committed(Timestamp(*time)),
-            Body::Seal { .. } | Body::Place { .. } | Body::Mark { .. } | Body::Global { .. } | Body::Copy { .. } | Body::Control { .. } => ContinuingTime::Untimed,
+            Body::Tx { time, .. } | Body::Xact { time, .. } => PlacedTime::Committed(Timestamp(*time)),
+            Body::Seal { .. } | Body::Place { .. } | Body::Mark { .. } | Body::Global { .. } | Body::Copy { .. } | Body::Control { .. } => PlacedTime::Untimed,
         };
         let header = continuing(time, coordinates).encode()?;
         Ok(Self { lsn, header, body, step })
@@ -203,11 +204,11 @@ impl LogRecord {
             crate::errors::testkit::VERSION_UNMAPPED, format!("version {} cannot be carried at log position {}", version.0, lsn.0),
         ))?;
         let (time, stream) = match body {
-            Body::Seal { .. } | Body::Place { .. } | Body::Mark { .. } | Body::Global { .. } => (ContinuingTime::Untimed, FrameStream::Home),
+            Body::Seal { .. } | Body::Place { .. } | Body::Mark { .. } | Body::Global { .. } => (PlacedTime::Untimed, FrameStream::Home),
             Body::Tx { shard, epoch, home_epoch, time, .. } | Body::Xact { shard, epoch, home_epoch, time, .. } =>
-                (ContinuingTime::Committed(Timestamp(*time)), shard_stream(*shard, *epoch, *home_epoch)),
+                (PlacedTime::Committed(Timestamp(*time)), shard_stream(*shard, *epoch, *home_epoch)),
             Body::Copy { shard, epoch, home_epoch, .. } | Body::Control { shard, epoch, home_epoch } =>
-                (ContinuingTime::Untimed, shard_stream(*shard, *epoch, *home_epoch)),
+                (PlacedTime::Untimed, shard_stream(*shard, *epoch, *home_epoch)),
         };
         continuing(time, FrameCoordinates { stream, offset, ordinal: 0 }).encode()
     }
@@ -215,8 +216,8 @@ impl LogRecord {
 
 /// A continuing frame's header at `coordinates` with `time` (a committed transaction's, or none for a control frame),
 /// with a zero hiding digest: the model seals no payload.
-fn continuing(time: ContinuingTime, coordinates: FrameCoordinates) -> FrameHeader {
-    FrameHeader::Continuing(ContinuingHeader { segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(), time, coordinates, digest: [0; 32], commitment: None })
+fn continuing(time: PlacedTime, coordinates: FrameCoordinates) -> PlacedFrameHeader {
+    PlacedFrameHeader { segment: logkeeper_contract::SegmentId(0), time, coordinates, digest: [0; 32], commitment: None, placed: true }
 }
 
 /// Home's stream for home, the shard's with its epochs otherwise.

@@ -2957,7 +2957,7 @@ async fn an_owner_writer_archives_its_full_packs_in_its_own_database_before_it_a
     assert!(last >= first);
     let kept = archive.cut(first).await.unwrap().expect("a retained owner cut opens from the owner's archive");
     assert_eq!(kept.position().unwrap(), first);
-    assert_ne!(kept.version().unwrap(), Version(first.0));
+    assert_ne!(rtdb_shard_proof::admit_retained_frame(&kept).unwrap().unwrap().version(), Version(first.0));
     assert!(kept.frame.opening.header.requires_extension(), "an owner database's frame carries PLACED (R79 §3.1)");
     assert!(kept.witness.seal.as_ref().is_some_and(|seal| seal.verifies_batch(&kept.witness.genesis.header())),
         "the archived frame stands under the owner's original seal");

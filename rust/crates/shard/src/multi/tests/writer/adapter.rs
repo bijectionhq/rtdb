@@ -284,9 +284,8 @@ fn seals_exactly(exact: Option<rtdb_log::writer_seal::WriterSeal>, position: u64
 /// `position`, under that seal.
 fn frame_sealed_exactly(exact: Option<rtdb_log::sealed_frame::SealedFrame>, position: u64) -> logkeeper_contract::BatchSeal {
     let exact = exact.expect("the submit's own frame under the seal of the batch holding it");
-    exact.verify().expect("the frame opens under its batch's seal");
-    let at = exact.position().unwrap();
-    assert_eq!(rtdb_shard_proof::admit_for_decision(&exact.frame).unwrap().version().0, position, "the submit's own frame");
+    let opened = rtdb_shard_proof::admit_retained_frame(&exact).unwrap().expect("the submit opens a continuing frame under its batch's seal");
+    assert_eq!(opened.version().0, position, "the submit's own frame");
     seals_exactly(Some(exact.witness), position)
 }
 
