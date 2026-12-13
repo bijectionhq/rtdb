@@ -44,6 +44,7 @@ mod placement;
 mod staging;
 mod write {
     pub(crate) mod appender;
+    pub(crate) mod agreement;
 }
 #[cfg(test)]
 mod test_support;

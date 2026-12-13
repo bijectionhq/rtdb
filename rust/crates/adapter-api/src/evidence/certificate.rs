@@ -10,8 +10,6 @@ use rtdb_typed::query::{ScanCertificateOpening, ScanPredecessor};
 use prost::Message as _;
 use sha2::{Digest as _, Sha256};
 use rtdb_history::{
-    AlignedFrames, FrameExtension,
-    frame_header::FrameHeader,
     certificate::{self as core, ClientState as HistoryState, CutEvidence, Invalid, ReadKind, SealedFrame, Selection,
         Verdict, Verified},
     mark_fold::FoldLeaf,
@@ -123,23 +121,17 @@ pub(crate) fn require(verifier: Option<&'static dyn CutVerifier>) -> Result<&'st
 #[derive(Clone)]
 pub struct ClientState {
     pub history: HistoryState,
-    frames: &'static dyn FrameExtension,
     keepers: Option<std::sync::Arc<dyn core::IdentityVerifier>>,
     verifier: Option<&'static dyn CutVerifier>,
 }
 
 impl Default for ClientState {
     fn default() -> Self {
-        Self { history: HistoryState::default(), frames: &AlignedFrames, keepers: None, verifier: None }
+        Self { history: HistoryState::default(), keepers: None, verifier: None }
     }
 }
 
 impl ClientState {
-    pub fn with_frames(mut self, frames: &'static dyn FrameExtension) -> Self {
-        self.frames = frames;
-        self
-    }
-
     /// Installs the cell keeper verifier required to admit signed idle Beacon evidence.
     pub fn with_keeper_verifier(mut self, verifier: std::sync::Arc<dyn core::IdentityVerifier>) -> Self {
         self.keepers = Some(verifier);
@@ -241,17 +233,11 @@ pub fn encode_roster_evidence(roster: &PlacedEvidence, verifier: Option<&'static
 /// The frame `frame` opens under `sealed`, which must be an Exact seal with its segment's genesis inlined (a certificate
 /// judges an owner's segment by that genesis). Decoding verifies nothing; [`verify_wire`] and [`judge`] do.
 pub fn sealed_frame(sealed: &proto::SealEvidence, frame: &proto::FrameEvidence) -> Result<SealedFrame> {
-    sealed_frame_with(sealed, frame, FrameHeader::decode_continuing)
-}
-
-fn sealed_frame_with(
-    sealed: &proto::SealEvidence, frame: &proto::FrameEvidence, decode: impl FnOnce(&[u8]) -> Result<FrameHeader>,
-) -> Result<SealedFrame> {
     if sealed.kind() != proto::SealKind::Exact || sealed.genesis.is_empty() || sealed.seal.is_empty() {
         return Err(Invalid::Malformed.anomaly());
     }
-    SealedFrame::decode_with(
-        &sealed.segment_id, &sealed.genesis, &sealed.seal, &frame.header, &frame.record_leaf, frame.batch_index, &frame.siblings, decode,
+    SealedFrame::decode(
+        &sealed.segment_id, &sealed.genesis, &sealed.seal, &frame.header, &frame.record_leaf, frame.batch_index, &frame.siblings,
     ).map_err(Invalid::anomaly)
 }
 
@@ -373,7 +359,7 @@ pub fn verify_restore(
             return Err(Invalid::Incarnation.anomaly());
         }
         state.history.require_single_log(cut.position).map_err(Invalid::anomaly)?;
-        let frame = decode_single_log(wire, frame, state.frames)?;
+        let frame = decode_single_log(wire, frame)?;
         let mut next = state.clone();
         let verified = core::verify_single_log_owner_cut(
             &frame, database, cut.position, &coverage(), &ReadKind::Coverage, &mut next.history,
@@ -450,8 +436,8 @@ pub fn verify_wire(
                 return Err(Invalid::Malformed.anomaly());
             }
             let frame = match kind {
-                ReadKind::ScanPage { .. } => decode_single_log_frame(frame, state.frames)?,
-                ReadKind::OwnerPage { .. } => decode_single_log(wire, frame, state.frames)?,
+                ReadKind::ScanPage { .. } => decode_single_log_frame(frame)?,
+                ReadKind::OwnerPage { .. } => decode_single_log(wire, frame)?,
                 _ => return Err(Invalid::Malformed.anomaly()),
             };
             core::verify_single_log_owner_cut(&frame, database, v, selection, kind, &mut state.history, state.keepers.as_deref())
@@ -489,8 +475,8 @@ pub fn verify_read_page(
             }
         }
         if let (ReadKind::ScanPage { .. }, Some(Opening::SingleLog(frame))) = (kind, &wire.opening) {
-            let frame = decode_single_log_frame(frame, state.frames)?.open().map_err(Invalid::anomaly)?;
-            if frame.header.system_time().is_some_and(|time| Some(time.0) != cut.time_micros) {
+            let frame = decode_single_log_frame(frame)?.open().map_err(Invalid::anomaly)?;
+            if frame.header.system_time()?.is_some_and(|time| Some(time.0) != cut.time_micros) {
                 return Err(Invalid::Judge.anomaly());
             }
             verify_wire(wire, database, cut.position, selection, kind, state)?;
@@ -577,7 +563,7 @@ pub fn verify_owner_pass_cut(
         return Ok(verified);
     }
     let frame = read_cut_frame(evidence)?;
-    if frame.opening.header.system_time().is_some_and(|time| Some(time.0) != cut.time_micros) {
+    if frame.opening.header.system_time()?.is_some_and(|time| Some(time.0) != cut.time_micros) {
         return Err(Invalid::Judge.anomaly());
     }
     core::verify_single_log_owner_cut(&frame, database, cut.position, selection, &kind, &mut state.history, state.keepers.as_deref()).map_err(Invalid::anomaly)
@@ -623,7 +609,7 @@ pub fn verify_handoff_predecessor(
             return Err(Invalid::Undone.anomaly());
         }
         let frame = read_cut_frame(evidence)?;
-        if frame.opening.header.system_time().is_some_and(|time| Some(time.0) != cut.time_micros) {
+        if frame.opening.header.system_time()?.is_some_and(|time| Some(time.0) != cut.time_micros) {
             return Err(Invalid::Judge.anomaly());
         }
         let selection = Selection { tables: Vec::new(), windows: vec![window] };
@@ -717,7 +703,7 @@ pub fn verify_owner_change_page(
     super::edep::admit(complete.edep_evidence.as_ref(), opening, state.verifier)?;
     let kind = match required(&certificate.opening)? {
         Opening::SingleLog(_) => {
-            let witness = complete.time_witness.as_ref().map(|wire| decode_single_log_time_witness(wire, state.frames)).transpose()?;
+            let witness = complete.time_witness.as_ref().map(|wire| decode_single_log_time_witness(wire)).transpose()?;
             ReadKind::OwnerPage { after, owner, witness }
         }
         Opening::CriticalPlaced(_) => {
@@ -736,11 +722,11 @@ pub fn verify_owner_change_page(
     Ok(verified)
 }
 
-fn decode_single_log_time_witness(wire: &proto::TimeWitness, frames: &dyn FrameExtension) -> Result<core::SingleLogTimeWitness> {
+fn decode_single_log_time_witness(wire: &proto::TimeWitness) -> Result<core::SingleLogTimeWitness> {
     use proto::time_witness::Source;
     match required(&wire.source)? {
         Source::Judge(_) => Ok(core::SingleLogTimeWitness::Judge),
-        Source::OwnerFrame(opened) => decode_single_log_frame(opened, frames).map(Box::new).map(core::SingleLogTimeWitness::OwnerFrame),
+        Source::OwnerFrame(opened) => decode_single_log_frame(opened).map(Box::new).map(core::SingleLogTimeWitness::OwnerFrame),
     }
 }
 
@@ -774,25 +760,19 @@ pub fn encode_frame(frame: &SealedFrame) -> Result<(proto::SealEvidence, proto::
 }
 
 fn decode_single_log(
-    wire: &proto::CutCertificate, frame: &proto::owner_frame::Sealed, frames: &dyn FrameExtension,
+    wire: &proto::CutCertificate, frame: &proto::owner_frame::Sealed,
 ) -> Result<SealedFrame> {
     if wire.scan_window.is_some() || wire.read_selection.is_some() {
         return Err(Invalid::Malformed.anomaly());
     }
-    decode_single_log_frame(frame, frames)
+    decode_single_log_frame(frame)
 }
 
-fn decode_single_log_frame(frame: &proto::owner_frame::Sealed, frames: &dyn FrameExtension) -> Result<SealedFrame> {
+fn decode_single_log_frame(frame: &proto::owner_frame::Sealed) -> Result<SealedFrame> {
     if frame.row_at_frame.is_some() || frame.segment.is_some() || frame.tenure.is_some() {
         return Err(Invalid::Malformed.anomaly());
     }
-    sealed_frame_with(required(&frame.sealed)?, required(&frame.frame)?, |encoded| {
-        let header = frames.decode_header(encoded)?;
-        if !matches!(header, FrameHeader::Continuing(_)) {
-            return Err(Invalid::Malformed.anomaly());
-        }
-        Ok(header)
-    })
+    sealed_frame(required(&frame.sealed)?, required(&frame.frame)?)
 }
 
 fn encode_single_log_frame(frame: &SealedFrame) -> Result<proto::owner_frame::Sealed> {
@@ -894,7 +874,10 @@ impl PageCertificates {
     /// Shortens an already verified full feed certificate at the delivery point.
     pub fn reduce_feed(&mut self, wire: &mut proto::CutCertificate, after: u64) -> Result<()> {
         if let Some(Opening::SingleLog(frame)) = &wire.opening {
-            decode_single_log(wire, frame, &AlignedFrames)?;
+            let frame = decode_single_log(wire, frame)?;
+            if frame.opening.header.requires_extension() {
+                return Err(Invalid::FrameExtensionUnsupported.anomaly());
+            }
             self.at_boundary();
             return Ok(());
         }
@@ -948,7 +931,7 @@ mod tests {
     #[test]
     fn aligned_judge_witness_round_trips_and_a_placed_one_requires_the_installed_verifier() {
         let aligned = encode_single_log_time_witness(&core::SingleLogTimeWitness::Judge).unwrap();
-        assert_eq!(decode_single_log_time_witness(&aligned, &AlignedFrames).unwrap(), core::SingleLogTimeWitness::Judge);
+        assert_eq!(decode_single_log_time_witness(&aligned).unwrap(), core::SingleLogTimeWitness::Judge);
         let placed = PlacedEvidence::framed(rtdb_history::evidence::EvidenceTag::TIME_WITNESS, b"\"Judge\"".to_vec());
         assert_eq!(encode_time_witness(&placed, None).unwrap_err().code, UNSUPPORTED_CUT_EXTENSION);
     }

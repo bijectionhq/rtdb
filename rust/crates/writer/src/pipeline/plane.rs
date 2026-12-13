@@ -140,6 +140,16 @@ pub struct SuccessorOwner {
     pub head: HeadState,
 }
 
+/// Seals a continuing Home frame using the appender selected by its authenticated prefix.
+#[async_trait]
+pub trait ContinuingAppender: Send + Sync {
+    async fn append(
+        &self, log: &rtdb_log::segment_log::SegmentLog, segment: logkeeper_contract::SegmentId, at: logkeeper_contract::Lsn,
+        stream: rtdb_history::frame_header::FrameCoordinates,
+        entry: &mut rtdb_log::segment_log::Entry<rtdb_format::log_record::Record>,
+    ) -> Result<rtdb_log::segment_log::PreparedFrame>;
+}
+
 /// What a writer's pipeline asks of the shard runtime. The runtime's state lives in the writer core
 /// ([`WriterCore::plane_state`]) from [`Plane::start`] until a park; every method but [`Plane::start`], [`Plane::call`],
 /// [`Plane::shard_heads_through`] and [`Plane::follower_shard_heads`] is called only while it runs.
@@ -148,6 +158,21 @@ pub trait Plane: Send + Sync + 'static {
     /// Builds the runtime of this seated writer for a database of `shards` shards, home included, hands home the writer's
     /// log and installs the state ([`WriterCore::install_plane`]). Asked again for as many shards as it runs, it is done.
     async fn start(&self, core: &mut WriterCore, shards: NonZeroU32) -> Result<()>;
+
+    fn frame_agreement(&self, _: &rtdb_fold_persisted::history::DbHead) -> Option<&'static dyn crate::record_protection::FrameAgreement> {
+        None
+    }
+
+    fn continuing_appender(&self, _: &rtdb_fold_persisted::history::DbHead) -> Option<&'static dyn ContinuingAppender> {
+        None
+    }
+
+    async fn continue_replay(
+        &self, _: &rtdb_log::segment_log::SegmentLog, _: &rtdb_fold_persisted::catalog::roots::Catalogs, _: std::time::Duration,
+        at: logkeeper_contract::Lsn, through: logkeeper_contract::Lsn, resume: rtdb_tx::replay::Committed,
+    ) -> std::result::Result<rtdb_tx::replay::Committed, rtdb_tx::replay::ReplayError> {
+        Err(rtdb_tx::replay::ReplayError::Extension { at, through, resume: Box::new(resume) })
+    }
 
     /// Checks the selected authenticated prefix before first-open replay decodes its contents.
     async fn scan_first_open(

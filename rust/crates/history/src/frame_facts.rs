@@ -23,6 +23,7 @@ impl VerifiedOpening {
 
     pub fn at(&self) -> Lsn { self.at }
     pub fn opening(&self) -> &FrameOpening { &self.opening }
+    pub fn into_opening(self) -> FrameOpening { self.opening }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,13 +76,13 @@ impl FrameFacts for AlignedFacts {
     fn line(&self, frame: &VerifiedOpening) -> Result<LinePosition> {
         let header = &frame.opening().header;
         require_aligned(header)?;
-        Ok(LinePosition { version: header.coordinates().version(frame.at())?, kind: LineKind::Anchor })
+        Ok(LinePosition { version: header.coordinates()?.version(frame.at())?, kind: LineKind::Anchor })
     }
 
     fn clock(&self, frame: &VerifiedOpening) -> Result<FrameClock> {
         let header = &frame.opening().header;
         require_aligned(header)?;
-        Ok(header.system_time().map_or(FrameClock::Untimed, FrameClock::Batch))
+        Ok(header.system_time()?.map_or(FrameClock::Untimed, FrameClock::Batch))
     }
 
     fn restore_commitment(&self, frame: &VerifiedOpening) -> Result<Option<RestoreCommitment>> {

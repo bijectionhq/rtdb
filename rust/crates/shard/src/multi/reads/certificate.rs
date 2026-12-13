@@ -126,24 +126,24 @@ pub(crate) mod passive {
     pub(super) fn owner_opening(
         state: &MarkFoldState, judge: &MarkOpening, current: OwnerRow, frame: certificate::SealedFrame,
     ) -> Option<SealedOwner> {
-        let opened = frame.open().ok()?;
+        let opened = rtdb_shard_proof::admit_for_decision(&frame).ok()?;
         if current.shard == 0 {
             return Some(SealedOwner { frame, row_at_u: None, segment: None, tenure: None });
         }
-        let FrameStream::Shard { shard, epoch, home_epoch } = opened.header.coordinates().stream else { return None };
+        let FrameStream::Shard { shard, epoch, home_epoch } = opened.stream() else { return None };
         if shard.get() != current.shard { return None; }
-        let row_at_u = if current.database == [0; 16] || opened.version < current.epoch_from {
-            let (at, trail) = trail_at(state, judge, Version(opened.version), None)?;
+        let row_at_u = if current.database == [0; 16] || opened.version().0 < current.epoch_from {
+            let (at, trail) = trail_at(state, judge, opened.version(), None)?;
             Some(RowAtU { trail, row: row(at, shard.get())? })
         } else {
             None
         };
         let segments = &judge.segments;
-        let index = segments.partition_point(|entry| entry.key() <= (shard.get(), epoch, opened.at)).checked_sub(1)?;
+        let index = segments.partition_point(|entry| entry.key() <= (shard.get(), epoch, opened.at().0)).checked_sub(1)?;
         let end = (index + 2).min(segments.len());
         let segment = SegmentProof { entries: segments[index..end].to_vec(), proof: proof(segments, index, end - index)? };
         let tenures = &judge.tenures;
-        let index = tenures.iter().position(|row| row.admits(home_epoch, opened.version))?;
+        let index = tenures.iter().position(|row| row.admits(home_epoch, opened.version().0))?;
         let tenure = TenureProof { row: tenures[index], proof: proof(tenures, index, 1)? };
         Some(SealedOwner { frame, row_at_u, segment: Some(segment), tenure: Some(tenure) })
     }
@@ -362,13 +362,13 @@ impl crate::LogShardDatabases {
                 }
             };
             home.check_not_undone(cut.0)?;
-            let witness = if frame.opening.header.system_time().is_some() {
+            let witness = if frame.opening.header.system_time()?.is_some() {
                 Some(certificate::SingleLogTimeWitness::Judge)
             } else {
                 let checkpoint = self.idle_time_checkpoint(database).await?;
                 let header = &frame.opening.header;
                 let marker = home.meta.index().last_restore_marker().filter(|marker| *marker <= cut.0).unwrap_or(0);
-                let covered = checkpoint.zip(header.coordinates().lsn(cut)).is_some_and(|(checkpoint, at)| at <= checkpoint);
+                let covered = checkpoint.zip(header.coordinates()?.lsn(cut)).is_some_and(|(checkpoint, at)| at <= checkpoint);
                 let folded = header.idle_witness().zip(home.meta.witnessed_lo()).is_some_and(|(sealed, folded)| sealed <= folded);
                 if folded && cut.0 > marker && covered {
                     Some(certificate::SingleLogTimeWitness::Judge)
@@ -531,8 +531,8 @@ impl crate::LogShardDatabases {
             Uuid::from_bytes(row.at_v.row.database)
         };
         let marker = Version(cut.judge.fold.incarnation.marker_version);
-        Ok(self.latest_owner_certificate_frame(database, owner, through, Some(marker), &cut.undone, None).await?
-            .and_then(|frame| frame.opening.header.system_time()))
+        let frame = self.latest_owner_certificate_frame(database, owner, through, Some(marker), &cut.undone, None).await?;
+        Ok(frame.as_ref().map(rtdb_shard_proof::admit_for_decision).transpose()?.and_then(|frame| frame.time()))
     }
 
 }
@@ -713,11 +713,11 @@ mod tests {
     use rtdb_format::log_record::shard::{AdoptedTail, LastGrant, MarkGrant, PlaceRange, ShardRecord};
     use rtdb_history::{
         certificate::SealedFrame,
-        frame_header::{ContinuingHeader, ContinuingTime, ControlCommitment, ControlKind, FrameCoordinates, FrameHeader,
-            FrameOpening, FrameStream, HeaderCommitment},
+        frame_header::{ControlCommitment, ControlKind, FrameCoordinates, FrameHeader, FrameOpening, FrameStream},
         mark_fold::{FoldLeaf, PlacementLeaf, SegmentEntry, segment_genesis_digest},
     };
 
+    use rtdb_shard_proof::{PlacedCommitment, PlacedFrameHeader, PlacedTime};
     use super::*;
 
     const HOME: Uuid = Uuid::from_u128(1);
@@ -726,7 +726,7 @@ mod tests {
     const CUT: Version = Version(15);
     const MERGE: u64 = 20;
 
-    fn sealed(database: Uuid, at: Lsn, version: Version, stream: FrameStream, commitment: Option<HeaderCommitment>) -> SealedFrame {
+    fn sealed(database: Uuid, at: Lsn, version: Version, stream: FrameStream, commitment: Option<PlacedCommitment>) -> SealedFrame {
         let signer = Signer::from_seed(&[1; 32]);
         let db = DbId(database.as_u128());
         let genesis = SegmentGenesis {
@@ -744,11 +744,11 @@ mod tests {
             last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS), time_floor: 0,
         };
         let opening = FrameOpening {
-            header: FrameHeader::Continuing(ContinuingHeader { segment: genesis.id(), idle_rounds: Vec::new(),
-                time: ContinuingTime::Untimed,
+            header: FrameHeader::decode(&PlacedFrameHeader { segment: genesis.id(),
+                time: PlacedTime::Untimed,
                 coordinates: FrameCoordinates { stream, ..FrameCoordinates::aligned_at(at, version).unwrap() },
                 digest: [0; 32], placed: true, commitment,
-            }),
+            }.encode().unwrap()).unwrap(),
             record_leaf: [0; 32],
         };
         let commit = opening.commitment().unwrap();
@@ -785,7 +785,7 @@ mod tests {
                 (GIVER, GIVER_SHARD, false) => self.giver.as_ref(),
                 _ => panic!("Unexpected certificate frame request"),
             };
-            Ok(frame.filter(|frame| (from.0..=through.0).contains(&frame.open().unwrap().version)).cloned())
+            Ok(frame.filter(|frame| (from.0..=through.0).contains(&rtdb_shard_proof::admit_for_decision(frame).unwrap().version().0)).cloned())
         }
     }
 
@@ -828,7 +828,7 @@ mod tests {
             MarkGrant { shard: GIVER_SHARD, version: CUT.0, owed: None },
         ]));
         let mut frames = Frames {
-            judge: sealed(HOME, Lsn(21), Version(21), FrameStream::Home, Some(HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: fold }))),
+            judge: sealed(HOME, Lsn(21), Version(21), FrameStream::Home, Some(PlacedCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: fold }))),
             home: sealed(HOME, Lsn(12), Version(12), FrameStream::Home, None),
             giver: None,
         };
@@ -839,7 +839,7 @@ mod tests {
         let proof = authenticate_retained_cut(&frames, HOME, &placement, CUT).await.unwrap().unwrap();
         let owner = proof.owners.iter().find(|owner| owner.at_v.row.shard == GIVER_SHARD.0).unwrap();
         let OwnerEvidence::Sealed(sealed) = &owner.evidence else { panic!("The giver must supply its sealed frame") };
-        assert_eq!(sealed.frame.open().unwrap().version, CUT.0);
+        assert_eq!(rtdb_shard_proof::admit_for_decision(&sealed.frame).unwrap().version().0, CUT.0);
 
         let placement = placement.fold_record(&ShardRecord::Adopted {
             place: MERGE, from: GIVER_SHARD, root: Some([1; 32]), giver_edep: None, tail: AdoptedTail::Copied(Vec::new()),
@@ -926,7 +926,7 @@ mod tests {
             MarkGrant { shard: GIVER_SHARD, version: CUT.0, owed: None },
         ]));
         let mut frames = Frames {
-            judge: sealed(HOME, Lsn(21), Version(21), FrameStream::Home, Some(HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: fold }))),
+            judge: sealed(HOME, Lsn(21), Version(21), FrameStream::Home, Some(PlacedCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: fold }))),
             home: sealed(HOME, Lsn(12), Version(12), FrameStream::Home, None),
             giver: Some(giver),
         };
@@ -1023,7 +1023,7 @@ mod tests {
             MarkGrant { shard: GIVER_SHARD, version: CUT.0, owed: None },
         ]));
         let mut frames = Frames {
-            judge: sealed(HOME, Lsn(21), Version(21), FrameStream::Home, Some(HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: fold }))),
+            judge: sealed(HOME, Lsn(21), Version(21), FrameStream::Home, Some(PlacedCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: fold }))),
             home: sealed(HOME, Lsn(12), Version(12), FrameStream::Home, None),
             giver: Some(giver),
         };

@@ -8,7 +8,7 @@ use rtdb_format::log_record::{XactCutoverScan, shard::{LastGrant, ShardId, Shard
 use rtdb_history::{Entry as HistoryEntry, frame_header::{FrameCoordinates, FrameHeader, FrameStream}};
 use rtdb_log::{DatabaseLog, segment_log::{SegmentLog, commitment::StoredFrame, unframe}};
 use rtdb_shard_proof::PlacedFrameHeader;
-use rtdb_tx::log_entry::{continuing_entry, copied_parts, created_header_matches, decode_body, invalid_genesis, mixed_entry};
+use rtdb_tx::log_entry::{continuing_entry, copied_parts, created_header_matches, invalid_genesis, mixed_entry};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, schema::{Framed, Schema}};
 use uuid::Uuid;
 
@@ -136,7 +136,7 @@ fn classify_cutover_body(bytes: &[u8], header: &FrameHeader, at: Lsn) -> Result<
     let stream = coordinates.stream;
     let version = coordinates.version(at)?;
     if header.birth().is_some() {
-        decode_body(bytes, header, at)?;
+        crate::write::agreement::strict_body(bytes, header, at)?;
         return Ok(CutoverFrame { stream, version, operation: XactCutoverScan::Ready });
     }
     let entry = continuing_entry(bytes)?;
@@ -147,7 +147,7 @@ fn classify_cutover_body(bytes: &[u8], header: &FrameHeader, at: Lsn) -> Result<
         }
         check_kindless_decision_slot(&classified, version)?;
     } else {
-        decode_body(bytes, header, at)?;
+        crate::write::agreement::strict_body(bytes, header, at)?;
     }
     Ok(CutoverFrame { stream, version, operation: classified })
 }
@@ -173,10 +173,10 @@ fn classify_cutover_entry(entry: &HistoryEntry) -> Result<XactCutoverScan> {
 }
 
 fn scan_coordinates(header: &FrameHeader) -> Result<FrameCoordinates> {
-    if matches!(header, FrameHeader::Continuing(_)) && header.requires_extension() {
-        return Ok(PlacedFrameHeader::decode(&header.encode()?)?.coordinates);
+    match header.extension_bytes() {
+        Some(bytes) => Ok(PlacedFrameHeader::decode(bytes)?.coordinates),
+        None => header.coordinates(),
     }
-    Ok(header.coordinates())
 }
 
 impl crate::multi::own::own_db::LogShardDatabases {
@@ -214,26 +214,49 @@ pub(crate) async fn scan_first_open(
     checkpoint: &rtdb_tx::replay::Committed, end: Lsn,
 ) -> Result<()> {
     use crate::multi::own::own_db::LogShardDatabases;
+    use rtdb_log::segment_log::{FindTxError, ScanError, log_regressed, next, segment_log_error};
+    use rtdb_tx::log_entry::RecordLog as _;
 
+    let catalog_admitted = crate::catalog_admits_placement(&checkpoint.transactions.head().meta);
     let placement = checkpoint.transactions.head().meta.shard_placement();
     let checkpoint = checkpoint.head;
     if placement.xact_cutover().is_some() || (!placement.registers_units() && end == checkpoint) {
         return Ok(());
     }
     let databases = LogShardDatabases::over_reader(core, log.clone())?;
-    let selected;
     let home = match home {
-        Some(home) => home,
-        None => {
-            selected = if end == Lsn(0) { SegmentLog::new(log.database()) } else { databases.cutover_prefix(log.clone(), end).await? };
-            &selected
-        }
+        Some(home) => home.clone().with_record_protection(core.stream_protection(&crate::write::agreement::PlacedAgreement)),
+        None if end == Lsn(0) => SegmentLog::new(log.database()),
+        None => databases.cutover_prefix(log.clone(), end).await?,
     };
+    if !catalog_admitted {
+        use rtdb_fold_persisted::history::PlacementSnapshot;
+        use rtdb_history::admission::SchemaAdmitted;
+        use rtdb_writer::record_protection::AlignedAgreement;
+
+        let aligned = home.clone().with_record_protection(core.stream_protection(&AlignedAgreement));
+        let schemas = core.catalogs().schemas()?;
+        let admitted = aligned.find_tx(next(checkpoint)?..=end, |at, bytes| {
+            let entry = aligned.decode(at, bytes)?;
+            let Some(admission) = entry.sections.decode_section::<SchemaAdmitted>()? else { return Ok(false); };
+            schemas.require_reads(&admission)?;
+            Ok(admission.schemas().any(|(name, id)| name == PlacementSnapshot::NAME && id == PlacementSnapshot::ID))
+        }).await.map_err(|error| match error {
+            FindTxError::Predicate(error) => error,
+            FindTxError::Scan(ScanError::Read(error)) => segment_log_error(error),
+            FindTxError::Scan(ScanError::Regressed) => log_regressed("The cutover prefix moved backwards"),
+            FindTxError::Scan(ScanError::Trimmed { .. } | ScanError::Gap) =>
+                in_flight("The retained suffix cannot establish the selected Home prefix"),
+        })?;
+        if admitted.is_none() {
+            return Ok(());
+        }
+    }
     let masking_mark = match &core.options().masking_marks {
         Some(marks) => marks.read(log.database()).await?.erase.map(Version),
         None => None,
     };
-    databases.scan_cutover_open((home, end), (placement, checkpoint), masking_mark, BTreeSet::new(), OpenMode::ReadOnly).await?;
+    databases.scan_cutover_open((&home, end), (placement, checkpoint), masking_mark, BTreeSet::new(), OpenMode::ReadOnly).await?;
     Ok(())
 }
 
@@ -416,7 +439,7 @@ mod tests {
 
     #[test]
     fn cutover_classifies_kindless_retained_data_without_decoding_it_for_replay() {
-        use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime};
+        use rtdb_shard_proof::PlacedTime;
 
         let mut legacy = vec![0xa2, 0x03, 40, 0x08, 10, 0x12, 32];
         legacy.extend([4; 32]);
@@ -425,11 +448,11 @@ mod tests {
             ShardRecord::NAME.into(), ShardRecord::ID, legacy,
         );
         let bytes = HistoryEntry::new(vec![section]).unwrap().encode().unwrap();
-        let header = |stream| FrameHeader::Continuing(ContinuingHeader {
-            segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(),
-            time: ContinuingTime::Untimed, coordinates: FrameCoordinates { stream, ..FrameCoordinates::default() },
+        let header = |stream| FrameHeader::decode(&PlacedFrameHeader {
+            segment: logkeeper_contract::SegmentId(0),
+            time: PlacedTime::Untimed, coordinates: FrameCoordinates { stream, ..FrameCoordinates::default() },
             digest: [0; 32], placed: true, commitment: None,
-        });
+        }.encode().unwrap()).unwrap();
         let owner = FrameStream::Shard { shard: 1_u32.try_into().unwrap(), epoch: 5, home_epoch: 3 };
         let kindless = XactCutoverScan::KindAbsent { coordinator: rtdb_format::log_record::shard::ShardId::HOME, v: 10 };
         assert_eq!(classify_cutover_body(&bytes, &header(FrameStream::Home), Lsn(11)).unwrap().operation, kindless);
@@ -497,9 +520,13 @@ mod tests {
         let at = home.next();
         let coordinates = FrameCoordinates::aligned_at(at, Version(V.0 + 1))?;
         let body = rtdb_history::Entry::new(vec![home_commit(&[])])?.encode()?;
-        let frame = log.frame(at, coordinates, epoch, &body, false, false, HeaderInput::Continuing {
-            time: ContinuingTime::Committed(Timestamp(200)), placed: true, control: None,
-        }).await?;
+        let plain = log.prepare_plain(at, epoch, &body, false)?;
+        let segment = log.seat().ok_or_else(rtdb_log::no_writer)?.segment().id;
+        let encode = |digest| FrameHeader::decode(&PlacedFrameHeader {
+            segment, digest, coordinates, time: rtdb_shard_proof::PlacedTime::Committed(Timestamp(200)), commitment: None, placed: true,
+        }.encode()?);
+        let frame = log.seal_prepared(at, coordinates.address(at)?, plain, false,
+            rtdb_log::segment_log::commitment::SealHeader::Continuing(&encode)).await?;
         log.append(vec![(at, frame.record)]).await.map_err(rtdb_log::segment_log::segment_log_error)?;
 
         let physical = cell.logs.observer(DATABASE);

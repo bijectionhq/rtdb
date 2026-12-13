@@ -11425,7 +11425,7 @@ class ShellTests(unittest.TestCase):
              ("std::num::NonZeroU32::new(self.options.shards.get())",
               "self.state().transactions.head().meta.shard_placement().prepared().next().and_then(|(shard, _)| std::num::NonZeroU32::new(shard.0 + 1))")),
             ("retrying Split starts with the recorded Prepare capacity and refuses growth (SHARD decision 10)",
-             "let capacity = placement.capacity().unwrap_or(shards);", ("let capacity = shards;",)),
+             "Some(running) => running.placement().capacity(),", ("Some(_) => Some(shards),",)),
             ("retrying Split starts with the recorded Prepare capacity and refuses growth (SHARD decision 10)",
              "if shards > capacity {", ("if false {",)),
             ("home resumes its lanes after Prepare and holds the catalog before launching the scan (R87 §8(b))",
@@ -15764,7 +15764,7 @@ class ShellTests(unittest.TestCase):
             ("the unit name is the database and the address in fixed-width fields",
              '"log-records/{}/{stream:08x}/{:016x}/{ordinal:08x}"', '"log-records/{}/{stream:08x}/{:016x}"'),
             ("opening names the header's address at the frame's log position",
-             "self.keys.open(opening.header.address(at)?,", "self.keys.open(FrameAddress::birth(at),"),
+             "self.keys.open(coordinates.address(at)?,", "self.keys.open(FrameAddress::birth(at),"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -20580,18 +20580,63 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
 
+    def test_opaque_frame_admission_and_replay_keep_the_checked_prefix(self):
+        shell = "frame-extension"
+        for law, original, mutants in (
+            ("an opaque frame is refused only after its signed envelope and commitment verify",
+             "let frame = match commitment::verify_stored_frame(segment, at, record, batch) {",
+             ("if commitment::StoredFrame::decode(&record.bytes).unwrap().opening.header.requires_extension() {\n"
+              "            return Err(SegmentLogError::Extension { at });\n"
+              "        }\n        let frame = match commitment::verify_stored_frame(segment, at, record, batch) {",)),
+            ("only the installed interpreter can quarantine malformed opaque contents",
+             "Err(error) if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED =>\n"
+             "                    return Err(SegmentLogError::Extension { at }),",
+             ("Err(error) if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED =>\n"
+              "                    return Err(self.commitment_fault(segment, at, batch.seal).await),",)),
+            ("an extension refusal reaches the caller without plaintext or a restore opening",
+             "let Some(plain) = self.open_verified(at, record, segment, batch, &frame, protection).await? else { return Ok(None); };",
+             ("let plain = Bytes::copy_from_slice(frame.ciphertext);",)),
+            ("an extension refusal does not authorize puncture",
+             "let (frame, protection) = self.verified_record(at, record, segment, batch).await.map_err(segment_log_error)?;",
+             ("let frame = commitment::StoredFrame::decode(&record.bytes)?;\n"
+              "        let protection = self.protection.as_deref().ok_or_else(crate::no_writer)?;",)),
+            ("base replay carries the authenticated prefix and exact stop position to its caller",
+             "Err(ScanError::Read(SegmentLogError::Extension { at })) =>\n"
+             "                        return Err(ReplayError::Extension { at, through: end, resume: Box::new(state) }),",
+             ("Err(ScanError::Read(SegmentLogError::Extension { .. })) => return Ok(state),",)),
+            ("Home replay only resumes at the checked boundary of a catalog-selected prefix",
+             "if !crate::catalog_admits_placement(&prefix.transactions.head().meta) {", ("if false {",)),
+            ("the unsized Home uses the base dispatcher even when its catalog selects the placed codec",
+             "let submission = if database.is_sharded() {",
+             ("let submission = if database.options.plane.frame_agreement(&database.head().meta).is_some() {",)),
+            ("the first Split carries its own capacity to the writer turn",
+             ".split_shard_to(ShardId(split.giver), ShardId(split.receiver), places, split.node.clone(), shards)",
+             (".split_shard_to(ShardId(split.giver), ShardId(split.receiver), places, split.node.clone(), NonZeroU32::MIN)",)),
+            ("a private cold rewind verifies and archives the exact source and its singleton marker",
+             "if seal.previous_last != parked.through || seal.last != at || seal.chain != keeper_chain",
+             ("if seal.last != at || seal.chain != keeper_chain",)),
+            ("the head register preserves typed restore-evidence refusals",
+             "next.verify(db, facts).map_err(restore_read_error)?;",
+             ("next.verify(db, facts).map_err(|_| crate::log_error(Refusal::Corrupted))?;",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_verified_frame_facts_reject_altered_admission(self):
         for shell, law, original, mutants in (
             ("frame-facts", "each fact takes exactly one verified opening",
              "fn line(&self, frame: &VerifiedOpening) -> Result<LinePosition>;",
              ("fn line(&self, frame: &VerifiedOpening, roster: &Roster) -> Result<LinePosition>;",
               "fn line(&self, frame: &VerifiedOpening, next: &VerifiedOpening) -> Result<LinePosition>;")),
+            ("frame-facts", "owner streams participate in takeover time and only Control skips",
+             "if placed.coordinates.stream == FrameStream::Control {",
+             ("if placed.coordinates.stream != FrameStream::Home {",
+              "if false {")),
             ("frame-facts", "L6 fence time takes exactly one verified opening",
              "fn fence_time(&self, frame: &VerifiedOpening) -> Result<FenceTime>;",
              ("fn fence_time(&self, frame: &VerifiedOpening, catalog: &Catalog) -> Result<FenceTime>;",
               "fn fence_time(&self, frame: &VerifiedOpening, next: &VerifiedOpening) -> Result<FenceTime>;")),
             ("frame-facts", "the placed interpreter delegates each base arm to AlignedFacts",
-             "return AlignedFacts.line(frame);", ("return self.redecode_aligned(frame);",)),
+             "return AlignedFacts.line(frame)", ("return self.redecode_aligned(frame);",)),
             ("frame-facts", "every aligned projection refuses uninstalled critical frames typed",
              "if header.requires_extension() {", ("if false {",)),
             ("frame-facts", "every aligned projection refuses uninstalled critical frames typed",
@@ -21260,7 +21305,7 @@ class ShellTests(unittest.TestCase):
             ("certificate openings must name the segment whose seal they open",
              "self.header.segment() == genesis.id() && genesis.well_formed()", "genesis.well_formed()"),
             ("readback checks the signed opening before decrypting",
-             "if commitment::verify_opening(segment, at, record, batch).is_err() { return Err(fault().await); }", ""),
+             "let frame = match commitment::verify_stored_frame(segment, at, record, batch) {", ""),
             ("the decrypted salt and payload must recompute the commitment",
              "header.digest() != payload.digest() || header.commitment(&payload.leaf())? != *commit", "false"),
             ("the production open reads a fresh key and verifies the payload",
@@ -21316,7 +21361,7 @@ class ShellTests(unittest.TestCase):
 
     def test_restored_puncture_exemption_requires_decoded_record_kind(self):
         decoded_check = (
-            "if opening.header.restore_digest().is_some() {\n"
+            "if self.agreement.restore_commitment(&opening.header)?.is_some() {\n"
             "            let commit = opening.commitment()?;\n"
             "            match self.open_payload(at, opening, &commit, sealed).await {\n"
             "                Ok(None) => return Ok(()),\n"
@@ -21332,7 +21377,7 @@ class ShellTests(unittest.TestCase):
             "frame-commitment", "puncture names the unit at the frame's address",
             decoded_check,
             (
-                "if opening.header.restore_digest().is_some() {\n            return Ok(());\n        }",
+                "if self.agreement.restore_commitment(&opening.header)?.is_some() {\n            return Ok(());\n        }",
                 decoded_check.replace(
                     "Ok(Some((_, OpenedBody::Sections(sections), _)))\n"
                     "                    if sections.section(<rtdb_history::lineage::Restored as Schema>::NAME).is_some() => return Ok(()),",
@@ -21344,7 +21389,7 @@ class ShellTests(unittest.TestCase):
             "frame-commitment", "puncture checks the original frame then punctures its ciphertext",
             "protection.puncture(at, &frame.opening, frame.ciphertext).await?;",
             (
-                "if frame.opening.header.restore_digest().is_some() { return Ok(()); }\n"
+                "if frame.self.agreement.restore_commitment(&opening.header)?.is_some() { return Ok(()); }\n"
                 "        protection.puncture(at, &frame.opening, frame.ciphertext).await?;",
             ),
         )
@@ -21441,7 +21486,7 @@ class ShellTests(unittest.TestCase):
              "    let fields = RestoredControlFields::decode_canonical(plaintext)?;\n    restore_digest(salt_r, &fields)",
              '    Ok(hash(b"rtdb/restore-open/v1\\0", &[salt_r, plaintext]))'),
             ("a restore opening parses canonically and verifies only an untimed continuing header's digest",
-             "Some(digest) => self.verifies_digest(digest),", "Some(_) => Ok(true),"),
+             "&& self.verifies_digest(commitment.digest)?)", "&& true)"),
             ("a restore opening parses canonically and verifies only an untimed continuing header's digest",
              "Ok(self.fields.valid() && self.digest()? == digest)", "Ok(self.fields.valid())"),
             ("the writer binds public frame metadata to the payload digest and leaf",
@@ -21514,7 +21559,7 @@ class ShellTests(unittest.TestCase):
              "rtdb_shard_proof::verify(&certificate, database.into_bytes(), version.0, selection, kind, &mut client)",
              ("rtdb_shard_proof::verify(&certificate, database.into_bytes(), version.0, &Selection::default(), kind, &mut client)",)),
             ("a requested placed cut is certified and a placed anchor cannot be served as single-log evidence (R79 §3.5, CR5)",
-             "if exact.frame.opening.header.placed() {", ("if false {",)),
+             "if exact.frame.opening.header.requires_extension() {", ("if false {",)),
             ("the retained trail proof opens the same tiling, tables, and owner rows as the durable trail (R79 §3.1, CR6)",
              "Arc::make_mut(&mut self.mark_fold.openings).insert(index, Arc::new(opening));", ("drop(opening);",)),
         ):
@@ -21882,7 +21927,8 @@ class ShellTests(unittest.TestCase):
              "ReadKind::Feed { after } | ReadKind::PlacedOwnerPage { after, .. } =>\n            feed_entry(",
              ("ReadKind::Feed { after } =>\n            feed_entry(",)),
             ("single-log evidence is home's frame at v and never PLACED (CR5)",
-             "if opened.header.placed() {", ("if false {",)),
+             "FrameHeader::Extension { .. } => return Err(Invalid::FrameExtensionUnsupported),",
+             ("FrameHeader::Extension { .. } => (),",)),
         ):
             self.check_rejected_replacements("cut-verifier", law, original, mutants)
         self.check_rejected_replacements(
@@ -21902,15 +21948,16 @@ class ShellTests(unittest.TestCase):
         """R79 §3.1 and §R6.2: PLACED starts at first Place on Home and covers every other stream."""
         for law, original, mutants in (
             ("PLACED marks Home from first Place and every other stream (R79 §3.1 and §R6.2)",
-             "let placed = self.placed() || matches!(entry.record, Record::Shard(ShardRecord::Place { .. }));",
-             ("let placed = self.placed();", "let placed = true;")),
+             "let placed = frame.time.is_some() || matches!(frame.placement, FramePlacement::Placed);",
+             ("let placed = frame.time.is_some();", "let placed = true;")),
             ("PLACED follows each Place in the group and the committed prefix (R79 §3.1 and §R6.2)",
-             "let mut placed = self.db_log.placed();", ("let mut placed = false;",)),
+             "if self.lock().meta.shard_placement().mark_fold_state().placed_from() == 0 {", ("if true {",)),
             ("CONTROL appears only on Mark and Xact frames and commits to the record (R79 §3.1)",
-             "&& next.commitment == shard_control(operation).map(rtdb_history::frame_header::HeaderCommitment::Control)",
+             "&& next.commitment == shard_control(operation).map(PlacedCommitment::Control)",
              ("&& true",)),
             ("a writer whose replay folded a Place seals every later home frame PLACED (R79 §3.1)",
-             "self.db_log.mark_placed();", ("",)),
+             "&& head.shard_placement().mark_fold_state().placed_from() > 0",
+             ("", "&& head.shard_placement().mark_fold_state().placed_from() > 1")),
             ("Home chooses each frame encoding against the first Place before any append or retry",
              "frame.placement = FramePlacement::BeforeFirstPlace;", ("frame.placement = FramePlacement::Placed;",)),
             ("Home chooses each frame encoding against the first Place before any append or retry",
@@ -21989,7 +22036,7 @@ class ShellTests(unittest.TestCase):
             ("a raised history floor prunes the Mark fold in the fold of home's own record, so every replay prunes alike (R79 §3.1, CR6)",
              "next.rest.1 = next.rest.1.prune_mark_fold(floor).trim_hold_trail(floor, history_floor);", ("let _ = floor;",)),
             ("the N = 1 structural law refuses a PLACED or HEADER_CONTROL header written through today's writer (R79 CR8)",
-             "        if header.placed() {\n            broken.push(", ("        if false {\n            broken.push(",)),
+             "        if header.requires_extension() {\n            broken.push(", ("        if false {\n            broken.push(",)),
         ):
             self.check_rejected_replacements("mark-fold-inputs", law, original, mutants)
 
@@ -22014,8 +22061,8 @@ class ShellTests(unittest.TestCase):
              "[variant] if variant == CONTINUING | PLACED => (true, true, false),",
              ("[variant] if variant & PLACED != 0 => (variant & !PLACED == CONTINUING, true),",)),
             ("a header carries at most one commitment, and a restore commitment only untimed (R79 §3.1)",
-             "Some((&HEADER_RESTORE, digest)) if time == ContinuingTime::Untimed =>",
-             ("Some((&HEADER_RESTORE, digest)) =>",)),
+             "Some((&RESTORE, digest)) if time == PlacedTime::Untimed =>",
+             ("Some((&RESTORE, digest)) =>",)),
         ):
             self.check_rejected_replacements("mark-fold", law, original, mutants)
 
@@ -29039,8 +29086,8 @@ class ShellTests(unittest.TestCase):
             ("R96-E refuses a judge time below any sealed owner time before updating client state",
              "|(judge, owner)| judge < owner", ("|(judge, owner)| judge <= owner", "|(_, _)| false")),
             ("R96-E accepts committed time on a placed Control Mark",
-             "ContinuingTime::Untimed | ContinuingTime::Committed(_)) => true",
-             ("ContinuingTime::Untimed) => true",)),
+             "PlacedTime::Untimed | PlacedTime::Committed(_)) => true",
+             ("PlacedTime::Untimed) => true",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -29282,16 +29329,16 @@ class ShellTests(unittest.TestCase):
              ("if let ShardRecord::Held { v, .. } = operation {\n        return true && next.coordinates.stream != FrameStream::Control",
               "if let ShardRecord::Held { v, .. } = operation {\n        return next.placed")),
             ("X.11 and XT-TIME open Held only on a timed placed data frame",
-             "matches!(next.time, ContinuingTime::Committed(_)) && next.commitment.is_none()\n            && next.coordinates.version(at).is_ok_and(|held_at| held_at.0 < *v)",
+             "matches!(next.time, PlacedTime::Committed(_)) && next.commitment.is_none()\n            && next.coordinates.version(at).is_ok_and(|held_at| held_at.0 < *v)",
              ("true && next.commitment.is_none()\n            && next.coordinates.version(at).is_ok_and(|held_at| held_at.0 < *v)",)),
             ("X.11 and XT-TIME open Held only on a timed placed data frame",
              "next.coordinates.version(at).is_ok_and(|held_at| held_at.0 < *v)",
              ("at.0 < *v", "next.coordinates.version(at).is_ok_and(|held_at| held_at.0 <= *v)")),
             ("X1-S checks Held using the recorded position in both entry readers",
-             "decode_body(&framed.record, &header, at)?", ("decode_body(&framed.record, &header, Lsn(1))?",)),
+             "protection.check_opened(&header, at, &framed.record)?;", ("protection.check_opened(&header, Lsn(1), &framed.record)?;",)),
             ("X1-S opens the protected Held body at its authenticated position",
-             "payload_body(payload.plaintext(), &opening.header, at)?",
-             ("payload_body(payload.plaintext(), &opening.header, Lsn(1))?",)),
+             "self.agreement.admit(self.keys.database(), at, &opening.header, &payload)?",
+             ("self.agreement.admit(self.keys.database(), Lsn(1), &opening.header, &payload)?",)),
             ("X.11 records Home's Held at its sealed version without folding a transaction",
              "entry.coordinates.version(lsn)?.0 >= *v", ("entry.coordinates.version(lsn)?.0 > *v",)),
             ("X.11 records Home's Held at its sealed version without folding a transaction",
@@ -30170,9 +30217,9 @@ class ShellTests(unittest.TestCase):
     def test_r87_cutover_reader_scans_only_the_selected_physical_prefix(self):
         for law, original, mutants in (
             ("The read-only scanner uses the selected Home prefix",
-             "databases.scan_cutover_open((home, end), (placement, checkpoint), masking_mark, BTreeSet::new(), OpenMode::ReadOnly).await?;",
-             ("databases.scan_cutover_open((home, home.head().await?), (placement, checkpoint), masking_mark, BTreeSet::new(), OpenMode::ReadOnly).await?;",
-              "databases.scan_cutover_open((home, checkpoint), (placement, checkpoint), masking_mark, BTreeSet::new(), OpenMode::ReadOnly).await?;")),
+             "databases.scan_cutover_open((&home, end), (placement, checkpoint), masking_mark, BTreeSet::new(), OpenMode::ReadOnly).await?;",
+             ("databases.scan_cutover_open((&home, home.head().await?), (placement, checkpoint), masking_mark, BTreeSet::new(), OpenMode::ReadOnly).await?;",
+              "databases.scan_cutover_open((&home, checkpoint), (placement, checkpoint), masking_mark, BTreeSet::new(), OpenMode::ReadOnly).await?;")),
             ("A sealed opening opens the selected prefix without a running reader",
              "databases.cutover_prefix(log.clone(), end).await?", ("return Ok(());",)),
         ):
@@ -31044,8 +31091,8 @@ class ShellTests(unittest.TestCase):
         shell = "timed-holder-data-frames"
         for law, original, mutants in (
             ("Only a placed data Held or terminal uses its granted time",
-             "Ok(Some(ContinuingTime::Committed(time)))",
-             ("Ok(Some(ContinuingTime::Untimed))", "Ok(Some(ContinuingTime::Committed(Timestamp(0))))")),
+             "Ok(Some(PlacedTime::Committed(time)))",
+             ("Ok(Some(PlacedTime::Untimed))", "Ok(Some(PlacedTime::Committed(Timestamp(0))))")),
             ("Only a placed data Held or terminal uses its granted time",
              "if !placed || coordinates.stream == FrameStream::Control || !valid {",
              ("if !placed || !valid {", "if coordinates.stream == FrameStream::Control || !valid {")),
@@ -31053,7 +31100,7 @@ class ShellTests(unittest.TestCase):
              "v.checked_add(1).is_some_and(|decision| coordinates.version(at).is_ok_and(|version| version.0 > decision))",
              ("v.checked_add(1).is_some_and(|decision| coordinates.version(at).is_ok_and(|version| version.0 >= decision))",)),
             ("Replay authenticates timed terminals and keeps the untimed legacy layout readable",
-             "&& next.time != ContinuingTime::Untimed",
+             "&& next.time != PlacedTime::Untimed",
              ("&& true",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
@@ -31068,16 +31115,16 @@ class ShellTests(unittest.TestCase):
              "self.compose_mark(prefix, top, *witnessed, matches!(purpose, MarkPurpose::Park))?",
              ("self.compose_mark(prefix, Version(0), *witnessed, matches!(purpose, MarkPurpose::Park))?",)),
             ("HC3 encodes only the optional line time of the Control Mark",
-             "return ContinuingTime::Committed(rtdb_value::timestamp::Timestamp(*time));",
-             ("return ContinuingTime::Untimed;", "return ContinuingTime::Committed(rtdb_value::timestamp::Timestamp(0));")),
+             "return PlacedTime::Committed(rtdb_value::timestamp::Timestamp(*time));",
+             ("return PlacedTime::Untimed;", "return PlacedTime::Committed(rtdb_value::timestamp::Timestamp(0));")),
             ("HC3 replay and record opening accept legacy Untimed and require matching committed time and commitment",
-             "next.time == ContinuingTime::Untimed || next.time == shard_header_time(operation, next.coordinates.stream)",
+             "next.time == PlacedTime::Untimed || next.time == shard_header_time(operation, next.coordinates.stream)",
              ("true", "next.time == shard_header_time(operation, next.coordinates.stream)")),
             ("HC3 an aligned fence counts only a committed batch",
              "FrameHeader::Continuing(ContinuingHeader { time: ContinuingTime::Committed(time), .. }) => FenceTime::Batch(time.0),",
              ("FrameHeader::Continuing(ContinuingHeader { time: ContinuingTime::Idle(time), .. }) => FenceTime::Batch(time.0),",)),
             ("HC3 keeps sealed Control time out of the recovered batch time",
-             "if placed.coordinates.stream != FrameStream::Home {",
+             "if placed.coordinates.stream == FrameStream::Control {",
              ("if false {",)),
             ("HC3 authenticates physically interleaved streams without a log-wide time order",
              "    let start = first_batch.previous_last;",

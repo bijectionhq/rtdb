@@ -24,8 +24,15 @@
         "rust/crates/history/src/frame_header.rs"
       ],
       "require": {
-        "PLACED rides only on a continuing frame's variant byte (R79 §3.1)": "\\[GENESIS\\]\\s+=>\\s+\\(false,\\s+false,\\s+false\\),\\s*\\[CONTINUING\\]\\s+=>\\s+\\(true,\\s+false,\\s+false\\),\\s*\\[variant\\]\\s+if\\s+variant\\s+==\\s+CONTINUING\\s+\\|\\s+PLACED\\s+=>\\s+\\(true,\\s+true,\\s+false\\),",
-        "a header carries at most one commitment, and a restore commitment only untimed (R79 §3.1)": "Some\\(\\(\\&HEADER_RESTORE,\\s+digest\\)\\)\\s+if\\s+time\\s+==\\s+ContinuingTime::Untimed\\s+=>[\\s\\S]*?Some\\(\\(\\&CONTROL_MARK,\\s+digest\\)\\)\\s+=>[\\s\\S]*?Some\\(\\(\\&CONTROL_XACT,\\s+digest\\)\\)\\s+=>[\\s\\S]*?_\\s+=>\\s+return\\s+Err\\(malformed\\(\\)\\),"
+        "PLACED rides only on a continuing frame's variant byte (R79 §3.1)": "\\[GENESIS\\]\\s+=>\\s+\\(false,\\s+false,\\s+false\\),\\s*\\[CONTINUING\\]\\s+=>\\s+\\(true,\\s+false,\\s+false\\),\\s*\\[variant\\]\\s+if\\s+variant\\s+==\\s+CONTINUING\\s+\\|\\s+PLACED\\s+=>\\s+\\(true,\\s+true,\\s+false\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-proof/src/frame/codec.rs"
+      ],
+      "require": {
+        "a header carries at most one commitment, and a restore commitment only untimed (R79 §3.1)": "let\\s+commitment\\s+=\\s+match\\s+bytes\\.split_first\\(\\)\\s+\\{\\s+None\\s+=>\\s+None,\\s+Some\\(\\(\\&RESTORE,\\s+digest\\)\\)\\s+if\\s+time\\s+==\\s+PlacedTime::Untimed\\s+=>\\s+Some\\(PlacedCommitment::Restore\\(digest\\.try_into\\(\\)\\.map_err\\(\\|_\\|\\s+malformed\\(\\)\\)\\?\\)\\),\\s+Some\\(\\(\\&kind,\\s+digest\\)\\)\\s+if\\s+matches!\\(kind,\\s+MARK\\s+\\|\\s+XACT\\)\\s+=>\\s+Some\\(PlacedCommitment::Control\\(ControlCommitment\\s+\\{\\s+kind:\\s+if\\s+kind\\s+==\\s+MARK\\s+\\{\\s+ControlKind::Mark\\s+\\}\\s+else\\s+\\{\\s+ControlKind::Xact\\s+\\},\\s+digest:\\s+digest\\.try_into\\(\\)\\.map_err\\(\\|_\\|\\s+malformed\\(\\)\\)\\?,\\s+\\}\\)\\),\\s+_\\s+=>\\s+return\\s+Err\\(malformed\\(\\)\\),\\s+\\};"
       }
     }
   ]

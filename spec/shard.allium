@@ -839,6 +839,8 @@ entity HomePrefixPublication {
 -- A Prepare without capacity is refused.
 -- The Home checkpoint preserves the recorded capacity through trim and merge.
 -- Before its first local Prepare an admitted Home reopens with the base writer.
+-- Before its first local Prepare the admitted Home delegates writes, scoped transactions, erasure, lifecycle, reads, replay and flush to the base pipeline with the placed codecs installed.
+-- The first Split supplies the capacity to the same writer turn that publishes Prepare.
 -- A surviving Home reopened in the prepared prefix resumes the first split at that capacity and refuses a request to grow it.
 -- Home publishes the rows below the first Prepare and applies the Prepare at rest.
 -- It resumes the lanes after the Prepare.

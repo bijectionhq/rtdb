@@ -76,7 +76,7 @@ impl Forks<'_> {
         ).await?;
         publication.keys.publish().await?;
         if let Some(registers) = &seat_log.scoped_heads {
-            registers.publish_last_restore(&seat_log.db, &last_restore).await.map_err(log_anomaly)?;
+            registers.publish_last_restore(&seat_log.db, &last_restore).await?;
         }
         Ok(())
     }
@@ -197,7 +197,7 @@ impl Forks<'_> {
                 ).await?;
                 publication.keys.publish().await?;
                 if let Some(registers) = &seat_log.scoped_heads {
-                    registers.publish_last_restore(&seat_log.db, &last_restore).await.map_err(log_anomaly)?;
+                    registers.publish_last_restore(&seat_log.db, &last_restore).await?;
                 }
             }
             let seat_log = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log.clone();
@@ -373,6 +373,7 @@ impl Forks<'_> {
                 }
             }
         }
+        let mut private = None;
         let (frame, accepted, restore_opening) = match &recovered {
             Some((segment, _, frame)) => {
                 let batch = log.segments.plain_batch(segment, at).await.map_err(log_anomaly)?;
@@ -450,7 +451,11 @@ impl Forks<'_> {
                     epoch: WriterEpoch(scope.successor_epoch), witnessed: Vec::new(), fork: None, sections, coordinates: Default::default(),
                     record: Record::Beacon,
                 };
-                let frame = self.database.db_log.encode(at, self.database.state().stream, &mut entry).await?;
+                self.drop_parked_restore_segment(log, &base).await?;
+                let seat = Self::reserve_restore_segment(log, working.version, at).await?;
+                let frame_log = self.restore_frame_log(log, seat.1.segment(), entry.epoch);
+                let frame = self.seal_restore_entry(&frame_log, at, &mut entry).await?;
+                private = Some(seat);
                 let restore_opening = frame.restore_opening.ok_or_else(invalid_restore)?;
                 (frame.record, frame.accepted, restore_opening)
             }
@@ -479,10 +484,12 @@ impl Forks<'_> {
         state.apply(at, entry, charge).await?;
         state.read_back(stored, digest);
 
-        self.drop_parked_restore_segment(log, &base).await?;
         let (hot, segment, keeper_chain) = match recovered {
-            Some((segment, chain, _)) => (working, segment, chain),
-            None => Self::commit_restore_frame(log, working, at, frame, hold_gate.as_deref(), retry).await?,
+            Some((segment, chain, _)) => {
+                self.drop_parked_restore_segment(log, &base).await?;
+                (working, segment, chain)
+            }
+            None => Self::commit_restore_frame(log, private.ok_or_else(invalid_restore)?, at, frame, hold_gate.as_deref(), retry).await?,
         };
         let seal = {
             let _restore = log.scope_restore_register();
@@ -612,6 +619,7 @@ impl Forks<'_> {
                 }
             }
         }
+        let mut private = None;
         let (frame, accepted) = if let Some((segment, _, frame)) = &recovered {
             let batch = log.segments.plain_batch(segment, at).await.map_err(log_anomaly)?;
             let accepted = self.database.db_log.open_frame(at, frame, segment, &batch).await
@@ -625,6 +633,9 @@ impl Forks<'_> {
             let birth_version = self.database.head().meta.inherited_birth_version();
             let first = self.database.prepare_birth_append(&cold, birth_version, time, parked.is_none()).await?;
             let stream = self.database.state().stream;
+            self.drop_parked_restore_segment(log, base).await?;
+            let seat = Self::reserve_restore_segment(log, working.version, at).await?;
+            let frame_log = self.restore_frame_log(log, seat.1.segment(), entry.epoch);
             let frame = if let Some(first) = first {
                 if matches!(first, rtdb_tx::log_entry::GenesisAppend::Forked { .. })
                     && let Some(admission) = self.database.head().meta.inherited_birth_admission()?
@@ -633,10 +644,11 @@ impl Forks<'_> {
                     sections.push(rtdb_value::schema::Framed::encode(&admission)?.into_untyped());
                     entry.sections = rtdb_history::Entry::new(sections)?;
                 }
-                self.database.db_log.encode_genesis(at, stream, &mut entry, &first).await?
+                frame_log.encode_genesis(at, stream, &mut entry, &first).await?
             } else {
-                self.database.db_log.encode(at, stream, &mut entry).await?
+                self.seal_restore_entry(&frame_log, at, &mut entry).await?
             };
+            private = Some(seat);
             (frame.record, frame.accepted)
         };
         let (entry, charge) = self.database.db_log.decode_charged(at, &accepted)?;
@@ -649,10 +661,12 @@ impl Forks<'_> {
         state.make_resident(at, &entry).await?;
         state.apply(at, entry, charge).await?;
         state.read_back(stored, digest);
-        self.drop_parked_restore_segment(log, base).await?;
         let (hot, segment, keeper_chain) = match recovered {
-            Some((segment, chain, _)) => (working, segment, chain),
-            None => Self::commit_restore_frame(log, working, at, frame, gate.as_deref(), scope.retry_digest).await?,
+            Some((segment, chain, _)) => {
+                self.drop_parked_restore_segment(log, base).await?;
+                (working, segment, chain)
+            }
+            None => Self::commit_restore_frame(log, private.ok_or_else(invalid_restore)?, at, frame, gate.as_deref(), scope.retry_digest).await?,
         };
         let seal = {
             let _restore = log.scope_restore_register();
@@ -859,14 +873,46 @@ impl Forks<'_> {
         }
     }
 
+    /// The singleton header binds the private segment reserved for this restore.
+    fn restore_frame_log(&self, log: &DatabaseLog, segment: &SegmentRef, epoch: WriterEpoch) -> rtdb_log::segment_log::SegmentLog {
+        let monotonic = self.database.monotonic();
+        self.database.db_log.seated(rtdb_log::segment_log::SeatedLog {
+            log: log.clone(),
+            writer: std::sync::Arc::new(rtdb_log::seat::Seat::reading(segment.clone(), Vec::new(), move || monotonic.now().into_std())),
+            epoch,
+            witnessed: Default::default(),
+        })
+    }
+
+    async fn seal_restore_entry(
+        &self, log: &rtdb_log::segment_log::SegmentLog, at: Lsn, entry: &mut Entry<Record>,
+    ) -> Result<rtdb_log::segment_log::PreparedFrame> {
+        let state = self.database.state();
+        let stream = state.stream;
+        match self.database.options.plane.continuing_appender(&state.transactions.head().meta) {
+            Some(appender) => {
+                let segment = log.seat().ok_or_else(rtdb_log::no_writer)?.segment().id;
+                appender.append(log, segment, at, stream, entry).await
+            }
+            None => log.encode(at, stream, entry).await,
+        }
+    }
+
+    async fn reserve_restore_segment(
+        log: &DatabaseLog, working: HeadVersion, at: Lsn,
+    ) -> Result<(Versioned<Head>, Box<dyn logkeeper_contract::Writer>)> {
+        let Sealed::Hot { head, writer } = log.seal(working, Next::Hot { checkpoint: None, last_allowed: None })
+            .await.map_err(write_anomaly)? else { return Err(invalid_restore()) };
+        if writer.segment().genesis.base != at { return Err(invalid_restore()); }
+        Ok((head, writer))
+    }
+
     async fn commit_restore_frame(
-        log: &DatabaseLog, working: Versioned<Head>, at: Lsn, frame: logkeeper_contract::Record,
+        log: &DatabaseLog, (head, writer): (Versioned<Head>, Box<dyn logkeeper_contract::Writer>),
+        at: Lsn, frame: logkeeper_contract::Record,
         hold_gate: Option<&rtdb_unit_store::crypt::lineage::hold_fence::HoldGate>, retry: [u8; 32],
     ) -> Result<(Versioned<Head>, SegmentRef, [u8; 32])> {
-        let Sealed::Hot { head, writer } = log.seal(working.version, Next::Hot { checkpoint: None, last_allowed: None })
-            .await.map_err(write_anomaly)? else { return Err(invalid_restore()) };
         let segment = writer.segment().clone();
-        if segment.genesis.base != at { return Err(invalid_restore()); }
         // A parked predecessor alone cannot settle a rewind that has already started: the gate is checked on the new
         // stand, after the seal (§2.10-H.19 G11 step 1). A refused rewind leaves its segment fenced empty, and the register
         // returns to its base (step 4).
@@ -906,7 +952,7 @@ impl Forks<'_> {
         self.database.flush_read().register_parked_root(epoch, (root.root_publish.through.0, root.root_publish.root), head).await?;
         if let Some(registers) = &log.scoped_heads {
             registers.expose_restore(&log.db, scope.retry_digest, head.version, evidence, &last_restore, &recorded.encode()?)
-                .await.map_err(log_anomaly)?;
+                .await?;
         }
         Ok(())
     }
@@ -1290,9 +1336,23 @@ impl ForkHistory<'_> {
             return Err(missing_restore_evidence());
         } else {
             let view = self.database.write_view();
-            let evidence = view.cut_evidence(view.cut_lsn(target)?, Some(log)).await?
-                .ok_or_else(|| Anomaly::from_code(crate::errors::SEAL_UNAVAILABLE, "The committed restore cut's seal is pending"))?;
-            if evidence.line(log.facts())?.version.0 != position {
+            let facts = self.database.db_log.facts();
+            let evidence = if self.database.db_log.seat().is_none()
+                && self.database.options.plane.frame_agreement(&head.meta).is_some()
+            {
+                rtdb_log::sealed_frame::find_line_frame(log.database().into(), target, Lsn(1), state.head, facts, |at| {
+                    let view = &view;
+                    async move {
+                        match view.cut_evidence(at, Some(log)).await {
+                            Err(error) if error.code == crate::errors::CUT_UNSEALABLE => Ok(None),
+                            result => result,
+                        }
+                    }
+                }).await?
+            } else {
+                view.cut_evidence(view.cut_lsn(target)?, Some(log)).await?
+            }.ok_or_else(|| Anomaly::from_code(crate::errors::SEAL_UNAVAILABLE, "The committed restore cut's seal is pending"))?;
+            if evidence.line(facts)?.version != target {
                 return Err(invalid_restore());
             }
             Some(RestoreCutProof::Exact(ExactRestoreCut {

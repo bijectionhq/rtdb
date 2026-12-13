@@ -11,11 +11,18 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/log_entry.rs"
+        "rust/crates/shard/src/write/agreement.rs"
       ],
       "require": {
-        "HC3 encodes only the optional line time of the Control Mark": "time: match timed_xact \\{\\s*Some\\(time\\) => time,\\s*None => match &entry\\.record \\{\\s*Record::Shard\\(operation\\) => shard_header_time\\(operation, coordinates\\.stream\\),\\s*Record::Beacon => sections_time\\(&entry\\.sections\\)\\?,\\s*\\},[\\s\\S]*?fn shard_header_time\\([\\s\\S]*?\\{\\s*if stream == FrameStream::Control\\s*&& let ShardRecord::Mark \\{ time_floor: Some\\(time\\), \\.\\. \\} = operation\\s*\\{\\s*return ContinuingTime::Committed\\(rtdb_value::timestamp::Timestamp\\(\\*time\\)\\);\\s*\\}\\s*ContinuingTime::Untimed\\s*\\}",
-        "HC3 replay and record opening accept legacy Untimed and require matching committed time and commitment": "fn agrees_with_shard_header\\([\\s\\S]*?\\(next\\.time == ContinuingTime::Untimed \\|\\| next\\.time == shard_header_time\\(operation, next\\.coordinates\\.stream\\)\\)\\s*&& next\\.commitment == shard_control\\(operation\\)\\.map\\(rtdb_history::frame_header::HeaderCommitment::Control\\)[\\s\\S]*?if let FrameHeader::Continuing\\(next\\) = header\\s*&& !agrees_with_shard_header\\(operation, next, at\\)\\s*\\{\\s*return Err\\(Anomaly::from_code\\(rtdb_log::errors::LOG_CORRUPTED,"
+        "HC3 replay and record opening accept legacy Untimed and require matching committed time and commitment": "fn agrees_with_shard_header\\([\\s\\S]*?\\(next\\.time == PlacedTime::Untimed \\|\\| next\\.time == shard_header_time\\(operation, next\\.coordinates\\.stream\\)\\)\\s*&& next\\.commitment == shard_control\\(operation\\)\\.map\\(PlacedCommitment::Control\\)[\\s\\S]*?if !agrees_with_shard_header\\(operation, next, at\\)\\s*\\{\\s*return Err\\(Anomaly::from_code\\(rtdb_log::errors::LOG_CORRUPTED,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/write/agreement.rs"
+      ],
+      "require": {
+        "HC3 encodes only the optional line time of the Control Mark": "time: match timed_xact \\{\\s*Some\\(time\\) => time,\\s*None => match &entry\\.record \\{\\s*Record::Shard\\(operation\\) => shard_header_time\\(operation, coordinates\\.stream\\),\\s*Record::Beacon => placed_time\\(sections_time\\(&entry\\.sections\\)\\?\\)\\?,\\s*\\},[\\s\\S]*?fn shard_header_time\\([\\s\\S]*?\\{\\s*if stream == FrameStream::Control\\s*&& let ShardRecord::Mark \\{ time_floor: Some\\(time\\), \\.\\. \\} = operation\\s*\\{\\s*return PlacedTime::Committed\\(rtdb_value::timestamp::Timestamp\\(\\*time\\)\\);\\s*\\}\\s*PlacedTime::Untimed\\s*\\}"
       }
     },
     {
@@ -31,7 +38,7 @@
         "rust/crates/shard-proof/src/frame.rs"
       ],
       "require": {
-        "HC3 keeps sealed Control time out of the recovered batch time": "fn fence_time\\(&self, frame: &VerifiedOpening\\) -> Result<FenceTime> \\{[\\s\\S]*?return AlignedFacts\\.fence_time\\(frame\\);[\\s\\S]*?if placed\\.coordinates\\.stream != FrameStream::Home \\{\\s+return Ok\\(FenceTime::Skip\\);\\s+\\}[\\s\\S]*?PlacedTime::Committed\\(time\\) => FenceTime::Batch\\(time\\.0\\),"
+        "HC3 keeps sealed Control time out of the recovered batch time": "fn fence_time\\(&self, frame: &VerifiedOpening\\) -> Result<FenceTime> \\{[\\s\\S]*?return AlignedFacts\\.fence_time\\(frame\\)\\s*\\};[\\s\\S]*?if placed\\.coordinates\\.stream == FrameStream::Control \\{\\s+return Ok\\(FenceTime::Skip\\);\\s+\\}[\\s\\S]*?PlacedTime::Committed\\(time\\) => FenceTime::Batch\\(time\\.0\\),"
       }
     },
     {

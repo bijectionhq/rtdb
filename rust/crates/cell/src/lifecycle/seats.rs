@@ -1450,8 +1450,8 @@ impl Seats {
         self.writer_for(db)?.writer().edit_census_register(declaration).await
     }
 
-    /// Splits `db`'s shards on the writer this node holds (SHARD-v2 R4): the shard runtime is started by the one constructor,
-    /// [`rtdb_writer::WriterHandle::start_shards_with`], if the database still runs one shard, then the receiver is placed.
+    /// Splits `db`'s shards on the writer this node holds (SHARD-v2 R4).
+    /// The first Split supplies the capacity persisted by Prepare in the same writer turn.
     pub async fn split_shards(&self, db: Db, split: &ShardSplit) -> Result<(u64, u64)> {
         use rtdb_format::log_record::shard::ShardId;
         let places = split.place_ranges()?;
@@ -1459,9 +1459,8 @@ impl Seats {
             .ok_or_else(|| Anomaly::from_code(crate::errors::SHARD_TOPOLOGY, "A database runs at least one shard"))?;
         let serving = self.writer_for(db)?;
         let writer = serving.writer();
-        writer.start_shards_with(shards).await?;
         let handoff = writer
-            .split_shard_to(ShardId(split.giver), ShardId(split.receiver), places, split.node.clone())
+            .split_shard_to(ShardId(split.giver), ShardId(split.receiver), places, split.node.clone(), shards)
             .await?;
         Ok((handoff.place.0, handoff.epoch))
     }

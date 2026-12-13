@@ -11,11 +11,18 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/log_entry.rs"
+        "rust/crates/shard/src/write/agreement.rs"
       ],
       "require": {
-        "A Void opens on the coordinator data stream above the decision slot": "if let ShardRecord::Xact \\{ v, coordinator, outcome: XactOutcome::Void, \\.\\. \\} = operation\\s*&& !\\(next\\.placed && next\\.coordinates\\.stream != FrameStream::Control\\s*&& next\\.coordinates\\.stream\\.ordinal\\(\\) == coordinator\\.0\\s*&& v\\.checked_add\\(1\\)\\.is_some_and\\(\\|decision\\| next\\.coordinates\\.version\\(at\\)\\.is_ok_and\\(\\|version\\| version\\.0 > decision\\)\\)\\)\\s*\\{\\s*return false;",
-        "The protected and plain decoders both validate the Void header at the recorded position": "decode_body\\(\\&framed\\.record, \\&header, at\\)\\?[\\s\\S]*?decode_body\\(\\&framed\\.record, header, at\\)\\?[\\s\\S]*?Record::Shard\\(operation @ ShardRecord::Xact \\{ outcome: XactOutcome::Void, \\.\\. \\}\\) => \\{\\s*if !matches!\\(header, FrameHeader::Continuing\\(next\\) if agrees_with_shard_header\\(operation, next, at\\)\\)"
+        "The protected and plain decoders both validate the Void header at the recorded position": "Record::Shard\\(operation\\s+@\\s+ShardRecord::Xact\\s+\\{\\s+outcome:\\s+XactOutcome::Void,\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+\\{\\s+if\\s+!agrees_with_shard_header\\(operation,\\s+next,\\s+at\\)\\s+\\{[\\s\\S]*?fn\\s+decode_body\\(\\&self,\\s+at:\\s+Lsn,\\s+header:\\s+\\&FrameHeader,\\s+bytes:\\s+\\&\\[u8\\]\\)\\s+\\->\\s+Result<OpenedBody>\\s+\\{\\s+strict_body\\(bytes,\\s+header,\\s+at\\)\\s+\\}[\\s\\S]*?let\\s+body\\s+=\\s+decode_placed_body\\(\\&framed\\.record,\\s+\\&next,\\s+at\\)\\?;[\\s\\S]*?Some\\(next\\)\\s+=>\\s+decode_placed_body\\(bytes,\\s+\\&next,\\s+at\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/write/agreement.rs"
+      ],
+      "require": {
+        "A Void opens on the coordinator data stream above the decision slot": "if let ShardRecord::Xact \\{ v, coordinator, outcome: XactOutcome::Void, \\.\\. \\} = operation\\s*&& !\\(next\\.placed && next\\.coordinates\\.stream != FrameStream::Control\\s*&& next\\.coordinates\\.stream\\.ordinal\\(\\) == coordinator\\.0\\s*&& v\\.checked_add\\(1\\)\\.is_some_and\\(\\|decision\\| next\\.coordinates\\.version\\(at\\)\\.is_ok_and\\(\\|version\\| version\\.0 > decision\\)\\)\\)\\s*\\{\\s*return false;"
       }
     },
     {

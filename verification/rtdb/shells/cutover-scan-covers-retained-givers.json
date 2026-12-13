@@ -28,7 +28,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/log_entry.rs"
+        "rust/crates/shard/src/write/agreement.rs"
       ],
       "require": {
         "only Home's data stream carries the marker: a sealed owner never gets one (R87 X.37.4 point 4)": "if matches!\\(&entry\\.record, Record::Shard\\(ShardRecord::CutoverChecked \\{ \\.\\. \\}\\)\\)\\s*&& \\(coordinates\\.stream != FrameStream::Home \\|\\| !entry\\.sections\\.is_empty\\(\\)\\)"

@@ -1,5 +1,7 @@
 //! Lets the placement caller wait on Home while the writer continues dispatching.
 
+use std::num::NonZeroU32;
+
 use rtdb_writer::{WriterCore, WriterHandle, plane::{PlaneAnswer, PlaneRequest}};
 
 use super::{PlacementArm, PlacementRequest, Sharded, ShardedCore, finish_merge_shard, finish_split_shard};
@@ -9,7 +11,7 @@ use rtdb_format::log_record::shard::{PlaceRange, ShardId};
 use rtdb_value::{coord::Version, error::Result};
 
 enum Request {
-    Split { receiver: ShardId, places: Vec<PlaceRange> },
+    Split { giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>, capacity: Option<NonZeroU32> },
     FinishSplit { giver: ShardId, receiver: ShardId, node: Option<String>, arm: PlacementArm },
     Merge(ShardId),
     FinishMerge { shard: ShardId, arm: PlacementArm },
@@ -28,10 +30,24 @@ async fn ask(writer: &WriterHandle, request: Request) -> Result<Answer> {
 }
 
 impl Sharded {
-    pub(crate) async fn placement_control(core: &mut WriterCore, request: PlaneRequest) -> Result<PlaneAnswer> {
+    pub(crate) async fn placement_control(config: &crate::ShardPlane, core: &mut WriterCore, request: PlaneRequest) -> Result<PlaneAnswer> {
         let request = request.downcast::<Request>().map_err(|_| no_runtime())?;
         let answer = match *request {
-            Request::Split { receiver, places } => {
+            Request::Split { giver, receiver, places, capacity } => {
+                if let Some(recorded) = core.sharded().and_then(|running| running.placement().capacity())
+                    && capacity.is_some_and(|asked| asked > recorded)
+                {
+                    return Err(rtdb_value::error::Anomaly::from_code(crate::errors::RUNTIME_RUNNING,
+                        "Home's Prepare recorded fewer shards than asked"));
+                }
+                if core.sharded().is_none() {
+                    let capacity = capacity.unwrap_or_else(|| core.requested_shard_capacity());
+                    if giver != ShardId::HOME || receiver == ShardId::HOME || receiver.0 >= capacity.get() {
+                        return Err(rtdb_value::error::Anomaly::from_code(crate::errors::FIRST_SPLIT_UNSCANNED,
+                            "A database's first split gives home's places to a configured receiver"));
+                    }
+                    super::prepare_first_split(core, config, capacity, receiver, &places).await?;
+                }
                 Answer::PlacementWaiting(core.sharded_or_refuse()?.request_split_arm(receiver, places))
             }
             Request::FinishSplit { giver, receiver, node, arm } => {
@@ -57,8 +73,10 @@ impl Sharded {
         Ok(Box::new(answer))
     }
 
-    pub(crate) async fn split_control(writer: &WriterHandle, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>, node: Option<String>) -> Result<Handoff> {
-        let Answer::PlacementWaiting(request) = ask(writer, Request::Split { receiver, places }).await? else {
+    pub(crate) async fn split_control(
+        writer: &WriterHandle, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>, node: Option<String>, capacity: Option<NonZeroU32>,
+    ) -> Result<Handoff> {
+        let Answer::PlacementWaiting(request) = ask(writer, Request::Split { giver, receiver, places, capacity }).await? else {
             return Err(no_runtime());
         };
         let mut arm = request.admit().await?;

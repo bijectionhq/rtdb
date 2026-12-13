@@ -5,8 +5,8 @@
         "rust/crates/shard/src/multi/xacts/cutover.rs"
       ],
       "require": {
-        "The read-only scanner uses the selected Home prefix": "databases\\.scan_cutover_open\\(\\(home, end\\), \\(placement, checkpoint\\), masking_mark, BTreeSet::new\\(\\), OpenMode::ReadOnly\\)\\.await\\?;",
-        "A sealed opening opens the selected prefix without a running reader": "None => \\{\\s*selected = if end == Lsn\\(0\\) \\{ SegmentLog::new\\(log\\.database\\(\\)\\) \\} else \\{ databases\\.cutover_prefix\\(log\\.clone\\(\\), end\\)\\.await\\? \\};\\s*&selected"
+        "The read-only scanner uses the selected Home prefix": "databases\\.scan_cutover_open\\(\\(&home, end\\), \\(placement, checkpoint\\), masking_mark, BTreeSet::new\\(\\), OpenMode::ReadOnly\\)\\.await\\?;",
+        "A sealed opening opens the selected prefix without a running reader": "None\\s+if\\s+end\\s+==\\s+Lsn\\(0\\)\\s+=>\\s+SegmentLog::new\\(log\\.database\\(\\)\\),\\s+None\\s+=>\\s+databases\\.cutover_prefix\\(log\\.clone\\(\\),\\s+end\\)\\.await\\?,"
       }
     }
   ]

@@ -30,7 +30,7 @@ fn empty() -> Part { Part::new(Vec::new(), Vec::new(), None).unwrap() }
 async fn two_shards(cell: &Cell) -> (WriterHandle, PublicationAdmission, PublicationId) {
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
-    ShardPlane::default().start(&mut writer, NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, NonZeroU32::new(2).unwrap()).await.unwrap();
     let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
     let id = PublicationId { database: LogId::of(DatabaseId(*DATABASE.as_bytes())), principal: [3; 32], key: vec![4; 16] };
     (WriterHandle::fixture(writer), admission, id)

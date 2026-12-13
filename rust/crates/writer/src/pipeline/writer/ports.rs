@@ -820,7 +820,6 @@ impl WriterHandle {
     /// Starts shard ownership under the same ordering as cursor-pin admission.
     pub async fn start_shards_with(&self, shards: std::num::NonZeroU32) -> Result<()> {
         self.call_control(|reply| WriterControl::StartShards { shards, reply }).await?;
-        self.set_plane_running(shards.get() > 1);
         Ok(())
     }
 

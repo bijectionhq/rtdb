@@ -238,7 +238,7 @@ pub fn malformed() -> Anomaly {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use logkeeper_contract::{
         CellId, DbId, DbRef, FeedKey, KeeperId, LOG_FORMAT, Member, NodeId, Predecessor,
         Signer, Zone, plain_root,
@@ -252,7 +252,7 @@ mod tests {
 
     use super::*;
 
-    fn test_genesis(signer: &Signer, base: Lsn) -> SegmentGenesis {
+    pub(crate) fn test_genesis(signer: &Signer, base: Lsn) -> SegmentGenesis {
         let members = (1..=3)
             .map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("euw1-az{id}")).unwrap() })
             .collect();
@@ -351,7 +351,7 @@ mod tests {
                 time: ContinuingTime::Untimed,
                 coordinates: FrameCoordinates::default(),
                 digest: hiding_digest(&[2; 32], b"beacon"),
-                placed: false, commitment: None,
+                commitment: None,
             }),
             record_leaf: record_leaf(&[2; 32], b"beacon"),
         };
@@ -409,28 +409,22 @@ mod tests {
     fn a_seal_pack_preserves_a_timed_control_mark_across_decreasing_physical_times() {
         use crate::sealed_frame::SealedFrames;
         use crate::segment_log::commitment::{StoredFrame, frame_digest};
-        use rtdb_history::frame_header::{ControlCommitment, ControlKind, FrameStream, HeaderCommitment};
-        use rtdb_value::timestamp::Timestamp;
-
         let signer = Signer::generate().unwrap();
         let genesis = test_genesis(&signer, Lsn(1));
-        let mark = FrameOpening {
-            header: FrameHeader::Continuing(ContinuingHeader { segment: genesis.id(), idle_rounds: Vec::new(),
-                time: ContinuingTime::Committed(Timestamp(20)),
-                coordinates: FrameCoordinates { stream: FrameStream::Control, offset: 3, ordinal: 0 },
-                digest: [1; 32], placed: true,
-                commitment: Some(HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: [2; 32] })),
-            }),
-            record_leaf: [3; 32],
+        let header = |digest: [u8; 32], flags, time: i64, offset: u64| {
+            let mut bytes = vec![10, 0x81];
+            bytes.extend(genesis.id().0.to_be_bytes());
+            bytes.extend(digest);
+            bytes.push(flags);
+            bytes.extend(time.to_be_bytes());
+            bytes.extend(offset.to_be_bytes());
+            bytes
         };
-        let home = FrameOpening {
-            header: FrameHeader::Continuing(ContinuingHeader { segment: genesis.id(), idle_rounds: Vec::new(),
-                time: ContinuingTime::Committed(Timestamp(10)),
-                coordinates: FrameCoordinates::aligned(1),
-                digest: [4; 32], placed: true, commitment: None,
-            }),
-            record_leaf: [5; 32],
-        };
+        let mut mark = header([1; 32], 0x19, 20, 3);
+        mark.push(0x13);
+        mark.extend([2; 32]);
+        let mark = FrameOpening { header: FrameHeader::decode(&mark).unwrap(), record_leaf: [3; 32] };
+        let home = FrameOpening { header: FrameHeader::decode(&header([4; 32], 0x11, 10, 1)).unwrap(), record_leaf: [5; 32] };
         let openings = [mark, home];
         let commits = openings.iter().map(|opening| opening.commitment().unwrap());
         let seal = BatchSeal::sign_batch(&signer, genesis.id(), Lsn(3), Lsn(1), [6; 32], [7; 32],
@@ -445,7 +439,9 @@ mod tests {
         }).collect::<Vec<_>>();
         let exact = SealedFrames::open(WriterSeal { genesis, seal: Some(seal) }, reopened).unwrap().take(Lsn(2)).unwrap();
         exact.verify().unwrap();
-        assert_eq!(exact.frame.opening.header.system_time(), Some(Timestamp(20)));
+        assert_eq!(exact.frame.opening, openings[0]);
+        assert_eq!(exact.frame.opening.header.system_time().unwrap_err().code,
+            rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED);
 
         let stored = |opening| StoredFrame { opening, ciphertext: b"frame" }.encode().unwrap();
         assert_eq!(frame_digest(&stored(openings[0].clone())).unwrap(), [1; 32]);

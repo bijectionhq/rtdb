@@ -715,7 +715,7 @@ pub fn n1_is_today(history: &History) -> Checked {
         // R79 CR8: no `PLACED` bit and no `HEADER_CONTROL` commitment on a database never placed.
         let header = rtdb_history::frame_header::FrameHeader::decode(&record.header)
             .map_err(|error| Violation::new("F2", format!("the header at log position {} does not decode: {error}", record.lsn.0)))?;
-        if header.placed() || header.control().is_some() {
+        if header.requires_extension() {
             return Err(Violation::new("N=1", format!("the frame at log position {} carries a placed or control header", record.lsn.0)));
         }
         if matches!(record.body, Body::Place { .. }) || record.stream() != ShardId::HOME {

@@ -641,7 +641,7 @@ impl FamilyCapture {
         &self, log: DatabaseLog, family: Uuid, head: Head, epoch: u64, through: Lsn,
     ) -> Result<(Committed, Option<SegmentLog>)> {
         let member = log.database();
-        let (image, reader) = match &head {
+        let (image, mut reader) = match &head {
             Head::Cold(_) => (
                 ColdImage::of_cold_head(&head).ok_or_else(hold_fence::fenced)?,
                 None,
@@ -673,18 +673,20 @@ impl FamilyCapture {
             &image.decode()?,
         )
         .await?;
-        if let Some(reader) = &reader {
-            state = Committed::read_through(
-                reader,
-                &self.catalogs,
-                self.adapter_receipt_retention,
-                through,
-                Some(state),
-            )
-            .await
-            .map_err(|error| match error {
-                ReplayError::Regressed(error) | ReplayError::Failed { error, .. } => error,
-            })?;
+        if let Some(log) = reader.as_mut() {
+            let protection = self.record_keys.protection(member, family);
+            if let Some(agreement) = self.plane.frame_agreement(&state.transactions.head().meta) {
+                *log = log.clone().with_record_protection(Arc::new(protection.with_agreement(agreement)));
+            }
+            state = match Committed::read_through(log, &self.catalogs, self.adapter_receipt_retention, through, Some(state)).await {
+                Err(ReplayError::Extension { at, through, resume }) => {
+                    let agreement = self.plane.frame_agreement(&resume.transactions.head().meta)
+                        .ok_or_else(rtdb_history::frame_header::extension_unsupported)?;
+                    *log = log.clone().with_record_protection(Arc::new(protection.with_agreement(agreement)));
+                    self.plane.continue_replay(log, &self.catalogs, self.adapter_receipt_retention, at, through, *resume).await
+                }
+                result => result,
+            }.map_err(ReplayError::into_anomaly)?;
         }
         if state.head != through {
             return Err(hold_fence::fenced());

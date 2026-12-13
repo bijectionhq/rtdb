@@ -20,16 +20,17 @@ pub use logkeeper_contract::IdentityVerifier;
 use logkeeper_contract::{BatchSeal, Lsn, PlainCommitmentPath, SegmentGenesis, SegmentId};
 use rtdb_value::{cell::CellRange, coord::{Lsn as HomeLsn, Version}, error::Anomaly, timestamp::Timestamp};
 
-use crate::frame_header::{FrameHeader, FrameOpening, FrameStream};
+use crate::frame_header::{FrameHeader, FrameOpening};
 use crate::mark_fold::{
     PlacementLeaf, TrailKind, UndoneLeaf, segment_genesis_digest,
 };
 use crate::evidence::PlacedEvidence;
 use crate::writer_evidence::authenticate_frame;
 
-/// The step a certificate or single-log evidence failed. Every one answers `rtdb.shard/certificate-invalid`.
+/// The step a certificate or single-log evidence failed. The extension refusal identifies a frame that needs its installed interpreter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Invalid {
+    FrameExtensionUnsupported,
     /// A field does not decode.
     Malformed,
     /// A seal does not verify under its genesis, or the frame is not under it.
@@ -78,6 +79,7 @@ pub enum Invalid {
 
 impl Invalid {
     pub fn anomaly(self) -> Anomaly {
+        if self == Self::FrameExtensionUnsupported { return crate::frame_header::extension_unsupported(); }
         Anomaly::from_code(crate::errors::CERTIFICATE_INVALID, format!("The cut evidence fails its check: {self:?}"))
     }
 }
@@ -121,8 +123,7 @@ impl SealedFrame {
         Self::decode_with(segment_id, genesis, seal, header, record_leaf, batch_index, siblings, FrameHeader::decode_genesis)
     }
 
-    /// Opens the wire fields using the installed header decoder.
-    pub fn decode_with<S: AsRef<[u8]>>(
+    fn decode_with<S: AsRef<[u8]>>(
         segment_id: &[u8], genesis: &[u8], seal: &[u8], header: &[u8], record_leaf: &[u8], batch_index: u64, siblings: &[S],
         decode: impl FnOnce(&[u8]) -> rtdb_value::error::Result<FrameHeader>,
     ) -> Result<Self, Invalid> {
@@ -170,10 +171,12 @@ impl SealedFrame {
     pub fn open(&self) -> Result<OpenedFrame, Invalid> {
         let at = self.authenticate()?;
         let header = self.opening.header.clone();
-        if !matches!(header, FrameHeader::Continuing(_)) {
-            return Err(Invalid::Malformed);
+        match &header {
+            FrameHeader::Continuing(_) => {}
+            FrameHeader::Extension { .. } => return Err(Invalid::FrameExtensionUnsupported),
+            FrameHeader::Genesis { .. } => return Err(Invalid::Malformed),
         }
-        let version = header.coordinates().version(at).map_err(|_| Invalid::Malformed)?.0;
+        let version = header.coordinates().and_then(|coordinates| coordinates.version(at)).map_err(|_| Invalid::Malformed)?.0;
         Ok(OpenedFrame {
             at: at.0, version, header,
             database: self.genesis.db.db.0.to_be_bytes(),
@@ -468,12 +471,8 @@ pub fn single_log(frame: &SealedFrame, database: [u8; 16], v: u64) -> Result<u64
 
 fn open_single_log(frame: &SealedFrame, database: [u8; 16], v: u64) -> Result<OpenedFrame, Invalid> {
     let opened = frame.open()?;
-    let coordinates = opened.header.coordinates();
-    if opened.database != database || opened.version != v || coordinates.stream != FrameStream::Home || coordinates.ordinal != 0 {
+    if opened.database != database || opened.version != v {
         return Err(Invalid::SingleLog);
-    }
-    if opened.header.placed() {
-        return Err(Invalid::Downgrade);
     }
     Ok(opened)
 }
@@ -491,7 +490,7 @@ pub fn verify_single_log_owner_cut(
     if state.known_loss.is_some() {
         return Err(Invalid::Downgrade);
     }
-    let line_time = opened.header.system_time();
+    let line_time = opened.header.system_time().map_err(|_| Invalid::FrameExtensionUnsupported)?;
     let (feed_after, owner_page) = match kind {
         ReadKind::OwnerPage { after, owner, witness } => {
             if *after > v { return Err(Invalid::Feed); }
@@ -541,7 +540,7 @@ fn verify_single_log_time_witness(
         let keepers = keepers.ok_or(Invalid::Judge)?;
         opened.header.checked_idle_witness(&sealed.genesis.header(), Lsn(opened.at), keepers).map(Some).ok_or(Invalid::Judge)
     };
-    match (judge.header.system_time(), witness) {
+    match (judge.header.system_time().map_err(|_| Invalid::FrameExtensionUnsupported)?, witness) {
         (Some(time), Some(SingleLogTimeWitness::Judge)) => Ok(Some(time)),
         (None, Some(SingleLogTimeWitness::Judge)) => checked_idle(frame, judge),
         (None, None) => Ok(None),
@@ -551,7 +550,7 @@ fn verify_single_log_time_witness(
                 return Err(Invalid::Feed);
             }
             let timed = open_single_log(owner, database, opened.version)?;
-            match timed.header.system_time() {
+            match timed.header.system_time().map_err(|_| Invalid::FrameExtensionUnsupported)? {
                 Some(time) => Ok(Some(time)),
                 None => checked_idle(owner, &timed),
             }

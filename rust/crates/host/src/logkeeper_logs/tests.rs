@@ -27,6 +27,17 @@ const LIMITS: CellLimits = CellLimits::from_quiet_ms(1000, 1 << 30, 1 << 20);
 #[cfg(feature = "shard")]
 #[tokio::test(start_paused = true)]
 async fn takeover_after_prepare_before_place_recovers_the_last_data_batch_time() {
+    takeover_frame_time(false).await;
+}
+
+#[cfg(feature = "shard")]
+#[tokio::test(start_paused = true)]
+async fn owner_takeover_recovers_committed_pending_and_terminal_batch_time() {
+    takeover_frame_time(true).await;
+}
+
+#[cfg(feature = "shard")]
+async fn takeover_frame_time(owner_only: bool) {
     use logkeeper_contract::{Birth, DbId, DbRef, HeadReads, Heads, NoRoots, Sealed};
     use rtdb_format::log_record::{Record as TxRecord, shard::{LastGrant, ShardId, ShardRecord}};
     use rtdb_history::frame_facts::{AlignedFacts, FrameFacts};
@@ -53,7 +64,8 @@ async fn takeover_after_prepare_before_place_recovers_the_last_data_batch_time()
     let successor = open(3, &PlacedFrameFacts);
     let next = || Next::Hot { checkpoint: None, last_allowed: None };
 
-    for (id, install) in [(51, false), (52, true)] {
+    let cases: &[(u128, bool)] = if owner_only { &[(53, true), (54, true), (55, true)] } else { &[(51, false), (52, true)] };
+    for &(id, install) in cases {
         let db = DbRef { cell: cell.clone(), pool: pool.clone(), db: DbId(id) };
         let born = log.birth(&db, Birth::empty(db.db, Bytes::new())).await.unwrap();
         let Sealed::Hot { head, writer } = log.seal(&db, born.version, next()).await.unwrap()
@@ -82,6 +94,24 @@ async fn takeover_after_prepare_before_place_recovers_the_last_data_batch_time()
                 PlacedTime::Committed(Timestamp(control_time)), true,
                 Some(PlacedCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: fold })), &mark),
         ];
+        let (records, time, digest) = if owner_only {
+            let coordinates = FrameCoordinates {
+                stream: FrameStream::Shard { shard: std::num::NonZeroU32::MIN, epoch: 1, home_epoch: 2 },
+                ..FrameCoordinates::default()
+            };
+            let mut records = vec![record(1, coordinates, PlacedTime::Committed(Timestamp(29)), true, None, b"owner data")];
+            if id >= 54 {
+                records.push(record(2, coordinates, PlacedTime::Pending(Timestamp(31)), true, None, b"owner pending"));
+            }
+            if id == 55 {
+                records.push(record(3, coordinates, PlacedTime::Terminal(rtdb_value::coord::Version(2)), true, None, b"owner terminal"));
+            }
+            let digest = [records.len() as u8; 32];
+            (records, if id == 54 || id == 55 { 31 } else { 29 }, digest)
+        } else {
+            (records, 29, [3; 32])
+        };
+        let through = Lsn(records.len() as u64);
         writer.send(Lsn(1), records).unwrap().await.unwrap();
         drop(writer);
         keepers.drop_beacons(3);
@@ -91,9 +121,10 @@ async fn takeover_after_prepare_before_place_recovers_the_last_data_batch_time()
                 else { panic!("expected a new Home seat") };
             let observed = successor.scoped_heads().read(&db, None).await.unwrap();
             assert_eq!(observed.head.version, head.version);
-            assert_eq!(observed.head.value.recorded(), Lsn(3));
-            assert_eq!(observed.cut.time_micros, Some(29));
-            assert_eq!(observed.cut.frame_digest, Some([3; 32]));
+            assert_eq!(observed.head.value.recorded(), through);
+            // A Pending prefix remains untimed until its Terminal commits.
+            assert_eq!(observed.cut.time_micros, Some(if id == 54 { 29 } else { time }));
+            assert_eq!(observed.cut.frame_digest, Some(digest));
         } else {
             let log = aligned.log().unwrap();
             assert!(log.seal(&db, head.version, next()).await.is_err());

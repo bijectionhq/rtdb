@@ -33,6 +33,6 @@ use pipeline::test_support::cell_logs;
 pub use pipeline::cut_evidence::read_kept_cut;
 pub use pipeline::restore::{BIRTH_EVIDENCE_MISSING, RecordedHeadRestore, RecordedRestore, Restored, kept_fork_at};
 
-mod record_protection;
+pub mod record_protection;
 pub use record_protection::DomainRecordKeys;
 pub mod reclaim;

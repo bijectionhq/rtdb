@@ -110,6 +110,18 @@ impl WriterCore {
             Some(end) => Committed::read_through(&self.db_log, &catalogs, self.options.adapter_receipt_retention, end, previous).await,
             None => Committed::read_head(&self.db_log, &catalogs, self.options.adapter_receipt_retention, previous).await,
         };
+        let result = match result {
+            Err(ReplayError::Extension { at, through, resume }) => {
+                match self.options.plane.frame_agreement(&resume.transactions.head().meta) {
+                    Some(_) => {
+                        self.configure_frame_runtime(&resume.transactions.head().meta);
+                        self.options.plane.continue_replay(&self.db_log, &catalogs, self.options.adapter_receipt_retention, at, through, *resume).await
+                    }
+                    None => Err(ReplayError::Extension { at, through, resume }),
+                }
+            }
+            result => result,
+        };
         self.write_state.writer = writer;
         let replayed = match result {
             Ok(replayed) => replayed,
@@ -123,6 +135,11 @@ impl WriterCore {
 
     fn keep_replayed(&mut self, error: ReplayError) -> Anomaly {
         match error {
+            ReplayError::Extension { resume, .. } => {
+                self.seat.health = Health::Ready(*resume);
+                self.publish_exact_mirror();
+                rtdb_history::frame_header::extension_unsupported()
+            }
             ReplayError::Failed { error, resume } => {
                 self.seat.health = resume.map_or(Health::Unloaded, |resume| Health::Ready(*resume));
                 self.publish_exact_mirror();
@@ -145,5 +162,24 @@ impl WriterCore {
         self.seat.health = Health::Regressed { error: error.clone(), prefix };
         self.clear_exact_mirror();
         error
+    }
+}
+
+pub(super) struct FollowerReplay {
+    pub(super) plane: std::sync::Arc<dyn crate::plane::Plane>,
+    pub(super) protection: std::sync::Arc<crate::record_protection::LogRecordProtection>,
+}
+
+#[async_trait::async_trait]
+impl rtdb_tx::follower::ReplayHandover for FollowerReplay {
+    async fn resume(
+        &self, log: &mut rtdb_log::segment_log::SegmentLog, catalogs: &rtdb_fold_persisted::catalog::roots::Catalogs,
+        retention: std::time::Duration, at: Lsn, through: Lsn, prefix: Committed,
+    ) -> std::result::Result<Committed, ReplayError> {
+        let Some(agreement) = self.plane.frame_agreement(&prefix.transactions.head().meta) else {
+            return Err(ReplayError::Extension { at, through, resume: Box::new(prefix) });
+        };
+        *log = log.clone().with_record_protection(std::sync::Arc::new(self.protection.with_agreement(agreement)));
+        self.plane.continue_replay(log, catalogs, retention, at, through, prefix).await
     }
 }

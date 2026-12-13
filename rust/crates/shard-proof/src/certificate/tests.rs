@@ -9,13 +9,14 @@ use logkeeper_contract::{
 use logkeeper_contract::{BatchSeal, Lsn, SegmentGenesis, SegmentId};
 use rtdb_history::certificate::*;
 use rtdb_history::frame_header::{
-    ContinuingHeader, ContinuingTime, ControlCommitment, FrameCoordinates, FrameHeader, FrameOpening, HeaderCommitment, xact_control_digest,
+    ControlCommitment, FrameCoordinates, FrameHeader, FrameOpening, xact_control_digest,
 };
 use rtdb_history::mark_fold::{Incarnation, Restoring, SegmentEntry, TableLeaf, TenureRow, segment_genesis_digest};
 use rtdb_history::merkle::{Peaks, RangeProof};
 use rtdb_value::coord::Version;
 
 use super::*;
+use crate::{PlacedCommitment, PlacedFrameHeader, PlacedTime};
 use crate::proof::*;
 
 /// A placed owner page's witness as a base request carries it.
@@ -46,9 +47,9 @@ fn genesis(signer: &Signer, db: u128) -> SegmentGenesis {
 }
 
 /// The frame at log position `at` of `db`, alone in its batch, under `signer`'s Exact seal.
-fn sealed(signer: &Signer, db: u128, at: u64, header: ContinuingHeader) -> SealedFrame {
+fn sealed(signer: &Signer, db: u128, at: u64, header: PlacedFrameHeader) -> SealedFrame {
     let genesis = genesis(signer, db);
-    let opening = FrameOpening { header: FrameHeader::Continuing(ContinuingHeader { segment: genesis.id(), ..header }), record_leaf: [at as u8; 32] };
+    let opening = FrameOpening { header: FrameHeader::decode(&PlacedFrameHeader { segment: genesis.id(), ..header }.encode().unwrap()).unwrap(), record_leaf: [at as u8; 32] };
     let commit = opening.commitment().unwrap();
     let root = plain_root(Lsn(at), [commit].into_iter()).unwrap();
     let chain = chain_base(genesis.id());
@@ -57,14 +58,18 @@ fn sealed(signer: &Signer, db: u128, at: u64, header: ContinuingHeader) -> Seale
     SealedFrame { genesis, seal, opening, path }
 }
 
-fn header(version: u64, at: u64, stream: FrameStream, placed: bool, commitment: Option<HeaderCommitment>) -> ContinuingHeader {
-    ContinuingHeader { segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(),
-        time: ContinuingTime::Untimed,
+fn header(version: u64, at: u64, stream: FrameStream, placed: bool, commitment: Option<PlacedCommitment>) -> PlacedFrameHeader {
+    PlacedFrameHeader { segment: logkeeper_contract::SegmentId(0),
+        time: PlacedTime::Untimed,
         coordinates: FrameCoordinates { stream, offset: version as i64 - at as i64, ordinal: 0 },
         digest: [version as u8; 32],
         placed,
         commitment,
     }
+}
+
+fn frame_commitment(frame: &SealedFrame) -> Option<PlacedCommitment> {
+    PlacedFrameHeader::decode(frame.opening.header.extension_bytes().unwrap()).unwrap().commitment
 }
 
 fn shard(shard: u32, epoch: u64, home_epoch: u64) -> FrameStream {
@@ -95,11 +100,11 @@ struct World {
     owner_at: u64,
     owner_version: u64,
     owner_epoch: u64,
-    owner_control: Option<HeaderCommitment>,
-    owner_time: ContinuingTime,
+    owner_control: Option<PlacedCommitment>,
+    owner_time: PlacedTime,
     home_version: u64,
-    home_time: ContinuingTime,
-    judge_time: ContinuingTime,
+    home_time: PlacedTime,
+    judge_time: PlacedTime,
     later_trail: Vec<TrailLeaf>,
 }
 
@@ -126,10 +131,10 @@ impl World {
             owner_version: 55,
             owner_epoch: 3,
             owner_control: None,
-            owner_time: ContinuingTime::Untimed,
+            owner_time: PlacedTime::Untimed,
             home_version: 50,
-            home_time: ContinuingTime::Untimed,
-            judge_time: ContinuingTime::Untimed,
+            home_time: PlacedTime::Untimed,
+            judge_time: PlacedTime::Untimed,
             later_trail: Vec::new(),
         }
     }
@@ -175,14 +180,14 @@ impl World {
 
     fn judge(&self) -> HomeProof {
         let fold = self.fold();
-        let control = HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: fold.digest() });
+        let control = PlacedCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: fold.digest() });
         HomeProof { frame: sealed(&self.home, HOME, self.w, header(self.w, self.w, FrameStream::Home, true, Some(control))), fold }
     }
 
     fn timed_control_judge(&self) -> HomeProof {
         let fold = self.fold();
-        let control = HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: fold.digest() });
-        let header = ContinuingHeader { time: self.judge_time, ..header(self.w, self.w, FrameStream::Control, true, Some(control)) };
+        let control = PlacedCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: fold.digest() });
+        let header = PlacedFrameHeader { time: self.judge_time, ..header(self.w, self.w, FrameStream::Control, true, Some(control)) };
         HomeProof { frame: sealed(&self.home, HOME, self.w, header), fold }
     }
 
@@ -193,7 +198,7 @@ impl World {
 
     fn owner_frame(&self) -> SealedFrame {
         let stream = shard(2, self.owner_epoch, self.home_epoch);
-        let header = ContinuingHeader { time: self.owner_time,
+        let header = PlacedFrameHeader { time: self.owner_time,
             ..header(self.owner_version, self.owner_at, stream, true, self.owner_control.clone()) };
         sealed(&self.owner, self.owner_db, self.owner_at, header)
     }
@@ -215,7 +220,7 @@ impl World {
     }
 
     fn home_evidence(&self) -> OwnerEvidence {
-        let header = ContinuingHeader { time: self.home_time, ..header(self.home_version, self.home_version, FrameStream::Home, true, None) };
+        let header = PlacedFrameHeader { time: self.home_time, ..header(self.home_version, self.home_version, FrameStream::Home, true, None) };
         let frame = sealed(&self.home, HOME, self.home_version, header);
         OwnerEvidence::Sealed(Box::new(SealedOwner { frame, row_at_u: None, segment: None, tenure: None }))
     }
@@ -361,9 +366,9 @@ fn owner_selection() -> Selection {
     Selection { tables: vec![7], windows: vec![CellRange { start: TOP, end: None }] }
 }
 
-fn owner_time_witness(world: &World, version: u64, time: ContinuingTime) -> TimeWitness {
+fn owner_time_witness(world: &World, version: u64, time: PlacedTime) -> TimeWitness {
     let at = world.owner_at - 1;
-    let header = ContinuingHeader { time, ..header(version, at, shard(2, world.owner_epoch, world.home_epoch), true, None) };
+    let header = PlacedFrameHeader { time, ..header(version, at, shard(2, world.owner_epoch, world.home_epoch), true, None) };
     let OwnerEvidence::Sealed(opening) = world.sealed_owner(sealed(&world.owner, world.owner_db, at, header)) else { unreachable!() };
     TimeWitness::OwnerFrame(opening)
 }
@@ -371,7 +376,7 @@ fn owner_time_witness(world: &World, version: u64, time: ContinuingTime) -> Time
 #[test]
 fn owner_page_time_uses_only_a_complete_mark_or_a_timed_frame_of_that_owner() {
     let mut world = World::new();
-    world.judge_time = ContinuingTime::Committed(Timestamp(80));
+    world.judge_time = PlacedTime::Committed(Timestamp(80));
     let check = |version, witness| {
         let mut proof = world.certificate(version);
         proof.judge = world.timed_control_judge();
@@ -385,10 +390,10 @@ fn owner_page_time_uses_only_a_complete_mark_or_a_timed_frame_of_that_owner() {
     assert_eq!(check(59, Some(TimeWitness::Judge)), Err(Invalid::Judge));
     assert_eq!(check(59, None), Ok(None));
     for (version, time, expected) in [
-        (54, ContinuingTime::Committed(Timestamp(72)), Ok(Some(Timestamp(72)))),
-        (54, ContinuingTime::Untimed, Err(Invalid::Judge)),
-        (54, ContinuingTime::Committed(Timestamp(81)), Err(Invalid::Judge)),
-        (60, ContinuingTime::Committed(Timestamp(72)), Err(Invalid::Feed)),
+        (54, PlacedTime::Committed(Timestamp(72)), Ok(Some(Timestamp(72)))),
+        (54, PlacedTime::Untimed, Err(Invalid::Judge)),
+        (54, PlacedTime::Committed(Timestamp(81)), Err(Invalid::Judge)),
+        (60, PlacedTime::Committed(Timestamp(72)), Err(Invalid::Feed)),
     ] {
         assert_eq!(check(59, Some(owner_time_witness(&world, version, time))), expected);
     }
@@ -401,10 +406,10 @@ fn owner_page_time_refuses_an_undone_frame_and_a_frame_at_the_incarnation_marker
     let mut proof = world.certificate(59);
     let mut fold = world.fold();
     fold.incarnation = Incarnation { marker_lsn: 12, cap_version: 54, marker_version: 54 };
-    let control = HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: fold.digest() });
+    let control = PlacedCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: fold.digest() });
     proof.judge = HomeProof { frame: sealed(&world.home, HOME, world.w, header(world.w, world.w, FrameStream::Control, true, Some(control))), fold };
     for (version, expected) in [(54, Invalid::Incarnation), (53, Invalid::Undone)] {
-        let witness = owner_time_witness(&world, version, ContinuingTime::Committed(Timestamp(72)));
+        let witness = owner_time_witness(&world, version, PlacedTime::Committed(Timestamp(72)));
         let kind = ReadKind::PlacedOwnerPage { after: 55, owner: 2, witness: Some(carried(witness)) };
         let mut state = ClientState { incarnation_lsn: HomeLsn(12), ..Default::default() };
         assert_eq!(verify(&proof, database(HOME), 59, &owner_selection(), &kind, &mut state), Err(expected));
@@ -415,18 +420,18 @@ fn owner_page_time_refuses_an_undone_frame_and_a_frame_at_the_incarnation_marker
 fn owner_page_certifies_the_giver_before_the_handoff_and_the_boundary_certifies_the_receiver() {
     let mut world = World::new();
     world.w = 61;
-    world.home_time = ContinuingTime::Committed(Timestamp(71));
+    world.home_time = PlacedTime::Committed(Timestamp(71));
     let receiver = [PlacementLeaf { start: 0, end: None, shard: 0 }];
     let mut trail = world.trail();
     trail.push(TrailLeaf { version: 60, placement: tree_of(&receiver), ..trail[0] });
     let mut fold = world.fold();
     fold.trail = Peaks::of(&trail.iter().map(FoldLeaf::leaf).collect::<Vec<_>>());
-    let control = HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: fold.digest() });
+    let control = PlacedCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: fold.digest() });
     let judge = HomeProof { frame: sealed(&world.home, HOME, world.w, header(world.w, world.w, FrameStream::Control, true, Some(control))), fold };
     let mut giver = world.certificate(59);
     giver.judge = judge.clone();
     giver.at_version = TrailProof { leaves: trail.clone(), proof: prove(&trail, 0, 2) };
-    let timed = owner_time_witness(&world, 54, ContinuingTime::Committed(Timestamp(72)));
+    let timed = owner_time_witness(&world, 54, PlacedTime::Committed(Timestamp(72)));
     let mut state = ClientState::default();
     let selection = owner_selection();
     let verified = verify(&giver, database(HOME), 59, &selection,
@@ -461,7 +466,7 @@ fn a_merged_givers_time_is_checked_under_its_historical_row_and_terminal_fence()
     let mut fold = world.fold();
     fold.trail = Peaks::of(&trail.iter().map(FoldLeaf::leaf).collect::<Vec<_>>());
     fold.owners = tree_of(&retired);
-    let control = HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: fold.digest() });
+    let control = PlacedCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: fold.digest() });
     let mut proof = world.certificate(58);
     proof.judge = HomeProof { frame: sealed(&world.home, HOME, world.w, header(world.w, world.w, FrameStream::Control, true, Some(control))), fold };
     proof.at_version = TrailProof { proof: prove(&trail, 0, 2), leaves: trail };
@@ -470,7 +475,7 @@ fn a_merged_givers_time_is_checked_under_its_historical_row_and_terminal_fence()
     }
     proof.owners[1].evidence = OwnerEvidence::Fenced;
     let at = |version| {
-        let TimeWitness::OwnerFrame(mut frame) = owner_time_witness(&world, version, ContinuingTime::Committed(Timestamp(72))) else { unreachable!() };
+        let TimeWitness::OwnerFrame(mut frame) = owner_time_witness(&world, version, PlacedTime::Committed(Timestamp(72))) else { unreachable!() };
         frame.row_at_u = Some(RowAtU { trail: proof.at_version.clone(), row: proof.owners[1].at_v.clone() });
         ReadKind::PlacedOwnerPage { after: 54, owner: 2, witness: Some(carried(TimeWitness::OwnerFrame(frame))) }
     };
@@ -498,7 +503,7 @@ fn an_old_owner_page_keeps_its_generation_under_a_successors_judge() {
     let mut fold = world.fold();
     fold.trail = Peaks::of(&trail.iter().map(FoldLeaf::leaf).collect::<Vec<_>>());
     fold.owners = tree_of(&current);
-    let control = HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: fold.digest() });
+    let control = PlacedCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: fold.digest() });
     let mut proof = world.certificate(58);
     proof.judge = HomeProof { frame: sealed(&world.home, HOME, world.w, header(world.w, world.w, FrameStream::Control, true, Some(control))), fold };
     proof.at_version = TrailProof { proof: prove(&trail, 0, 2), leaves: trail };
@@ -519,9 +524,9 @@ fn an_old_owner_page_keeps_its_generation_under_a_successors_judge() {
 #[test]
 fn owner_page_judge_time_comes_from_the_sealed_header_and_accepts_a_tie() {
     let mut world = World::new();
-    world.judge_time = ContinuingTime::Committed(Timestamp(80));
-    world.owner_time = ContinuingTime::Committed(Timestamp(80));
-    world.home_time = ContinuingTime::Committed(Timestamp(70));
+    world.judge_time = PlacedTime::Committed(Timestamp(80));
+    world.owner_time = PlacedTime::Committed(Timestamp(80));
+    world.home_time = PlacedTime::Committed(Timestamp(70));
     let mut proof = world.certificate(58);
     proof.judge = world.timed_control_judge();
     let frame = &proof.judge.frame;
@@ -537,9 +542,9 @@ fn owner_page_judge_time_comes_from_the_sealed_header_and_accepts_a_tie() {
 fn owner_page_judge_time_refuses_a_later_owner_or_home_time_before_raising_client_state() {
     for (home_time, owner_time) in [(81, 79), (79, 81)] {
         let mut world = World::new();
-        world.judge_time = ContinuingTime::Committed(Timestamp(80));
-        world.home_time = ContinuingTime::Committed(Timestamp(home_time));
-        world.owner_time = ContinuingTime::Committed(Timestamp(owner_time));
+        world.judge_time = PlacedTime::Committed(Timestamp(80));
+        world.home_time = PlacedTime::Committed(Timestamp(home_time));
+        world.owner_time = PlacedTime::Committed(Timestamp(owner_time));
         let mut proof = world.certificate(58);
         proof.judge = world.timed_control_judge();
         let mut state = ClientState::default();
@@ -634,9 +639,9 @@ fn a_frame_newer_than_the_judge_or_short_of_what_is_owed_is_refused() {
 fn x36_a_control_judge_certifies_below_its_position_and_its_rows_answer_only_through_w() {
     let world = World::new();
     let fold = world.fold();
-    let control = HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: fold.digest() });
+    let control = PlacedCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: fold.digest() });
     let judge = |version: u64, stream, time| HomeProof {
-        frame: sealed(&world.home, HOME, version, ContinuingHeader { time, ..header(version, version, stream, true, Some(control.clone())) }),
+        frame: sealed(&world.home, HOME, version, PlacedFrameHeader { time, ..header(version, version, stream, true, Some(control.clone())) }),
         fold: fold.clone(),
     };
     let at = |proof: HomeProof| {
@@ -644,13 +649,13 @@ fn x36_a_control_judge_certifies_below_its_position_and_its_rows_answer_only_thr
         certificate.judge = proof;
         check(&certificate, 58, &ReadKind::Pinned, &mut ClientState::default())
     };
-    let verified = at(judge(64, FrameStream::Control, ContinuingTime::Untimed)).unwrap();
+    let verified = at(judge(64, FrameStream::Control, PlacedTime::Untimed)).unwrap();
     assert_eq!(verified.w, world.w, "the certified cut is the fold's w, not the judge frame's position");
-    assert_eq!(at(judge(59, FrameStream::Control, ContinuingTime::Untimed)).unwrap_err(), Invalid::Judge,
+    assert_eq!(at(judge(59, FrameStream::Control, PlacedTime::Untimed)).unwrap_err(), Invalid::Judge,
         "a Mark never certifies past its own position");
-    assert_eq!(at(judge(64, FrameStream::Home, ContinuingTime::Untimed)).unwrap_err(), Invalid::Judge,
+    assert_eq!(at(judge(64, FrameStream::Home, PlacedTime::Untimed)).unwrap_err(), Invalid::Judge,
         "only a Control Mark may stand below its position");
-    assert_eq!(at(judge(64, FrameStream::Control, ContinuingTime::Committed(Timestamp(80)))).unwrap_err(), Invalid::Judge,
+    assert_eq!(at(judge(64, FrameStream::Control, PlacedTime::Committed(Timestamp(80)))).unwrap_err(), Invalid::Judge,
         "a Mark below its position carries no line time");
     assert_eq!(refused(&world, world.w + 1, &mut ClientState::default()), Invalid::Judge, "v ≤ fold.w");
 
@@ -701,10 +706,10 @@ fn a_control_mark_judges_the_same_cut_as_a_legacy_home_mark() {
     let mut certificate = world.certificate(58);
     let kind = ReadKind::Pinned;
     let legacy = check(&certificate, 58, &kind, &mut ClientState::default()).unwrap();
-    let control = certificate.judge.frame.opening.header.control().map(HeaderCommitment::Control);
+    let control = frame_commitment(&certificate.judge.frame);
     certificate.judge.frame = sealed(&world.home, HOME, 63, header(60, 63, FrameStream::Control, true, control.clone()));
     assert_eq!(check(&certificate, 58, &kind, &mut ClientState::default()).unwrap(), legacy);
-    assert_eq!(single_log(&certificate.judge.frame, database(HOME), 60), Err(Invalid::SingleLog));
+    assert_eq!(single_log(&certificate.judge.frame, database(HOME), 60), Err(Invalid::FrameExtensionUnsupported));
 
     certificate.judge.frame = sealed(&world.home, HOME, 63, header(61, 63, FrameStream::Control, true, control));
     assert_eq!(check(&certificate, 58, &kind, &mut ClientState::default()), Err(Invalid::Judge));
@@ -721,7 +726,7 @@ fn the_judge_is_a_home_mark_over_its_fold_at_or_above_the_cut() {
     assert_eq!(check(&refolded, 58, &ReadKind::Pinned, &mut ClientState::default()), Err(Invalid::Judge), "a fold the Mark does not name");
     assert_eq!(check(&world.certificate(61), 61, &ReadKind::Pinned, &mut ClientState::default()), Err(Invalid::Judge), "v ≤ w");
     let mut elsewhere = world.certificate(58);
-    let control = world.judge().frame.opening.header.control().map(HeaderCommitment::Control);
+    let control = frame_commitment(&world.judge().frame);
     elsewhere.judge.frame = sealed(&world.home, 9, 60, header(60, 60, FrameStream::Home, true, control));
     assert_eq!(check(&elsewhere, 58, &ReadKind::Pinned, &mut ClientState::default()), Err(Invalid::Judge), "another database's Mark");
 }
@@ -752,7 +757,7 @@ fn an_acknowledgement_is_its_commit_frame_and_a_cross_owner_one_its_xact_opening
     assert_eq!(check(&world.certificate(58), 58, &ReadKind::Ack(AckCommit::Single { shard: 2 }), &mut ClientState::default()), Err(Invalid::Ack));
     let mut cross = World::new();
     cross.owner_version = 56;
-    cross.owner_control = Some(HeaderCommitment::Control(ControlCommitment {
+    cross.owner_control = Some(PlacedCommitment::Control(ControlCommitment {
         kind: ControlKind::Xact, digest: xact_control_digest(Version(55), 2, &[0, 2]),
     }));
     let ack = |participants: Vec<u32>| ReadKind::Ack(AckCommit::Cross { coordinator: 2, participants });
@@ -768,7 +773,7 @@ fn single_log_evidence_is_home_s_unplaced_frame_and_the_embedded_database_has_no
     let judged = |evidence: CutEvidence, state: &mut ClientState| judge(&evidence, database(HOME), 30, &Selection::default(), &ReadKind::Head, state, None);
     assert_eq!(judged(CutEvidence::SingleLog { frame: Box::new(unplaced.clone()) }, &mut state), Ok(Verdict::SingleLog { at: 30 }));
     let placed = sealed(&home, HOME, 30, header(30, 30, FrameStream::Home, true, None));
-    assert_eq!(judged(CutEvidence::SingleLog { frame: Box::new(placed) }, &mut state), Err(Invalid::Downgrade), "a dropped certificate");
+    assert_eq!(judged(CutEvidence::SingleLog { frame: Box::new(placed) }, &mut state), Err(Invalid::FrameExtensionUnsupported), "a dropped certificate");
     let other = sealed(&home, HOME, 31, header(31, 31, FrameStream::Home, false, None));
     assert_eq!(judged(CutEvidence::SingleLog { frame: Box::new(other) }, &mut state), Err(Invalid::SingleLog));
     assert_eq!(judged(CutEvidence::Embedded, &mut state), Ok(Verdict::Embedded));
@@ -953,7 +958,7 @@ fn first_placement_junction_accepts_the_incarnation_of_an_earlier_single_log_res
     world.undone = vec![UndoneLeaf { cap_version: 2, marker_version: 5 }];
     let mut proof = world.certificate(version);
     proof.judge.fold.incarnation = Incarnation { marker_lsn: 7, cap_version: 2, marker_version: 5 };
-    let commitment = HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: proof.judge.fold.digest() });
+    let commitment = PlacedCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: proof.judge.fold.digest() });
     proof.judge.frame = sealed(&world.home, HOME, world.w, header(world.w, world.w, FrameStream::Home, true, Some(commitment)));
     let kind = ReadKind::FeedBoundary { after: version - 1 };
     assert_eq!(check(&proof, version, &kind, &mut ClientState::default()), Err(Invalid::Incarnation));

@@ -124,7 +124,6 @@ impl OwnerPoolResolver for PoolLog {
 #[derive(Clone, Default)]
 pub struct PoolPorts {
     pub head_extension: Option<&'static dyn rtdb_fold_persisted::HeadExtension>,
-    pub frame_extension: Option<&'static dyn rtdb_history::FrameExtension>,
     pub frame_facts: Option<&'static dyn rtdb_history::frame_facts::FrameFacts>,
     /// The writer's sole upward call to report its whole `DueSet` and arm row deadlines (Pass C T16, Amendment 7).
     pub due_reporter: Option<Arc<dyn crate::due::DueReporter>>,
@@ -385,10 +384,9 @@ impl DatabaseOpener {
             shards: std::num::NonZeroU32::MIN,
             plane: self.ports.plane.clone().unwrap_or_else(|| Arc::new(crate::pipeline::plane::NoPlane)),
         };
-        let db_log = SegmentLog::new(db_id).with_record_protection(Arc::new(options.record_keys.protection(db_id, founder)))
-            .with_frame_extension(self.ports.frame_extension)
-            .with_frame_facts(self.frame_facts());
-        WriterCore::open(options, db_log)
+        let protection = options.record_keys.protection(db_id, founder);
+        let db_log = SegmentLog::new(db_id).with_frame_facts(self.frame_facts());
+        WriterCore::open(options, db_log, protection)
     }
 
     /// A database of `db_id` that writes once [`WriterHandle::open_writer`] installs it on a `Hot` head this node's CAS
@@ -409,9 +407,9 @@ impl DatabaseOpener {
     }
 
     /// The record protection `db_id`'s frames are sealed under, which the databases of its shards are sealed under as well.
-    pub async fn record_protection(&self, db_id: Uuid) -> Result<Arc<dyn rtdb_log::segment_log::commitment::RecordProtection>> {
+    pub async fn record_protection(&self, db_id: Uuid) -> Result<crate::record_protection::LogRecordProtection> {
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), db_id).await?;
-        Ok(Arc::new(self.record_keys().protection(db_id, founder)))
+        Ok(self.record_keys().protection(db_id, founder))
     }
 
     /// The durable census fence reader an independently seated owner uses before appending.

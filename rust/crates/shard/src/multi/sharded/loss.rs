@@ -941,7 +941,6 @@ mod tenure_fences {
         use rtdb_fold_persisted::history::PlacedRange;
         use rtdb_format::log_record::shard::PlaceRange;
         use rtdb_store::register::Pool;
-        use rtdb_writer::plane::Plane;
         use uuid::Uuid;
 
         struct UnavailableSeatJournal;
@@ -960,7 +959,7 @@ mod tenure_fences {
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut core = cell.writer(DATABASE, 1).await;
-        crate::ShardPlane::default().start(&mut core, std::num::NonZeroU32::new(2).unwrap()).await?;
+        crate::ShardPlane::default().start_fixture(&mut core, std::num::NonZeroU32::new(2).unwrap()).await?;
         let shard = ShardId(1);
         core.split_shard(ShardId::HOME, shard, vec![PlaceRange::of_cells(1, 5)], None).await?;
         let sharded = core.sharded_or_refuse()?;
@@ -1003,14 +1002,13 @@ mod tenure_fences {
     async fn registered_roots_owner_loss_refuses_a_deregistered_home_listing() {
         use crate::{ShardedCore, test_support::{Cell, DATABASE}};
         use rtdb_format::log_record::shard::PlaceRange;
-        use rtdb_writer::plane::Plane;
 
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut core = cell.writer(DATABASE, 1).await;
         let shard = ShardId(1);
         let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }];
-        crate::ShardPlane::default().start(&mut core, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+        crate::ShardPlane::default().start_fixture(&mut core, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
         core.split_shard(ShardId::HOME, shard, places, None).await.unwrap();
         core.shard_flush().await.unwrap();
 
@@ -1028,12 +1026,11 @@ mod tenure_fences {
         use crate::{ShardedCore, test_support::{Cell, DATABASE}};
         use logkeeper_contract::KeeperId;
         use rtdb_format::log_record::shard::PlaceRange;
-        use rtdb_writer::plane::Plane;
 
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut core = cell.writer(DATABASE, 1).await;
-        crate::ShardPlane::default().start(&mut core, std::num::NonZeroU32::new(3).unwrap()).await.unwrap();
+        crate::ShardPlane::default().start_fixture(&mut core, std::num::NonZeroU32::new(3).unwrap()).await.unwrap();
         for (shard, start) in [(ShardId(1), 0x40), (ShardId(2), 0x80)] {
             let places = vec![PlaceRange::Prefixes { start: [start, 0, 0, 0], end: Some([start + 0x20, 0, 0, 0]) }];
             core.split_shard(ShardId::HOME, shard, places, None).await.unwrap();
@@ -1076,12 +1073,11 @@ mod tenure_fences {
         use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
         use rtdb_history::Entry;
         use rtdb_value::schema::Framed;
-        use rtdb_writer::plane::Plane;
 
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut core = cell.writer(DATABASE, 1).await;
-        crate::ShardPlane::default().start(&mut core, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+        crate::ShardPlane::default().start_fixture(&mut core, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
         cell.at(1_000_000);
         let shard = ShardId(1);
         core.split_shard(ShardId::HOME, shard, vec![PlaceRange::of_cells(1, 5)], None).await.unwrap();

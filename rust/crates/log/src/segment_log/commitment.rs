@@ -35,6 +35,12 @@ pub enum SealHeader<'a> {
 
 #[async_trait::async_trait]
 pub trait RecordProtection: Send + Sync {
+    fn coordinates(&self, header: &FrameHeader) -> Result<FrameCoordinates> { header.coordinates() }
+
+    fn check_opened(&self, header: &FrameHeader, _: Lsn, _: &[u8]) -> Result<()> {
+        header.coordinates().map(drop)
+    }
+
     async fn seal(
         &self, at: Lsn, address: FrameAddress, header: SealHeader<'_>, plain: &[u8],
     ) -> Result<(FrameOpening, Bytes, Option<RestoredRecordOpening>)>;
@@ -63,20 +69,14 @@ impl<'a> StoredFrame<'a> {
     }
 
     pub fn decode(bytes: &'a [u8]) -> Result<Self> {
-        Self::decode_as(bytes, MAGIC, FrameHeader::decode)
+        Self::decode_as(bytes, MAGIC)
     }
 
     pub(super) fn opened(bytes: &'a [u8]) -> Result<(Self, usize)> {
-        Self::opened_with(bytes, FrameHeader::decode)
-    }
-
-    pub(super) fn opened_with(
-        bytes: &'a [u8], decode: impl FnOnce(&[u8]) -> Result<FrameHeader>,
-    ) -> Result<(Self, usize)> {
         let bytes = bytes.strip_prefix(OPENED).ok_or_else(invalid)?;
         let (length, rest) = bytes.split_first_chunk::<4>().ok_or_else(invalid)?;
         let stored_length = u32::from_be_bytes(*length) as usize;
-        Ok((Self::decode_as(rest, &[], decode)?, stored_length))
+        Ok((Self::decode_as(rest, &[])?, stored_length))
     }
 
     pub(super) fn opened_charge(bytes: &[u8]) -> Result<u64> {
@@ -89,11 +89,11 @@ impl<'a> StoredFrame<'a> {
         Ok(frame.opening)
     }
 
-    fn decode_as(bytes: &'a [u8], magic: &[u8], decode: impl FnOnce(&[u8]) -> Result<FrameHeader>) -> Result<Self> {
+    fn decode_as(bytes: &'a [u8], magic: &[u8]) -> Result<Self> {
         let bytes = bytes.strip_prefix(magic).ok_or_else(invalid)?;
         let (length, rest) = bytes.split_first_chunk::<4>().ok_or_else(invalid)?;
         let (opening, ciphertext) = rest.split_at_checked(u32::from_be_bytes(*length) as usize).ok_or_else(invalid)?;
-        Ok(Self { opening: FrameOpening::decode_with(opening, decode)?, ciphertext })
+        Ok(Self { opening: FrameOpening::decode(opening)?, ciphertext })
     }
 
     pub fn encode(&self) -> Result<Bytes> {
@@ -113,6 +113,7 @@ impl<'a> StoredFrame<'a> {
         let overhead = magic.len() + 4 + opening.len();
         let max_overhead = match &self.opening.header {
             FrameHeader::Genesis { .. } => FRAME_OVERHEAD_MAX,
+            FrameHeader::Extension { .. } => CONTINUING_FRAME_OVERHEAD_MAX,
             FrameHeader::Continuing(_) if self.opening.header.idle_witness().is_some() => super::APPEND_BYTES,
             FrameHeader::Continuing(_) => CONTINUING_FRAME_OVERHEAD_MAX,
         };
@@ -134,7 +135,14 @@ pub fn frame_digest(bytes: &[u8]) -> Result<[u8; 32]> {
 }
 
 pub fn verify_opening(segment: &SegmentRef, at: Lsn, record: &Record, batch: &PlainBatch) -> Result<VerifiedOpening> {
-    let opening = StoredFrame::decode(&record.bytes)?.opening;
+    let (_, opening) = verify_stored_frame(segment, at, record, batch)?;
+    Ok(opening)
+}
+
+pub(super) fn verify_stored_frame<'a>(
+    segment: &SegmentRef, at: Lsn, record: &'a Record, batch: &PlainBatch,
+) -> Result<(&'a [u8], VerifiedOpening)> {
+    let StoredFrame { opening, ciphertext } = StoredFrame::decode(&record.bytes)?;
     let path = batch.path(at).ok_or_else(invalid)?;
     let commit = opening.commitment()?;
     if opening.header.segment() != segment.id || commit != record.plain_commit
@@ -147,7 +155,8 @@ pub fn verify_opening(segment: &SegmentRef, at: Lsn, record: &Record, batch: &Pl
     {
         return Err(invalid());
     }
-    VerifiedOpening::verify(at, opening, &segment.genesis, &batch.seal, &path).map_err(|_| invalid())
+    let verified = VerifiedOpening::verify(at, opening, &segment.genesis, &batch.seal, &path).map_err(|_| invalid())?;
+    Ok((ciphertext, verified))
 }
 
 fn invalid() -> Anomaly {
@@ -261,22 +270,15 @@ impl crate::DatabaseLog {
 mod tests {
     use super::*;
     use rtdb_history::{
-        frame_header::{ContinuingHeader, ContinuingTime, ControlCommitment, ControlKind, FrameStream, HeaderCommitment},
         lineage::{Birth, FilterDigest, ForkOrigin, ForkPoint, ForkedBirth, LossStart},
     };
     use rtdb_value::{
         coord::{Cut, DatabaseId, TimedCut, Version},
         timestamp::Timestamp,
     };
-    use std::num::NonZeroU32;
 
     #[test]
     fn stored_and_opened_frames_fit_their_genesis_and_continuing_overhead_bounds() {
-        let coordinates = FrameCoordinates {
-            stream: FrameStream::Shard { shard: NonZeroU32::MIN, epoch: 1, home_epoch: 1 },
-            offset: 1,
-            ordinal: 1,
-        };
         let point = ForkPoint {
             cut: TimedCut { basis: Cut::new([1; 16], u64::MAX), system_time: Timestamp(i64::MAX) },
             filter: Some(FilterDigest([2; 32])),
@@ -285,23 +287,35 @@ mod tests {
             DatabaseId([3; 16]),
             ForkOrigin::SucceedsLoss { lost: DatabaseId([4; 16]), start: LossStart::At(point) },
         ).unwrap());
-        let genesis = FrameHeader::Genesis { segment: logkeeper_contract::SegmentId(0), birth, coordinates, digest: [5; 32] };
-        let continuing = FrameHeader::Continuing(ContinuingHeader { segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(),
-            time: ContinuingTime::Committed(Timestamp(1)),
-            coordinates,
-            digest: [6; 32],
-            placed: true,
-            commitment: Some(HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Xact, digest: [7; 32] })),
-        });
+        let genesis = FrameHeader::Genesis {
+            segment: logkeeper_contract::SegmentId(0), birth, coordinates: FrameCoordinates::aligned(1), digest: [5; 32],
+        };
+        let mut extension = vec![10, 0x81];
+        extension.extend(0_u128.to_be_bytes());
+        extension.extend([6; 32]);
+        extension.push(0x71);
+        extension.extend(1_i64.to_be_bytes());
+        extension.extend(1_u64.to_be_bytes());
+        extension.extend(1_u32.to_be_bytes());
+        extension.extend(1_u64.to_be_bytes());
+        extension.extend(1_u64.to_be_bytes());
+        extension.extend(1_u32.to_be_bytes());
+        extension.push(0x23);
+        extension.extend([7; 32]);
+        let continuing = FrameHeader::decode(&extension).unwrap();
 
         assert!(FRAME_OVERHEAD_MAX > CONTINUING_FRAME_OVERHEAD_MAX);
-        for (header, max_overhead) in [(genesis, FRAME_OVERHEAD_MAX), (continuing, CONTINUING_FRAME_OVERHEAD_MAX)] {
+        for (header, expected, max_overhead) in [
+            (genesis, FRAME_OVERHEAD_MAX - 24, FRAME_OVERHEAD_MAX),
+            (continuing, CONTINUING_FRAME_OVERHEAD_MAX, CONTINUING_FRAME_OVERHEAD_MAX),
+        ] {
             let frame = StoredFrame { opening: FrameOpening { header, record_leaf: [8; 32] }, ciphertext: b"payload" };
             let stored = frame.encode().unwrap();
             let opened = frame.encode_opened(stored.len()).unwrap();
 
-            assert_eq!(stored.len() - frame.ciphertext.len(), max_overhead - 4);
-            assert_eq!(opened.len() - frame.ciphertext.len(), max_overhead);
+            assert_eq!(stored.len() - frame.ciphertext.len(), expected - 4);
+            assert_eq!(opened.len() - frame.ciphertext.len(), expected);
+            assert!(opened.len() - frame.ciphertext.len() <= max_overhead);
             assert_eq!(StoredFrame::decode(&stored).unwrap().opening, frame.opening);
             let (reopened, stored_length) = StoredFrame::opened(&opened).unwrap();
             assert_eq!(reopened.opening, frame.opening);

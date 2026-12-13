@@ -5,7 +5,7 @@
         "rust/crates/history/src/certificate.rs"
       ],
       "require": {
-        "single-log evidence is home's frame at v and never PLACED (CR5)": "if\\s+opened\\.database\\s+!=\\s+database\\s+\\|\\|\\s+opened\\.version\\s+!=\\s+v\\s+\\|\\|\\s+coordinates\\.stream\\s+!=\\s+FrameStream::Home[\\s\\S]*?if\\s+opened\\.header\\.placed\\(\\)\\s+\\{[\\s\\S]*?return\\s+Err\\(Invalid::Downgrade\\);"
+        "single-log evidence is home's frame at v and never PLACED (CR5)": "let\\s+at\\s+=\\s+self\\.authenticate\\(\\)\\?;\\s+let\\s+header\\s+=\\s+self\\.opening\\.header\\.clone\\(\\);\\s+match\\s+\\&header\\s+\\{\\s+FrameHeader::Continuing\\(_\\)\\s+=>\\s+\\{\\}\\s+FrameHeader::Extension\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+return\\s+Err\\(Invalid::FrameExtensionUnsupported\\),\\s+FrameHeader::Genesis\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+return\\s+Err\\(Invalid::Malformed\\),\\s+\\}[\\s\\S]*?if\\s+opened\\.database\\s+!=\\s+database\\s+\\|\\|\\s+opened\\.version\\s+!=\\s+v\\s+\\{\\s+return\\s+Err\\(Invalid::SingleLog\\);\\s+\\}"
       }
     },
     {

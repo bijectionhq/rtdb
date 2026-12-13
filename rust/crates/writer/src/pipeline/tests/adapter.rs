@@ -2153,7 +2153,7 @@ fn frame_sealed_exactly(exact: Option<rtdb_log::sealed_frame::SealedFrame>, posi
     let exact = exact.expect("the submit's own frame under the seal of the batch holding it");
     exact.verify().expect("the frame opens under its batch's seal");
     let at = exact.position().unwrap();
-    assert_eq!(exact.frame.opening.header.coordinates().version(at).unwrap().0, position, "the submit's own frame");
+    assert_eq!(exact.frame.opening.header.coordinates().unwrap().version(at).unwrap().0, position, "the submit's own frame");
     seals_exactly(Some(exact.witness), position)
 }
 

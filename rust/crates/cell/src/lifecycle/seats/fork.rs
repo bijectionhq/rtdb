@@ -828,6 +828,6 @@ impl Seats {
             return Err(Anomaly::from_code(rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED,
                 "The aligned fork path cannot open an extension frame"));
         }
-        header.coordinates().require_aligned()
+        header.coordinates()?.require_aligned()
     }
 }

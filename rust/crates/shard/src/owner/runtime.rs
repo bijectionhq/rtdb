@@ -144,7 +144,9 @@ impl RuntimeCore for WriterCore {
         let archive = rtdb_writer::cut_evidence::ArchiveSource {
             store: Arc::clone(self.unit_store()), domain: self.options().domain.clone(), units: self.options().units.clone(),
         };
-        let mut segment = SegmentHomeLog::new(self.segment_log().clone(), Arc::clone(self.unit_store()), epoch, head)?
+        let protection = self.stream_protection(&crate::write::agreement::PlacedAgreement);
+        let home_log = self.segment_log().clone().with_record_protection(protection);
+        let mut segment = SegmentHomeLog::new(home_log, Arc::clone(self.unit_store()), epoch, head)?
             .with_hold_gate(self.seated_hold_gate())
             .with_archive(archive.feed(self.options().database, epoch));
         if let Some(seat) = self.segment_log().seat() {
@@ -178,6 +180,7 @@ impl RuntimeCore for WriterCore {
         })?;
         home_writer.reader().install_retention(Version(0), log.installed_epoch()).await;
         // From here home is the one appender of the log.
+        self.bind_stream_agreement(&crate::write::agreement::PlacedAgreement);
         self.start_sharded_reads();
         let factory = ShardFactory {
             home: Arc::clone(&home), shards, buffers: self.buffers(), clock, claims, family,

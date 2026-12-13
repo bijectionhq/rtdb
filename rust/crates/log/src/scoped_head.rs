@@ -386,6 +386,11 @@ impl ScopedHeadRegisters {
         Self { store, source: OnceLock::new(), feed_keys: None, scopes: Arc::default(), facts: &AlignedFacts }
     }
 
+    pub fn with_frame_facts(mut self, facts: &'static dyn FrameFacts) -> Self {
+        self.facts = facts;
+        self
+    }
+
     pub fn bind_log(&self, log: &Arc<Log>, scope: Scope, root_time: Option<RootTime>) {
         let _ = self.source.set(BoundLog { client: Arc::downgrade(log), scope, root_time });
     }
@@ -739,31 +744,31 @@ impl ScopedHeadRegisters {
     pub async fn expose_restore(
         &self, db: &DbRef, retry: [u8; 32], expected: HeadVersion, evidence: RecordedCut,
         last_restore: &LastRestoreEvidence, _restored: &[u8],
-    ) -> ReadResult<()> {
+    ) -> rtdb_value::error::Result<()> {
         let key = head_key(db);
-        let (bytes, tag) = self.store.get(&key).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
+        let (bytes, tag) = self.store.get(&key).await.map_err(read_error).map_err(crate::log_error)?.ok_or_else(|| crate::log_error(Refusal::NotFound))?;
         if !bytes.starts_with(RESTORE_TAG) {
-            let (head, _, _, _, _) = decode(&bytes).ok_or(Refusal::Corrupted)?;
-            return if head.version >= expected { Ok(()) } else { Err(Refusal::Busy) };
+            let (head, _, _, _, _) = decode(&bytes).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;
+            return if head.version >= expected { Ok(()) } else { Err(crate::log_error(Refusal::Busy)) };
         }
-        let pending = PendingRestore::decode(&bytes).ok_or(Refusal::Corrupted)?;
-        let base = pending.base(db).ok_or(Refusal::Corrupted)?;
-        let (working, epoch, cut, raw, last_seal) = decode(pending.working).ok_or(Refusal::Corrupted)?;
+        let pending = PendingRestore::decode(&bytes).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;
+        let base = pending.base(db).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;
+        let (working, epoch, cut, raw, last_seal) = decode(pending.working).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;
         if pending.retry != retry || working.db != *db || working.version != expected
             || working.version <= base.version || !matches!(working.head, Head::Cold(..))
         {
-            return Err(Refusal::Busy);
+            return Err(crate::log_error(Refusal::Busy));
         }
         if base.version.0.checked_add(1) != Some(epoch) || cut != evidence {
-            return Err(Refusal::Corrupted);
+            return Err(crate::log_error(Refusal::Corrupted));
         }
-        let prior = split_birth(pending.working).ok_or(Refusal::Corrupted)?.0;
+        let prior = split_birth(pending.working).ok_or_else(|| crate::log_error(Refusal::Corrupted))?.0;
         let next_restores = encode_restores(prior.restores, db, last_restore, self.facts)?;
         self.write_head(
             &key,
             encode_with_birth(epoch, cut, raw, BirthEvidence { restores: &next_restores, ..prior }, last_seal),
             Condition::Matches(tag),
-        ).await.map_err(read_error)?;
+        ).await.map_err(read_error).map_err(crate::log_error)?;
         Ok(())
     }
 
@@ -796,17 +801,17 @@ impl ScopedHeadRegisters {
     }
 
     /// Publishes an awake restore's evidence into the head register's monotone restore chain.
-    pub async fn publish_last_restore(&self, db: &DbRef, last_restore: &LastRestoreEvidence) -> ReadResult<()> {
+    pub async fn publish_last_restore(&self, db: &DbRef, last_restore: &LastRestoreEvidence) -> rtdb_value::error::Result<()> {
         let key = head_key(db);
         for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
-            let (bytes, tag) = self.store.get(&key).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
+            let (bytes, tag) = self.store.get(&key).await.map_err(read_error).map_err(crate::log_error)?.ok_or_else(|| crate::log_error(Refusal::NotFound))?;
             if bytes.starts_with(RESTORE_TAG) {
-                return Err(Refusal::Busy);
+                return Err(crate::log_error(Refusal::Busy));
             }
-            let (prior, _) = split_birth(&bytes).ok_or(Refusal::Corrupted)?;
-            let (head, epoch, cut, raw, last_seal) = decode(&bytes).ok_or(Refusal::Corrupted)?;
-            if head.db != *db { return Err(Refusal::Corrupted); }
-            if let Some(existing) = decode_restores(db, prior.restores, self.facts).map_err(|_| Refusal::Corrupted)? {
+            let (prior, _) = split_birth(&bytes).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;
+            let (head, epoch, cut, raw, last_seal) = decode(&bytes).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;
+            if head.db != *db { return Err(crate::log_error(Refusal::Corrupted)); }
+            if let Some(existing) = decode_restores(db, prior.restores, self.facts)? {
                 if existing.last == *last_restore { return Ok(()); }
                 if existing.last.marker_position() >= last_restore.marker_position() {
                     return Ok(());
@@ -817,10 +822,10 @@ impl ScopedHeadRegisters {
             match self.write_head(&key, next, Condition::Matches(tag)).await {
                 Ok(_) => return Ok(()),
                 Err(RegisterError::Lost) => continue,
-                Err(error) => return Err(read_error(error)),
+                Err(error) => return Err(crate::log_error(read_error(error))),
             }
         }
-        Err(Refusal::Busy)
+        Err(crate::log_error(Refusal::Busy))
     }
 }
 
@@ -872,6 +877,12 @@ fn visible<'a>(bytes: &'a [u8], restore: Option<&RestoreTurn>) -> Result<(HeadRe
 
 pub fn decode_head_record(bytes: &[u8]) -> Option<HeadRecord> {
     decode(bytes).map(|(record, _, _, _, _)| record)
+}
+
+#[cfg(feature = "test-fixtures")]
+pub fn decode_private_restore_head(bytes: &[u8]) -> Option<HeadRecord> {
+    let pending = PendingRestore::decode(bytes)?;
+    decode_head_record(pending.working)
 }
 
 fn put_option(out: &mut Vec<u8>, present: bool) {
@@ -959,19 +970,19 @@ fn restore_read_error(error: rtdb_value::error::Anomaly) -> rtdb_value::error::A
     if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED { error } else { crate::log_error(Refusal::Corrupted) }
 }
 
-fn encode_restores(prior_bytes: &[u8], db: &DbRef, next: &LastRestoreEvidence, facts: &dyn FrameFacts) -> ReadResult<Vec<u8>> {
-    next.verify(db, facts).map_err(|_| Refusal::Corrupted)?;
-    let existing = decode_restores(db, prior_bytes, facts).map_err(|_| Refusal::Corrupted)?;
+fn encode_restores(prior_bytes: &[u8], db: &DbRef, next: &LastRestoreEvidence, facts: &dyn FrameFacts) -> rtdb_value::error::Result<Vec<u8>> {
+    next.verify(db, facts).map_err(restore_read_error)?;
+    let existing = decode_restores(db, prior_bytes, facts)?;
     if let Some(existing) = &existing {
         if existing.last == *next { return Ok(prior_bytes.to_vec()); }
         if existing.last.marker_position() >= next.marker_position()
             || existing.last.marker_version() >= next.marker_version()
             || next.previous_marker() != Some(existing.last.marker_version())
         {
-            return Err(Refusal::Corrupted);
+            return Err(crate::log_error(Refusal::Corrupted));
         }
     }
-    let sealed_bytes = next.encode(facts).map_err(|_| Refusal::Corrupted)?;
+    let sealed_bytes = next.encode(facts).map_err(restore_read_error)?;
     let mut prior = Vec::new();
     if let Some(existing) = existing {
         for mark in existing.prior.into_iter().chain(std::iter::once(existing.last.mark())) {
@@ -982,8 +993,8 @@ fn encode_restores(prior_bytes: &[u8], db: &DbRef, next: &LastRestoreEvidence, f
             prior.push(mark);
         }
     }
-    let count = u32::try_from(prior.len()).map_err(|_| Refusal::Corrupted)?;
-    let sealed_len = u32::try_from(sealed_bytes.len()).map_err(|_| Refusal::Corrupted)?;
+    let count = u32::try_from(prior.len()).map_err(|_| crate::log_error(Refusal::Corrupted))?;
+    let sealed_len = u32::try_from(sealed_bytes.len()).map_err(|_| crate::log_error(Refusal::Corrupted))?;
     let mut out = Vec::new();
     out.extend_from_slice(&sealed_len.to_be_bytes());
     out.extend_from_slice(&sealed_bytes);
@@ -995,7 +1006,7 @@ fn encode_restores(prior_bytes: &[u8], db: &DbRef, next: &LastRestoreEvidence, f
         put_option(&mut out, time.is_some());
         if let Some(time) = time { out.extend_from_slice(&time.to_be_bytes()); }
     }
-    decode_restores(db, &out, facts).map_err(|_| Refusal::Corrupted)?;
+    decode_restores(db, &out, facts)?;
     Ok(out)
 }
 
@@ -1060,7 +1071,8 @@ impl ScopedHeadRegisters {
         Ok(true)
     }
 
-    async fn cut(&self, next: &HeadRecord, before: Option<&(HeadRecord, u64, RecordedCut, HeadVersion)>) -> Result<RecordedCut, RegisterError> {
+    async fn cut(&self, next: &HeadRecord, before: Option<&(HeadRecord, u64, RecordedCut, HeadVersion)>) -> rtdb_value::error::Result<RecordedCut> {
+        let malformed = || crate::log_error(Refusal::Corrupted);
         let at = next.head.recorded();
         let keeps_cut = matches!(next.head, Head::End {
             cause: logkeeper_contract::EndCause::Split { .. }, ..
@@ -1079,8 +1091,8 @@ impl ScopedHeadRegisters {
                 let Predecessor::Segment { id, end, chain, fence, .. } = &genesis.predecessor
                     else { return Err(malformed()); };
                 if *id != segment.id || *end != at { return Err(malformed()); }
-                let prefix = log.fenced_prefix(&segment, at, *chain, fence).map_err(unreadable)?;
-                recovered_cut(&prefix, &segment, at, *cut, self.facts).await.map_err(register_failure)
+                let prefix = log.fenced_prefix(&segment, at, *chain, fence).map_err(crate::log_error)?;
+                recovered_cut(&prefix, &segment, at, *cut, self.facts).await
             }
             (Head::End { cause: EndCause::Split { .. },
                 root: None, basis: RootBasis::Checkpoint(checkpoint), chain, .. }, Some((current, _, cut, _))) => {
@@ -1091,11 +1103,11 @@ impl ScopedHeadRegisters {
                 if *genesis != segment.genesis.header() || checkpoint.through != at || checkpoint.chain != *chain {
                     return Err(malformed());
                 }
-                let prefix = log.fenced_prefix(&segment, at, *chain, fence_certificate).map_err(unreadable)?;
-                recovered_cut(&prefix, &segment, at, *cut, self.facts).await.map_err(register_failure)
+                let prefix = log.fenced_prefix(&segment, at, *chain, fence_certificate).map_err(crate::log_error)?;
+                recovered_cut(&prefix, &segment, at, *cut, self.facts).await
             }
             (Head::Cold(logkeeper_contract::ColdImage { root, .. }), _) => {
-                let time_micros = root_time(root).map_err(register_failure)?;
+                let time_micros = root_time(root)?;
                 Ok(RecordedCut { time_micros, ..RecordedCut::default() })
             }
             _ => Ok(RecordedCut::default()),
@@ -1105,10 +1117,6 @@ impl ScopedHeadRegisters {
 
 fn unreadable(error: Refusal) -> RegisterError {
     RegisterError::Failed(format!("Cannot record the fenced head cut: {error:?}"))
-}
-
-fn register_failure(error: rtdb_value::error::Anomaly) -> RegisterError {
-    RegisterError::Failed(error.to_string())
 }
 
 /// A Busy certificate step retains its progress in the borrowed prefix.
@@ -1280,7 +1288,10 @@ impl Objects for ScopedHeadRegisters {
             } else {
                 bytes
             };
-            let cut = self.cut(&next, before.as_ref()).await?;
+            let cut = self.cut(&next, before.as_ref()).await.map_err(|error| {
+                // The pinned Logkeeper Objects port has no typed evidence refusal yet.
+                RegisterError::Failed(error.code.name.to_owned())
+            })?;
             if let Some((turn, prior)) = turn.zip(prior.as_deref()) {
                 if let Some(pending) = PendingRestore::decode(prior) {
                     let base = pending.base(&next.db).ok_or_else(malformed)?;

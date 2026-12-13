@@ -287,6 +287,7 @@ impl Speculation {
 pub struct WriterCore {
     options: WriterOptions,
     db_log: SegmentLog,
+    base_protection: Arc<crate::record_protection::LogRecordProtection>,
     /// `options.units`, as an object store.
     store: Arc<UnitStore>,
     /// The pool prefetch, queries and serving read the database's files through, over `store`.
@@ -312,6 +313,7 @@ pub struct WriterCore {
     on_progress: Arc<std::sync::Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>,
     /// The shard runtime's state ([`plane::Plane`]), while the seated writer runs more than one shard (SHARD-v1 §0); `None` at N = 1.
     plane_state: Option<Box<dyn std::any::Any + Send + Sync>>,
+    requested_shards: std::num::NonZeroU32,
     /// The reads pinned on this database's retention at N = 1 (SHARD-v2 ix-interface 2); at N > 1 each shard holds its own.
     read_pins: Arc<read_pins::ReadPins>,
     /// The reservation book of a database of one shard (SHARD-v2 R40); at N > 1 home's durable book answers instead.
@@ -357,6 +359,7 @@ impl WriterCore {
     pub(crate) fn open(
         options: WriterOptions,
         db_log: SegmentLog,
+        protection: crate::record_protection::LogRecordProtection,
     ) -> Result<Self> {
         let store = options.units.store();
         let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::with_budget(Arc::clone(&store), Arc::clone(&options.buffer_budget)));
@@ -388,8 +391,10 @@ impl WriterCore {
             crate::ReservationPolicy::Controlled(_) => None,
         };
         let turns = Arc::new(turns::LocalTurns::with_limits(limits));
+        let base_protection = Arc::new(protection);
         Ok(Self {
-            db_log,
+            db_log: db_log.with_record_protection(base_protection.clone()),
+            base_protection,
             options,
             store,
             buffers,
@@ -408,6 +413,7 @@ impl WriterCore {
             restorable_floor: tokio::sync::watch::channel(0).0,
             on_progress: Arc::new(std::sync::Mutex::new(None)),
             plane_state: None,
+            requested_shards: std::num::NonZeroU32::MIN,
             read_pins: Arc::default(),
             turns,
         })
@@ -630,7 +636,7 @@ impl WriterCore {
                 catalogs,
                 self.options.adapter_receipt_retention,
             ),
-        };
+        }.with_handover(Arc::new(replay::FollowerReplay { plane: self.plane(), protection: Arc::clone(&self.base_protection) }));
         if self.db_log.seat().is_some() && target_head > follower.position() {
             follower.catch_up_to(target_head).await?;
         }
@@ -641,13 +647,19 @@ impl WriterCore {
         })
     }
 
+    pub fn request_shard_capacity(&mut self, capacity: std::num::NonZeroU32) {
+        self.requested_shards = capacity;
+    }
+
+    pub fn requested_shard_capacity(&self) -> std::num::NonZeroU32 { self.requested_shards }
+
     /// Names the shards the runtime about to start runs (SHARD-v1 §0, SHARD-v2 R4).
     pub fn set_shards(&mut self, shards: std::num::NonZeroU32) { self.options.shards = shards; }
 
     /// Sets the shards this database runs (SHARD-v1 §0): read when its seat wakes, and by
     /// [`plane::Plane::start`], which refuses one shard. A database a node places runs one today.
     pub fn with_shards(mut self, shards: std::num::NonZeroU32) -> Self {
-        self.options.shards = shards;
+        self.requested_shards = shards;
         self
     }
 
@@ -763,12 +775,29 @@ impl WriterCore {
         *self.on_progress.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Arc::new(notify));
     }
 
+    fn configure_frame_runtime(&mut self, head: &rtdb_fold_persisted::history::DbHead) {
+        let protection: Arc<dyn rtdb_log::segment_log::commitment::RecordProtection> =
+            match self.options.plane.frame_agreement(head) {
+                Some(agreement) => Arc::new(self.base_protection.with_agreement(agreement)),
+                None => self.base_protection.clone(),
+            };
+        self.db_log = self.db_log.clone().with_record_protection(protection);
+    }
+
+    pub fn stream_protection(&self, agreement: &'static dyn crate::record_protection::FrameAgreement)
+        -> Arc<dyn rtdb_log::segment_log::commitment::RecordProtection>
+    {
+        Arc::new(self.base_protection.with_agreement(agreement))
+    }
+
+    /// Lets the seated reader interpret the stream just handed to the selected runtime.
+    pub fn bind_stream_agreement(&mut self, agreement: &'static dyn crate::record_protection::FrameAgreement) {
+        self.db_log = self.db_log.clone().with_record_protection(self.stream_protection(agreement));
+    }
+
     fn install_committed(&mut self, state: Committed) {
+        self.configure_frame_runtime(&state.transactions.head().meta);
         let state = state.with_frame_facts(self.db_log.facts());
-        // R79 §3.1: a database whose replay folded a `Place` seals every later home frame `PLACED`.
-        if state.transactions.head().meta.shard_placement().mark_fold_state().placed_from() > 0 {
-            self.db_log.mark_placed();
-        }
         let head = state.head;
         let advanced = self.applied.send_if_modified(|applied| std::mem::replace(applied, head) != head);
         self.write_state.unpublished.set_live(state.transactions.head().live().live_batch_bytes());

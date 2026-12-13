@@ -875,7 +875,7 @@ impl ReadCall {
             } else if through.position > 0 {
                 let exact = self.attachment().adapter_cut_frame(through.position).await
                     .map_err(|error| read_cut_refusal(database, Some(through.position), &error))?;
-                if exact.as_ref().is_some_and(|frame| frame.frame.opening.header.placed()) {
+                if exact.as_ref().is_some_and(|frame| frame.frame.opening.header.requires_extension()) {
                     return Err(Reason::CertificateRequired(proto::refusal::CertificateRequired { cut: Some(through) }));
                 }
                 let (sealed, frame) = frame_sealed_exactly(exact, &through)?;

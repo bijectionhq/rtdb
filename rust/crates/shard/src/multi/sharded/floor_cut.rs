@@ -471,12 +471,11 @@ mod tests {
     async fn a_checked_open_finishes_an_idle_owner_root_and_the_floor_together() {
         use crate::{ShardPlane, ShardedCore, test_support::{Cell, DATABASE}};
         use rtdb_format::log_record::shard::PlaceRange;
-        use rtdb_writer::plane::Plane;
 
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut core = cell.writer(DATABASE, 1).await;
-        ShardPlane::default().start(&mut core, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+        ShardPlane::default().start_fixture(&mut core, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
         let shard = ShardId(1);
         core.split_shard(ShardId::HOME, shard, vec![PlaceRange::of_cells(1, 5)], None).await.unwrap();
         core.shard_flush().await.unwrap();
@@ -508,12 +507,11 @@ mod tests {
     async fn checked_open_publishes_a_folded_cutover_floor_to_replica_admission() {
         use crate::{ShardPlane, ShardedCore, test_support::{Cell, DATABASE}};
         use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
-        use rtdb_writer::plane::Plane;
 
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut core = cell.writer(DATABASE, 1).await;
-        ShardPlane::default().start(&mut core, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+        ShardPlane::default().start_fixture(&mut core, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
         let shard = ShardId(1);
         core.split_shard(ShardId::HOME, shard, vec![PlaceRange::of_cells(1, 5)], None).await.unwrap();
         core.shard_flush().await.unwrap();
@@ -543,19 +541,18 @@ mod tests {
     async fn a_first_writable_open_of_a_placed_database_publishes_the_checked_marker() {
         use crate::{ShardPlane, ShardedCore, test_support::{Cell, DATABASE}};
         use rtdb_format::log_record::shard::PlaceRange;
-        use rtdb_writer::plane::Plane;
 
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut core = cell.writer(DATABASE, 1).await;
-        ShardPlane::default().start(&mut core, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+        ShardPlane::default().start_fixture(&mut core, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
         core.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::of_cells(1, 5)], None).await.unwrap();
         core.shard_flush().await.unwrap();
         assert!(core.sharded_or_refuse().unwrap().home.placement().xact_cutover().is_none(), "placing publishes no marker");
         drop(core);
 
         let mut core = cell.writer(DATABASE, 1).await;
-        ShardPlane::default().start(&mut core, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+        ShardPlane::default().start_fixture(&mut core, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
         let sharded = core.sharded_or_refuse().unwrap();
         let (marker, time) = sharded.home.placement().xact_cutover().expect("the first writable open published the marker");
         assert_eq!(sharded.home.cut_time(marker), Some(time), "the marker's time is Home's grant time of its version");

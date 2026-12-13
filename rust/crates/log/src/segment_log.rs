@@ -111,6 +111,8 @@ pub enum SegmentLogError {
     Unavailable,
     /// The keeper definitely refused the request as malformed.
     Malformed,
+    /// A sealed frame requires the selected stream interpreter.
+    Extension { at: Lsn },
     /// Served data failed verification.
     Corrupted,
     /// Never retried: a keeper answered an append whose seal equivocates with one of this writer's key it holds, so a
@@ -147,7 +149,7 @@ pub mod commitment;
 mod record_frame;
 pub mod replay_order;
 mod retained;
-pub use retained::Retained;
+pub use retained::{Retained, RetainedEnd};
 mod scan;
 pub use scan::{FindTxError, Records, ScanError};
 use record_frame::{COMPRESSED_RECORD_HEADER, Frame, MAX_DECODED_RECORD_BYTES};
@@ -163,12 +165,8 @@ pub struct SegmentLog {
     /// The segment this database writes, once it observed its own head CAS install it (SPEC r4 §2.3).
     seat: Option<SeatedLog>,
     protection: Option<Arc<dyn commitment::RecordProtection>>,
-    frame_extension: Option<&'static dyn rtdb_history::FrameExtension>,
     frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
     fork_birth: Option<(rtdb_history::lineage::ForkedBirth, Option<Bytes>)>,
-    /// R79 §3.1 `PLACED`: whether a `Place` precedes the next home frame in this log. Set once the writer's replay finds the
-    /// database placed, or a `Place` frame of this log is sealed; never cleared, so every later home frame carries it.
-    placed: Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// A writer's seat: its capability, whose stand names the only segment its appends go to and the fenced segments
@@ -330,8 +328,8 @@ pub struct Framed {
 
 impl SegmentLog {
     pub fn new(database: Uuid) -> Self {
-        Self { database, tail: Arc::default(), seat: None, protection: None, frame_extension: None,
-            frame_facts: &rtdb_history::frame_facts::AlignedFacts, fork_birth: None, placed: Arc::default() }
+        Self { database, tail: Arc::default(), seat: None, protection: None,
+            frame_facts: &rtdb_history::frame_facts::AlignedFacts, fork_birth: None }
     }
 
     pub fn with_frame_facts(self, frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts) -> Self {
@@ -343,28 +341,23 @@ impl SegmentLog {
             .map_or(self.frame_facts, |registers| registers.facts)
     }
 
-    /// R79 §3.1: whether a `Place` precedes the next home frame this log seals.
-    pub fn placed(&self) -> bool { self.placed.load(std::sync::atomic::Ordering::Acquire) }
-
-    /// R79 §3.1: a `Place` precedes every later home frame of this log.
-    pub fn mark_placed(&self) { self.placed.store(true, std::sync::atomic::Ordering::Release); }
-
     pub fn with_record_protection(self, protection: Arc<dyn commitment::RecordProtection>) -> Self {
         Self { protection: Some(protection), ..self }
     }
 
-    pub fn with_frame_extension(self, frame_extension: Option<&'static dyn rtdb_history::FrameExtension>) -> Self {
-        Self { frame_extension, ..self }
-    }
-
     /// Decodes a retained frame that already passed the log's seal and plaintext commitment checks.
-    pub fn decode_record_frame(&self, bytes: &[u8]) -> Result<(FrameHeader, Framed)> {
-        let (stored, _) = commitment::StoredFrame::opened_with(bytes, |header| match self.frame_extension {
-            Some(extension) => extension.decode_header(header),
-            None => FrameHeader::decode(header),
-        })?;
-        let framed = unframe_frame_payload(stored.ciphertext, &stored.opening.header)?;
-        Ok((stored.opening.header, framed))
+    pub fn decode_record_frame(&self, at: Lsn, bytes: &[u8]) -> Result<(FrameHeader, FrameCoordinates, Framed)> {
+        let (stored, _) = commitment::StoredFrame::opened(bytes)?;
+        let header = stored.opening.header;
+        let framed = unframe_frame_payload(stored.ciphertext, &header)?;
+        let coordinates = match &self.protection {
+            Some(protection) => {
+                protection.check_opened(&header, at, &framed.record)?;
+                protection.coordinates(&header)?
+            }
+            None => header.coordinates()?,
+        };
+        Ok((header, coordinates, framed))
     }
 
     /// The protection this log seals and opens its frames under: what a stage-2 shard's own database seals its frames
@@ -517,9 +510,12 @@ impl SegmentLog {
                     });
                 }
                 let batch = batch.as_ref().expect("batch holding the record was read");
-                let Some(bytes) = self.open_frame(at, &record, segment, batch).await? else {
-                    if records.is_empty() { return Err(SegmentLogError::Trimmed { base: Lsn(at.0.saturating_add(1)) }); }
-                    break;
+                let bytes = match self.open_frame(at, &record, segment, batch).await {
+                    Ok(Some(bytes)) => bytes,
+                    Ok(None) if records.is_empty() => return Err(SegmentLogError::Trimmed { base: Lsn(at.0.saturating_add(1)) }),
+                    Ok(None) => break,
+                    Err(SegmentLogError::Extension { .. }) if !records.is_empty() => break,
+                    Err(error) => return Err(error),
                 };
                 records.push((at, bytes));
             }
@@ -633,7 +629,7 @@ impl SegmentLog {
         record: &[u8], sample: IdleTimeSample,
     ) -> Result<PreparedFrame> {
         let seat = self.seated_on().map_err(segment_log_error)?;
-        if sample.database != self.database || sample.stamps.segment != seat.segment().id || self.placed() {
+        if sample.database != self.database || sample.stamps.segment != seat.segment().id {
             return Err(crate::no_writer());
         }
         let stand = seat.stand();
@@ -713,22 +709,22 @@ impl SegmentLog {
             HeaderInput::Idle { time, rounds, tail } => {
                 let encode = |digest| {
                     let header = FrameHeader::Continuing(ContinuingHeader { segment, idle_rounds: rounds.clone(),
-                        time: ContinuingTime::Idle(time), coordinates, digest, placed: false,
+                        time: ContinuingTime::Idle(time), coordinates, digest,
                         commitment: HeaderCommitment::idle_tail(tail.clone()) });
                     header.checked_idle_witness(&genesis.header(), lsn, seat.log.verifier.as_ref()).ok_or_else(invalid_entry)?;
                     Ok(header)
                 };
                 protection.seal(lsn, address, SealHeader::Continuing(&encode), plain.bytes()).await?
             }
-            HeaderInput::Continuing { time, placed, control } => {
+            HeaderInput::Continuing { time } => {
                 let encode = |digest| Ok(FrameHeader::Continuing(ContinuingHeader { segment, idle_rounds: Vec::new(),
-                    time, coordinates, digest, placed, commitment: control.map(HeaderCommitment::Control),
+                    time, coordinates, digest, commitment: None,
                 }));
                 protection.seal(lsn, address, SealHeader::Continuing(&encode), plain.bytes()).await?
             }
-            HeaderInput::Restored { fields, placed } => {
+            HeaderInput::Restored { fields } => {
                 let encode = |digest, restore| Ok(FrameHeader::Continuing(ContinuingHeader { segment, idle_rounds: Vec::new(),
-                    time: ContinuingTime::Untimed, coordinates, digest, placed,
+                    time: ContinuingTime::Untimed, coordinates, digest,
                     commitment: Some(HeaderCommitment::Restore(restore)),
                 }));
                 protection.seal(lsn, address, SealHeader::Restored { fields, encode: &encode }, plain.bytes()).await?
@@ -740,17 +736,12 @@ impl SegmentLog {
     pub async fn open_restore_opening(
         &self, at: Lsn, record: &KeeperRecord, segment: &SegmentRef, batch: &logkeeper_contract::PlainBatch,
     ) -> SegmentLogResult<Option<rtdb_history::frame_header::RestoredRecordOpening>> {
-        let fault = || self.commitment_fault(segment, at, batch.seal);
-        let Ok(frame) = commitment::StoredFrame::decode(&record.bytes) else { return Err(fault().await); };
-        match commitment::verify_opening(segment, at, record, batch) {
-            Ok(_) => {}
-            Err(_) => return Err(fault().await),
-        }
-        let protection = self.protection.as_ref().ok_or(SegmentLogError::Corrupted)?;
+        let (frame, protection) = self.verified_record(at, record, segment, batch).await?;
         match protection.open_restore_opening(at, &frame.opening, &record.plain_commit, frame.ciphertext).await {
             Ok(opening) => Ok(opening),
-            Err(error) if error.is(&Kind::Fault(FaultKind::PlainCommitment)) => Err(fault().await),
+            Err(error) if error.is(&Kind::Fault(FaultKind::PlainCommitment)) => Err(self.commitment_fault(segment, at, batch.seal).await),
             Err(error) if error.category() == AnomalyCategory::Unavailable => Err(SegmentLogError::Unavailable),
+            Err(error) if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED => Err(SegmentLogError::Extension { at }),
             Err(_) => Err(SegmentLogError::Corrupted),
         }
     }
@@ -758,25 +749,52 @@ impl SegmentLog {
     pub async fn open_frame(
         &self, at: Lsn, record: &KeeperRecord, segment: &SegmentRef, batch: &logkeeper_contract::PlainBatch,
     ) -> SegmentLogResult<Option<Bytes>> {
-        let fault = || self.commitment_fault(segment, at, batch.seal);
-        let Ok(frame) = commitment::StoredFrame::decode(&record.bytes) else { return Err(fault().await); };
-        if commitment::verify_opening(segment, at, record, batch).is_err() { return Err(fault().await); }
+        let (frame, protection) = self.verified_record(at, record, segment, batch).await?;
+        let Some(plain) = self.open_verified(at, record, segment, batch, &frame, protection).await? else { return Ok(None); };
+        commitment::StoredFrame { opening: frame.opening, ciphertext: &plain }.encode_opened(record.bytes.len())
+            .map(Some).map_err(|_| SegmentLogError::Corrupted)
+    }
+
+    async fn open_verified(
+        &self, at: Lsn, record: &KeeperRecord, segment: &SegmentRef, batch: &logkeeper_contract::PlainBatch,
+        frame: &commitment::StoredFrame<'_>, protection: &dyn commitment::RecordProtection,
+    ) -> SegmentLogResult<Option<Bytes>> {
         if frame.opening.header.idle_witness().is_some() {
             let seat = self.seated_on()?;
             if frame.opening.header.checked_idle_witness(&segment.genesis.header(), at, seat.log.verifier.as_ref()).is_none() {
                 return Err(SegmentLogError::Corrupted);
             }
         }
-        let protection = self.protection.as_ref().ok_or(SegmentLogError::Corrupted)?;
-        let plain = match protection.open(at, &frame.opening, &record.plain_commit, frame.ciphertext).await {
-            Ok(Some(plain)) => plain,
-            Ok(None) => return Ok(None),
-            Err(error) if error.is(&Kind::Fault(FaultKind::PlainCommitment)) => return Err(fault().await),
-            Err(error) if error.category() == AnomalyCategory::Unavailable => return Err(SegmentLogError::Unavailable),
-            Err(_) => return Err(SegmentLogError::Corrupted),
+        match protection.open(at, &frame.opening, &record.plain_commit, frame.ciphertext).await {
+            Ok(plain) => Ok(plain),
+            Err(error) if error.is(&Kind::Fault(FaultKind::PlainCommitment)) => Err(self.commitment_fault(segment, at, batch.seal).await),
+            Err(error) if error.category() == AnomalyCategory::Unavailable => Err(SegmentLogError::Unavailable),
+            Err(error) if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED => Err(SegmentLogError::Extension { at }),
+            Err(_) => Err(SegmentLogError::Corrupted),
+        }
+    }
+
+    /// Validate the stored envelope before asking the stream's interpreter to admit its header.
+    async fn verified_record<'a>(
+        &self, at: Lsn, record: &'a KeeperRecord, segment: &SegmentRef, batch: &logkeeper_contract::PlainBatch,
+    ) -> SegmentLogResult<(commitment::StoredFrame<'a>, &dyn commitment::RecordProtection)> {
+        let frame = match commitment::verify_stored_frame(segment, at, record, batch) {
+            Ok((ciphertext, verified)) => commitment::StoredFrame { opening: verified.into_opening(), ciphertext },
+            Err(_) => return Err(self.commitment_fault(segment, at, batch.seal).await),
         };
-        commitment::StoredFrame { opening: frame.opening, ciphertext: &plain }.encode_opened(record.bytes.len())
-            .map(Some).map_err(|_| SegmentLogError::Corrupted)
+        let header = &frame.opening.header;
+        let Some(protection) = self.protection.as_deref() else {
+            return Err(if header.requires_extension() { SegmentLogError::Extension { at } } else { SegmentLogError::Corrupted });
+        };
+        if header.requires_extension() {
+            match protection.coordinates(header).and_then(|coordinates| coordinates.address(at)) {
+                Ok(_) => (),
+                Err(error) if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED =>
+                    return Err(SegmentLogError::Extension { at }),
+                Err(_) => return Err(self.commitment_fault(segment, at, batch.seal).await),
+            }
+        }
+        Ok((frame, protection))
     }
 
     async fn commitment_fault(&self, segment: &SegmentRef, at: Lsn, seal: BatchSeal) -> SegmentLogError {
@@ -786,17 +804,13 @@ impl SegmentLog {
     }
 
     pub async fn puncture_frame(&self, at: Lsn, record: &KeeperRecord, segment: &SegmentRef, batch: &logkeeper_contract::PlainBatch) -> Result<()> {
-        let fault = match self.open_frame(at, record, segment, batch).await {
+        let (frame, protection) = self.verified_record(at, record, segment, batch).await.map_err(segment_log_error)?;
+        let fault = match self.open_verified(at, record, segment, batch, &frame, protection).await {
             Ok(None) => return Ok(()),
             Ok(Some(_)) => None,
             Err(error @ SegmentLogError::Equivocated { .. }) => Some(error),
             Err(error) => return Err(segment_log_error(error)),
         };
-        let frame = match commitment::StoredFrame::decode(&record.bytes) {
-            Ok(frame) if fault.is_none() || commitment::verify_opening(segment, at, record, batch).is_ok() => frame,
-            _ => return Err(segment_log_error(fault.unwrap_or(SegmentLogError::Corrupted))),
-        };
-        let protection = self.protection.as_ref().ok_or_else(crate::no_writer)?;
         protection.puncture(at, &frame.opening, frame.ciphertext).await?;
         match fault {
             Some(error) => Err(segment_log_error(error)),
@@ -1238,6 +1252,7 @@ pub fn log_record_regressed(at: Lsn) -> Anomaly {
 
 pub fn segment_log_error(error: SegmentLogError) -> Anomaly {
     let code = match error {
+        SegmentLogError::Extension { .. } => return rtdb_history::frame_header::extension_unsupported(),
         SegmentLogError::Fenced | SegmentLogError::Unauthorized => crate::errors::WRITER_FENCED,
         SegmentLogError::NotInScope => crate::errors::LOG_SCOPE,
         SegmentLogError::PastEnd { .. } => crate::errors::REFUSED_CONFLICT,
@@ -1277,6 +1292,91 @@ impl QuorumHead {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[derive(Default)]
+    struct ProbeProtection {
+        faults: std::sync::atomic::AtomicUsize,
+        rejects_contents: bool,
+    }
+
+    #[async_trait::async_trait]
+    impl commitment::RecordProtection for ProbeProtection {
+        fn coordinates(&self, header: &FrameHeader) -> Result<FrameCoordinates> {
+            if self.rejects_contents {
+                return Err(Anomaly::from_code(rtdb_history::errors::FRAME_HEADER, "Invalid installed extension header"));
+            }
+            header.coordinates()
+        }
+
+        async fn seal(
+            &self, _: Lsn, _: rtdb_history::frame_header::FrameAddress, _: commitment::SealHeader<'_>, _: &[u8],
+        ) -> Result<(rtdb_history::frame_header::FrameOpening, Bytes, Option<rtdb_history::frame_header::RestoredRecordOpening>)> {
+            panic!("a reader does not seal")
+        }
+
+        async fn open(&self, _: Lsn, _: &rtdb_history::frame_header::FrameOpening, _: &[u8; 32], _: &[u8]) -> Result<Option<Bytes>> {
+            panic!("a refused frame does not release plaintext")
+        }
+
+        async fn open_restore_opening(
+            &self, _: Lsn, _: &rtdb_history::frame_header::FrameOpening, _: &[u8; 32], _: &[u8],
+        ) -> Result<Option<rtdb_history::frame_header::RestoredRecordOpening>> {
+            panic!("a refused frame does not release a restore opening")
+        }
+
+        async fn puncture(&self, _: Lsn, _: &rtdb_history::frame_header::FrameOpening, _: &[u8]) -> Result<()> {
+            panic!("a frame with uninstalled or malformed coordinates cannot be punctured")
+        }
+
+        async fn fault(&self, _: &SegmentRef, _: Lsn, _: BatchSeal) {
+            self.faults.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    #[tokio::test]
+    async fn an_uninstalled_opaque_frame_refuses_only_after_the_seal_and_never_opens_or_punctures() {
+        use logkeeper_contract::{PlainBatch, Signer, chain_base, plain_root};
+        use rtdb_history::frame_header::FrameOpening;
+        use std::sync::atomic::Ordering;
+
+        let signer = Signer::from_seed(&[1; 32]);
+        let at = Lsn(1);
+        let segment = SegmentRef::new(crate::seal_pack::tests::test_genesis(&signer, at));
+        let mut bytes = vec![10, 0x81];
+        bytes.extend(segment.id.0.to_be_bytes());
+        bytes.extend([7; 32]);
+        bytes.push(0x28);
+        let opening = FrameOpening { header: FrameHeader::decode(&bytes).unwrap(), record_leaf: [9; 32] };
+        let commit = opening.commitment().unwrap();
+        let root = plain_root(at, [commit].into_iter()).unwrap();
+        let chain = chain_base(segment.id);
+        let seal = BatchSeal::sign_batch(&signer, segment.id, at, Lsn(0), chain, chain, root, at);
+        let batch = PlainBatch { seal, commits: vec![commit] };
+        let stored = commitment::StoredFrame { opening, ciphertext: b"payload" }.encode().unwrap();
+        let record = KeeperRecord::plain(stored, commit);
+        let protection = Arc::new(ProbeProtection::default());
+        let log = SegmentLog::new(Uuid::from_u128(7)).with_record_protection(protection.clone());
+
+        assert_eq!(log.open_frame(at, &record, &segment, &batch).await, Err(SegmentLogError::Extension { at }));
+        assert_eq!(log.open_restore_opening(at, &record, &segment, &batch).await, Err(SegmentLogError::Extension { at }));
+        assert_eq!(log.puncture_frame(at, &record, &segment, &batch).await.unwrap_err().code,
+            rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED);
+        assert_eq!(protection.faults.load(Ordering::Relaxed), 0);
+
+        let mut bad_commit = record.clone();
+        bad_commit.plain_commit[0] ^= 1;
+        let mut bad_seal = batch;
+        bad_seal.seal = BatchSeal::sign_batch(&Signer::from_seed(&[2; 32]), segment.id, at, Lsn(0), chain, chain, root, at);
+        assert!(matches!(log.open_frame(at, &bad_commit, &segment, &bad_seal).await, Err(SegmentLogError::Equivocated { .. })));
+        assert!(matches!(log.open_frame(at, &record, &segment, &bad_seal).await, Err(SegmentLogError::Equivocated { .. })));
+        assert_eq!(protection.faults.load(Ordering::Relaxed), 2);
+
+        let installed = Arc::new(ProbeProtection { rejects_contents: true, ..ProbeProtection::default() });
+        let log = log.with_record_protection(installed.clone());
+        let batch = PlainBatch { seal, commits: vec![commit] };
+        assert!(matches!(log.open_frame(at, &record, &segment, &batch).await, Err(SegmentLogError::Equivocated { .. })));
+        assert_eq!(installed.faults.load(Ordering::Relaxed), 1);
+    }
 
     #[test]
     fn record_scan_unchanged_tail_requires_the_same_head_floor_and_position() {
@@ -1372,7 +1472,7 @@ mod tests {
         let fresh = round(&genesis, at, Lsn(8), Some([8; 32]), 1_000);
         let header = |idle_rounds, commitment| FrameHeader::Continuing(ContinuingHeader {
             segment: genesis.id(), idle_rounds, time: ContinuingTime::Idle(Timestamp(1_000)),
-            coordinates: FrameCoordinates::default(), digest: [9; 32], placed: false, commitment,
+            coordinates: FrameCoordinates::default(), digest: [9; 32], commitment,
         });
         let singleton = header(vec![fresh.clone()], None);
         let singleton_bytes = singleton.encode().unwrap();

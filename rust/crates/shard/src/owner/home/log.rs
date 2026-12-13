@@ -984,7 +984,8 @@ impl HomeLog for SegmentHomeLog {
         let end = self.db_log.head().await.map_err(segment_log_error)?;
         let (_, retained) = self.db_log.read_retained(end, |at, bytes| {
             let entry = self.db_log.decode(at, bytes)?;
-            let time = rtdb_log::segment_log::commitment::StoredFrame::opening(bytes)?.header.system_time();
+            let header = rtdb_log::segment_log::commitment::StoredFrame::opening(bytes)?.header;
+            let time = crate::write::agreement::committed_time(&header)?;
             Ok((entry.coordinates, time))
         }).await?;
         for Retained { at, entry: (coordinates, time), .. } in retained {
@@ -1068,6 +1069,7 @@ impl HomeLog for SegmentHomeLog {
             lineage::mark_placed_ever(&self.units, self.db_log.database).await?;
         }
         let first = HomeLog::next(self);
+        let segment = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?.segment().id;
         let mut at = first;
         let mut records = Vec::with_capacity(frames.len());
         let mut carried: Option<Timestamp> = None;
@@ -1109,7 +1111,7 @@ impl HomeLog for SegmentHomeLog {
             };
             // R87 X.19, XT-TIME: a Held or holder terminal is sealed at its reserved slot's granted time.
             let placed = frame.time.is_some() || matches!(frame.placement, FramePlacement::Placed);
-            let prepared = crate::write::appender::append_frame(&self.db_log, at, frame.coordinates, &mut entry, frame.time, placed).await?;
+            let prepared = crate::write::appender::append_frame(&self.db_log, segment, at, frame.coordinates, &mut entry, frame.time, placed).await?;
             carried = entry.witnessed.iter().map(|folded| Timestamp(folded.interval().lo)).chain(carried).max();
             records.push((at, prepared.record));
             at = next(at)?;

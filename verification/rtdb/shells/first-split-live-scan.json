@@ -77,7 +77,7 @@
         "rust/crates/shard/src/multi/plane.rs"
       ],
       "require": {
-        "retrying Split starts with the recorded Prepare capacity and refuses growth (SHARD decision 10)": "let capacity = placement\\.capacity\\(\\)\\.unwrap_or\\(shards\\);\\s*if shards > capacity \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::RUNTIME_RUNNING, [^\\n]+\\)\\);\\s*\\}\\s*core\\.set_shards\\(capacity\\);\\s*core\\.start_shards\\(self\\)\\.await"
+        "retrying Split starts with the recorded Prepare capacity and refuses growth (SHARD decision 10)": "let\\s+capacity\\s+=\\s+match\\s+core\\.sharded\\(\\)\\s+\\{\\s+Some\\(running\\)\\s+=>\\s+running\\.placement\\(\\)\\.capacity\\(\\),\\s+None\\s+=>\\s+core\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.capacity\\(\\),\\s+\\};\\s+let\\s+Some\\(capacity\\)\\s+=\\s+capacity\\s+else\\s+\\{\\s+core\\.request_shard_capacity\\(shards\\);\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\};\\s+if\\s+shards\\s+>\\s+capacity\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::RUNTIME_RUNNING,\\s+\"Home's\\s+Prepare\\s+recorded\\s+fewer\\s+shards\\s+than\\s+asked\"\\)\\);\\s+\\}\\s+if\\s+core\\.sharded\\(\\)\\.is_some\\(\\)\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+core\\.set_shards\\(capacity\\);\\s+core\\.start_shards\\(self\\)\\.await"
       }
     }
   ]

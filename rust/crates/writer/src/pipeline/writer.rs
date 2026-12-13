@@ -303,9 +303,6 @@ pub struct WriterHandle {
     applied: rtdb_log::AppliedWatch,
     restorable_floor: watch::Receiver<u64>,
     checked_read_floor: Option<u64>,
-    /// Whether the database is configured with more than one shard (`WriterOptions::shards`): only then does a read ask
-    /// the pipeline for its shard runtime's read side.
-    sharded: Arc<std::sync::atomic::AtomicBool>,
 }
 
 #[derive(Clone)]
@@ -317,6 +314,7 @@ pub struct WriterStatus {
     pub needs_reseal: bool,
     pub roll_due: Option<tokio::time::Instant>,
     pub handed_off: bool,
+    pub plane_running: bool,
 }
 
 impl WriterStatus {
@@ -330,6 +328,7 @@ impl WriterStatus {
             needs_reseal: seat.needs_reseal(),
             roll_due: seat.roll_due(),
             handed_off: seat.handed_off(),
+            plane_running: database.is_sharded(),
         }
     }
 }
@@ -573,7 +572,6 @@ impl WriterHandle {
         let applied = database.watch_applied();
         let restorable_floor = database.watch_restorable_floor();
         let checked_read_floor = database.seat.checked_read_floor.map(|floor| floor.0);
-        let sharded = Arc::new(std::sync::atomic::AtomicBool::new(database.options.shards.get() > 1));
         let (input, receive) = mpsc::channel(SUBMISSION_QUEUE_CAPACITY);
         let (control, controls) = mpsc::channel(1);
         let (observations, status) = watch::channel(WriterStatus::of(&database));
@@ -608,7 +606,6 @@ impl WriterHandle {
             applied,
             restorable_floor,
             checked_read_floor,
-            sharded,
         }
     }
 
@@ -617,12 +614,8 @@ impl WriterHandle {
         let _ = self.answer_holds.set(holds);
     }
 
-    /// Whether the database runs a shard runtime: the flag the shard runtime's handle sets once it started, which keeps a
-    /// read of a database of one shard from a hop through the pipeline.
-    pub fn plane_running(&self) -> bool { self.sharded.load(std::sync::atomic::Ordering::Acquire) }
-
-    /// Records whether the shard runtime runs.
-    pub fn set_plane_running(&self, running: bool) { self.sharded.store(running, std::sync::atomic::Ordering::Release); }
+    /// Whether the writer published a running shard runtime.
+    pub fn plane_running(&self) -> bool { self.status.borrow().plane_running }
 
     /// Carries a request of the shard runtime's handle to the actor task, which hands it to `Plane::call`
     /// between two of the writer's own requests, and brings the answer back. The writer interprets neither.
@@ -966,7 +959,7 @@ impl rtdb_maintenance::jobs::JobWriter for WriterHandle {
         }
         // A database of shards: each owner plans, measures and publishes its own places' calibrations through its own router port
         // (SHARD-v2 ix-routers); staging and activation of generations at N > 1 are not scheduled here.
-        if self.sharded.load(std::sync::atomic::Ordering::Acquire) {
+        if self.plane_running() {
             return self.calibrate_shard_routers().await.map(|count| count > 0);
         }
         let Role::Writer(epoch) = self.status().role else { return Ok(false) };
@@ -1880,6 +1873,7 @@ impl WriteView<'_> {
         }
         let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
         Ok(Authority {
+            continuing_appender: self.database.options.plane.continuing_appender(&self.database.state().transactions.head().meta),
             db_log: self.database.db_log.clone(),
             hold_gate: writer.hold_gate.clone(),
             row_deadline_store: self.database.options.row_deadline_store.clone(),

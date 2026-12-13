@@ -168,12 +168,11 @@ pub fn hex(bytes: &[u8]) -> String {
 pub fn kind_name(header: &FrameHeader) -> String {
     match header {
         FrameHeader::Genesis { .. } => "Control".into(),
+        FrameHeader::Extension { .. } => panic!("unexpected extension in the single-log golden"),
         FrameHeader::Continuing(next) => match next.time {
             ContinuingTime::Untimed => "Control".into(),
             ContinuingTime::Idle(_) => "Idle".into(),
             ContinuingTime::Committed(_) => "Batch".into(),
-            ContinuingTime::Pending(_) => "Pending".into(),
-            ContinuingTime::Terminal(original) => format!("Terminal:{}", original.0),
         },
     }
 }
@@ -182,9 +181,10 @@ pub fn kind_name(header: &FrameHeader) -> String {
 pub fn recorded_micros(header: &FrameHeader) -> i64 {
     match header {
         FrameHeader::Genesis { .. } => 0,
+        FrameHeader::Extension { .. } => panic!("unexpected extension in the single-log golden"),
         FrameHeader::Continuing(next) => match next.time {
-            ContinuingTime::Committed(time) | ContinuingTime::Pending(time) => time.0,
-            ContinuingTime::Untimed | ContinuingTime::Idle(_) | ContinuingTime::Terminal(_) => 0,
+            ContinuingTime::Committed(time) => time.0,
+            ContinuingTime::Untimed | ContinuingTime::Idle(_) => 0,
         },
     }
 }
@@ -420,13 +420,14 @@ pub async fn capture(workload: &Workload) -> Result<Json> {
                 }
                 _ => panic!("{}: unexpected timed frame at {position}", workload.name),
             },
+            FrameHeader::Extension { .. } => panic!("{}: unexpected extension at {position}", workload.name),
         }
         let mut envelope = b"RTDB-RECORD\x03".to_vec();
         envelope.extend((golden.len() as u32).to_be_bytes());
         envelope.extend(golden);
         assert_eq!(&record.bytes[..record.bytes.len() - stored.ciphertext.len()], envelope.as_slice(),
             "{}: N = 1 opening at {position}", workload.name);
-        let coordinates = header.coordinates();
+        let coordinates = header.coordinates()?;
         let address = coordinates.address(lsn)?;
         let opened = keys.open(address, header, &record.plain_commit, stored.ciphertext).await?;
         frames.push(json!({
@@ -703,19 +704,16 @@ pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
         let Some(record) = logs.record(DATABASE, lsn).await? else { continue };
         let stored = rtdb_log::segment_log::commitment::StoredFrame::decode(&record.bytes)?;
         let header = &stored.opening.header;
-        let coordinates = header.coordinates();
+        if header.requires_extension() {
+            broken.push(format!("frame at {position}: a placed header at N = 1"));
+            continue;
+        }
+        let coordinates = header.coordinates()?;
         if coordinates.stream != FrameStream::Home {
             broken.push(format!("frame at {position}: a marker or frame of stream {} at N = 1", coordinates.stream.ordinal()));
         }
         if coordinates != FrameCoordinates::default() {
             broken.push(format!("frame at {position}: coordinates {coordinates:?} at N = 1, not home's at its log position"));
-        }
-        // R79 CR8: a database never placed writes today's header bytes: no `PLACED` bit and no `HEADER_CONTROL` commitment.
-        if header.placed() {
-            broken.push(format!("frame at {position}: a PLACED header at N = 1"));
-        }
-        if header.control().is_some() {
-            broken.push(format!("frame at {position}: a HEADER_CONTROL commitment at N = 1"));
         }
         let Some(payload) = keys.open(coordinates.address(lsn)?, header, &record.plain_commit, stored.ciphertext).await? else { continue };
         let (_, body) = rtdb_tx::log_entry::payload_body(payload.plaintext(), header, lsn)?;

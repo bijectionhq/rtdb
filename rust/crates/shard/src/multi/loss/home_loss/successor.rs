@@ -783,14 +783,13 @@ mod tests {
     async fn registered_roots_dprime_ignores_a_newer_owner_object_in_storage() {
         use crate::{ShardedCore, test_support::{Cell, DATABASE}};
         use rtdb_fold_persisted::durable_roots::{ColdRoot, RootObject, RootRef, object_at, root_object};
-        use rtdb_writer::plane::Plane;
 
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut core = cell.writer(DATABASE, 1).await;
         let shard = ShardId(1);
         let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }];
-        crate::ShardPlane::default().start(&mut core, NonZeroU32::new(2).unwrap()).await.unwrap();
+        crate::ShardPlane::default().start_fixture(&mut core, NonZeroU32::new(2).unwrap()).await.unwrap();
         core.split_shard(ShardId::HOME, shard, places, None).await.unwrap();
         core.shard_flush().await.unwrap();
 
@@ -824,7 +823,6 @@ mod tests {
     async fn a_successor_keeps_the_birth_cut_and_every_replayed_copy_position() {
         use rtdb_tx::transact::{GuardedWrite, RowEffect, TransactionRecord};
         use rtdb_value::id::{EntityId, Place, TableRef};
-        use rtdb_writer::plane::Plane;
 
         use crate::{ShardedCore, test_support::{Cell, DATABASE}};
 
@@ -834,7 +832,7 @@ mod tests {
             let mut core = cell.writer(DATABASE, 1).await;
             let shard = ShardId(1);
             let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }];
-            crate::ShardPlane::default().start(&mut core, NonZeroU32::new(2).unwrap()).await.unwrap();
+            crate::ShardPlane::default().start_fixture(&mut core, NonZeroU32::new(2).unwrap()).await.unwrap();
             core.split_shard(ShardId::HOME, shard, places, None).await.unwrap();
             core.shard_flush().await.unwrap();
 
@@ -986,13 +984,12 @@ mod tests {
         use crate::test_support::{Cell, DATABASE};
         use rtdb_tx::transact::{GuardedWrite, RowEffect, TransactionRecord};
         use rtdb_value::id::{EntityId, Place, TableRef};
-        use rtdb_writer::plane::Plane;
 
         let shard = ShardId(1);
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut core = cell.writer(DATABASE, 1).await;
-        crate::ShardPlane::default().start(&mut core, NonZeroU32::new(2).unwrap()).await.unwrap();
+        crate::ShardPlane::default().start_fixture(&mut core, NonZeroU32::new(2).unwrap()).await.unwrap();
         let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }];
         core.split_shard(ShardId::HOME, shard, places, None).await.unwrap();
         core.shard_flush().await.unwrap();
@@ -1134,7 +1131,7 @@ mod tests {
         assert_eq!(durable.through, Lsn(at));
 
         cell.at(1_000_000);
-        writer.start_shards_with(NonZeroU32::new(2).unwrap()).await.unwrap();
+        crate::ShardPlane::default().start_fixture(&mut writer, NonZeroU32::new(2).unwrap()).await.unwrap();
         writer.sharded().unwrap().home().admit_shard_schemas().await.unwrap();
         assert!(cell.committed(DATABASE).await > durable.through);
         drop(writer);
@@ -1166,7 +1163,7 @@ mod tests {
         assert!(!writer.head().meta.admitted_schemas().schemas().any(|(name, _)| name == PlacementSnapshot::NAME));
 
         cell.at(1_000_000);
-        writer.start_shards_with(NonZeroU32::new(2).unwrap()).await.unwrap();
+        crate::ShardPlane::default().start_fixture(&mut writer, NonZeroU32::new(2).unwrap()).await.unwrap();
         let home = writer.sharded().unwrap().home();
         home.admit_shard_schemas().await.unwrap();
         let (prepare, prepared) = home.begin_prepare(ShardId(1), DATABASE, 16).unwrap();
@@ -1191,6 +1188,8 @@ mod tests {
         assert_eq!(head.meta.succeeds_loss(), Some(*DATABASE.as_bytes()));
         let retired = rtdb_unit_store::crypt::lineage::retired_owners_of(cell.store.as_ref(), CHILD).await.unwrap();
         assert!(retired.iter().any(|(owner, _)| *owner == prepared));
+        drop(successor);
+        crate::multi::tests::writer::exercise_unsized_birth(&cell, CHILD).await;
     }
 
     /// SHARD-v2 R60 P1 §4, seam D, D-a (unrun; guessed fixture: shard 1 given `[100, 200)` at 10 with no `Adopted` folded): at

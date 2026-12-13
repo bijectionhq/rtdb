@@ -11,10 +11,10 @@
     },
     {
       "paths": [
-        "rust/crates/history/src/frame_header/control.rs"
+        "rust/crates/shard-proof/src/frame/codec.rs"
       ],
       "require": {
-        "R96-E accepts committed time on a placed Control Mark": "self\\.placed && match \\(&self\\.commitment, self\\.time\\) \\{[\\s\\S]*?kind: ControlKind::Mark, \\.\\. \\}\\)\\),\\s*ContinuingTime::Untimed \\| ContinuingTime::Committed\\(_\\)\\) => true"
+        "R96-E accepts committed time on a placed Control Mark": "self\\.placed\\s+\\&\\&\\s+match\\s+\\(self\\.commitment,\\s+self\\.time\\)\\s+\\{\\s+\\(None,\\s+PlacedTime::Untimed\\)\\s+=>\\s+true,\\s+\\(Some\\(PlacedCommitment::Control\\(ControlCommitment\\s+\\{\\s+kind:\\s+ControlKind::Mark,\\s+\\.\\.\\s+\\}\\)\\),\\s+PlacedTime::Untimed\\s+\\|\\s+PlacedTime::Committed\\(_\\)\\)\\s+=>\\s+true,\\s+_\\s+=>\\s+false,\\s+\\}"
       }
     }
   ]

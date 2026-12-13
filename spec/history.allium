@@ -51,6 +51,18 @@
 -- The coordinate flag 0x04 is reserved, and a frame with that flag is refused before its coordinate payload is decoded.
 -- The restore or control commitment or canonical birth follows the coordinates.
 -- Home frames at and after first Place carry PLACED.
+-- The critical v10 extension arm carries its tag, hiding digest, and the original signed header bytes.
+-- The common digest chain spans aligned and extension frames.
+-- The aligned writer retains the v10 encoding of a database whose catalog has never admitted a placed family.
+-- Log reads authenticate envelope framing, the segment, the seal and the commitment before interpreting the frame arm.
+-- A reader without the placed interpreter refuses an authenticated opaque frame with FRAME_EXTENSION_UNSUPPORTED.
+-- That refusal releases no plaintext, punctures no key and records no writer equivocation.
+-- An installed interpreter still quarantines a writer whose authenticated placed header is malformed.
+-- Base replay hands the position of the refused frame and the authenticated applied prefix to the runtime selected by the catalog.
+-- A takeover classifies both Home and owner-stream frame times and skips Control frames.
+-- A private cold restore of a parked Home with every owner merged retains Exact source and singleton marker evidence at its successor epoch.
+-- This private restore retains that evidence on either side of the first Place.
+-- Restore receipts that carry a CutCertificate choose its arm at the certified cut.
 -- In frame header format 10 the idle Beacon uses variant bit 0x40 on a continuing single-log Home frame and opens the lower bound carried by its signed rounds.
 -- Rounds name their segment by ID, using the frame's genesis or a single membership header per earlier segment in the opening.
 -- Each certificate is carried once in the opening and referenced by its SHA-256 digest.
@@ -481,6 +493,9 @@ rule RecordInPlaceRestore {
     -- The Beacon binds the admitted cover and retry digest, joins the owner register and preserves the incarnation and masks.
     -- An unstamped restore to head appends no record.
     -- A scoped cold restore marker is the first frame after the root it restores in the home log.
+    -- A parked Home that merged its owners keeps the private cold-restore receipt on either side of its first Place.
+    -- Its Exact source and singleton marker authenticate the successor epoch's restore.
+    -- A receipt carrying a CutCertificate uses the topology at the certified cut.
     -- Replay checks adjacency in log positions and records the marker and surviving cut in database versions.
     -- Exposing or retrying a parked restore requires the parked head to record the marker's signed LSN.
     -- The parked restore publishes the cap time authenticated by that marker, including its absence when the surviving cut has no time.

@@ -27,6 +27,7 @@ pub(in crate::pipeline) struct Append {
 
 pub(in crate::pipeline) struct Authority {
     pub(super) db_log: SegmentLog,
+    pub(super) continuing_appender: Option<&'static dyn crate::plane::ContinuingAppender>,
     pub(super) hold_gate: Option<Arc<HoldGate>>,
     pub(super) row_deadline_store: Option<RegisterStore>,
     pub(super) reaction_head: Option<rtdb_tx::transact::HeadState>,
@@ -97,7 +98,6 @@ impl Authority {
         let mut tail = [0; 32];
         let mut writes = writes;
         let singleton = writes.len() == 1;
-        let mut placed = self.db_log.placed();
         for (offset, write) in writes.iter_mut().enumerate() {
             if !acknowledged::admits_entry(self.next.0, offset, write.at.0, self.writer_epoch.epoch.0, write.entry.epoch.0) {
                 return Err(AttemptError::Local(order_error(
@@ -112,7 +112,7 @@ impl Authority {
                     .await.map_err(AttemptError::Local)?;
             }
             let frame = if let Some(sample) = write.idle_time.take() {
-                if !singleton || placed || write.genesis.is_some() {
+                if !singleton || self.continuing_appender.is_some() || write.genesis.is_some() {
                     return Err(AttemptError::Local(order_error("An idle Beacon occupies a singleton single-log batch")));
                 }
                 rtdb_tx::log_entry::encode_idle_beacon(&self.db_log, write.at, self.stream, &mut write.entry, sample).await
@@ -121,14 +121,11 @@ impl Authority {
                     return Err(AttemptError::Local(order_error("Genesis occupies a singleton batch")));
                 }
                 self.db_log.encode_genesis(write.at, self.stream, &mut write.entry, genesis).await
+            } else if let Some(appender) = self.continuing_appender {
+                let segment = self.db_log.seat().ok_or_else(|| AttemptError::Local(rtdb_log::no_writer()))?.segment().id;
+                appender.append(&self.db_log, segment, write.at, self.stream, &mut write.entry).await
             } else {
-                placed |= matches!(write.entry.record, Record::Shard(ShardRecord::Place { .. }));
-                if placed {
-                    let coordinates = self.stream.require_aligned().map_err(AttemptError::Local)?;
-                    self.db_log.encode_placed(write.at, coordinates, &mut write.entry).await
-                } else {
-                    self.db_log.encode(write.at, self.stream, &mut write.entry).await
-                }
+                self.db_log.encode(write.at, self.stream, &mut write.entry).await
             }.map_err(AttemptError::Local)?;
             if let Some(opening) = frame.restore_opening {
                 restore_opening = Some(opening);

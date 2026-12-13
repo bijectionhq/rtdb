@@ -15,7 +15,7 @@ use rtdb_cell::pool_reads::{FollowerHome, OwnerFeedHome};
 use rtdb_cell::registers::Registers;
 use rtdb_cell::shard_node::forwarded::SeatedRequests;
 use rtdb_effects::Effects;
-use rtdb_history::{AlignedFrames, FrameExtension, admission::SchemaInventory};
+use rtdb_history::admission::SchemaInventory;
 use rtdb_history::frame_facts::{AlignedFacts, FrameFacts};
 use rtdb_fold_persisted::{BaseHead, HeadExtension};
 use rtdb_identity::NodeIdentity;
@@ -47,7 +47,6 @@ pub enum Options {
 
 /// A passive installation shared by the process's writer and follower opens.
 pub struct Installation {
-    frames: &'static dyn FrameExtension,
     heads: Option<&'static dyn HeadExtension>,
     extension: Option<Box<dyn Extension>>,
 }
@@ -60,7 +59,7 @@ pub fn install() -> Installation {
         { None }
     };
     let heads = extension.is_none().then_some(&BaseHead as &dyn HeadExtension);
-    Installation { frames: &AlignedFrames, heads, extension }
+    Installation { heads, extension }
 }
 
 #[derive(Clone, Copy)]
@@ -125,7 +124,7 @@ impl Installation {
     }
 
     pub fn evidence_client(&self) -> ClientState {
-        ClientState::installed(self.cut_verifier(), Default::default()).with_frames(self.frames)
+        ClientState::installed(self.cut_verifier(), Default::default())
     }
 
     pub(crate) fn schemas(&self) -> Result<SchemaInventory> {
@@ -147,7 +146,6 @@ impl Installation {
         ports.plane = Some(plane);
         ports.head_extension = self.heads;
         ports.frame_facts = Some(self.frame_facts());
-        ports.frame_extension = self.extension.is_none().then_some(self.frames);
         ports
     }
 

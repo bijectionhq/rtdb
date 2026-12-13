@@ -21,7 +21,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use rtdb_fold_persisted::catalog::roots::{Catalogs, ForkPin};
-use rtdb_log::segment_log::{Entry, Retained};
+use rtdb_log::segment_log::{Entry, Retained, RetainedEnd};
 use rtdb_history::{admission::{SchemaAdmitted, SchemaInventory}, frame_header::{FrameCoordinates, FrameStream}};
 use crate::log_entry::{AppliedLogHead, RecordLog};
 use rtdb_log::segment_log::{SegmentLog, ScanError, segment_log_error, log_head_regressed, log_record_regressed, log_regressed, next, replay_order};
@@ -134,6 +134,7 @@ impl RootPublished {
 
 /// Why a replay stopped short of the position it was asked to reach.
 pub enum ReplayError {
+    Extension { at: Lsn, through: Lsn, resume: Box<Committed> },
     /// The log moved backwards (`rtdb/log-regressed`): it ends below
     /// what this process applied, or holds another record at an applied position.
     Regressed(Anomaly),
@@ -143,6 +144,13 @@ pub enum ReplayError {
 }
 
 impl ReplayError {
+    pub fn into_anomaly(self) -> Anomaly {
+        match self {
+            Self::Regressed(error) | Self::Failed { error, .. } => error,
+            Self::Extension { .. } => rtdb_history::frame_header::extension_unsupported(),
+        }
+    }
+
     fn failed(error: Anomaly, resume: Option<Committed>) -> Self {
         // A state with no records and no cold root was never seeded from the log.
         let resume = resume.filter(|state| !state.records.is_empty() || state.root.is_some()).map(Box::new);
@@ -462,6 +470,8 @@ impl Committed {
                             replay_order::TrimProgress::Unavailable => return Err(replay_scan_failure(ScanError::Trimmed { floor }, Some(state))),
                         }
                     }
+                    Err(ScanError::Read(SegmentLogError::Extension { at })) =>
+                        return Err(ReplayError::Extension { at, through: end, resume: Box::new(state) }),
                     Err(error) => return Err(replay_scan_failure(error, Some(state))),
                 };
                 if let Some(floor) = records.floor() {
@@ -480,6 +490,8 @@ impl Committed {
                 }
                 let (entry, charge) = match db_log.decode_charged(lsn, &bytes) {
                     Ok(entry) => entry,
+                    Err(error) if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED =>
+                        return Err(ReplayError::Extension { at: lsn, through: end, resume: Box::new(state) }),
                     Err(error) => return Err(ReplayError::failed(error, Some(state))),
                 };
                 if let Err(error) = state.make_resident(lsn, &entry).await {
@@ -500,7 +512,7 @@ impl Committed {
     /// Opens at `end` (§2.9).
     /// The retained suffix is at most one flush cut plus the unpublished budget, so reading all of it before choosing the root is bounded by configuration.
     async fn open(db_log: &SegmentLog, catalogs: &Catalogs, receipt_retention: std::time::Duration, end: Lsn) -> std::result::Result<Self, ReplayError> {
-        let (floor, decoded) = db_log.read_retained(end, |lsn, bytes| {
+        let (floor, decoded, retained_end) = db_log.read_retained_prefix(end, |lsn, bytes| {
             let (entry, charge) = db_log.decode_charged(lsn, bytes)?;
             Ok((entry, charge, rtdb_log::segment_log::commitment::frame_digest(bytes)?))
         }).await
@@ -522,6 +534,9 @@ impl Committed {
                 root_lsn: fork.catalog().through, root: fork.catalog().root, cap: fork.catalog().cap_time.map(Timestamp), exact: None,
             }));
         if root.is_none() && forked.is_none() && floor != Lsn(1) {
+            if let RetainedEnd::Extension(at) = retained_end {
+                return Err(ReplayError::failed(segment_log_error(SegmentLogError::Extension { at }), None));
+            }
             return Err(ReplayError::failed(invalid("The retained log names no published catalog root"), None));
         }
         let (head, expected_fork_filter_digest) = match (&root, forked) {
@@ -566,6 +581,9 @@ impl Committed {
             state.make_resident(at, &entry).await.map_err(|error| ReplayError::failed(error, None))?;
             state.apply(at, entry, charge).await.map_err(|error| ReplayError::failed(error, None))?;
             state.read_back(digest, exact);
+        }
+        if let RetainedEnd::Extension(at) = retained_end {
+            return Err(ReplayError::Extension { at, through: end, resume: Box::new(state) });
         }
         if state.head < end {
             return Err(ReplayError::failed(segment_log_error(SegmentLogError::Unavailable), Some(state)));

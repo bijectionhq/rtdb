@@ -428,7 +428,7 @@ pub(crate) mod tests {
                 time: ContinuingTime::Untimed,
                 coordinates: FrameCoordinates::default(),
                 digest: hiding_digest(&[0x11; 32], b"prior-frame"),
-                placed: false, commitment: None,
+                commitment: None,
             }),
             record_leaf: record_leaf(&[0x11; 32], b"prior-frame"),
         };
@@ -449,7 +449,7 @@ pub(crate) mod tests {
                 time: ContinuingTime::Untimed,
                 coordinates: FrameCoordinates::default(),
                 digest: hiding_digest(&record_salt, b"restored-record"),
-                placed: false, commitment: Some(rtdb_history::frame_header::HeaderCommitment::Restore(restore_opening.digest().unwrap())),
+                commitment: Some(rtdb_history::frame_header::HeaderCommitment::Restore(restore_opening.digest().unwrap())),
             }),
             record_leaf: record_leaf(&record_salt, b"restored-record"),
         };
@@ -505,7 +505,7 @@ pub(crate) mod tests {
                 time: ContinuingTime::Untimed,
                 coordinates: FrameCoordinates::aligned(20),
                 digest: hiding_digest(&[0x22; 32], text),
-                placed: false, commitment: None,
+                commitment: None,
             }),
             record_leaf: record_leaf(&[0x22; 32], text),
         };

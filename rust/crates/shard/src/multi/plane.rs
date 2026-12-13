@@ -123,8 +123,36 @@ pub(crate) fn no_runtime() -> Anomaly {
     Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "The database runs one shard: no shard runtime is running")
 }
 
+#[cfg(test)]
+impl ShardPlane {
+    /// Builds the Home fixture used by tests that order a Prepare directly.
+    pub(crate) async fn start_fixture(&self, core: &mut WriterCore, capacity: NonZeroU32) -> Result<()> {
+        if core.sharded().is_none() {
+            core.set_shards(capacity);
+            core.start_shards(self).await?;
+        }
+        Ok(())
+    }
+}
+
 #[async_trait]
 impl Plane for ShardPlane {
+    fn frame_agreement(&self, head: &rtdb_fold_persisted::history::DbHead) -> Option<&'static dyn rtdb_writer::record_protection::FrameAgreement> {
+        crate::catalog_admits_placement(head).then_some(&crate::write::agreement::PlacedAgreement)
+    }
+
+    fn continuing_appender(&self, head: &rtdb_fold_persisted::history::DbHead) -> Option<&'static dyn rtdb_writer::plane::ContinuingAppender> {
+        (crate::catalog_admits_placement(head) && head.shard_placement().mark_fold_state().placed_from() > 0)
+            .then_some(&crate::write::appender::PlacedAppender)
+    }
+
+    async fn continue_replay(
+        &self, log: &rtdb_log::segment_log::SegmentLog, catalogs: &rtdb_fold_persisted::catalog::roots::Catalogs, retention: std::time::Duration,
+        at: logkeeper_contract::Lsn, through: logkeeper_contract::Lsn, resume: rtdb_tx::replay::Committed,
+    ) -> std::result::Result<rtdb_tx::replay::Committed, rtdb_tx::replay::ReplayError> {
+        super::replay::resume_home(log, catalogs, retention, at, through, resume).await
+    }
+
     async fn scan_first_open(
         &self, core: &WriterCore, log: &rtdb_log::DatabaseLog, home: Option<&rtdb_log::segment_log::SegmentLog>,
         checkpoint: &rtdb_tx::replay::Committed, end: logkeeper_contract::Lsn,
@@ -137,17 +165,19 @@ impl Plane for ShardPlane {
     }
 
     async fn start(&self, core: &mut WriterCore, shards: NonZeroU32) -> Result<()> {
-        if let Some(running) = core.sharded() {
-            return if running.shard_count() >= shards {
-                Ok(())
-            } else {
-                Err(Anomaly::from_code(crate::errors::RUNTIME_RUNNING, "The shard runtime runs fewer shards than asked"))
-            };
-        }
-        let placement = core.state().transactions.head().meta.shard_placement();
-        let capacity = placement.capacity().unwrap_or(shards);
+        let capacity = match core.sharded() {
+            Some(running) => running.placement().capacity(),
+            None => core.state().transactions.head().meta.shard_placement().capacity(),
+        };
+        let Some(capacity) = capacity else {
+            core.request_shard_capacity(shards);
+            return Ok(());
+        };
         if shards > capacity {
             return Err(Anomaly::from_code(crate::errors::RUNTIME_RUNNING, "Home's Prepare recorded fewer shards than asked"));
+        }
+        if core.sharded().is_some() {
+            return Ok(());
         }
         core.set_shards(capacity);
         core.start_shards(self).await
@@ -517,7 +547,7 @@ impl Plane for ShardPlane {
                 self.start(core, shards).await?;
                 Answer::Started
             }
-            Request::Placement(request) => Answer::Placement(Sharded::placement_control(core, request).await?),
+            Request::Placement(request) => Answer::Placement(Sharded::placement_control(self, core, request).await?),
             Request::DeclareOwnersLost(losses) => Answer::OwnersLost(core.declare_owners_lost(losses).await?),
             Request::RestoreToVersion(version, retry_digest, custody_edep) => Answer::RestoredToVersion(core.restore_shards_to(version, retry_digest, custody_edep).await?),
             Request::ScopeJob { due, jobs } => Answer::ScopeJob(core.run_fired_scope_job(&due, &jobs).await?),
@@ -555,7 +585,9 @@ pub trait WriterShards {
     /// Splits `places` off `giver` to the new shard `receiver`: its writer runs on `node` (another node, which the `Place`
     /// seats it on) or, with `None` or this node's own, in this process. The receiver's database is new with each `Prepare`
     /// (SHARD-v2 §2). Idempotent: asked again, it answers the handoff of the `Place` it made.
-    async fn split_shard_to(&self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>, node: Option<String>) -> Result<Handoff>;
+    async fn split_shard_to(
+        &self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>, node: Option<String>, capacity: NonZeroU32,
+    ) -> Result<Handoff>;
 
     /// Merges `shard` back into home, answering the version of the `Place` that gave its places back: idempotent.
     async fn merge_shard(&self, shard: ShardId) -> Result<Version>;
@@ -623,18 +655,19 @@ impl WriterShards for WriterHandle {
 
     async fn start_shards_with(&self, shards: NonZeroU32) -> Result<()> {
         ask(self, Request::Start(shards)).await?;
-        self.set_plane_running(shards.get() > 1);
         Ok(())
     }
 
     fn is_sharded(&self) -> bool { self.plane_running() }
 
     async fn split_shard(&self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>) -> Result<Handoff> {
-        self.split_shard_to(giver, receiver, places, None).await
+        Sharded::split_control(self, giver, receiver, places, None, None).await
     }
 
-    async fn split_shard_to(&self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>, node: Option<String>) -> Result<Handoff> {
-        Sharded::split_control(self, giver, receiver, places, node).await
+    async fn split_shard_to(
+        &self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>, node: Option<String>, capacity: NonZeroU32,
+    ) -> Result<Handoff> {
+        Sharded::split_control(self, giver, receiver, places, node, Some(capacity)).await
     }
 
     async fn merge_shard(&self, shard: ShardId) -> Result<Version> {
@@ -681,7 +714,7 @@ pub async fn seated_factory(opener: &DatabaseOpener, db_id: Uuid) -> Result<Seat
 /// The own databases of `db_id`'s shards on Logkeeper, siblings of `home`, the database's log, for a node that runs a shard
 /// whose home is elsewhere (SHARD-v2 R4): each frame is sealed under the database's record protection, as home's.
 pub async fn shard_databases(opener: &DatabaseOpener, db_id: Uuid, home: rtdb_log::DatabaseLog) -> Result<Arc<LogShardDatabases>> {
-    let protection = opener.record_protection(db_id).await?;
+    let protection = Arc::new(opener.record_protection(db_id).await?.with_agreement(&crate::write::agreement::PlacedAgreement));
     let settings = opener.settings();
     let monotonic = Arc::clone(&settings.monotonic);
     let keys = opener.lineage_keys(db_id).await?;

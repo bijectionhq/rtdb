@@ -159,7 +159,7 @@ fn evidence_record_at(
     let digest = hiding_digest(&salt, bytes);
     let header = match birth {
         Some(birth) => FrameHeader::Genesis { segment, birth, coordinates, digest },
-        None => FrameHeader::Continuing(ContinuingHeader { segment, idle_rounds: Vec::new(), time, coordinates, digest, placed: false, commitment: None }),
+        None => FrameHeader::Continuing(ContinuingHeader { segment, idle_rounds: Vec::new(), time, coordinates, digest, commitment: None }),
     };
     let opening = FrameOpening { header, record_leaf: record_leaf(&salt, bytes) };
     let commit = opening.commitment().unwrap();
@@ -182,7 +182,7 @@ fn restored_evidence_record(
         time: ContinuingTime::Untimed,
         coordinates: rtdb_history::frame_header::FrameCoordinates::aligned_at(fields.marker_position, fields.marker_version).unwrap(),
         digest: hiding_digest(&record_salt, plaintext),
-        placed: false, commitment: Some(rtdb_history::frame_header::HeaderCommitment::Restore(restore_opening.digest().unwrap())),
+        commitment: Some(rtdb_history::frame_header::HeaderCommitment::Restore(restore_opening.digest().unwrap())),
     });
     let frame_opening = FrameOpening { header, record_leaf: record_leaf(&record_salt, plaintext) };
     let commit = frame_opening.commitment().unwrap();
@@ -649,19 +649,34 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
 
 #[tokio::test]
 async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_on_retry() {
+    private_restore_retry(false).await;
+}
+
+#[tokio::test]
+async fn a_cold_restore_to_a_placed_home_batch_recovers_the_same_exact_source_and_marker() {
+    private_restore_retry(true).await;
+}
+
+async fn private_restore_retry(placed: bool) {
     use logkeeper::{Condition, RegisterError, Objects, Tag};
     use logkeeper_contract::{BoxFuture, Refusal};
     use rtdb_fold_persisted::durable_roots::{ColdImage, recovery::Won};
-    use rtdb_log::{DatabaseLog, scoped_head::decode_head_record};
+    use rtdb_log::{DatabaseLog, scoped_head::{decode_head_record, decode_private_restore_head}};
     use rtdb_value::coord::TerminalCut;
     use crate::test_support::hosted_cell::HostedCell;
-    use rtdb_history::lineage::restore::RestoreScopeChange;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use rtdb_history::lineage::restore::{RestoreCutProof, RestoreScopeChange};
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+    use rtdb_shard::WriterShards as _;
+    use rtdb_shard_proof::PlacedFrameFacts;
+    use rtdb_value::{coord::Version, timestamp::Timestamp};
+    use crate::protocol::seal_evidence;
+    use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 
     #[derive(Default)]
     struct PausePublication {
         inner: MemoryRegisters,
         refuse: AtomicBool,
+        private: bool,
     }
 
     impl Objects for PausePublication {
@@ -671,7 +686,8 @@ async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_o
 
         fn put_if<'a>(&'a self, key: &'a str, bytes: Bytes, condition: Condition) -> BoxFuture<'a, std::result::Result<Tag, RegisterError>> {
             Box::pin(async move {
-                if decode_head_record(&bytes).is_some_and(|head| matches!(head.head, Head::Cold(..)))
+                let head = if self.private { decode_private_restore_head(&bytes) } else { decode_head_record(&bytes) };
+                if head.is_some_and(|head| matches!(head.head, Head::Cold(..)))
                     && self.refuse.swap(false, Ordering::SeqCst)
                 {
                     return Err(RegisterError::Busy);
@@ -681,12 +697,19 @@ async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_o
         }
     }
 
-    let store = Arc::new(PausePublication::default());
-    let registers = Arc::new(ScopedHeadRegisters::new(store.clone()));
+    let store = Arc::new(PausePublication { private: placed, ..PausePublication::default() });
+    let registers = Arc::new(ScopedHeadRegisters::new(store.clone()).with_frame_facts(&PlacedFrameFacts));
     let db = Uuid::from_u128(42);
-    let cell = HostedCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(100)));
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = HostedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
     cell.create(db).await;
-    let storage = cell.storage();
+    let storage = cell.storage().reattached(|ports| {
+        ports.plane = Some(Arc::new(rtdb_shard::ShardPlane::default()));
+        ports.frame_facts = Some(&PlacedFrameFacts);
+    });
     let memory = MemoryKeepers::new(3, 3, Q.as_millis() as u64).in_cell(cell_id()).unwrap();
     let scope = Scope { cell: cell_id(), pool: pool_id() };
     let keys = Arc::new(MemorySegmentKeys::new());
@@ -732,6 +755,34 @@ async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_o
         alternative: None,
         within: None,
     }, rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    let to = if placed {
+        database.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+        let handoff = database.split_shard(ShardId::HOME, ShardId(1), vec![
+            PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) },
+        ]).await.unwrap();
+        let submit = |name, retry| rtdb_typed::submit::Submit {
+            database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(db.into_bytes())).bytes(),
+            retry_key: vec![retry; 16], guards: Vec::new(), alternative: None, within: None,
+            ops: vec![rtdb_typed::submit::Mutation::Define(rtdb_typed::model::TableDef {
+                table: rtdb_typed::model::TableName::new("app", name).unwrap(),
+                columns: vec![rtdb_typed::model::ColumnDef {
+                    name: "v".to_owned(), ty: rtdb_typed::model::ColumnType::Utf8, nullable: true, backfill: None,
+                }],
+                indexes: Vec::new(), valid_time: false, expires: false, place_by: None,
+            })],
+        };
+        clock.store(200, Ordering::SeqCst);
+        let (source, _) = database.adapter_submit(scope_epoch, [1; 32], submit("kept", 2),
+            rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+        assert!(source.basis.position() > handoff.place.0);
+        database.merge_shard(ShardId(1)).await.unwrap();
+        clock.store(300, Ordering::SeqCst);
+        database.adapter_submit(scope_epoch, [1; 32], submit("undone", 3),
+            rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+        TerminalCut { position: source.basis.position(), time_micros: Some(source.system_time.0) }
+    } else {
+        TerminalCut { position: 0, time_micros: None }
+    };
     let parked = database.park_cold().await.unwrap();
     let predecessor = database.seal_parked(parked).await.unwrap();
     let retry = [7; 32];
@@ -740,7 +791,6 @@ async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_o
         predecessor_epoch: predecessor.version.0, successor_epoch: predecessor.version.0 + 1,
         pool: pool_id().name.as_str().into(), cell: cell_id().as_str().into(), cut_time_micros: None, proof: None,
     };
-    let to = TerminalCut { position: 0, time_micros: None };
     store.refuse.store(true, Ordering::SeqCst);
     let restorer = storage.reader_database(db).await.unwrap();
     assert!(restorer.restore_cold_cut(&log, to, predecessor.version, change.clone(), None).await.is_err());
@@ -751,16 +801,56 @@ async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_o
     let other = connect(2);
     let restarted = storage.reader_database(db).await.unwrap();
     let saved = restarted.recorded_restore(retry).await.unwrap().unwrap();
-    assert_eq!(saved.restore.at, prepared.value.recorded().0);
+    let recorded_marker = if placed {
+        let segment = prepared.value.segment().expect("the marker is committed in the private Hot segment");
+        let at = Lsn(saved.restore.at);
+        let page = other.segments.read(&segment, at, 2).await.unwrap();
+        let [(position, frame)] = page.records.as_slice() else { panic!("expected exactly one private marker") };
+        assert_eq!(*position, at);
+        let batch = other.segments.plain_batch(&segment, at).await.unwrap();
+        rtdb_log::segment_log::commitment::verify_opening(&segment, at, frame, &batch).unwrap().opening().header.digest()
+    } else {
+        assert_eq!(saved.restore.at, prepared.value.recorded().0);
+        saved.marker.frame_digest
+    };
     let (published, replayed) = restarted.restore_cold_cut(&other, to, predecessor.version, change.clone(), None).await.unwrap();
     assert_eq!(replayed, Some(saved.clone()));
-    assert_eq!(published, prepared);
+    assert_eq!(recorded_marker, saved.marker.frame_digest);
+    if placed {
+        assert!(matches!(published.value, Head::Cold(..)));
+        assert!(published.version > prepared.version);
+    } else {
+        assert_eq!(published, prepared);
+    }
     let observed = other.observe_head().await.unwrap();
     assert_eq!((observed.head, observed.writer_epoch), (published, change.successor_epoch));
-    assert_eq!(observed.cut, RecordedCut::parked(None, saved.marker.frame_digest));
+    assert_eq!(observed.cut, RecordedCut::parked(to.time_micros, saved.marker.frame_digest));
     let marker = WriterSeal::decode(&saved.marker.sealed).unwrap();
     assert_eq!(marker.genesis.base.0, saved.restore.at);
     assert!(VerifiedSeal::verify(&marker.genesis, &marker.seal.unwrap()).unwrap().holds(Lsn(saved.restore.at)));
+    assert_eq!(saved.restore.position, to.position);
+    assert_eq!(marker.seal.unwrap().previous_last, predecessor.value.recorded());
+    if placed {
+        let scope = saved.restore.scope_change.as_ref().unwrap();
+        let Some(RestoreCutProof::Exact(source)) = &scope.proof else { panic!("a placed cold restore retains an Exact source") };
+        let witness = WriterSeal::decode(&source.seal.sealed).unwrap();
+        let sealed = seal_evidence::seal_evidence(&witness.genesis, witness.seal.as_ref(), proto::SealKind::Exact);
+        let frame = rtdb_log::sealed_frame::FrameProof::decode(&source.frame).unwrap();
+        let frame = seal_evidence::frame_evidence(&frame).unwrap();
+        let (source_frame, _) = seal_evidence::exact_version_frame(db.as_bytes(), Version(to.position), &sealed, &frame, &PlacedFrameFacts).unwrap();
+        assert_eq!(source_frame.opening().header.digest(), source.seal.frame_digest);
+        assert!(source_frame.opening().header.requires_extension());
+
+        let restore = rtdb_log::sealed_frame::SealedRestore::decode(&saved.sealed_restore, &PlacedFrameFacts).unwrap();
+        let wire = seal_evidence::sealed_restore(&Bytes::copy_from_slice(db.as_bytes()), &restore).unwrap();
+        let (fields, genesis) = seal_evidence::verify_sealed_restore(db.as_bytes(), &wire, &PlacedFrameFacts).unwrap();
+        assert_eq!(fields.cap_position, Version(to.position));
+        assert_eq!(fields.marker_position, genesis.base);
+        assert!(source_frame.at() < fields.marker_position);
+        assert_eq!(restore.frame.opening.header.digest(), saved.marker.frame_digest);
+        assert!(restore.frame.opening.header.requires_extension());
+    }
+
 }
 
 fn query(db: Db) -> proto::HeadQuery {

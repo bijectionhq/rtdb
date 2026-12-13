@@ -9,7 +9,7 @@ async fn r87_rewind_waits_for_homes_granted_work_before_resting() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     let home = Arc::clone(writer.sharded().unwrap().home());
     let home_epoch = home.home_epoch();
     let granted = home.grant(GrantAsk {
@@ -48,7 +48,7 @@ async fn a_database_of_two_shards_refuses_a_scoped_transaction_definitely_and_ap
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.apply_transaction(&put(1, 1, "row")).await.unwrap();
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     let log = writer.segment_log().clone();
     let before = log.head().await.unwrap();
     let pipeline = rtdb_writer::WriterHandle::fixture(writer);
@@ -90,7 +90,7 @@ async fn a_cursor_pin_on_a_sharded_database_is_held_by_home_and_re_enrolled_befo
         positions.push(Version(writer.apply_transaction(&put(key, i64::from(key), "held")).await.unwrap().basis.position()));
     }
     let [first, second, third] = [positions[0], positions[1], positions[2]];
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     let floor = |writer: &WriterCore| writer.sharded().unwrap().home().cursor_floor();
 
     let grant = writer.forks().update_cursor_pin("feed".into(), Enroll { after: first }).await.expect("a sharded database enrolls a cursor pin");
@@ -134,7 +134,7 @@ async fn a_named_hold_on_a_sharded_database_is_kept_by_every_owner_and_its_relea
         cell.at(i64::from(key) * 1_000_000);
         positions.push(writer.apply_transaction(&put(key, i64::from(key), "held")).await.unwrap().basis.position());
     }
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     let owners = |writer: &WriterCore| {
         let sharded = writer.sharded().unwrap();
         sharded.shards().into_iter().filter(|shard| *shard != ShardId::HOME).map(|shard| sharded.named_floor(shard)).collect::<Vec<_>>()
@@ -165,7 +165,7 @@ async fn a_giver_lost_between_its_merge_place_and_its_adopted_rolls_forward_befo
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }];
     writer.split_shard(ShardId::HOME, ShardId(1), places, None).await.unwrap();
     cell.at(1_000_000);
@@ -222,7 +222,7 @@ async fn home_named_as_a_lost_owner_is_refused_as_the_database_s_own_loss_before
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }];
     writer.split_shard(ShardId::HOME, ShardId(1), places, None).await.unwrap();
     let placement = writer.sharded().unwrap().home().placement();
@@ -250,7 +250,7 @@ async fn a_receiver_lost_before_any_root_of_it_was_listed_re_adopts_from_its_giv
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     cell.at(1_000_000);
     let moved = rtdb_tx::transact::GuardedWrite { anchor: Place::At([0x50, 0, 0, 0]), ..put(1, 1, "moved before the split") };
     writer.shard_transact(&moved).await.unwrap();
@@ -295,7 +295,7 @@ async fn an_owner_seated_on_another_node_is_succeeded_here_and_handed_back_to_it
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     ShardPlane { node: Some("node-a".to_owned()), ..ShardPlane::default() }
-        .start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+        .start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }];
     let handoff = writer.sharded_or_refuse().unwrap().split_to_node(ShardId::HOME, ShardId(1), places, "node-b").await.unwrap();
     let epoch = writer.sharded().unwrap().home().placement().epoch(ShardId(1)).expect("shard 1 is placed");

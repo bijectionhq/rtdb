@@ -7,15 +7,14 @@ use crate::lineage::Birth;
 use crate::fork_filter::ForkFilter;
 use rtdb_value::{error::{Anomaly, Result}, coord::{DatabaseId, Version}, timestamp::Timestamp};
 
-/// Public facts supplied by the appender before committing to the opaque record payload. `placed` is R79 §3.1's `PLACED`,
-/// fixed at append; `control` is the commitment of a Mark's or a coordinator's `Xact`'s frame, derived from its record.
+/// Aligned header fields supplied by the appender before committing to the payload.
 pub enum HeaderInput<'a> {
     Genesis { birth: Birth, filter: Option<&'a ForkFilter> },
     Idle {
         time: Timestamp, rounds: Vec<IdleRound>, tail: BTreeMap<SegmentId, SegmentHeader>,
     },
-    Continuing { time: ContinuingTime, placed: bool, control: Option<ControlCommitment> },
-    Restored { fields: RestoredControlFields, placed: bool },
+    Continuing { time: ContinuingTime },
+    Restored { fields: RestoredControlFields },
 }
 
 /// The control fields of a `Record::Restored` frame opened through `FrameHeader.restore_digest`.
@@ -151,30 +150,6 @@ impl RestoredRecordOpening {
             && self.verifies_digest(commitment.digest)?)
     }
 
-    pub fn verifies(&self, header: &FrameHeader) -> Result<bool> {
-        if !self.fields.valid() || !matches!(header, FrameHeader::Continuing(next) if next.time == ContinuingTime::Untimed) {
-            return Ok(false);
-        }
-        let coordinates = header.coordinates();
-        if coordinates.stream != FrameStream::Home
-            || coordinates.version(self.fields.marker_position)? != self.fields.marker_version
-        {
-            return Ok(false);
-        }
-        match header.restore_digest() {
-            Some(digest) => self.verifies_digest(digest),
-            None => Ok(false),
-        }
-    }
-
-    pub fn verify_plaintext(salt: &[u8; 32], plaintext: &[u8], header: &FrameHeader) -> Result<Self> {
-        let opening = Self::from_plaintext(*salt, plaintext)?;
-        if !opening.verifies(header)? {
-            return Err(malformed());
-        }
-        Ok(opening)
-    }
-
     pub fn encode(&self) -> Result<Vec<u8>> {
         let canonical = self.fields.encode_canonical()?;
         let mut bytes = Vec::with_capacity(1 + 32 + canonical.len());
@@ -197,9 +172,6 @@ pub enum ContinuingTime {
     Committed(Timestamp),
     /// A keeper lower bound folded by an idle single-log Beacon.
     Idle(Timestamp),
-    Pending(Timestamp),
-    /// A timed transaction's `Settle` or `Refuse`, naming the transaction by its version (SHARD-v1 A32).
-    Terminal(Version),
 }
 
 /// The stream a frame belongs to (SHARD-v1 §1, V9).
@@ -379,7 +351,13 @@ pub enum FrameHeader {
         digest: [u8; 32],
     },
     Continuing(ContinuingHeader),
+    /// The original signed v10 envelope. Its owner interprets the opaque bytes.
+    Extension { tag: u8, digest: [u8; 32], bytes: ExtensionBytes },
 }
+
+/// An opaque header with the common v10 prefix checked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExtensionBytes(Vec<u8>);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ContinuingHeader {
@@ -388,10 +366,7 @@ pub struct ContinuingHeader {
     pub time: ContinuingTime,
     pub coordinates: FrameCoordinates,
     pub digest: [u8; 32],
-    /// R79 §3.1 `PLACED`: the frame lies in a placed database's history (see [`PLACED`]). Fixed at append.
-    pub placed: bool,
-    /// The public commitment the frame's control record opens, if it is one: a `Restored` marker's or a home Mark's or a
-    /// coordinator's `Xact`'s. A header holds at most one, by construction.
+    /// Additional evidence attached to an aligned restore or idle Beacon.
     pub commitment: Option<HeaderCommitment>,
 }
 
@@ -403,8 +378,6 @@ pub use idle::IdleRound;
 pub enum HeaderCommitment {
     /// `HEADER_RESTORE`: a `Restored` marker's control fields, opened through [`RestoredRecordOpening`]. Untimed only.
     Restore([u8; 32]),
-    /// `HEADER_CONTROL`: a home Mark's fold digest, or a coordinator's `Xact` digest over `{v, coordinator, participants}`.
-    Control(ControlCommitment),
     /// The membership headers for earlier segments whose rounds the idle Beacon folds.
     IdleTail(BTreeMap<SegmentId, SegmentHeader>),
 }
@@ -423,7 +396,7 @@ impl ContinuingHeader {
     pub fn restore_digest(&self) -> Option<[u8; 32]> {
         match &self.commitment {
             Some(HeaderCommitment::Restore(digest)) => Some(*digest),
-            Some(HeaderCommitment::Control(_) | HeaderCommitment::IdleTail(_)) | None => None,
+            Some(HeaderCommitment::IdleTail(_)) | None => None,
         }
     }
 
@@ -441,7 +414,7 @@ impl ContinuingHeader {
     pub fn system_time(&self) -> Option<Timestamp> {
         match self.time {
             ContinuingTime::Committed(time) => Some(time),
-            ContinuingTime::Untimed | ContinuingTime::Idle(_) | ContinuingTime::Pending(_) | ContinuingTime::Terminal(_) => None,
+            ContinuingTime::Untimed | ContinuingTime::Idle(_) => None,
         }
     }
 }
@@ -449,8 +422,14 @@ impl ContinuingHeader {
 impl FrameHeader {
     /// Whether this opening requires the frame extension's interpreter.
     pub fn requires_extension(&self) -> bool {
-        self.placed() || self.control().is_some() || self.coordinates().require_aligned().is_err()
-            || matches!(self, Self::Continuing(next) if matches!(next.time, ContinuingTime::Pending(_) | ContinuingTime::Terminal(_)))
+        matches!(self, Self::Extension { .. })
+    }
+
+    pub fn extension_bytes(&self) -> Option<&[u8]> {
+        match self {
+            Self::Extension { bytes, .. } => Some(&bytes.0),
+            Self::Genesis { .. } | Self::Continuing(_) => None,
+        }
     }
 
     /// Shortest encoded `FrameHeader::Continuing` (version, variant, hiding digest, zero flags).
@@ -461,7 +440,7 @@ impl FrameHeader {
     pub fn birth(&self) -> Option<Birth> {
         match self {
             Self::Genesis { birth, .. } => Some(*birth),
-            Self::Continuing(_) => None,
+            Self::Continuing(_) | Self::Extension { .. } => None,
         }
     }
 
@@ -478,49 +457,36 @@ impl FrameHeader {
         coordinates.version(base).ok().filter(|first| first.0 > base.0)
     }
 
-    pub fn coordinates(&self) -> FrameCoordinates {
-        match self {
+    pub fn coordinates(&self) -> Result<FrameCoordinates> {
+        Ok(match self {
             Self::Genesis { coordinates, .. } => *coordinates,
             Self::Continuing(header) => header.coordinates,
-        }
+            Self::Extension { .. } => return Err(extension_unsupported()),
+        })
     }
 
     pub fn digest(&self) -> [u8; 32] {
         match self {
-            Self::Genesis { digest, .. } => *digest,
+            Self::Genesis { digest, .. } | Self::Extension { digest, .. } => *digest,
             Self::Continuing(header) => header.digest,
         }
     }
 
-    pub fn restore_digest(&self) -> Option<[u8; 32]> {
-        match self {
+    pub fn restore_digest(&self) -> Result<Option<[u8; 32]>> {
+        Ok(match self {
             Self::Genesis { .. } => None,
             Self::Continuing(header) => header.restore_digest(),
-        }
-    }
-
-    /// R79 §3.1: the control commitment of a Mark or `Xact` frame.
-    pub fn control(&self) -> Option<ControlCommitment> {
-        match self {
-            Self::Genesis { .. } => None,
-            Self::Continuing(header) => header.control(),
-        }
-    }
-
-    /// R79 §3.1: whether the frame carries `PLACED`. A genesis never does.
-    pub fn placed(&self) -> bool {
-        match self {
-            Self::Genesis { .. } => false,
-            Self::Continuing(header) => header.placed,
-        }
+            Self::Extension { .. } => return Err(extension_unsupported()),
+        })
     }
 
     /// The committed time opened by a continuing frame's header.
-    pub fn system_time(&self) -> Option<Timestamp> {
-        match self {
+    pub fn system_time(&self) -> Result<Option<Timestamp>> {
+        Ok(match self {
             Self::Genesis { .. } => None,
             Self::Continuing(header) => header.system_time(),
-        }
+            Self::Extension { .. } => return Err(extension_unsupported()),
+        })
     }
 
     /// The lower bound authenticated by a committed single-log idle Beacon.
@@ -535,13 +501,14 @@ impl FrameHeader {
         match self {
             Self::Genesis { segment, .. } => *segment,
             Self::Continuing(next) => next.segment,
+            Self::Extension { bytes, .. } => SegmentId(u128::from_be_bytes(bytes.0[2..18].try_into().expect("checked v10 prefix"))),
         }
     }
 
     pub fn idle_rounds(&self) -> &[IdleRound] {
         match self {
             Self::Continuing(next) => &next.idle_rounds,
-            Self::Genesis { .. } => &[],
+            Self::Genesis { .. } | Self::Extension { .. } => &[],
         }
     }
 
@@ -565,6 +532,12 @@ impl FrameHeader {
     /// The version, header variant and hiding digest precede the time and coordinate flags.
     /// Present times and coordinates follow the flags, then any birth or control commitment.
     pub fn encode(&self) -> Result<Vec<u8>> {
+        if let Self::Extension { tag, digest, bytes } = self {
+            if bytes.0[1] != *tag || bytes.0[18..50] != digest[..] {
+                return Err(malformed());
+            }
+            return Ok(bytes.0.clone());
+        }
         let mut bytes = vec![HEADER_VERSION];
         let time = match self {
             Self::Genesis { .. } => {
@@ -574,56 +547,30 @@ impl FrameHeader {
             Self::Continuing(header) => {
                 let variant = match header.time {
                     ContinuingTime::Idle(time)
-                        if !header.placed && header.coordinates.require_aligned().is_ok()
-                            && header.idle_only_commitment() && !header.idle_rounds.is_empty() && time < Timestamp(i64::MAX - 1) =>
+                        if header.idle_only_commitment() && !header.idle_rounds.is_empty() && time < Timestamp(i64::MAX - 1) =>
                         CONTINUING | IDLE_BEACON,
                     ContinuingTime::Idle(_) => return Err(malformed()),
                     _ if !header.idle_rounds.is_empty() || header.idle_tail().is_some() => return Err(malformed()),
-                    _ if header.placed => CONTINUING | PLACED,
                     _ => CONTINUING,
                 };
                 bytes.push(variant);
                 header.time
             }
+            Self::Extension { .. } => unreachable!(),
         };
         bytes.extend(self.segment().0.to_be_bytes());
         bytes.extend(self.digest());
-        let FrameCoordinates { stream, offset, ordinal } = self.coordinates();
+        let offset = self.coordinates()?.require_aligned()?.offset;
         let mut tag = match time {
             ContinuingTime::Untimed => 0,
             ContinuingTime::Committed(_) | ContinuingTime::Idle(_) => 1,
-            ContinuingTime::Pending(_) => 2,
-            ContinuingTime::Terminal(_) => 3,
         };
         if offset != 0 { tag |= OFFSET; }
-        if offset < 0 { tag |= NEGATIVE; }
-        match stream {
-            FrameStream::Home => {}
-            FrameStream::Shard { shard, .. } => {
-                if shard.get() == FrameStream::CONTROL_ORDINAL { return Err(malformed()); }
-                tag |= SHARD;
-            }
-            FrameStream::Control => {
-                if !matches!(self, Self::Continuing(next) if next.valid_control_stream()) {
-                    return Err(malformed());
-                }
-                tag |= CONTROL;
-            }
-        }
-        if ordinal != 0 { tag |= ORDINAL; }
         bytes.push(tag);
-        match time {
-            ContinuingTime::Untimed => {}
-            ContinuingTime::Committed(time) | ContinuingTime::Idle(time) | ContinuingTime::Pending(time) => bytes.extend(time.0.to_be_bytes()),
-            ContinuingTime::Terminal(original) => bytes.extend(original.0.to_be_bytes()),
+        if let ContinuingTime::Committed(time) | ContinuingTime::Idle(time) = time {
+            bytes.extend(time.0.to_be_bytes());
         }
         if offset != 0 { bytes.extend(offset.unsigned_abs().to_be_bytes()); }
-        if let FrameStream::Shard { shard, epoch, home_epoch } = stream {
-            bytes.extend(shard.get().to_be_bytes());
-            bytes.extend(epoch.to_be_bytes());
-            bytes.extend(home_epoch.to_be_bytes());
-        }
-        if ordinal != 0 { bytes.extend(ordinal.to_be_bytes()); }
         if let Self::Continuing(next) = self
             && matches!(time, ContinuingTime::Idle(_))
         {
@@ -633,6 +580,7 @@ impl FrameHeader {
         let commitment = match self {
             Self::Genesis { .. } => None,
             Self::Continuing(header) => header.commitment.as_ref(),
+            Self::Extension { .. } => unreachable!(),
         };
         match commitment {
             None => {}
@@ -641,11 +589,6 @@ impl FrameHeader {
                     return Err(malformed());
                 }
                 bytes.push(HEADER_RESTORE);
-                bytes.extend_from_slice(digest);
-                return Ok(bytes);
-            }
-            Some(HeaderCommitment::Control(ControlCommitment { kind, digest })) => {
-                bytes.push(match kind { ControlKind::Mark => CONTROL_MARK, ControlKind::Xact => CONTROL_XACT });
                 bytes.extend_from_slice(digest);
                 return Ok(bytes);
             }
@@ -662,8 +605,8 @@ impl FrameHeader {
         Ok(bytes)
     }
 
-    pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let mut bytes = bytes.strip_prefix(&[HEADER_VERSION]).ok_or_else(malformed)?;
+    pub fn decode(encoded: &[u8]) -> Result<Self> {
+        let mut bytes = encoded.strip_prefix(&[HEADER_VERSION]).ok_or_else(malformed)?;
         let (continuing, placed, idle) = match take::<1>(&mut bytes)? {
             [GENESIS] => (false, false, false),
             [CONTINUING] => (true, false, false),
@@ -674,43 +617,30 @@ impl FrameHeader {
         let segment = SegmentId(u128::from_be_bytes(take(&mut bytes)?));
         let digest = take(&mut bytes)?;
         let [tag] = take(&mut bytes)?;
-        if tag & !(TIME | CONTROL | OFFSET | SHARD | ORDINAL | NEGATIVE) != 0
-            || tag & (CONTROL | SHARD) == (CONTROL | SHARD)
-        {
+        if placed {
+            return Self::opaque(encoded, digest);
+        }
+        if tag & !(TIME | CONTROL | OFFSET | SHARD | ORDINAL | NEGATIVE) != 0 {
+            return Err(malformed());
+        }
+        let extension_coordinates = tag & !(1 | OFFSET) != 0;
+        if continuing && !idle && extension_coordinates {
+            return Self::opaque(encoded, digest);
+        }
+        if extension_coordinates {
             return Err(malformed());
         }
         let time = match tag & TIME {
             0 => ContinuingTime::Untimed,
             1 => ContinuingTime::Committed(Timestamp(i64::from_be_bytes(take(&mut bytes)?))),
-            2 => ContinuingTime::Pending(Timestamp(i64::from_be_bytes(take(&mut bytes)?))),
-            3 => ContinuingTime::Terminal(Version(u64::from_be_bytes(take(&mut bytes)?))),
             _ => return Err(malformed()),
         };
-        // A present coordinate differs from its elided value, so a header has one encoding.
-        let offset = match (tag & OFFSET != 0, tag & NEGATIVE != 0) {
-            (false, false) => 0,
-            (false, true) => return Err(malformed()),
-            (true, negative) => signed(nonzero(u64::from_be_bytes(take(&mut bytes)?))?, negative)?,
+        let offset = if tag & OFFSET == 0 { 0 } else {
+            i64::try_from(nonzero(u64::from_be_bytes(take(&mut bytes)?))?).map_err(|_| malformed())?
         };
-        let stream = if tag & CONTROL != 0 {
-            FrameStream::Control
-        } else if tag & SHARD != 0 {
-            let shard = std::num::NonZeroU32::new(u32::from_be_bytes(take(&mut bytes)?))
-                .filter(|shard| shard.get() != FrameStream::CONTROL_ORDINAL)
-                .ok_or_else(malformed)?;
-            let epoch = u64::from_be_bytes(take(&mut bytes)?);
-            FrameStream::Shard { shard, epoch, home_epoch: u64::from_be_bytes(take(&mut bytes)?) }
-        } else {
-            FrameStream::Home
-        };
-        let ordinal = if tag & ORDINAL != 0 {
-            match u32::from_be_bytes(take(&mut bytes)?) { 0 => return Err(malformed()), ordinal => ordinal }
-        } else {
-            0
-        };
-        let coordinates = FrameCoordinates { stream, offset, ordinal };
+        let coordinates = FrameCoordinates::aligned(offset);
         if !continuing {
-            if time != ContinuingTime::Untimed || stream == FrameStream::Control { return Err(malformed()); }
+            if time != ContinuingTime::Untimed { return Err(malformed()); }
             let birth = Birth::from_canonical_bytes(bytes).map_err(|_| malformed())?;
             if let Birth::Created { database, writer_epoch } = birth
                 && (database == DatabaseId::default() || writer_epoch.0 == 0)
@@ -726,21 +656,23 @@ impl FrameHeader {
             }
             let (idle_rounds, tail) = idle::decode(bytes, segment)?;
             return Ok(Self::Continuing(ContinuingHeader { segment, idle_rounds, time: ContinuingTime::Idle(time),
-                coordinates, digest, placed, commitment: HeaderCommitment::idle_tail(tail) }));
+                coordinates, digest, commitment: HeaderCommitment::idle_tail(tail) }));
         }
         let commitment = match bytes.split_first() {
             None => None,
             Some((&HEADER_RESTORE, digest)) if time == ContinuingTime::Untimed =>
                 Some(HeaderCommitment::Restore(digest.try_into().map_err(|_| malformed())?)),
-            Some((&CONTROL_MARK, digest)) =>
-                Some(HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: digest.try_into().map_err(|_| malformed())? })),
-            Some((&CONTROL_XACT, digest)) =>
-                Some(HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Xact, digest: digest.try_into().map_err(|_| malformed())? })),
+            Some((&CONTROL_MARK, _)) | Some((&CONTROL_XACT, _)) => return Self::opaque(encoded, digest),
             _ => return Err(malformed()),
         };
-        let next = ContinuingHeader { segment, idle_rounds: Vec::new(), time, coordinates, digest, placed, commitment };
-        if stream == FrameStream::Control && !next.valid_control_stream() { return Err(malformed()); }
-        Ok(Self::Continuing(next))
+        Ok(Self::Continuing(ContinuingHeader { segment, idle_rounds: Vec::new(), time, coordinates, digest, commitment }))
+    }
+
+    fn opaque(bytes: &[u8], digest: [u8; 32]) -> Result<Self> {
+        if bytes.len() > CONTINUING_FRAME_HEADER_MAX_BYTES {
+            return Err(malformed());
+        }
+        Ok(Self::Extension { tag: bytes[1], digest, bytes: ExtensionBytes(bytes.to_vec()) })
     }
 
     pub fn decode_genesis(bytes: &[u8]) -> Result<Self> {
@@ -750,12 +682,12 @@ impl FrameHeader {
 
     pub fn decode_continuing(bytes: &[u8]) -> Result<Self> {
         let header = Self::decode(bytes)?;
-        matches!(header, Self::Continuing(_)).then_some(header).ok_or_else(malformed)
+        (!matches!(header, Self::Genesis { .. })).then_some(header).ok_or_else(malformed)
     }
 
     /// What the frame at `at` binds besides its database.
     pub fn address(&self, at: Lsn) -> Result<FrameAddress> {
-        self.coordinates().address(at)
+        self.coordinates()?.address(at)
     }
 
     pub fn commitment(&self, record_leaf: &[u8; 32]) -> Result<[u8; 32]> {
@@ -848,18 +780,12 @@ fn nonzero(value: u64) -> Result<u64> {
     if value == 0 { Err(malformed()) } else { Ok(value) }
 }
 
-/// The offset whose magnitude is `magnitude`, negative where `negative`. A magnitude no `i64` of that sign holds is
-/// refused, so a header has one encoding.
-fn signed(magnitude: u64, negative: bool) -> Result<i64> {
-    if negative {
-        0_i64.checked_sub_unsigned(magnitude).ok_or_else(malformed)
-    } else {
-        i64::try_from(magnitude).map_err(|_| malformed())
-    }
-}
-
 fn malformed() -> Anomaly {
     Anomaly::from_code(crate::errors::FRAME_HEADER, "Invalid committed frame header")
+}
+
+pub fn extension_unsupported() -> Anomaly {
+    Anomaly::from_code(crate::errors::FRAME_EXTENSION_UNSUPPORTED, "The frame requires an installed extension")
 }
 
 #[cfg(test)]
@@ -883,7 +809,7 @@ mod tests {
     const FLAGS: usize = 2 + 16 + 32;
 
     fn continuing(time: ContinuingTime, coordinates: FrameCoordinates) -> FrameHeader {
-        FrameHeader::Continuing(ContinuingHeader { segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(), time, coordinates, digest: [1; 32], placed: false, commitment: None })
+        FrameHeader::Continuing(ContinuingHeader { segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(), time, coordinates, digest: [1; 32], commitment: None })
     }
 
     fn genesis(birth: Birth, coordinates: FrameCoordinates) -> FrameHeader {
@@ -978,7 +904,6 @@ mod tests {
             time: ContinuingTime::Committed(Timestamp(-17)),
             coordinates: FrameCoordinates::default(),
             digest: hiding_digest(&[1; 32], plaintext),
-            placed: false,
             commitment: None,
         };
         let second = ContinuingHeader { digest: hiding_digest(&[2; 32], plaintext), ..first.clone() };
@@ -1109,192 +1034,53 @@ mod tests {
         assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code.name, "rtdb.adapter/frame-header");
     }
 
-    fn shard(ordinal: u32) -> FrameStream {
-        FrameStream::Shard { shard: std::num::NonZeroU32::new(ordinal).unwrap(), epoch: 5, home_epoch: 9 }
-    }
-
     #[test]
-    fn a_home_frame_at_its_own_position_elides_every_coordinate_and_a_terminal_names_its_original_by_version() {
-        let header = continuing(ContinuingTime::Terminal(Version(41)), FrameCoordinates::aligned(0));
-        let bytes = header.encode().unwrap();
-        assert_eq!(bytes.len(), FLAGS + 1 + 8);
-        assert_eq!(bytes[FLAGS], 3, "the time flags carry no coordinate");
+    fn v10_aligned_offsets_keep_the_existing_signed_bytes() {
+        let header = continuing(ContinuingTime::Committed(Timestamp(3)), FrameCoordinates::aligned(7));
+        let mut bytes = vec![HEADER_VERSION, CONTINUING];
+        bytes.extend(0_u128.to_be_bytes());
+        bytes.extend([1; 32]);
+        bytes.push(1 | OFFSET);
+        bytes.extend(3_i64.to_be_bytes());
+        bytes.extend(7_u64.to_be_bytes());
+        assert_eq!(header.encode().unwrap(), bytes);
         assert_eq!(FrameHeader::decode(&bytes).unwrap(), header);
-        assert_eq!(header.address(Lsn(42)).unwrap(), FrameAddress { stream: 0, version: Version(42), ordinal: 0 });
+        let mut zero_offset = bytes;
+        zero_offset[FLAGS + 1 + 8..].fill(0);
+        assert!(FrameHeader::decode(&zero_offset).is_err());
     }
 
-    #[test]
-    fn control_has_its_own_tag_and_a_reserved_address() {
-        let coordinates = FrameCoordinates { stream: FrameStream::Control, offset: -2, ordinal: 3 };
-        let header = FrameHeader::Continuing(ContinuingHeader { segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(),
-            time: ContinuingTime::Untimed, coordinates, digest: [1; 32], placed: true, commitment: None,
-        });
-        let bytes = header.encode().unwrap();
-        assert_eq!(bytes[FLAGS], CONTROL | OFFSET | NEGATIVE | ORDINAL);
-        assert_eq!(bytes.len(), FLAGS + 1 + 8 + 4);
-        assert_eq!(FrameHeader::decode(&bytes).unwrap(), header);
-        assert_eq!(header.address(Lsn(10)).unwrap(), FrameAddress { stream: u32::MAX, version: Version(8), ordinal: 3 });
-        assert!(coordinates.require_aligned().is_err());
-
-        let mut both_streams = bytes;
-        both_streams[FLAGS] |= SHARD;
-        assert!(FrameHeader::decode(&both_streams).is_err());
-        let mut reserved_shard = continuing(ContinuingTime::Untimed, FrameCoordinates {
-            stream: shard(1), ..FrameCoordinates::default()
-        }).encode().unwrap();
-        reserved_shard[FLAGS + 1..FLAGS + 5].copy_from_slice(&u32::MAX.to_be_bytes());
-        assert!(FrameHeader::decode(&reserved_shard).is_err());
-        assert!(FrameCoordinates { stream: shard(u32::MAX), ..coordinates }.address(Lsn(10)).is_err());
-    }
-
-    #[test]
-    fn a_frame_round_trips_with_each_coordinate_present_or_elided() {
-        let fork = forked(19, Timestamp::MIN, None);
-        let created = created();
-        for offset in [0, 7, -7, i64::MIN] {
-            for stream in [FrameStream::Home, shard(3)] {
-                for ordinal in [0, 1] {
-                    for (time, birth, restore_digest) in [
-                        (ContinuingTime::Committed(Timestamp(3)), None, None),
-                        (ContinuingTime::Pending(Timestamp(-3)), None, None),
-                        (ContinuingTime::Terminal(Version(12)), None, None),
-                        (ContinuingTime::Untimed, Some(fork.clone()), None),
-                        (ContinuingTime::Untimed, Some(created.clone()), None),
-                        (ContinuingTime::Untimed, None, Some([7; 32])),
-                    ] {
-                        let coordinates = FrameCoordinates { stream, offset, ordinal };
-                        let at_coordinates = |coordinates| match &birth {
-                            Some(birth) => genesis(birth.clone(), coordinates),
-                            None => FrameHeader::Continuing(ContinuingHeader { segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(),
-                                time, coordinates, digest: [1; 32], placed: false, commitment: restore_digest.map(HeaderCommitment::Restore),
-                            }),
-                        };
-                        let header = at_coordinates(coordinates);
-                        let bytes = header.encode().unwrap();
-                        assert_eq!(FrameHeader::decode(&bytes).unwrap(), header, "{coordinates:?} {time:?}");
-                        let elided = at_coordinates(FrameCoordinates::default()).encode().unwrap();
-                        let carried = (offset != 0) as usize * 8 + (stream != FrameStream::Home) as usize * 20 + (ordinal != 0) as usize * 4;
-                        assert_eq!(bytes.len(), elided.len() + carried, "{coordinates:?}");
-                        let at = Lsn(10_u64.saturating_add(offset.unsigned_abs()));
-                        assert_eq!(header.address(at).unwrap(),
-                            FrameAddress { stream: stream.ordinal(), version: Version(at.0.checked_add_signed(offset).unwrap()), ordinal });
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn a_coordinate_flagged_at_its_elided_value_is_refused() {
-        let header = continuing(ContinuingTime::Committed(Timestamp(3)), FrameCoordinates::default());
-        let mut bytes = header.encode().unwrap();
-        bytes[FLAGS] |= OFFSET;
-        bytes.extend(0_u64.to_be_bytes());
-        assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code.name, "rtdb.adapter/frame-header");
-        let mut bytes = header.encode().unwrap();
-        bytes[FLAGS] |= ORDINAL;
-        bytes.extend(0_u32.to_be_bytes());
-        assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code.name, "rtdb.adapter/frame-header");
-        let mut bytes = header.encode().unwrap();
-        bytes[FLAGS] |= SHARD;
-        bytes.extend(0_u32.to_be_bytes());
-        bytes.extend([0; 16]);
-        assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code.name, "rtdb.adapter/frame-header");
-        let mut bytes = header.encode().unwrap();
-        bytes[FLAGS] |= NEGATIVE;
-        assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code.name, "rtdb.adapter/frame-header", "a sign with no offset");
-        let mut bytes = header.encode().unwrap();
-        bytes[FLAGS] |= OFFSET;
-        bytes.extend((1_u64 << 63).to_be_bytes());
-        assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code.name, "rtdb.adapter/frame-header", "a positive offset past i64");
-    }
-
-    #[test]
-    fn retired_coordinate_flag_is_refused_before_restore_payload_is_read() {
-        let coordinates = FrameCoordinates { offset: 5, ordinal: 2, ..FrameCoordinates::default() };
-        let mut header = continuing(ContinuingTime::Untimed, coordinates);
-        let FrameHeader::Continuing(next) = &mut header else { unreachable!() };
-        next.commitment = Some(HeaderCommitment::Restore([6; 32]));
-        let bytes = header.encode().unwrap();
-
-        let mut legacy = vec![8, CONTINUING];
-        legacy.extend([1; 32]);
-        legacy.push(OFFSET | ORDINAL | 0x04);
-        legacy.extend(5_u64.to_be_bytes());
-        legacy.extend(2_u32.to_be_bytes());
-        legacy.extend([5; 32]);
-        legacy.extend(1_u64.to_be_bytes());
-        legacy.extend(8_u64.to_be_bytes());
-        legacy.push(HEADER_RESTORE);
-        legacy.extend([6; 32]);
-        assert_eq!(FrameHeader::decode(&legacy).unwrap_err().code, crate::errors::FRAME_HEADER);
-
-        let mut flagged = bytes.clone();
-        flagged[FLAGS] |= 0x04;
-        assert_eq!(FrameHeader::decode(&flagged).unwrap_err().code, crate::errors::FRAME_HEADER);
-        flagged.splice(FLAGS + 1 + 8 + 4..FLAGS + 1 + 8 + 4, legacy[(2 + 32 + 1 + 8 + 4)..][..48].iter().copied());
-        assert_eq!(FrameHeader::decode(&flagged).unwrap_err().code, crate::errors::FRAME_HEADER);
-    }
-
-    #[test]
-    fn restore_and_birth_follow_the_ordinal_with_no_coordinate_extension() {
-        let coordinates = FrameCoordinates { offset: 5, ordinal: 2, ..FrameCoordinates::default() };
-        let mut header = continuing(ContinuingTime::Untimed, coordinates);
-        let FrameHeader::Continuing(next) = &mut header else { unreachable!() };
-        next.commitment = Some(HeaderCommitment::Restore([6; 32]));
-
-        let expected = |variant, digest: [u8; 32]| {
-            let mut bytes = vec![HEADER_VERSION, variant];
-            bytes.extend(0_u128.to_be_bytes());
-            bytes.extend(digest);
-            bytes.push(OFFSET | ORDINAL);
-            bytes.extend(5_u64.to_be_bytes());
-            bytes.extend(2_u32.to_be_bytes());
-            bytes
+    fn verified_test_opening(mut header: FrameHeader, at: Lsn) -> crate::frame_facts::VerifiedOpening {
+        use logkeeper_contract::{
+            CellId, DbId, DbRef, DomainId, FeedKey, KeeperId, LOG_FORMAT, Member, NodeId, PlainBatch,
+            PoolId, PoolName, Predecessor, Signer, Zone, chain_base, plain_root,
         };
 
-        let mut restore = expected(CONTINUING, [1; 32]);
-        restore.push(HEADER_RESTORE);
-        restore.extend([6; 32]);
-        assert_eq!(header.encode().unwrap(), restore);
-        assert_eq!(FrameHeader::decode(&restore).unwrap(), header);
-
-        let birth = created();
-        let header = genesis(birth, coordinates);
-        let mut created = expected(GENESIS, [3; 32]);
-        created.extend(birth.canonical_bytes());
-        assert_eq!(header.encode().unwrap(), created);
-        assert_eq!(FrameHeader::decode_genesis(&created).unwrap(), header);
-    }
-
-    #[test]
-    fn offsets_encode_their_unsigned_magnitude_and_negative_offsets_flag_their_sign() {
-        let header = |offset| continuing(ContinuingTime::Committed(Timestamp(3)), FrameCoordinates::aligned(offset));
-        let mut aligned = vec![HEADER_VERSION, CONTINUING];
-        aligned.extend([1; 32]);
-        aligned.push(1 | OFFSET);
-        aligned.extend(3_i64.to_be_bytes());
-        aligned.extend(7_u64.to_be_bytes());
-        assert_eq!(header(7).encode().unwrap(), aligned, "N = 1: the unsigned offset");
-        let mut negative = aligned.clone();
-        negative[FLAGS] |= NEGATIVE;
-        assert_eq!(header(-7).encode().unwrap(), negative);
-        assert_eq!(FrameHeader::decode(&negative).unwrap(), header(-7));
-        assert_eq!(header(-7).address(Lsn(12)).unwrap().version, Version(5));
-        assert_eq!(header(-7).address(Lsn(6)).unwrap_err().code.name, "rtdb.adapter/frame-header");
-        assert_eq!(header(i64::MIN).encode().unwrap()[FLAGS + 1 + 8..], (1_u64 << 63).to_be_bytes());
-    }
-
-    #[test]
-    fn the_commitment_binds_each_coordinate() {
-        let header = continuing(ContinuingTime::Committed(Timestamp(3)), FrameCoordinates::default());
-        let leaf = [4; 32];
-        let commit = header.commitment(&leaf).unwrap();
-        for coordinates in [FrameCoordinates::aligned(1), FrameCoordinates::aligned(-1), FrameCoordinates { ordinal: 1, ..FrameCoordinates::default() },
-            FrameCoordinates { stream: shard(1), ..FrameCoordinates::default() }]
-        {
-            assert_ne!(continuing(ContinuingTime::Committed(Timestamp(3)), coordinates).commitment(&leaf).unwrap(), commit, "{coordinates:?}");
-        }
+        let signer = Signer::from_seed(&[1; 32]);
+        let genesis = SegmentGenesis {
+            format: LOG_FORMAT,
+            db: DbRef { cell: CellId::new("cell").unwrap(), pool: PoolId::new(DomainId::new("domain").unwrap(), PoolName::new("pool").unwrap()), db: DbId(1) },
+            feed_key: FeedKey::for_database(DbId(1)),
+            writer: [1; 32],
+            writer_node: NodeId(1),
+            segment_key: signer.public_key(),
+            base: Lsn(1),
+            predecessor: Predecessor::Empty,
+            members: (1..=3).map(|n| Member { keeper: KeeperId(n), zone: Zone::new(format!("euw1-az{n}")).unwrap() }).collect(),
+            masking_base: Lsn(0),
+            nonce: 1,
+            last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS),
+            time_floor: 0,
+        };
+        let FrameHeader::Continuing(next) = &mut header else { unreachable!() };
+        next.segment = genesis.id();
+        let opening = FrameOpening { header, record_leaf: [7; 32] };
+        let commit = opening.commitment().unwrap();
+        let root = plain_root(at, [commit].into_iter()).unwrap();
+        let chain = chain_base(genesis.id());
+        let seal = BatchSeal::sign_batch(&signer, genesis.id(), at, Lsn(at.0 - 1), chain, chain, root, at);
+        let path = PlainBatch { seal, commits: vec![commit] }.path(at).unwrap();
+        crate::frame_facts::VerifiedOpening::verify(at, opening, &genesis, &seal, &path).unwrap()
     }
 
     #[test]
@@ -1320,12 +1106,13 @@ mod tests {
             time: ContinuingTime::Untimed,
             coordinates: FrameCoordinates::default(),
             digest: hiding_digest(&record_salt, b"full-record-entry"),
-            placed: false,
             commitment: Some(HeaderCommitment::Restore(digest)),
         };
         let header = FrameHeader::Continuing(continuing.clone());
-        assert!(opening.verifies(&header).unwrap());
-        assert!(opening.verifies_digest(digest).unwrap());
+        use crate::frame_facts::{AlignedFacts, FrameFacts};
+        let verified = verified_test_opening(header.clone(), fields.marker_position);
+        let commitment = AlignedFacts.restore_commitment(&verified).unwrap().unwrap();
+        assert!(opening.verifies_commitment(&commitment).unwrap());
         assert!(!opening.verifies_digest([0; 32]).unwrap());
         let invalid = RestoredRecordOpening {
             fields: RestoredControlFields { cap_position: fields.marker_version, ..fields },
@@ -1343,35 +1130,39 @@ mod tests {
         assert!(RestoredControlFields::decode_canonical(&extra_plaintext).is_err());
         assert!(restore_digest_from_plaintext(&salt_r, &extra_plaintext).is_err());
         assert!(RestoredRecordOpening::from_plaintext(salt_r, &extra_plaintext).is_err());
-        assert!(RestoredRecordOpening::verify_plaintext(&salt_r, &extra_plaintext, &header).is_err());
         let mut extra_encoded = encoded.clone();
         extra_encoded.push(0);
         assert!(RestoredRecordOpening::decode(&extra_encoded).is_err());
 
         let raw_salt_opening = RestoredRecordOpening { fields, salt: record_salt };
-        assert!(!raw_salt_opening.verifies(&header).unwrap());
+        assert!(!raw_salt_opening.verifies_commitment(&commitment).unwrap());
         let swapped_domain = RestoredRecordOpening { fields, salt: salt_f };
-        assert!(!swapped_domain.verifies(&header).unwrap());
+        assert!(!swapped_domain.verifies_commitment(&commitment).unwrap());
 
         let mut tampered_prev = opening;
         tampered_prev.fields.previous_marker = Some(Version(3));
-        assert!(!tampered_prev.verifies(&header).unwrap());
+        assert!(!tampered_prev.verifies_commitment(&commitment).unwrap());
 
         let mut cleared_prev = opening;
         cleared_prev.fields.previous_marker = None;
-        assert!(!cleared_prev.verifies(&header).unwrap());
+        assert!(!cleared_prev.verifies_commitment(&commitment).unwrap());
 
         let mut tampered_cap = opening;
         tampered_cap.fields.cap_position = Version(3);
-        assert!(!tampered_cap.verifies(&header).unwrap());
+        assert!(!tampered_cap.verifies_commitment(&commitment).unwrap());
 
         let mut tampered_marker = opening;
         tampered_marker.fields.marker_position = Lsn(10);
-        assert!(!tampered_marker.verifies(&header).unwrap());
+        assert!(!tampered_marker.verifies_commitment(&commitment).unwrap());
 
-        let bad_kind = FrameHeader::Continuing(ContinuingHeader { time: ContinuingTime::Committed(Timestamp(950)), ..continuing });
+        let bad_kind = FrameHeader::Continuing(ContinuingHeader { time: ContinuingTime::Committed(Timestamp(950)), ..continuing.clone() });
         assert!(bad_kind.encode().is_err());
-        assert!(!opening.verifies(&bad_kind).unwrap());
+
+        let ordinary = FrameHeader::Continuing(ContinuingHeader {
+            time: ContinuingTime::Committed(Timestamp(950)), commitment: None, ..continuing
+        });
+        let verified = verified_test_opening(ordinary, fields.marker_position);
+        assert!(AlignedFacts.restore_commitment(&verified).unwrap().is_none());
 
         let mut restore_as_genesis = header.encode().unwrap();
         restore_as_genesis[1] = GENESIS;
@@ -1414,52 +1205,16 @@ mod tests {
     #[test]
     fn placed_is_bit_0x80_of_the_variant_byte_and_never_rides_on_a_genesis() {
         let header = continuing(ContinuingTime::Committed(Timestamp(3)), FrameCoordinates::aligned(2));
-        let FrameHeader::Continuing(inner) = &header else { unreachable!() };
-        let placed = FrameHeader::Continuing(ContinuingHeader { placed: true, ..inner.clone() });
-        let bytes = placed.encode().unwrap();
-        assert_eq!(bytes[1], CONTINUING | PLACED);
-        assert_eq!(bytes[2..], header.encode().unwrap()[2..], "nothing else changes");
-        assert_eq!(FrameHeader::decode(&bytes).unwrap(), placed);
-        assert!(placed.placed() && !header.placed());
-        assert_ne!(placed.commitment(&[4; 32]).unwrap(), header.commitment(&[4; 32]).unwrap(), "the seal binds the bit");
+        let mut bytes = header.encode().unwrap();
+        bytes[1] |= PLACED;
+        let placed = FrameHeader::decode(&bytes).unwrap();
+        assert!(matches!(&placed, FrameHeader::Extension { tag: 0x81, digest, .. } if *digest == [1; 32]));
+        assert_eq!(placed.encode().unwrap(), bytes);
+        assert_eq!(placed.coordinates().unwrap_err().code, crate::errors::FRAME_EXTENSION_UNSUPPORTED);
+        assert_eq!(placed.system_time().unwrap_err().code, crate::errors::FRAME_EXTENSION_UNSUPPORTED);
+        assert_ne!(placed.commitment(&[4; 32]).unwrap(), header.commitment(&[4; 32]).unwrap());
         let mut genesis_bytes = genesis(created(), FrameCoordinates::default()).encode().unwrap();
         genesis_bytes[1] |= PLACED;
-        assert_eq!(FrameHeader::decode(&genesis_bytes).unwrap_err().code.name, "rtdb.adapter/frame-header");
-    }
-
-    #[test]
-    fn a_control_commitment_round_trips_at_the_length_of_a_restore_commitment_and_never_beside_one() {
-        let at = |commitment| FrameHeader::Continuing(ContinuingHeader { segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(),
-            time: ContinuingTime::Untimed, coordinates: FrameCoordinates::aligned(1), digest: [1; 32], placed: true, commitment,
-        });
-        let mark = at(Some(HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: mark_fold_digest(b"fold") })));
-        let xact = at(Some(HeaderCommitment::Control(ControlCommitment {
-            kind: ControlKind::Xact, digest: xact_control_digest(Version(9), 1, &[2, 1, 0]),
-        })));
-        let restore = at(Some(HeaderCommitment::Restore([7; 32])));
-        for header in [&mark, &xact] {
-            let bytes = header.encode().unwrap();
-            assert_eq!(bytes.len(), restore.encode().unwrap().len());
-            assert!(bytes.len() <= CONTINUING_FRAME_HEADER_MAX_BYTES);
-            assert_eq!(FrameHeader::decode(&bytes).unwrap(), *header);
-        }
-        assert_eq!(mark.control().unwrap().kind, ControlKind::Mark);
-        assert_eq!(xact.control().unwrap().kind, ControlKind::Xact);
-        assert!(mark.restore_digest().is_none() && restore.control().is_none());
-        assert_eq!(xact_control_digest(Version(9), 1, &[2, 1, 0]), xact_control_digest(Version(9), 1, &[0, 1, 2]), "participants are a set");
-        assert_ne!(xact_control_digest(Version(9), 1, &[0, 1]), xact_control_digest(Version(10), 1, &[0, 1]));
-        let mut bytes = mark.encode().unwrap();
-        let tail = bytes.len() - 33;
-        bytes[tail] = 0x43;
-        assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code.name, "rtdb.adapter/frame-header", "an unknown control kind");
-        let mut bytes = mark.encode().unwrap();
-        bytes.extend([2]);
-        bytes.extend([7; 32]);
-        assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code.name, "rtdb.adapter/frame-header", "a second commitment");
-        let timed_restore = FrameHeader::Continuing(ContinuingHeader { segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(),
-            time: ContinuingTime::Committed(Timestamp(1)), coordinates: FrameCoordinates::default(), digest: [1; 32], placed: false,
-            commitment: Some(HeaderCommitment::Restore([7; 32])),
-        });
-        assert!(timed_restore.encode().is_err(), "a restore commitment stays untimed");
+        assert_eq!(FrameHeader::decode(&genesis_bytes).unwrap_err().code, crate::errors::FRAME_HEADER);
     }
 }

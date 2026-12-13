@@ -21,7 +21,7 @@
         "rust/crates/shard-proof/src/frame.rs"
       ],
       "require": {
-        "the placed interpreter delegates each base arm to AlignedFacts": "impl FrameFacts for PlacedFrameFacts \\{[\\s\\S]*?return AlignedFacts\\.line\\(frame\\);[\\s\\S]*?return AlignedFacts\\.clock\\(frame\\);[\\s\\S]*?return AlignedFacts\\.restore_commitment\\(frame\\);[\\s\\S]*?return AlignedFacts\\.fence_time\\(frame\\);"
+        "the placed interpreter delegates each base arm to AlignedFacts": "impl FrameFacts for PlacedFrameFacts \\{[\\s\\S]*?return AlignedFacts\\.line\\(frame\\)\\s*\\};[\\s\\S]*?return AlignedFacts\\.clock\\(frame\\)\\s*\\};[\\s\\S]*?return AlignedFacts\\.restore_commitment\\(frame\\)\\s*\\};[\\s\\S]*?return AlignedFacts\\.fence_time\\(frame\\)\\s*\\};"
       }
     },
     {
@@ -67,7 +67,15 @@
         "rust/crates/host/src/logkeeper_logs/tests.rs"
       ],
       "require": {
-        "a fresh node with the placed interpreter recovers the data batch time before Place": "fn takeover_after_prepare_before_place_recovers_the_last_data_batch_time\\(\\)[\\s\\S]*?let aligned = open\\(2, &AlignedFacts\\);\\s+let successor = open\\(3, &PlacedFrameFacts\\);[\\s\\S]*?ShardRecord::Prepare[\\s\\S]*?ShardRecord::Mark[\\s\\S]*?drop\\(writer\\);[\\s\\S]*?assert_eq!\\(observed\\.cut\\.time_micros, Some\\(29\\)\\);[\\s\\S]*?assert!\\(log\\.seal\\(&db, head\\.version, next\\(\\)\\)\\.await\\.is_err\\(\\)\\);"
+        "a fresh node with the placed interpreter recovers the data batch time before Place": "fn takeover_after_prepare_before_place_recovers_the_last_data_batch_time\\(\\)[\\s\\S]*?let aligned = open\\(2, &AlignedFacts\\);\\s+let successor = open\\(3, &PlacedFrameFacts\\);[\\s\\S]*?ShardRecord::Prepare[\\s\\S]*?ShardRecord::Mark[\\s\\S]*?\\(records, 29, \\[3; 32\\]\\)[\\s\\S]*?drop\\(writer\\);[\\s\\S]*?assert_eq!\\(observed\\.cut\\.time_micros, Some\\(if id == 54 \\{ 29 \\} else \\{ time \\}\\)\\);[\\s\\S]*?assert!\\(log\\.seal\\(&db, head\\.version, next\\(\\)\\)\\.await\\.is_err\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-proof/src/frame.rs"
+      ],
+      "require": {
+        "owner streams participate in takeover time and only Control skips": "fn\\s+fence_time\\(\\&self,\\s+frame:\\s+\\&VerifiedOpening\\)\\s+\\->\\s+Result<FenceTime>\\s+\\{[\\s\\S]*?if\\s+placed\\.coordinates\\.stream\\s+==\\s+FrameStream::Control\\s+\\{\\s+return\\s+Ok\\(FenceTime::Skip\\);\\s+\\}[\\s\\S]*?Ok\\(match\\s+placed\\.time\\s+\\{\\s+PlacedTime::Untimed\\s+=>\\s+FenceTime::Skip,\\s+PlacedTime::Committed\\(time\\)\\s+=>\\s+FenceTime::Batch\\(time\\.0\\),\\s+PlacedTime::Pending\\(time\\)\\s+=>\\s+FenceTime::Pending\\(time\\.0\\),\\s+PlacedTime::Terminal\\(original\\)\\s+=>\\s+FenceTime::Terminal\\s+\\{\\s+original:\\s+placed\\.coordinates\\.own_lsn\\(original\\)\\?\\s+\\},"
       }
     }
   ]

@@ -125,7 +125,7 @@ mod tests {
     fn timed_opening(payload: &RecordPayload, time: i64, coordinates: FrameCoordinates) -> FrameOpening {
         FrameOpening {
             header: FrameHeader::Continuing(ContinuingHeader { segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(),
-                time: ContinuingTime::Committed(Timestamp(time)), coordinates, digest: payload.digest(), placed: false, commitment: None,
+                time: ContinuingTime::Committed(Timestamp(time)), coordinates, digest: payload.digest(), commitment: None,
             }),
             record_leaf: payload.leaf(),
         }
@@ -316,7 +316,7 @@ mod tests {
                 time: ContinuingTime::Untimed,
                 coordinates: FrameCoordinates::default(),
                 digest: payload.digest(),
-                placed: false, commitment: Some(rtdb_history::frame_header::HeaderCommitment::Restore(restored.digest().unwrap())),
+                commitment: Some(rtdb_history::frame_header::HeaderCommitment::Restore(restored.digest().unwrap())),
             }),
             record_leaf: payload.leaf(),
         };
@@ -339,10 +339,10 @@ mod tests {
 
         let opened = RecordPayload::open(&keys, &name, &sealed, &frame_opening.header, &commit).unwrap().unwrap();
         assert_eq!(opened.restored_opening(fields).unwrap(), restored);
-        assert_eq!(frame_opening.header.restore_digest(), Some(opened.restore_digest(&fields).unwrap()));
+        assert_eq!(frame_opening.header.restore_digest().unwrap(), Some(opened.restore_digest(&fields).unwrap()));
 
         let tampered = RestoredControlFields { previous_marker: Some(rtdb_value::coord::Version(3)), ..fields };
-        assert_ne!(frame_opening.header.restore_digest(), Some(opened.restore_digest(&tampered).unwrap()));
+        assert_ne!(frame_opening.header.restore_digest().unwrap(), Some(opened.restore_digest(&tampered).unwrap()));
         assert!(!RestoredRecordOpening { fields: tampered, salt: salt_r }.verifies(&frame_opening.header).unwrap());
         assert!(!RestoredRecordOpening { fields, salt: *payload.salt() }.verifies(&frame_opening.header).unwrap());
         assert!(!RestoredRecordOpening { fields, salt: salt_f }.verifies(&frame_opening.header).unwrap());
@@ -381,6 +381,7 @@ struct StagedForkFilter {
     filter: ForkFilter,
 }
 
+#[derive(Clone)]
 pub struct RecordKeys {
     keys: std::sync::Arc<crate::keyrings::UnitKeyrings>,
     lineage: rtdb_keys::names::LineageId,

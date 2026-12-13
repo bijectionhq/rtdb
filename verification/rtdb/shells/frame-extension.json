@@ -1,0 +1,84 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/log/src/segment_log.rs"
+      ],
+      "require": {
+        "an opaque frame is refused only after its signed envelope and commitment verify": "async\\s+fn\\s+verified_record<'a>\\([\\s\\S]*?\\) -> SegmentLogResult<\\(commitment::StoredFrame<'a>, &dyn commitment::RecordProtection\\)> \\{\\s+let\\s+frame\\s+=\\s+match\\s+commitment::verify_stored_frame\\(segment,\\s+at,\\s+record,\\s+batch\\)\\s+\\{\\s+Ok\\(\\(ciphertext,\\s+verified\\)\\)\\s+=>\\s+commitment::StoredFrame\\s+\\{\\s+opening:\\s+verified\\.into_opening\\(\\),\\s+ciphertext\\s+\\},\\s+Err\\(_\\)\\s+=>\\s+return\\s+Err\\(self\\.commitment_fault\\(segment,\\s+at,\\s+batch\\.seal\\)\\.await\\),\\s+\\};[\\s\\S]*?let\\s+header\\s+=\\s+\\&frame\\.opening\\.header;[\\s\\S]*?if\\s+header\\.requires_extension\\(\\)\\s+\\{[\\s\\S]*?match\\s+protection\\.coordinates\\(header\\)\\.and_then\\(\\|coordinates\\|\\s+coordinates\\.address\\(at\\)\\)\\s+\\{[\\s\\S]*?Err\\(error\\)\\s+if\\s+error\\.code\\s+==\\s+rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED\\s+=>\\s+return\\s+Err\\(SegmentLogError::Extension\\s+\\{\\s+at\\s+\\}\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/segment_log.rs"
+      ],
+      "require": {
+        "only the installed interpreter can quarantine malformed opaque contents": "let\\s+Some\\(protection\\)\\s+=\\s+self\\.protection\\.as_deref\\(\\)\\s+else\\s+\\{\\s+return\\s+Err\\(if\\s+header\\.requires_extension\\(\\)\\s+\\{\\s+SegmentLogError::Extension\\s+\\{\\s+at\\s+\\}\\s+\\}\\s+else\\s+\\{\\s+SegmentLogError::Corrupted\\s+\\}\\);\\s+\\};[\\s\\S]*?match\\s+protection\\.coordinates\\(header\\)\\.and_then\\(\\|coordinates\\|\\s+coordinates\\.address\\(at\\)\\)\\s+\\{\\s+Ok\\(_\\)\\s+=>\\s+\\(\\),\\s+Err\\(error\\)\\s+if\\s+error\\.code\\s+==\\s+rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED\\s+=>\\s+return\\s+Err\\(SegmentLogError::Extension\\s+\\{\\s+at\\s+\\}\\),\\s+Err\\(_\\)\\s+=>\\s+return\\s+Err\\(self\\.commitment_fault\\(segment,\\s+at,\\s+batch\\.seal\\)\\.await\\),\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/segment_log.rs"
+      ],
+      "require": {
+        "an extension refusal reaches the caller without plaintext or a restore opening": "pub\\s+async\\s+fn\\s+open_restore_opening\\([\\s\\S]*?let\\s+\\(frame,\\s+protection\\)\\s+=\\s+self\\.verified_record\\(at,\\s+record,\\s+segment,\\s+batch\\)\\.await\\?;\\s+match\\s+protection\\.open_restore_opening\\(at,\\s+\\&frame\\.opening,\\s+\\&record\\.plain_commit,\\s+frame\\.ciphertext\\)\\.await\\s+\\{[\\s\\S]*?pub\\s+async\\s+fn\\s+open_frame\\([\\s\\S]*?let\\s+\\(frame,\\s+protection\\)\\s+=\\s+self\\.verified_record\\(at,\\s+record,\\s+segment,\\s+batch\\)\\.await\\?;\\s+let\\s+Some\\(plain\\)\\s+=\\s+self\\.open_verified\\(at,\\s+record,\\s+segment,\\s+batch,\\s+\\&frame,\\s+protection\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\};[\\s\\S]*?commitment::StoredFrame\\s+\\{\\s+opening:\\s+frame\\.opening,\\s+ciphertext:\\s+\\&plain\\s+\\}\\.encode_opened\\(record\\.bytes\\.len\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/segment_log.rs"
+      ],
+      "require": {
+        "an extension refusal does not authorize puncture": "let\\s+\\(frame,\\s+protection\\)\\s+=\\s+self\\.verified_record\\(at,\\s+record,\\s+segment,\\s+batch\\)\\.await\\.map_err\\(segment_log_error\\)\\?;\\s+let\\s+fault\\s+=\\s+match\\s+self\\.open_verified\\(at,\\s+record,\\s+segment,\\s+batch,\\s+\\&frame,\\s+protection\\)\\.await\\s+\\{\\s+Ok\\(None\\)\\s+=>\\s+return\\s+Ok\\(\\(\\)\\),\\s+Ok\\(Some\\(_\\)\\)\\s+=>\\s+None,\\s+Err\\(error\\s+@\\s+SegmentLogError::Equivocated\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+Some\\(error\\),\\s+Err\\(error\\)\\s+=>\\s+return\\s+Err\\(segment_log_error\\(error\\)\\),\\s+\\};\\s+protection\\.puncture\\(at,\\s+\\&frame\\.opening,\\s+frame\\.ciphertext\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "base replay carries the authenticated prefix and exact stop position to its caller": "Err\\(ScanError::Read\\(SegmentLogError::Extension\\s+\\{\\s+at\\s+\\}\\)\\)\\s+=>\\s+return\\s+Err\\(ReplayError::Extension\\s+\\{\\s+at,\\s+through:\\s+end,\\s+resume:\\s+Box::new\\(state\\)\\s+\\}\\),[\\s\\S]*?if\\s+let\\s+RetainedEnd::Extension\\(at\\)\\s+=\\s+retained_end\\s+\\{\\s+return\\s+Err\\(ReplayError::Extension\\s+\\{\\s+at,\\s+through:\\s+end,\\s+resume:\\s+Box::new\\(state\\)\\s+\\}\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/replay.rs"
+      ],
+      "require": {
+        "Home replay only resumes at the checked boundary of a catalog-selected prefix": "if\\s+!crate::catalog_admits_placement\\(\\&prefix\\.transactions\\.head\\(\\)\\.meta\\)\\s+\\{\\s+return\\s+Err\\(ReplayError::Extension\\s+\\{\\s+at,\\s+through,\\s+resume:\\s+Box::new\\(prefix\\)\\s+\\}\\);\\s+\\}[\\s\\S]*?if\\s+at\\s+>\\s+through\\s+\\|\\|\\s+at\\s+!=\\s+prefix\\.head\\s+\\&\\&\\s+prefix\\.head\\.0\\.checked_add\\(1\\)\\s+!=\\s+Some\\(at\\.0\\)\\s+\\{\\s+return\\s+Err\\(ReplayError::Regressed\\(log_record_regressed\\(at\\)\\)\\);\\s+\\}\\s+Committed::read_through\\(log,\\s+catalogs,\\s+retention,\\s+through,\\s+Some\\(prefix\\)\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer.rs"
+      ],
+      "require": {
+        "the unsized Home uses the base dispatcher even when its catalog selects the placed codec": "let\\s+submission\\s+=\\s+if\\s+database\\.is_sharded\\(\\)\\s+\\{[\\s\\S]*?Box::pin\\(database\\.plane\\(\\)\\.write\\(\\&mut\\s+database,\\s+\\&seal_jobs,\\s+request,\\s+origin\\)\\)\\.await[\\s\\S]*?Submission::Write\\(work\\)\\s+if\\s+work\\.batchable\\(\\)\\s+=>\\s+\\{[\\s\\S]*?let\\s+result\\s+=\\s+Box::pin\\(async\\s+\\{\\s+database\\.flush_writer\\(\\)\\.flush\\(\\)\\.await\\s+\\}\\)\\.await;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats.rs"
+      ],
+      "require": {
+        "the first Split carries its own capacity to the writer turn": "\\.split_shard_to\\(ShardId\\(split\\.giver\\),\\s+ShardId\\(split\\.receiver\\),\\s+places,\\s+split\\.node\\.clone\\(\\),\\s+shards\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/restore.rs"
+      ],
+      "require": {
+        "a private cold rewind verifies and archives the exact source and its singleton marker": "let\\s+recovered\\s+=\\s+Self::recover_restore_frame\\(log,\\s+\\&working,\\s+at\\)\\.await\\?;[\\s\\S]*?self\\.database\\.db_log\\.open_frame\\(at,\\s+frame,\\s+segment,\\s+\\&batch\\)\\.await[\\s\\S]*?self\\.database\\.db_log\\.open_restore_opening\\(at,\\s+frame,\\s+segment,\\s+\\&batch\\)\\.await[\\s\\S]*?if\\s+seal\\.previous_last\\s+!=\\s+parked\\.through\\s+\\|\\|\\s+seal\\.last\\s+!=\\s+at\\s+\\|\\|\\s+seal\\.chain\\s+!=\\s+keeper_chain\\s+\\|\\|\\s+!seal\\.verifies_batch\\(\\&segment\\.genesis\\.header\\(\\)\\)[\\s\\S]*?let\\s+sealed_restore_bytes\\s+=\\s+sealed_restore\\.encode\\(log\\.facts\\(\\)\\)\\?;[\\s\\S]*?self\\.expose_restore\\(log,\\s+\\&sealed,\\s+\\&recorded\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/scoped_head.rs"
+      ],
+      "require": {
+        "the head register preserves typed restore-evidence refusals": "if\\s+let\\s+Some\\(existing\\)\\s+=\\s+decode_restores\\(db,\\s+prior\\.restores,\\s+self\\.facts\\)\\?\\s+\\{[\\s\\S]*?next\\.verify\\(db,\\s+facts\\)\\.map_err\\(restore_read_error\\)\\?;[\\s\\S]*?let\\s+existing\\s+=\\s+decode_restores\\(db,\\s+prior_bytes,\\s+facts\\)\\?;[\\s\\S]*?let\\s+sealed_bytes\\s+=\\s+next\\.encode\\(facts\\)\\.map_err\\(restore_read_error\\)\\?;"
+      }
+    }
+  ]
+}

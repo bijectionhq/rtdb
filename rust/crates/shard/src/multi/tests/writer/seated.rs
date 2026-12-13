@@ -453,8 +453,9 @@ async fn home_appends_only_its_own_stream_to_its_seated_log_and_refuses_another_
     let cell = Cell::new();
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
-    let writer = wake(&cell, &handle, cold).await;
+    let mut writer = wake(&cell, &handle, cold).await;
     let rtdb_writer::Role::Writer(epoch) = writer.role() else { panic!("a woken database writes") };
+    writer.bind_stream_agreement(&crate::write::agreement::PlacedAgreement);
     let head = writer.state().head;
     let stream = writer.state().stream;
     let home_log = Arc::new(SegmentHomeLog::new(writer.segment_log().clone(), cell.units(), epoch, head).unwrap());
@@ -912,7 +913,7 @@ async fn placed_birth_with_unaligned_home(cell: &Cell, log: &Mem) -> (WriterCore
 
     let (handle, cold) = born(cell, log).await;
     let mut writer = wake(cell, &handle, cold).await;
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();
     let mut version = 0;
     for key in 1..=32 {
@@ -936,6 +937,24 @@ async fn birth_root_awake_fork_accepts_a_head_version_above_the_home_log_positio
     assert!(birth.cut.basis.position() >= owned_version);
     assert_eq!(birth.head.cut().basis.position(), birth.at.0);
     assert!(birth.head.catalog().shard_roots().is_empty());
+}
+
+#[tokio::test]
+async fn an_inherited_placed_fork_uses_the_base_pipeline_until_its_own_first_split() {
+    use rtdb_format::log_record::shard::ShardId;
+    use std::num::NonZeroU32;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    ShardPlane::default().start_fixture(&mut parent, NonZeroU32::new(2).unwrap()).await.unwrap();
+    parent.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();
+    let point = parent.forks().fork_root(CHILD, ForkFrom::Head).await.unwrap();
+    let child = parent.forks().shared_birth(CHILD, &point, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, None).await.unwrap();
+    rtdb_fold_persisted::durable_roots::put_birth_root(cell.store.as_ref(), CHILD, &child, None).await.unwrap();
+    cell.logs.observer(CHILD).adopt_fork(child.root, point.basis()).await.unwrap();
+
+    super::exercise_unsized_birth(&cell, CHILD).await;
 }
 
 #[tokio::test]
@@ -1028,7 +1047,7 @@ async fn a_database_of_two_shards_routes_writes_flushes_parks_and_wakes_at_one_s
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
     assert!(writer.sharded().is_none(), "N = 1 runs no shard runtime");
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     assert_eq!(writer.role(), rtdb_writer::Role::Follower, "home appends for every shard");
     writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();
     assert!(writer.sharded().unwrap().shards().contains(&ShardId(1)));
@@ -1088,7 +1107,7 @@ async fn merged_back_woken(cell: &Cell, log: &Mem) -> (WriterCore, Receipt, Rece
 
     let (handle, cold) = born(cell, log).await;
     let mut writer = wake(cell, &handle, cold).await;
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();
     let placed = writer.shard_transact(&placed_put(1, 1, "on shard 1", Place::At([0x50, 0, 0, 0]))).await.unwrap();
     let homed = writer.shard_transact(&placed_put(2, 2, "at home", Place::Home)).await.unwrap();
@@ -1114,7 +1133,7 @@ async fn split_with_a_flushed_receiver(cell: &Cell, log: &Mem) -> (DatabaseLog, 
 
     let (handle, cold) = born(cell, log).await;
     let mut writer = wake(cell, &handle, cold).await;
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     writer.shard_transact(&placed_put(1, 1, "before the split", MOVED)).await.unwrap();
     writer.shard_flush().await.unwrap();
     writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();
@@ -1281,7 +1300,7 @@ async fn a_database_of_shards_writes_each_shard_to_its_own_logkeeper_database() 
         let log = Mem::new();
         let (handle, cold) = born(&cell, &log).await;
         let mut writer = wake(&cell, &handle, cold).await;
-        ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(shards).unwrap()).await.unwrap();
+        ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(shards).unwrap()).await.unwrap();
 
         let mut moved = Vec::new();
         for shard in 1..shards {
@@ -1404,7 +1423,7 @@ async fn a_node_seating_two_shards_reports_a_capacity_that_includes_both() {
     ));
     let handle = handle.pool().with_append_capacity(Arc::clone(&capacity)).database(handle.database());
     let mut writer = wake(&cell, &handle, cold).await;
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(3).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(3).unwrap()).await.unwrap();
 
     let mut shards = Vec::new();
     for shard in 1..3u32 {
@@ -1444,7 +1463,7 @@ async fn a_shard_s_log_bytes_do_not_depend_on_other_shards_traffic() {
         let log = Mem::new();
         let (handle, cold) = born(&cell, &log).await;
         let mut writer = wake(&cell, &handle, cold).await;
-        ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+        ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
         writer.split_shard(ShardId::HOME, shard, shard_one_places(), None).await.unwrap();
         let database = writer.sharded().unwrap().own_port(shard).expect("the receiver has a database of its own").database();
         for key in 0..8u8 {
@@ -1484,7 +1503,7 @@ async fn a_flush_under_u_reads_no_ledger_and_appends_nothing() {
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();
     writer.shard_transact(&placed_put(1, 1, "on shard 1", Place::At([0x50, 0, 0, 0]))).await.unwrap();
     assert!(!writer.sharded().unwrap().flush_pending(), "one write is far under U");
@@ -1506,7 +1525,7 @@ async fn today_s_writer_resumes_after_a_park_as_stream_zero_at_the_last_frame_s_
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();
     for key in 0..4 {
         writer.shard_transact(&placed_put(key, i64::from(key), "on shard 1", Place::At([0x50, 0, 0, 0]))).await.unwrap();
@@ -1551,7 +1570,7 @@ async fn a_split_under_load_reroutes_the_moved_places_writes_to_the_receiver() {
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     let moved = Place::At([0x60, 0, 0, 0]);
     for key in 0..8 {
         writer.shard_transact(&placed_put(key, i64::from(key), "before the split", moved)).await.unwrap();
@@ -1587,7 +1606,7 @@ async fn a_writer_opened_from_scratch_on_a_root_of_roots_runs_every_listed_shard
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
     let mut first = wake(&cell, &handle, cold).await;
-    ShardPlane::default().start(&mut first, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut first, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     first.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();
     let written = first.shard_transact(&placed_put(1, 1, "on shard 1", Place::At([0x50, 0, 0, 0]))).await.unwrap().basis.position();
     first.shard_flush().await.unwrap();
@@ -1644,7 +1663,7 @@ async fn a_reopened_receiver_restores_clearance_before_replaying_its_tail() {
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
     let keys = writer.head().snapshot().lineage_keys().clone();
     let class = PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.to_owned() };
@@ -1823,8 +1842,8 @@ async fn a_wake_with_no_configured_shards_starts_exactly_what_home_s_placement_n
     let mut first = wake(&cell, &handle, cold).await;
     assert!(first.placed_shards().is_none(), "N = 1: no placement, nothing to start");
     assert!(first.sharded().is_none());
-    ShardPlane::default().start(&mut first, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
-    ShardPlane::default().start(&mut first, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut first, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut first, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     first.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();
     first.shard_flush().await.unwrap();
 
@@ -1847,7 +1866,7 @@ async fn a_reopened_prepare_bounds_the_retried_split() {
     let mut first = wake(&cell, &handle, cold).await;
     let width = NonZeroU32::new(8).unwrap();
     let plane = ShardPlane::default();
-    plane.start(&mut first, width).await.unwrap();
+    plane.start_fixture(&mut first, width).await.unwrap();
     first.shard_flush().await.unwrap();
     let home = first.sharded().unwrap().home();
     home.admit_shard_schemas().await.unwrap();
@@ -1874,7 +1893,7 @@ async fn two_shards_written(cell: &Cell, log: &Mem) -> (DatabaseLog, WriterCore,
 
     let (handle, cold) = born(cell, log).await;
     let mut writer = wake(cell, &handle, cold).await;
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     let handoff = writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();
     let placed = writer.shard_transact(&placed_put(1, 1, "on shard 1", Place::At([0x50, 0, 0, 0]))).await.unwrap().basis.position();
     let homed = writer.shard_transact(&placed_put(2, 2, "at home", Place::Home)).await.unwrap().basis.position();
@@ -2158,7 +2177,7 @@ async fn a_raise_at_two_shards_is_folded_on_both_and_refuses_reads_below_it_on_t
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();
     let low = writer.shard_transact(&placed_put(1, 1, "low", Place::At([0x50, 0, 0, 0]))).await.unwrap();
     writer.shard_transact(&placed_put(2, 2, "mid", Place::Home)).await.unwrap();
@@ -2190,7 +2209,7 @@ async fn each_shard_reports_its_collected_prefix_at_its_placement_epoch_once_a_f
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();
     writer.shard_transact(&placed_put(1, 1, "low", Place::At([0x50, 0, 0, 0]))).await.unwrap();
     let high = writer.shard_transact(&placed_put(2, 2, "high", Place::Home)).await.unwrap();
@@ -2215,7 +2234,7 @@ async fn a_pin_on_shard_two_clamps_a_raise_and_the_reply_names_the_shard() {
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();
     let low = writer.shard_transact(&placed_put(1, 1, "low", Place::At([0x50, 0, 0, 0]))).await.unwrap();
     let high = writer.shard_transact(&placed_put(2, 2, "high", Place::Home)).await.unwrap();
@@ -2438,7 +2457,7 @@ async fn a_retained_cut_across_places_on_two_shards_holds_through_a_flush_and_a_
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();
     let low = writer.shard_transact(&placed_put(1, 1, "low", Place::At([0x50, 0, 0, 0]))).await.unwrap();
     let mid = writer.shard_transact(&placed_put(2, 2, "mid", Place::Home)).await.unwrap();
@@ -2475,7 +2494,7 @@ async fn a_cursor_pin_at_a_version_only_a_remote_owner_holds_is_covered_on_every
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();
     let low = writer.shard_transact(&placed_put(1, 1, "low", Place::At([0x50, 0, 0, 0]))).await.unwrap();
     writer.shard_transact(&placed_put(2, 2, "mid", Place::Home)).await.unwrap();
@@ -2509,7 +2528,7 @@ async fn a_hold_over_a_seated_owner_with_no_local_reader_is_admitted_by_the_owne
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), Some("node-b".to_owned())).await.unwrap();
     let mid = writer.shard_transact(&placed_put(2, 2, "mid", Place::Home)).await.unwrap();
     let after = Version(mid.basis.position());
@@ -2546,7 +2565,7 @@ async fn a_cursor_pin_below_a_raised_floor_is_refused_before_it_is_ordered() {
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();
     let low = writer.shard_transact(&placed_put(1, 1, "low", Place::At([0x50, 0, 0, 0]))).await.unwrap();
     writer.shard_transact(&placed_put(2, 2, "mid", Place::Home)).await.unwrap();
@@ -2571,7 +2590,7 @@ async fn every_read_path_of_an_idle_shard_refuses_below_the_raised_floor_and_ans
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();
     let low = writer.shard_transact(&placed_put(1, 1, "low", Place::At([0x50, 0, 0, 0]))).await.unwrap();
     writer.shard_transact(&placed_put(2, 2, "mid", Place::Home)).await.unwrap();
@@ -2620,7 +2639,7 @@ async fn home_opens_its_front_when_a_split_seats_a_shard_elsewhere_and_closes_it
     let mut first = wake(&cell, &handle, cold).await;
     let front = Arc::new(FrontLog::default());
     let plane = ShardPlane { node: Some("node-a".to_owned()), serving: Some(front.clone()), ..Default::default() };
-    plane.start(&mut first, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    plane.start_fixture(&mut first, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     assert!(front.events().is_empty(), "no shard is seated elsewhere: the front stays closed");
 
     first.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), Some("node-b".to_owned())).await.unwrap();
@@ -2644,7 +2663,7 @@ async fn a_wake_with_a_shard_seated_elsewhere_opens_the_front_before_it_serves_a
     assert!(silent.events().is_empty(), "N = 1 opens no front");
 
     let plane = ShardPlane { node: Some("node-a".to_owned()), serving: Some(silent.clone()), ..Default::default() };
-    plane.start(&mut first, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    plane.start_fixture(&mut first, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     first.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), Some("node-b".to_owned())).await.unwrap();
     first.shard_flush().await.unwrap();
 
@@ -2659,8 +2678,40 @@ async fn a_wake_with_a_shard_seated_elsewhere_opens_the_front_before_it_serves_a
 }
 
 #[tokio::test]
-async fn a_wake_before_the_first_place_uses_the_durable_prepare_width() {
+async fn base_replay_hands_its_authenticated_prefix_to_home_at_the_first_extension() {
     use rtdb_format::log_record::shard::ShardId;
+    use rtdb_tx::replay::{Committed, ReplayError};
+    use std::num::NonZeroU32;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let writer = wake(&cell, &handle, cold).await;
+    let base = writer.segment_log().clone();
+    let placed = base.clone().with_record_protection(writer.stream_protection(&crate::write::agreement::PlacedAgreement));
+    let catalogs = writer.catalogs().clone();
+    let retention = writer.options().adapter_receipt_retention;
+    let prefix = Committed::read_head(&base, &catalogs, retention, None).await.ok().unwrap();
+    assert!(!crate::catalog_admits_placement(&prefix.transactions.head().meta));
+
+    let writer = WriterHandle::fixture(writer);
+    let handoff = writer.split_shard_to(ShardId::HOME, ShardId(1), shard_one_places(), None, NonZeroU32::new(2).unwrap()).await.unwrap();
+    let end = placed.head().await.unwrap();
+    let Err(ReplayError::Extension { at, through, resume }) =
+        Committed::read_through(&base, &catalogs, retention, end, Some(prefix)).await
+    else { panic!("the base replay must hand over a checked prefix") };
+    assert_eq!(through, end);
+    assert_eq!(at.0, resume.head.0 + 1);
+    assert!(crate::catalog_admits_placement(&resume.transactions.head().meta));
+
+    let replayed = ShardPlane::default().continue_replay(&placed, &catalogs, retention, at, through, *resume).await.ok().unwrap();
+    assert_eq!(replayed.head, end);
+    assert_eq!(replayed.transactions.head().meta.shard_placement().mark_fold_state().placed_from(), handoff.place.0);
+}
+
+#[tokio::test]
+async fn a_wake_before_the_first_place_uses_the_durable_prepare_width() {
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
 
     let cell = Cell::new();
     let log = Mem::new();
@@ -2668,7 +2719,8 @@ async fn a_wake_before_the_first_place_uses_the_durable_prepare_width() {
     let mut first = wake(&cell, &handle, cold).await;
     let width = std::num::NonZeroU32::new(8).unwrap();
     let plane = ShardPlane::default();
-    plane.start(&mut first, width).await.unwrap();
+    first.set_shards(width);
+    first.start_shards(&plane).await.unwrap();
     let home = Arc::clone(first.sharded().unwrap().home());
     home.admit_shard_schemas().await.unwrap();
     let (prepare, _) = home.begin_prepare(ShardId(1), DATABASE, width.get()).unwrap();
@@ -2684,8 +2736,11 @@ async fn a_wake_before_the_first_place_uses_the_durable_prepare_width() {
     assert_eq!(placement.mark_fold_state().placed_from(), 0);
     assert!(placement.registers_units());
     assert_eq!(successor.sharded().unwrap().shard_count(), width);
-    assert_eq!(successor.start_shards_with(std::num::NonZeroU32::new(9).unwrap()).await.unwrap_err().code,
-        crate::errors::RUNTIME_RUNNING);
+    let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x60, 0, 0, 0]) }];
+    successor.split_shard(ShardId::HOME, ShardId(1), places, None).await.unwrap();
+    let error = successor.start_shards_with(std::num::NonZeroU32::new(9).unwrap()).await.unwrap_err();
+    assert_eq!(error.code, crate::errors::RUNTIME_RUNNING);
+    assert_eq!(error.message.as_deref(), Some("Home's Prepare recorded fewer shards than asked"));
 }
 
 /// SHARD-v1 §3 at N = 4 (owed by lanes stage2 and xshard2; GUESSED fixtures): the four shard lanes run at once. One burst
@@ -2702,7 +2757,7 @@ async fn four_lanes_answer_single_shard_batches_and_a_home_global_at_once_and_ev
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(4).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(4).unwrap()).await.unwrap();
     for shard in 1..4u8 {
         let first = 0x40 * shard;
         let places = vec![PlaceRange::Prefixes { start: [first, 0, 0, 0], end: first.checked_add(0x40).map(|end| [end, 0, 0, 0]) }];
@@ -2760,7 +2815,7 @@ async fn a_trim_the_seat_s_checkpoint_refuses_drops_nothing_from_the_shard_s_own
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();
     let database = writer.sharded().unwrap().own_port(ShardId(1)).expect("the receiver has a database of its own").database();
     for key in 1..=3u8 {
@@ -2801,7 +2856,7 @@ async fn split_over_home_files(cell: &Cell, log: &Mem) -> (DatabaseLog, WriterCo
 
     let (handle, cold) = born(cell, log).await;
     let mut writer = wake(cell, &handle, cold).await;
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     for key in 1u8..=4 {
         writer.shard_transact(&placed_put(key, i64::from(key), "before the split", MOVED)).await.unwrap();
         writer.shard_transact(&placed_put(key + 20, i64::from(key + 20), "home's own", rtdb_value::id::Place::Home)).await.unwrap();
@@ -2909,7 +2964,7 @@ async fn the_files_a_merge_readmits_are_still_read_at_home_after_collection() {
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();
     for key in 1u8..=2 {
         writer.shard_transact(&placed_put(key, i64::from(key), "on shard 1", MOVED)).await.unwrap();
@@ -2975,7 +3030,7 @@ async fn an_owner_writer_archives_its_full_packs_in_its_own_database_before_it_a
     let kept = archive.cut(first).await.unwrap().expect("a retained owner cut opens from the owner's archive");
     assert_eq!(kept.position().unwrap(), first);
     assert_ne!(kept.version().unwrap(), Version(first.0));
-    assert!(kept.frame.opening.header.placed(), "an owner database's frame carries PLACED (R79 §3.1)");
+    assert!(kept.frame.opening.header.requires_extension(), "an owner database's frame carries PLACED (R79 §3.1)");
     assert!(kept.witness.seal.as_ref().is_some_and(|seal| seal.verifies_batch(&kept.witness.genesis.header())),
         "the archived frame stands under the owner's original seal");
     assert_eq!(rtdb_log::log_address::database(&kept.witness.genesis.db).into_bytes(), owner.into_bytes(),
@@ -3014,7 +3069,7 @@ async fn a_parked_erase_is_served_before_a_local_split() {
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(3).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(3).unwrap()).await.unwrap();
     let unit: &[u8] = b"Enter-r87/parked-erase";
     writer.shard_transact(&placed_put_carrying(1, 1, Place::Home, &[unit])).await.unwrap();
     writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();

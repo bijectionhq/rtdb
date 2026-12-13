@@ -126,7 +126,7 @@ async fn certify_coverage(
         let mut aligned = ClientState { incarnation_lsn: incarnation, ..ClientState::default() };
         let frame = logs.certificate_frame(database, ShardId::HOME, at, at, None).await?
             .ok_or_else(|| missing(ceiling))?;
-        let witness = frame.opening.header.system_time().map(|_| SingleLogTimeWitness::Judge);
+        let witness = frame.opening.header.system_time()?.map(|_| SingleLogTimeWitness::Judge);
         let kind = ReadKind::OwnerPage { after: at.0, owner: ShardId::HOME.0, witness: witness.clone() };
         let whole = Selection { tables: vec![*table], windows: vec![CellRange::ALL] };
         certificate::verify_single_log_owner_cut(&frame, ceiling.database_id(), at.0, &whole, &kind, &mut aligned, None)

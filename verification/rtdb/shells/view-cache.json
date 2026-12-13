@@ -73,7 +73,7 @@
         "rust/crates/writer/src/pipeline.rs"
       ],
       "require": {
-        "the residence makes its buffer pool from its confined unit store": "(?s)pub\\(crate\\) fn open\\(\\s*options: WriterOptions,\\s*db_log: SegmentLog,(?:(?!\\n    \\}).)*?let store = options\\.units\\.store\\(\\);\\s*let buffers = Arc::new\\(rtdb_unit_store::cache::BufferPool::with_budget\\(Arc::clone\\(&store\\), Arc::clone\\(&options\\.buffer_budget\\)\\)\\);(?:(?!\\n    \\}).)*?Ok\\(Self \\{\\s*db_log,\\s*options,\\s*store,\\s*buffers,"
+        "the residence makes its buffer pool from its confined unit store": "(?s)pub\\(crate\\) fn open\\(\\s*options: WriterOptions,\\s*db_log: SegmentLog,(?:(?!\\n    \\}).)*?let store = options\\.units\\.store\\(\\);\\s*let buffers = Arc::new\\(rtdb_unit_store::cache::BufferPool::with_budget\\(Arc::clone\\(&store\\), Arc::clone\\(&options\\.buffer_budget\\)\\)\\);(?:(?!\\n    \\}).)*?Ok\\(Self \\{\\s*db_log: db_log\\.with_record_protection\\(base_protection\\.clone\\(\\)\\),\\s*base_protection,\\s*options,\\s*store,\\s*buffers,"
       }
     },
     {

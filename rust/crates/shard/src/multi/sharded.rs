@@ -2305,6 +2305,34 @@ impl ShardedCore for WriterCore {
     }
 }
 
+pub(crate) async fn prepare_first_split(
+    core: &mut WriterCore, config: &crate::ShardPlane, capacity: std::num::NonZeroU32, receiver: ShardId, places: &[PlaceRange],
+) -> Result<()> {
+    core.state().transactions.head().meta.shard_placement().first_split_unscanned(places)?;
+    let slot = rtdb_unit_store::crypt::lineage::hold_fence::SlotRecord::current(core.unit_store(), core.family_lineage()).await?;
+    if slot.instances.iter().any(|instance| instance.identity.issuer == core.options().database) {
+        return Err(Anomaly::from_code(crate::errors::PLACE_DRAINING,
+            "The first split waits for this database's legal-hold fence instance to close"));
+    }
+    let writer_epoch = core.seated_authority().ok_or_else(rtdb_log::no_writer)?;
+    core.set_shards(capacity);
+    let result = async {
+        core.start_shards(config).await?;
+        core.sharded_or_refuse()?.scan_catalog(Some(receiver)).await.map(drop)
+    }.await;
+    if result.is_err() && core.sharded().is_none_or(|home| home.placement().capacity().is_none()) {
+        drop(core.take_plane());
+        core.set_shards(std::num::NonZeroU32::MIN);
+        core.refresh().await?;
+        core.writes().install_writer(writer_epoch)?;
+        if let Some(capacity) = core.placed_shards() {
+            core.set_shards(capacity);
+            core.start_shards(config).await?;
+        }
+    }
+    result
+}
+
 pub(crate) async fn finish_split_shard(
     core: &mut WriterCore, giver: ShardId, receiver: ShardId, node: Option<String>, arm: PlacementArm,
 ) -> Result<Handoff> {

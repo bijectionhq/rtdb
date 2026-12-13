@@ -1956,7 +1956,7 @@ async fn first_placement_junction_opens_the_live_home_predecessor_and_the_split_
     let page = proto::ReadPage {
         cut: Some(proto::Cut {
             database_id: database.to_vec().into(), position: after,
-            time_micros: proof.opening.header.system_time().map(|time| time.0),
+            time_micros: proof.opening.header.system_time().unwrap().map(|time| time.0),
         }),
         placed_from: Some(after),
         evidence: Some(proto::ReadCutEvidence {

@@ -1,40 +1,67 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/format/src/log_record/wire.rs"],
+      "paths": [
+        "rust/crates/format/src/log_record/wire.rs"
+      ],
       "require": {
         "X.11 reads Held at its placed ShardRecord tag": "#\\[prost\\(message, tag = \"67\"\\)\\]\\s*Held\\(shard::Held\\)[\\s\\S]*Kind::Held\\(held\\) => Self::Shard\\(shard::held\\(held\\)\\?\\)"
       }
     },
     {
-      "paths": ["rust/crates/format/src/log_record/wire/shard.rs"],
+      "paths": [
+        "rust/crates/format/src/log_record/wire/shard.rs"
+      ],
       "require": {
         "X1-S reads the terminal slot only after the decision slot": "held\\.v\\.checked_add\\(1\\)\\.is_none_or\\(\\|decision\\| held\\.terminal_at <= decision\\)"
       }
     },
     {
-      "paths": ["rust/crates/tx/src/log_entry.rs"],
+      "paths": [
+        "rust/crates/log/src/segment_log.rs"
+      ],
       "require": {
-        "X.11 and XT-TIME open Held only on a timed placed data frame": "if let ShardRecord::Held \\{ v, \\.\\. \\} = operation \\{\\s*return next\\.placed && next\\.coordinates\\.stream != FrameStream::Control\\s*&& matches!\\(next\\.time, ContinuingTime::Committed\\(_\\)\\) && next\\.commitment\\.is_none\\(\\)\\s*&& next\\.coordinates\\.version\\(at\\)\\.is_ok_and\\(\\|held_at\\| held_at\\.0 < \\*v\\);[\\s\\S]*Record::Shard\\(operation @ ShardRecord::Held \\{ \\.\\. \\}\\) => \\{\\s*if !matches!\\(header, FrameHeader::Continuing\\(next\\) if agrees_with_shard_header\\(operation, next, at\\)\\)",
-        "X1-S checks Held using the recorded position in both entry readers": "decode_body\\(\\&framed\\.record, \\&header, at\\)\\?[\\s\\S]*?pub fn payload_body\\(plain: &\\[u8\\], header: &FrameHeader, at: Lsn\\)[\\s\\S]*?decode_body\\(\\&framed\\.record, header, at\\)\\?"
+        "X1-S checks Held using the recorded position in both entry readers": "pub\\s+fn\\s+decode_record_frame\\(\\&self,\\s+at:\\s+Lsn,\\s+bytes:\\s+\\&\\[u8\\]\\)\\s+\\->\\s+Result<\\(FrameHeader,\\s+FrameCoordinates,\\s+Framed\\)>\\s+\\{[\\s\\S]*?protection\\.check_opened\\(\\&header,\\s+at,\\s+\\&framed\\.record\\)\\?;"
       }
     },
     {
-      "paths": ["rust/crates/writer/src/record_protection.rs"],
+      "paths": [
+        "rust/crates/shard/src/write/agreement.rs"
+      ],
       "require": {
-        "X1-S opens the protected Held body at its authenticated position": "self\\.keys\\.open\\(opening\\.header\\.address\\(at\\)\\?, &opening\\.header, commit, sealed\\)\\.await\\?[\\s\\S]*?payload_body\\(payload\\.plaintext\\(\\), &opening\\.header, at\\)\\?"
+        "X.11 and XT-TIME open Held only on a timed placed data frame": "if let ShardRecord::Held \\{ v, \\.\\. \\} = operation \\{\\s*return next\\.placed && next\\.coordinates\\.stream != FrameStream::Control\\s*&& matches!\\(next\\.time, PlacedTime::Committed\\(_\\)\\) && next\\.commitment\\.is_none\\(\\)\\s*&& next\\.coordinates\\.version\\(at\\)\\.is_ok_and\\(\\|held_at\\| held_at\\.0 < \\*v\\);[\\s\\S]*Record::Shard\\(operation @ ShardRecord::Held \\{ \\.\\. \\}\\) => \\{\\s*if !agrees_with_shard_header\\(operation, next, at\\)"
       }
     },
     {
-      "paths": ["rust/crates/tx/src/replay.rs"],
+      "paths": [
+        "rust/crates/writer/src/record_protection.rs"
+      ],
+      "require": {
+        "X1-S opens the protected Held body at its authenticated position": "self\\.keys\\.open\\(coordinates\\.address\\(at\\)\\?,\\s+\\&opening\\.header,\\s+commit,\\s+sealed\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\};[\\s\\S]*?let\\s+body\\s+=\\s+self\\.agreement\\.admit\\(self\\.keys\\.database\\(\\),\\s+at,\\s+\\&opening\\.header,\\s+\\&payload\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
       "require": {
         "X.11 records Home's Held at its sealed version without folding a transaction": "if let Record::Shard\\(ShardRecord::Held \\{ v, \\.\\. \\}\\) = &entry\\.record\\s*&& \\(!self\\.home_prepared\\(\\) \\|\\| entry\\.coordinates\\.version\\(lsn\\)\\?\\.0 >= \\*v\\)[\\s\\S]*let frame_version = resolve_version\\(self, lsn, &entry\\)\\?;[\\s\\S]*Record::Shard\\(ShardRecord::Held \\{ \\.\\. \\}\\) => \\{\\}[\\s\\S]*self\\.advance\\(lsn, entry\\.epoch, entry\\.record, entry\\.sections, charge\\)"
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/history/shard_placement.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+      ],
       "require": {
         "X.11 Held folds no placement change": "ShardRecord::Xact \\{ \\.\\. \\} \\| ShardRecord::Held \\{ \\.\\. \\} \\| ShardRecord::Copy \\{ \\.\\. \\} \\| ShardRecord::Adopted \\{ \\.\\. \\} => \\{\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/write/agreement.rs"
+      ],
+      "require": {
+        "the shard agreement applies the same positioned body check on both read paths": "fn\\s+decode_body\\(\\&self,\\s+at:\\s+Lsn,\\s+header:\\s+\\&FrameHeader,\\s+bytes:\\s+\\&\\[u8\\]\\)\\s+\\->\\s+Result<OpenedBody>\\s+\\{\\s+strict_body\\(bytes,\\s+header,\\s+at\\)\\s+\\}[\\s\\S]*?let\\s+body\\s+=\\s+decode_placed_body\\(\\&framed\\.record,\\s+\\&next,\\s+at\\)\\?;[\\s\\S]*?Some\\(next\\)\\s+=>\\s+decode_placed_body\\(bytes,\\s+\\&next,\\s+at\\),"
       }
     }
   ]

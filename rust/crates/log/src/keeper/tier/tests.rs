@@ -168,7 +168,7 @@ async fn head_publication_keeps_the_fenced_predecessors_exact_cut() {
     let append = async |writer: &dyn logkeeper_contract::Writer, position, time| {
         let header = FrameHeader::Continuing(ContinuingHeader { segment: writer.segment().id, idle_rounds: Vec::new(),
             time: ContinuingTime::Committed(Timestamp(time)), coordinates: FrameCoordinates::aligned(0),
-            digest: [3; 32], placed: false, commitment: None,
+            digest: [3; 32], commitment: None,
         });
         let cut = RecordedCut::parked(Some(time), header.digest());
         let opening = FrameOpening { header, record_leaf: [7; 32] };

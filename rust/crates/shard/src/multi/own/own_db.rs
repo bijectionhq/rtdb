@@ -239,7 +239,7 @@ impl LogShardDatabases {
     /// sealed under the lost database's record protection, which the reader's log carries; no row deadline is settled from them,
     /// since the owners they seat are retired with the lost database (H5).
     pub fn over_reader(core: &rtdb_writer::WriterCore, home: DatabaseLog) -> Result<Self> {
-        let protection = core.segment_log().protection().ok_or_else(rtdb_log::no_writer)?;
+        let protection = core.stream_protection(&crate::write::agreement::PlacedAgreement);
         let monotonic = core.monotonic();
         let owners = core.owner_pool_resolver().cloned().unwrap_or_else(|| Arc::new(home.pool()));
         Ok(Self {
@@ -781,10 +781,13 @@ impl ShardDatabases for LogShardDatabases {
             for at in (floor.first_lsn.0..=end.0).rev() {
                 let Some(frame) = read(Lsn(at)).await? else { continue };
                 let header = &frame.frame.opening.header;
-                if header.coordinates().stream != FrameStream::Control { continue; }
-                let version = frame.line(&rtdb_shard_proof::PlacedFrameFacts)?.version;
-                if version < from { break; }
-                if version <= through && header.control().is_some_and(|control| control.kind == ControlKind::Mark && control.digest == digest) {
+                let Some(bytes) = header.extension_bytes() else { continue; };
+                let header = rtdb_shard_proof::PlacedFrameHeader::decode(bytes)?;
+                if header.coordinates.stream != FrameStream::Control { continue; }
+                let version = header.coordinates.version(Lsn(at))?;
+                let marked = matches!(header.commitment, Some(rtdb_shard_proof::PlacedCommitment::Control(control))
+                    if control.kind == ControlKind::Mark && control.digest == digest);
+                if version <= through && marked {
                     return as_certificate_frame(frame).map(Some);
                 }
             }
@@ -921,7 +924,7 @@ pub trait OwnDbCore: Send + Sync {
 impl OwnDbCore for rtdb_writer::WriterCore {
     fn shard_databases(&self) -> Result<Arc<LogShardDatabases>> {
         let seat = self.segment_log().seat().ok_or_else(rtdb_log::no_writer)?;
-        let protection = self.segment_log().protection().ok_or_else(rtdb_log::no_writer)?;
+        let protection = self.stream_protection(&crate::write::agreement::PlacedAgreement);
         let monotonic = self.monotonic();
         // A standalone database (no hosted resolver) keeps every owner in its one pool.
         let owners = self.owner_pool_resolver().cloned().unwrap_or_else(|| Arc::new(seat.log.pool()));

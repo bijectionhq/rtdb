@@ -161,7 +161,7 @@ async fn a_database_of_two_shards_runs_adapter_submissions_and_granted_writes_on
     let first = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
     let second = submission(&cell, &writer, 2, vec![], vec![put_value(b"l", b"two")]);
     let granted = rtdb_tx::transact::GuardedWrite::adapter(PRINCIPAL, submission(&cell, &writer, 3, vec![], vec![put_value(b"m", b"three")]));
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     let epoch = writer.sharded().unwrap().home().home_epoch().0;
     let pipeline = rtdb_writer::WriterHandle::fixture(writer);
 
@@ -196,7 +196,7 @@ async fn a_database_of_two_shards_refuses_a_grant_the_keepers_may_have_seen_expi
     let (mut writer, _) = writer_with_history(&cell).await;
     let submit = submission(&cell, &writer, 1, vec![], vec![put_value(b"g", b"granted")]);
     let granted = rtdb_tx::transact::GuardedWrite::adapter(PRINCIPAL, submit);
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     let epoch = writer.sharded().unwrap().home().home_epoch().0;
     let pipeline = rtdb_writer::WriterHandle::fixture(writer);
 
@@ -220,7 +220,7 @@ async fn a_database_of_two_shards_answers_an_exact_submit_with_the_seal_of_its_o
     cell.create(DATABASE).await;
     let (mut writer, _) = writer_with_history(&cell).await;
     let writes = [(1, b"a"), (2, b"b"), (3, b"c")].map(|(retry, id)| submission(&cell, &writer, retry, vec![], vec![put_value(id, b"v")]));
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     let epoch = writer.sharded().unwrap().home().home_epoch().0;
     let pipeline = rtdb_writer::WriterHandle::fixture(writer);
 
@@ -248,7 +248,7 @@ async fn concurrent_exact_submits_at_n_above_one_group_and_each_gets_its_own_sea
     let (mut writer, _) = writer_with_history(&cell).await;
     let writes: Vec<_> = (1..=6u8).map(|n| submission(&cell, &writer, n, vec![], vec![put_value(&[b'a' + n], b"v")])).collect();
     let refused = submission(&cell, &writer, 7, vec![Guard::Unchanged { predicate: ids_between(b"a", b"z"), since: 0 }], vec![put_value(b"never", b"v")]);
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     let epoch = writer.sharded().unwrap().home().home_epoch().0;
     let pipeline = rtdb_writer::WriterHandle::fixture(writer);
 
@@ -286,7 +286,7 @@ fn frame_sealed_exactly(exact: Option<rtdb_log::sealed_frame::SealedFrame>, posi
     let exact = exact.expect("the submit's own frame under the seal of the batch holding it");
     exact.verify().expect("the frame opens under its batch's seal");
     let at = exact.position().unwrap();
-    assert_eq!(exact.frame.opening.header.coordinates().version(at).unwrap().0, position, "the submit's own frame");
+    assert_eq!(rtdb_shard_proof::admit_for_decision(&exact.frame).unwrap().version().0, position, "the submit's own frame");
     seals_exactly(Some(exact.witness), position)
 }
 
@@ -373,7 +373,7 @@ async fn a_database_of_shards_resolves_a_family_erase_before_its_flush_and_befor
         let (mut root, root_epoch) = writer_with_history(&cell).await;
         let (mut member, member_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
         assert!(!put_refused(&cell, &mut member, member_epoch, 1, b"own", UNIT).await);
-        ShardPlane::default().start(&mut member, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+        ShardPlane::default().start_fixture(&mut member, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
 
         let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(UNIT)]);
         assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
@@ -411,7 +411,7 @@ async fn a_scoped_legal_hold_captures_the_issuer_owner_and_its_fork() {
     assert!(!put_refused(&cell, &mut child, child_epoch, 1, b"fork", UNIT).await);
 
     let plane = ShardPlane::default();
-    plane.start(&mut root, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    plane.start_fixture(&mut root, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     root.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::Prefixes {
         start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]),
     }], None).await.unwrap();
@@ -524,7 +524,7 @@ async fn home_due_closes_only_its_own_dead_hold_instances() {
     cell.create(DATABASE).await;
     let mut root = cell.writer(DATABASE, 1).await;
     let plane = ShardPlane::default();
-    plane.start(&mut root, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    plane.start_fixture(&mut root, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     root.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::Prefixes {
         start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]),
     }], None).await.unwrap();
@@ -554,7 +554,7 @@ async fn the_first_split_waits_for_this_databases_hold_instance() {
     cell.create(DATABASE).await;
     let mut root = cell.writer(DATABASE, 1).await;
     let plane = ShardPlane::default();
-    plane.start(&mut root, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    plane.start_fixture(&mut root, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     let store = std::sync::Arc::clone(root.unit_store());
     let n1 = HoldFence::hold(DATABASE, DATABASE, [3; 32], FreezeAttempt { coordinator: ShardId::HOME, epoch: 1, h: 0 }, BTreeSet::new());
     let HoldOpen::Opened(_) = n1.open_hold(&store, Vec::new(), None, None, || 0).await.unwrap() else { panic!("the slot is empty") };
@@ -596,7 +596,7 @@ async fn a_replay_of_an_adopted_tail_holding_a_typed_indexed_write_derives_the_e
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     writer.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], None).await.unwrap();
     let epoch = writer.sharded().unwrap().home().home_epoch().0;
 
@@ -664,7 +664,7 @@ async fn a_pinned_cut_reads_a_flushed_shard_file_whose_section_object_was_delete
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     writer.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], None).await.unwrap();
     let epoch = writer.sharded().unwrap().home().home_epoch().0;
     let class = PlacementClass::PlaceBy { column: rtdb_value::id::KEY_PLACE_COLUMN.to_owned() };

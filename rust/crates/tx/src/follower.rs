@@ -21,6 +21,13 @@ use rtdb_value::{
 
 use crate::replay::{Committed, ReplayError};
 
+#[async_trait::async_trait]
+pub trait ReplayHandover: Send + Sync {
+    async fn resume(
+        &self, log: &mut SegmentLog, catalogs: &Catalogs, retention: Duration, at: Lsn, through: Lsn, prefix: Committed,
+    ) -> std::result::Result<Committed, ReplayError>;
+}
+
 /// Passive replay fold for a single database, owned by a `Replica` while
 /// following and moved into `Writer::open` on promotion.
 pub struct Follower {
@@ -29,6 +36,7 @@ pub struct Follower {
     receipt_retention: Duration,
     committed: Option<Committed>,
     regressed: Option<Anomaly>,
+    handover: Option<std::sync::Arc<dyn ReplayHandover>>,
 }
 
 impl Follower {
@@ -40,6 +48,7 @@ impl Follower {
             receipt_retention,
             committed: None,
             regressed: None,
+            handover: None,
         }
     }
 
@@ -57,6 +66,7 @@ impl Follower {
             receipt_retention,
             committed: Some(committed),
             regressed: None,
+            handover: None,
         }
     }
 
@@ -71,6 +81,21 @@ impl Follower {
         Ok(Self::from_committed(committed, db_log, catalogs, receipt_retention))
     }
 
+    pub fn with_handover(mut self, handover: std::sync::Arc<dyn ReplayHandover>) -> Self {
+        self.handover = Some(handover);
+        self
+    }
+
+    async fn resume_extension(
+        &mut self, result: std::result::Result<Committed, ReplayError>,
+    ) -> std::result::Result<Committed, ReplayError> {
+        match (result, &self.handover) {
+            (Err(ReplayError::Extension { at, through, resume }), Some(handover)) =>
+                handover.resume(&mut self.db_log, &self.catalogs, self.receipt_retention, at, through, *resume).await,
+            (result, _) => result,
+        }
+    }
+
     /// Advances the follower to the current log head.
     ///
     /// On a transient failure, preserves any safe prefix resumed by replay.
@@ -82,6 +107,7 @@ impl Follower {
         }
         let previous = self.committed.take();
         let result = Committed::read_head(&self.db_log, &self.catalogs, self.receipt_retention, previous).await;
+        let result = self.resume_extension(result).await;
         self.finish_step(result)
     }
 
@@ -90,6 +116,7 @@ impl Follower {
         self.require_clear()?;
         let previous = self.committed.take();
         let result = Committed::read_through(&self.db_log, &self.catalogs, self.receipt_retention, end, previous).await;
+        let result = self.resume_extension(result).await;
         self.finish_step(result)
     }
 
@@ -147,6 +174,10 @@ impl Follower {
                     self.regressed = Some(error.clone());
                 }
                 Err(error)
+            }
+            Err(ReplayError::Extension { resume, .. }) => {
+                self.committed = Some(*resume);
+                Err(rtdb_history::frame_header::extension_unsupported())
             }
             Err(ReplayError::Regressed(error)) => {
                 self.regressed = Some(error.clone());

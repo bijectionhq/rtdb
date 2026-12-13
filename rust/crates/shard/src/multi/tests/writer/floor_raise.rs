@@ -39,7 +39,7 @@ async fn raised_across_a_merge(cell: &Cell) -> (WriterCore, uuid::Uuid, u64) {
     let write = |key: u8, place: Place| rtdb_tx::transact::GuardedWrite { anchor: place, ..put(key, i64::from(key), "raised over") };
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     writer.split_shard(ShardId::HOME, ShardId(1), two_places(), None).await.unwrap();
     let giver = writer.sharded().unwrap().own_port(ShardId(1)).expect("the receiver has a database of its own").database();
     cell.at(1_000_000);
@@ -65,7 +65,7 @@ async fn a_placed_floor_keeps_the_owner_batch_version_and_time() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     writer.split_shard(ShardId::HOME, ShardId(1), two_places(), None).await.unwrap();
     cell.at(1_000_000);
     let home = writer.shard_transact(&put(1, 1, "home")).await.unwrap();
@@ -87,7 +87,7 @@ async fn an_offset_owner_records_the_kept_frame_version_in_its_floor() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     let shard = rtdb_format::log_record::shard::ShardId(1);
     writer.split_shard(rtdb_format::log_record::shard::ShardId::HOME, shard, two_places(), None).await.unwrap();
     cell.at(1_000_000);
@@ -151,7 +151,7 @@ async fn a_shard_that_trimmed_several_times_leaves_settled_extents_that_tile_its
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     writer.split_shard(ShardId::HOME, ShardId(1), two_places(), None).await.unwrap();
     let database = writer.sharded().unwrap().own_port(ShardId(1)).expect("the receiver has a database of its own").database();
     // Each failover fences the shard's segment and seats a new one; the flush after it roots the shard and trims the
@@ -194,7 +194,7 @@ async fn giver_merged_while_the_receiver_references_its_base(cell: &Cell) -> (Wr
     let write = |key: u8, place: Place| rtdb_tx::transact::GuardedWrite { anchor: place, ..put(key, i64::from(key), "shared base") };
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(3).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(3).unwrap()).await.unwrap();
     writer.split_shard(ShardId::HOME, ShardId(1), two_places(), None).await.unwrap();
     let giver = writer.sharded().unwrap().own_port(ShardId(1)).expect("the giver has a database of its own").database();
     cell.at(1_000_000);
@@ -283,7 +283,7 @@ async fn a_retired_owner_is_disposed_of_through_the_owner_pool_resolver_across_t
     let pool = writer.segment_log().seat().expect("seated").log.pool();
     let resolver = Arc::new(MovedPools { pool, stage: 0.into(), lookups: Default::default() });
     writer.fixture_options().owner_pools = Some(Arc::clone(&resolver) as Arc<dyn rtdb_writer::OwnerPoolResolver>);
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     writer.split_shard(ShardId::HOME, ShardId(1), two_places(), None).await.unwrap();
     let owner = writer.sharded().unwrap().own_port(ShardId(1)).expect("the receiver has a database of its own").database();
     cell.at(1_000_000);
@@ -317,7 +317,7 @@ async fn a_merged_giver_is_read_through_its_receiver_and_a_live_owner_is_never_c
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
-    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     writer.split_shard(ShardId::HOME, ShardId(1), two_places(), None).await.unwrap();
     cell.at(1_000_000);
     writer.shard_transact(&rtdb_tx::transact::GuardedWrite { anchor: Place::At([0x50, 0, 0, 0]), ..put(1, 1, "carried") }).await.unwrap();

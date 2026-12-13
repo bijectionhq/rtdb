@@ -29,10 +29,31 @@
         "rust/crates/history/src/frame_header.rs"
       ],
       "require": {
-        "a nonzero offset sets OFFSET, a negative one NEGATIVE, over its unsigned magnitude": "if\\s+offset\\s*!=\\s*0\\s*\\{\\s*tag\\s*\\|=\\s*OFFSET;\\s*\\}\\s*if\\s+offset\\s*<\\s*0\\s*\\{\\s*tag\\s*\\|=\\s*NEGATIVE;\\s*\\}[\\s\\S]*?if\\s+offset\\s*!=\\s*0\\s*\\{\\s*bytes\\.extend\\(offset\\.unsigned_abs\\(\\)\\.to_be_bytes\\(\\)\\);\\s*\\}",
-        "a sign with no offset and a zero magnitude are refused": "let\\s+offset\\s*=\\s*match\\s*\\(tag\\s*\\&\\s*OFFSET\\s*!=\\s*0,\\s*tag\\s*\\&\\s*NEGATIVE\\s*!=\\s*0\\)\\s*\\{\\s*\\(false,\\s*false\\)\\s*=>\\s*0,\\s*\\(false,\\s*true\\)\\s*=>\\s*return\\s+Err\\(malformed\\(\\)\\),\\s*\\(true,\\s*negative\\)\\s*=>\\s*signed\\(nonzero\\(u64::from_be_bytes\\(take\\(\\&mut\\s+bytes\\)\\?\\)\\)\\?,\\s*negative\\)\\?,\\s*\\};",
-        "a magnitude no i64 of its sign holds is refused": "fn\\s+signed\\(magnitude:\\s*u64,\\s*negative:\\s*bool\\)\\s*\\->\\s*Result<i64>\\s*\\{\\s*if\\s+negative\\s*\\{\\s*0_i64\\.checked_sub_unsigned\\(magnitude\\)\\.ok_or_else\\(malformed\\)\\s*\\}\\s*else\\s*\\{\\s*i64::try_from\\(magnitude\\)\\.map_err\\(\\|_\\|\\s*malformed\\(\\)\\)\\s*\\}\\s*\\}",
         "at one shard only home's aligned nonnegative offset is accepted": "pub\\s+fn\\s+require_aligned\\(self\\)\\s*\\->\\s*Result<Self>\\s*\\{\\s*if\\s+self\\.offset\\s*>=\\s*0\\s*\\&\\&\\s*self\\s*==\\s*Self::aligned\\(self\\.offset\\)\\s*\\{\\s*return\\s+Ok\\(self\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-proof/src/frame/codec.rs"
+      ],
+      "require": {
+        "a sign with no offset and a zero magnitude are refused": "let\\s+offset\\s+=\\s+match\\s+\\(tag\\s+\\&\\s+OFFSET\\s+!=\\s+0,\\s+tag\\s+\\&\\s+NEGATIVE\\s+!=\\s+0\\)\\s+\\{\\s+\\(false,\\s+false\\)\\s+=>\\s+0,\\s+\\(false,\\s+true\\)\\s+=>\\s+return\\s+Err\\(malformed\\(\\)\\),\\s+\\(true,\\s+negative\\)\\s+=>\\s+\\{\\s+let\\s+magnitude\\s+=\\s+u64::from_be_bytes\\(take\\(\\&mut\\s+bytes\\)\\?\\);\\s+if\\s+magnitude\\s+==\\s+0\\s+\\{\\s+return\\s+Err\\(malformed\\(\\)\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-proof/src/frame/codec.rs"
+      ],
+      "require": {
+        "a nonzero offset sets OFFSET, a negative one NEGATIVE, over its unsigned magnitude": "if\\s+offset\\s*!=\\s*0\\s*\\{\\s*tag\\s*\\|=\\s*OFFSET;\\s*\\}\\s*if\\s+offset\\s*<\\s*0\\s*\\{\\s*tag\\s*\\|=\\s*NEGATIVE;\\s*\\}[\\s\\S]*?if\\s+offset\\s*!=\\s*0\\s*\\{\\s*bytes\\.extend\\(offset\\.unsigned_abs\\(\\)\\.to_be_bytes\\(\\)\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-proof/src/frame/codec.rs"
+      ],
+      "require": {
+        "a magnitude no i64 of its sign holds is refused": "if\\s+negative\\s+\\{\\s+0_i64\\.checked_sub_unsigned\\(magnitude\\)\\.ok_or_else\\(malformed\\)\\?\\s+\\}\\s+else\\s+\\{\\s+i64::try_from\\(magnitude\\)\\.map_err\\(\\|_\\|\\s+malformed\\(\\)\\)\\?\\s+\\}"
       }
     },
     {

@@ -5485,13 +5485,22 @@ Each row names a commit whose `Verify:` trailer cites removed crates or tests; t
 - Recheck PO-1 with the existing transaction section IDs and `n1_frames_keyring_names_and_units_equal_the_pre_shard_build` golden.
 - The vocabulary advisory remains owed because it invokes Cargo metadata.
 
-## Frame-header seam F2/F3 draft
+## Frame-header seam F3 (seam-s1f)
 
+- `cargo test --locked -p rtdb-writer n1_frames_keyring_names_and_units_equal_the_pre_shard_build`
+- `cargo test --locked -p rtdb-adapter-server a_cold_restore_to_a_placed_home_batch_recovers_the_same_exact_source_and_marker`
+- `cargo test --locked -p rtdb-tx an_unplaced_database_seals_the_single_log_header`
 - `cargo test --locked -p rtdb-shard-proof frame::tests`
 - `cargo test --locked -p rtdb-shard-proof certificate::tests`
 - `cargo test --locked -p rtdb-shard cutover_classifies_kindless_retained_data_without_decoding_it_for_replay`
 - `cargo test --locked -p rtdb-shard a_wake_before_the_first_place_uses_the_durable_prepare_width`
 - `cargo test --locked -p rtdb-log sealed_frame`
+- `cargo test --locked -p rtdb-log an_uninstalled_opaque_frame_refuses_only_after_the_seal_and_never_opens_or_punctures`
+- `cargo test --locked -p rtdb-history restored_record_opening_binds_header_digest_hides_record_salt_and_rejects_extra_bytes`
+- `cargo test --locked -p rtdb-shard base_replay_hands_its_authenticated_prefix_to_home_at_the_first_extension`
+- `cargo test --locked -p rtdb-shard an_inherited_placed_fork_uses_the_base_pipeline_until_its_own_first_split`
+- `cargo test --locked -p rtdb-shard a_loss_after_prepare_reopens_with_placed_admissions_in_its_birth_catalog`
+- `cargo test --locked -p rtdb-host --features shard --lib owner_takeover_recovers_committed_pending_and_terminal_batch_time`
 - `cargo test --locked -p rtdb-tx restore_proof`
 - `cargo test --locked -p rtdb-adapter-server adapter_contract_applied`
 - `cargo test --locked -p rtdb-host a_fork_at_a_past_cut`

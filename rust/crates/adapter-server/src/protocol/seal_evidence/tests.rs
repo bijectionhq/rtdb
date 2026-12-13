@@ -54,7 +54,7 @@ pub(crate) fn sealed_frame(
             time: ContinuingTime::Committed(rtdb_value::timestamp::Timestamp(lsn as i64 + offset)),
             coordinates: FrameCoordinates::aligned(offset),
             digest: [lsn as u8; 32],
-            placed: false, commitment: None,
+            commitment: None,
         }),
         record_leaf: [lsn as u8; 32],
     }).collect::<Vec<_>>();
@@ -426,13 +426,13 @@ pub(crate) fn sealed_restore_entry(
 
     let opening = RestoredRecordOpening { fields, salt: restore_open_salt(&record_salt) };
     let frame_opening = FrameOpening {
-        header: FrameHeader::Continuing(ContinuingHeader { segment: seg.id(), idle_rounds: Vec::new(),
-            time: ContinuingTime::Untimed,
+        header: FrameHeader::decode(&rtdb_shard_proof::PlacedFrameHeader { segment: seg.id(),
+            time: rtdb_shard_proof::PlacedTime::Untimed,
             coordinates: rtdb_history::frame_header::FrameCoordinates::aligned(
                 i64::try_from(fields.marker_version.0).unwrap() - i64::try_from(fields.marker_position.0).unwrap(),
             ),
             digest: [3; 32],
-            placed: false, commitment: Some(rtdb_history::frame_header::HeaderCommitment::Restore(opening.digest().unwrap())),
+            commitment: Some(rtdb_history::frame_header::HeaderCommitment::Restore(opening.digest().unwrap())),
         }),
         record_leaf: [5; 32],
     };
@@ -460,8 +460,8 @@ fn exact_floor_evidence(signer: &Signer, seg: &SegmentGenesis, floor_pos: u64) -
     use rtdb_log::{sealed_frame::SealedFrames, writer_seal::WriterSeal};
     let database_id = Bytes::copy_from_slice(&seg.db.db.0.to_be_bytes());
     let opening = FrameOpening {
-        header: FrameHeader::Continuing(ContinuingHeader { segment: seg.id(), idle_rounds: Vec::new(),
-            time: ContinuingTime::Untimed, coordinates: Default::default(), digest: [3; 32], placed: false, commitment: None,
+        header: FrameHeader::decode(&rtdb_shard_proof::PlacedFrameHeader { segment: seg.id(),
+            time: rtdb_shard_proof::PlacedTime::Untimed, coordinates: Default::default(), digest: [3; 32], commitment: None,
         }),
         record_leaf: [5; 32],
     };
@@ -717,13 +717,13 @@ pub(crate) fn placed_cut_certificate(
     };
     let mark_lsn = Lsn(21);
     let opening = FrameOpening {
-        header: FrameHeader::Continuing(ContinuingHeader { segment: seg.id(), idle_rounds: Vec::new(),
-            time: ContinuingTime::Untimed,
+        header: FrameHeader::decode(&rtdb_shard_proof::PlacedFrameHeader { segment: seg.id(),
+            time: rtdb_shard_proof::PlacedTime::Untimed,
             coordinates: FrameCoordinates::aligned(39),
             digest: [3; 32],
             placed: true,
-            commitment: Some(HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: fold.digest() })),
-        }),
+            commitment: Some(rtdb_shard_proof::PlacedCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: fold.digest() })),
+        }.encode().unwrap()).unwrap(),
         record_leaf: [5; 32],
     };
     let commitment = opening.commitment().unwrap();

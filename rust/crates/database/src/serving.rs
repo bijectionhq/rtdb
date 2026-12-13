@@ -908,7 +908,7 @@ impl HostedDatabase {
                         let exact = self.handle.adapter_cut_evidence(position).await?
                             .ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::CUT_UNSEALABLE, "The cut's Exact frame is unavailable")
                                 .with_context("position", position.into()))?;
-                        if exact.frame.opening.header.placed() {
+                        if exact.frame.opening.header.requires_extension() {
                             return Err(Anomaly::from_code(rtdb_shard::CERTIFICATE_REQUIRED, "The Exact frame belongs to a placed stream")
                                 .with_context("cut", position.into()));
                         }

@@ -5,12 +5,12 @@
         "rust/crates/history/src/frame_header.rs"
       ],
       "require": {
-        "Control reserves its own stream ordinal": "pub\\s*const\\s*CONTROL_ORDINAL:\\s*u32\\s*=\\s*u32::MAX;[\\s\\S]*?Self::Control\\s*=>\\s*Self::CONTROL_ORDINAL,[\\s\\S]*?\\.filter\\(\\|shard\\|\\s*shard\\.get\\(\\)\\s*!=\\s*FrameStream::CONTROL_ORDINAL\\)"
+        "Control reserves its own stream ordinal": "pub\\s+const\\s+CONTROL_ORDINAL:\\s+u32\\s+=\\s+u32::MAX;[\\s\\S]*?Self::Control\\s+=>\\s+Self::CONTROL_ORDINAL,"
       }
     },
     {
       "paths": [
-        "rust/crates/history/src/frame_header.rs"
+        "rust/crates/shard-proof/src/frame/codec.rs"
       ],
       "require": {
         "Control and Shard bits are mutually exclusive": "\\|\\|\\s*tag\\s*\\&\\s*\\(CONTROL\\s*\\|\\s*SHARD\\)\\s*==\\s*\\(CONTROL\\s*\\|\\s*SHARD\\)"
@@ -106,10 +106,10 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/log_entry.rs"
+        "rust/crates/shard/src/write/agreement.rs"
       ],
       "require": {
-        "Control records use only Control and carry no sections": "let\\s+control\\s+=\\s+coordinates\\.stream\\s+==\\s+FrameStream::Control;[\\s\\S]*?let\\s+control_record\\s+=\\s+matches!\\(\\&entry\\.record,\\s+Record::Shard\\(record\\)\\s+if\\s+record\\.is_control_entry\\(\\)\\);[\\s\\S]*?if\\s+control\\s+!=\\s+control_record\\s+\\|\\|\\s+control\\s+\\&\\&\\s+!entry\\.sections\\.is_empty\\(\\)\\s+\\{[\\s\\S]*?return\\s+Err\\(Anomaly::from_code\\(crate::errors::SHARD_FRAME_UNSUPPORTED,"
+        "Control records use only Control and carry no sections": "let\\s+control\\s+=\\s+coordinates\\.stream\\s+==\\s+FrameStream::Control;[\\s\\S]*?let\\s+control_record\\s+=\\s+matches!\\(\\&entry\\.record,\\s+Record::Shard\\(record\\)\\s+if\\s+record\\.is_control_entry\\(\\)\\);[\\s\\S]*?if\\s+control\\s+!=\\s+control_record\\s+\\|\\|\\s+control\\s+\\&\\&\\s+!entry\\.sections\\.is_empty\\(\\)\\s+\\{[\\s\\S]*?return\\s+Err\\(Anomaly::from_code\\(rtdb_tx::errors::SHARD_FRAME_UNSUPPORTED,"
       }
     },
     {
@@ -191,6 +191,14 @@
       ],
       "require": {
         "only a Control or legacy Home Mark can judge": "control\\.kind\\s*==\\s*ControlKind::Mark\\s*\\&\\&\\s*control\\.digest\\s*==\\s*fold\\.digest\\(\\)[\\s\\S]*?!matches!\\(judge\\.stream\\(\\),\\s*FrameStream::Control\\s*\\|\\s*FrameStream::Home\\)[\\s\\S]*?!marks_fold\\s*\\|\\|\\s*fold\\.w\\s*>\\s*judge\\.version"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-proof/src/frame/codec.rs"
+      ],
+      "require": {
+        "decoding and encoding an owner refuse the reserved Control ordinal": "\\.filter\\(\\|shard\\|\\s+shard\\.get\\(\\)\\s+!=\\s+FrameStream::CONTROL_ORDINAL\\)\\.ok_or_else\\(malformed\\)\\?;[\\s\\S]*?FrameStream::Shard\\s+\\{\\s+shard,\\s+\\.\\.\\s+\\}\\s+if\\s+shard\\.get\\(\\)\\s+==\\s+FrameStream::CONTROL_ORDINAL\\s+=>\\s+return\\s+Err\\(malformed\\(\\)\\),"
       }
     }
   ]

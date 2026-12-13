@@ -3,12 +3,12 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use logkeeper_contract::{BatchSeal, Lsn, SegmentRef};
-use rtdb_value::schema::Schema;
+use rtdb_value::{schema::Schema};
 use rtdb_tx::log_entry::OpenedBody;
 use rtdb_unit_store::crypt::lineage_secrets;
 use rtdb_unit_store::record_payload::{RecordKeys, RecordPayload};
 use rtdb_log::segment_log::commitment::{RecordProtection, SealHeader};
-use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_history::frame_header::{FrameAddress, FrameOpening, RestoredRecordOpening}};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_history::frame_header::{FrameAddress, FrameCoordinates, FrameHeader, FrameOpening, RestoredRecordOpening}};
 
 /// Passive: the log record keys of every database of a storage domain, each under the fork family its founder was
 /// born into, read from the domain's unconfined objects.
@@ -35,7 +35,7 @@ impl DomainRecordKeys {
 
     /// The protection of `db`'s log records, under its founder `founder`'s fork family.
     pub(crate) fn protection(&self, db: uuid::Uuid, founder: uuid::Uuid) -> LogRecordProtection {
-        LogRecordProtection { keys: self.log_record_keys(db, founder), incidents: Arc::clone(&self.incidents) }
+        LogRecordProtection { agreement: &AlignedAgreement, keys: self.log_record_keys(db, founder), incidents: Arc::clone(&self.incidents) }
     }
 
     /// Stages `filter` for the fork child `database` of `parent`, born at `at`, under the parent's fork family.
@@ -68,7 +68,8 @@ impl DomainRecordKeys {
         let Some((birth, ciphertext)) = log.fork_birth_ciphertext().await? else { return Ok(None); };
         let database = log.database();
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), database).await?;
-        let protection = crate::record_protection::LogRecordProtection {
+        let protection = LogRecordProtection {
+            agreement: &AlignedAgreement,
             keys: self.log_record_keys(database, founder),
             incidents: Arc::clone(&self.incidents),
         };
@@ -81,26 +82,65 @@ impl DomainRecordKeys {
     }
 }
 
-pub(crate) struct LogRecordProtection {
+pub struct LogRecordProtection {
+    agreement: &'static dyn FrameAgreement,
     pub(crate) keys: RecordKeys,
     pub(crate) incidents: Arc<dyn rtdb_observe::IncidentSink>,
 }
 
-impl LogRecordProtection {
-    pub(crate) async fn open_payload(
-        &self, at: Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8],
-    ) -> Result<Option<(RecordPayload, OpenedBody, Option<RestoredRecordOpening>)>> {
-        let Some(payload) = self.keys.open(opening.header.address(at)?, &opening.header, commit, sealed).await? else { return Ok(None); };
-        let (epoch, body) = rtdb_tx::log_entry::payload_body(payload.plaintext(), &opening.header, at)?;
+/// The signed-header and opened-record rules installed for one stream.
+pub trait FrameAgreement: Send + Sync {
+    fn coordinates(&self, header: &FrameHeader) -> Result<FrameCoordinates>;
+    fn restore_commitment(&self, header: &FrameHeader) -> Result<Option<[u8; 32]>>;
+    fn decode_body(&self, at: Lsn, header: &FrameHeader, bytes: &[u8]) -> Result<OpenedBody>;
+    fn admit(&self, database: uuid::Uuid, at: Lsn, header: &FrameHeader, payload: &RecordPayload) -> Result<OpenedBody>;
+}
+
+pub struct AlignedAgreement;
+
+impl FrameAgreement for AlignedAgreement {
+    fn coordinates(&self, header: &FrameHeader) -> Result<FrameCoordinates> {
+        header.coordinates()
+    }
+
+    fn restore_commitment(&self, header: &FrameHeader) -> Result<Option<[u8; 32]>> {
+        header.restore_digest()
+    }
+
+    fn decode_body(&self, at: Lsn, header: &FrameHeader, bytes: &[u8]) -> Result<OpenedBody> {
+        rtdb_tx::log_entry::decode_body(bytes, header, at)
+    }
+
+    fn admit(&self, database: uuid::Uuid, at: Lsn, header: &FrameHeader, payload: &RecordPayload) -> Result<OpenedBody> {
+        let (epoch, body) = rtdb_tx::log_entry::payload_body(payload.plaintext(), header, at)?;
         if !rtdb_tx::log_entry::agrees_with_header(
-            self.keys.database(), at.0, epoch, &body, &opening.header,
+            database, at.0, epoch, &body, header,
             || payload.fork_filter_salt(),
             |fields| payload.restore_digest(fields),
         )? {
-            return Err(Anomaly::from_code(rtdb_unit_store::errors::PLAIN_COMMITMENT, "The recorded metadata disagrees with the decrypted frame"));
+            return Err(invalid_opening());
         }
+        Ok(body)
+    }
+}
+
+pub fn invalid_opening() -> Anomaly {
+    Anomaly::from_code(rtdb_unit_store::errors::PLAIN_COMMITMENT, "The recorded metadata disagrees with the decrypted frame")
+}
+
+impl LogRecordProtection {
+    pub fn with_agreement(&self, agreement: &'static dyn FrameAgreement) -> Self {
+        Self { keys: self.keys.clone(), incidents: Arc::clone(&self.incidents), agreement }
+    }
+
+    pub(crate) async fn open_payload(
+        &self, at: Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8],
+    ) -> Result<Option<(RecordPayload, OpenedBody, Option<RestoredRecordOpening>)>> {
+        let coordinates = self.agreement.coordinates(&opening.header)?;
+        let Some(payload) = self.keys.open(coordinates.address(at)?, &opening.header, commit, sealed).await? else { return Ok(None); };
+        let body = self.agreement.admit(self.keys.database(), at, &opening.header, &payload)?;
         let restored_opening = match &body {
-            OpenedBody::Sections(sections) => rtdb_tx::log_entry::restored_control_fields(at, opening.header.coordinates(), sections)?
+            OpenedBody::Sections(sections) => rtdb_tx::log_entry::restored_control_fields(at, coordinates, sections)?
                 .map(|fields| payload.restored_opening(fields)).transpose()?,
             _ => None,
         };
@@ -110,6 +150,14 @@ impl LogRecordProtection {
 
 #[async_trait::async_trait]
 impl RecordProtection for LogRecordProtection {
+    fn coordinates(&self, header: &FrameHeader) -> Result<FrameCoordinates> {
+        self.agreement.coordinates(header)
+    }
+
+    fn check_opened(&self, header: &FrameHeader, at: Lsn, bytes: &[u8]) -> Result<()> {
+        self.agreement.decode_body(at, header, bytes).map(drop)
+    }
+
     async fn seal(
         &self, at: Lsn, address: FrameAddress, header: SealHeader<'_>, plain: &[u8],
     ) -> Result<(FrameOpening, Bytes, Option<RestoredRecordOpening>)> {
@@ -157,8 +205,8 @@ impl RecordProtection for LogRecordProtection {
     }
 
     async fn puncture(&self, at: Lsn, opening: &FrameOpening, sealed: &[u8]) -> Result<()> {
-        let address = opening.header.address(at)?;
-        if opening.header.restore_digest().is_some() {
+        let address = self.agreement.coordinates(&opening.header)?.address(at)?;
+        if self.agreement.restore_commitment(&opening.header)?.is_some() {
             let commit = opening.commitment()?;
             match self.open_payload(at, opening, &commit, sealed).await {
                 Ok(None) => return Ok(()),
@@ -204,8 +252,7 @@ mod tests {
             rtdb_history::frame_header::ContinuingHeader {
                 segment: logkeeper_contract::SegmentId(1), idle_rounds: Vec::new(),
                 time: rtdb_history::frame_header::ContinuingTime::Untimed, coordinates: FrameCoordinates::default(),
-                digest, placed: false,
-                commitment: Some(rtdb_history::frame_header::HeaderCommitment::Restore(restore)),
+                digest, commitment: Some(rtdb_history::frame_header::HeaderCommitment::Restore(restore)),
             },
         ));
         let protection = log.protection().unwrap();
@@ -222,6 +269,7 @@ mod tests {
         let keyrings = Arc::new(rtdb_unit_store::keyrings::UnitKeyrings::new(lineages));
         let db = Uuid::from_u128(1);
         let protection = Arc::new(LogRecordProtection {
+            agreement: &AlignedAgreement,
             keys: RecordKeys::new(keyrings, LineageId([2; 16]), db),
             incidents: Arc::new(rtdb_observe::recording::IncidentRecorder::default()),
         });
@@ -280,6 +328,7 @@ mod tests {
         let db = Uuid::from_u128(1);
         let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
         let protection = Arc::new(LogRecordProtection {
+            agreement: &AlignedAgreement,
             keys: RecordKeys::new(keyrings, LineageId([2; 16]), db),
             incidents: incidents.clone(),
         });
@@ -296,7 +345,7 @@ mod tests {
             restore_time_micros: None,
         };
         let (mut opening, sealed, _) = restore_frame(&log, Lsn(1), claimed, &encoded_record).await;
-        assert!(opening.header.restore_digest().is_some());
+        assert!(opening.header.restore_digest().unwrap().is_some());
         let commit = opening.commitment().unwrap();
         assert!(matches!(
             protection.open_payload(Lsn(1), &opening, &commit, &sealed).await,

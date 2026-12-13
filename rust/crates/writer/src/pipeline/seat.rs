@@ -287,6 +287,7 @@ impl SeatLifecycle<'_> {
         };
         // A root of roots, or a placement naming a shard's own database, opens home's log with its versions read from its headers (`from_cold`).
         let state = Committed::from_cold(log.database(), &database.catalogs, database.options.adapter_receipt_retention, &root).await?;
+        database.configure_frame_runtime(&state.transactions.head().meta);
         let seated = database.db_log.seat().map(|_| &database.db_log);
         let through = match (read_head, seated) {
             (ReadHead::Latest, Some(log)) => match log.head().await {
@@ -353,15 +354,23 @@ impl SeatLifecycle<'_> {
         let root = image.decode()?;
         let state = Committed::from_cold(log.database(), &database.catalogs, database.options.adapter_receipt_retention, &root).await?;
         let monotonic = Arc::clone(&database.options.monotonic);
+        database.configure_frame_runtime(&state.transactions.head().meta);
         let reader = database.db_log.clone().seated(SeatedLog {
             log: log.clone(), writer: Arc::new(Seat::reading(segment, tail, move || monotonic.now().into_std())),
             epoch: WriterEpoch(head.version.0), witnessed: Arc::clone(&database.seat.witnessed),
         });
         database.plane().scan_first_open(database, &log, Some(&reader), &state, through).await?;
-        let state = Committed::read_through(&reader, &database.catalogs, database.options.adapter_receipt_retention,
-            through, Some(state)).await.map_err(|error| match error {
-                rtdb_tx::replay::ReplayError::Regressed(error) | rtdb_tx::replay::ReplayError::Failed { error, .. } => error,
-            })?;
+        use rtdb_tx::replay::ReplayError;
+        let retention = database.options.adapter_receipt_retention;
+        let state = match Committed::read_through(&reader, &database.catalogs, retention, through, Some(state)).await {
+            Err(ReplayError::Extension { at, through, resume }) => {
+                let agreement = database.options.plane.frame_agreement(&resume.transactions.head().meta)
+                    .ok_or_else(rtdb_history::frame_header::extension_unsupported)?;
+                let reader = reader.with_record_protection(database.stream_protection(agreement));
+                database.options.plane.continue_replay(&reader, &database.catalogs, retention, at, through, *resume).await
+            }
+            result => result,
+        }.map_err(ReplayError::into_anomaly)?;
         if state.head != through { return Err(incomplete()); }
         database.seat.opening_root = Some(root);
         database.install_committed(state);
@@ -484,6 +493,7 @@ impl SeatLifecycle<'_> {
         self.database.seat.seat(version, opened);
         self.database.clear_exact_mirror();
         let state = Committed::from_cold(self.database.options.database, &self.database.catalogs, self.database.options.adapter_receipt_retention, &cold).await?;
+        self.database.configure_frame_runtime(&state.transactions.head().meta);
         let through = self.database.db_log.head().await.map_err(rtdb_log::segment_log::segment_log_error)?;
         let seated = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
         self.database.plane().scan_first_open(self.database, &seated.log, Some(&self.database.db_log), &state, through).await?;

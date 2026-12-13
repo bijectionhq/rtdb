@@ -164,7 +164,7 @@ async fn a_receiver_lost_before_its_first_root_re_adopts_from_home_and_every_row
     let (cell, writer) = sharded(&clock, 2).await;
     write_places(&clock, &writer, 2, "at home before the split").await;
     writer.flush().await.unwrap();
-    let handoff = writer.split_shard_to(ShardId::HOME, ShardId(1), second_quarter(), Some("node-b".to_owned())).await.unwrap();
+    let handoff = writer.split_shard_to(ShardId::HOME, ShardId(1), second_quarter(), Some("node-b".to_owned()), NonZeroU32::new(2).unwrap()).await.unwrap();
 
     cell.logs().replace_keepers(200);
     let successor = Uuid::from_u128(0x5348_4152_444c_4f54);
@@ -191,7 +191,7 @@ async fn a_receiver_and_its_giver_lost_together_restore_from_the_giver_s_durable
     write_places(&clock, &writer, 2, "on shard 1").await;
     writer.flush().await.unwrap();
     let eighth = vec![PlaceRange::Prefixes { start: [0x60, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }];
-    let handoff = writer.split_shard_to(ShardId(1), ShardId(2), eighth, Some("node-b".to_owned())).await.unwrap();
+    let handoff = writer.split_shard_to(ShardId(1), ShardId(2), eighth, Some("node-b".to_owned()), NonZeroU32::new(3).unwrap()).await.unwrap();
 
     cell.logs().replace_keepers(200);
     let losses = vec![
