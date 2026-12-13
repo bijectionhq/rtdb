@@ -318,6 +318,7 @@ pub fn verify_restore(
         let mut next = state.clone();
         let verified = core::verify_single_log_owner_cut(
             &frame, None, database, cut.position, &coverage(), &ReadKind::Coverage, &mut next.history,
+            next.keepers.as_deref(),
         ).map_err(Invalid::anomaly)?;
         *state = next;
         return Ok(Some(verified));
