@@ -399,7 +399,7 @@ mod tests {
             column: "count".into(), delta: -1, min: 0, max: 10, overflow: proto::Overflow::Refuse as i32,
             ..Default::default()
         };
-        let on_false = vec![proto::Mutation { op: Some(proto::mutation::Op::Add(row())) }];
+        let on_false = vec![proto::Mutation { op: Some(proto::mutation::Op::Add(row())), bound_debits: Vec::new() }];
         let conditioned = proto::Alternative {
             condition: Some(proto::alternative::Condition::Adds(proto::BoundedAddGroup { adds: vec![row()] })),
             on_false: on_false.clone(),
@@ -438,7 +438,7 @@ mod tests {
             expect_global: vec![expectation.clone()],
             alternative: Some(proto::Alternative {
                 condition: None,
-                on_false: vec![proto::Mutation { op: Some(proto::mutation::Op::SetGlobal(proto::SetGlobal {
+                on_false: vec![proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::SetGlobal(proto::SetGlobal {
                     key: Bytes::from_static(b"selector"), value_digest: Bytes::from_static(&[3; 32]),
                 })) }],
             }),

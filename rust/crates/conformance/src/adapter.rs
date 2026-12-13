@@ -605,6 +605,7 @@ impl Adapter {
                 seal_evidence: wire::SealKind::Exact as i32,
                 expected_incarnation: Some(incarnation.clone()),
                 mutations: vec![wire::Mutation {
+                    bound_debits: Vec::new(),
                     op: Some(wire::mutation::Op::SettleOwnerCounter(
                         wire::OwnerCounterSettlement {
                             address: Some(address.clone()),

@@ -1955,6 +1955,7 @@ mod tests {
             database_id: to_wire(rtdb_value::coord::DatabaseId([9; 16])),
             retry_key: bytes::Bytes::from_static(&[5; 16]),
             mutations: vec![proto::Mutation {
+                bound_debits: Vec::new(),
                 op: Some(proto::mutation::Op::Erase(proto::EraseUnits {
                     generation_units: vec![], units: vec![bytes::Bytes::from_static(b"subject-unit")],
                     permit_digest: bytes::Bytes::from_static(&[7; 32]),
@@ -1975,7 +1976,7 @@ mod tests {
     fn a_suspended_submit_session_wakes_for_erasure_only_on_an_erase_only_first_submit() {
         assert!(erases_only(&erase()));
         let mut mixed = erase();
-        mixed.mutations.push(proto::Mutation { op: Some(proto::mutation::Op::Delete(proto::RowId {
+        mixed.mutations.push(proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::Delete(proto::RowId {
             table: Some(proto::Table { schema: "app".into(), name: "notes".into() }),
             id: bytes::Bytes::from_static(b"a"), place: bytes::Bytes::from_static(b"tenant"),
         })) });
@@ -2003,7 +2004,7 @@ mod tests {
             ..erase()
         };
         assert!(erases_only(&alternative(erase().mutations)));
-        let delete = proto::Mutation { op: Some(proto::mutation::Op::Delete(proto::RowId {
+        let delete = proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::Delete(proto::RowId {
             table: Some(table), id: bytes::Bytes::from_static(b"a"), place: bytes::Bytes::from_static(b"tenant"),
         })) };
         assert!(!erases_only(&alternative(vec![delete])), "an alternative that writes never wakes it");

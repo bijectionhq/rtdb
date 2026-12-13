@@ -800,6 +800,7 @@ mod tests {
         };
         let mutation = proto::Mutation {
             op: Some(proto::mutation::Op::SettleOwnerCounter(wire)),
+            bound_debits: Vec::new(),
         };
         let lowered = lower_mutations(&[mutation], &Default::default()).unwrap();
         assert!(matches!(
@@ -1028,7 +1029,7 @@ mod tests {
             seal_evidence: proto::SealKind::Exact.into(),
             basis_generation: Some(typed_wire::speculative_generation_to_wire(basis)),
             dedicated_turn: Some(proto::DedicatedTurnTicket { database_id: to_wire(database), sequence: 3, lapse_micros: Some(7) }),
-            mutations: vec![proto::Mutation { op: Some(proto::mutation::Op::Erase(proto::EraseUnits {
+            mutations: vec![proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::Erase(proto::EraseUnits {
                 generation_units: vec![], units: vec![Bytes::from_static(b"tenant-unit")], permit_digest: Bytes::from_static(&[9; 32]), hold: None,
             })) }],
             ..Default::default()

@@ -1896,7 +1896,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         proto::SubmitRequest {
             database_id: DATABASE.as_bytes().to_vec().into(),
             retry_key: vec![retry; 16].into(),
-            mutations: mutations.into_iter().map(|op| proto::Mutation { op: Some(op) }).collect(),
+            mutations: mutations.into_iter().map(|op| proto::Mutation { op: Some(op), bound_debits: Vec::new() }).collect(),
             rows,
             ..Default::default()
         }
@@ -2334,7 +2334,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             standing: Vec::new(),
             lease_until_micros: None,
             part: Some(proto::PublicationPart {
-                mutations: vec![proto::Mutation { op: Some(proto::mutation::Op::Put(proto::Put {
+                mutations: vec![proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::Put(proto::Put {
                     table: Some(table()), row: 0, terms: vec![], generation_units: vec![],
                 })) }],
                 rows: vec![proto::TableRows { table: Some(table()), arrow_ipc: typed_rows::encode(&definition(), &[row], None).unwrap() }],
@@ -2505,7 +2505,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             target: Some(target.clone()), part_name: Bytes::from_static(b"put"),
             cell: Some(proto::PublicationCell { location: Some(proto::publication_cell::Location::Home(proto::Empty {})) }),
             part: Some(proto::PublicationPart {
-                mutations: vec![proto::Mutation { op: Some(proto::mutation::Op::Put(proto::Put {
+                mutations: vec![proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::Put(proto::Put {
                     table: Some(table()), row: 0, terms: vec![], generation_units: vec![],
                 })) }],
                 rows: vec![proto::TableRows { table: Some(table()), arrow_ipc: data }], ..Default::default()
@@ -2833,7 +2833,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
 
         // An erase beside a write is a write: refused whole while suspended, and nothing of it reaches the writer.
         let mut mixed = erase(10, &[b"erased"]);
-        mixed.mutations.push(proto::Mutation { op: Some(proto::mutation::Op::Delete(proto::RowId {
+        mixed.mutations.push(proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::Delete(proto::RowId {
             table: Some(table()), id: b"b".to_vec().into(), place: PLACE.to_vec().into(),
         })) });
         match send(&mut client, mixed).await {
