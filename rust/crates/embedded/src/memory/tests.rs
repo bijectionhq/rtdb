@@ -57,32 +57,32 @@ fn stamped_submits_bind_receipts_and_reads_to_the_erasure_dependency() {
     )).unwrap();
     let survivor = cover(11);
     let SubmitOrder::Settled(recorded @ Evidence::Applied { .. }) = db.submit_ordered_with_erasure(
-        &request, [4; 32], &visibility, Timestamp(2), &order, Some(&survivor),
+        &request, [4; 32], &visibility, Timestamp(2), &order, Some(survivor),
     ) else { panic!("the stamped submission must apply") };
     let committed = db.cut().basis.position();
     assert_eq!(read(&db, before).custody_edep, None);
-    assert_eq!(read(&db, committed).custody_edep, Some(survivor.clone()));
-    assert!(matches!(db.submit_ordered_with_erasure(&request, [4; 32], &visibility, Timestamp(3), &order, Some(&survivor)),
+    assert_eq!(read(&db, committed).custody_edep, Some(survivor));
+    assert!(matches!(db.submit_ordered_with_erasure(&request, [4; 32], &visibility, Timestamp(3), &order, Some(survivor)),
         SubmitOrder::Settled(replay) if replay == recorded));
     let inherited = cover(41);
-    assert!(matches!(db.submit_ordered_with_erasure(&request, [4; 32], &visibility, Timestamp(3), &order, Some(&inherited)),
+    assert!(matches!(db.submit_ordered_with_erasure(&request, [4; 32], &visibility, Timestamp(3), &order, Some(inherited)),
         SubmitOrder::Refused(Refusal::KeyConflict)));
     assert_eq!(db.cut().basis.position(), committed);
 
     request.retry_key = vec![3; 16];
     request.ops = vec![put(2, "other", b"unit/other")];
-    assert!(matches!(db.submit_ordered_with_erasure(&request, [4; 32], &visibility, Timestamp(3), &order, Some(&inherited)),
+    assert!(matches!(db.submit_ordered_with_erasure(&request, [4; 32], &visibility, Timestamp(3), &order, Some(inherited)),
         SubmitOrder::Settled(Evidence::Applied { .. })));
-    assert_eq!(read(&db, db.cut().basis.position()).custody_edep, Some(inherited.clone()));
-    assert_eq!(read(&db, committed).custody_edep, Some(survivor.clone()));
+    assert_eq!(read(&db, db.cut().basis.position()).custody_edep, Some(inherited));
+    assert_eq!(read(&db, committed).custody_edep, Some(survivor));
 
     request.retry_key = vec![4; 16];
     request.ops = vec![Mutation::Erase(EraseUnits { units: [b"unit/subject".to_vec()].into(), permit: [1; 32], hold: None })];
     let erase = cover(90);
-    assert!(matches!(db.submit_ordered_with_erasure(&request, [4; 32], &visibility, Timestamp(4), &order, Some(&erase)),
+    assert!(matches!(db.submit_ordered_with_erasure(&request, [4; 32], &visibility, Timestamp(4), &order, Some(erase)),
         SubmitOrder::Settled(Evidence::Applied { .. })));
     let masked = read(&db, committed);
-    assert_eq!(masked.custody_edep, Some(erase.clone()));
+    assert_eq!(masked.custody_edep, Some(erase));
     assert_eq!(masked.result.answers[0].answer, Answer::Count(0));
 
     use rtdb_typed::place_census::Start;
@@ -2410,7 +2410,7 @@ fn reservation_waits_are_fifo_and_lapse_without_applying() {
     else { panic!("the settled submission replays after its turn lapses"); };
     assert_eq!(replay, original);
     let different_stamp = cover(1);
-    assert!(matches!(db.submit_ordered_with_erasure(&write(5), writer, &visibility, Timestamp(15), &early_yield, Some(&different_stamp)),
+    assert!(matches!(db.submit_ordered_with_erasure(&write(5), writer, &visibility, Timestamp(15), &early_yield, Some(different_stamp)),
         SubmitOrder::Refused(Refusal::KeyConflict)));
     let changed = Submit { ops: vec![put(1, "different request", b"unit/subject")], ..write(5) };
     assert!(matches!(db.submit_ordered(&changed, writer, &visibility, Timestamp(15), &early_yield),
