@@ -15474,6 +15474,12 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("read-consistency", law, original, ("",))
 
+    def test_native_transact_keeps_prior_use_after_refusing_a_reply(self):
+        self.check_rejected_replacements(
+            "scoped-delivery", "native attachment refusal after an ordered receipt keeps prior use indeterminate",
+            "check_attachment().map_err(Anomaly::with_prior_use_unknown)?;", ("check_attachment()?;", ""),
+        )
+
     def test_capability_root_observation_samples_one_validated_snapshot(self):
         law = "one fresh snapshot supplies both root register positions and validates the leaf root"
         for original, replacement in (

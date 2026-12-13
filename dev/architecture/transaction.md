@@ -64,6 +64,8 @@ The effective reader scope determines the projected receipt position on fresh de
 SQL claim validation compares recorded write and erase versions with the claim's exact cut, including writes and erases at the same system time.
 It compares valid-time boundaries with the read and decision times.
 Every outcome is a typed per-family refusal or `Anomaly` carrying `rtdb-error-bin` and explicitly stating `NOT_APPLIED` or `MAY_HAVE_APPLIED`.
+After the writer returns a native Transact receipt, Session reports a failed attachment check as `MAY_HAVE_APPLIED` with its typed reason.
+An exact retry under the original key can then recover the stored disposition under current authority.
 Existing count-range and grouped-count capacity conditions evaluate over the ordered candidate's overlay.
 A failed condition returns `CapacityExceeded` with definite non-application and no automatic retry.
 Both checks share one refusal, which carries no constraint name, key, bound or observed count.

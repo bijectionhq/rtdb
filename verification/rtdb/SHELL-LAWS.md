@@ -5328,6 +5328,12 @@ No shared descriptor source changed in S3E.
 | `place-census` · Data checks footprint authority before routing a place census | **ADDED** | Ingress checks ReadFootprint before opening the writer route. Omitting the check fails the law. |
 | `place-census` · A place census checks both rights on its authenticated target before opening occupancy | **ADDED** | The bound opener uses the actual pool and birth, both rights and the current authority check. Substituting an empty birth or omitting Read fails the law. |
 
+## pc-d3 native receipt attachment refusal
+
+| Law | Disposition | Binding and mutation |
+| --- | --- | --- |
+| `scoped-delivery` · Native attachment refusal after an ordered receipt keeps prior use indeterminate | **ADDED** | The pre-order check stays before dispatch. The final attachment check runs against the returned receipt and preserves the refusal's reason with `MAY_HAVE_APPLIED` on failure. Omitting the check or its effect conversion fails the law. |
+
 ## PC-D14 recovery slot retirement
 
 | Law | Disposition | Surviving coverage |

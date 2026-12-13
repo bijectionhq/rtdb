@@ -313,8 +313,7 @@ impl Admitted<'_> {
         self.check_still_attached()?;
         let visibility = ports.principal.decision_visibility(ports.database.name());
         let receipt = self.transaction_writer().transact(request, visibility, ports.cancellation).await?;
-        self.check_still_attached()?;
-        Ok(receipt)
+        confirm_transact_reply(receipt, || self.check_still_attached())
     }
 
     /// `TxStatus` for `key`, its receipt read at the shard owning the place `anchor` names (SHARD-v1 §7), at `Home`
@@ -346,6 +345,35 @@ impl Admitted<'_> {
     }
 }
 
+fn confirm_transact_reply(receipt: NativeReceipt, check_attachment: impl FnOnce() -> Result<()>) -> Result<NativeReceipt> {
+    check_attachment().map_err(Anomaly::with_prior_use_unknown)?;
+    Ok(receipt)
+}
+
 fn interrupted() -> Anomaly {
     Anomaly::from_code(rtdb_database::errors::REQUEST_CANCELLED, "The request was cancelled")
+}
+
+#[cfg(test)]
+#[test]
+fn native_reply_failure_preserves_the_reason_and_leaves_prior_use_unknown() {
+    use rtdb_tx::transaction_api::NativeOutcome;
+    use rtdb_value::error::{OutcomeEffect, Retry};
+
+    let detached = Anomaly::gone("The original attachment moved");
+    assert_eq!(detached.effect(), OutcomeEffect::NotApplied);
+    let receipt = || NativeReceipt {
+        key: vec![7; 16], basis: Basis::new([2; 16], 9), system_time: Timestamp(10),
+        outcome: NativeOutcome::Refused(detached.clone()), replayed: true,
+        unreadable_by: None, cancelled_deadlines: Vec::new(),
+    };
+    let refusal = confirm_transact_reply(receipt(), || Err(detached.clone())).err().unwrap();
+    assert_eq!(refusal.kind, detached.kind);
+    assert_eq!(refusal.effect(), OutcomeEffect::MayHaveApplied);
+    assert_eq!(refusal.retry(), Retry::ResolveFirst);
+
+    let confirmed = confirm_transact_reply(receipt(), || Ok(())).unwrap();
+    assert_eq!(confirmed.key, vec![7; 16]);
+    assert_eq!(confirmed.basis, Basis::new([2; 16], 9));
+    assert!(matches!(confirmed.outcome, NativeOutcome::Refused(refused) if refused == detached));
 }

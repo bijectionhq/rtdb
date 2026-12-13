@@ -6722,6 +6722,11 @@ Rust regressions and the new static mutation control are written and remain unru
 
 - Updated and unrun: `cargo test --locked -p rtdb-host --test flight retained_place_census_guards_submit_and_publish_over_grpc` and `cargo test --locked -p rtdb-host --test flight stamped_submit_publish_and_erase_answer_the_admitted_cut_and_mask`.
 - The `place-census` footprint admission and exact birth mutation checks remain unrun.
+
+### pc-d3 native attachment refusal after ordering
+
+- Written and unrun: `cargo test --locked -p rtdb-session --lib native_reply_failure_preserves_the_reason_and_leaves_prior_use_unknown` and `cargo test --locked -p rtdb-wire --lib a_native_receipt_reply_can_refuse_delivery_without_losing_its_outcome_effect`.
+- The targeted omission mutation is written and unrun. The commit-to-reply host race and exact-recovery matrix are owed with the common AnswerRelease cutover.
 ## PC-D14 recovery slot retirement
 
 - Written and unrun: `cargo test --locked -p rtdb-log --lib recovery_slots_retire_only_for_the_acknowledged_segment_and_database`.

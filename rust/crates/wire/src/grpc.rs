@@ -101,6 +101,22 @@ mod tests {
     }
 
     #[test]
+    fn a_native_receipt_reply_can_refuse_delivery_without_losing_its_outcome_effect() {
+        use rtdb_value::error::{OutcomeEffect, Retry};
+
+        let moved = Anomaly::moved("successor", 7);
+        let before = decode_status_anomaly(&anomaly(moved.clone())).unwrap();
+        assert_eq!(before.kind, moved.kind);
+        assert_eq!(before.effect(), OutcomeEffect::NotApplied);
+
+        let status = anomaly(moved.with_prior_use_unknown());
+        let after = decode_status_anomaly(&status).unwrap();
+        assert_eq!(after.kind, before.kind);
+        assert_eq!(after.effect(), OutcomeEffect::MayHaveApplied);
+        assert_eq!(after.retry(), Retry::ResolveFirst);
+    }
+
+    #[test]
     fn grpc_retains_every_non_overload_busy_kind_and_its_producer_code() {
         for (leaf, producer_code) in [
             (BusyKind::Busy, "rtdb.shard/merge-folding"),

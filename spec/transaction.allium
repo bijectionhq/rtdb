@@ -297,6 +297,8 @@ rule CommitTransaction {
 -- An exact authenticated receipt replays at its original cut before fresh fence and authority checks.
 -- Native Transact and TxStatus use the same receipt namespace from the authenticated principal and raw target coverage for every verb.
 -- A labelled native writer with effective PublicOnly visibility never counts a protected-label batch in its projected receipt position, including on guard-only Transact, exact retry and TxStatus.
+-- If native Transact obtains an ordered receipt and its final attachment check fails, the typed refusal keeps the attachment reason and reports MAY_HAVE_APPLIED for the caller's key.
+-- An authorized exact retry can still obtain the original decision and its original outcome.
 -- A changed request under the same retained key conflicts.
 -- A fresh R84 namespace act uses the deciding predecessor's terminal revocations for the acting principal.
 -- A decision records its receipt anchor in the receipt row identity.

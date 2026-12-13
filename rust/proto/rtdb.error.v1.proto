@@ -265,12 +265,14 @@ message ReservationStockExhausted {
 message ErrorDiagnostics {
   // Present only when a producer diagnosed a delay; used only as a backoff floor on Later.
   optional google.protobuf.Duration retry_after = 1;
+  // Whether the refused operation may already have applied.
   OutcomeEffect effect = 2;
   optional LimitKind limit = 3;
 }
 
 // Serialized in gRPC `rtdb-error-bin` metadata and native ABI error bytes. No SQLSTATE.
-// The kind is the client contract and determines retry and effect.
+// The kind is the refusal reason and supplies the default retry classification.
+// Use ErrorDiagnostics.effect to resolve whether a keyed request may have applied.
 // A non-overload Busy also carries the producer's diagnostic name.
 message Error {
   ErrorKind kind = 1;
