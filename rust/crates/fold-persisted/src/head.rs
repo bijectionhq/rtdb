@@ -379,8 +379,8 @@ impl HeadState {
     }
 
     pub fn census_for_shard(&self, shard: rtdb_format::log_record::shard::ShardId) -> Result<Self> {
-        let placement = self.meta.shard_placement();
-        self.census_for_places(|cell| placement.owner(cell).shard == shard)
+        let placement = self.meta.placed_decide();
+        self.census_for_places(|cell| placement.owner_shard(cell) == shard)
     }
 
     pub fn census_for_split_receiver(&self, keep: impl Fn(rtdb_value::cell::Cell) -> bool) -> Result<Self> {
@@ -747,15 +747,15 @@ impl crate::snapshot::ReadBasis for HeadState {
     }
 
     fn unit_anchor(&self, unit: &UnitAnchorKey) -> Option<&UnitAnchor> {
-        self.meta.shard_placement().unit_scopes().anchor(unit)
+        self.meta.placed_decide().anchor(unit)
     }
 
     fn unit_marked(&self, unit: &[u8; 32], cell: Cell) -> bool {
-        self.meta.shard_placement().unit_scopes().is_marked(unit, crate::history::registered_place(cell))
+        self.meta.placed_decide().unit_marked(unit, crate::history::registered_place(cell))
     }
 
     fn binding_premise(&self, point: &BindingPoint, carrier: Cell) -> Option<BoundUnit> {
-        self.meta.shard_placement().unit_scopes().binding_at(point, carrier.place())
+        self.meta.placed_decide().binding_at(point, carrier.place())
     }
 
     async fn make_resident(&self, tables: &[TableRef]) -> Result<Self> {
@@ -768,7 +768,7 @@ impl HeadState {
     pub fn check_answer_erasure(&self, erasure: &rtdb_typed::recorded_answer::AnswerErasure) -> Result<()> {
         let masks = self.snapshot().lineage_erasures();
         erasure.check(
-            |unit| masks.closes(&unit.0) || self.meta.shard_placement().is_unit_erased(&unit.0),
+            |unit| masks.closes(&unit.0) || self.meta.placed_decide().is_unit_erased(&unit.0),
             |table, version| crate::index::hidden(masks, table, version),
         )
     }

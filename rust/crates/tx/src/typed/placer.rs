@@ -90,7 +90,7 @@ pub fn place_row(head: &HeadState, table: &rtdb_typed::model::TableName, key: &[
         return Err(Anomaly::from_code(crate::errors::UNKNOWN_TABLE, format!("The catalog has no table {table}")));
     }
     let cell = declared_cell(head, &table, key);
-    Ok((cell, head.meta.shard_placement().owner(cell).shard))
+    Ok((cell, head.meta.placed_decide().owner_shard(cell)))
 }
 
 /// The iid of the typed row stored at `key` of `table`, whose placement class is `class`: its 16-byte iid at `Home`, and

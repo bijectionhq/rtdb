@@ -42,7 +42,7 @@
         "rust/crates/writer/src/speculation.rs"
       ],
       "require": {
-        "the aligned writer resumes at or above the durable Mark floor": "let meta = &self\\.durable\\.head\\(\\)\\.meta;\\s*let mark_floor = meta\\.shard_placement\\(\\)\\.mark_time_floor\\(\\)\\.map\\(Timestamp\\);\\s*\\(predecessor\\.basis\\.position\\(\\) > 0\\)\\.then_some\\(predecessor\\.system_time\\)\\.max\\(mark_floor\\)"
+        "the aligned writer resumes at or above the durable Mark floor": "let meta = &self\\.durable\\.head\\(\\)\\.meta;\\s*let mark_floor = meta\\.placed_decide\\(\\)\\.mark_time_floor\\(\\);\\s*\\(predecessor\\.basis\\.position\\(\\) > 0\\)\\.then_some\\(predecessor\\.system_time\\)\\.max\\(mark_floor\\)"
       }
     }
   ]

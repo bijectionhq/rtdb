@@ -50,7 +50,7 @@ impl TransactState {
         let lineage_keys = head.snapshot().lineage_keys();
         let table = erased_units::marker_table();
         units.units().map(|unit| point(lineage_keys, &table, &erased_units::marker_id(unit)))
-            .chain(local_staged_binding_proposals(head.meta.shard_placement(), units)
+            .chain(local_staged_binding_proposals(head.meta.placed_decide(), units)
                 .map(|unit| ReadKey::Anchor { unit: unit.anchor() }))
             .collect()
     }
@@ -61,7 +61,7 @@ impl TransactState {
     ) -> Result<Lookup<()>> {
         crate::transact::receipts::lookup_view(reads, self.head(), self.record_facts(), |view| {
             let mut closed = None;
-            for unit in local_staged_binding_proposals(view.meta().shard_placement(), units) {
+            for unit in local_staged_binding_proposals(view.meta().placed_decide(), units) {
                 match binding_unit_state(view, unit)? {
                     BindingUnitStatus::Open => {}
                     BindingUnitStatus::Freezing => return Err(crate::errors::binding_replan()),
@@ -70,7 +70,7 @@ impl TransactState {
             }
             if let Some(unit) = closed { return Err(Anomaly::erased(unit.bytes())); }
             for unit in units.units() {
-                if view.meta().shard_placement().mark_fold_state().placed_from() != 0
+                if view.meta().placed_decide().first_place().is_some()
                     && rtdb_typed::erase::binding::BoundUnit::from_bytes(unit)
                         .is_some_and(|unit| units.binding_proposals.contains(&unit))
                 {
@@ -85,8 +85,8 @@ impl TransactState {
 
 /// Before the first Place, Home holds every anchor. Placed Stage checks its anchors on the ordered attach path.
 fn local_staged_binding_proposals<'a>(
-    placement: &rtdb_fold_persisted::history::ShardPlacement, units: &'a crate::publication::StageUnits,
+    placement: &dyn rtdb_fold_persisted::history::PlacedDecide, units: &'a crate::publication::StageUnits,
 ) -> impl Iterator<Item = rtdb_typed::erase::binding::BoundUnit> + 'a {
-    let local = placement.registers_units() && placement.mark_fold_state().placed_from() == 0;
+    let local = placement.registers_units() && placement.first_place().is_none();
     units.binding_proposals.iter().copied().filter(move |_| local)
 }

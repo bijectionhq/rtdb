@@ -98,8 +98,8 @@ fn standing_database(db_id: Uuid, root: JobRoot, catalog: &BoundedCatalog) -> Re
     if root.owner.is_none() {
         return Ok(db_id);
     }
-    let stream = catalog.head_image()?.and_then(|meta| meta.shard_placement().stream_of(root.owner()));
-    Ok(stream.map_or(db_id, |stream| stream.database()))
+    let stream = catalog.head_image()?.and_then(|meta| meta.placed_decide().stream_database(root.owner()));
+    Ok(stream.unwrap_or(db_id))
 }
 
 /// `db_id` followed by its lineage chain through `ancestors`, nearest first, declared losses included, from the birth

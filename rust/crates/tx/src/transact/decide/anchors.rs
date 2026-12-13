@@ -69,7 +69,7 @@ pub(crate) fn decide_anchors(view: &View<'_>, commit: &AnchorCommit, frame: Fram
             AnchorCommit::Freeze { plan, attempt, .. } => {
                 let digest = unit.digest().0;
                 if anchor.closed.is_some() || view.head.snapshot().lineage_erasures().closes_on_member(&digest)
-                    || view.meta().shard_placement().is_unit_erased(&digest)
+                    || view.meta().placed_decide().is_unit_erased(&digest)
                     || anchor.frozen_under(plan, *attempt)
                 {
                     None
@@ -134,7 +134,7 @@ fn require_stage_bindings_open(view: &View<'_>, bindings: &StageBindings) -> Res
     let mut closed: Option<StageBindingLocation> = None;
     for (unit, location) in bindings {
         let digest = unit.digest().0;
-        let masked = view.head.snapshot().lineage_erasures().closes(&digest) || view.meta().shard_placement().is_unit_erased(&digest);
+        let masked = view.head.snapshot().lineage_erasures().closes(&digest) || view.meta().placed_decide().is_unit_erased(&digest);
         if !masked {
             let path = anchor_path(view, unit)?;
             match path_refusal(path.iter().map(Option::as_ref)) {
@@ -162,7 +162,7 @@ fn registration_effects(view: &View<'_>, attaches: &[crate::anchors::Attach], cl
     for attach in attaches {
         let digest = attach.unit.digest().0;
         if !closed_refuses && (view.head.snapshot().lineage_erasures().closes(&digest)
-            || view.meta().shard_placement().is_unit_erased(&digest))
+            || view.meta().placed_decide().is_unit_erased(&digest))
         {
             continue;
         }

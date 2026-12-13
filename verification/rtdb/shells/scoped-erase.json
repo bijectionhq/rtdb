@@ -3,7 +3,7 @@
     {
       "paths": ["rust/crates/fold-persisted/src/head.rs"],
       "require": {
-        "the captured owner's scope projection answers anchors, writing-cell markers and exact carrier bindings (SHARD-v2 \u00a75.1 K2, K3)": "fn unit_anchor\\(&self, unit: &UnitAnchorKey\\) -> Option<&UnitAnchor> \\{\\s*self\\.meta\\.shard_placement\\(\\)\\.unit_scopes\\(\\)\\.anchor\\(unit\\)\\s*\\}[\\s\\S]*?fn unit_marked\\(&self, unit: &\\[u8; 32\\], cell: Cell\\) -> bool \\{\\s*self\\.meta\\.shard_placement\\(\\)\\.unit_scopes\\(\\)\\.is_marked\\(unit, crate::history::registered_place\\(cell\\)\\)\\s*\\}[\\s\\S]*?fn binding_premise\\(&self, point: &BindingPoint, carrier: Cell\\) -> Option<BoundUnit> \\{\\s*self\\.meta\\.shard_placement\\(\\)\\.unit_scopes\\(\\)\\.binding_at\\(point, carrier\\.place\\(\\)\\)\\s*\\}"
+        "the captured owner's scope projection answers anchors, writing-cell markers and exact carrier bindings (SHARD-v2 \u00a75.1 K2, K3)": "fn unit_anchor\\(&self, unit: &UnitAnchorKey\\) -> Option<&UnitAnchor> \\{\\s*self\\.meta\\.placed_decide\\(\\)\\.anchor\\(unit\\)\\s*\\}[\\s\\S]*?fn unit_marked\\(&self, unit: &\\[u8; 32\\], cell: Cell\\) -> bool \\{\\s*self\\.meta\\.placed_decide\\(\\)\\.unit_marked\\(unit, crate::history::registered_place\\(cell\\)\\)\\s*\\}[\\s\\S]*?fn binding_premise\\(&self, point: &BindingPoint, carrier: Cell\\) -> Option<BoundUnit> \\{\\s*self\\.meta\\.placed_decide\\(\\)\\.binding_at\\(point, carrier\\.place\\(\\)\\)\\s*\\}"
       }
     },
     {

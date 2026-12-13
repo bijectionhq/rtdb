@@ -45,7 +45,7 @@
         "rust/crates/tx/src/transact/decide/anchors.rs"
       ],
       "require": {
-        "a scan registration skips units closed at the decision cut (R87 §8(b))": "if !closed_refuses && \\(view\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.closes\\(&digest\\)\\s*\\|\\| view\\.meta\\(\\)\\.shard_placement\\(\\)\\.is_unit_erased\\(&digest\\)\\)\\s*\\{\\s*continue;"
+        "a scan registration skips units closed at the decision cut (R87 §8(b))": "if !closed_refuses && \\(view\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.closes\\(&digest\\)\\s*\\|\\| view\\.meta\\(\\)\\.placed_decide\\(\\)\\.is_unit_erased\\(&digest\\)\\)\\s*\\{\\s*continue;"
       }
     },
     {
@@ -69,7 +69,7 @@
         "rust/crates/writer/src/pipeline.rs"
       ],
       "require": {
-        "writable reopen uses recorded Prepare capacity (SHARD decision 10)": "pub fn placed_shards\\(&self\\) -> Option<[^>]+> \\{\\s*self\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.capacity\\(\\)\\s*\\}"
+        "writable reopen uses recorded Prepare capacity (SHARD decision 10)": "pub fn placed_shards\\(&self\\) -> Option<[^>]+> \\{\\s*self\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.placed_decide\\(\\)\\.prepared_width\\(\\)\\s*\\}"
       }
     },
     {

@@ -143,7 +143,7 @@ impl DbHead {
         {
             return Ok(self.clone());
         }
-        let owner = self.shard_placement().owner_at(row.cell, ending)?.shard;
+        let owner = self.placed_decide().owner_shard_at(row.cell, ending)?;
         if owner != shard { return Ok(self.clone()); }
 
         let database = self.head().basis.database_id();

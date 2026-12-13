@@ -75,7 +75,7 @@
         "rust/crates/writer/src/pipeline.rs"
       ],
       "require": {
-        "N = 1 starts nothing: no count above one, no runtime": "fn placed_shards\\(&self\\) -> Option<[^>]+> \\{\\s*self\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.capacity\\(\\)\\s*\\}",
+        "N = 1 starts nothing: no count above one, no runtime": "fn placed_shards\\(&self\\) -> Option<[^>]+> \\{\\s*self\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.placed_decide\\(\\)\\.prepared_width\\(\\)\\s*\\}",
         "start_shards_with asks the writer's plane to start": "(?s)pub async fn start_shards_with\\(&mut self, shards: std::num::NonZeroU32\\) -> Result<\\(\\)> \\{\\s*self\\.plane\\(\\)\\.start\\(self, shards\\)\\.await\\s*\\}"
       }
     }

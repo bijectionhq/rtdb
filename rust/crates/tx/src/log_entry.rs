@@ -561,8 +561,8 @@ pub fn share_for(
 ) -> Result<TransactionRecord> {
     let TransactionRecord::Tx(tx) = share_transaction(share, facts)?;
     // A router change's receipt is each owner's, as its rows are (SHARD-v2 R57 §3): every owner answers a retry of it.
-    let placement = head.meta.shard_placement();
-    let elsewhere = !tx.is_router_change() && placement.owner(tx.anchor().anchor_cell()).shard != own;
+    let placement = head.meta.placed_decide();
+    let elsewhere = !tx.is_router_change() && placement.owner_shard(tx.anchor().anchor_cell()) != own;
     let foreign = foreign_deadlines(&tx, head, own)?;
     Ok(TransactionRecord::Tx(tx.with_receipt_elsewhere(elsewhere).with_foreign_deadlines(foreign).with_kept_owner(own)))
 }
@@ -578,7 +578,7 @@ fn foreign_deadlines(
     let Some(bytes) = tx.adapter_frame() else { return Ok(Default::default()) };
     let frame = crate::adapter::SubmitFrame::decode(bytes)?;
     let BatchOutcome::Writes { row_deadlines, .. } = frame.outcome() else { return Ok(Default::default()) };
-    let placement = head.meta.shard_placement();
+    let placement = head.meta.placed_decide();
     let declared = tx.declared_placements();
     Ok(row_deadlines.iter().map(|edit| rtdb_history::row_deadline::RowAddress {
         table: edit.address.key.table.clone(), row_key: edit.address.key.bytes.to_vec(),
@@ -591,7 +591,7 @@ fn foreign_deadlines(
             }
             _ => crate::typed::placer::declared_cell(head, &row.table, &row.row_key),
         };
-        placement.owner(cell).shard != own
+        placement.owner_shard(cell) != own
     }).collect())
 }
 

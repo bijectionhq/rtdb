@@ -93,13 +93,13 @@ pub(crate) fn check_owner(
     base: &HeadState, write: &StagedWrite, cut: TimedCut, owner: ShardId, sources: &TextEraseSources,
 ) -> Result<()> {
     let snapshot = base.snapshot();
-    let placement = base.meta.shard_placement();
+    let placement = base.meta.placed_decide();
     for ((key, name), edit) in sources {
         let table = &key.table;
         if base.meta.holds_text_partials(key, name) {
             for version in edit.retired.iter().chain(edit.changes.keys()) {
                 let cell = rtdb_value::cell::Cell::At(Iid(version.iid).cell());
-                if placement.owner_at(cell, cut.basis.position())?.shard != owner {
+                if placement.owner_shard_at(cell, cut.basis.position())? != owner {
                     return Err(invalid_record());
                 }
             }
@@ -112,7 +112,7 @@ pub(crate) fn check_owner(
         } else {
             sql_place(keys, class, name)
         };
-        if placement.require_sole_owner_at(place, cut.basis.position())?.shard != owner {
+        if placement.sole_owner_at(place, cut.basis.position())? != owner {
             return Err(invalid_record());
         }
     }

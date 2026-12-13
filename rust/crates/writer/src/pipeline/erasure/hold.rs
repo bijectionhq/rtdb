@@ -179,7 +179,7 @@ impl WriterCore {
             .durable_transactions()
             .head()
             .meta
-            .shard_placement()
+            .placed_decide()
             .scopes_erasure()
         {
             return Ok(());
@@ -217,7 +217,7 @@ impl WriterCore {
                 .durable_transactions()
                 .head()
                 .meta
-                .shard_placement()
+                .placed_decide()
                 .registers_units()
         {
             return Ok(None);
@@ -416,7 +416,7 @@ impl FamilyCapture {
                     .await?;
                 // §2.10-H.2.4, H.14, H.15.0: a placed issuer's givers, immutable below their `Place`, are captured with the
                 // descendants before the allocation; its live owners are read at the grant, under the `Xact`'s X1 holds.
-                if !capture_issuer && !head.meta.shard_placement().held_by_home() {
+                if !capture_issuer && !head.meta.placed_decide().held_by_home() {
                     for giver in self.plane.family_hold_giver_heads(self, &self.home_log, &head).await? {
                         self.capture_hold_head(&with_capture_masks(&giver, &self.erasure_reader.current()), units, admission, &mut captured)
                             .await?;
@@ -463,7 +463,7 @@ impl FamilyCapture {
             // H.19 G10: every settled member's undone intervals, over its retained history at its settled cut.
             self.capture_undone_cuts(member, &head, reader_log.as_ref(), units, admission, &mut captured)
                 .await?;
-            if !head.meta.shard_placement().held_by_home() {
+            if !head.meta.placed_decide().held_by_home() {
                 let reader_log = reader_log.as_ref().ok_or_else(hold_fence::fenced)?;
                 let owners = self
                     .plane
@@ -543,7 +543,7 @@ impl FamilyCapture {
             .await?;
             // H.19 G10: an undone incarnation that placed owners is read by the certified owner reader at the cut below
             // its restore (§2.10-H.3), never from the owner roots its root lists.
-            if !before.meta.shard_placement().held_by_home() {
+            if !before.meta.placed_decide().held_by_home() {
                 let placed = placed.ok_or_else(hold_fence::fenced)?;
                 let owners = self.plane
                     .family_hold_undone_owner_heads(self, placed, &before, Lsn(restore.through), Version(restore.at))
@@ -629,7 +629,7 @@ impl FamilyCapture {
             }
             let (state, reader_log) = self.read_settled_member(sibling, family, head, epoch, through).await?;
             let head = state.transactions.head();
-            if !head.meta.shard_placement().held_by_home() {
+            if !head.meta.placed_decide().held_by_home() {
                 let reader_log = reader_log.as_ref().ok_or_else(hold_fence::fenced)?;
                 self.plane.family_hold_settle_owners(self, reader_log, head, instance).await?;
             }

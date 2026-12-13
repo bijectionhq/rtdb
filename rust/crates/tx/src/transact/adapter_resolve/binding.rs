@@ -31,7 +31,7 @@ pub async fn probe_single_log_descendant_bindings(
     }) {
         return Err(rtdb_value::labels::ProtectedRowUnreadable.into());
     }
-    if head.meta.shard_placement().registers_units() {
+    if head.meta.placed_decide().registers_units() {
         return Err(invalid_record());
     }
     let table = binding::table().table_ref();
@@ -63,7 +63,7 @@ pub async fn probe_descendant_binding_at_owner(
 
     let table = rtdb_typed::erase::binding::table().table_ref();
     if head.cut().basis.version() > ceiling || head.catalog().frontier() > ceiling || head.meta.table(&table).is_none()
-        || !head.meta.shard_placement().registers_units()
+        || !head.meta.placed_decide().registers_units()
         || crate::typed::placer::declared_cell(head, &table, key) != Cell::At(cell)
     {
         return Err(invalid_record());
@@ -102,7 +102,7 @@ fn read_binding_probe(
 pub(super) enum BindingUnitStatus { Open, Freezing, Closed }
 
 pub(super) fn binding_unit_state(view: &View<'_>, unit: rtdb_typed::erase::binding::BoundUnit) -> Result<BindingUnitStatus> {
-    let placement = view.meta().shard_placement();
+    let placement = view.meta().placed_decide();
     if placement.registers_units() {
         let key = unit.anchor();
         let digest = key.digest().0;
@@ -145,7 +145,7 @@ pub(in crate::transact) fn check_binding_copy(view: &View<'_>, effects: &[Effect
         }
         let def = Defined::fresh(def);
         let rows = entity_rows(view, &def, key)?;
-        let placement = view.meta().shard_placement();
+        let placement = view.meta().placed_decide();
         let family = view.head.snapshot().lineage_erasures();
         check_binding_copy_vacancy(&rows, time, |digest| placement.is_unit_erased(digest) || family.closes(digest))?;
     }

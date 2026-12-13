@@ -810,14 +810,14 @@ impl EraseLedger {
 
     /// Reads the anchor on the issuer's placement at the read mark before opening its historical partition.
     pub async fn scoped_unit_closed<F, Fut>(
-        &self, mark: &LedgerMark, trail: &crate::history::ShardPlacement, at: u64,
+        &self, mark: &LedgerMark, trail: &dyn crate::history::PlacedDecide, at: u64,
         anchor: rtdb_value::unit_digest::UnitAnchorKey, read_anchor: F,
     ) -> Result<bool>
     where
         F: FnOnce(crate::history::PlaceOwner, rtdb_value::unit_digest::UnitAnchorKey, u64) -> Fut,
         Fut: std::future::Future<Output = Result<Option<u64>>>,
     {
-        let owner = trail.unit_anchor_owner_at(anchor, at)?;
+        let owner = trail.anchor_owner_at(anchor, at)?;
         let Some(position) = read_anchor(owner, anchor, at).await? else { return Ok(false); };
         if position > at {
             return Err(corrupt("The anchor closure lies above its placement read mark"));
@@ -826,7 +826,7 @@ impl EraseLedger {
             return Ok(false);
         }
         let predecessor = position.checked_sub(1).ok_or_else(|| corrupt("A closing entry has no predecessor"))?;
-        let publisher = trail.unit_anchor_owner_at(anchor, predecessor)?.shard.0;
+        let publisher = trail.anchor_owner_at(anchor, predecessor)?.shard.0;
         let entry = entry(&self.store, &self.domain, self.database, position).await?;
         if !entry.anchors.contains(&anchor) {
             return Ok(false);

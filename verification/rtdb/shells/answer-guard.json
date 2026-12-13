@@ -395,7 +395,7 @@
         "rust/crates/fold-persisted/src/head.rs"
       ],
       "require": {
-        "hosted erasure checks the held subjects against both current unit closures and version masks": "(?s)fn check_answer_erasure.*?let masks = self\\.snapshot\\(\\)\\.lineage_erasures\\(\\);\\s*erasure\\.check\\(\\s*\\|unit\\| masks\\.closes\\(&unit\\.0\\) \\|\\| self\\.meta\\.shard_placement\\(\\)\\.is_unit_erased\\(&unit\\.0\\),\\s*\\|table, version\\| crate::index::hidden\\(masks, table, version\\),"
+        "hosted erasure checks the held subjects against both current unit closures and version masks": "(?s)fn check_answer_erasure.*?let masks = self\\.snapshot\\(\\)\\.lineage_erasures\\(\\);\\s*erasure\\.check\\(\\s*\\|unit\\| masks\\.closes\\(&unit\\.0\\) \\|\\| self\\.meta\\.placed_decide\\(\\)\\.is_unit_erased\\(&unit\\.0\\),\\s*\\|table, version\\| crate::index::hidden\\(masks, table, version\\),"
       }
     },
     {

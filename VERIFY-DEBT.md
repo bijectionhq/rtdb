@@ -6054,3 +6054,7 @@ Rust regressions are written and remain unrun under resume item 31.
 - s2: selected live and retained fork certificate issuance, pre-Place refusal of a placed proof, exact carried version and unchanged aligned birth (Rust unrun): `cargo test --locked -p rtdb-host --features hosted --test shard_birth_deadlines`; `cargo test --locked -p rtdb-host --features hosted --test shard_lifecycle_guard`.
 - s2: one generation per seated or followed attachment until authenticated promotion and refusal of regression (Rust unrun): `cargo test --locked -p rtdb-writer an_attachment_keeps_its_generation_until_placed_admission_and_refuses_regression`; `cargo test --locked -p rtdb-host --features hosted --test shard_birth_deadlines`.
 - s2: retained placed fork certification after parking, scoped parent guard, no writer seat (Rust unrun, guessed fixture retains the composed listing and certificate seals across park's merge): `cargo test --locked -p rtdb-host --features hosted --test shard_birth_deadlines a_parked_placed_parent_supplies_the_retained_fork_certificate`.
+
+## Head register H10 decision projections
+
+- Run `cargo test --locked -p rtdb-fold-persisted --lib owner_segments`, `cargo test --locked -p rtdb-tx --lib staged_binding`, and the writer restore and placed erasure regressions.

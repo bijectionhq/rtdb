@@ -110,7 +110,7 @@ pub(super) fn changed_rows(view: &View<'_>, table: &TableName, predicate: &Predi
 }
 
 pub(super) fn prefix_eligible(view: &View<'_>, definition: &Defined) -> bool {
-    !view.meta().shard_placement().has_placed_owners()
+    !view.meta().placed_decide().has_placed_owners()
         && !definition.def.expires
         && view.meta().visibility(&definition.def.table.table_ref()).is_none()
 }

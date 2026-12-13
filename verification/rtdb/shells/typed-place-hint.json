@@ -5,7 +5,7 @@
         "rust/crates/tx/src/typed/placer.rs"
       ],
       "require": {
-        "the hint derives the base row cell and its owner from one catalog (R87 R91)": "let cell = declared_cell\\(head, &table, key\\);\\s*Ok\\(\\(cell, head\\.meta\\.shard_placement\\(\\)\\.owner\\(cell\\)\\.shard\\)\\)"
+        "the hint derives the base row cell and its owner from one catalog (R87 R91)": "let cell = declared_cell\\(head, &table, key\\);\\s*Ok\\(\\(cell, head\\.meta\\.placed_decide\\(\\)\\.owner_shard\\(cell\\)\\)\\)"
       }
     },
     {

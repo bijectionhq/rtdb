@@ -700,7 +700,7 @@ impl WriterCore {
     /// The width the database's durable Prepare supplies at writable open.
     /// Before Prepare, an admitted catalog still uses the base writer.
     pub fn placed_shards(&self) -> Option<std::num::NonZeroU32> {
-        self.state().transactions.head().meta.shard_placement().capacity()
+        self.state().transactions.head().meta.placed_decide().prepared_width()
     }
 
     /// Starts the shard runtime of this seated writer for a database of `shards` shards, home included: the one

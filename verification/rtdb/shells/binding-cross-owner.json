@@ -30,7 +30,7 @@
       ],
       "require": {
         "UB2 a judged binding replaces the Home marker read after checking closure": "(?s)if self\\.closing\\.contains\\(&digest\\) \\{\\s*return Ok\\(true\\);\\s*\\}\\s*if self\\.judged_bindings\\.contains\\(&digest\\) \\{\\s*return Ok\\(false\\);\\s*\\}\\s*Ok\\(self\\.history\\(&erased_units::marker_table\\(",
-        "UB2 a never-placed candidate keeps its Home marker check": "if self\\.meta\\.shard_placement\\(\\)\\.registers_units\\(\\) \\{\\s*self\\.judged_bindings\\.extend\\(verdicts\\.iter\\(\\)"
+        "UB2 a never-placed candidate keeps its Home marker check": "if self\\.meta\\.placed_decide\\(\\)\\.registers_units\\(\\) \\{\\s*self\\.judged_bindings\\.extend\\(verdicts\\.iter\\(\\)"
       }
     },
     {

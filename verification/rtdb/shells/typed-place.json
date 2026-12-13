@@ -110,7 +110,7 @@
       ],
       "require": {
         "a participant of a cross-shard share arms only the deadlines of the rows it owns (SHARD-v2 R12, §4)": "let\\s*foreign\\s*=\\s*foreign_deadlines\\(\\&tx,\\s*head,\\s*own\\)\\?;\\s*Ok\\(TransactionRecord::Tx\\(tx\\.with_receipt_elsewhere\\(elsewhere\\)\\.with_foreign_deadlines\\(foreign\\)\\.with_kept_owner\\(own\\)\\)\\)",
-        "a row's deadline is foreign to the shard the placement map of its table gives the row's cell to another (SHARD-v2 R12, §4)": "let cell = match \\(declared\\.get\\(&row\\.table\\), rtdb_value::place::split_key\\(&row\\.row_key\\)\\) \\{[\\s\\S]*?placement\\.owner\\(cell\\)\\.shard\\s*!=\\s*own"
+        "a row's deadline is foreign to the shard the placement map of its table gives the row's cell to another (SHARD-v2 R12, §4)": "let cell = match \\(declared\\.get\\(&row\\.table\\), rtdb_value::place::split_key\\(&row\\.row_key\\)\\) \\{[\\s\\S]*?placement\\.owner_shard\\(cell\\)\\s*!=\\s*own"
       }
     },
     {

@@ -4,9 +4,9 @@ use std::collections::BTreeSet;
 
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_typed::erase::binding::{BindingPoint, BoundUnit};
-use rtdb_value::{cell::Cell, coord::Version, error::Result, id::Place, unit_digest::UnitAnchorKey};
+use rtdb_value::{cell::Cell, coord::Version, error::Result, id::Place, timestamp::Timestamp, unit_digest::UnitAnchorKey};
 
-use super::{DbHead, ShardPlacement};
+use super::{DbHead, PlaceOwner, ShardPlacement, UnitAnchor};
 
 pub trait PlacedDecide: Send + Sync {
     fn owner_shard(&self, cell: Cell) -> ShardId;
@@ -23,6 +23,17 @@ pub trait PlacedDecide: Send + Sync {
     fn binding_at(&self, point: &BindingPoint, carrier: Place) -> Option<BoundUnit>;
     fn block_holder(&self, owner: ShardId) -> ShardId;
     fn folding_owner(&self, owner: ShardId) -> bool;
+
+    fn first_place(&self) -> Option<Version>;
+    fn held_by_home(&self) -> bool;
+    fn prepared_width(&self) -> Option<std::num::NonZeroU32>;
+    fn mark_time_floor(&self) -> Option<Timestamp>;
+    fn xact_cutover(&self) -> Option<(Version, Timestamp)>;
+    fn anchor(&self, unit: &UnitAnchorKey) -> Option<&UnitAnchor>;
+    fn unit_marked(&self, unit: &[u8; 32], place: Place) -> bool;
+    fn sole_owner_at(&self, place: Place, at: u64) -> Result<ShardId>;
+    fn anchor_owner_at(&self, anchor: UnitAnchorKey, at: u64) -> Result<PlaceOwner>;
+    fn stream_database(&self, shard: ShardId) -> Option<uuid::Uuid>;
 
     fn close_units(&self, head: DbHead, digests: &[[u8; 32]], at: Version) -> DbHead;
 }
@@ -67,6 +78,35 @@ impl PlacedDecide for ShardPlacement {
     fn folding_owner(&self, owner: ShardId) -> bool {
         merging_giver(self, owner) || (self.epoch(owner).is_none()
             && self.merged_streams().any(|(_, merge)| merge.shard() == owner && merge.ended().is_some()))
+    }
+
+    fn first_place(&self) -> Option<Version> {
+        let version = self.mark_fold_state().placed_from();
+        (version != 0).then_some(Version(version))
+    }
+
+    fn held_by_home(&self) -> bool { self.held_by_home() }
+
+    fn prepared_width(&self) -> Option<std::num::NonZeroU32> { self.capacity() }
+
+    fn mark_time_floor(&self) -> Option<Timestamp> { self.mark_time_floor().map(Timestamp) }
+
+    fn xact_cutover(&self) -> Option<(Version, Timestamp)> { self.xact_cutover() }
+
+    fn anchor(&self, unit: &UnitAnchorKey) -> Option<&UnitAnchor> { self.unit_scopes().anchor(unit) }
+
+    fn unit_marked(&self, unit: &[u8; 32], place: Place) -> bool { self.unit_scopes().is_marked(unit, place) }
+
+    fn sole_owner_at(&self, place: Place, at: u64) -> Result<ShardId> {
+        self.require_sole_owner_at(place, at).map(|owner| owner.shard)
+    }
+
+    fn anchor_owner_at(&self, anchor: UnitAnchorKey, at: u64) -> Result<PlaceOwner> {
+        self.unit_anchor_owner_at(anchor, at)
+    }
+
+    fn stream_database(&self, shard: ShardId) -> Option<uuid::Uuid> {
+        self.stream_of(shard).map(|stream| stream.database())
     }
 
     fn close_units(&self, head: DbHead, digests: &[[u8; 32]], at: Version) -> DbHead {

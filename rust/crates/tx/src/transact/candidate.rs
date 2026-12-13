@@ -131,7 +131,7 @@ impl rtdb_typed::erase::ErasedUnits for Candidate<'_> {
         }
         // A shard other than home holds no marker row (the table is home's): it learns an erase from the global record
         // at its stamped version, which its ledger holds before any later decision (SHARD-v2 A13).
-        if self.meta.shard_placement().is_unit_erased(&digest) {
+        if self.meta.placed_decide().is_unit_erased(&digest) {
             return Ok(true);
         }
         // An erase by unit this arm decides in a database that scopes its erases closes the unit here (SHARD-v2 §5.1 K13).
@@ -165,7 +165,7 @@ impl<'a> Candidate<'a> {
     }
 
     pub(super) fn use_binding_verdicts(&mut self, verdicts: &[rtdb_typed::erase::binding::CarrierBinding]) {
-        if self.meta.shard_placement().registers_units() {
+        if self.meta.placed_decide().registers_units() {
             self.judged_bindings.extend(verdicts.iter().map(|verdict| verdict.verdict.unit().anchor().digest().0));
         }
     }
@@ -180,7 +180,7 @@ impl<'a> Candidate<'a> {
     ///
     /// [`AnchorChange::Register`]: rtdb_fold_persisted::history::AnchorChange::Register
     fn register_units(&mut self, cell: RowCell, units: &[Vec<u8>]) -> Result<()> {
-        if units.is_empty() || !self.meta.shard_placement().registers_units() {
+        if units.is_empty() || !self.meta.placed_decide().registers_units() {
             return Ok(());
         }
         let place = rtdb_fold_persisted::history::registered_place(cell);
@@ -440,7 +440,7 @@ impl<'a> Candidate<'a> {
         use rtdb_typed::erase::binding::CarrierBindingVerdict;
 
         let mut lineage = Vec::new();
-        let placement = self.meta.shard_placement();
+        let placement = self.meta.placed_decide();
         let placed = placement.registers_units();
         let verdicts: Vec<_> = verdicts.iter().filter_map(|verdict| match &verdict.verdict {
             CarrierBindingVerdict::LineageAttach(attach) => {
@@ -470,8 +470,8 @@ impl<'a> Candidate<'a> {
             let point = verdict.point;
             let premise = if !placed || adopted_from.is_some() {
                 None
-            } else if local.is_some_and(|local| placement.owner(carrier).shard == local) {
-                placement.unit_scopes().binding_at(&point, carrier.place())
+            } else if local.is_some_and(|local| placement.owner_shard(carrier) == local) {
+                placement.binding_at(&point, carrier.place())
             } else {
                 self.view.reads.binding_premise(point, carrier)?
             };
@@ -505,7 +505,7 @@ impl<'a> Candidate<'a> {
         let forged = || super::db_writer::kept_event_forged("A kept transfer could not identify its erased predecessor");
         let EntityId::Binary(key) = row_id else { return Err(forged()); };
         let (place, _) = rtdb_value::place::split_key(key).ok_or_else(forged)?;
-        let placement = self.meta.shard_placement();
+        let placement = self.meta.placed_decide();
         let events = self.view.reads.point(table, iid)?;
         let source = events.iter().find(|source| source.system_from == visible.system_from && source.valid_time == visible.valid
             && super::db_writer::event_version(source) == visible.position
@@ -520,7 +520,7 @@ impl<'a> Candidate<'a> {
             let group = index_projection::kept_group(&defined, &projection, &image.project(added))?;
             let event = Some(KeptEvent {
                 database: self.cut.basis.database_id(), ended_at: self.cut.basis.position(),
-                owner: placement.owner(super::db_writer::kept_event_cell(self.view.head, table, iid)).shard.0,
+                owner: placement.owner_shard(super::db_writer::kept_event_cell(self.view.head, table, iid)).0,
                 table: table.clone(), generation, projection: section.identity, place: place.to_vec(), row: iid.0,
                 version: (version.system_from, version.version, version.ordinal), deadline,
             });
@@ -536,7 +536,7 @@ impl<'a> Candidate<'a> {
     pub(super) fn resolve_family(&mut self, erase: &rtdb_fold_core::erasure::FamilyErase, request_key: &[u8],
         attempt: Option<FreezeAttempt>,
     ) -> Result<()> {
-        if self.meta.shard_placement().scopes_erasure() {
+        if self.meta.placed_decide().scopes_erasure() {
             for unit in erase.anchor_keys()? {
                 self.close_scoped_anchor(unit, request_key, attempt)?;
             }
@@ -551,7 +551,7 @@ impl<'a> Candidate<'a> {
         let digest = unit.digest().0;
         let anchor = self.view.reads.anchor(&unit)?.unwrap_or_default();
         if anchor.closed.is_none() && !self.view.head.snapshot().lineage_erasures().closes_on_member(&digest)
-            && !self.meta.shard_placement().is_unit_erased(&digest)
+            && !self.meta.placed_decide().is_unit_erased(&digest)
         {
             let plan = crate::anchors::scoped_plan(request_key);
             let attempt = attempt.filter(|attempt| anchor.frozen_under(&plan, *attempt)).ok_or_else(||
@@ -567,7 +567,7 @@ impl<'a> Candidate<'a> {
 
     /// Closes a unit at this decision, at its anchor for a placed member or in the one writer's marker table.
     fn close_unit(&mut self, unit: &[u8], request_key: &[u8], attempt: Option<FreezeAttempt>) -> Result<()> {
-        if self.meta.shard_placement().scopes_erasure() {
+        if self.meta.placed_decide().scopes_erasure() {
             return self.close_scoped_anchor(rtdb_value::unit_digest::UnitAnchorKey::of(unit)?, request_key, attempt);
         }
         let id = erased_units::marker_id(unit);

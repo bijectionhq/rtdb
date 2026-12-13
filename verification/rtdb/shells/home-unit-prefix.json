@@ -100,7 +100,7 @@
         "rust/crates/tx/src/transact/candidate.rs"
       ],
       "require": {
-        "registration emits no effects before the first Prepare (HP-5)": "fn register_units\\(&mut self, cell: RowCell, units: &\\[Vec<u8>\\]\\) -> Result<\\(\\)> \\{\\s*if units\\.is_empty\\(\\) \\|\\| !self\\.meta\\.shard_placement\\(\\)\\.registers_units\\(\\) \\{\\s*return Ok\\(\\(\\)\\);"
+        "registration emits no effects before the first Prepare (HP-5)": "fn register_units\\(&mut self, cell: RowCell, units: &\\[Vec<u8>\\]\\) -> Result<\\(\\)> \\{\\s*if units\\.is_empty\\(\\) \\|\\| !self\\.meta\\.placed_decide\\(\\)\\.registers_units\\(\\) \\{\\s*return Ok\\(\\(\\)\\);"
       }
     },
     {

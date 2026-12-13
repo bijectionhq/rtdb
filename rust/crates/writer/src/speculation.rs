@@ -331,7 +331,7 @@ impl SpeculativeHead {
         let predecessor = self.predecessor();
         // A placed database can hand the log back to the aligned writer when it parks.
         let meta = &self.durable.head().meta;
-        let mark_floor = meta.shard_placement().mark_time_floor().map(Timestamp);
+        let mark_floor = meta.placed_decide().mark_time_floor();
         (predecessor.basis.position() > 0).then_some(predecessor.system_time).max(mark_floor).max(meta.witnessed_lo())
     }
 
