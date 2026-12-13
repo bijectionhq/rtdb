@@ -24,7 +24,7 @@ pub(super) struct PageStore {
 
 impl PageStore {
     pub(super) fn cache_key(&self, page: PageRef) -> CacheKey {
-        CacheKey { page, lineage: self.names.name(&page.digest), codec: self.codec.type_id() }
+        CacheKey::new(page, self.names.name(&page.digest), self.codec)
     }
 
     pub(super) fn key(&self, page: PageRef) -> Result<ObjectKey> { stored_key(page, &self.names) }
@@ -173,6 +173,12 @@ pub(super) struct CacheKey {
     pub(super) page: PageRef,
     pub(super) lineage: [u8; 32],
     codec: std::any::TypeId,
+}
+
+impl CacheKey {
+    pub(super) fn new(page: PageRef, lineage: [u8; 32], codec: &'static dyn HeadExtension) -> Self {
+        Self { page, lineage, codec: codec.type_id() }
+    }
 }
 
 const HELD_TABLES: usize = 4096;

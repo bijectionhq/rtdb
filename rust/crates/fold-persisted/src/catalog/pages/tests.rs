@@ -249,7 +249,7 @@ fn cached_pages_are_charged_to_the_budget_and_a_full_budget_evicts_instead_of_re
     let cache = PageCache::new(budget.scope_with_limit(8));
     let page = |seq| {
         let page = output(seq);
-        read::CacheKey { page: PageRef { name: page.name, digest: page.digest }, lineage: [0; 32] }
+        read::CacheKey::new(PageRef { name: page.name, digest: page.digest }, [0; 32], &crate::BaseHead)
     };
     let body = || Arc::new(TableBody { cat: TableCat::default(), leaves: OrdMap::new(), masks: OrdMap::new() });
     cache.insert_table(page(1), &body(), 4);
@@ -271,9 +271,9 @@ fn page_cache_entries_are_scoped_to_the_lineage_and_page_reference() {
     let cache = PageCache::new(MemoryBudget::new(1));
     let table_page = output(7);
     let page = PageRef { name: table_page.name, digest: table_page.digest };
-    let original = read::CacheKey { page, lineage: [1; 32] };
-    let other_lineage = read::CacheKey { page, lineage: [2; 32] };
-    let other_digest = read::CacheKey { page: PageRef { digest: [9; 32], ..page }, lineage: [1; 32] };
+    let original = read::CacheKey::new(page, [1; 32], &crate::BaseHead);
+    let other_lineage = read::CacheKey::new(page, [2; 32], &crate::BaseHead);
+    let other_digest = read::CacheKey::new(PageRef { digest: [9; 32], ..page }, [1; 32], &crate::BaseHead);
     let make_body = || Arc::new(TableBody { cat: TableCat::default(), leaves: OrdMap::new(), masks: OrdMap::new() });
     let body = make_body();
     cache.insert_table(original, &body, 1);
