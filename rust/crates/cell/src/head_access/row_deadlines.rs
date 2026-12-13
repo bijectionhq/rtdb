@@ -10,7 +10,9 @@ use {
 };
 use crate::fired_dues::{FiredDue, FiredDuePosition, FiredSelection};
 use crate::records::WriterAdmission;
-use rtdb_value::{error::Anomaly, timestamp::Timestamp};
+use rtdb_database::read_progress::InflightBasis;
+use rtdb_database::read_tokens::ReadTokens;
+use rtdb_value::{error::Anomaly, labels::ReaderScope, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
 use crate::lifecycle::restore_points::RestoreMark;
@@ -64,11 +66,12 @@ pub struct PendingScope<'a> {
     pub rows: RowRange<'a>,
     pub owner: Option<ShardId>,
     pub hashes: Option<rtdb_value::cell::KeyHashRange>,
+    pub reader: &'a ReaderScope,
 }
 
 impl<'a> PendingScope<'a> {
     /// Every owner and every coordinate of `rows`.
-    pub fn of_rows(rows: RowRange<'a>) -> Self { Self { rows, owner: None, hashes: None } }
+    pub fn of_rows(rows: RowRange<'a>) -> Self { Self { rows, owner: None, hashes: None, reader: &ReaderScope::Unrestricted } }
 
     fn admits_coordinate(&self, coordinate: u32) -> bool {
         self.hashes.is_none_or(|hashes| hashes.contains(coordinate))
@@ -527,7 +530,7 @@ impl HeadAccess {
                 if roots.fired.is_none() { continue; }
                 let slots = index_of(db).slots(roots, &row).await?;
                 let held: Vec<FiredRow> = slots.pending().map(|(role, slot)| FiredRow { row: row.clone(), role: role.to_owned(), slot }).collect();
-                if !held.is_empty() && (owner != ShardId::HOME || row_is_visible(&head, &files, &row).await?) {
+                if !held.is_empty() && (owner != ShardId::HOME || row_is_visible(&head, &files, &row, None).await?) {
                     fired.extend(held);
                 }
             }
@@ -544,15 +547,110 @@ impl HeadAccess {
         &self, reader: &SealedChangesReader, pool: &str, database: Uuid,
         scope: PendingScope<'_>, resume: Option<PendingResume>, limit: usize,
     ) -> std::result::Result<PendingRowDues, PendingRowDuesError> {
-        let selection = scope.rows;
-        if !(1..=128).contains(&limit) {
-            return Err(Anomaly::from_code(crate::errors::PENDING_ROW_DUES, "Invalid pending row due page size").into());
-        }
+        self.open_pending_row_dues(reader, pool, database, scope).await?.page(resume, limit).await
+    }
+
+    pub async fn open_pending_row_dues<'a>(
+        &'a self, reader: &'a SealedChangesReader, pool: &str, database: Uuid, scope: PendingScope<'a>,
+    ) -> std::result::Result<PendingDuesRead<'a>, PendingRowDuesError> {
         let Some(read) = self.row_deadline_read(reader, pool, database, true).await? else {
             return Err(SealedChangesError::Gone(NameGone::Unknown).into());
         };
         let head = read.handle.current_head().await?;
-        let files = read.handle.files();
+        let admission = read.handle.admit_replica_read(Some(head.cut().basis.position())).await?;
+        let head = admission.mask(&head);
+        let placement = head.shard_placement().clone();
+        let shards = self.shard_deadlines(reader, &placement, scope.owner).await?;
+        let mut owners = BTreeMap::new();
+        for held in &shards {
+            let buffers = reader.opener.buffers();
+            let opened = reader.opener.reader_at_head(
+                held.log.clone(), held.observed.head.clone(), buffers.object_store().as_ref(), None,
+            ).await?;
+            let handle = DatabaseHandle::open(Arc::new(opened));
+            let owner = handle.current_head().await?;
+            let owner_admission = handle.admit_replica_read(Some(owner.cut().basis.position())).await?;
+            let owner = admission.admit_owner(&owner_admission.mask(&owner));
+            owners.insert(held.shard, (handle, owner));
+        }
+        let suspended = !read.terminal && self.pending_dues_suspended(database).await?;
+        Ok(PendingDuesRead { access: self, reader, database, scope, read, head, shards, owners, suspended })
+    }
+
+    async fn pending_dues_suspended(&self, database: Uuid) -> Result<bool> {
+        Ok(matches!(
+            self.registers.control_records().suspension_admission(&self.cell, Db(database)).await?,
+            WriterAdmission::Suspended { .. }
+        ))
+    }
+}
+
+/// A passive capture of the live or sealed image and the selected owners, used on the caller's task.
+pub struct PendingDuesRead<'a> {
+    access: &'a HeadAccess,
+    reader: &'a SealedChangesReader,
+    database: Uuid,
+    scope: PendingScope<'a>,
+    read: RowDeadlineRead,
+    head: CapturedHead,
+    shards: Vec<ShardDeadlines>,
+    owners: BTreeMap<ShardId, (DatabaseHandle, CapturedHead)>,
+    suspended: bool,
+}
+
+impl PendingDuesRead<'_> {
+    pub fn read_tokens(&self) -> ReadTokens { self.read.handle.read_tokens() }
+
+    /// The stable part of a paging context, independent of data advances at any selected owner.
+    pub fn paging_context(&self) -> [u8; 32] {
+        let mut digest = Sha256::new_with_prefix(b"rtdb.cell/pending-dues-context/v1\0");
+        digest.update(self.scope.reader.read_fingerprint());
+        digest.update(self.head.incarnation_at(self.head.cut().basis.position()).to_be_bytes());
+        digest.update(self.head.erasure_fingerprint());
+        for (handle, owner) in self.owners.values() {
+            digest.update(handle.database_id());
+            digest.update(owner.incarnation_at(owner.cut().basis.position()).to_be_bytes());
+            digest.update(owner.erasure_fingerprint());
+        }
+        digest.finalize().into()
+    }
+
+    pub async fn check_delivery(&self) -> std::result::Result<(), PendingRowDuesError> {
+        self.read.confirm().await?;
+        self.read.handle.require_current_family(&InflightBasis::of(&self.head)).await?;
+        for held in &self.shards { held.confirm().await?; }
+        for (handle, owner) in self.owners.values() {
+            handle.require_current_family(&InflightBasis::of(owner)).await?;
+        }
+        if !self.read.terminal && self.suspended != self.access.pending_dues_suspended(self.database).await? {
+            return Err(changed().into());
+        }
+        if self.read.terminal {
+            self.access.confirm_sealed_hold(self.reader, self.reader.pool.as_str(), self.database).await?;
+        }
+        Ok(())
+    }
+
+    async fn row_visible(&self, shard: ShardId, row: &RowAddress) -> Result<bool> {
+        let (handle, head) = if shard == ShardId::HOME {
+            (&self.read.handle, &self.head)
+        } else {
+            let (handle, head) = self.owners.get(&shard).ok_or_else(changed)?;
+            (handle, head)
+        };
+        row_is_visible(head, &handle.files(), row, Some(self.scope.reader)).await
+    }
+
+    pub async fn page(
+        &self, resume: Option<PendingResume>, limit: usize,
+    ) -> std::result::Result<PendingRowDues, PendingRowDuesError> {
+        if !(1..=128).contains(&limit) {
+            return Err(Anomaly::from_code(crate::errors::PENDING_ROW_DUES, "Invalid pending row due page size").into());
+        }
+        let Self { access, reader, database, scope, read, head, shards, suspended, .. } = self;
+        let (database, suspended) = (*database, *suspended);
+        let selection = scope.rows;
+        let raw_progress = *scope.reader == ReaderScope::Unrestricted;
         let cut = head.cut().basis.position();
         let lineage = head.state().meta.lineage_id().0;
         let writer_epoch = read.observed.writer_epoch;
@@ -564,16 +662,6 @@ impl HeadAccess {
             }),
             RestoreCoverage::None => None,
         };
-        let is_suspended = || async {
-            Ok::<_, Anomaly>(!read.terminal && matches!(
-                self.registers.control_records().suspension_admission(&self.cell, Db(database)).await?,
-                WriterAdmission::Suspended { .. }
-            ))
-        };
-        let suspended = is_suspended().await?;
-        // Every owning shard database's head is read with home's: a fired slot lies at the owner of its row's place.
-        let placement = head.shard_placement().clone();
-        let shards = self.shard_deadlines(reader, &placement, scope.owner).await?;
         let shard_roots: Vec<(Db, RowDeadlineRoots)> = shards.iter().map(|held| (held.db, held.roots)).collect();
         let home_roots = scope.admits_owner(ShardId::HOME).then_some(read.roots);
         // A continuation is bound to the roots of the owners in its scope alone (SHARD-v2 R78): another owner's commit
@@ -584,10 +672,10 @@ impl HeadAccess {
             Some(PendingResume::Watermark(watermark)) => Some(watermark.cut),
             None => None,
         };
-        if let Some(resumed_cut) = resumed_cut && let Some(mark) = last_restore && mark.at > rtdb_value::coord::Version(resumed_cut) {
+        if raw_progress && let Some(resumed_cut) = resumed_cut && let Some(mark) = last_restore && mark.at > rtdb_value::coord::Version(resumed_cut) {
             return Err(PendingRowDuesError::Restored(mark));
         }
-        if let Some(PendingResume::Cursor(position)) = &resume
+        if raw_progress && let Some(PendingResume::Cursor(position)) = &resume
             && (Some(position.root) != cursor_root || position.cut != cut || position.writer_epoch != writer_epoch || position.terminal != read.terminal)
         {
             return Err(PendingRowDuesError::CursorExpired { last_restore });
@@ -605,7 +693,7 @@ impl HeadAccess {
         let list = |owner, row| FiredRowDue { db: Db(database), writer_epoch, owner, row };
         let mut rows = Vec::new();
         for &(shard, db, roots) in &sources {
-            let index = RowDeadlineIndex::new(self.registers.shared().objects(), memory, &reader.pool, db);
+            let index = RowDeadlineIndex::new(access.registers.shared().objects(), memory, &reader.pool, db);
             let mut fired_after = start_after.clone();
             let mut found = 0;
             // Only the selected rows' part of the fired index is read, in fired-key order, until one visible row past the
@@ -619,11 +707,9 @@ impl HeadAccess {
                 let complete = scanned.len() < 64;
                 for row in scanned {
                     fired_after = Some(row.key());
-                    if !scope.admits_coordinate(due_coordinate(&head, &row.row)?) { continue; }
-                    if !holders_of(&head, database, &row.row)?.holds(shard) { continue; }
-                    // A shard's removal of a row ends its slots in the same append (R12): a slot its database holds is a
-                    // live row's. Home's rows are read at home's cut, as at one shard.
-                    if shard == ShardId::HOME && !row_is_visible(&head, &files, &row.row).await? { continue; }
+                    if !scope.admits_coordinate(due_coordinate(head, &row.row)?) { continue; }
+                    if !holders_of(head, database, &row.row)?.holds(shard) { continue; }
+                    if !self.row_visible(shard, &row.row).await? { continue; }
                     rows.push(list(shard, row));
                     found += 1;
                     if found > limit { break; }
@@ -638,7 +724,7 @@ impl HeadAccess {
             let mut deferred = Vec::new();
             for &(shard, db, roots) in &sources {
                 if roots.slots.is_none() { continue; }
-                let index = RowDeadlineIndex::new(self.registers.shared().objects(), memory, &reader.pool, db);
+                let index = RowDeadlineIndex::new(access.registers.shared().objects(), memory, &reader.pool, db);
                 index.visit_armed(roots, |timer| {
                     if timer.at_micros <= now_micros {
                         let row = FiredRow {
@@ -650,9 +736,9 @@ impl HeadAccess {
                             },
                         };
                         if start_after.as_ref().is_none_or(|after| row.key() > *after) && selection.contains(&row.row) {
-                            let selected = due_coordinate(&head, &row.row).and_then(|coordinate| {
+                            let selected = due_coordinate(head, &row.row).and_then(|coordinate| {
                                 if !scope.admits_coordinate(coordinate) { return Ok(false); }
-                                Ok(holders_of(&head, database, &row.row)?.holds(shard))
+                                Ok(holders_of(head, database, &row.row)?.holds(shard))
                             });
                             match selected {
                                 Ok(true) => deferred.push((shard, row)),
@@ -667,7 +753,7 @@ impl HeadAccess {
             deferred.sort_by_key(|(_, row)| row.key());
             let mut visible_deferred = Vec::new();
             for (shard, row) in deferred {
-                if shard == ShardId::HOME && !row_is_visible(&head, &files, &row.row).await? { continue; }
+                if !self.row_visible(shard, &row.row).await? { continue; }
                 visible_deferred.push(list(shard, row));
                 if visible_deferred.len() > limit { break; }
             }
@@ -677,24 +763,28 @@ impl HeadAccess {
                 rows.truncate(limit + 1);
             }
         }
+        // A restricted page advances only over disclosed entries. Its next page reopens the same projection
+        // after that visible key, independent of raw roots and cuts.
+        let (root, position, epoch, terminal) = if raw_progress {
+            (cursor_root, cut, writer_epoch, read.terminal)
+        } else {
+            (Some([0; 32]), 0, 0, false)
+        };
         let resume = if rows.len() > limit {
             rows.pop();
-            cursor_root.zip(rows.last()).map(|(root, last)| PendingRowPosition {
-                root, cut, writer_epoch, terminal: read.terminal, after: last.row.key(),
+            root.zip(rows.last()).map(|(root, last)| PendingRowPosition {
+                root, cut: position, writer_epoch: epoch, terminal, after: last.row.key(),
             })
         } else { None };
-        let watermark = rows.last().map(|last| PendingWatermark { cut, after: last.row.key() });
-        let seal = if cut == 0 { None } else {
+        let watermark = rows.last().map(|last| PendingWatermark { cut: position, after: last.row.key() });
+        let seal = if !raw_progress || cut == 0 { None } else {
             let exact = read.handle.adapter_exact_seal(cut).await?;
             Some(exact.ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::FRAME_UNAVAILABLE, "The pending due cut has no Exact seal"))?)
         };
-        read.confirm().await?;
-        for held in &shards { held.confirm().await?; }
-        if suspended && !is_suspended().await? { return Err(changed().into()); }
-        if read.terminal { self.confirm_sealed_hold(reader, pool, database).await?; }
+        self.check_delivery().await?;
         Ok(PendingRowDues {
-            writer_epoch, lineage, cut, time_micros: (cut > 0).then_some(head.cut().system_time.0),
-            terminal: read.terminal, seal, last_restore, rows, resume, watermark,
+            writer_epoch, lineage, cut: position, time_micros: (position > 0).then_some(head.cut().system_time.0),
+            terminal, seal, last_restore: last_restore.filter(|_| raw_progress), rows, resume, watermark,
         })
     }
 }
@@ -775,6 +865,7 @@ async fn row_is_visible(
     head: &rtdb_database::read_capture::CapturedHead,
     storage: &rtdb_database::read_files::DatabaseFiles,
     row: &RowAddress,
+    scope: Option<&ReaderScope>,
 ) -> Result<bool> {
     use rtdb_database::ordered_reads::SeenRangeErase;
     use rtdb_format::{census::COUNTER_FIELD, event::StoredOperation};
@@ -804,7 +895,9 @@ async fn row_is_visible(
         }
         return Ok(unmasked.into_iter().filter(|event| event.system_from <= current.system_time)
             .find(|event| event.valid_time.contains(current.system_time))
-            .is_some_and(|event| matches!(
+            .is_some_and(|event| scope.is_none_or(|scope| {
+                rtdb_database::visibility::readable_row_image(head, &row.table, event, scope)
+            }) && matches!(
                 &event.operation,
                 StoredOperation::Put(cells)
                     if matches!(cells.get(COUNTER_FIELD), Some(Value::I64(_)))

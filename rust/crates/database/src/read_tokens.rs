@@ -55,6 +55,20 @@ impl TokenPayload for OwnerCounterCursor {
     }
 }
 
+struct PendingDuesToken;
+
+pub const PENDING_DUES_TOKEN_OVERHEAD: usize = PendingDuesToken::MAX_SEALED_BYTES - PendingDuesToken::MAX_BYTES;
+
+impl TokenPayload for PendingDuesToken {
+    const PURPOSE: &'static str = "rtdb.read/pending-row-dues/v1";
+    const MAX_BYTES: usize = 2 * rtdb_history::row_deadline::MAX_ROW_DEADLINE_KEY_BYTES
+        + 4 * rtdb_typed::model::MAX_NAME_BYTES + 256;
+
+    fn invalid() -> rtdb_value::error::Anomaly {
+        rtdb_value::error::Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "Invalid pending row dues handle")
+    }
+}
+
 impl TokenPayload for ReservationConflictToken {
     const PURPOSE: &'static str = "rtdb.reservation/conflict/v1";
     const MAX_BYTES: usize = MAX_FOOTPRINT_BYTES as usize + DecidingConflict::HEADER_BYTES;
@@ -65,6 +79,11 @@ impl TokenPayload for ReservationConflictToken {
 }
 
 impl ReadTokens {
+    pub async fn open_pending_dues(&self, token: &[u8]) -> Result<Vec<u8>> {
+        let payload = tokens::open_read_token::<PendingDuesToken>(self.database_id, self.keys.as_ref(), token).await?;
+        Ok(payload.to_vec())
+    }
+
     pub async fn seal_family_subject_cursor(&self, payload: &[u8]) -> Result<Vec<u8>> {
         let issuer = tokens::issuer(self.database_id, Arc::clone(&self.keys)).await?;
         let token = issuer.seal_read_token::<FamilySubjectCursor>(payload)?;
@@ -292,6 +311,10 @@ impl ReadTokens {
 pub struct ReadTokenIssuer(TokenIssuer);
 
 impl ReadTokenIssuer {
+    pub fn seal_pending_dues(&self, payload: &[u8]) -> Result<Vec<u8>> {
+        self.0.seal_read_token::<PendingDuesToken>(payload)
+    }
+
     pub async fn check_readable(&self) -> Result<()> {
         self.0.check_readable().await
     }

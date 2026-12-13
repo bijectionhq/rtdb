@@ -187,7 +187,13 @@ async fn forwarded_handshakes_report_detached_placements_unavailable_and_rtdb_v1
 
 #[tokio::test]
 async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_writer_catalog() {
-    use rtdb_native_api::grpc::{ExactReplicaAttachment, ExactReplicaResolver};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use rtdb_auth::{Method, MethodRule, PasswordHash, PolicyGrant};
+    use rtdb_database::{read_progress::InflightBasis, read_selector::ReadSelector, read_tokens::ReadTokens};
+    use rtdb_native_api::grpc::{ExactReplicaAttachment, ExactReplicaRead, ExactReplicaResolver, ExactReplicaTarget};
+    use rtdb_session::{AdmittedQuery, serving::Attachment};
+    use rtdb_value::labels::LabelScope;
+    use tokio_util::sync::CancellationToken;
 
     let installation = uuid::Uuid::new_v4();
     let instance = uuid::Uuid::new_v4();
@@ -198,20 +204,70 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
     }
     impl ExactReplicaResolver for Resolver {
         fn resolve(&self, database: &str) -> Option<ExactReplicaAttachment> {
-            self.0.lock().unwrap().as_ref().filter(|item| item.database == database).cloned()
+            self.0.lock().unwrap().as_ref().filter(|item| item.target.database == database).cloned()
+        }
+    }
+
+    struct CountedReplica {
+        inner: Arc<Attachment>,
+        opens: AtomicUsize,
+        tokens: AtomicUsize,
+    }
+
+    #[async_trait::async_trait]
+    impl ExactReplicaRead for CountedReplica {
+        fn database_id(&self) -> [u8; 16] { self.inner.placed().database_id() }
+
+        fn read_tokens(&self) -> ReadTokens {
+            self.tokens.fetch_add(1, Ordering::Relaxed);
+            self.inner.read_tokens()
+        }
+
+        async fn admit_sql(
+            &self, at: ReadSelector, database: &str, sql: &str, now: Timestamp, cancel: &CancellationToken,
+        ) -> Result<AdmittedQuery> {
+            self.opens.fetch_add(1, Ordering::Relaxed);
+            self.inner.admit_sql(at, database, sql, now, cancel).await
+        }
+
+        async fn check_read_delivery(&self, generation: Option<u64>, cancel: &CancellationToken) -> Result<()> {
+            self.inner.check_read_delivery(generation, cancel).await
+        }
+
+        async fn check_erased_since(&self, basis: &InflightBasis, cancel: &CancellationToken) -> Result<()> {
+            self.inner.check_erased_since(basis, cancel).await
         }
     }
 
     let resolver = Arc::new(Resolver(std::sync::Mutex::new(None)));
     let native = support::Native { exact_replicas: Some(resolver.clone()) };
-    let running = Running::start_native(Some("secret"), FlightTransport::default(), native, &["writer-db"]).await;
+    let read = RightSet::only(Right::Read);
+    let auth = AuthConfig::UserList {
+        users: ["rtdb", "label-a", "empty-labels", "public-only"].into_iter()
+            .map(|name| (name.into(), PasswordHash::bcrypt("secret").unwrap())).collect(),
+        rules: vec![MethodRule::any(Method::Password)],
+        grants: [
+            ("rtdb".into(), [("*".into(), PolicyGrant::rights(RightSet::ALL))].into()),
+            ("label-a".into(), [("replica-only".into(), PolicyGrant::scoped(
+                read.with(Right::ReadProtected), LabelScope { read: [b"a".to_vec()].into(), ..Default::default() },
+            ))].into()),
+            ("empty-labels".into(), [("replica-only".into(), PolicyGrant::scoped(read, LabelScope::default()))].into()),
+            ("public-only".into(), [("replica-only".into(), PolicyGrant::rights(read))].into()),
+        ].into(),
+    };
+    let running = Running::start_with_grpc(
+        Some("secret"), FlightTransport::default(), FlightPorts::default(),
+        support::Grpc { native: Some(native), auth: Some(auth), ..Default::default() }, &["writer-db"],
+    ).await;
     let driver = running.serving("writer-db");
+    let id = driver.placed().database_id();
+    let counted = Arc::new(CountedReplica { inner: driver.clone(), opens: AtomicUsize::new(0), tokens: AtomicUsize::new(0) });
     *resolver.0.lock().unwrap() = Some(ExactReplicaAttachment {
-        database: "replica-only".into(),
-        installation,
-        instance,
+        target: ExactReplicaTarget {
+            database: "replica-only".into(), id, birth_key: id.to_vec(), cell: "cell".into(), installation, instance,
+        },
         storage: driver.placed().files().clone(),
-        read: driver,
+        read: counted.clone(),
         memory: Arc::clone(&running.cell.memory),
         cpu: None,
     });
@@ -279,6 +335,64 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
     assert_eq!(ints(&batches), vec![1]);
     assert_eq!(page_one.basis.as_ref().unwrap().value, second.value);
     let next = page_one.next.clone().expect("continuation token");
+    let protected = |key, id, label: &'static [u8]| v1::TransactRequest {
+        key: vec![key; 16],
+        ops: vec![
+            v1::Op { op: Some(v1::op::Op::Declare(v1::Declare {
+                table: "public.protected_rows".into(),
+                change: Some(v1::declare::Change::Visibility(v1::Visibility { column: "label".into() })),
+            })) },
+            v1::Op { op: Some(v1::op::Op::Put(v1::Put {
+                table: "public.protected_rows".into(),
+                rows: vec![v1::Row { cells: [
+                    ("_id".into(), integer_cell(id)),
+                    ("label".into(), scalar_cell(Arc::new(arrow_array::BinaryArray::from_vec(vec![label])))),
+                ].into() }],
+                if_absent: false,
+            })) },
+        ],
+        ..Default::default()
+    };
+    assert!(matches!(writer.transact(protected(10, 10, b"a")).await.unwrap().outcome, Some(v1::receipt::Outcome::Then(_))));
+    let mut hidden = protected(11, 11, b"b");
+    hidden.ops.remove(0);
+    let hidden = writer.transact(hidden).await.unwrap();
+    assert!(matches!(hidden.outcome, Some(v1::receipt::Outcome::Then(_))));
+
+    let channel = Channel::from_shared(format!("http://{}", running.server.address())).unwrap().connect().await.unwrap();
+    let mut native = NativeClient::new(channel);
+    for user in ["label-a", "empty-labels", "public-only"] {
+        use base64::Engine;
+        use rtdb_wire::error::v1::{Error, ErrorKind, OutcomeEffect};
+
+        let before = (counted.opens.load(Ordering::Relaxed), counted.tokens.load(Ordering::Relaxed));
+        for mut query in [
+            exact_request(hidden.basis.clone().unwrap()),
+            at_least_request(first.clone(), None),
+            at_least_request(first.clone(), Some(v1::Page { limit: 1, after: next.clone() })),
+        ] {
+            query.database = "replica-only".into();
+            let mut request = Request::new(query);
+            let basic = base64::engine::general_purpose::STANDARD.encode(format!("{user}:secret"));
+            request.metadata_mut().insert("authorization", format!("Basic {basic}").parse().unwrap());
+            let error = native.query(request).await.unwrap_err();
+            let detail = Error::decode(error.metadata().get_bin("rtdb-error-bin").unwrap().to_bytes().unwrap()).unwrap();
+            assert_eq!(detail.kind, ErrorKind::Unsupported as i32);
+            assert_eq!(detail.feature.as_deref(), Some("row-visibility"));
+            assert_eq!(detail.diagnostics.unwrap().effect, OutcomeEffect::NotApplied as i32);
+        }
+        assert_eq!((counted.opens.load(Ordering::Relaxed), counted.tokens.load(Ordering::Relaxed)), before);
+    }
+    let before = (counted.opens.load(Ordering::Relaxed), counted.tokens.load(Ordering::Relaxed));
+    narrowed_replica_capability_is_refused(
+        resolver.clone(), id,
+        [
+            exact_request(hidden.basis.clone().unwrap()),
+            at_least_request(first.clone(), None),
+            at_least_request(first.clone(), Some(v1::Page { limit: 1, after: next.clone() })),
+        ],
+    ).await;
+    assert_eq!((counted.opens.load(Ordering::Relaxed), counted.tokens.load(Ordering::Relaxed)), before);
     let _third = commit(&mut writer, 3, 3).await;
     let (batches, page_two): (Vec<RecordBatch>, v1::QueryTrailer) = get(
         &mut replica,
@@ -337,11 +451,109 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
     running.stop().await;
 }
 
+async fn narrowed_replica_capability_is_refused(
+    resolver: Arc<dyn rtdb_native_api::grpc::ExactReplicaResolver>, id: [u8; 16], queries: [v1::QueryRequest; 3],
+) {
+    use std::sync::Mutex;
+    use rtdb_crypto::{ConnectionProof, signed::Signed};
+    use rtdb_net::Network;
+    use rtdb_trust::{
+        capability::{Chain, Coverage, LabelCoverage, Leaf, PoolRoots, PoolSigner, RootCeiling, RootRef, RootRule, RootSet, RootTransition, RootVersions},
+        trust_roots::TrustRootFreshness,
+    };
+    use rtdb_value::{labels::LabelScope, names::{CellName, PoolName, RootId}};
+    use rtdb_wire::error::v1::{Error, ErrorKind, OutcomeEffect};
+    use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
+
+    struct Roots(Arc<TrustRootFreshness>);
+    impl std::fmt::Debug for Roots {
+        fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { formatter.write_str("ReplicaTrustRoots") }
+    }
+    #[async_trait::async_trait]
+    impl rtdb_auth::TrustRootLookup for Roots {
+        async fn roots_for(&self, _: &str, _: RootVersions) -> Result<Arc<TrustRootFreshness>> {
+            Ok(Arc::clone(&self.0))
+        }
+    }
+
+    const HOST: &str = "replica.test";
+    let server = rcgen::generate_simple_self_signed(vec![HOST.into()]).unwrap();
+    let holder = rcgen::generate_simple_self_signed(Vec::<String>::new()).unwrap();
+    let ConnectionProof::Keyed(subject_key) = ConnectionProof::from_x509_der(holder.cert.der()).unwrap()
+        else { panic!("the holder proves its key") };
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let tls = rustls::ServerConfig::builder_with_provider(Arc::clone(&provider))
+        .with_safe_default_protocol_versions().unwrap()
+        .with_client_cert_verifier(rtdb_tls::validation::optional_client_possession(&provider))
+        .with_single_cert(
+            vec![server.cert.der().clone()],
+            PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(server.signing_key.serialize_der())),
+        ).unwrap();
+    let mut trusted = rustls::RootCertStore::empty();
+    trusted.add(server.cert.der().clone()).unwrap();
+    let mut client_tls = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions().unwrap().with_root_certificates(trusted)
+        .with_client_auth_cert(
+            vec![holder.cert.der().clone()],
+            PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(holder.signing_key.serialize_der())),
+        ).unwrap();
+    client_tls.alpn_protocols = vec![b"h2".to_vec()];
+
+    let signer = PoolSigner::new(1, &[19; 32]);
+    let root_id = RootId::try_from("replica-reader".to_owned()).unwrap();
+    let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
+    let roots = RootSet::genesis().apply(RootTransition::Register {
+        id: root_id.clone(),
+        ceiling: RootCeiling { coverage: Coverage::Cell, rights },
+        rule: RootRule::Single { key: signer.slot().key().clone() },
+    }).unwrap();
+    let monotonic = rtdb_effects::system::monotonic();
+    let freshness = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
+    freshness.install(PoolRoots::new(PoolName::try_from("pool".to_owned()).unwrap(), roots, None), monotonic.now());
+    let running = Running::start_with_grpc(
+        None, FlightTransport::default(), FlightPorts::default(),
+        support::Grpc {
+            native: Some(support::Native { exact_replicas: Some(resolver) }),
+            trust_roots: Some(Arc::new(Roots(freshness))), tls: Some(tls), ..Default::default()
+        }, &[],
+    ).await;
+    let network = rtdb_net::TcpNetwork::new(monotonic);
+    let stream = network.dial(running.server.address(), Duration::from_secs(5)).await.unwrap()
+        .secure_client(HOST.try_into().unwrap(), Arc::new(client_tls), Duration::from_secs(5)).await.unwrap();
+    let stream = Mutex::new(Some(stream));
+    let channel = Channel::from_static("http://replica.test").connect_with_connector(tower::service_fn(move |_: http::Uri| {
+        let stream = stream.lock().unwrap().take();
+        async move { stream.map(hyper_util::rt::TokioIo::new).ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotConnected)) }
+    })).await.unwrap();
+    let mut native = NativeClient::new(channel);
+    let cell = CellName::try_from("cell".to_owned()).unwrap();
+    let leaf = Leaf {
+        cell: cell.clone(), root: RootRef::Operator(root_id), root_version: 1, parent_digest: [0; 32], subject_key,
+        coverage: Coverage::Database {
+            id, birth_key: id.to_vec(),
+            labels: LabelCoverage::Only(LabelScope { read: [b"a".to_vec()].into(), ..Default::default() }),
+        },
+        rights, expires_at: Timestamp(running.node.now().0 + 60_000_000), access: None,
+    };
+    let chain = Chain::single_leaf(cell, leaf.root.clone(), 1, Signed::sign(&leaf, &signer).unwrap()).unwrap().encode_base64url();
+    for mut query in queries {
+        query.database = "replica-only".into();
+        let mut request = Request::new(query);
+        request.metadata_mut().insert(rtdb_auth::CAPABILITY_CHAIN_HEADER, chain.parse().unwrap());
+        let error = native.query(request).await.unwrap_err();
+        let detail = Error::decode(error.metadata().get_bin("rtdb-error-bin").unwrap().to_bytes().unwrap()).unwrap();
+        assert_eq!(detail.kind, ErrorKind::Unsupported as i32);
+        assert_eq!(detail.feature.as_deref(), Some("row-visibility"));
+        assert_eq!(detail.diagnostics.unwrap().effect, OutcomeEffect::NotApplied as i32);
+    }
+    running.stop().await;
+}
+
 #[tokio::test]
 async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     use rtdb_keys::KeyService;
     use rtdb_keys::memory::LocalKeyService;
-    use rtdb_native_api::grpc::{ExactReplicaAttachment, ExactReplicaResolver};
+    use rtdb_native_api::grpc::{ExactReplicaAttachment, ExactReplicaResolver, ExactReplicaTarget};
     use rtdb_session::serving::Attachment;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -431,13 +643,21 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     }
     impl ExactReplicaResolver for Resolver {
         fn resolve(&self, database: &str) -> Option<ExactReplicaAttachment> {
-            self.0.lock().unwrap().as_ref().filter(|item| item.database == database).cloned()
+            self.0.lock().unwrap().as_ref().filter(|item| item.target.database == database).cloned()
         }
     }
 
     let resolver = Arc::new(Resolver(std::sync::Mutex::new(None)));
     let native = support::Native { exact_replicas: Some(resolver.clone()) };
-    let running = Running::start_native(Some("secret"), FlightTransport::default(), native, &["writer-db"]).await;
+    let auth = AuthConfig::UserList {
+        users: [("rtdb".into(), rtdb_auth::PasswordHash::bcrypt("secret").unwrap())].into(),
+        rules: vec![rtdb_auth::MethodRule::any(rtdb_auth::Method::Password)],
+        grants: [("rtdb".into(), [("*".into(), rtdb_auth::PolicyGrant::rights(RightSet::ALL))].into())].into(),
+    };
+    let running = Running::start_with_grpc(
+        Some("secret"), FlightTransport::default(), FlightPorts::default(),
+        support::Grpc { native: Some(native), auth: Some(auth), ..Default::default() }, &["writer-db"],
+    ).await;
     let inner = running.serving("writer-db");
     assert_eq!(inner.placed().database_id(), *database.as_bytes());
     let storage = inner.placed().files().clone();
@@ -454,9 +674,10 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
         resume: tokio::sync::Notify::new(),
     });
     let attachment = |attached_instance| ExactReplicaAttachment {
-        database: "replica-only".into(),
-        installation,
-        instance: attached_instance,
+        target: ExactReplicaTarget {
+            database: "replica-only".into(), id: *database.as_bytes(), birth_key: database.as_bytes().to_vec(),
+            cell: "cell".into(), installation, instance: attached_instance,
+        },
         read: fenced.clone(),
         storage: storage.clone(),
         memory: Arc::clone(&running.cell.memory),
@@ -552,6 +773,24 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
 
     let revoked_err = stream.next().await.unwrap().unwrap_err();
     assert_eq!(revoked_err.code(), tonic::Code::Unavailable);
+
+    *resolver.0.lock().unwrap() = Some(attachment(instance));
+    running.attach("different-birth").await;
+    let different = running.serving("different-birth");
+    let different_id = different.placed().database_id();
+    fenced.delivery_calls.store(0, Ordering::SeqCst);
+    let mut stream = open_stream(&mut replica, multi_batch_query.clone()).await.unwrap();
+    assert!(is_schema(&ipc(stream.next().await.unwrap().unwrap())));
+    ipc(stream.next().await.unwrap().unwrap());
+    tokio::time::timeout(Duration::from_secs(5), fenced.paused.notified()).await.unwrap();
+    let mut rebound = attachment(instance);
+    rebound.target.id = different_id;
+    rebound.target.birth_key = different_id.to_vec();
+    rebound.storage = different.placed().files().clone();
+    rebound.read = different;
+    *resolver.0.lock().unwrap() = Some(rebound);
+    fenced.resume.notify_one();
+    assert_eq!(stream.next().await.unwrap().unwrap_err().code(), tonic::Code::Unavailable);
 
     fenced.pause_on_call.store(0, Ordering::SeqCst);
     *resolver.0.lock().unwrap() = Some(attachment(instance));

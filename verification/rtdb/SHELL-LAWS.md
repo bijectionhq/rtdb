@@ -379,3 +379,13 @@ The SWB1–SWB2 rows retire the staged helper and its checks.
 | COVER-P / PageCover | Each hand-down publication precedes a fresh family enumeration before the final swap | **GONE BY DESIGN** | The staged hand-down cutover obligation is retired. |
 | SWB1 / R130 registry cutover | A raise is durable in the lineage registry before acknowledgement | **GONE BY DESIGN** | The R130 registry cutover obligation is retired. S3 still needs the durable declaration and its raise rule. |
 | RN-H1 / R130 retirement swap | The family slot check is ordered against the retirement swap | **GONE BY DESIGN** | The proof task belonged to the staged retirement predicate. |
+
+## Governed live pending dues
+
+| Law | Binding and rejected mutation |
+| --- | --- |
+| R78 owner, row range and coordinate isolation | `pending-dues-scope` keeps owner-limited opens, owner-root binding for raw continuations, coordinate filtering for fired and suspended slots, and the authority-bound watermark. Its controls reject scanning other owners and ignoring coordinate or selection bindings. |
+| R12 holder identity and durable firing | `shard-slots-move` follows the holder check into the captured pending page. `fired-row-dues` retains its durable firing and handoff laws and checks the owner image and admitted scope used for disclosure. |
+| Authorized deadline frontier | `pending-dues-scope` rejects collecting fired or suspended dues before row visibility, using an address outside the disclosed page as the watermark, binding to a raw data position in place of its mask, and signing traversal rows. |
+| Opaque continuation and watermark | `history-evidence-requests` and `pending-dues-scope` require authenticated opening against the admitted selection, cell, pool and capture. The targeted mutations reject plaintext decode and plaintext emission. |
+| R83 maximal paging addresses | `resumable-tokens` includes the authenticated envelope and its discriminator in both ingress ceilings. Its mutations reject a short limit and omitted envelope overhead. |

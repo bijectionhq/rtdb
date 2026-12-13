@@ -7,11 +7,15 @@
       "require": {
         "a pending read reads only the owner its scope names, so one owner's pass neither waits for nor expires on another's (R78)": "let\\ shards\\ =\\ self\\.shard_deadlines\\(reader,\\ \\&placement,\\ scope\\.owner\\)\\.await\\?;",
         "a pending continuation binds the roots of the owners in its scope alone (R78)": "let\\ cursor_root\\ =\\ pending_cursor_root\\(home_roots,\\ \\&shard_roots,\\ suspended\\);",
-        "only a continuation is bound to its cut and roots; a watermark resumes at any cut (R78)": "if\\ let\\ Some\\(PendingResume::Cursor\\(position\\)\\)\\ =\\ \\&resume",
-        "a restore folded above a watermark's cut is reported, not resumed over (R78)": "if\\ let\\ Some\\(resumed_cut\\)\\ =\\ resumed_cut\\ \\&\\&\\ let\\ Some\\(mark\\)\\ =\\ last_restore\\ \\&\\&\\ mark\\.at\\ >\\ rtdb_value::coord::Version\\(resumed_cut\\)\\ \\{",
-        "a due outside the scope's coordinate window is skipped before it is judged (R78)": "if !scope\\.admits_coordinate\\(due_coordinate\\(&head, &row\\.row\\)\\?\\) \\{ continue; \\}",
-        "a due fired by a suspended write's armed deadline obeys the same coordinate window (R78)": "let selected = due_coordinate\\(&head, &row\\.row\\)\\.and_then\\(\\|coordinate\\| \\{\\s*if !scope\\.admits_coordinate\\(coordinate\\) \\{ return Ok\\(false\\); \\}\\s*Ok\\(holders_of\\(&head, database, &row\\.row\\)\\?\\.holds\\(shard\\)\\)\\s*\\}\\);\\s*match selected \\{\\s*Ok\\(true\\) => deferred\\.push\\(\\(shard, row\\)\\)",
-        "a pending due shares its declared cell with deadline owner routing (M13)": "let cell = row_cell_at_head\\(head, table, row_key\\)\\?;[\\s\\S]*?head\\.row_iids\\(table\\)\\.cell\\(&rtdb_value::id::EntityId::Binary\\(row_key\\.to_vec\\(\\)\\), Some\\(&locality\\)\\)[\\s\\S]*?Ok\\(row_cell_at_head\\(head, &row\\.table, &row\\.row_key\\)\\?\\.coordinate\\(\\)\\.unwrap_or\\(0\\)\\)"
+        "only a continuation is bound to its cut and roots; a watermark resumes at any cut (R78)": "if\\ raw_progress\\ \\&\\&\\ let\\ Some\\(PendingResume::Cursor\\(position\\)\\)\\ =\\ \\&resume",
+        "a restore folded above a watermark's cut is reported, not resumed over (R78)": "if\\ raw_progress\\ \\&\\&\\ let\\ Some\\(resumed_cut\\)\\ =\\ resumed_cut\\ \\&\\&\\ let\\ Some\\(mark\\)\\ =\\ last_restore\\ \\&\\&\\ mark\\.at\\ >\\ rtdb_value::coord::Version\\(resumed_cut\\)\\ \\{",
+        "a due outside the scope's coordinate window is skipped before it is judged (R78)": "if !scope\\.admits_coordinate\\(due_coordinate\\(head, &row\\.row\\)\\?\\) \\{ continue; \\}",
+        "a due fired by a suspended write's armed deadline obeys the same coordinate window (R78)": "let selected = due_coordinate\\(head, &row\\.row\\)\\.and_then\\(\\|coordinate\\| \\{\\s*if !scope\\.admits_coordinate\\(coordinate\\) \\{ return Ok\\(false\\); \\}\\s*Ok\\(holders_of\\(head, database, &row\\.row\\)\\?\\.holds\\(shard\\)\\)\\s*\\}\\);\\s*match selected \\{\\s*Ok\\(true\\) => deferred\\.push\\(\\(shard, row\\)\\)",
+        "a pending due shares its declared cell with deadline owner routing (M13)": "let cell = row_cell_at_head\\(head, table, row_key\\)\\?;[\\s\\S]*?head\\.row_iids\\(table\\)\\.cell\\(&rtdb_value::id::EntityId::Binary\\(row_key\\.to_vec\\(\\)\\), Some\\(&locality\\)\\)[\\s\\S]*?Ok\\(row_cell_at_head\\(head, &row\\.table, &row\\.row_key\\)\\?\\.coordinate\\(\\)\\.unwrap_or\\(0\\)\\)",
+        "pending dues authorize the captured row before collecting a page": "if !self\\.row_visible\\(shard, &row\\.row\\)\\.await\\? \\{ continue; \\}\\s*rows\\.push\\(list\\(shard, row\\)\\);",
+        "suspended pending dues authorize the captured row before collecting a page": "if !self\\.row_visible\\(shard, &row\\.row\\)\\.await\\? \\{ continue; \\}\\s*visible_deferred\\.push\\(list\\(shard, row\\)\\);",
+        "a watermark advances only to the last disclosed row": "let watermark = rows\\.last\\(\\)\\.map\\(\\|last\\| PendingWatermark \\{ cut: position, after: last\\.row\\.key\\(\\) \\}\\);",
+        "paging context binds scope and masks independently of raw progress": "digest\\.update\\(self\\.scope\\.reader\\.read_fingerprint\\(\\)\\);\\s*digest\\.update\\(self\\.head\\.incarnation_at\\(self\\.head\\.cut\\(\\)\\.basis\\.position\\(\\)\\)\\.to_be_bytes\\(\\)\\);\\s*digest\\.update\\(self\\.head\\.erasure_fingerprint\\(\\)\\);"
       }
     },
     {
@@ -37,7 +41,11 @@
       "require": {
         "a pending selection binds its coordinate window and a watermark with it (R78)": "digest\\.update\\(window\\.end\\(\\)\\.to_be_bytes\\(\\)\\);",
         "a pending selection binds its owner, and a watermark with it (R78)": "digest\\.update\\(owner\\.0\\.to_be_bytes\\(\\)\\);",
-        "a watermark is read back only under the selection it was issued for (R78)": "if\\ \\&watermark\\.selection_digest\\ !=\\ binding\\ \\|\\|\\ watermark\\.after\\.is_empty\\(\\)\\ \\{\\ return\\ Err\\(invalid_cursor\\(\\)\\);\\ \\}"
+        "a watermark is read back only under the selection it was issued for (R78)": "if\\ \\&watermark\\.selection_digest\\ !=\\ binding\\ \\|\\|\\ watermark\\.after\\.is_empty\\(\\)\\ \\{\\ return\\ Err\\(invalid_cursor\\(\\)\\);\\ \\}",
+        "a pending continuation or watermark is opened only through its authenticated envelope": "let payload = tokens\\.open_pending_dues\\(bytes\\)\\.await\\.map_err\\(\\|_\\| reopen_pending_dues\\(\\)\\)\\?;",
+        "a pending continuation or watermark leaves through its authenticated envelope": "\\.seal_pending_dues\\(&payload\\)\\.map\\(Bytes::from\\)",
+        "pending due delivery confirms both the capture and the admitted reader scope": "capture\\.check_delivery\\(\\)\\.await\\.map_err\\(capture_error\\)\\?;\\s*if self\\.sealed_read_scope\\(database\\)\\.await\\? != \\(pool, reader_scope\\)",
+        "pending due tickets are signed only from the projected page": "for due in page\\.rows \\{\\s*dues\\.push\\(watch\\.wire_row_due\\(&self\\.heads, &self\\.principal, due, page\\.lineage\\)\\?\\);"
       }
     },
     {

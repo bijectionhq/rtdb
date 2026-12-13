@@ -3,6 +3,8 @@
 const POOL: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.test/pool", rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound));
 
 mod fixtures;
+#[path = "flight_support/multi.rs"]
+mod serving_fixture;
 
 use rtdb_trust::rights::{Right, RightSet};
 use rtdb_value::labels::DecisionVisibility;
@@ -48,6 +50,56 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 use uuid::Uuid;
+
+#[derive(Debug)]
+struct DirectoryIngress;
+
+#[async_trait::async_trait]
+impl rtdb_adapter_server::data::adapter::AdapterIngress for DirectoryIngress {
+    fn pool(&self) -> &str { "pool" }
+
+    async fn reader(
+        &self, _: &str, _: &Principal, _: rtdb_grpc::origin::RequestOrigin, _: rtdb_database::ReplicaRead,
+    ) -> Result<rtdb_adapter_server::data::adapter::ReaderTarget> {
+        panic!("directory reads use the shared heads route")
+    }
+
+    async fn writer(
+        &self, _: &str, _: &Principal, _: rtdb_grpc::origin::RequestOrigin, _: rtdb_adapter_server::data::adapter::WriterPurpose,
+    ) -> Result<rtdb_adapter_server::data::adapter::WriterTarget> {
+        panic!("directory reads use the shared heads route")
+    }
+}
+
+async fn serve_directory(
+    heads: Arc<NodeHeads>, grants: &[(&str, rtdb_auth::PolicyGrant)],
+) -> (serving_fixture::Running, rtdb_adapter_api::DataClient<tonic::transport::Channel>) {
+    use rtdb_adapter_server::data::service::{DataRoutes, PoolData};
+    use rtdb_flight_sql::{FlightPorts, FlightTransport};
+
+    let password = PasswordHash::bcrypt("secret").unwrap();
+    let auth = AuthConfig::UserList {
+        users: grants.iter().map(|(name, _)| ((*name).into(), password.clone())).collect(),
+        rules: vec![MethodRule::any(Method::Password)],
+        grants: grants.iter().map(|(name, grant)| ((*name).into(), [("orders".into(), grant.clone())].into())).collect(),
+    };
+    let data = DataRoutes::Pool(PoolData { ingress: Arc::new(DirectoryIngress), heads, successor: None });
+    let running = serving_fixture::Running::start_with_grpc(
+        None, FlightTransport::default(), FlightPorts::default(),
+        serving_fixture::Grpc { data: Some(data), auth: Some(auth), ..Default::default() }, &[],
+    ).await;
+    let channel = tonic::transport::Channel::from_shared(format!("http://{}", running.server.address())).unwrap()
+        .connect().await.unwrap();
+    (running, rtdb_adapter_api::DataClient::new(channel))
+}
+
+fn directory_request<T>(user: &str, message: T) -> tonic::Request<T> {
+    use base64::Engine;
+    let mut request = tonic::Request::new(message);
+    let basic = base64::engine::general_purpose::STANDARD.encode(format!("{user}:secret"));
+    request.metadata_mut().insert("authorization", format!("Basic {basic}").parse().unwrap());
+    request
+}
 
 struct CellLogs(fixtures::cell_logs::CellLogs);
 
@@ -1103,11 +1155,106 @@ async fn speculative_delivery_refuses_a_capture_below_a_new_live_floor() {
 }
 
 #[tokio::test]
+async fn configured_read_cannot_open_governed_census_or_footprint_evidence() {
+    use rtdb_format::census::{CensusGroup, CensusRegister};
+    use rtdb_value::{labels::{LabelScope, Visibility}, place::Selector};
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = HostedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let registers = Registers::in_memory();
+    let db = Db(Uuid::from_u128(24));
+    register_database(&registers, "orders", db).await;
+    let private = TableName::new("app", "private_rows").unwrap();
+    let group = |name: &str, table: TableName| CensusGroup {
+        name: name.into(), table: table.table_ref(), selector: Selector::Family(PLACE.to_vec()),
+    };
+    let census = CensusRegister::new(1, vec![group("private", private.clone()), group("public", table())]).unwrap();
+    cell.logs().bear(db.0, &fixtures::lineage::empty_birth(census)).await.unwrap();
+    let writer = cell.writer(db.0, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let adapter::Mutation::Define(mut def) = define() else { unreachable!() };
+    def.table = private.clone();
+    let mut hidden = put(b"private", b"secret", b"private-unit");
+    let adapter::Mutation::Put { table: target, .. } = &mut hidden else { unreachable!() };
+    *target = private;
+    clock.store(120, Ordering::SeqCst);
+    let (receipt, _) = writer.adapter_submit(epoch, [4; 32], adapter::Submit {
+        database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(*db.0.as_bytes())).bytes(),
+        within: None, retry_key: vec![8; 16], guards: vec![], alternative: None,
+        ops: vec![
+            define(), adapter::Mutation::DefineGoverned { def, visibility: Visibility { column: "value".into() } },
+            put(b"public", b"visible", b"public-unit"), hidden,
+        ],
+    }, adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    assert!(matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })));
+    writer.park().await.unwrap();
+    drop(writer);
+
+    let pool = Pool::new("pool");
+    let logs = Arc::new(CellLogs(cell.logs().clone()));
+    let current = logs.of(&pool).await.unwrap().database(db.0).head().await.unwrap().version.0;
+    let runtime = rtdb_host::database_runtime::install();
+    let heads = NodeHeads::new(HeadAccess::new(registers, logs, None, Cell::new("cell")), None, runtime.cut_verifier(), runtime.frame_facts());
+    let grant = rtdb_auth::PolicyGrant::scoped(RightSet::only(Right::Read), LabelScope::default());
+    let (running, mut client) = serve_directory(heads, &[("reader", grant)]).await;
+    let id = Bytes::copy_from_slice(db.0.as_bytes());
+    let absent = Bytes::copy_from_slice(Uuid::from_u128(999).as_bytes());
+    let expected = proto::Refusal::new(Reason::Unauthorized(Default::default()), proto::RefusalEffect::NotApplied);
+    let reply = client.logical_census(directory_request("reader", proto::LogicalCensusRequest {
+        databases: [id.clone(), absent].into_iter().map(|database_id| proto::LogicalCensusQuery {
+            database_id, expected_head_version: current,
+        }).collect(),
+    })).await.unwrap().into_inner();
+    let Some(proto::logical_census_reply::Outcome::Read(censuses)) = reply.outcome else { panic!("{reply:?}") };
+    assert_eq!(censuses.databases.len(), 2);
+    for entry in censuses.databases {
+        assert_eq!(entry.outcome, Some(proto::logical_census_entry::Outcome::Refusal(expected.clone())));
+    }
+    let reply = client.retained_footprint(directory_request("reader", proto::RetainedFootprintRequest {
+        databases: vec![proto::HeadQuery { database_id: id.clone(), incarnation_name: None }],
+    })).await.unwrap().into_inner();
+    let Some(proto::retained_footprint_reply::Outcome::Read(footprints)) = reply.outcome else { panic!("{reply:?}") };
+    assert_eq!(footprints.databases[0].outcome, Some(proto::retained_footprint_entry::Outcome::Refusal(expected.clone())));
+    let reply = client.retained_floor(directory_request("reader", proto::RetainedFloorRequest { database_id: id.clone() }))
+        .await.unwrap().into_inner();
+    assert_eq!(reply.outcome, Some(proto::retained_floor_reply::Outcome::Refusal(expected.clone())));
+    let reply = client.restorable_floors(directory_request("reader", proto::RestorableFloorsRequest { database_id: id }))
+        .await.unwrap().into_inner();
+    assert_eq!(reply.outcome, Some(proto::restorable_floors_reply::Outcome::Refusal(expected)));
+    running.stop().await;
+}
+
+#[tokio::test]
 #[cfg(feature = "shard")]
 async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_rows() {
     use rtdb_cell::grant_roots::{GrantRoots, GrantSource};
-use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
+    use rtdb_fold_persisted::row_deadlines::RowDeadlineIndex;
     use rtdb_history::row_deadline::RowAddress;
+    use rtdb_value::labels::{LabelScope, Visibility};
+    use proto::pending_row_dues_reply::Outcome;
+    use proto::pending_row_dues_page::Remainder;
+
+    fn page(reply: proto::PendingRowDuesReply) -> proto::PendingRowDuesPage {
+        match reply.outcome {
+            Some(Outcome::Page(page)) => page,
+            outcome => panic!("expected pending dues page, received {outcome:?}"),
+        }
+    }
+
+    fn key(due: &proto::RowDueEvent) -> &[u8] {
+        &due.address.as_ref().unwrap().row_key
+    }
+
+    fn reopens(reply: proto::PendingRowDuesReply) {
+        let expected = proto::Refusal::new(
+            Reason::CursorExpired(proto::refusal::CursorExpired { floor: None, restores: None }),
+            proto::RefusalEffect::NotApplied,
+        );
+        assert_eq!(reply.outcome, Some(Outcome::Refusal(expected)));
+    }
     use rtdb_adapter_server::cell::row_due::RowDueStatement;
     use rtdb_crypto::signed::Signed;
     use rtdb_trust::capability::Attestation;
@@ -1139,31 +1286,66 @@ use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
     cell.create(db.0).await;
     let writer = cell.writer(db.0, 1).await;
     let epoch = writer.adapter_writer().await.unwrap().epoch;
-    let table = rtdb_value::id::TableRef::new("app", "rows");
+    let table = table().table_ref();
+    let governed = TableName::new("app", "regulated").unwrap();
+    let adapter::Mutation::Define(mut definition) = define() else { unreachable!() };
+    definition.table = governed.clone();
+    let labels: [(&[u8], Option<&[u8]>); 6] = [
+        (b"0-hidden", Some(b"b")), (b"1-allowed", Some(b"a")), (b"2-hidden", Some(b"b")),
+        (b"3-allowed", Some(b"a")), (b"4-hidden", Some(b"b")), (b"5-missing", None),
+    ];
+    let mut ops = vec![
+        define(),
+        adapter::Mutation::DefineGoverned { def: definition, visibility: Visibility { column: "value".into() } },
+        put(b"seat", b"standing", b"unit-seat"),
+        put(b"seat-2", b"standing", b"unit-seat-2"),
+    ];
+    for (id, label) in labels {
+        let mut op = put(id, label.unwrap_or_default(), id);
+        let adapter::Mutation::Put { table, row } = &mut op else { unreachable!() };
+        *table = governed.clone();
+        if label.is_none() { row.columns.clear(); }
+        ops.push(op);
+    }
     clock.store(120, Ordering::SeqCst);
-    writer.adapter_submit(epoch, [4; 32], adapter::Submit {
+    let (receipt, _) = writer.adapter_submit(epoch, [4; 32], adapter::Submit {
         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(*db.0.as_bytes())).bytes(),
         within: None,
         retry_key: vec![9; 16], guards: vec![], alternative: None,
-        ops: vec![define(), put(b"seat", b"standing", b"unit-seat")],
+        ops,
     }, adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    assert!(matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })));
     writer.park().await.unwrap();
     drop(writer);
 
     let log = logs.of(&pool).await.unwrap().database(db.0);
     let memory = MemoryBudget::new(1 << 20);
-    let row = RowAddress { table, row_key: b"seat".to_vec() };
+    let row = RowAddress { table: table.clone(), row_key: b"seat".to_vec() };
     let fired_event = Uuid::from_u128(32);
     let armed_event = Uuid::from_u128(33);
-    {
-        let index = RowDeadlineIndex::new(registers.shared().objects(), &memory, &pool, db);
+    let index = RowDeadlineIndex::new(registers.shared().objects(), &memory, &pool, db);
+    let mut rows = vec![(row.clone(), fired_event), (RowAddress { table: table.clone(), row_key: b"seat-2".to_vec() }, Uuid::from_u128(40))];
+    for (index, (id, _)) in labels.into_iter().enumerate() {
+        rows.push((RowAddress { table: governed.table_ref(), row_key: id.to_vec() }, Uuid::from_u128(41 + index as u128)));
+    }
+    let mut entries = std::collections::BTreeMap::new();
+    for (row, event) in &rows {
         let mut slots = Slots::default();
-        slots.edit("ready", Edit::Set { at_micros: 10_000 }, || fired_event).unwrap();
-        slots.edit("future", Edit::Set { at_micros: 20_000 }, || armed_event).unwrap();
-        let armed = index.stage_rows(RowDeadlineRoots::default(), [(row.clone(), slots)].into()).await.unwrap();
-        let before = log.compare_row_deadline_roots(log.head().await.unwrap(), armed).await.unwrap();
-        let (fired, _) = index.stage_fire(armed, row, "ready", fired_event, 10_000).await.unwrap().unwrap();
-        log.compare_row_deadline_roots(before, fired).await.unwrap();
+        slots.edit("ready", Edit::Set { at_micros: 10_000 }, || *event).unwrap();
+        if *event == fired_event {
+            slots.edit("future", Edit::Set { at_micros: 20_000 }, || armed_event).unwrap();
+        }
+        entries.insert(row.clone(), slots);
+    }
+    let armed = index.stage_rows(RowDeadlineRoots::default(), entries).await.unwrap();
+    let mut version = log.compare_row_deadline_roots(log.head().await.unwrap(), armed).await.unwrap();
+    let mut roots = armed;
+    let (later_hidden, later_event) = rows.iter().find(|(row, _)| row.row_key == b"4-hidden").unwrap().clone();
+    for (row, event) in rows {
+        if row == later_hidden { continue; }
+        let (fired, _) = index.stage_fire(roots, row, "ready", event, 10_000).await.unwrap().unwrap();
+        version = log.compare_row_deadline_roots(version, fired).await.unwrap();
+        roots = fired;
     }
 
     let source = GrantSource::new(registers.shared().clone(), rtdb_store::register::Cell::new("cell"), pool.clone());
@@ -1195,12 +1377,75 @@ use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
     let request = proto::PendingRowDuesRequest {
         database_id: Bytes::copy_from_slice(db.0.as_bytes()), range: None, continuation: None, limit: 1, writer_epoch: None, ..Default::default()
     };
-    let principal = reader(&["orders"]).await;
-    let backend = route().bind(principal.clone(), None);
-    let response = rtdb_adapter_server::protocol::verbs::pending_row_dues(&backend, request.clone()).await.unwrap();
-    let Some(proto::pending_row_dues_reply::Outcome::Page(open)) = response.outcome else {
-        panic!("expected pending row dues page");
+    let read = RightSet::only(Right::Read);
+    let protected = read.with(Right::ReadProtected);
+    let (running, mut client) = serve_directory(route(), &[
+        ("public", rtdb_auth::PolicyGrant::rights(read)),
+        ("label-a", rtdb_auth::PolicyGrant::scoped(protected, LabelScope { read: [b"a".to_vec()].into(), ..Default::default() })),
+        ("full", rtdb_auth::PolicyGrant::rights(protected)),
+    ]).await;
+    let public = page(client.pending_row_dues(directory_request("public", request.clone())).await.unwrap().into_inner());
+    assert_eq!(key(&public.dues[0]), b"seat");
+    assert!(public.through.is_none() && public.sealed.is_none() && !public.terminal && public.last_restore.is_none());
+    let Some(Remainder::Continuation(public_cursor)) = public.remainder else { panic!("second public due"); };
+    let allowed = page(client.pending_row_dues(directory_request("label-a", request.clone())).await.unwrap().into_inner());
+    assert_eq!(key(&allowed.dues[0]), b"1-allowed");
+    assert!(allowed.through.is_none() && allowed.sealed.is_none() && !allowed.terminal && allowed.last_restore.is_none());
+    let Some(Remainder::Continuation(label_cursor)) = allowed.remainder else { panic!("second allowed due"); };
+    let watermark = allowed.watermark.unwrap();
+    for opaque in [&label_cursor, &watermark] {
+        for (address, event) in [(&later_hidden, later_event), (&row, fired_event)] {
+            assert!(!opaque.windows(address.row_key.len()).any(|bytes| bytes == address.row_key));
+            assert!(!opaque.windows(16).any(|bytes| bytes == event.as_bytes()));
+        }
+        assert!(!opaque.windows(b"1-allowed".len()).any(|bytes| bytes == b"1-allowed"));
+    }
+
+    let (fired, _) = index.stage_fire(roots, later_hidden, "ready", later_event, 10_000).await.unwrap().unwrap();
+    log.compare_row_deadline_roots(version, fired).await.unwrap();
+    let resume = |continuation, watermark| proto::PendingRowDuesRequest { continuation, watermark, ..request.clone() };
+    let public_two = page(client.pending_row_dues(directory_request("public", resume(Some(public_cursor), None)))
+        .await.unwrap().into_inner());
+    assert_eq!(key(&public_two.dues[0]), b"seat-2");
+    assert!(matches!(public_two.remainder, Some(Remainder::Complete(_))));
+    for (cursor, mark) in [(Some(label_cursor.clone()), None), (None, Some(watermark.clone()))] {
+        let next = page(client.pending_row_dues(directory_request("label-a", resume(cursor.clone(), mark.clone())))
+            .await.unwrap().into_inner());
+        assert_eq!(key(&next.dues[0]), b"3-allowed");
+        assert!(matches!(next.remainder, Some(Remainder::Complete(_))));
+        reopens(client.pending_row_dues(directory_request("public", resume(cursor, mark))).await.unwrap().into_inner());
+    }
+    let restricted_range = proto::PendingRowDuesRequest {
+        range: Some(proto::KeyRange {
+            table: Some(proto::Table { schema: "app".into(), name: "regulated".into() }),
+            start: Bytes::from_static(b"4-hidden"), end: None,
+        }), ..request.clone()
     };
+    let empty = page(client.pending_row_dues(directory_request("label-a", restricted_range)).await.unwrap().into_inner());
+    assert!(empty.dues.is_empty() && empty.watermark.is_none() && empty.through.is_none());
+    assert!(matches!(empty.remainder, Some(Remainder::Complete(_))));
+
+    let writer = cell.writer(db.0, 2).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    clock.store(130, Ordering::SeqCst);
+    let (receipt, _) = writer.adapter_submit(epoch, [4; 32], adapter::Submit {
+        database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(*db.0.as_bytes())).bytes(),
+        within: None, retry_key: vec![10; 16], guards: vec![], alternative: None,
+        ops: vec![erase(b"4-hidden")],
+    }, adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    assert!(matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })));
+    writer.park().await.unwrap();
+    drop(writer);
+    reopens(client.pending_row_dues(directory_request("label-a", resume(Some(label_cursor), None))).await.unwrap().into_inner());
+    reopens(client.pending_row_dues(directory_request("label-a", resume(None, Some(watermark)))).await.unwrap().into_inner());
+
+    let request = proto::PendingRowDuesRequest {
+        range: Some(proto::KeyRange {
+            table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
+            start: Bytes::from_static(b"seat"), end: Some(Bytes::from_static(b"seat-2")),
+        }), ..request.clone()
+    };
+    let open = page(client.pending_row_dues(directory_request("full", request.clone())).await.unwrap().into_inner());
     assert!(!open.terminal);
     assert!(open.last_restore.is_none());
     assert_eq!(open.dues.len(), 1);
@@ -1221,7 +1466,7 @@ use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
     log.seal(parked.version, Next::End(Ending::Split { successors, expected_end: through })).await.unwrap();
     let decision = TerminalDecision {
         cause: TerminalCause::Split { children, source: None },
-        expected: TerminalCut { position: through.0, time_micros: Some(120) },
+        expected: TerminalCut { position: through.0, time_micros: Some(130) },
         capture_digest: [9; 32], retain_for: 1_000,
     };
     let retain_until = Timestamp(1_000_000_000);
@@ -1229,11 +1474,10 @@ use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
         pool: pool.clone(), name: "orders".into(), record: TerminalRecord::Sealed(decision), retain_until: Some(retain_until),
     }).await.unwrap();
     cell.logs().set_time(500_000_000);
-    let backend = route().bind(principal.clone(), None);
-    let response = rtdb_adapter_server::protocol::verbs::pending_row_dues(&backend, request.clone()).await.unwrap();
-    let Some(proto::pending_row_dues_reply::Outcome::Page(frozen)) = response.outcome else {
-        panic!("expected frozen pending row dues page");
-    };
+    let frozen = page(client.pending_row_dues(directory_request("full", request.clone())).await.unwrap().into_inner());
+    let filtered = page(client.pending_row_dues(directory_request("public", request.clone())).await.unwrap().into_inner());
+    assert_eq!(key(&filtered.dues[0]), b"seat");
+    assert!(filtered.through.is_none() && filtered.sealed.is_none() && !filtered.terminal && filtered.last_restore.is_none());
     assert!(frozen.terminal);
     assert_eq!(frozen.through.unwrap().position, through.0);
     assert_eq!(frozen.sealed.unwrap().kind, i32::from(proto::SealKind::Exact));
@@ -1243,10 +1487,9 @@ use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
     assert_eq!(frozen.dues[0].lineage_id, pending.lineage_id);
 
     cell.logs().set_time(retain_until.0 + 1_000_000);
-    let backend = route().bind(principal, None);
-    let response = rtdb_adapter_server::protocol::verbs::pending_row_dues(&backend, request).await.unwrap();
-    assert!(matches!(response.outcome, Some(proto::pending_row_dues_reply::Outcome::Refusal(refusal))
-        if matches!(refusal.reason, Some(Reason::Gone(_)))));
+    let response = client.pending_row_dues(directory_request("full", request)).await.unwrap().into_inner();
+    assert!(matches!(response.outcome, Some(Outcome::Refusal(refusal)) if matches!(refusal.reason, Some(Reason::Gone(_)))));
+    running.stop().await;
 }
 
 #[tokio::test]

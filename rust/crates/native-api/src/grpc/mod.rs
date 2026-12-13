@@ -14,7 +14,7 @@ pub mod replica;
 pub mod session_service;
 
 pub use client::NativeClient;
-pub use replica::{ExactReplicaAttachment, ExactReplicaRead, ExactReplicaResolver};
+pub use replica::{ExactReplicaAttachment, ExactReplicaRead, ExactReplicaResolver, ExactReplicaTarget};
 pub use session_service::{MAX_MESSAGE_BYTES, NativeCall, NativeService, Output};
 
 use rtdb_value::error::Anomaly;

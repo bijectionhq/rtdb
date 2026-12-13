@@ -1382,6 +1382,7 @@ impl DataService {
         Ok(Response::new(run(&admitted, verbs::pending_row_dues(&backend, body), RefusalEffect::NotApplied).await??))
     }
 
+    // The shared heads route admits ReadFootprint against each exact target before opening its operational projection.
     async fn retained_footprint(&self, request: Request<proto::RetainedFootprintRequest>) -> Result<Response<proto::RetainedFootprintReply>, Status> {
         self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;

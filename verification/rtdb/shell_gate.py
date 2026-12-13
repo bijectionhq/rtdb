@@ -2590,6 +2590,11 @@ class ShellTests(unittest.TestCase):
 
     def test_pending_dues_scope(self):
         """R78: an owner-scoped, coordinate-windowed pending-dues read resumes from a watermark at any cut."""
+        self.check_rejected_replacements(
+            "fired-row-dues", "pending due disclosure uses the selected owner image and its captured reader scope",
+            "row_is_visible(head, &handle.files(), row, Some(self.scope.reader)).await",
+            ("row_is_visible(head, &handle.files(), row, None).await",),
+        )
         for law, original, mutants in (
             ("a pending read reads only the owner its scope names, so one owner's pass neither waits for nor expires on another's (R78)",
              "let shards = self.shard_deadlines(reader, &placement, scope.owner).await?;",
@@ -2598,13 +2603,13 @@ class ShellTests(unittest.TestCase):
              "let cursor_root = pending_cursor_root(home_roots, &shard_roots, suspended);",
              ("let cursor_root = pending_cursor_root(Some(read.roots), &shard_roots, suspended);",)),
             ("only a continuation is bound to its cut and roots; a watermark resumes at any cut (R78)",
-             "if let Some(PendingResume::Cursor(position)) = &resume",
-             ("if let Some(PendingResume::Cursor(position) | PendingResume::Watermark(position)) = &resume",)),
+             "if raw_progress && let Some(PendingResume::Cursor(position)) = &resume",
+             ("if raw_progress && let Some(PendingResume::Cursor(position) | PendingResume::Watermark(position)) = &resume",)),
             ("a restore folded above a watermark's cut is reported, not resumed over (R78)",
-             "if let Some(resumed_cut) = resumed_cut && let Some(mark) = last_restore && mark.at > rtdb_value::coord::Version(resumed_cut) {",
+             "if raw_progress && let Some(resumed_cut) = resumed_cut && let Some(mark) = last_restore && mark.at > rtdb_value::coord::Version(resumed_cut) {",
              ("if false && let Some(mark) = last_restore && mark.at > resumed_cut {",)),
             ("a due outside the scope's coordinate window is skipped before it is judged (R78)",
-             "if !scope.admits_coordinate(due_coordinate(&head, &row.row)?) { continue; }",
+             "if !scope.admits_coordinate(due_coordinate(head, &row.row)?) { continue; }",
              ("if false { continue; }",)),
             ("a due fired by a suspended write's armed deadline obeys the same coordinate window (R78)",
              "if !scope.admits_coordinate(coordinate) { return Ok(false); }",
@@ -2630,6 +2635,27 @@ class ShellTests(unittest.TestCase):
             ("a pending read resumes from a continuation or a watermark, never both (R78)",
              "require(request.continuation.is_none() || request.watermark.is_none(),",
              ("require(true,",)),
+            ("pending dues authorize the captured row before collecting a page",
+             "if !self.row_visible(shard, &row.row).await? { continue; }\n                    rows.push",
+             ("rows.push",)),
+            ("suspended pending dues authorize the captured row before collecting a page",
+             "if !self.row_visible(shard, &row.row).await? { continue; }\n                visible_deferred.push",
+             ("visible_deferred.push",)),
+            ("a watermark advances only to the last disclosed row",
+             "after: last.row.key() }",
+             ("after: FiredKey::from_bytes(vec![]) }",)),
+            ("paging context binds scope and masks independently of raw progress",
+             "digest.update(self.head.erasure_fingerprint());",
+             ("digest.update(self.head.cut().basis.position().to_be_bytes());",)),
+            ("a pending continuation or watermark is opened only through its authenticated envelope",
+             "let payload = tokens.open_pending_dues(bytes).await.map_err(|_| reopen_pending_dues())?;",
+             ("let payload = bytes.to_vec();",)),
+            ("a pending continuation or watermark leaves through its authenticated envelope",
+             ".seal_pending_dues(&payload).map(Bytes::from)",
+             (".encode_pending_dues(&payload).map(Bytes::from)",)),
+            ("pending due tickets are signed only from the projected page",
+             "for due in page.rows {",
+             ("for due in traversal.rows {",)),
         ):
             self.check_rejected_replacements("pending-dues-scope", law, original, mutants)
 
@@ -18165,7 +18191,7 @@ class ShellTests(unittest.TestCase):
             ("a pending-dues page reads home's database and every owning shard database (SHARD-v2 R12)",
              ".chain(shards.iter().map(|held| (held.shard, held.db, held.roots)))", ".chain(std::iter::empty())"),
             ("a fired slot is listed only from the database of the shard that owns its row's place now, never from a giver's stale copy (SHARD-v2 R12)",
-             "if !holders_of(&head, database, &row.row)?.holds(shard) { continue; }", ""),
+             "if !holders_of(head, database, &row.row)?.holds(shard) { continue; }", ""),
             ("a pending-dues cursor binds every owning database's roots (SHARD-v2 R12)",
              "pending_cursor_root(home_roots, &shard_roots, suspended)", "pending_cursor_root(home_roots, &[], suspended)"),
             ("a row's pending slot is read at the database of the shard that owns its place now (SHARD-v2 R12)",
@@ -25730,6 +25756,8 @@ class ShellTests(unittest.TestCase):
         for law, original, mutants in (
             (bounds, "row_key: vec![0; MAX_ROW_DEADLINE_KEY_BYTES],",
              ("row_key: vec![1; MAX_ROW_DEADLINE_KEY_BYTES],", "row_key: vec![0; 128],")),
+            (bounds, "let overhead = rtdb_database::read_tokens::PENDING_DUES_TOKEN_OVERHEAD + 1;",
+             ("let overhead = 0;",)),
             (admission, "bytes.len() <= cursor_bytes", ("bytes.len() <= 256", "bytes.len() < cursor_bytes")),
             (admission, "bytes.len() <= watermark_bytes", ("bytes.len() <= 256", "bytes.len() < watermark_bytes")),
         ):

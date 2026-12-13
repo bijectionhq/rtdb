@@ -207,10 +207,18 @@ fn sealed_restore_from_singleton(
 
 /// A principal that may read the databases named in `grants` and no others.
 pub(super) async fn reader(grants: &[&str]) -> Arc<Principal> {
+    configured_reader(grants, rtdb_auth::PolicyGrant::rights(RightSet::only(Right::Read))).await
+}
+
+async fn footprint_reader(grants: &[&str]) -> Arc<Principal> {
+    configured_reader(grants, rtdb_auth::PolicyGrant::rights(RightSet::only(Right::Read).with(Right::ReadFootprint))).await
+}
+
+async fn configured_reader(grants: &[&str], grant: rtdb_auth::PolicyGrant) -> Arc<Principal> {
     let auth = Authenticator::open(AuthConfig::UserList {
         users: [("reader".into(), PasswordHash::bcrypt("secret").unwrap())].into(),
         rules: vec![MethodRule::any(Method::Password)],
-        grants: [("reader".into(), grants.iter().map(|name| (name.to_string(), rtdb_auth::PolicyGrant::rights(RightSet::only(Right::Read)))).collect())].into(),
+        grants: [("reader".into(), grants.iter().map(|name| (name.to_string(), grant.clone())).collect())].into(),
     }, MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), None).await.unwrap();
     auth.authenticate_trusted("reader").unwrap()
 }
@@ -554,7 +562,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     let roots = GrantRoots::new(store, Cell::new("cell"));
     roots.apply(1, RootTransition::Register {
         id: root_id.clone(),
-        ceiling: RootCeiling { coverage: coverage.clone(), rights },
+        ceiling: RootCeiling { coverage: coverage.clone(), rights: rights.with(Right::Read) },
         rule: RootRule::Single { key: PublicKey::from_spki(key.spki()).unwrap() },
     }).await.unwrap();
     let watch = fixture.heads.pool_watch.get().unwrap();
@@ -568,7 +576,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
         root_version: 1,
         parent_digest: [0; 32],
         subject_key: KeyDigest::from([7; 32]),
-        coverage,
+        coverage: coverage.clone(),
         rights,
         expires_at: rtdb_value::timestamp::Timestamp(now.0 + DUE_TICKET_MICROS),
         access: None,
@@ -643,6 +651,28 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
         if changed.current_head_version == current && changed.held.is_none()
             && changed.register_version == 1 && changed.register_digest.len() == 32
             && changed.current_cut == Some(proto::Cut { database_id: query(allowed).database_id, position: 0, time_micros: None })));
+    let read_only = Leaf { rights: RightSet::only(Right::Read), ..leaf };
+    let signed = Signed::sign(&read_only, key.signer().as_ref()).unwrap();
+    let raw = Chain::single_leaf(read_only.cell.clone(), read_only.root.clone(), 1, signed).unwrap().encode_cbor();
+    let configured = footprint_reader(&["orders"]).await;
+    let beside = auth.admit_capability_chain(
+        &raw, rtdb_crypto::ConnectionProof::Keyed([7; 32]),
+        rtdb_auth::ChainBearer::Account(configured.account().unwrap().clone()), &watch.roots, wall_now,
+    ).unwrap();
+    let empty_labels = configured_reader(&["orders"], rtdb_auth::PolicyGrant::scoped(
+        RightSet::only(Right::Read), rtdb_value::labels::LabelScope::default(),
+    )).await;
+    let not_applied = proto::Refusal::new(Reason::Unauthorized(Default::default()), crate::protocol::RefusalEffect::NotApplied);
+    for denied_principal in [beside, empty_labels] {
+        let denied = route.bind(denied_principal, None);
+        let census = denied.logical_census(vec![lookup(allowed, current)]).await.unwrap();
+        assert_eq!(census[0].outcome, Some(CensusOutcome::Refusal(not_applied.clone())));
+        let footprint = denied.retained_footprint(vec![footprint_query(allowed)]).await.unwrap();
+        assert_eq!(footprint[0].outcome, Some(Outcome::Refusal(not_applied.clone())));
+        let id = DatabaseId(allowed.0.into_bytes());
+        assert_eq!(denied.retained_floor(id).await, Err(Reason::Unauthorized(Default::default())));
+        assert_eq!(denied.restorable_floors(id).await, Err(Reason::Unauthorized(Default::default())));
+    }
     let backend = route.bind(principal, None);
     assert_eq!(route.grant_roots(&Pool::new("pool")).unwrap().version, 1);
     assert_eq!(backend.heads(vec![DatabaseId(allowed.0.into_bytes()).into()]).await.unwrap()[0].head, Some(refused(Reason::Unauthorized(Default::default()))));
@@ -2083,7 +2113,7 @@ async fn heads_returns_fence_backed_evidence_that_cannot_anchor_a_batch() {
 
     use proto::{retained_footprint::BoundReason, retained_footprint_entry::Outcome, work_bound::Bound};
     let route = fixture.heads.clone();
-    let answer = route.bind(reader(&["parked"]).await, None).retained_footprint(vec![footprint_query(db)]).await.unwrap();
+    let answer = route.bind(footprint_reader(&["parked"]).await, None).retained_footprint(vec![footprint_query(db)]).await.unwrap();
     let Some(Outcome::Footprint(footprint)) = &answer[0].outcome else { panic!("{answer:?}") };
     assert_eq!(footprint.head_version, parked.version.0);
     assert_eq!(footprint.cut.as_ref().unwrap().position, at.0);
@@ -2114,7 +2144,7 @@ async fn footprint_counts_the_birth_root_and_preserves_a_quarantined_entry() {
     fixture.take();
 
     let route = fixture.heads.clone();
-    let answer = route.bind(reader(&["blank", "incident"]).await, None)
+    let answer = route.bind(footprint_reader(&["blank", "incident"]).await, None)
         .retained_footprint(vec![footprint_query(quarantined), footprint_query(denied), footprint_query(blank)]).await.unwrap();
     let [incident, private, blank] = answer.as_slice() else { panic!("{answer:?}") };
     let Some(Outcome::Footprint(incident)) = &incident.outcome else { panic!("{incident:?}") };
@@ -2160,7 +2190,7 @@ async fn footprint_counts_only_confirmed_catalog_storage_at_a_parked_cut() {
     fixture.take();
 
     let route = fixture.heads.clone();
-    let backend = route.bind(reader(&["parked"]).await, None);
+    let backend = route.bind(footprint_reader(&["parked"]).await, None);
     let answer = backend.retained_footprint(vec![footprint_query(db)]).await.unwrap();
     let Some(Outcome::Footprint(footprint)) = &answer[0].outcome else { panic!("{answer:?}") };
     assert_eq!(footprint.head_version, parked.version.0);
@@ -2588,6 +2618,14 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
         database: DatabaseId::from_slice(&query(db).database_id).unwrap(),
         expected_head_version: std::num::NonZeroU64::new(expected_version).unwrap(),
     };
+    let configured = route.bind(reader(&["moved"]).await, None);
+    let footprint = configured.retained_footprint(vec![footprint_query(moved)]).await.unwrap();
+    assert_eq!(footprint[0].outcome, Some(proto::retained_footprint_entry::Outcome::Refusal(expected_unauth_refusal.clone())));
+    let census = configured.logical_census(vec![census_query(moved)]).await.unwrap();
+    assert_eq!(census[0].outcome, Some(proto::logical_census_entry::Outcome::Refusal(expected_unauth_refusal.clone())));
+    let moved_id = DatabaseId(moved.0.into_bytes());
+    assert_eq!(configured.retained_floor(moved_id).await, Err(Reason::Unauthorized(Default::default())));
+    assert_eq!(configured.restorable_floors(moved_id).await, Err(Reason::Unauthorized(Default::default())));
 
     for principal in [&covered_by_db, &covered_by_feed, &covered_by_cell] {
         let backend = route.bind(Arc::clone(principal), None);
@@ -2924,7 +2962,7 @@ async fn retained_floor_answers_the_live_floor_and_pending_collection() {
     let id = query(db).database_id;
     let denied = fixture.heads.clone().bind(reader(&["other"]).await, None);
     assert_eq!(denied.retained_floor(DatabaseId::from_slice(&id).unwrap()).await, Err(Reason::Unauthorized(Default::default())));
-    let route = fixture.heads.clone().bind(reader(&["orders"]).await, None);
+    let route = fixture.heads.clone().bind(footprint_reader(&["orders"]).await, None);
     let reply = crate::protocol::verbs::retained_floor(&route, proto::RetainedFloorRequest { database_id: id.clone() }).await.unwrap();
     assert_eq!(reply.database_id, id);
     let Some(proto::retained_floor_reply::Outcome::Retained(retained)) = reply.outcome else { panic!("expected retained floor") };
@@ -2992,7 +3030,7 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
     }
 
     let id = query(db).database_id;
-    let route = fixture.heads.clone().bind(reader(&["orders"]).await, None);
+    let route = fixture.heads.clone().bind(footprint_reader(&["orders"]).await, None);
     let denied = fixture.heads.clone().bind(reader(&["other"]).await, None);
     assert_eq!(denied.restorable_floors(DatabaseId::from_slice(&id).unwrap()).await, Err(Reason::Unauthorized(Default::default())));
     let request = proto::HeadsRequest {

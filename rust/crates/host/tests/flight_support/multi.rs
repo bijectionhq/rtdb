@@ -72,6 +72,7 @@ pub struct Grpc {
     /// The trust roots capability chains are admitted against; absent, a capability chain is refused.
     pub trust_roots: Option<Arc<dyn rtdb_auth::TrustRootLookup>>,
     pub tls: Option<rustls::ServerConfig>,
+    pub auth: Option<AuthConfig>,
 }
 
 /// What `rtdb.v1.Rtdb` serves beside this node's catalog.
@@ -155,7 +156,10 @@ impl Running {
 
     async fn open(setup: Setup, cell: Arc<HostedCell>, ticks: Arc<TickClock>, names: Names) -> Self {
         let node_clock: Arc<dyn WallClock> = ticks.clone();
-        let auth = Authenticator::open(AuthConfig::SingleRootUser { password: setup.password.as_deref().map(Secret::new) }, MemoryBudget::new(64 << 20), node_clock.clone(), None).await.unwrap();
+        let auth_config = setup.grpc.as_ref().and_then(|grpc| grpc.auth.clone()).unwrap_or_else(|| {
+            AuthConfig::SingleRootUser { password: setup.password.as_deref().map(Secret::new) }
+        });
+        let auth = Authenticator::open(auth_config, MemoryBudget::new(64 << 20), node_clock.clone(), None).await.unwrap();
         let services = NodeServices { clock: node_clock.clone(), tracer: setup.tracer.clone(),
             ..crate::fixtures::node::local_services(Arc::new(rtdb_session::AuthenticatorRoleAuthorization(auth.clone())), auth.clone(), Arc::new(Metrics)) };
         let (node, driver) = crate::fixtures::node::open(setup.options.clone(), services).await.unwrap(); let node_task = tokio::spawn(driver.run());

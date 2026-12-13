@@ -19,6 +19,7 @@ use crate::{
 #[derive(Default)]
 pub struct HostedOptions {
     pub flight_peer: Option<Arc<dyn rtdb_flight_sql::FlightPeerVerifier>>,
+    /// The hosted native enrollment authority for database births, installations and replica instances.
     #[cfg(feature = "multi")]
     pub exact_replicas: Option<Arc<dyn rtdb_native_api::grpc::ExactReplicaResolver>>,
     /// A pool member's data routes; absent, the data service serves this node's catalog only.

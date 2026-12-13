@@ -54,6 +54,14 @@
         "a reader records back an entry a head CAS made pending after it read the head": "fired\\.forget\\(pool, &due\\)\\.await\\?;\\s+if let FiredStanding::Pending \\{ \\.\\. \\} = self\\.fired_standing\\(pool, &due\\)\\.await\\? \\{\\s+fired\\.record\\(pool, &due\\)\\.await\\?;\\s+\\}",
         "a page examines at most its scan of the selection's fired index": "let want = \\(FIRED_DEADLINE_SCAN - examined\\)\\.min\\(crate::fired_dues::LIST_PAGE\\);\\s+let entries = fired\\.row_page\\(&pool, selection, scan\\.as_ref\\(\\), want\\)\\.await\\?;"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access/row_deadlines.rs"
+      ],
+      "require": {
+        "pending due disclosure uses the selected owner image and its captured reader scope": "row_is_visible\\(head, &handle\\.files\\(\\), row, Some\\(self\\.scope\\.reader\\)\\)\\.await"
+      }
     }
   ]
 }

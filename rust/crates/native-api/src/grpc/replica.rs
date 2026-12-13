@@ -10,7 +10,7 @@ use rtdb_session::{AdmittedQuery, serving::Attachment};
 use rtdb_value::error::Result;
 use rtdb_value::timestamp::Timestamp;
 use tokio_util::sync::CancellationToken;
-use uuid::Uuid;
+pub use rtdb_session::admission::ExactReplicaTarget;
 
 #[async_trait::async_trait]
 pub trait ExactReplicaRead: Send + Sync {
@@ -55,16 +55,15 @@ impl ExactReplicaRead for Attachment {
 /// Passive handle to an enrolled warm replica serving exact-basis reads outside the writer catalog.
 #[derive(Clone)]
 pub struct ExactReplicaAttachment {
-    pub database: String,
-    pub installation: Uuid,
-    pub instance: Uuid,
+    pub target: ExactReplicaTarget,
     pub read: Arc<dyn ExactReplicaRead>,
     pub storage: DatabaseFiles,
     pub memory: Arc<MemoryBudget>,
     pub cpu: Option<rtdb_session::ReadCpuAllowance>,
 }
 
-/// The exact replicas a node enrolls: the replica serving exact reads of `database`, a database this node does not write.
+/// The node's exact replica enrollment authority.
+/// A resolution verifies the name's current birth, installation and replica instance together.
 pub trait ExactReplicaResolver: std::fmt::Debug + Send + Sync {
     fn resolve(&self, database: &str) -> Option<ExactReplicaAttachment>;
 }

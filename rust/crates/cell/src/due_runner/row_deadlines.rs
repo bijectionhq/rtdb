@@ -1282,7 +1282,7 @@ mod tests {
             let resumed = heads.pending_row_dues(&reader, pool.as_str(), db.0, PendingScope::of_rows(everything()),
                 Some(PendingResume::Watermark(watermark)), 1).await.ok().expect("a watermark resumes");
             assert_eq!(resumed.rows, page_two.rows);
-            let at = |owner, hashes| PendingScope { rows: everything(), owner, hashes };
+            let at = |owner, hashes| PendingScope { owner, hashes, ..PendingScope::of_rows(everything()) };
             let home = heads.pending_row_dues(&reader, pool.as_str(), db.0, at(Some(ShardId::HOME), None), None, 4)
                 .await.ok().expect("home's scope");
             assert_eq!(home.rows, while_suspended.rows);

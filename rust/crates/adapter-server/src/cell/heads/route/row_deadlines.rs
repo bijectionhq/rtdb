@@ -3,7 +3,7 @@ use prost::Message;
 use rtdb_cell::head_access::{PendingResume, PendingRowDuesError, PendingRowPosition, PendingScope, PendingWatermark, SealedChangesError};
 use rtdb_cell::head_access::{ArmedDeadlinePosition, Db, FiredDue, FiredDueGate, FiredDuePosition, FiredRowDue, FiredSelection, FiredTables, HeadAccess, Pool, RowDeadlineTimer};
 use rtdb_database::feeds::ExpiredRestore;
-use rtdb_value::{id::TableRef, timestamp::Timestamp};
+use rtdb_value::{id::TableRef, labels::ReaderScope, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -53,20 +53,35 @@ impl pool_watch::PoolWatch {
 impl BoundHeads {
     pub(super) async fn read_pending_row_dues(&self, request: DecodedPendingRowDues) -> Reply<PendingRowDuesResponse> {
         let database = Uuid::from_bytes(request.database.0);
-        let pool = self.sealed_changes_pool(database).await?;
+        let (pool, reader_scope) = self.sealed_read_scope(database).await?;
+        let raw_progress = reader_scope == ReaderScope::Unrestricted;
         let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
+        if watch.serving_pool() != pool { return Err(Reason::Unavailable(Empty {})); }
         let reader = self.heads.sealed_changes_reader.get().ok_or(Reason::Unavailable(Empty {}))?;
         let selection = RowRange {
             table: request.range.as_ref().and_then(|range| range.table.as_ref()),
             start: request.range.as_ref().map_or(&[], |range| range.start.as_ref()),
             end: request.range.as_ref().and_then(|range| range.end.as_deref()),
         };
-        let scope = PendingScope { rows: selection, owner: request.owner, hashes: request.place_hash };
-        let binding = selection_binding(&request, &pool, self.heads.access.cell());
-        let resume = match (request.continuation.as_deref(), request.watermark.as_deref()) {
-            (Some(bytes), _) => Some(PendingResume::Cursor(decode_cursor(bytes, &binding)?)),
-            (None, Some(bytes)) => Some(PendingResume::Watermark(decode_watermark(bytes, &binding)?)),
-            (None, None) => None,
+        let scope = PendingScope { rows: selection, owner: request.owner, hashes: request.place_hash, reader: &reader_scope };
+        let capture_error = |error| pending_capture_refusal(error, self.cut_verifier(), raw_progress);
+        let capture = self.heads.access.open_pending_row_dues(reader, &pool, database, scope).await.map_err(capture_error)?;
+        let tokens = capture.read_tokens();
+        let selection = selection_binding(&request, &pool, self.heads.access.cell());
+        let binding = Bytes::copy_from_slice(&Sha256::new_with_prefix(&selection).chain_update(capture.paging_context()).finalize());
+        let resume = if let Some(bytes) = request.continuation.as_deref().or(request.watermark.as_deref()) {
+            let payload = tokens.open_pending_dues(bytes).await.map_err(|_| reopen_pending_dues())?;
+            match payload.split_first() {
+                Some((&PENDING_CURSOR, body)) if request.continuation.is_some() => {
+                    Some(PendingResume::Cursor(decode_cursor(body, &binding).map_err(|_| reopen_pending_dues())?))
+                }
+                Some((&PENDING_WATERMARK, body)) if request.watermark.is_some() => {
+                    Some(PendingResume::Watermark(decode_watermark(body, &binding).map_err(|_| reopen_pending_dues())?))
+                }
+                _ => return Err(reopen_pending_dues()),
+            }
+        } else {
+            None
         };
         let resumed_cut = match &resume {
             Some(PendingResume::Cursor(position)) => position.cut,
@@ -74,51 +89,83 @@ impl BoundHeads {
             None => 0,
         };
         let database_id = Bytes::copy_from_slice(&request.database.0);
-        let page = match self.heads.access.pending_row_dues(reader, &pool, database, scope, resume, request.limit).await {
+        let page = match capture.page(resume, request.limit).await {
             Ok(page) => page,
             Err(PendingRowDuesError::Restored(mark)) => {
-                if self.sealed_changes_pool(database).await? != pool { return Err(Reason::Unavailable(Empty {})); }
+                capture.check_delivery().await.map_err(capture_error)?;
+                if self.sealed_read_scope(database).await? != (pool, reader_scope) { return Err(Reason::Unavailable(Empty {})); }
                 return Ok(PendingRowDuesResponse::Restored {
                     cap: mark.cap, at: mark.at, cap_time_micros: mark.cap_time_micros,
                 });
             }
-            Err(PendingRowDuesError::CursorExpired { last_restore }) => return Err(cursor_expired(
-                proto::Cut {
+            Err(PendingRowDuesError::CursorExpired { last_restore }) => {
+                capture.check_delivery().await.map_err(capture_error)?;
+                if self.sealed_read_scope(database).await? != (pool, reader_scope) { return Err(Reason::Unavailable(Empty {})); }
+                return Err(cursor_expired(proto::Cut {
                     database_id, position: resumed_cut, time_micros: None,
                 },
                 last_restore.map(|mark| ExpiredRestore {
                     cap: mark.cap.0, at: mark.at.0, cap_time: mark.cap_time_micros.map(Timestamp),
-                }),
-            )),
-            Err(PendingRowDuesError::Read(SealedChangesError::HoldExpired | SealedChangesError::Disposed | SealedChangesError::NotSealed)) => {
-                return Err(gone(GoneCause::Ended));
+                })));
             }
-            Err(PendingRowDuesError::Read(error)) => return Err(sealed_changes::sealed_error(self.cut_verifier())(error)),
+            Err(error) => return Err(capture_error(error)),
         };
-        let through = proto::Cut { database_id, position: page.cut, time_micros: page.time_micros };
-        let sealed = if page.cut == 0 { None } else { Some(sealed_exactly(page.seal, &through)?) };
+        let through = raw_progress.then_some(proto::Cut { database_id, position: page.cut, time_micros: page.time_micros });
+        let sealed = through.as_ref().filter(|cut| cut.position > 0).map(|cut| sealed_exactly(page.seal, cut)).transpose()?;
         let mut dues = Vec::with_capacity(page.rows.len());
         for due in page.rows {
             dues.push(watch.wire_row_due(&self.heads, &self.principal, due, page.lineage)?);
         }
-        if page.terminal {
-            self.heads.access.confirm_sealed_hold(reader, &pool, database).await.map_err(|error| match error {
-                SealedChangesError::HoldExpired | SealedChangesError::Disposed | SealedChangesError::NotSealed => gone(GoneCause::Ended),
-                error => sealed_changes::sealed_error(self.cut_verifier())(error),
-            })?;
-        }
-        if self.sealed_changes_pool(database).await? != pool { return Err(Reason::Unavailable(Empty {})); }
+        let issuer = if page.resume.is_some() || page.watermark.is_some() {
+            Some(tokens.issuer().await.map_err(|error| refusal(&error))?)
+        } else {
+            None
+        };
+        let seal = |tag, bytes: Bytes| -> Reply<Bytes> {
+            let mut payload = Vec::with_capacity(1 + bytes.len());
+            payload.push(tag);
+            payload.extend_from_slice(&bytes);
+            issuer.as_ref().ok_or(Reason::Unavailable(Empty {}))?
+                .seal_pending_dues(&payload).map(Bytes::from).map_err(|error| refusal(&error))
+        };
         let remainder = match page.resume {
-            Some(resume) => proto::pending_row_dues_page::Remainder::Continuation(encode_cursor(resume, binding.clone())),
+            Some(resume) => proto::pending_row_dues_page::Remainder::Continuation(
+                seal(PENDING_CURSOR, encode_cursor(resume, binding.clone()))?
+            ),
             None => proto::pending_row_dues_page::Remainder::Complete(Empty {}),
         };
         let last_restore = page.last_restore.map(|mark| proto::ChangesRestored {
             cap: Some(mark.cap.0), at: Some(mark.at.0), cap_time_micros: mark.cap_time_micros,
         });
-        let watermark = page.watermark.map(|watermark| encode_watermark(watermark, binding));
+        let watermark = page.watermark.map(|watermark| seal(PENDING_WATERMARK, encode_watermark(watermark, binding))).transpose()?;
+        if let Some(issuer) = &issuer {
+            issuer.check_readable().await.map_err(|error| refusal(&error))?;
+        }
+        capture.check_delivery().await.map_err(capture_error)?;
+        if self.sealed_read_scope(database).await? != (pool, reader_scope) { return Err(Reason::Unavailable(Empty {})); }
         Ok(PendingRowDuesResponse::Page(proto::PendingRowDuesPage {
-            through: Some(through), sealed, terminal: page.terminal, dues, remainder: Some(remainder), last_restore, watermark,
+            through, sealed, terminal: page.terminal, dues, remainder: Some(remainder), last_restore, watermark,
         }))
+    }
+}
+
+const PENDING_CURSOR: u8 = 1;
+const PENDING_WATERMARK: u8 = 2;
+
+fn reopen_pending_dues() -> Reason {
+    Reason::CursorExpired(proto::refusal::CursorExpired { floor: None, restores: None })
+}
+
+fn pending_capture_refusal(
+    error: PendingRowDuesError, verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
+    raw_progress: bool,
+) -> Reason {
+    match error {
+        PendingRowDuesError::Read(
+            SealedChangesError::HoldExpired | SealedChangesError::Disposed | SealedChangesError::NotSealed
+        ) if raw_progress => gone(GoneCause::Ended),
+        PendingRowDuesError::Read(error) if raw_progress => sealed_changes::sealed_error(verifier)(error),
+        _ => Reason::Unavailable(Empty {}),
     }
 }
 
@@ -367,6 +414,58 @@ fn invalid_cursor() -> Reason {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn pending_row_due_envelopes_authenticate_the_maximum_cursor_and_watermark() {
+        use rtdb_history::row_deadline::{MAX_ROW_DEADLINE_KEY_BYTES, RowAddress};
+
+        let database = Uuid::from_u128(71);
+        let cell = crate::test_support::hosted_cell::HostedCell::new(Arc::new(|| Timestamp(100)));
+        cell.create(database).await;
+        let handle = rtdb_database::DatabaseHandle::open(Arc::new(cell.writer(database, 1).await));
+        let tokens = handle.read_tokens();
+        let issuer = tokens.issuer().await.unwrap();
+        let row = RowAddress {
+            table: TableRef::new("x".repeat(rtdb_typed::model::MAX_NAME_BYTES), "y".repeat(rtdb_typed::model::MAX_NAME_BYTES)),
+            row_key: vec![0; MAX_ROW_DEADLINE_KEY_BYTES],
+        };
+        let after = FiredKey::new(&row, i64::MAX, Uuid::from_u128(1));
+        let binding = Bytes::from_static(&[5; 32]);
+        let wrong_scope = Bytes::from_static(&[6; 32]);
+        let cursor = PendingRowPosition {
+            root: [2; 32], cut: u64::MAX, writer_epoch: u64::MAX, terminal: true, after: after.clone(),
+        };
+        let watermark = PendingWatermark { cut: u64::MAX, after: after.clone() };
+        for (tag, body) in [
+            (PENDING_CURSOR, encode_cursor(cursor.clone(), binding.clone())),
+            (PENDING_WATERMARK, encode_watermark(watermark.clone(), binding.clone())),
+        ] {
+            assert!(tokens.open_pending_dues(&body).await.is_err());
+            let payload = [std::slice::from_ref(&tag), body.as_ref()].concat();
+            let sealed = issuer.seal_pending_dues(&payload).unwrap();
+            assert!(!sealed.windows(after.as_bytes().len()).any(|window| window == after.as_bytes()));
+            let request = proto::PendingRowDuesRequest {
+                database_id: Bytes::copy_from_slice(database.as_bytes()),
+                continuation: (tag == PENDING_CURSOR).then(|| Bytes::from(sealed.clone())),
+                watermark: (tag == PENDING_WATERMARK).then(|| Bytes::from(sealed.clone())),
+                ..Default::default()
+            };
+            DecodedPendingRowDues::try_from(request).unwrap();
+            let opened = tokens.open_pending_dues(&sealed).await.unwrap();
+            let (opened_tag, body) = opened.split_first().unwrap();
+            assert_eq!(*opened_tag, tag);
+            if tag == PENDING_CURSOR {
+                assert_eq!(decode_cursor(body, &binding), Ok(cursor.clone()));
+                assert!(decode_cursor(body, &wrong_scope).is_err());
+            } else {
+                assert_eq!(decode_watermark(body, &binding), Ok(watermark.clone()));
+                assert!(decode_watermark(body, &wrong_scope).is_err());
+            }
+            let mut tampered = sealed;
+            *tampered.last_mut().unwrap() ^= 1;
+            assert!(tokens.open_pending_dues(&tampered).await.is_err());
+        }
+    }
 
     #[test]
     fn pending_row_due_resume_fields_read_back_the_largest_escaped_row_address() {

@@ -1163,12 +1163,7 @@ fn readable_at(head: &CapturedHead, table: &TableRef, event: &StoredEvent, time:
     readable_cells(cells, scope, visibility_at_change(head, table, time, position))
 }
 
-fn readable_cells(cells: &StructFields<Value>, scope: &ReaderScope, visibility: Option<&rtdb_value::labels::Visibility>) -> bool {
-    if visibility.is_none() && matches!(scope, ReaderScope::Scoped { .. }) {
-        return false;
-    }
-    scope.for_table(visibility.is_some()).admits(visibility.and_then(|column| column.label(cells)))
-}
+use crate::visibility::readable_cells;
 
 /// A restricted feed sees a deletion only if it could read an earlier put of the key.
 fn readable_before(head: &CapturedHead, table: &TableRef, events: &[StoredEvent], time: Timestamp, position: Option<u64>, scope: &ReaderScope) -> bool {

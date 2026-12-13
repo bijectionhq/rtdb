@@ -11,7 +11,7 @@
     {
       "paths": ["rust/crates/adapter-server/src/data/decode.rs"],
       "require": {
-        "pending dues size both envelopes with the maximum escaped fired key (R83)": "(?s)static PENDING_DUE_RESUME_BYTES: LazyLock<\\(usize, usize\\)> = LazyLock::new\\(\\|\\| \\{.*?row_key: vec!\\[0; MAX_ROW_DEADLINE_KEY_BYTES\\],.*?FiredKey::new\\(&row, 0, uuid::Uuid::nil\\(\\)\\).*?\\(cursor\\.encoded_len\\(\\), watermark\\.encoded_len\\(\\)\\)",
+        "pending dues size both envelopes with the maximum escaped fired key (R83)": "(?s)static PENDING_DUE_RESUME_BYTES: LazyLock<\\(usize, usize\\)> = LazyLock::new\\(\\|\\| \\{.*?row_key: vec!\\[0; MAX_ROW_DEADLINE_KEY_BYTES\\],.*?FiredKey::new\\(&row, 0, uuid::Uuid::nil\\(\\)\\).*?let overhead = rtdb_database::read_tokens::PENDING_DUES_TOKEN_OVERHEAD \\+ 1;\\s*\\(cursor\\.encoded_len\\(\\) \\+ overhead, watermark\\.encoded_len\\(\\) \\+ overhead\\)",
         "the pending dues request admits both encoder-sized resume fields (R83)": "(?s)let \\(cursor_bytes, watermark_bytes\\) = \\*PENDING_DUE_RESUME_BYTES;\\s*require\\(request\\.continuation\\.as_ref\\(\\)\\.is_none_or\\(\\|bytes\\| !bytes\\.is_empty\\(\\) && bytes\\.len\\(\\) <= cursor_bytes\\).*?require\\(request\\.watermark\\.as_ref\\(\\)\\.is_none_or\\(\\|bytes\\| !bytes\\.is_empty\\(\\) && bytes\\.len\\(\\) <= watermark_bytes\\)"
       }
     },

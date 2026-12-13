@@ -61,7 +61,10 @@ impl BoundHeads {
     async fn footprint_grant(&self) -> Reply<Option<FootprintGrant<'_>>> {
         let Some(capability) = self.principal.capability() else { return Ok(None); };
         let node = &self.heads;
-        if capability.cell().as_str() != node.access.cell() {
+        if capability.cell().as_str() != node.access.cell()
+            || !capability.rights().contains(Right::ReadFootprint)
+            || !matches!(capability.label_coverage(), LabelCoverage::All)
+        {
             return Err(Reason::Unauthorized(Default::default()));
         }
         let watch = node.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
@@ -92,7 +95,7 @@ impl BoundHeads {
             // A chain names no pool: it covers the database in whichever pool of the cell binds it. A covered database
             // another pool binds, whether it moved there or was born there, is redirected to the route's pool and
             // generation (round 28 G3: the route says where a database lives).
-            match node.access.footprint_binding(database).await.map_err(|error| refusal(&error))? {
+            match node.access.footprint_binding(database).await.map_err(|_| unauthorized())? {
                 Ok(binding) if binding.pool.as_str() == grant.pool => {
                     let key = rtdb_log::feed_key::at_birth(&binding.feed_key, database);
                     let capability = admit(&key)?;
@@ -104,7 +107,7 @@ impl BoundHeads {
                     return Err(crate::cell::heads::moved(binding.pool, binding.route_generation));
                 }
                 Err(_) => {
-                    let Some((key, route)) = node.access.moved_from(grant.pool, database).await.map_err(|error| refusal(&error))? else {
+                    let Some((key, route)) = node.access.moved_from(grant.pool, database).await.map_err(|_| unauthorized())? else {
                         return Err(unauthorized());
                     };
                     admit(&key)?;
@@ -112,7 +115,11 @@ impl BoundHeads {
                 }
             }
         } else {
-            (node.resolve_database(&self.principal, database, None).await.map_err(|error| refusal(&error))??, None)
+            let binding = node.access.binding(database, self.principal.user_id(), |name| name.is_some_and(|name| {
+                matches!(self.principal.labels_on(name), LabelCoverage::All)
+                    && self.principal.authorize_right(name, Right::ReadFootprint).is_ok()
+            })).await.map_err(|_| unauthorized())?.map_err(|_| unauthorized())?;
+            (binding, None)
         };
         Ok(FootprintAccess { binding, capability })
     }

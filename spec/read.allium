@@ -546,6 +546,9 @@ entity SealedSnapshotRead {
 -- Signed index totals and text corpus statistics account only for versions admitted by the same visibility rule.
 -- A cached block summary may contribute only when every version in the block passes that rule and the erase mask.
 -- For live, replicated and sealed typed reads, report_work adds one QueryWork per query in request order.
+-- PendingRowDues applies the captured row declaration and label to the winning image under the admitted erasure mask before selecting visible page entries.
+-- The restricted reader receives neither hidden due addresses nor raw history progress.
+-- Only disclosed due positions advance the sealed continuation and watermark.
 -- QueryWork records the access path, declared indexes, logical rows examined and returned, contributing logical index views and monotonic server time.
 -- Each reported count includes only inputs the caller's R18 visibility and the R52 family erase mask admit at the read's cut.
 -- An admitted read refusal reports work already done in query order under those same visibility and mask premises.
@@ -964,6 +967,9 @@ entity FollowedRead {
     -- A read naming the least cut it must see (min_cut) is answered at the follower's admitted cut, its applied head
     -- once that head is at or above min_cut, and never below it.
     -- A read naming an exact position is answered at exactly that position once the replica has applied it.
+    -- Native exact-replica queries enter Session on the resolver's verified database birth and current enrollment before opening a selector or continuation.
+    -- Until the exact replica offers projected History openings, only all-label unrestricted authority may open a native raw selector and receive its cut.
+    -- A narrower reader receives Unsupported(row-visibility) with NotApplied before planning or replica I/O.
     -- Bounded admission reads the active head register and durable family closure before waiting for replica apply.
     -- An exact mirror can be reused only when every current masking mark still agrees with its captured ledger prefix.
     -- Signed reads check the original version's unit attachments under that prefix before either assertion or retraction contributes.

@@ -26,10 +26,6 @@ impl NodeHeads {
 }
 
 impl BoundHeads {
-    pub(super) async fn sealed_changes_pool(&self, id: uuid::Uuid) -> Reply<String> {
-        self.sealed_read_scope(id).await.map(|(pool, _)| pool)
-    }
-
     pub(super) async fn sealed_read_scope(&self, id: uuid::Uuid) -> Reply<(String, ReaderScope)> {
         if self.writer_epoch.is_some() {
             return Err(Reason::Forbidden(Empty {}));

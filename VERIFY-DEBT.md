@@ -5693,3 +5693,9 @@ Runtime, placement, admission, loss and replay regressions listed in the design 
 
 - P9 refund accounting and terminal horizons (p9-refund).
   Run `cargo test --locked -p rtdb-budget escrow::tenure::tests`.
+## Governed live reads, footprints and pending dues (live-d3)
+
+- Run `cargo test --locked -p rtdb-host --features shard --test flight exact_replica_` for selector and token refusal, exact reads, mid-stream erasure and enrollment replacement.
+- Run `cargo test --locked -p rtdb-host --features shard --test sealed_changes configured_read_cannot_open_governed_census_or_footprint_evidence` and `cargo test --locked -p rtdb-host --features shard --test sealed_changes pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_rows` for direct Data admission, paging, terminal evidence and mask advance.
+- Run `cargo test --locked -p rtdb-adapter-server --lib footprint_`, `cargo test --locked -p rtdb-adapter-server --lib moved_at_admission_returns_gone_moved_for_covered_credentials_and_unauthorized_for_uncovered`, and `cargo test --locked -p rtdb-adapter-server --lib pending_row_due` for shared route admission and opaque handle bounds.
+- Run `cargo test --locked -p rtdb-cell --lib pending_row_dues` for durable pending slots, suspension and owner selection.

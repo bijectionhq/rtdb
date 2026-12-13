@@ -32,8 +32,8 @@ use rtdb_grpc::origin::GATEWAY_ANSWER_DEADLINE_HEADER;
 use rtdb_session::connection::{Caller, CallerOwner};
 use rtdb_session::host::SessionHost;
 use rtdb_session::node_runtime::{Database, Node};
-use rtdb_session::{Admitted, AdmittedStatus, NativeWrite, PreparedSql, SharedPlans, StatementOptions, StatementAdmission};
-use rtdb_value::{error::{Anomaly, Code, Result as ValueResult}, logical::LogicalType};
+use rtdb_session::{Admitted, AdmittedStatus, NativeWrite, PreparedSql, ServiceAdmission, SharedPlans, StatementOptions, StatementAdmission, ROW_VISIBILITY};
+use rtdb_value::{error::{Anomaly, Code, Result as ValueResult}, labels::ReaderScope, logical::LogicalType};
 use rtdb_wire::session::v1::Capabilities;
 use tokio_util::sync::CancellationToken;
 use tonic::{
@@ -205,16 +205,19 @@ pub struct NativeService {
     pub(crate) plans: Arc<ReadPlanCache>,
     pub(crate) page_token_ttl: Duration,
     pub(crate) exact_replicas: Option<Arc<dyn ExactReplicaResolver>>,
+    admission: ServiceAdmission,
 }
 
 impl NativeService {
     /// The service over `sessions`, the node's session host.
     pub fn new(sessions: SessionHost, page_token_ttl: Duration) -> Self {
+        let admission = ServiceAdmission::new(sessions.node().clone());
         Self {
             sessions,
             plans: Arc::new(ReadPlanCache::default()),
             page_token_ttl,
             exact_replicas: None,
+            admission,
         }
     }
 
@@ -298,7 +301,7 @@ impl NativeService {
         database: &'a Arc<Database>,
         right: Right,
     ) -> Result<Admitted<'a>, Status> {
-        rtdb_session::admit(&call.caller, database, right, self.node(), &call.cancellation)
+        self.admission.admit_database(&call.caller, database, right, &call.cancellation)
             .map_err(rtdb_wire::grpc::anomaly)
     }
 
@@ -308,11 +311,29 @@ impl NativeService {
     }
 
     /// The exact replica enrolled under the database `call` names; a replica no longer enrolled has moved.
-    pub(crate) fn exact_replica(&self, call: &NativeCall) -> Result<ExactReplicaAttachment, Status> {
+    pub(crate) fn exact_replica(&self, call: &NativeCall) -> Option<ExactReplicaAttachment> {
         self.exact_replicas
             .as_ref()
             .and_then(|resolver| resolver.resolve(&call.database))
-            .ok_or_else(|| status::map_status(placement_changed()))
+    }
+
+    pub(crate) fn admit_exact_replica(
+        &self, call: &NativeCall, replica: &ExactReplicaAttachment,
+    ) -> Result<ReaderScope, Status> {
+        let target = &replica.target;
+        if target.database != call.database || target.id != replica.read.database_id() || target.birth_key.is_empty()
+            || self.node().catalog().database(&call.database).is_ok()
+        {
+            return Err(status::map_status(placement_changed()));
+        }
+        let scope = self.admission.admit_exact_replica(&call.caller.principal, target, &call.cancellation)
+            .map_err(rtdb_wire::grpc::anomaly)?;
+        if !matches!(call.caller.principal.labels_on(&target.database), rtdb_auth::LabelCoverage::All)
+            || scope != ReaderScope::Unrestricted
+        {
+            return Err(status::unsupported(ROW_VISIBILITY));
+        }
+        Ok(scope)
     }
 
     fn call<T>(&self, request: &Request<T>, database: String, request_bytes: usize) -> Result<NativeCall, Status> {

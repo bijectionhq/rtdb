@@ -558,6 +558,8 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- ConfirmScopes names between one and 1024 distinct databases and returns their scopes or refusals in request order.
 -- An admitted LogicalCensus request decodes distinct database identities and positive expected head versions before the directory reads them.
 -- An admitted RetainedFootprint request decodes each distinct database identity, retaining a malformed identity in its own refusal entry in request order.
+-- On Data and Cell the LogicalCensus, RetainedFootprint, RetainedFloor and RestorableFloors routes require ReadFootprint on the whole target before opening counts, bytes, floors or redirects.
+-- An unauthorized entry carries only its requested identity and the Unauthorized refusal with NotApplied.
 -- The pool feed, feed position and head replay are bound to no writer epoch, and naming one is refused Forbidden.
 -- A watch session is the bidirectional WatchSession call: it needs a keyed client certificate on a direct connection, binds no writer epoch, and refuses a pool-feed selection naming one InvalidRequest.
 -- The pool feed is a watch-session subscription; PoolWatch is one poll of it.
@@ -1852,6 +1854,12 @@ rule PendingRowDuesReadOnlyTheSelectedRows {
     -- A selection naming a table reads that table's [start, end) part; a selection naming no table names those keys of every table.
     -- Pages follow fired-key order and a continuation resumes strictly after the last fired key a page returned.
     -- The admitted PendingRowDues request decodes its database and selection before lookup, and the continuation remains bound to that selection, cell and pool.
+    -- The capture keeps the admitted reader scope separately from the owner, range and hash selection.
+    -- Before paging or signing tickets, it resolves the winning row and its declaration from the admitted owner image under the committed erase mask.
+    -- A missing declaration or label cannot establish public visibility.
+    -- A page's visible frontier is its last authorized due, and a hidden-only change neither advances it nor adds a page.
+    -- The continuation and watermark seal the frontier with the target, incarnation, selection, scope and erase mask; a different context requires a fresh open.
+    -- Restricted pages omit raw through, seal, restore and terminal progress.
     -- R83: the size bounds admit every continuation and watermark the encoder issues, including the longest escaped fired key.
     -- R82: each due names the owner whose index supplied the slot and the logical database's fork-family lineage.
     -- The same coordinates accompany pool fired-deadline discovery, with home named explicitly as owner zero.

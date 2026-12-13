@@ -282,11 +282,14 @@ rule RetirePoolCapabilityRequiresItsOwnRight {
 }
 
 rule FootprintOnlyLeafReadsOnlyFootprints {
-    -- A footprint census client needs no stored key and no root of its own: an assigned leaf with coverage the cell, rights only read_footprint and access Read reads the retained footprint and logical census of every database in every pool of the cell.
+    -- A footprint census client needs no stored key and no root of its own: an assigned leaf with coverage the cell, rights only read_footprint and access Read reads the retained footprint, logical census, retained floor and restorable floors of every database in every pool of the cell.
+    -- The shared serving route requires target-bound ReadFootprint with whole-database coverage before opening any of these projections or returning a redirect.
+    -- An interval covering the immutable database birth key covers that whole target; partial labels do not cover a whole footprint.
+    -- Hosted configured accounts cannot grant ReadFootprint, so ordinary Read receives Unauthorized with NotApplied and no operational evidence.
     -- Access Read keeps only the leaf's own rights, so such a leaf is refused row reads, writes, handoff, feeds and every lifecycle verb.
     when: AssignedCallRequested(leaf, verb)
     requires: leaf.coverage == "cell" and leaf.rights == {read_footprint} and leaf.access == {read}
-        and (verb == "retained_footprint" or verb == "logical_census")
+        and (verb == "retained_footprint" or verb == "logical_census" or verb == "retained_floor" or verb == "restorable_floors")
 
     ensures:
         leaf.admitted = true
@@ -305,6 +308,10 @@ rule FootprintOnlyLeafReadsOnlyFootprints {
 -- Label coverage further narrows which protected rows the reader may see.
 -- An account authenticated beside a chain contributes no configured authority to that chain.
 -- Query results filter a version outside this visibility.
+-- Native exact-replica admission checks Read on the resolved database birth, independent of the local writer catalog.
+-- It binds the installation and replica instance and confirms the same enrollment and live authority before handing off an answer frame.
+-- Raw replica openings require both all-label coverage and unrestricted reader scope.
+-- A labelled authority, including empty label coverage, or an effective public-only authority receives Unsupported(row-visibility) with NotApplied before any selector or token opens.
 -- A guard, OCC basis or conflict check, or read used to compute a write refuses the whole request with ProtectedRowUnreadable when it encounters such a version.
 -- The refusal can disclose that an unreadable version exists at a key the caller is authorized to write.
 -- That disclosure is allowed because a blind write there would conflict anyway.

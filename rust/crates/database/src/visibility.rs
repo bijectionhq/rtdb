@@ -2,7 +2,7 @@ use {
     rtdb_value::labels::Visibility,
     rtdb_fold_persisted::{history::scoped_publication_version, persisted::{basis_ahead, visible_to_labels}, scoped_hold::ScopedHold},
 };
-use rtdb_format::event::StoredEvent;
+use rtdb_format::event::{StoredEvent, StoredOperation};
 use {
     rtdb_value::{labels::LabelScope, error::Result, id::TableRef, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_value::coord::TimedCut as Cut,
@@ -83,6 +83,31 @@ pub fn visibility_at<'a>(head: &'a CapturedHead, table: &TableRef, at: Timestamp
 
 pub(crate) fn visibility_at_cut<'a>(head: &'a CapturedHead, table: &TableRef, basis: Basis) -> Option<&'a Visibility> {
     Visibility::builtin(table).or_else(|| head.fold().meta.definition_at_version(table, basis.version())?.visibility.as_ref())
+}
+
+/// Authorizes a winning row image using the declaration at the admitted cut.
+pub fn readable_row_image(head: &CapturedHead, table: &TableRef, event: &StoredEvent, scope: &rtdb_value::labels::ReaderScope) -> bool {
+    let visibility = match Visibility::builtin(table) {
+        Some(visibility) => Some(visibility),
+        None => {
+            let Some(declaration) = head.fold().meta.definition_at_version(table, head.cut().basis.version())
+                .filter(|definition| !definition.dropped) else { return false };
+            declaration.visibility.as_ref()
+        }
+    };
+    let StoredOperation::Put(cells) = &event.operation else { return false };
+    readable_cells(cells, scope, visibility)
+}
+
+pub(crate) fn readable_cells(
+    cells: &rtdb_value::ordered::StructFields<rtdb_value::value::Value>,
+    scope: &rtdb_value::labels::ReaderScope,
+    visibility: Option<&Visibility>,
+) -> bool {
+    if visibility.is_none() && matches!(scope, rtdb_value::labels::ReaderScope::Scoped { .. }) {
+        return false;
+    }
+    scope.for_table(visibility.is_some()).admits(visibility.and_then(|column| column.label(cells)))
 }
 
 /// The bytes reading a hold's publication row may take.

@@ -216,12 +216,11 @@ impl NativeService {
         match target {
             QueryTarget::Catalog(database) => self.check_attachment(call, database),
             QueryTarget::ExactReplica(replica) => {
-                let current = self.exact_replica(call)?;
-                if Arc::ptr_eq(&current.read, &replica.read) && current.instance == replica.instance {
-                    Ok(())
-                } else {
-                    Err(status::map_status(placement_changed()))
+                let current = self.exact_replica(call).ok_or_else(|| status::map_status(placement_changed()))?;
+                if current.target != replica.target || !Arc::ptr_eq(&current.read, &replica.read) {
+                    return Err(status::map_status(placement_changed()));
                 }
+                self.admit_exact_replica(call, &current).map(drop)
             }
         }
     }
@@ -277,6 +276,7 @@ impl NativeService {
         request: proto::QueryRequest,
         replica: ExactReplicaAttachment,
     ) -> Result<OpenedQuery, Status> {
+        let reader_scope = self.admit_exact_replica(call, &replica)?;
         let source = request
             .source
             .as_ref()
@@ -298,10 +298,6 @@ impl NativeService {
         {
             return Err(status::unsupported("query.exact-read"));
         }
-        call.caller
-            .principal
-            .authorize_right(&call.database, Right::Read)
-            .map_err(rtdb_wire::grpc::anomaly)?;
         let authority = if request.page.is_some() {
             Some(replica.read.read_tokens())
         } else {
@@ -348,7 +344,7 @@ impl NativeService {
             read,
             Arc::clone(&replica.memory),
             clock,
-            call.caller.principal.reader_scope(&call.database),
+            reader_scope,
             self.node().wire_observation(replica.cpu.as_ref()),
             &call.cancellation,
         )
@@ -361,7 +357,7 @@ impl NativeService {
             })
             .transpose()?;
         let types = parameters.as_ref().map_or(&[][..], ArgumentBatch::types);
-        let scope = uuid::Uuid::from_bytes(replica.read.database_id());
+        let scope = uuid::Uuid::from_bytes(replica.target.id);
         let prepared = self
             .plans
             .prepare(scope, &request.sql, &context, types, None)
@@ -401,7 +397,7 @@ impl NativeService {
     ) -> Result<OpenedQuery, Status> {
         // A database this node does not write is read on the exact replica enrolled under its name.
         if self.node().catalog().database(&call.database).is_err()
-            && let Ok(replica) = self.exact_replica(call)
+            && let Some(replica) = self.exact_replica(call)
         {
             return self.open_exact_replica_query(call, request, replica).await;
         }

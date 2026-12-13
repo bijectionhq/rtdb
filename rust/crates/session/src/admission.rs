@@ -10,7 +10,7 @@ use {
 };
 use tokio_util::sync::CancellationToken;
 
-use rtdb_auth::{Coverage, LabelCoverage, Principal, Right};
+use rtdb_auth::{AccessTarget, Coverage, LabelCoverage, Principal, Right};
 use rtdb_value::labels::ReaderScope;
 use crate::{
     AdmittedQuery, NativeWrite, ServingScope, StatementRead, TransactionWriter,
@@ -42,6 +42,17 @@ pub struct ServiceAdmission {
     node: Node,
 }
 
+/// The immutable target and enrollment fence verified by an exact-replica resolver.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ExactReplicaTarget {
+    pub database: String,
+    pub id: [u8; 16],
+    pub birth_key: Vec<u8>,
+    pub cell: String,
+    pub installation: uuid::Uuid,
+    pub instance: uuid::Uuid,
+}
+
 impl ServiceAdmission {
     pub fn new(node: Node) -> Self {
         Self { node }
@@ -55,6 +66,27 @@ impl ServiceAdmission {
         cancellation: &'a CancellationToken,
     ) -> Result<Admitted<'a>> {
         admit(caller, database, right, &self.node, cancellation)
+    }
+
+    pub fn admit_exact_replica(
+        &self, principal: &Principal, target: &ExactReplicaTarget, cancellation: &CancellationToken,
+    ) -> Result<ReaderScope> {
+        if cancellation.is_cancelled() {
+            return Err(Anomaly::from_code(crate::errors::CONNECTION_CANCELLED, "The replica read was cancelled"));
+        }
+        if let Some(capability) = principal.capability() {
+            let access = AccessTarget::Database {
+                id: target.id, birth_key: &target.birth_key, labels: capability.label_coverage(),
+            };
+            if capability.cell().as_str() != target.cell
+                || !capability.rights_on(access, WallTime::from_micros(self.node.now().0))?.contains(Right::Read)
+            {
+                return Err(Anomaly::from_code(rtdb_auth::errors::CAPABILITY_TARGET, "The capability cannot read the enrolled replica target"));
+            }
+        } else {
+            principal.authorize_right(&target.database, Right::Read)?;
+        }
+        Ok(principal.reader_scope(&target.database))
     }
 
     pub fn resolve_and_check(
