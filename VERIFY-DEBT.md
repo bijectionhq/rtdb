@@ -5913,3 +5913,7 @@ Rust regressions are written and remain unrun under resume item 31.
 ## Record-family review refusal and recheck
 
 - Run `cargo test --locked -p rtdb-log --lib an_uninstalled_record_refuses_after_the_seal_and_does_not_authorise_puncture`.
+## Keyed fixed-fanout equivalence slice
+
+- Rust regressions remain unrun under the implementation-only gate.
+  Run `cargo test --locked -p rtdb-typed --lib a_lane_owes_only_receipts_after_their_own_window_frontiers`, `cargo test --locked -p rtdb-typed --lib lane_publication_retires_old_firings_and_seeds_only_successors_with_work`, and `cargo test --locked -p rtdb-embedded --lib embedded_keyed_submit_settles_receipts_and_wakes_across_lane_edits`.

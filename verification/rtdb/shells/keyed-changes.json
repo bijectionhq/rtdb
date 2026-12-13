@@ -98,6 +98,7 @@
       ],
       "require": {
         "the embedded decision replaces predecessor cursor and dues in one state (R74)": "(?s)let staged = LanePublication::stage\\(&partition, commit, at,.*?self\\.deadlines\\.get\\(address\\.lane\\(start\\)\\.row\\(\\)\\).*?db\\.newest_lane_receipt\\(address, key, lane, at, feed\\).*?self\\.deadlines\\.insert\\(lane\\.row\\(\\)\\.clone\\(\\), replacement\\.successor\\);.*?self\\.reaction_lanes\\.insert\\(address\\.clone\\(\\), staged\\.partition\\);",
+        "embedded boundary postings use the shared exclusive lane frontier (R74)": "(?s)fn newest_lane_receipt\\(.*?let cursor = ChangeCursor::Event \\{ version: at, ordinal \\};\\s*if lane\\.owes_receipt\\(hash, cursor\\) \\{\\s*return Ok\\(Some\\(\\(hash, cursor\\)\\)\\);",
         "embedded registration opens the current lane owned by the enroller (R74)": "(?s)pub fn open_reaction_lane.*?enrollment\\.require_principal\\(principal\\)\\?;.*?keyed\\.key\\(\\) != selection\\.key\\(\\).*?lane\\.guard\\(\\) == guard && lane\\.range\\(\\) == selection\\.range\\(\\).*?self\\.retained\\(lane\\.retained_after\\(\\)\\.version\\(\\)\\.0\\)\\?;"
       }
     },
@@ -109,8 +110,25 @@
         "a split keeps the exact consumed prefixes in disjoint successor ranges (R74)": "(?s)let parent = self\\.guarded\\(lane, at\\)\\?;.*?lanes\\.insert\\(left\\.start\\(\\), parent\\.clipped\\(left, at\\)\\);\\s*lanes\\.insert\\(right\\.start\\(\\), parent\\.clipped\\(right, at\\)\\);",
         "a merge guards both lanes and keeps every predecessor frontier (R74)": "(?s)let left = self\\.guarded\\(left, at\\)\\?;\\s*let right = self\\.guarded\\(right, at\\)\\?;.*?if left\\.range\\.end\\(\\) != u64::from\\(right\\.range\\.start\\(\\)\\).*?Lane::with_frontiers\\(range, at, left\\.windows\\(\\)\\.chain\\(right\\.windows\\(\\)\\)\\)",
         "a lane guard compares the exact cursor revision before an ordered edit (R74)": "filter\\(\\|lane\\| lane\\.guard\\(\\) == guard && lane\\.revised_at < at\\)",
-        "a guarded lane advance ends the exact pending firing in its staged cursor and slot publication (R74)": "(?s)let partition = prior\\.decide\\(edit, at\\)\\?;.*?let ended = slot_at\\(start\\);.*?!matches!\\(ended, Some\\(Slot::FiredPending\\(fired\\)\\) if fired\\.armed\\.event_id == firing\\).*?slots\\.insert\\(start, LaneSlotReplacement \\{ ended, successor \\}\\);.*?Ok\\(Self \\{ partition, slots \\}\\)",
-        "a replacement arms only successors with matching work after their own frontier (R74)": "(?s)if let Some\\(lane\\) = partition\\.lane\\(start\\)\\s*&& let Some\\(\\(hash, newest\\)\\) = newest_unconsumed\\(lane\\)\\?.*?range\\.contains\\(hash\\) && newest > after.*?successor\\.observe_reaction\\(newest\\.version\\(\\)\\.0, Uuid::new_v4\\)"
+        "a guarded lane advance ends the exact pending firing in its staged cursor and slot publication (R74)": "(?s)let partition = prior\\.decide\\(edit, at\\)\\?;.*?let ended = slot_at\\(start\\);\\s*if let Some\\(firing\\) = guard\\s*&& !ended\\.is_some_and\\(\\|slot\\| slot\\.is_pending_event\\(firing\\)\\)\\s*\\{\\s*return Err\\(stale\\(\"The exact lane firing is no longer pending\"\\)\\);\\s*\\}.*?slots\\.insert\\(start, LaneSlotReplacement \\{ ended, successor \\}\\);.*?Ok\\(Self \\{ partition, slots \\}\\)",
+        "a replacement arms only successors with matching work after their own frontier (R74)": "(?s)if let Some\\(lane\\) = partition\\.lane\\(start\\)\\s*&& let Some\\(\\(hash, newest\\)\\) = newest_unconsumed\\(lane\\)\\?\\s*\\{\\s*if newest\\.version\\(\\) > at \\|\\| !lane\\.owes_receipt\\(hash, newest\\) \\{\\s*return Err\\(invalid\\(\"The successor wake lies outside its unconsumed history\"\\)\\);\\s*\\}\\s*successor\\.observe_reaction\\(newest\\.version\\(\\)\\.0, Uuid::new_v4\\)",
+        "a lane tests a receipt against its own exclusive hash window (R74)": "(?s)pub fn owes_receipt\\(&self, hash: u32, receipt: C\\) -> bool \\{\\s*self\\.windows\\(\\)\\.any\\(\\|\\(range, after\\)\\| range\\.contains\\(hash\\) && receipt > after\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/row_deadline.rs"
+      ],
+      "require": {
+        "exact pending authentication requires a fired slot with the supplied UUID (R74)": "(?s)pub fn is_pending_event\\(self, event_id: Uuid\\) -> bool \\{\\s*matches!\\(self, Self::FiredPending\\(fired\\) if fired\\.armed\\.event_id == event_id\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/submit/reaction.rs"
+      ],
+      "require": {
+        "firing lookup uses the shared exact pending-event test (R74)": "(?s)pub fn is_pending\\(&self, slot: Option<Slot>\\) -> bool \\{\\s*slot\\.is_some_and\\(\\|slot\\| slot\\.is_pending_event\\(self\\.event\\)\\)\\s*\\}\\s*pub fn require_pending\\(&self, slot: Option<Slot>\\) -> Result<\\(\\)> \\{\\s*self\\.is_pending\\(slot\\)\\.then_some\\(\\(\\)\\)\\.ok_or_else\\(firing_not_pending\\)\\s*\\}"
       }
     },
     {
@@ -163,7 +181,7 @@
         "rust/crates/adapter-server/src/protocol/verbs.rs"
       ],
       "require": {
-        "the wire keyed selector cannot fall through to ordinary Changes without certified routing (R74)": "(?s)proto::interest::Target::KeyedRows\\(selection\\) => \\{\\s*if !positioned \\{ return Err\\(invalid\\(\\)\\); \\}\\s*let rows = typed_wire::changes::keyed::keyed_rows\\(selection\\)\\.map_err\\(\\|_\\| invalid\\(\\)\\)\\?;.*?let \\(admission, lane\\) = port\\.admit_keyed\\(&authority, &rows, after\\)\\.await\\?;[^{}]*\\(Target::Keyed\\(KeyedInterest \\{ rows, lane \\}\\), admission\\)"
+        "the wire keyed selector cannot fall through to ordinary Changes without certified routing (R74)": "(?s)proto::interest::Target::KeyedRows\\(selection\\) => \\{\\s*if !positioned \\{ return Err\\(invalid\\(\\)\\); \\}\\s*let rows = typed_wire::changes::keyed::keyed_rows\\(selection\\)\\.map_err\\(\\|_\\| invalid\\(\\)\\)\\?;.*?let lane = port\\.admit_keyed\\(admission, &rows, after\\)\\.await\\?;[^{}]*Target::Keyed\\(KeyedInterest \\{ rows, lane \\}\\)\\s*\\}"
       }
     },
     {

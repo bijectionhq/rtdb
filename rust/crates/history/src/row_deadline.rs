@@ -37,6 +37,11 @@ pub enum Slot {
 }
 
 impl Slot {
+    /// Matches the exact event of a fired-pending slot.
+    pub fn is_pending_event(self, event_id: Uuid) -> bool {
+        matches!(self, Self::FiredPending(fired) if fired.armed.event_id == event_id)
+    }
+
     pub fn schedule(self) -> Armed {
         match self {
             Self::Armed(armed) | Self::FiredPending(FiredPending { armed, .. }) => armed,

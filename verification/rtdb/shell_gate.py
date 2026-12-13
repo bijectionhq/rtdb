@@ -28131,6 +28131,8 @@ class ShellTests(unittest.TestCase):
             "self.reaction_lanes.insert(address.clone(), staged.partition);", ("drop(staged.partition);",))
         self.check_rejected_replacements(shell, embedded_decision,
             "self.deadlines.insert(lane.row().clone(), replacement.successor);", ("drop(replacement.successor);",))
+        self.check_rejected_replacements(shell, "embedded boundary postings use the shared exclusive lane frontier (R74)",
+            "if lane.owes_receipt(hash, cursor)", ("if lane.range().contains(hash)",))
         self.check_rejected_replacements(shell, "embedded registration opens the current lane owned by the enroller (R74)",
             "lane.guard() == guard && lane.range() == selection.range()", ("lane.range() == selection.range()",))
         self.check_rejected_replacements(shell, "owner checkpoints rebuild keyed postings and drop them with their signed receipt (R74)",
@@ -28156,11 +28158,19 @@ class ShellTests(unittest.TestCase):
             "lane.guard() == guard && lane.revised_at < at", ("lane.revised_at < at",))
         publication = "a guarded lane advance ends the exact pending firing in its staged cursor and slot publication (R74)"
         self.check_rejected_replacements(shell, publication,
-            "Some(Slot::FiredPending(fired)) if fired.armed.event_id == firing", ("Some(Slot::FiredPending(_))",))
+            "ended.is_some_and(|slot| slot.is_pending_event(firing))", ("ended.is_some()",))
         self.check_rejected_replacements(shell, publication,
             "LaneSlotReplacement { ended, successor }", ("LaneSlotReplacement { ended: None, successor }",))
+        self.check_rejected_replacements(shell, "exact pending authentication requires a fired slot with the supplied UUID (R74)",
+            "matches!(self, Self::FiredPending(fired) if fired.armed.event_id == event_id)",
+            ("matches!(self, Self::FiredPending(_))", "self.schedule().event_id == event_id"))
+        self.check_rejected_replacements(shell, "firing lookup uses the shared exact pending-event test (R74)",
+            "slot.is_some_and(|slot| slot.is_pending_event(self.event))", ("slot.is_some()",))
         self.check_rejected_replacements(shell, "a replacement arms only successors with matching work after their own frontier (R74)",
-            "range.contains(hash) && newest > after", ("newest > lane.retained_after()", "range.contains(hash)"))
+            "!lane.owes_receipt(hash, newest)", ("!lane.range().contains(hash)",))
+        self.check_rejected_replacements(shell, "a lane tests a receipt against its own exclusive hash window (R74)",
+            "range.contains(hash) && receipt > after",
+            ("receipt > self.retained_after()", "range.contains(hash)", "range.contains(hash) && receipt >= after"))
         self.check_rejected_replacements(shell, "the hosted owner projects only routed receipts from point histories (R74)",
             "let selected_receipt = |at, key| selected.contains(&EventPosition { at: Version(at), key });",
             ("let selected_receipt = |_, _| true;",))
@@ -28187,8 +28197,10 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(shell, settlement, "in decision.lane_edits()", ("in &[]",))
         self.check_rejected_replacements(shell,
             "the wire keyed selector cannot fall through to ordinary Changes without certified routing (R74)",
-            "(Target::Keyed(KeyedInterest { rows, lane }), admission)",
-            ("(Target::Selection(rows.selection), admission)",))
+            "Target::Keyed(KeyedInterest { rows, lane })", ("Target::Selection(rows.selection)",))
+        self.check_rejected_replacements(shell,
+            "the wire keyed selector cannot fall through to ordinary Changes without certified routing (R74)",
+            "let lane = port.admit_keyed(admission, &rows, after).await?;", ("let lane = unverified_lane;",))
         live_lane = "live keyed Changes requires certified history and the current bound lane (R74)"
         self.check_rejected_replacements(shell, live_lane,
             "call.attachment().require_keyed_history().await.map_err(|error| refusal_of(&error))?;", ("",))

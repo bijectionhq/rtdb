@@ -69,6 +69,11 @@ impl<C: Copy + Ord> Lane<C> {
 
     pub fn windows(&self) -> impl Iterator<Item = (KeyHashRange, C)> + '_ { self.frontiers.iter().copied() }
 
+    /// A receipt is owed only if it follows the frontier for its own hash.
+    pub fn owes_receipt(&self, hash: u32, receipt: C) -> bool {
+        self.windows().any(|(range, after)| range.contains(hash) && receipt > after)
+    }
+
     fn clipped(&self, range: KeyHashRange, at: Version) -> Self {
         let frontiers = self.windows().filter_map(|(prior, after)| {
             KeyHashRange::new(prior.start().max(range.start()), prior.end().min(range.end()))
@@ -159,7 +164,7 @@ impl<C: LaneCursor> LanePublication<C> {
         for start in starts.into_iter().flatten() {
             let ended = slot_at(start);
             if let Some(firing) = guard
-                && !matches!(ended, Some(Slot::FiredPending(fired)) if fired.armed.event_id == firing)
+                && !ended.is_some_and(|slot| slot.is_pending_event(firing))
             {
                 return Err(stale("The exact lane firing is no longer pending"));
             }
@@ -167,7 +172,7 @@ impl<C: LaneCursor> LanePublication<C> {
             if let Some(lane) = partition.lane(start)
                 && let Some((hash, newest)) = newest_unconsumed(lane)?
             {
-                if newest.version() > at || !lane.windows().any(|(range, after)| range.contains(hash) && newest > after) {
+                if newest.version() > at || !lane.owes_receipt(hash, newest) {
                     return Err(invalid("The successor wake lies outside its unconsumed history"));
                 }
                 successor.observe_reaction(newest.version().0, Uuid::new_v4)
@@ -290,6 +295,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_lane_owes_only_receipts_after_their_own_window_frontiers() {
+        let version = Version(95);
+        let first = WriterChangeCursor::event(version, [0; 32]);
+        let second = WriterChangeCursor::event(version, [1; 32]);
+        let next_commit = WriterChangeCursor::event(Version(96), [0; 32]);
+        let left = KeyHashRange::new(0, 50).unwrap();
+        let right = KeyHashRange::new(50, 100).unwrap();
+        let lane = Lane::with_frontiers(KeyHashRange::new(0, 100).unwrap(), Version(96), [
+            (left, first),
+            (right, WriterChangeCursor::commit(version)),
+        ]);
+
+        assert!(!lane.owes_receipt(49, first));
+        assert!(lane.owes_receipt(49, second));
+        assert!(!lane.owes_receipt(50, second));
+        assert!(lane.owes_receipt(50, next_commit));
+        assert!(!lane.owes_receipt(100, next_commit));
+    }
+
+    #[test]
     fn split_and_merge_keep_each_hash_frontier_and_invalidate_old_guards() {
         let full = KeyHashRange::new(0, 100).unwrap();
         let initial = LanePartition::new(full, 2, Version(8));
@@ -335,6 +360,8 @@ mod tests {
         let arm = split.slots[&0].successor.get(REACTION_PURPOSE).unwrap().schedule();
         assert_ne!(arm.event_id, firing);
         let mut child_due = split.slots[&0].successor.clone();
+        assert!(LanePublication::stage(&split.partition, LaneCommit::Advance { lane: child, firing: arm.event_id, through: cursor(3) },
+            Version(5), |_| child_due.get(REACTION_PURPOSE), |_| panic!("the posting seek requires a fired-pending event")).is_err());
         child_due.fire(REACTION_PURPOSE, arm.event_id, 2).unwrap();
         let child_slot = |start| (start == 0).then(|| child_due.get(REACTION_PURPOSE)).flatten();
         assert!(LanePublication::stage(&split.partition, LaneCommit::Advance { lane: child, firing, through: cursor(3) },

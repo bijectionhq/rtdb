@@ -103,7 +103,7 @@ impl MemoryDatabase {
             let Some(hash) = event.coordinates(&self.row_iids).find_map(|(selector, hash)| (selector == *key).then_some(hash)) else { continue; };
             let ordinal = NonZeroU64::new(index as u64 + 1).ok_or_else(stale_lane)?;
             let cursor = ChangeCursor::Event { version: at, ordinal };
-            if lane.windows().any(|(range, after)| range.contains(hash) && cursor > after) {
+            if lane.owes_receipt(hash, cursor) {
                 return Ok(Some((hash, cursor)));
             }
         }

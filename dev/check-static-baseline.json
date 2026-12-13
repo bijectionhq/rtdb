@@ -14,7 +14,6 @@
     "derived-read-footprint: missing positioned pages judge a witnessed interest independently of its row receipt in rust/crates/adapter-server/src/data/adapter/change_feed.rs",
     "derived-read-footprint: missing positioned witnesses drain the observation before invalidation ends their row stream in rust/crates/adapter-server/src/protocol/verbs.rs",
     "derived-read-footprint: missing witness progress is the judged version and advances separately from the row cursor (R43) in rust/crates/adapter-server/src/protocol/verbs.rs",
-    "keyed-changes: missing the wire keyed selector cannot fall through to ordinary Changes without certified routing (R74) in rust/crates/adapter-server/src/protocol/verbs.rs",
     "owner-idle-time-floor: missing R96 the live feed emits only a higher time at the same cut in rust/crates/adapter-server/src/protocol/verbs.rs",
     "read-consistency: missing indexed Changes admits the registration scope and charges retained evidence before installation in rust/crates/adapter-server/src/data/adapter/change_feed.rs",
     "read-consistency: missing indexed Changes captures from the preceding complete cut of a partial cursor in rust/crates/adapter-server/src/protocol/verbs.rs",

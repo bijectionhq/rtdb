@@ -318,7 +318,7 @@ impl ReactionFiring {
     pub fn lane_address(&self) -> ReactionAddress { self.address.lane(self.start) }
 
     pub fn is_pending(&self, slot: Option<Slot>) -> bool {
-        matches!(slot, Some(Slot::FiredPending(fired)) if fired.armed.event_id == self.event)
+        slot.is_some_and(|slot| slot.is_pending_event(self.event))
     }
 
     pub fn require_pending(&self, slot: Option<Slot>) -> Result<()> {
