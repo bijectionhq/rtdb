@@ -123,21 +123,6 @@ impl ShardWriter {
         rtdb_tx::typed::bound_places::stored_bound_rows(table, &rows)
     }
 
-    /// Checks the ordered giver image before a split changes its owners.
-    pub(crate) async fn require_escrow_place(&mut self, places: &[rtdb_format::log_record::shard::PlaceRange]) -> Result<()> {
-        let table = bound::bounds_table();
-        let reference = table.table.table_ref();
-        let moving: Vec<_> = places.iter().map(PlacedRange::from).collect();
-        let first = self.head().meta.shard_placement().version() == 0;
-        let rows = self.stored_bound_rows(&table).await?;
-        for row in rows {
-            let cell = rtdb_tx::typed::placer::declared_cell(self.head(), &reference, &row.key());
-            let moves = moving.iter().any(|range| range.holds(cell));
-            require_parent_escrow_place(&row, first, moves)?;
-        }
-        Ok(())
-    }
-
     /// Every block of every bound this shard's head holds: its own, and at `Home` after a fork, those its ancestor's owners held.
     pub(crate) async fn held_blocks(&mut self) -> Result<Vec<HeldBlock>> {
         let rows = self.stored_bound_rows(&bound::bound_blocks_table()).await?;
@@ -330,17 +315,6 @@ impl ShardWriter {
     }
 }
 
-fn require_parent_escrow_place(row: &Row, first: bool, moves: bool) -> Result<()> {
-    if !first && !moves { return Ok(()); }
-    let parent = bound::read_parent(row).ok_or_else(|| Anomaly::from_code(
-        crate::errors::PLACE_DRAINING, "The placement cut cannot establish this bound's external obligations",
-    ))?;
-    if (first && parent.external.has_open_obligations()) || (moves && parent.external.has_retained_obligations()) {
-        return Err(Anomaly::from_code(crate::errors::PLACE_DRAINING, "Placement is blocked by external escrow obligations"));
-    }
-    Ok(())
-}
-
 /// A durable ask needs an answer even if the holder spent all its headroom.
 fn quota_restatement_due(parent: &BoundRow, owner: u64, held: u64) -> bool {
     parent.asked.contains(&owner) || (parent.mode == Mode::Closed && held < parent.granted(owner))
@@ -355,40 +329,6 @@ fn spend_until(block: &BlockRow) -> Timestamp {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_first_split_checks_unmoved_obligations_and_a_later_split_checks_moved_tombstones() {
-        use rtdb_typed::escrow::{AccountId, BlockKey, FenceOwner, ReleaseAuthority, ReservationEffect};
-        use std::num::NonZeroU64;
-
-        let bound = bound::BoundKey {
-            table: rtdb_typed::model::TableName::new("app", "jobs").unwrap(),
-            index: "cap".to_owned(), scope: Vec::new(),
-        };
-        let block = BlockKey {
-            bound: bound.canonical_bytes(),
-            declaration_generation: NonZeroU64::MIN,
-            account: AccountId { issuer: [1; 32], account: [2; 32] },
-            owner: FenceOwner { namespace: [3; 32], fence: [4; 32], generation: NonZeroU64::MIN, incarnation: [5; 24] },
-        };
-        let holder = [6; 32];
-        let reservation = [7; 32];
-        let mut parent = BoundRow::new(1);
-        parent.issue_external(block.clone(), holder, 1).unwrap();
-        parent.redeem_external(&block, holder, reservation, 1, 10, ReservationEffect::Standalone).unwrap();
-        let row = bound::parent_row(&bound, &parent);
-        assert_eq!(require_parent_escrow_place(&row, true, false).unwrap_err().code, crate::errors::PLACE_DRAINING);
-
-        parent.end_external_blocks([&block]).unwrap();
-        let row = bound::parent_row(&bound, &parent);
-        assert_eq!(require_parent_escrow_place(&row, true, false).unwrap_err().code, crate::errors::PLACE_DRAINING);
-
-        parent.release_external(&block, reservation, 11, ReservationEffect::Standalone, ReleaseAuthority::CurrentIssuer).unwrap();
-        let row = bound::parent_row(&bound, &parent);
-        assert!(require_parent_escrow_place(&row, true, false).is_ok());
-        assert_eq!(require_parent_escrow_place(&row, false, true).unwrap_err().code, crate::errors::PLACE_DRAINING);
-        assert!(require_parent_escrow_place(&row, false, false).is_ok());
-    }
 
     #[test]
     fn a_closed_holder_restates_after_a_refund_without_another_request() {

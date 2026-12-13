@@ -150,10 +150,6 @@ impl Accounts {
         self.blocks.is_empty() && self.charges.is_empty() && self.abandoned_spent == 0
     }
 
-    pub fn has_retained_obligations(&self) -> bool {
-        !self.blocks.is_empty() || !self.charges.is_empty()
-    }
-
     pub fn has_open_obligations(&self) -> bool {
         !self.blocks.is_empty() || self.charges.values().any(|charge| charge.state == ChargeState::Held)
     }

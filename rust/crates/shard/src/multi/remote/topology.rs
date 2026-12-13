@@ -236,7 +236,6 @@ pub(crate) async fn split_remote_armed(
         return Err(invalid("A split gives only cell ranges its giver owns"));
     }
     giving.catch_up().await?;
-    giving.require_escrow_place(&places).await?;
     giving.fold_own_headroom().await?;
     if let Some(seating) = seating {
         seating.record(receiver, named, seat, epoch).await?;
