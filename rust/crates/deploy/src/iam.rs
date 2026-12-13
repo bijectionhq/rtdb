@@ -63,7 +63,7 @@ impl Principal {
 }
 
 /// Every grant class, in the order statements are rendered.
-pub const CLASSES: [GrantClass; 9] = [
+pub const CLASSES: [GrantClass; 8] = [
     GrantClass::SelfOwned,
     GrantClass::PoolCreateOnly,
     GrantClass::PoolMutable,
