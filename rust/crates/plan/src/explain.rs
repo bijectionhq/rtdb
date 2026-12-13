@@ -1,7 +1,7 @@
 use rtdb_value::ordered::StructFields;
 use std::{alloc::Layout, cell::RefCell, collections::{BTreeMap, BTreeSet}, mem::size_of, sync::Arc};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use crate::{AggregateFunction, BinaryOp, ColumnId, Expr, Field, JoinKind, PhysicalNode, PhysicalOperator as Op, ScanPath, Schema, TableSource, UnaryOp};
+use crate::{AggregateFunction, BinaryOp, ColumnId, Expr, Field, JoinKind, PhysicalNode, PhysicalOperator as Op, Scan, ScanPath, Schema, TableSource, UnaryOp};
 use rtdb_value::{id::Keyword, list_value::ListView, logical::{ListKind, LogicalType, ScalarType}, error::Result, ordered::StructFieldsIter, value::Value};
 
 use serde::{Deserialize, Serialize};
@@ -436,10 +436,14 @@ fn join_conditions<'work>(
     joined(work, "[", &conditions, " ", "]")
 }
 
-fn scan_names<'work>(fields: &[Field], work: &'work ExplainWork) -> Result<WorkValue<'work>> {
+fn scan_names<'work>(scan: &Scan, work: &'work ExplainWork) -> Result<WorkValue<'work>> {
+    let predicate_columns: BTreeSet<_> = scan.predicates.iter().flat_map(Expr::referenced_columns).collect();
     let mut seen = BTreeSet::new();
     let mut result = ScratchVec::new(work);
-    for field in fields {
+    // The scan's reference form lists plain columns before columns with pushed predicates.
+    let plain = scan.columns.iter().filter(|field| !predicate_columns.contains(&field.id));
+    let filtered = scan.columns.iter().filter(|field| predicate_columns.contains(&field.id));
+    for field in plain.chain(filtered) {
         if seen.insert(field.name.as_str()) {
             result.push(work.copy_text(field.name.as_str())?)?;
         }
@@ -496,7 +500,7 @@ fn describe<'work>(physical: &PhysicalNode, work: &'work ExplainWork) -> Result<
             let mut columns = Columns::new(work);
             for field in &scan.columns { columns.insert(field.id, work.copy_text(&field.name)?)?; }
             let table = work.pieces(&[RenderPiece::Text(&scan.table.name.database), RenderPiece::Text("."), RenderPiece::Text(&scan.table.name.table.schema), RenderPiece::Text("."), RenderPiece::Text(&scan.table.name.table.table)])?;
-            let names = scan_names(&scan.columns, work)?;
+            let names = scan_names(scan, work)?;
             let mut predicates = ScratchVec::new(work);
             for predicate in &scan.predicates { predicates.push(form(predicate, &columns, work)?)?; }
             map(work, [("table", text(table)?), ("columns", names), ("predicates", strings(work, predicates)?), ("access-path", text(work.copy_text(access_path(source, path))?)?)])?

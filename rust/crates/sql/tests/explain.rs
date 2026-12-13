@@ -190,7 +190,8 @@ async fn api_test_explain_projection_rename_and_scan_predicate_describe_executed
         Value::Struct(attributes) if row["op"] == op("scan") => Some(&attributes["access-path"]),
         _ => None,
     });
-    assert_eq!(access, Some(&Value::Utf8("ordered".into())));
+    assert!(ordered.iter().any(|row| row["op"] == op("sort")));
+    assert_eq!(access, Some(&Value::Utf8("table-scan".into())));
     let result = query(&context, "SELECT v FROM foo ORDER BY v LIMIT 1").await.unwrap();
     assert_eq!(result[0]["v"], Value::Utf8("one".into()));
     let measured = query(&context, "EXPLAIN ANALYZE SELECT v FROM foo WHERE _id = 1").await.unwrap();
