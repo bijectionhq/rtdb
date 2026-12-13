@@ -1052,7 +1052,7 @@ mod tests {
         let links = reopened.restore_links().collect::<Vec<_>>();
         let head = History::new(Basis::new([1; 16], 1_000), Version(0), None);
         for (ask, cap, marker) in [(4, 3, 8), (14, 13, 18)] {
-            let error = head.open_as_of(Timestamp(ask), Some(Timestamp(1_000)), &links, async |_| {
+            let error = head.open_as_of(Timestamp(ask), Some(Timestamp(1_000)), &links, |_| async {
                 unreachable!("the retained signed interval must be judged before looking up a batch")
             }, ()).await.unwrap_err();
             assert_eq!(error.code.name, rtdb_value::error::CUT_UNDONE);

@@ -31,14 +31,15 @@ pub async fn open_basis<C>(
         BasisHead::Applied(version) | BasisHead::Recorded { version, .. } => version,
     };
     let restores: Vec<_> = head.meta.lineage().restore_links().filter(|link| link.marker <= version).collect();
-    let read = async |version| {
+    let restore_links = restores.as_slice();
+    let read = move |version| async move {
         if let Some((at, time)) = inherited && version == at {
             return Ok(time);
         }
         if let BasisHead::Recorded { version: at, time } = observed && version == at {
             return Ok(time);
         }
-        data_time(head, buffers, &restores, version).await
+        data_time(head, buffers, restore_links, version).await
     };
     let history = History::new(
         Cut { version, ..head.cut().basis },
@@ -50,9 +51,7 @@ pub async fn open_basis<C>(
         BasisRequest::Exact(target) => BasisSelector::Exact(target),
         BasisRequest::AsOf(asked) => return history.open_as_of(asked, read(version).await?, &restores, read, coverage).await,
     };
-    history.open_basis_async(selector, restores.iter().copied(), async move |cut| {
-        Ok((read(cut.version()).await?, coverage))
-    }).await
+    history.open_basis_async(selector, restores.iter().copied(), |cut| read(cut.version()), coverage).await
 }
 
 pub async fn surviving_data_time(

@@ -1,5 +1,7 @@
 //! Passive admission of a basis over one observed history prefix.
 
+use std::future::Future;
+
 use rtdb_value::{
     coord::{Cut, Version},
     error::{Anomaly, BusyKind, CUT_RETIRED, Code, HISTORY_WINDOW, IncorrectKind, Kind, NotFoundKind, Result},
@@ -56,12 +58,15 @@ impl History {
         self.finish(cut, recorded_time, coverage)
     }
 
-    pub async fn open_basis_async<C>(
+    pub async fn open_basis_async<C, F>(
         &self, selector: BasisSelector, restores: impl IntoIterator<Item = RestoreLink>,
-        open: impl AsyncFnOnce(Cut) -> Result<(Option<Timestamp>, C)>,
-    ) -> Result<OpenedBasis<C>> {
+        recorded_data_time: impl FnOnce(Cut) -> F, coverage: C,
+    ) -> Result<OpenedBasis<C>>
+    where
+        F: Future<Output = Result<Option<Timestamp>>> + Send,
+    {
         let cut = self.select_basis(selector, restores)?;
-        let (recorded_time, coverage) = open(cut).await?;
+        let recorded_time = recorded_data_time(cut).await?;
         self.finish(cut, recorded_time, coverage)
     }
 
@@ -103,11 +108,14 @@ impl History {
 
     /// Open AsOf over the same observed prefix as Exact. Restore links are newest first.
     /// The fact reader supplies the recorded data time through a version of that prefix.
-    pub async fn open_as_of<C>(
+    pub async fn open_as_of<C, F>(
         &self, asked: Timestamp, head_time: Option<Timestamp>, restores: &[RestoreLink],
-        mut recorded_data_time: impl AsyncFnMut(Version) -> Result<Option<Timestamp>>,
+        mut recorded_data_time: impl FnMut(Version) -> F,
         coverage: C,
-    ) -> Result<OpenedBasis<C>> {
+    ) -> Result<OpenedBasis<C>>
+    where
+        F: Future<Output = Result<Option<Timestamp>>> + Send,
+    {
         let mut high = self.head.version();
         let mut low = Version(0);
         for link in restores {
