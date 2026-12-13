@@ -554,7 +554,7 @@ impl Sharded {
             let incarnation = self.home.placement().mark_fold_state().incarnation().marker_position();
             let mut client = ClientState { incarnation_lsn: incarnation, ..ClientState::default() };
             certificate::verify_single_log_owner_cut(
-                &frame, None, *self.database.as_bytes(), cut.0, &selection, &ReadKind::Coverage, &mut client, None,
+                &frame, *self.database.as_bytes(), cut.0, &selection, &ReadKind::Coverage, &mut client, None,
             ).map_err(certificate::Invalid::anomaly)?;
             return Ok(CutOpening::SingleLog(Box::new(frame)));
         }
