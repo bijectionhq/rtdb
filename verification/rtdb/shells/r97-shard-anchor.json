@@ -135,7 +135,7 @@
         "rust/crates/fold-persisted/src/history/shard_placement.rs"
       ],
       "require": {
-        "placement snapshots always use the current descriptor when written": "fn encode_sections\\(&self\\) -> Result<Vec<Section>> \\{\\s*let mut sections = vec!\\[Framed::encode\\(&self.placement_snapshot\\(\\)\\?\\)\\?\\.into_untyped\\(\\)\\];"
+        "placement snapshots always use the current descriptor when written": "fn encode_sections\\(&self\\) -> Result<Vec<Section>> \\{\\s*let mut sections = vec!\\[Framed::encode\\(&self.placement_snapshot\\(\\)\\)\\?\\.into_untyped\\(\\)\\];"
       }
     },
     {

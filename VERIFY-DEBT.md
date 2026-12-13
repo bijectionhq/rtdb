@@ -5536,7 +5536,7 @@ Each row names a commit whose `Verify:` trailer cites removed crates or tests; t
 ## Revision R B1 seat registrar (seam-b1)
 
 - `cargo test --locked -p rtdb-log --lib seat::tests`
-- `cargo test --locked -p rtdb-history --lib a_segment_leaf_keeps_its_order_key_bytes_and_hash`
+- `cargo test --locked -p rtdb-shard-proof --lib a_segment_leaf_keeps_its_order_key_bytes_and_hash`
 - `cargo test --locked -p rtdb-shard --lib owner_segments`
 - `cargo test --locked -p rtdb-shard --lib a_takeover_fences_every_earlier_seat_of_an_own_database`
 - `cargo test --locked -p rtdb-shard --lib stage2b`
@@ -5967,3 +5967,10 @@ Rust regressions are written and remain unrun under resume item 31.
 ## Record-family review receipt framing and opening validation
 
 - Run `cargo test --locked -p rtdb-tx --lib placed_extension_survives_share_and_retained_receipt_encoding`, `cargo test --locked -p rtdb-shard-proof --lib exact_applied_extension_keeps_the_old_message_payload`, `cargo test --locked -p rtdb-shard --lib malformed_retained_openings_refuse_on_replay_and_receipt_read`, `cargo test --locked -p rtdb-host --features shard --test placed_typed commit_relative_deadlines_share_the_cross_owner_grant`, and the hosted placed binding resend and retained receipt regressions.
+## Head register H10 owner segment relocation
+
+- Run `cargo test --locked -p rtdb-shard-proof --lib a_segment_leaf_keeps_its_order_key_bytes_and_hash`, `cargo test --locked -p rtdb-shard --lib owner_segments`, `cargo test --locked -p rtdb-fold-persisted --lib owner_segments_index_under_the_current_epoch_supersede_and_survive_a_snapshot`, and the owner-segment static mutants.
+
+## Head register H10 checkpoint budget and equality
+
+- Run `cargo test --locked -p rtdb-fold-persisted --lib head_register_equality_distinguishes_the_retained_placement_trail` and `cargo test --locked -p rtdb-fold-persisted --lib the_placement_budget_counts_both_checkpoint_sections`.

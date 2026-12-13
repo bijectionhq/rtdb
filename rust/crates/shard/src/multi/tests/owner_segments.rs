@@ -5,14 +5,14 @@
 
 use std::{collections::BTreeMap, sync::Mutex, time::Duration};
 
-use rtdb_history::mark_fold::SegmentEntry;
+use rtdb_shard_proof::SegmentEntry;
 
 use super::*;
 use crate::OwnerSegmentRegistrar;
 
 /// Whether home's index places a frame at log position `at` of `shard`'s database under `epoch` in `segment`.
 fn admits(home: &Home, shard: u32, epoch: u64, at: u64, segment: u8) -> bool {
-    home.placement().segment_holding(shard, epoch, at).is_some_and(|entry| entry.segment == [segment; 16])
+    home.placement().segment_holding(shard, epoch, at).is_some_and(|bytes| SegmentEntry::from_bytes(bytes).segment == [segment; 16])
 }
 
 fn database_of(shard: u32) -> uuid::Uuid { uuid::Uuid::from_u128(0x7_0000 + u128::from(shard)) }
@@ -94,7 +94,7 @@ async fn a_retried_roll_at_the_same_or_a_lower_base_leaves_one_segment_per_log_r
     home.register_segment(entry(1, 1, 30, 7), None).await.unwrap();
     home.register_segment(entry(1, 1, 50, 8), None).await.unwrap();
     home.register_segment(entry(1, 1, 45, 9), None).await.unwrap();
-    let held: Vec<(u64, u8)> = home.placement().owner_segments().map(|entry| (entry.base_lsn, entry.segment[0])).collect();
+    let held: Vec<(u64, u8)> = home.placement().owner_segments().map(SegmentEntry::from_bytes).map(|entry| (entry.base_lsn, entry.segment[0])).collect();
     assert_eq!(held, [(30, 7), (45, 9)]);
 }
 

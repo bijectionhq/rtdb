@@ -851,8 +851,16 @@ fn require_admitted_family<T: Schema>(admitted: &AdmittedSchemas) -> Result<()> 
 }
 
 /// The host-root tuple of control registers folded outside [`IndexHead`] (Pass B §3.4, TB-30): the census (pass D), the SHARD-v1 placement map and the base reservation journal.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default)]
 pub struct HostRegisters(CensusHostRegister, ShardPlacement, ReservationRegister);
+
+impl PartialEq for HostRegisters {
+    fn eq(&self, other: &Self) -> bool {
+        self.0 == other.0 && self.2 == other.2 && self.1.same_head_register(&other.1)
+    }
+}
+
+impl Eq for HostRegisters {}
 
 impl RegisterSet<IndexHead> for HostRegisters {
     fn families() -> Result<std::collections::BTreeSet<&'static str>> {

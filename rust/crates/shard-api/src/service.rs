@@ -472,7 +472,7 @@ async fn floor_done(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::FloorD
 /// R79 §3.2: a shard writer registers only its own shard's segment.
 async fn register_segment(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::RegisterSegmentRequest) -> Result<pb::Done> {
     role.owns(q.shard)?;
-    let registration = rtdb_history::mark_fold::SegmentEntry {
+    let registration = rtdb_shard_proof::SegmentEntry {
         shard: q.shard, epoch: q.epoch, base_lsn: q.base_lsn,
         segment: q.segment.as_slice().try_into().map_err(|_| malformed("a 16-byte segment id"))?,
         genesis_digest: q.genesis_digest.as_slice().try_into().map_err(|_| malformed("a 32-byte genesis digest"))?,

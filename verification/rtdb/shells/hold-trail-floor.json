@@ -61,6 +61,15 @@
       "require": {
         "the retired mixed family is refused before checkpoint family claims (seam decision 17 Q1, P11)": "ReservationRegister::refuse_retired_snapshot\\(snapshots\\)\\?;\\s*for section in snapshots\\.sections\\(\\) \\{"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+      ],
+      "require": {
+        "both checkpoint sections count toward the placed byte budget (seam decision 17 G10)": "require_placement_budget\\(sections\\.iter\\(\\)\\)\\?;[\\s\\S]*?require_placement_budget\\(std::iter::once\\(placement\\)\\.chain\\(trail\\)\\)\\?;",
+        "head equality includes the canonical placement trail (seam decision 17 G12)": "self\\.placement_snapshot\\(\\)\\.0\\.encode_to_vec\\(\\) == other\\.placement_snapshot\\(\\)\\.0\\.encode_to_vec\\(\\)\\s*&& self\\.trail\\.snapshot\\(\\)\\.encode_to_vec\\(\\) == other\\.trail\\.snapshot\\(\\)\\.encode_to_vec\\(\\)"
+      }
     }
   ],
   "note": "H.10.1 moves the retained trail into a placed-only checkpoint family; the HT floor and H.10 fail-closed restore still apply."

@@ -5,7 +5,8 @@ use std::{collections::VecDeque, sync::Arc};
 
 use logkeeper_contract::Lsn;
 use rtdb_shard_proof::record::{CopyKind, LossBatchOwner, LossDecision, ScopedErase, ShardRecord};
-use rtdb_history::mark_fold::{SegmentEntry, UndoneLeaf};
+use rtdb_history::mark_fold::UndoneLeaf;
+use rtdb_shard_proof::SegmentEntry;
 
 use crate::multi::xacts::{
     evidence::{CoordinatorEnd, CoordinatorEvidence, CoordinatorRead, DecisionSlot, coordinator_evidence},
@@ -176,7 +177,7 @@ impl HomeState {
                 if entry.base_lsn == 0 || !placement.accepts_segment(shard, entry.epoch, seat.as_deref()) {
                     return Err(super::segments::refused(*entry, seat.as_deref()));
                 }
-                if placement.newest_segment(entry.shard, entry.epoch) == Some(entry) {
+                if placement.newest_segment(entry.shard, entry.epoch) == Some(&entry.bytes()) {
                     return Ok(None);
                 }
                 ShardRecord::OwnerSegment {

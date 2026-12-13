@@ -326,7 +326,7 @@ pub trait HomeSide: Send + Sync {
     /// its first append there. Home appends the `OwnerSegment` only for the shard's current epoch and `seat`, the seat its
     /// `Place` recorded, and answers once it is durable; a stale epoch or a zombie seat is refused. Idempotent: the standing
     /// entry registered again changes nothing.
-    async fn register_segment(&self, registration: rtdb_history::mark_fold::SegmentEntry, seat: Option<String>) -> Result<()>;
+    async fn register_segment(&self, registration: rtdb_shard_proof::SegmentEntry, seat: Option<String>) -> Result<()>;
 }
 
 /// Home in the same process: every call is lossless and its key is ignored.
@@ -460,7 +460,7 @@ impl HomeSide for LocalHome {
     async fn flush_work(&self, shard: ShardId, epoch: u64, root_through: Option<logkeeper_contract::Lsn>) -> Result<crate::FlushWork> { self.0.flush_work(shard, epoch, root_through).await }
     async fn floor_work(&self, shard: ShardId, epoch: u64) -> Result<crate::NamedFloors> { self.0.floor_work(shard, epoch) }
     async fn floor_done(&self, shard: ShardId, epoch: u64, through: Version) -> Result<()> { self.0.floor_done(shard, epoch, through) }
-    async fn register_segment(&self, registration: rtdb_history::mark_fold::SegmentEntry, seat: Option<String>) -> Result<()> {
+    async fn register_segment(&self, registration: rtdb_shard_proof::SegmentEntry, seat: Option<String>) -> Result<()> {
         self.0.register_segment(registration, seat.as_deref()).await.map(drop)
     }
 }
@@ -736,7 +736,7 @@ impl HomeSide for HomeEndpoint {
     async fn flush_work(&self, shard: ShardId, epoch: u64, root_through: Option<logkeeper_contract::Lsn>) -> Result<crate::FlushWork> { self.local.flush_work(shard, epoch, root_through).await }
     async fn floor_work(&self, shard: ShardId, epoch: u64) -> Result<crate::NamedFloors> { self.local.floor_work(shard, epoch).await }
     async fn floor_done(&self, shard: ShardId, epoch: u64, through: Version) -> Result<()> { self.local.floor_done(shard, epoch, through).await }
-    async fn register_segment(&self, registration: rtdb_history::mark_fold::SegmentEntry, seat: Option<String>) -> Result<()> {
+    async fn register_segment(&self, registration: rtdb_shard_proof::SegmentEntry, seat: Option<String>) -> Result<()> {
         self.local.register_segment(registration, seat).await
     }
 }
@@ -895,7 +895,7 @@ impl<H: HomeSide> HomeSide for Resending<H> {
     async fn floor_done(&self, shard: ShardId, epoch: u64, through: Version) -> Result<()> {
         resending(self.attempts, || self.inner.floor_done(shard, epoch, through)).await
     }
-    async fn register_segment(&self, registration: rtdb_history::mark_fold::SegmentEntry, seat: Option<String>) -> Result<()> {
+    async fn register_segment(&self, registration: rtdb_shard_proof::SegmentEntry, seat: Option<String>) -> Result<()> {
         resending(self.attempts, || self.inner.register_segment(registration, seat.clone())).await
     }
 }
@@ -1117,7 +1117,7 @@ impl HomeSide for LossyHome {
     async fn floor_done(&self, shard: ShardId, epoch: u64, through: Version) -> Result<()> {
         lossy!(self, "floor_done", self.inner.floor_done(shard, epoch, through))
     }
-    async fn register_segment(&self, registration: rtdb_history::mark_fold::SegmentEntry, seat: Option<String>) -> Result<()> {
+    async fn register_segment(&self, registration: rtdb_shard_proof::SegmentEntry, seat: Option<String>) -> Result<()> {
         lossy!(self, "register_segment", self.inner.register_segment(registration, seat))
     }
 }

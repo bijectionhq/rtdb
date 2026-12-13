@@ -1525,12 +1525,12 @@ impl ShardPlacement {
         Ok(next)
     }
 
-    pub fn with_owner_segment(&self, entry: rtdb_history::mark_fold::SegmentEntry) -> Result<Self> {
+    pub fn with_owner_segment(&self, bytes: [u8; rtdb_history::mark_fold::OWNER_SEGMENT_BYTES]) -> Result<Self> {
         let mut next = self.clone();
-        let shard = ShardId(entry.shard);
-        if shard != ShardId::HOME && next.epoch(shard) == Some(entry.epoch)
-            && !next.has_fence_intent(shard, entry.epoch)
-        {
+        let entry = mark_fold::SegmentLeaf(bytes);
+        let (shard, epoch, _) = entry.key();
+        let shard = ShardId(shard);
+        if shard != ShardId::HOME && next.epoch(shard) == Some(epoch) && !next.has_fence_intent(shard, epoch) {
             next = next.with_segment(entry);
         }
         Ok(next)
@@ -1580,20 +1580,18 @@ impl ShardPlacement {
     }
 
     fn encode_sections(&self) -> Result<Vec<Section>> {
-        let mut sections = vec![Framed::encode(&self.placement_snapshot()?)?.into_untyped()];
+        let mut sections = vec![Framed::encode(&self.placement_snapshot())?.into_untyped()];
         if self.version != 0 && !self.trail.0.is_empty() {
             sections.push(Framed::encode(&PlacementTrailSnapshot(self.trail.snapshot()))?.into_untyped());
         }
+        require_placement_budget(sections.iter())?;
         Ok(sections)
     }
 
     fn restore_sections(sections: &Entry) -> Result<Self> {
         if let Some(placement) = sections.section(PlacementSnapshot::NAME) {
             let trail = sections.section(PlacementTrailSnapshot::NAME);
-            if placement.bytes().len().saturating_add(trail.map_or(0, |section| section.bytes().len()))
-                > MAX_PLACEMENT_SNAPSHOT_BYTES {
-                return Err(invalid_snapshot("The placement snapshot is over its byte budget"));
-            }
+            require_placement_budget(std::iter::once(placement).chain(trail))?;
             let PlacementSnapshot(snapshot) = placement.decode()?;
             let trail = trail.map(Section::decode::<PlacementTrailSnapshot>).transpose()?.map(|trail| trail.0);
             Self::from_snapshot(snapshot, trail)
@@ -1618,6 +1616,14 @@ impl ShardPlacement {
         Self::restore_sections(&sections)
     }
 
+}
+
+fn require_placement_budget<'a>(sections: impl IntoIterator<Item = &'a Section>) -> Result<()> {
+    let bytes = sections.into_iter().fold(0usize, |total, section| total.saturating_add(section.bytes().len()));
+    if bytes > MAX_PLACEMENT_SNAPSHOT_BYTES {
+        return Err(invalid_snapshot("The placement snapshot is over its byte budget"));
+    }
+    Ok(())
 }
 
 /// The checkpoint family for the current placement map.
@@ -1673,7 +1679,15 @@ struct ControlSnapshot {
 }
 
 impl ShardPlacement {
-    fn placement_snapshot(&self) -> Result<PlacementSnapshot> {
+    /// Head equality uses the complete canonical placement and its independently stored anchor page.
+    pub(super) fn same_head_register(&self, other: &Self) -> bool {
+        std::ptr::eq(self, other)
+            || (self.scopes.anchors() == other.scopes.anchors()
+                && self.placement_snapshot().0.encode_to_vec() == other.placement_snapshot().0.encode_to_vec()
+                && self.trail.snapshot().encode_to_vec() == other.trail.snapshot().encode_to_vec())
+    }
+
+    fn placement_snapshot(&self) -> PlacementSnapshot {
         let stream = |(&shard, stream): (&u32, &OwnStream)| proto::OwnStreamEntry {
             shard: Some(shard), database: Some(stream.database.to_vec()), since: Some(stream.since),
         };
@@ -1739,7 +1753,7 @@ impl ShardPlacement {
                 }
             }),
         };
-        Ok(PlacementSnapshot(snapshot))
+        PlacementSnapshot(snapshot)
     }
 
     /// Validates the current map and restores the trail against that map.
@@ -2595,7 +2609,7 @@ mod tests {
     fn a_placement_without_a_seat_is_byte_identical_and_a_seat_survives_a_snapshot() {
         let plain = ShardPlacement::default().with_transfer(&[SEATED_RANGE], ShardId(1), 1, None, 4).unwrap();
         assert_eq!(plain.seat_of(ShardId(1)), None);
-        assert!(plain.placement_snapshot().unwrap().0.seats.is_empty(), "no seat, no seat byte");
+        assert!(plain.placement_snapshot().0.seats.is_empty(), "no seat, no seat byte");
         let with_seat = plain.with_transfer(&[SEATED_RANGE], ShardId(1), 2, Some("node-a"), 9).unwrap();
         let decoded = ShardPlacement::decode_placement(&with_seat.encode_placement().unwrap()).unwrap();
         assert_eq!(decoded, with_seat);
@@ -2649,7 +2663,7 @@ mod tests {
         let bytes = placement.encode_placement()?;
         assert_eq!(ShardPlacement::decode_placement(&bytes)?.mark_time_floor(), Some(40));
 
-        let mut wire = placement.placement_snapshot()?.0;
+        let mut wire = placement.placement_snapshot().0;
         wire.mark_w = None;
         assert_eq!(ShardPlacement::from_snapshot(wire, None).unwrap_err().code,
             crate::errors::INVALID_PLACEMENT_SNAPSHOT);
@@ -2665,7 +2679,7 @@ mod tests {
     fn issued_bounds_only_rise_and_survive_a_snapshot() {
         let none = ShardPlacement::default().sealed(5, 0, GrantBounds::Delta(&[grant(1, 4)]), 5).unwrap();
         assert_eq!(none.issued(ShardId(1)), None, "a Mark that names no bound raises none");
-        let wire = none.placement_snapshot().unwrap().0;
+        let wire = none.placement_snapshot().0;
         assert!(wire.issued.is_empty(), "no bound, no byte");
 
         let raised = seal_mark(&none, 10, lease(0, 50, 0), GrantBounds::Delta(&[grant(1, 9)]), &[(ShardId(1), 1_000)], None, 10).unwrap();
@@ -2704,7 +2718,7 @@ mod tests {
         assert_eq!(closed.close_units(&[[1; 32]], 9), closed, "a record folded again changes nothing");
         let decoded = ShardPlacement::decode_placement(&closed.encode_placement().unwrap()).unwrap();
         assert_eq!(decoded, closed);
-        let wire = closed.placement_snapshot().unwrap().0;
+        let wire = closed.placement_snapshot().0;
         assert_eq!(wire.erased_units.len(), 1);
         assert!(ShardPlacement::from_snapshot(proto::PlacedHeadSnapshot {
             version: Some(0), erased_units: vec![proto::ErasedUnitEntry { digest: Some(vec![1; 3]), version: Some(1) }], ..Default::default()
@@ -2719,7 +2733,7 @@ mod tests {
         let reopened = ShardPlacement::decode_placement(&bytes).unwrap();
         assert_eq!(reopened.first_split_unscanned(std::slice::from_ref(&moving)).unwrap(), vec![moving]);
 
-        let mut wire = prepared.placement_snapshot().unwrap().0;
+        let mut wire = prepared.placement_snapshot().0;
         let mut fold = wire.mark_fold.take().unwrap();
         assert_eq!(ShardPlacement::from_snapshot(wire.clone(), None).unwrap_err().code,
             crate::errors::INVALID_PLACEMENT_SNAPSHOT);
@@ -2735,12 +2749,12 @@ mod tests {
     fn cutover_checked_is_a_placed_snapshot_field_with_the_same_mark_bytes() {
         let never = ShardPlacement::default();
         assert_eq!(never.with_cutover(Version(2), Timestamp(0)).unwrap_err().code, crate::errors::INVALID_PLACEMENT_SNAPSHOT);
-        let never_wire = never.placement_snapshot().unwrap().0;
+        let never_wire = never.placement_snapshot().0;
         assert!(never_wire.mark_fold.is_none());
 
         let prepared = never.with_prepared_stream(ShardId(1), uuid::Uuid::from_u128(1), 16, 1).unwrap();
         let before = prepared.encode_placement().unwrap();
-        let wire_before = prepared.placement_snapshot().unwrap().0;
+        let wire_before = prepared.placement_snapshot().0;
         let mark = prepared.mark_fold_state().encode();
         assert_eq!(wire_before.mark_fold.as_deref(), Some(mark.as_slice()));
         assert_eq!(ShardPlacement::decode_placement(&before).unwrap().xact_cutover(), None);
@@ -2753,7 +2767,7 @@ mod tests {
         assert_eq!(opened.with_cutover(Version(2), Timestamp(0)).unwrap().encode_placement().unwrap(), after);
         assert!(opened.with_cutover(Version(3), Timestamp(0)).is_err());
 
-        let mut forged = checked.placement_snapshot().unwrap().0;
+        let mut forged = checked.placement_snapshot().0;
         let mut incomplete = forged.clone();
         let bytes = incomplete.mark_fold.as_deref().unwrap().strip_prefix(FENCE_INTENTS_PREFIX).unwrap();
         let mut control = ControlSnapshot::decode(bytes).unwrap();
@@ -2788,12 +2802,12 @@ mod tests {
         let restored = ShardPlacement::decode_placement(&placed.encode_placement().unwrap()).unwrap();
         assert_eq!(restored.capacity(), NonZeroU32::new(8));
         assert!(restored.registers_units());
-        let mut missing = placed.placement_snapshot().unwrap().0;
+        let mut missing = placed.placement_snapshot().0;
         missing.capacity = None;
         assert_eq!(ShardPlacement::from_snapshot(missing, None).unwrap_err().code, crate::errors::INVALID_PLACEMENT_SNAPSHOT);
 
         assert_eq!(restored.with_prepared_stream(ShardId(3), uuid::Uuid::from_u128(6), 9, 2).unwrap_err().code, crate::errors::INVALID_PLACEMENT_SNAPSHOT);
-        assert!(ShardPlacement::default().placement_snapshot().unwrap().0.capacity.is_none());
+        assert!(ShardPlacement::default().placement_snapshot().0.capacity.is_none());
     }
 
     /// SHARD-v2 §5.1: a shard's scopes, its registration, its markers and home's owed grants survive a root snapshot.
@@ -2802,7 +2816,7 @@ mod tests {
     #[test]
     fn unit_scopes_round_trip_a_snapshot_without_their_anchors_and_a_never_placed_database_encodes_none() {
         let never = ShardPlacement::default();
-        let wire = never.placement_snapshot().unwrap().0;
+        let wire = never.placement_snapshot().0;
         assert!(wire.registration.is_none() && wire.markers.is_empty() && wire.scoped_grants.is_empty());
         assert!(wire.mark_fold.is_none());
         assert!(!never.registers_units() && !never.scopes_erasure());
@@ -2913,7 +2927,7 @@ mod tests {
         use crate::history::DbHead;
         use prost::Message as _;
         let placed = DbHead::genesis([1; 16]).with_placement_transfer(&[range(1, 9)], ShardId(1), 1, None, 4).unwrap();
-        let wire = placed.shard_placement().placement_snapshot().unwrap().0;
+        let wire = placed.shard_placement().placement_snapshot().0;
         assert!(wire.streams.is_empty() && wire.prepared.is_empty() && wire.lease.is_none() && wire.last_grants.is_empty(), "stage 1 writes no stage-2 entry");
         let streamed = placed.with_shard_placement(placed.shard_placement().with_stream(ShardId(1), uuid::Uuid::from_u128(5), 6).unwrap());
         let placement = seal_mark(streamed.shard_placement(), 7, lease(1_000, 2_000, 30),
@@ -3257,7 +3271,7 @@ mod tests {
     fn the_adoption_evidence_round_trips_a_snapshot_and_an_unadopted_map_encodes_none() {
         let mut placement = ShardPlacement::default();
         placement.place(&[prefixes(5, Some(6))], ShardId(1), 1, 10).unwrap();
-        assert!(placement.placement_snapshot().unwrap().0.adoptions.is_empty(), "no adoption, no byte");
+        assert!(placement.placement_snapshot().0.adoptions.is_empty(), "no adoption, no byte");
         assert!(!serde_json::to_string(&placement).unwrap().contains("adoptions"));
         let adopted = placement.with_adoption(ShardId(1), 10, 12).unwrap();
         let decoded = ShardPlacement::decode_placement(&adopted.encode_placement().unwrap()).unwrap();
@@ -3278,7 +3292,7 @@ mod tests {
         let mut placement = ShardPlacement::default();
         placement.stream(ShardId(1), giver, 5).unwrap();
         placement.place(&[prefixes(5, Some(6))], ShardId(1), 1, 10).unwrap();
-        assert!(placement.placement_snapshot().unwrap().0.merged.is_empty(), "no merge, no byte");
+        assert!(placement.placement_snapshot().0.merged.is_empty(), "no merge, no byte");
         let unmerged = placement.clone();
         placement.place(&[prefixes(5, Some(6))], ShardId::HOME, 0, 20).unwrap();
         let merging = placement.merged_stream(uuid::Uuid::from_bytes(giver)).expect("the merge's Place records its giver");
@@ -3330,21 +3344,41 @@ mod tests {
     fn a_database_never_placed_carries_no_fold_state() {
         let unplaced = ShardPlacement::default();
         assert!(unplaced.mark_fold_state().is_empty());
-        let wire = unplaced.placement_snapshot().unwrap().0;
+        let wire = unplaced.placement_snapshot().0;
         assert!(wire.mark_fold.is_none());
+    }
+
+    #[test]
+    fn head_register_equality_distinguishes_the_retained_placement_trail() {
+        let mut placement = ShardPlacement::default();
+        placement.place(&[prefixes(5, Some(6))], ShardId(1), 1, 10).unwrap();
+        placement.place(&[prefixes(6, Some(7))], ShardId(1), 1, 20).unwrap();
+        let pruned = placement.trim_hold_trail(20, 20);
+        let head = crate::history::DbHead::genesis([1; 16]);
+        let complete = head.with_shard_placement(placement);
+        let trimmed = head.with_shard_placement(pruned);
+        assert_ne!(trimmed.rest(), complete.rest());
+    }
+
+    #[test]
+    fn the_placement_budget_counts_both_checkpoint_sections() {
+        let placement = Section::from_parts(PlacementSnapshot::NAME.into(), PlacementSnapshot::ID,
+            vec![0; MAX_PLACEMENT_SNAPSHOT_BYTES]);
+        let trail = Section::from_parts(PlacementTrailSnapshot::NAME.into(), PlacementTrailSnapshot::ID, vec![1]);
+        assert!(require_placement_budget([&placement]).is_ok());
+        let checkpoint = Entry::new(vec![placement, trail]).unwrap();
+        assert_eq!(ShardPlacement::restore_sections(&checkpoint).unwrap_err().code, crate::errors::INVALID_PLACEMENT_SNAPSHOT);
     }
 
     /// R79 §3.2 (S1, S2): an owner segment indexes under its shard's current epoch and recorded seat only (a fenced seat's
     /// indexes nothing), a later registration at the same or a lower base supersedes, and the index survives a root snapshot.
     #[test]
     fn owner_segments_index_under_the_current_epoch_supersede_and_survive_a_snapshot() {
-        let registered = |shard, epoch, segment: u8, base_lsn| rtdb_history::mark_fold::SegmentEntry {
-            shard, epoch, segment: [segment; 16], genesis_digest: [segment; 32], base_lsn,
-        };
+        let registered = |shard, epoch, segment, base_lsn| mark_fold::segment_fixture(shard, epoch, base_lsn, segment, segment);
         let mut placement = ShardPlacement::default();
         placement.place(&[PlacedRange::Prefixes { start: 5, end: Some(6) }], ShardId(1), 1, 10).unwrap();
         let indexed = placement.with_owner_segment(registered(1, 1, 7, 30)).unwrap();
-        assert_eq!(indexed.segment_holding(1, 1, 31).map(|entry| entry.segment), Some([7; 16]));
+        assert_eq!(indexed.segment_holding(1, 1, 31).map(|entry| &entry[20..36]), Some(&[7; 16][..]));
         assert!(indexed.accepts_segment(ShardId(1), 1, None));
         assert!(!indexed.accepts_segment(ShardId(1), 2, None), "a later epoch the map does not hold (forged)");
         assert!(!indexed.accepts_segment(ShardId(1), 1, Some("zombie")), "another seat than the Place recorded");
@@ -3352,7 +3386,7 @@ mod tests {
         let zombie = indexed.with_owner_segment(registered(1, 9, 8, 40)).unwrap();
         assert_eq!(zombie.owner_segments().count(), 1, "a registration under an epoch the map does not hold indexes nothing");
         let retried = indexed.with_owner_segment(registered(1, 1, 8, 50)).unwrap().with_owner_segment(registered(1, 1, 9, 45)).unwrap();
-        assert_eq!(retried.owner_segments().map(|entry| (entry.base_lsn, entry.segment[0])).collect::<Vec<_>>(), [(30, 7), (45, 9)],
+        assert_eq!(retried.owner_segments().map(|entry| (u64::from_be_bytes(entry[12..20].try_into().unwrap()), entry[20])).collect::<Vec<_>>(), [(30, 7), (45, 9)],
             "a retried roll at a lower base supersedes: one segment per log range");
         let decoded = ShardPlacement::decode_placement(&retried.encode_placement().unwrap()).unwrap();
         assert_eq!(decoded.owner_segments().collect::<Vec<_>>(), retried.owner_segments().collect::<Vec<_>>(), "the index survives a root");

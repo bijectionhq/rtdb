@@ -14,7 +14,7 @@
       ],
       "require": {
         "The current epoch stops registering once its intent folds": "pub fn accepts_segment[^}]*&& !self\\.has_fence_intent\\(shard, epoch\\)",
-        "The segment fold does not index a barred epoch": "pub fn with_owner_segment[^\\n]*[\\s\\S]*?&& !next\\.has_fence_intent\\(shard, entry\\.epoch\\)\\s*\\{\\s*next = next\\.with_segment\\(entry\\);",
+        "The segment fold does not index a barred epoch": "pub fn with_owner_segment[^\\n]*[\\s\\S]*?&& !next\\.has_fence_intent\\(shard, epoch\\)\\s*\\{\\s*next = next\\.with_segment\\(entry\\);",
         "Home projects the durable barrier into its checkpoint": "self\\.fence_intents\\.clone_from\\(&home\\.fence_intents\\);",
         "Snapshot opening keeps the recovered active barriers": "fence_intents: Arc::new\\(fence_intents\\)"
       }

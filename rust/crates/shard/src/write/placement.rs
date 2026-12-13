@@ -5,7 +5,7 @@ use rtdb_fold_persisted::{
     history::{DbHead, GrantBound, GrantBounds, ScopedGrantEntry, ShardPlacement, VersionLease},
 };
 use rtdb_shard_proof::record::{LastGrant, MarkIssued, ShardRecord};
-use rtdb_history::mark_fold::SegmentEntry;
+use rtdb_shard_proof::SegmentEntry;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 
 pub(crate) trait PlacementFold: Sized {
@@ -78,7 +78,7 @@ fn fold_operation(placement: &ShardPlacement, record: &ShardRecord, at: u64, con
         ShardRecord::ShardSuccession { shard, database, epoch, .. } => placement.with_succession(*shard, *database, *epoch, at),
         ShardRecord::OwnerSegment { shard, epoch, segment, genesis_digest, base_lsn } => placement.with_owner_segment(SegmentEntry {
             shard: shard.0, epoch: *epoch, segment: *segment, genesis_digest: *genesis_digest, base_lsn: *base_lsn,
-        }),
+        }.bytes()),
         ShardRecord::ScopedGrant { v, coordinator, participants, scope, marked } => placement.with_scoped_grant(*v, ScopedGrantEntry {
             coordinator: coordinator.0,
             participants: participants.iter().map(|shard| shard.0).collect(),

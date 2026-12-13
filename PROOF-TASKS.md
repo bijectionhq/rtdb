@@ -6089,3 +6089,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - The #15 publication scenario adds the catalog diff, root and inventory visibility, intervening reach additions, allocation closure and exact segment/seal effect controls to the same journal.
   The #10 binding scenario adds source-proof scope, keeper witness freshness, the retired-through floor and carried historical issuance proof.
 - Use the baseline, mutation and progress witness cases in `verification/cases/tla-FamilyHead.json`.
+
+## Head register H10 owner segment leaf relocation
+
+- status: todo
+- files: rust/crates/history/src/mark_fold.rs, rust/crates/shard-proof/src/segment.rs, rust/crates/fold-persisted/src/history/shard_placement/mark_fold.rs
+- obligation: the raw checkpoint leaf opens to the same placed evidence, Merkle domain and byte encoding, and epoch ordering survives reopen.
+- maps-to: R79 §3.2 S1 and S2
+- mutation-controls: index a barred epoch, retain an entry superseded at its base and alter the segment-domain digest

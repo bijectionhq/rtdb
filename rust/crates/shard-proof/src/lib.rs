@@ -7,6 +7,7 @@ mod frame;
 mod judge;
 mod mark;
 mod proof;
+mod segment;
 mod receipt;
 pub mod record;
 mod verifier;
@@ -22,6 +23,7 @@ pub use proof::{
     OwnerEvidence, OwnerProof, PlacementProof, ProvenRow, RowAtU, SealedOwner, SegmentProof, TableClass, TenureProof, TimeWitness,
     TrailProof,
 };
+pub use segment::SegmentEntry;
 pub use verifier::PlacedCutVerifier;
 
 use logkeeper_contract::Lsn;

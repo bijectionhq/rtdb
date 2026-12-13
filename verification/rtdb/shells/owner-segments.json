@@ -6,7 +6,7 @@
       ],
       "require": {
         "an owner's seat sends no frame to a segment home has not registered (R79 §3.2, CR9)": "fn\\s+acknowledged_registration\\([\\s\\S]*?\\.acknowledged\\.filter\\(\\|\\(registered, _\\)\\| \\*registered == segment\\)[\\s\\S]*?if\\s+self\\.registration\\.is_some\\(\\)\\s+\\&\\&\\s+!records\\.is_empty\\(\\)\\s+\\&\\&\\s+self\\.acknowledged_registration\\(\\)\\.is_none\\(\\)\\s+\\{\\s*return\\s+Err\\(WriteError::Definite\\(Refusal::Fenced\\)\\);",
-        "the seat opens the installed segment, its genesis digest and its base (R79 §3.2, S1)": "impl From<&SegmentRef> for SegmentOpening\\s+\\{[\\s\\S]*?segment:\\s+segment\\.id,\\s+base:\\s+segment\\.genesis\\.base,\\s+genesis_digest:\\s+segment_genesis_digest\\(&segment\\.genesis\\.bytes\\(\\)\\),",
+        "the seat opens the installed segment, its genesis digest and its base (R79 §3.2, S1)": "impl From<&SegmentRef> for SegmentOpening\\s+\\{\\s+fn from\\(segment: &SegmentRef\\)\\s*-> Self\\s+\\{\\s*Self\\s+\\{\\s*segment:\\s+segment\\.id,\\s+base:\\s+segment\\.genesis\\.base,\\s+genesis_digest:\\s+segment_genesis_digest\\(&segment\\.genesis\\.bytes\\(\\)\\),",
         "the first registration acknowledges the installed segment under the registrar binding only after durability (R79 §3.2, S2)": "pub async fn register_segment\\([\\s\\S]*?let binding = registrar\\.binding\\(\\);[\\s\\S]*?self\\.acknowledged_registration\\(\\) == Some\\(binding\\)[\\s\\S]*?let held = self\\.held\\.write\\(\\)\\.await;\\s*let writer = held\\.as_ref\\(\\)\\.ok_or_else\\(crate::no_writer\\)\\?;\\s*let segment = writer\\.segment\\(\\);\\s*if lock\\(registration\\)\\.acknowledged == Some\\(\\(segment\\.id, binding\\)\\)\\s*\\{\\s*return Ok\\(\\(\\)\\);\\s*\\}\\s*registrar\\.register\\(SegmentOpening::from\\(segment\\)\\)\\.await\\?;\\s*lock\\(registration\\)\\.acknowledged = Some\\(\\(segment\\.id, binding\\)\\);"
       }
     },
@@ -58,7 +58,7 @@
       ],
       "require": {
         "home accepts a segment only from a placed shard other than home, under its current epoch and recorded seat (R79 §3.2, S2)": "shard\\s+!=\\s+ShardId::HOME\\s+\\&\\&\\s+self\\.epochs\\.get\\(\\&shard\\.0\\)\\s+==\\s+Some\\(\\&epoch\\)\\s+\\&\\&\\s+self\\.seat_of\\(shard\\)\\s+==\\s+seat",
-        "an owner segment indexes only under its shard's current epoch (R79 §3.2, S2)": "if shard != ShardId::HOME && next\\.epoch\\(shard\\) == Some\\(entry\\.epoch\\)\\s*&& !next\\.has_fence_intent\\(shard, entry\\.epoch\\)\\s*\\{\\s*next = next\\.with_segment\\(entry\\);"
+        "an owner segment indexes only under its shard's current epoch (R79 §3.2, S2)": "if shard != ShardId::HOME && next\\.epoch\\(shard\\) == Some\\(epoch\\)\\s*&& !next\\.has_fence_intent\\(shard, epoch\\)\\s*\\{\\s*next = next\\.with_segment\\(entry\\);"
       }
     },
     {
@@ -66,8 +66,8 @@
         "rust/crates/fold-persisted/src/history/shard_placement/mark_fold.rs"
       ],
       "require": {
-        "a registration supersedes every entry of its shard and epoch at or above its base (R79 §3.2, S2)": "let first = held\\.partition_point\\(\\|segment\\| segment\\.key\\(\\) < entry\\.key\\(\\)\\);\\s*let end = held\\.partition_point\\(\\|segment\\| \\(segment\\.shard, segment\\.epoch\\) <= \\(entry\\.shard, entry\\.epoch\\)\\);[\\s\\S]*?held\\[\\.\\.first\\]\\.iter\\(\\)\\.copied\\(\\)\\.chain\\(\\[entry\\]\\)\\.chain\\(held\\[end\\.\\.\\]\\.iter\\(\\)\\.copied\\(\\)\\)",
-        "a frame lies in the entry at or below its position, bounded by the next (R79 §3.2, S1)": "rows\\.partition_point\\(\\|entry\\| entry\\.key\\(\\) <= \\(shard, epoch, at\\)\\)\\.checked_sub\\(1\\)\\?;\\s*rows\\.get\\(index\\)\\.filter\\(\\|entry\\| \\(entry\\.shard, entry\\.epoch\\) == \\(shard, epoch\\)\\)"
+        "a registration supersedes every entry of its shard and epoch at or above its base (R79 §3.2, S2)": "let first = held\\.partition_point\\(\\|segment\\| segment\\.key\\(\\) < entry\\.key\\(\\)\\);\\s*let end = held\\.partition_point\\(\\|segment\\| segment\\.owner_epoch\\(\\) <= entry\\.owner_epoch\\(\\)\\);[\\s\\S]*?held\\[\\.\\.first\\]\\.iter\\(\\)\\.copied\\(\\)\\.chain\\(\\[entry\\]\\)\\.chain\\(held\\[end\\.\\.\\]\\.iter\\(\\)\\.copied\\(\\)\\)",
+        "a frame lies in the entry at or below its position, bounded by the next (R79 §3.2, S1)": "rows\\.partition_point\\(\\|entry\\| entry\\.key\\(\\) <= \\(shard, epoch, at\\)\\)\\.checked_sub\\(1\\)\\?;\\s*rows\\.get\\(index\\)\\.filter\\(\\|entry\\| entry\\.owner_epoch\\(\\) == \\(shard, epoch\\)\\)"
       }
     },
     {

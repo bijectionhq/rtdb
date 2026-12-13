@@ -319,48 +319,9 @@ impl FoldLeaf for OwnerRow {
     }
 }
 
-/// One entry of the owner segment index (R79 §3.2, S1): from log position `base_lsn` of `shard`'s database under `epoch`,
-/// its frames lie in `segment`, whose genesis digests to `genesis_digest`. The index is ordered by `(shard, epoch,
-/// base_lsn)`; an entry at a base at or below an earlier one's supersedes it (S2).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub struct SegmentEntry {
-    pub shard: u32,
-    pub epoch: u64,
-    pub base_lsn: u64,
-    pub segment: [u8; 16],
-    pub genesis_digest: [u8; 32],
-}
-
-impl SegmentEntry {
-    /// The index order.
-    pub fn key(&self) -> (u32, u64, u64) { (self.shard, self.epoch, self.base_lsn) }
-}
-
-impl FoldLeaf for SegmentEntry {
-    const DOMAIN: &'static [u8] = b"rtdb/mark-fold/segment/v1\0";
-
-    fn encode(&self) -> Vec<u8> {
-        let mut bytes = Vec::with_capacity(4 + 16 + 16 + 32);
-        bytes.extend(self.shard.to_be_bytes());
-        bytes.extend(self.epoch.to_be_bytes());
-        bytes.extend(self.base_lsn.to_be_bytes());
-        bytes.extend(self.segment);
-        bytes.extend(self.genesis_digest);
-        bytes
-    }
-
-    fn decode(bytes: &[u8]) -> Option<Self> {
-        let mut cursor = bytes;
-        let entry = Self {
-            shard: u32::from_be_bytes(take(&mut cursor)?),
-            epoch: u64::from_be_bytes(take(&mut cursor)?),
-            base_lsn: u64::from_be_bytes(take(&mut cursor)?),
-            segment: take(&mut cursor)?,
-            genesis_digest: take(&mut cursor)?,
-        };
-        cursor.is_empty().then_some(entry)
-    }
-}
+/// Domain and width of committed owner-segment leaves.
+pub const OWNER_SEGMENT_DOMAIN: &[u8] = b"rtdb/mark-fold/segment/v1\0";
+pub const OWNER_SEGMENT_BYTES: usize = 68;
 
 /// One cell range of the canonical placement tiling (R79 §3.3): the cells `[start, end)`, `end` `None` reaching `2^64`,
 /// owned by `shard` (home's cells are explicit leaves of shard 0). The leaves of one trail step tile `[0, 2^64)` in order.
@@ -508,7 +469,10 @@ mod tests {
             w: 60, lease_v: 90, lease_t: 1_000, home_epoch: 4, placed_from: 12,
             tenures: tree_of(&[TenureRow { home_epoch: 4, first_version: 1, lease_v_at_end: None }]),
             trail, owners: tree_of(&rows),
-            segments: tree_of(&[SegmentEntry { shard: 2, epoch: 3, base_lsn: 1, segment: [5; 16], genesis_digest: [6; 32] }]),
+            segments: TreeRoot::of(&[[
+                0x30, 0x30, 0xae, 0xf2, 0x30, 0x90, 0x98, 0x38, 0xfb, 0xd8, 0x9e, 0xb0, 0x38, 0xd6, 0x84, 0x80,
+                0x91, 0xdd, 0x41, 0x91, 0xae, 0x9f, 0x12, 0x45, 0xae, 0xc8, 0x0d, 0x6f, 0xe9, 0x1a, 0x44, 0xb7,
+            ]]),
             tables: tree_of(&[TableLeaf { oid: 7 }]),
             incarnation: Incarnation::default(),
             undone: TreeRoot::empty(),
@@ -542,29 +506,6 @@ mod tests {
         let at = 1 + 5 * 8 + 40;
         bytes[at..at + 8].copy_from_slice(&3_u64.to_be_bytes());
         assert_eq!(MarkFold::decode(&bytes), None);
-    }
-
-    #[test]
-    fn a_segment_leaf_keeps_its_order_key_bytes_and_hash() {
-        let entry = SegmentEntry { shard: 2, epoch: 3, base_lsn: 1, segment: [5; 16], genesis_digest: [6; 32] };
-        let bytes = [
-            &[0, 0, 0, 2][..],
-            &[0, 0, 0, 0, 0, 0, 0, 3],
-            &[0, 0, 0, 0, 0, 0, 0, 1],
-            &[5; 16],
-            &[6; 32],
-        ].concat();
-        assert_eq!(entry.key(), (2, 3, 1));
-        assert_eq!(entry.encode(), bytes);
-        assert_eq!(SegmentEntry::decode(&bytes), Some(entry));
-        assert_eq!(SegmentEntry::decode(&bytes[..67]), None);
-        let mut trailing = bytes;
-        trailing.push(0);
-        assert_eq!(SegmentEntry::decode(&trailing), None);
-        assert_eq!(entry.leaf(), [
-            0x30, 0x30, 0xae, 0xf2, 0x30, 0x90, 0x98, 0x38, 0xfb, 0xd8, 0x9e, 0xb0, 0x38, 0xd6, 0x84, 0x80,
-            0x91, 0xdd, 0x41, 0x91, 0xae, 0x9f, 0x12, 0x45, 0xae, 0xc8, 0x0d, 0x6f, 0xe9, 0x1a, 0x44, 0xb7,
-        ]);
     }
 
     #[test]

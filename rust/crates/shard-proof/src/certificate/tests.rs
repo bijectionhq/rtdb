@@ -11,7 +11,8 @@ use rtdb_history::certificate::*;
 use rtdb_history::frame_header::{
     ControlCommitment, FrameCoordinates, FrameHeader, FrameOpening, xact_control_digest,
 };
-use rtdb_history::mark_fold::{Incarnation, Restoring, SegmentEntry, TableLeaf, TenureRow};
+use rtdb_history::mark_fold::{Incarnation, Restoring, TableLeaf, TenureRow};
+use crate::SegmentEntry;
 use rtdb_history::writer_evidence::segment_genesis_digest;
 use rtdb_history::merkle::{Peaks, RangeProof};
 use rtdb_value::coord::Version;

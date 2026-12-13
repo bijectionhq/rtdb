@@ -18,6 +18,9 @@
 -- It prunes a composed merge from the checkpoint only after the retiring Stream has folded.
 -- Recording a dedicated-turn checkpoint emits the same base register bytes with either installed head codec.
 -- A base-only head codec refuses a placed checkpoint as an unreadable schema.
+-- The placed section and its retained trail share one encoded byte budget, independent of the dedicated-turn checkpoint.
+-- Head register equality includes the canonical placement snapshot, retained trail and anchor table.
+-- The placed verifier interprets owner segment leaves using the same fixed-width bytes and Merkle domain recorded by the checkpoint.
 -- Home replay uses retained placement to select multiplexed coordinates and admit Control.
 -- Catalog admission alone does not permit Control or Held before the durable Prepare.
 -- Ordered transaction checks use the owners and unit scopes at their captured predecessor.

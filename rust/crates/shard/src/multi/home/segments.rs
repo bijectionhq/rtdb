@@ -16,7 +16,7 @@
 
 use std::sync::Arc;
 
-use rtdb_history::mark_fold::SegmentEntry;
+use rtdb_shard_proof::SegmentEntry;
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::Bound;

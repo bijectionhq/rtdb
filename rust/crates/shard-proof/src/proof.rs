@@ -5,7 +5,8 @@
 
 use rtdb_history::certificate::{Invalid, SealedFrame};
 use rtdb_history::evidence::{EvidenceTag, PlacedEvidence};
-use rtdb_history::mark_fold::{OwnerRow, PlacementLeaf, SegmentEntry, TableLeaf, TenureRow, TrailLeaf};
+use rtdb_history::mark_fold::{OwnerRow, PlacementLeaf, TableLeaf, TenureRow, TrailLeaf};
+use crate::SegmentEntry;
 use rtdb_history::merkle::RangeProof;
 
 /// The trail entry in force at a version: the entry, then the next one unless the entry is the last (adjacency).

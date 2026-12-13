@@ -994,7 +994,7 @@ class ShellTests(unittest.TestCase):
              'erased.bind_family_anchors(*issuer.as_bytes(), position, self.anchors.iter().copied());',
              ('', 'erased.bind_family_anchors(*issuer.as_bytes(), position, []);')),
             ("placement snapshots always use the current descriptor when written",
-             'let mut sections = vec![Framed::encode(&self.placement_snapshot()?)?.into_untyped()];',
+             'let mut sections = vec![Framed::encode(&self.placement_snapshot())?.into_untyped()];',
              ('let mut sections = vec![Framed::from_parts(PlacementSnapshot::NAME.into(), SchemaId([0; 32]), self.placement_snapshot()?.encode()?)];',)),
             ("framed sections refuse a noncurrent descriptor before decoding",
              "if self.schema != T::ID {\n            return Err(behind_schema(&self.family, self.schema));\n        }",
@@ -22554,6 +22554,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_checkpoint_counts_and_compares_the_complete_placed_sections(self):
+        for law, original, mutant in (
+            ("both checkpoint sections count toward the placed byte budget (seam decision 17 G10)",
+             "require_placement_budget(std::iter::once(placement).chain(trail))?;",
+             "require_placement_budget(std::iter::once(placement))?;"),
+            ("head equality includes the canonical placement trail (seam decision 17 G12)",
+             "&& self.trail.snapshot().encode_to_vec() == other.trail.snapshot().encode_to_vec()",
+             "&& true"),
+        ):
+            self.check_rejected_replacements("hold-trail-floor", law, original, (mutant,))
+
     def test_owner_segments_register_after_the_cas_under_the_current_epoch(self):
         """R79 §3.2 (S1, S2, S3, CR9): owner segment registration, home's acceptance, supersession and the S3 exemption."""
         for law, original, mutants in (
@@ -22564,8 +22575,8 @@ class ShellTests(unittest.TestCase):
              ".acknowledged.filter(|(registered, _)| *registered == segment)",
              (".acknowledged",)),
             ("the seat opens the installed segment, its genesis digest and its base (R79 §3.2, S1)",
-             "genesis_digest: segment_genesis_digest(&segment.genesis.bytes()),",
-             ("genesis_digest: [0; 32],",)),
+             "genesis_digest: segment_genesis_digest(&segment.genesis.bytes()),\n        }\n    }",
+             ("genesis_digest: [0; 32],\n        }\n    }",)),
             ("the first registration acknowledges the installed segment under the registrar binding only after durability (R79 §3.2, S2)",
              "registrar.register(SegmentOpening::from(segment)).await?;",
              ("let _ = registrar.register(SegmentOpening::from(segment)).await;",)),
@@ -22599,13 +22610,13 @@ class ShellTests(unittest.TestCase):
              ("shard != ShardId::HOME && self.epochs.contains_key(&shard.0) && self.seat_of(shard) == seat",
               "shard != ShardId::HOME && self.epochs.get(&shard.0) == Some(&epoch)")),
             ("an owner segment indexes only under its shard's current epoch (R79 §3.2, S2)",
-             "if shard != ShardId::HOME && next.epoch(shard) == Some(entry.epoch)\n            && !next.has_fence_intent(shard, entry.epoch)\n        {\n            next = next.with_segment(", ("if shard != ShardId::HOME && !next.has_fence_intent(shard, entry.epoch) {\n            next = next.with_segment(",)),
+             "if shard != ShardId::HOME && next.epoch(shard) == Some(epoch) && !next.has_fence_intent(shard, epoch) {\n            next = next.with_segment(entry);", ("if shard != ShardId::HOME && !next.has_fence_intent(shard, epoch) {\n            next = next.with_segment(entry);",)),
             ("a registration supersedes every entry of its shard and epoch at or above its base (R79 §3.2, S2)",
-             "let end = held.partition_point(|segment| (segment.shard, segment.epoch) <= (entry.shard, entry.epoch));",
+             "let end = held.partition_point(|segment| segment.owner_epoch() <= entry.owner_epoch());",
              ("let end = held.partition_point(|segment| segment.key() <= entry.key());",)),
             ("a frame lies in the entry at or below its position, bounded by the next (R79 §3.2, S1)",
-             "rows.get(index).filter(|entry| (entry.shard, entry.epoch) == (shard, epoch))",
-             ("rows.get(index).filter(|entry| entry.shard == shard)",)),
+             "rows.get(index).filter(|entry| entry.owner_epoch() == (shard, epoch))",
+             ("rows.get(index).filter(|entry| entry.owner_epoch().0 == shard)",)),
             ("a frame lies in the entry at or below its position, bounded by the next (R79 §3.2, S1)",
              "rows.partition_point(|entry| entry.key() <= (shard, epoch, at)).checked_sub(1)?",
              ("rows.partition_point(|entry| entry.key() < (shard, epoch, at)).checked_sub(1)?",)),
@@ -30562,7 +30573,7 @@ class ShellTests(unittest.TestCase):
             ("The current epoch stops registering once its intent folds",
              "&& !self.has_fence_intent(shard, epoch)", ("&& true",)),
             ("The segment fold does not index a barred epoch",
-             "&& !next.has_fence_intent(shard, entry.epoch)", ("&& true",)),
+             "&& !next.has_fence_intent(shard, epoch)", ("&& true",)),
             ("Home projects the durable barrier into its checkpoint",
              "self.fence_intents.clone_from(&home.fence_intents);", ("self.fence_intents = Default::default();",)),
             ("Snapshot opening keeps the recovered active barriers",
