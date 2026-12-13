@@ -2407,3 +2407,6 @@ entity PendingOwnerHistoryHold {
 
 -- R123b §10.x.2: an in-place restore at head appends a global Beacon only when the request carries a cover.
 -- Each owner joins the Beacon cover at its assigned version, and a redelivery returns the original marker position.
+
+-- The installed shard runtime supplies the independent owner databases an erase reaches and the placement of its follow-up dues.
+-- The base runtime has no independent owner stream and arms single-log follow-ups.

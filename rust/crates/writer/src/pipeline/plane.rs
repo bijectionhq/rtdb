@@ -382,6 +382,15 @@ pub trait Plane: Send + Sync + 'static {
     /// are in files. Never called at N = 1, where the writer restores its own log.
     async fn restore(&self, core: &mut WriterCore, time: Timestamp, keep_undone: Option<String>) -> Result<super::restore::Restored>;
 
+    /// Owners to which a durable erase's follow-up obligations are routed.
+    fn erasure_owners(&self, head: &HeadState) -> Result<crate::due::ErasureOwners>;
+
+    /// Databases holding independent owner streams, in shard order.
+    fn erasure_owner_databases(&self, head: &HeadState) -> Result<Vec<Uuid>>;
+
+    /// Whether the installed runtime can resolve a member erase through scoped erasure.
+    fn scopes_erasure(&self, head: &HeadState) -> bool;
+
     /// Whether Home holds the complete history needed to publish a parked root.
     fn home_holds_history(&self, head: &HeadState) -> bool;
 
@@ -550,6 +559,22 @@ impl Plane for NoPlane {
         _: Timestamp,
     ) -> Result<rtdb_fold_persisted::catalog::Decision> { Err(unsupported()) }
     async fn restore(&self, _: &mut WriterCore, _: Timestamp, _: Option<String>) -> Result<super::restore::Restored> { Err(unsupported()) }
+    fn erasure_owners(&self, head: &HeadState) -> Result<crate::due::ErasureOwners> {
+        if head.meta.placed() {
+            return Err(unsupported());
+        }
+        Ok(crate::due::ErasureOwners::default())
+    }
+
+    fn erasure_owner_databases(&self, head: &HeadState) -> Result<Vec<Uuid>> {
+        if head.meta.placed() {
+            return Err(unsupported());
+        }
+        Ok(Vec::new())
+    }
+
+    fn scopes_erasure(&self, _: &HeadState) -> bool { false }
+
     fn home_holds_history(&self, head: &HeadState) -> bool {
         !head.meta.placed() && head.catalog().shard_roots().is_empty()
     }

@@ -126,12 +126,6 @@ pub struct ErasureOwners {
 }
 
 impl ErasureOwners {
-    pub fn of(placement: &rtdb_fold_persisted::history::ShardPlacement) -> Self {
-        let streams: BTreeMap<Uuid, ShardId> = placement.own_streams().map(|(shard, stream)| (stream.database(), shard)).collect();
-        let sharded = !streams.is_empty() || placement.shards().any(|shard| shard != ShardId::HOME);
-        Self { sharded, placed: if sharded { placement.version() } else { 0 }, streams }
-    }
-
     /// The owner of `database`: the shard whose stream lives in it, else home, which holds the issuer's own stream and
     /// what a shard merged away left it.
     fn owner_of(&self, database: Uuid) -> DueTarget {

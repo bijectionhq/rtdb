@@ -487,6 +487,23 @@ impl Plane for ShardPlane {
         core.restore_shards(time, keep_undone).await
     }
 
+    fn erasure_owners(&self, head: &HeadState) -> Result<rtdb_writer::due::ErasureOwners> {
+        let placement = head.meta.shard_placement();
+        let streams: std::collections::BTreeMap<_, _> = placement.own_streams()
+            .map(|(shard, stream)| (stream.database(), shard)).collect();
+        let sharded = !streams.is_empty() || placement.shards().any(|shard| shard != ShardId::HOME);
+        let placed = if sharded { placement.version() } else { 0 };
+        Ok(rtdb_writer::due::ErasureOwners { sharded, placed, streams })
+    }
+
+    fn erasure_owner_databases(&self, head: &HeadState) -> Result<Vec<Uuid>> {
+        Ok(head.meta.shard_placement().own_streams().map(|(_, stream)| stream.database()).collect())
+    }
+
+    fn scopes_erasure(&self, head: &HeadState) -> bool {
+        head.meta.shard_placement().scopes_erasure()
+    }
+
     fn home_holds_history(&self, head: &HeadState) -> bool {
         crate::home_holds_history(head)
     }
