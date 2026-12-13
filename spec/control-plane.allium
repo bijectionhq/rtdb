@@ -2101,6 +2101,8 @@ entity ScopeDueAdvance {
 -- The scanned key and its generation remain unchanged and no claim is attempted.
 -- Rebuild and paged repair continue across those keys to admit the other work in the bucket.
 -- The repair cursor advances over scanned keys and the bucket summary tracks the first admitted invitation.
+-- A page containing only retired keys still advances within the same bucket summary revision.
+-- A changed summary revision can restart the scan when it announces work and the first indexed invitation is absent or later.
 -- A malformed key in the running queue fails closed with the typed invalid-due-key refusal.
 -- A Home scope job uses one hold-close key per issuer.
 

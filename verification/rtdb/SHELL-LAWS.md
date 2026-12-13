@@ -626,6 +626,8 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
 - `s3e-typed-refusals` binds retired scope and erase key refusal during queue selection in `cell/src/due_queue.rs`.
   Rebuild and paged repair skip the typed retired outcome, advance over durable keys, and admit surviving work.
   The controls restore the abort independently in rebuild and repair, drop repair paging, change the reported refusal code, or stop summary refresh at a retired key.
+  The cursor carries the range revision so an empty repair page can advance until the range announces earlier work.
+  The controls restore the retired-only page rewind by removing the revision comparison.
   `scope-mail-deleted` retains D4's malformed-key refusal and rejects treating corruption as retired work.
   It rejects moving generation-bound payload admission after relocation in `cell/src/due_runner/firing.rs` and binds explicit row-target refusal before direct firing or fired-index cleanup.
 - `shard-due-route` binds Home's matching event, fired-index record, and checked head CAS in `cell/src/due_runner/row_deadlines.rs`.

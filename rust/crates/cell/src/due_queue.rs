@@ -700,9 +700,15 @@ enum ArmSchedule {
     Advance,
 }
 
+#[derive(Clone)]
+pub(crate) struct DueRepairCursor {
+    pub key: String,
+    revision: u64,
+}
+
 pub(crate) struct DueRepairPage {
     pub after: Option<String>,
-    pub through: Option<String>,
+    pub through: Option<DueRepairCursor>,
     pub work: Vec<DueWork>,
 }
 
@@ -980,7 +986,7 @@ impl DueRegisters<'_> {
     }
 
     pub(crate) async fn repair_page(
-        &self, pool: &Pool, shard: &DueBucket, mut after: Option<String>, indexed: Option<Millis>,
+        &self, pool: &Pool, shard: &DueBucket, cursor: Option<DueRepairCursor>, indexed: Option<Millis>,
     ) -> Result<DueRepairPage> {
         check_component(pool.as_str())?;
         let observed = self.summary(pool, shard).await?;
@@ -991,11 +997,14 @@ impl DueRegisters<'_> {
         for (key, at) in value.publishing.into_iter().take(REPAIR_PAGE) {
             self.publish(pool, shard, &key, at).await?;
         }
-        if earliest.is_some_and(|at| indexed.is_none_or(|indexed| at < indexed)) {
-            after = None;
-        }
+        // An earlier due in a changed range can precede the cursor. In the same range revision,
+        // a page of only retired invitations must still advance toward the first admitted due.
+        let restart = cursor.as_ref().is_some_and(|cursor| cursor.revision != value.revision)
+            && earliest.is_some_and(|at| indexed.is_none_or(|indexed| at < indexed));
+        let after = cursor.filter(|_| !restart).map(|cursor| cursor.key);
         let keys = self.store.list(&queue_prefix(pool, shard), after.as_deref(), REPAIR_PAGE).await?;
-        let through = keys.last().cloned().filter(|_| keys.len() == REPAIR_PAGE);
+        let through = keys.last().filter(|_| keys.len() == REPAIR_PAGE)
+            .map(|key| DueRepairCursor { key: key.clone(), revision: value.revision });
         let mut work = Vec::new();
         for key in &keys {
             work.extend(DueWork::select(pool, shard, key)?.ready());
@@ -1511,6 +1520,40 @@ mod tests {
         ] {
             assert_eq!(DueWork::select(&pool, &shard, &stored).err().unwrap().code, crate::errors::DUE_KEY);
         }
+    }
+
+    #[tokio::test]
+    async fn repair_advances_past_a_full_page_of_retired_invitations() {
+        let registers = Registers::in_memory();
+        let timers = registers.timers();
+        let pool = Pool::new("p");
+        let issuer = db(8);
+        let retired = DueMarker {
+            pool: pool.clone(), at: 0, kind: DueKind::AfterErase,
+            id: format!("{issuer}.0000000000000011-p-s00000001-0000000000000007"),
+        };
+        let bucket = retired.prefix();
+        for nonce in 0..REPAIR_PAGE {
+            let work = DueWork {
+                marker: retired.clone(), shard: bucket.clone(), generation: uuid::Uuid::from_u128(nonce as u128 + 1),
+            };
+            timers.store.create(&work.key(), encode_envelope(DUE_FORMAT, &()).unwrap()).await.unwrap();
+        }
+        let home = DueMarker {
+            pool: pool.clone(), at: 0, kind: DueKind::RowDeadline,
+            id: format!("{issuer}-00000000000000000000000000000001"),
+        };
+        assert_eq!(home.prefix(), bucket);
+        timers.arm(&home, "n").await.unwrap();
+
+        let first = timers.repair_page(&pool, &bucket, None, None).await.unwrap();
+        assert!(first.work.is_empty());
+        let through = first.through.unwrap();
+        let second = timers.repair_page(&pool, &bucket, Some(through.clone()), None).await.unwrap();
+        assert_eq!(second.after.as_deref(), Some(through.key.as_str()));
+        assert!(second.through.is_none());
+        assert_eq!(second.work.len(), 1);
+        assert_eq!(second.work[0].marker, home);
     }
 
     #[test]

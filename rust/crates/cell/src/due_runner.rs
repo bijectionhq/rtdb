@@ -632,7 +632,7 @@ fn millis(duration: Duration) -> Millis {
 fn apply_repair_page(deadlines: &mut BTreeMap<String, DueWork>, page: DueRepairPage) {
     let durable: BTreeMap<String, DueWork> = page.work.into_iter().map(|work| (work.key(), work)).collect();
     let from = page.after.as_deref().map_or(Unbounded, Excluded);
-    let to = page.through.as_deref().map_or(Unbounded, Included);
+    let to = page.through.as_ref().map_or(Unbounded, |cursor| Included(cursor.key.as_str()));
     let stale: Vec<String> = deadlines
         .range::<str, _>((from, to))
         .filter(|(key, _)| !durable.contains_key(*key))

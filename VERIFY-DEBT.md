@@ -6777,3 +6777,5 @@ Rust regressions and the new static mutation control are written and remain unru
 - Updated and unrun: `cargo test --locked -p rtdb-fold-persisted --lib hosted_basis_uses_marker_commit_and_independent_retention_coordinates` also covers a checked cold Head whose time is absent or differs from the inherited point.
 - Written and unrun: `cargo test --locked -p rtdb-writer --lib archive_evidence_refuses_an_authenticated_retired_frame`.
 - The cold and awake Keeper-fence census comparison and the focused mutations for substituting folded time and swallowing authenticated archive refusal remain unrun.
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib repair_advances_past_a_full_page_of_retired_invitations`.
+  The second page resumes after a full retired-only page in the same summary revision and returns the Home invitation.
