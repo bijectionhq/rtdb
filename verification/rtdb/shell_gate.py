@@ -8094,7 +8094,12 @@ class ShellTests(unittest.TestCase):
         floors = "a predecessor at the successor's birth mark retired the birth incarnation (SHARD-v2 R60 RV2)"
         verifier = 'a successor-birth end is authenticated and its F′ is the link the chain expects (SHARD-v2 R60 RV2)'
         birth = 'a successor birth is the Exact birth batch of this database whose frame places F′ above its log position (SHARD-v2 R60 RV2)'
+        aligned = "an ordinary loss succession opens the aligned version of its signed singleton birth above its physical position"
         for shell, law, original, replacement in (
+            ("restore-scales", aligned, "|| !frame.opens_birth_of(fork.child().0)", ""),
+            ("restore-scales", aligned, "first.0 > frame.at().0", "first.0 >= frame.at().0"),
+            ("restore-scales", aligned, "start: LossStart::At(_), ..", ".."),
+            ("restore-scales", header, "return AlignedFacts.succession_first(frame);", "return Ok(None);"),
             ("restore-scales", header, "|| !frame.opens_birth_of(birth.birth.child().0)", ""),
             ("restore-scales", header, "if birth.at != frame.at()", "if false"),
             ("restore-scales", "the critical successor carries only the canonical unfiltered loss birth and inherits below F′",
@@ -8117,6 +8122,21 @@ class ShellTests(unittest.TestCase):
             ("restore-chain", birth, " || birth.child().0.as_slice() != database_id {", " {"),
             ("restore-chain", birth, "facts.succession_first(&header).map_err(|error| frame_fact_error(error, SealRefused::Discontinuous))?",
              "header.opening().header.coordinates().and_then(|coordinates| coordinates.version(genesis.base)).map(Some).map_err(|error| frame_fact_error(error, SealRefused::Discontinuous))?"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_aligned_cold_receipts_keep_the_existing_wire_and_authenticate_both_cuts(self):
+        shell = "restore-receipt-coordinates"
+        for law, original, replacement in (
+            ("the ordinary cold receipt requires successor epoch, exact source and signed marker",
+             "predecessor.writer_epoch < successor.writer_epoch =>", "predecessor.writer_epoch <= successor.writer_epoch =>"),
+            ("the ordinary cold receipt requires successor epoch, exact source and signed marker",
+             "cold_restore_marker(marker, evidence, marker_evidence, cut, successor, &database, verifier, facts)",
+             "Ok(())"),
+            ("the ordinary cold marker binds the signed cap, sequence and scope independently of its source proof",
+             "|| Version(marker_cut.position) != signed.marker_version", ""),
+            ("the aligned cold receipt uses only the existing stored wire fields and verifies without an extension",
+             "assert_eq!(wire, expected);", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

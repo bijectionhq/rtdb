@@ -82,6 +82,9 @@ impl FrameFacts for PlacedFrameFacts {
     }
 
     fn succession_first(&self, frame: &VerifiedOpening) -> Result<Option<Version>> {
+        if !frame.opening().header.requires_extension() {
+            return AlignedFacts.succession_first(frame);
+        }
         Ok(checked_successor(frame)?.map(|birth| birth.first))
     }
 }
@@ -272,10 +275,16 @@ mod tests {
         assert_eq!(PlacedFrameFacts.birth(&opening)?, Some(Birth::Forked(birth)));
         assert_eq!(AlignedFacts.succession_first(&opening).unwrap_err().code, rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED);
 
-        let legacy = seal_opening(base.0, |segment| FrameHeader::Genesis {
+        let aligned = seal_opening(base.0, |segment| FrameHeader::Genesis {
             segment, birth: Birth::Forked(birth), coordinates: successor.coordinates().unwrap(), digest: [3; 32],
-        });
-        assert_eq!(PlacedFrameFacts.succession_first(&legacy.verified_opening().unwrap())?, None);
+        }).verified_opening().unwrap();
+        assert_eq!(AlignedFacts.succession_first(&aligned)?, Some(Version(51)));
+        assert_eq!(PlacedFrameFacts.succession_first(&aligned)?, Some(Version(51)));
+
+        let at_physical_position = seal_opening(base.0, |segment| FrameHeader::Genesis {
+            segment, birth: Birth::Forked(birth), coordinates: FrameCoordinates::default(), digest: [3; 32],
+        }).verified_opening().unwrap();
+        assert_eq!(AlignedFacts.succession_first(&at_physical_position)?, None);
 
         let wrong_position = seal_opening(base.0 + 1, |segment| encode_successor_genesis(successor, segment, [3; 32]).unwrap());
         assert!(PlacedFrameFacts.succession_first(&wrong_position.verified_opening().unwrap()).is_err());

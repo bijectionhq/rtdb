@@ -341,28 +341,62 @@ fn a_fork_filter_opens_only_with_its_record_salt_and_canonical_selection() {
 /// The signed `SucceedsLoss` birth of the loss successor `child`, its frame placed at the version `first` above its genesis base 1
 /// (SHARD-v2 R60 RV2): `F′`, the first version of its own line.
 fn succession_birth_evidence(child: [u8; 16], first: u64) -> proto::ForkBirthEvidence {
-    use rtdb_history::frame_header::{FrameOpening, SuccessorGenesis};
+    use rtdb_history::frame_header::SuccessorGenesis;
+    use rtdb_value::coord::Version;
+
+    seal_succession_birth(child, |birth, segment| {
+        rtdb_shard_proof::encode_successor_genesis(SuccessorGenesis {
+            at: Lsn(1), first: Version(first), composed_root: [7; 32], birth,
+        }, segment, [3; 32]).unwrap()
+    }, Some(&rtdb_shard_proof::PlacedCutVerifier))
+}
+
+fn seal_succession_birth(
+    child: [u8; 16],
+    header: impl FnOnce(ForkedBirth, SegmentId) -> rtdb_history::frame_header::FrameHeader,
+    verifier: Option<&'static dyn CutVerifier>,
+) -> proto::ForkBirthEvidence {
+    use rtdb_history::frame_header::FrameOpening;
     use rtdb_history::lineage::{ForkOrigin, ForkPoint, LossStart};
     use rtdb_log::{sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
-    use rtdb_value::{coord::{Cut, TimedCut, Version}, timestamp::Timestamp};
+    use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
     let signer = Signer::generate().unwrap();
     let mut genesis = genesis(&signer, 1, Predecessor::Empty);
     genesis.db.db = DbId(u128::from_be_bytes(child));
     genesis.feed_key = logkeeper_contract::FeedKey::for_database(genesis.db.db);
     let point = ForkPoint { cut: TimedCut { basis: Cut::new([1; 16], 2), system_time: Timestamp(20) }, filter: None };
+    let birth = ForkedBirth::new(DatabaseId(child), ForkOrigin::SucceedsLoss {
+        lost: DatabaseId([1; 16]), start: LossStart::At(point),
+    }).unwrap();
     let opening = FrameOpening {
-        header: rtdb_shard_proof::encode_successor_genesis(SuccessorGenesis {
-            at: Lsn(1), first: Version(first), composed_root: [7; 32],
-            birth: ForkedBirth::new(DatabaseId(child), ForkOrigin::SucceedsLoss {
-                lost: DatabaseId([1; 16]), start: LossStart::At(point),
-            }).unwrap(),
-        }, genesis.id(), [3; 32]).unwrap(),
+        header: header(birth, genesis.id()),
         record_leaf: [5; 32],
     };
     let root = logkeeper_contract::plain_root(Lsn(1), [opening.commitment().unwrap()].into_iter()).unwrap();
     let seal = BatchSeal::sign_batch(&signer, genesis.id(), Lsn(1), Lsn(0), chain_base(genesis.id()), [8; 32], root, Lsn(1));
     let witness = WriterSeal { genesis, seal: Some(seal) };
-    fork_birth(&SealedBirth::from_batch(SealedFrames::open(witness, vec![opening]).unwrap()).unwrap(), Some(&rtdb_shard_proof::PlacedCutVerifier)).unwrap()
+    fork_birth(&SealedBirth::from_batch(SealedFrames::open(witness, vec![opening]).unwrap()).unwrap(), verifier).unwrap()
+}
+
+#[test]
+fn an_aligned_loss_successor_restore_chain_opens_its_exact_birth_without_an_extension() {
+    use proto::restore_chain_page::End;
+    use rtdb_history::{frame_facts::AlignedFacts, frame_header::{FrameCoordinates, FrameHeader}};
+    use rtdb_value::coord::Version;
+
+    let child = [8; 16];
+    let birth = seal_succession_birth(child, |birth, segment| FrameHeader::Genesis {
+        segment, birth: Birth::Forked(birth),
+        coordinates: FrameCoordinates::aligned_at(Lsn(1), Version(4)).unwrap(), digest: [3; 32],
+    }, None);
+    let page = proto::RestoreChainPage { entries: Vec::new(), end: Some(End::Succession(birth.clone())) };
+    assert_eq!(
+        verify_restore_chain_page(&child, RestoreChainStart::FromMarker(4), &page, None, &AlignedFacts),
+        Ok((Vec::new(), VerifiedChainEnd::Succession(4))),
+    );
+    assert_eq!(verify_succession_birth(&child, &birth, &rtdb_shard_proof::PlacedFrameFacts), Ok(4));
+    assert!(verify_restore_chain_page(&child, RestoreChainStart::FromMarker(5), &page, None, &AlignedFacts).is_err());
+    assert!(verify_succession_birth(&[9; 16], &birth, &AlignedFacts).is_err());
 }
 
 #[test]
@@ -427,7 +461,6 @@ pub(crate) fn sealed_restore_entry(
     record_salt: [u8; 32],
 ) -> proto::SealedRestore {
     use rtdb_history::frame_header::{FrameHeader, FrameOpening, RestoredRecordOpening, restore_open_salt};
-    use rtdb_log::{sealed_frame::{FrameProof, SealedFrames, SealedRestore}, writer_seal::WriterSeal};
 
     let opening = RestoredRecordOpening { fields, salt: restore_open_salt(&record_salt) };
     let frame_opening = FrameOpening {
@@ -442,7 +475,42 @@ pub(crate) fn sealed_restore_entry(
         }.encode().unwrap()).unwrap(),
         record_leaf: [5; 32],
     };
-    let pos = fields.marker_position.0;
+    seal_restore_entry(signer, seg, frame_opening, opening)
+}
+
+pub(crate) fn sealed_aligned_restore_entry(
+    signer: &Signer,
+    seg: &SegmentGenesis,
+    fields: rtdb_history::frame_header::RestoredControlFields,
+    record_salt: [u8; 32],
+) -> proto::SealedRestore {
+    use rtdb_history::frame_header::{
+        ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, HeaderCommitment,
+        RestoredRecordOpening, restore_open_salt,
+    };
+
+    let opening = RestoredRecordOpening { fields, salt: restore_open_salt(&record_salt) };
+    let frame_opening = FrameOpening {
+        header: FrameHeader::Continuing(ContinuingHeader {
+            segment: seg.id(),
+            idle_rounds: Vec::new(),
+            time: ContinuingTime::Untimed,
+            coordinates: FrameCoordinates::default(),
+            digest: [3; 32],
+            commitment: Some(HeaderCommitment::Restore(opening.digest().unwrap())),
+        }),
+        record_leaf: [5; 32],
+    };
+    seal_restore_entry(signer, seg, frame_opening, opening)
+}
+
+fn seal_restore_entry(
+    signer: &Signer, seg: &SegmentGenesis, frame_opening: rtdb_history::frame_header::FrameOpening,
+    opening: rtdb_history::frame_header::RestoredRecordOpening,
+) -> proto::SealedRestore {
+    use rtdb_log::{sealed_frame::{FrameProof, SealedFrames, SealedRestore}, writer_seal::WriterSeal};
+
+    let pos = opening.fields.marker_position.0;
     let root = logkeeper_contract::plain_root(Lsn(pos), [frame_opening.commitment().unwrap()].into_iter()).unwrap();
     let batch = BatchSeal::sign_batch(
         signer,

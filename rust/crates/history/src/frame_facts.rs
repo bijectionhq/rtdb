@@ -5,6 +5,7 @@ use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp}
 
 use crate::certificate::Invalid;
 use crate::frame_header::{ContinuingHeader, ContinuingTime, FrameHeader, FrameOpening};
+use crate::lineage::{Birth, ForkOrigin, LossStart};
 
 /// A signed opening bound to the position at which the writer sealed it.
 #[derive(Debug)]
@@ -123,7 +124,15 @@ impl FrameFacts for AlignedFacts {
 
     fn succession_first(&self, frame: &VerifiedOpening) -> Result<Option<Version>> {
         require_aligned(&frame.opening().header)?;
-        Ok(None)
+        let FrameHeader::Genesis { birth: Birth::Forked(fork), coordinates, .. } = &frame.opening().header else {
+            return Ok(None);
+        };
+        if !matches!(fork.origin(), ForkOrigin::SucceedsLoss { start: LossStart::At(_), .. })
+            || !frame.opens_birth_of(fork.child().0)
+        {
+            return Ok(None);
+        }
+        Ok(coordinates.version(frame.at()).ok().filter(|first| first.0 > frame.at().0))
     }
 }
 

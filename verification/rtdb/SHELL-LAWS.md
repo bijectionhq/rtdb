@@ -501,9 +501,11 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
 | Law | Disposition | Binding |
 | --- | --- | --- |
 | The Exact singleton birth must authenticate before a caller reads its lineage or first version. | MOVED | `frame-facts`, `inherited-restore` and `restore-chain` require a verified opening, the same database, and the exact singleton position. |
-| Only the composed loss arm supplies F′ strictly above the physical position. | MOVED | `restore-scales` binds canonical private fields, the loss scope, and the strict comparisons. Replay compares the composed digest and first version to the authenticated registered birth. |
+| The critical composed loss arm supplies F′ strictly above the physical position. | MOVED | `restore-scales` binds canonical private fields, the loss scope, and the strict comparisons. Replay compares the composed digest and first version to the authenticated registered birth. |
+| A signed aligned loss birth with a surviving prefix opens its own F′ above its physical position. | RESTORED | `restore-scales` rejects changing the loss origin, accepting an unrelated singleton, weakening the offset comparison, or skipping the aligned interpreter. |
 | Only continuing frames may carry PLACED. | GONE BY DESIGN | The R79 amendment reserves `GENESIS | PLACED` for the one composed loss birth. `mark-fold` refuses other variant bytes and the common decoder keeps base genesis and continuing arms distinct. |
 | Fork and loss floors keep their scope, cut, and Exact evidence ordering. | KEPT | `inherited-restore` and `restore-chain` bind the same checks through the installed birth interpreter. |
+| An aligned cold restore opens its source cut and Exact marker at the successor epoch using the existing public fields. | KEPT | `restore-receipt-coordinates` pins the base wire fields and delegates verification to the selected frame facts. Controls drop the byte comparison, omit marker verification, substitute the marker version, and permit equal epochs. |
 
 ## D21 post-review redaction disclosure
 

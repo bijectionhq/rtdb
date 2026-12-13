@@ -331,11 +331,11 @@ mod restore_tests {
         let reference = proto::ScopeRef { database_id: vec![1; 16].into(), writer_epoch: 7 };
         let scope = proto::ServingScope::placed(reference, "p", "c");
         let done = proto::RestoreDone { predecessor: Some(scope.clone()), successor: Some(scope.clone()), ..Default::default() };
-        // SHARD-v2 R60 S7: exactly the two scopes, field 3 and field 4, as before the fields 7, 8 and 9 existed.
-        let expected = prost::encoding::message::encoded_len(3, &scope) + prost::encoding::message::encoded_len(4, &scope);
-        assert_eq!(done.encoded_len(), expected);
-        let read = proto::RestoreDone::decode(done.encode_to_vec().as_slice()).unwrap();
-        assert!(read.cut.is_none() && read.undone.is_none() && read.cause.is_empty() && read.marker_home_lsn.is_none());
+        let mut expected = Vec::new();
+        prost::encoding::message::encode(3, &scope, &mut expected);
+        prost::encoding::message::encode(4, &scope, &mut expected);
+        assert_eq!(done.encode_to_vec(), expected);
+        assert_eq!(proto::RestoreDone::decode(expected.as_slice()).unwrap(), done);
     }
 
     #[test]
@@ -427,6 +427,71 @@ mod restore_tests {
         assert!(restore_done(&done, other_epoch, asked.target, false, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
         done.cut_evidence.as_mut().unwrap().source_through = 51;
         assert!(restore_done(&done, asked.scope, asked.target, false, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
+    }
+
+    #[test]
+    fn a_single_log_cold_restore_opens_exact_without_an_extension() {
+        use crate::protocol::seal_evidence::tests::{genesis, sealed_aligned_restore_entry};
+        use logkeeper_contract::{CellId, DbId, Predecessor, Signer};
+        use prost::Message as _;
+        use rtdb_history::{frame_facts::AlignedFacts, frame_header::RestoredControlFields};
+
+        let db = Db(uuid::Uuid::from_bytes([1; 16]));
+        let asked = ScopeRef { database_id: db, writer_epoch: 7 };
+        let scope = |writer_epoch| proto::ServingScope::placed(
+            proto::ScopeRef { database_id: db.0.as_bytes().to_vec().into(), writer_epoch }, "p", "c",
+        );
+        let cut = |position| proto::Cut { database_id: db.0.as_bytes().to_vec().into(), position, time_micros: None };
+        let signer = Signer::generate().unwrap();
+        let mut segment = genesis(&signer, 9, Predecessor::Empty);
+        segment.db.db = DbId(db.0.as_u128());
+        segment.feed_key = logkeeper_contract::FeedKey::for_database(segment.db.db);
+        segment.db.pool = logkeeper_testkit::test_pool("p");
+        segment.db.cell = CellId::new("c").unwrap();
+        let sealed = sealed_aligned_restore_entry(&signer, &segment, RestoredControlFields {
+            marker_position: Lsn(9), marker_version: Version(9), cap_position: Version(0),
+            cap_time_micros: None, previous_marker: None, restore_time_micros: None,
+        }, [1; 32]);
+        let done = proto::RestoreDone {
+            predecessor: Some(scope(7)),
+            successor: Some(scope(8)),
+            restored: Some(proto::ChangesRestored { cap: Some(0), at: Some(9), cap_time_micros: None }),
+            cut_evidence: Some(proto::RestoreCutEvidence {
+                surviving_cut: Some(cut(0)),
+                source_through: 8,
+                source_root: vec![2; 32].into(),
+                proof: Some(proto::restore_cut_evidence::Proof::Exact(proto::ReadCutEvidence {
+                    anchor: Some(proto::read_cut_evidence::Anchor::Genesis(proto::Empty {})),
+                    ..Default::default()
+                })),
+                exact_frame: None,
+            }),
+            marker_evidence: Some(proto::RestoreMarkerEvidence {
+                cut: Some(cut(9)),
+                exact: Some(proto::ReadCutEvidence {
+                    frame: sealed.frame,
+                    anchor: Some(proto::read_cut_evidence::Anchor::Record(proto::read_cut_evidence::Record { frame_digest: vec![3; 32].into() })),
+                    sealed: sealed.sealed,
+                    ..Default::default()
+                }),
+                opening: sealed.opening,
+            }),
+            ..Default::default()
+        };
+        let wire = done.encode_to_vec();
+        let mut expected = Vec::new();
+        prost::encoding::message::encode(1, done.restored.as_ref().unwrap(), &mut expected);
+        prost::encoding::message::encode(3, done.predecessor.as_ref().unwrap(), &mut expected);
+        prost::encoding::message::encode(4, done.successor.as_ref().unwrap(), &mut expected);
+        prost::encoding::message::encode(5, done.cut_evidence.as_ref().unwrap(), &mut expected);
+        prost::encoding::message::encode(6, done.marker_evidence.as_ref().unwrap(), &mut expected);
+        assert_eq!(wire, expected);
+
+        let target = TerminalCut { position: 0, time_micros: None };
+        let mut read = proto::RestoreDone::decode(wire.as_slice()).unwrap();
+        restore_done(&read, asked, target, false, None, &AlignedFacts).unwrap();
+        read.marker_evidence.as_mut().unwrap().cut = Some(cut(10));
+        assert!(restore_done(&read, asked, target, false, None, &AlignedFacts).is_err());
     }
 
     #[test]

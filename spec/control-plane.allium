@@ -895,6 +895,7 @@ rule PoolMoveWithinSameDomain {
 -- Pool moves and idempotent retries preserve the generation of an existing name binding.
 -- A named incarnation generation compares the name's birth generation first and the same head observation's latest restore marker version second.
 -- An R79 restore receipt of a placed cut retains that cut's authenticated certificate with the decided incarnation.
+-- An aligned cold restore receipt carries the surviving cut and its own Exact marker, and opens under the successor writer epoch.
 -- A placed fork or home-loss successor retains the parent's certificate at the cut named by its birth.
 -- The home-loss receipt and the predecessor's Lost reply carry the same surviving cut and certificate.
 -- One head observation carries the first Place and its first durable Mark from that register.

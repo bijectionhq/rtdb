@@ -6370,3 +6370,8 @@ Implementation only under owner items 31 and 33. The following commands and reca
 
 - P4 names `database::feeds::events` as the base surface, while a direct shard import from database would close the existing database-to-shard dependency cycle.
   The event definitions live once in `typed::changes::events`, exposed as `database::feeds::events` for feeds and adapter callers, and used by shard through its existing typed edge.
+### Revision R aligned succession and cold restore receipts
+
+- Written and unrun: `cargo test --locked -p rtdb-adapter-server an_aligned_loss_successor_restore_chain_opens_its_exact_birth_without_an_extension` covers the ordinary signed successor in both interpreters and refuses an unrelated child or first version.
+- Written and unrun: `cargo test --locked -p rtdb-adapter-server a_single_log_cold_restore_opens_exact_without_an_extension` binds the existing wire numbers to the expected receipt and exercises an Exact aligned marker, including its wrong-version control.
+- Updated and unrun: `cargo test --locked -p rtdb-shard-proof only_a_signed_loss_successor_cut_above_its_log_position_names_a_first_version` compares the two verified encodings and rejects a genesis with no independent start above its physical position.

@@ -237,7 +237,7 @@
         "rust/crates/shard-proof/src/frame.rs"
       ],
       "require": {
-        "a loss successor's signed birth places its first version F′ above its log position, and only its (SHARD-v2 R60 RV2)": "fn succession_first\\(&self, frame: &VerifiedOpening\\) -> Result<Option<Version>> \\{\\s*Ok\\(checked_successor\\(frame\\)\\?\\.map\\(\\|birth\\| birth\\.first\\)\\)[\\s\\S]*?let Some\\(birth\\) = decode_successor_genesis\\(&frame\\.opening\\(\\)\\.header\\)\\? else \\{ return Ok\\(None\\); \\};\\s*if birth\\.at != frame\\.at\\(\\) \\|\\| !frame\\.opens_birth_of\\(birth\\.birth\\.child\\(\\)\\.0\\) \\{"
+        "a loss successor's signed birth places its first version F′ above its log position, and only its (SHARD-v2 R60 RV2)": "fn succession_first\\(&self, frame: &VerifiedOpening\\) -> Result<Option<Version>> \\{\\s*if !frame\\.opening\\(\\)\\.header\\.requires_extension\\(\\) \\{\\s*return AlignedFacts\\.succession_first\\(frame\\);\\s*\\}\\s*Ok\\(checked_successor\\(frame\\)\\?\\.map\\(\\|birth\\| birth\\.first\\)\\)[\\s\\S]*?let Some\\(birth\\) = decode_successor_genesis\\(&frame\\.opening\\(\\)\\.header\\)\\? else \\{ return Ok\\(None\\); \\};\\s*if birth\\.at != frame\\.at\\(\\) \\|\\| !frame\\.opens_birth_of\\(birth\\.birth\\.child\\(\\)\\.0\\) \\{"
       }
     },
     {
@@ -312,6 +312,14 @@
       ],
       "require": {
         "replay ties the signed successor to the exact registered composed root and first version": "state\\.expected_composed_birth = succession\\.map\\(\\|_\\| fork\\.catalog_root\\(\\)\\.digest\\);[\\s\\S]*?if fork\\.composed_root\\(\\) != self\\.expected_composed_birth\\s*\\|\\| self\\.expected_composed_birth\\.is_some\\(\\) && meta\\.birth_succession\\(\\) != Some\\(frame_version\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/frame_facts.rs"
+      ],
+      "require": {
+        "an ordinary loss succession opens the aligned version of its signed singleton birth above its physical position": "fn succession_first\\(&self, frame: &VerifiedOpening\\) -> Result<Option<Version>> \\{\\s*require_aligned\\(&frame\\.opening\\(\\)\\.header\\)\\?;\\s*let FrameHeader::Genesis \\{ birth: Birth::Forked\\(fork\\), coordinates, \\.\\. \\} = &frame\\.opening\\(\\)\\.header else \\{\\s*return Ok\\(None\\);\\s*\\};\\s*if !matches!\\(fork\\.origin\\(\\), ForkOrigin::SucceedsLoss \\{ start: LossStart::At\\(_\\), \\.\\. \\}\\)\\s*\\|\\| !frame\\.opens_birth_of\\(fork\\.child\\(\\)\\.0\\)\\s*\\{\\s*return Ok\\(None\\);\\s*\\}\\s*Ok\\(coordinates\\.version\\(frame\\.at\\(\\)\\)\\.ok\\(\\)\\.filter\\(\\|first\\| first\\.0 > frame\\.at\\(\\)\\.0\\)\\)"
       }
     }
   ]
