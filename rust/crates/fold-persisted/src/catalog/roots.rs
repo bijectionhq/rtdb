@@ -404,7 +404,9 @@ mod tests {
         let kind = Kind::Unsupported(UnsupportedKind::BehindSchema);
         assert!(catalogs.checkpoint(head.catalog(), &placed).err().unwrap().is(&kind));
         let codec: &dyn HeadExtension = &crate::BaseHead;
-        let refusal = head.catalog().with_head_image_with(&placed, codec, &codec.inventory()?).err().unwrap();
+        let mut inventory = codec.inventory()?;
+        crate::history::test_admission::register_retired_family(&mut inventory)?;
+        let refusal = head.catalog().with_head_image_with(&placed, codec, &inventory).err().unwrap();
         assert_eq!(refusal.code, crate::errors::FORMAT_UNSUPPORTED);
         Ok(())
     }
