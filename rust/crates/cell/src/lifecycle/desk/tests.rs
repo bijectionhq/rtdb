@@ -1,4 +1,4 @@
-use rtdb_value::tenant::TenantSelectors;
+use rtdb_value::{error::{OutcomeEffect, Retry}, tenant::TenantSelectors};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::*;
@@ -103,16 +103,21 @@ async fn a_prepared_fork_is_adopted_before_its_first_route_is_published() {
         ..crate::records::NamedRecord::new("child")
     }).await.unwrap();
     let request = LifecycleRequest::Attach {
-        child, name: None, pool: source, placement: destination.clone(), reservation_receipt: owner.clone(),
+        child, name: None, pool: source.clone(), placement: destination.clone(), reservation_receipt: owner.clone(),
         audience: desk.local_audience("admin", None).unwrap(),
     };
     let retry = ReceiptKey { key: "attach".into(), ..owner };
     let outcome = desk.admit(&caller, &retry, 1_001, request.clone()).await.unwrap();
     assert_eq!(outcome, LifecycleOutcome::Created { database: child, writer_epoch: 2, pool: destination.clone(), birth_bytes });
-    assert_eq!(desk.admit(&caller, &retry, 1_002, request).await.unwrap(), outcome);
-    assert_eq!(*dispatcher.calls.lock(), ["seal source", "adopt destination", "publish", "retire source dues"]);
+    assert_eq!(desk.admit(&caller, &retry, 1_002, request.clone()).await.unwrap(), outcome);
     let route = records.read_route(&cell, child).await.unwrap().unwrap().value;
     assert_eq!((route.pool, route.generation), (destination, RouteGeneration::FIRST));
+
+    records.forget_attached_fork(&source, child).await.unwrap();
+    records.advance_receipt_watermark(&source, retry.issued_at_millis).await.unwrap();
+    let attach = ReceiptKey { issued_at_millis: 1_003, key: "recover-attach".into(), ..retry };
+    assert_indeterminate_expiry(&desk.admit(&caller, &attach, 1_003, request).await.unwrap_err());
+    assert_eq!(*dispatcher.calls.lock(), ["seal source", "adopt destination", "publish", "retire source dues"]);
 }
 
 struct DenyAll;
@@ -472,73 +477,16 @@ async fn concurrent_retry_race_returns_the_recorded_outcome_to_both_callers() {
 
 #[tokio::test]
 async fn expired_key_retry_is_refused_and_not_redispatched_even_across_stale_watermark_race() {
-    use bytes::Bytes;
-    use rtdb_blob::{
-        BlobMeta, BlobStore, CreateOutcome, ListContinuation, ListPage, NamespaceId, ReadContext, ReplaceOutcome,
-        StagePayload, StorageRoot, Tag, UploadToken, error::Result as BlobResult, key::ObjectKey, memory::MemoryBlobStore,
-    };
-    use std::sync::atomic::AtomicBool;
-
-    /// A provider leaf that, once armed, moves the receipt watermark right after the first receipt write lands.
-    struct WatermarkRacingStore {
-        inner: Arc<dyn BlobStore>,
-        watermark_key: ObjectKey,
-        watermark_bytes: Bytes,
-        armed: AtomicBool,
-    }
-
-    impl WatermarkRacingStore {
-        async fn race(&self, key: &ObjectKey) -> BlobResult<()> {
-            if key.as_str().contains("/receipt/") && self.armed.swap(false, Ordering::SeqCst)
-                && let CreateOutcome::Occupied = self.inner.create(&self.watermark_key, self.watermark_bytes.clone()).await?
-            {
-                let existing = self.inner.get_tagged(&self.watermark_key, &ReadContext::foreground()).await?.map(|(bytes, _)| bytes);
-                assert_eq!(existing, Some(self.watermark_bytes.clone()), "the watermark is absent or already moved");
-            }
-            Ok(())
-        }
-    }
-
-    #[async_trait]
-    impl BlobStore for WatermarkRacingStore {
-        fn namespace(&self) -> &NamespaceId { self.inner.namespace() }
-        async fn create(&self, key: &ObjectKey, bytes: Bytes) -> BlobResult<CreateOutcome> {
-            let outcome = self.inner.create(key, bytes).await?;
-            self.race(key).await?;
-            Ok(outcome)
-        }
-        async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> BlobResult<ReplaceOutcome> {
-            let outcome = self.inner.replace(key, tag, bytes).await?;
-            self.race(key).await?;
-            Ok(outcome)
-        }
-        async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> BlobResult<bool> { self.inner.delete_tagged(key, tag).await }
-        async fn read(&self, key: &ObjectKey, range: Option<std::ops::Range<u64>>, ctx: &ReadContext) -> BlobResult<Bytes> { self.inner.read(key, range, ctx).await }
-        async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> BlobResult<BlobMeta> { self.inner.head(key, ctx).await }
-        async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> BlobResult<Option<(Bytes, Tag)>> { self.inner.get_tagged(key, ctx).await }
-        async fn list_page(&self, prefix: Option<&ObjectKey>, continuation: Option<&ListContinuation>, limit: usize, ctx: &ReadContext) -> BlobResult<ListPage> {
-            self.inner.list_page(prefix, continuation, limit, ctx).await
-        }
-        async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> BlobResult<UploadToken> { self.inner.stage(key, payload).await }
-        async fn complete(&self, token: &UploadToken) -> BlobResult<CreateOutcome> { self.inner.complete(token).await }
-        async fn abort(&self, token: &UploadToken) -> BlobResult<()> { self.inner.abort(token).await }
-        async fn completed(&self, token: &UploadToken) -> BlobResult<Option<BlobMeta>> { self.inner.completed(token).await }
-    }
+    use crate::test_support::receipt_watermark::advance_after_write;
+    use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
 
     let blob = MemoryBlobStore::new("ns-desk");
     let (plain, _) = blob.open_with_retirement(&StorageRoot::root()).unwrap();
-    let seed_records = ControlRecords::new(plain.registers.clone());
+    let seed_records = ControlRecords::new(plain.registers);
     let pool = Pool::new("p1");
-    let wm_key = seed_records.receipt_watermark_key(&pool).unwrap();
-    let wm_bytes = Bytes::from(rtdb_store::register::encode_envelope(1, &5_000i64).unwrap());
-
-    let (racing, _) = blob.open_decorated(&StorageRoot::root(), |inner| Arc::new(WatermarkRacingStore {
-        inner,
-        watermark_key: plain.registers.qualify(&ObjectKey::new(wm_key.as_str()).unwrap()).unwrap(),
-        watermark_bytes: wm_bytes,
-        armed: AtomicBool::new(true),
-    })).unwrap();
-    let records = ControlRecords::new(racing.registers);
+    let expired_key = ReceiptKey { issued_at_millis: 4_000, principal: "alice".into(), key: "old-1".into() };
+    let register = seed_records.receipt_key(&pool, &expired_key).unwrap();
+    let records = advance_after_write(&blob, &register, pool.clone(), expired_key.issued_at_millis);
     let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
     let dispatcher = Arc::new(CountingDispatcher(AtomicUsize::new(0)));
     let desk = LifecycleDesk::new(
@@ -552,7 +500,6 @@ async fn expired_key_retry_is_refused_and_not_redispatched_even_across_stale_wat
     );
 
     let caller = CallerScope::Pool { principal: "alice".into(), pool: pool.clone() };
-    let expired_key = ReceiptKey { issued_at_millis: 4_000, principal: "alice".into(), key: "old-1".into() };
     let req = LifecycleRequest::Create {
         audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", None).unwrap(),
         custody_edep: None,
@@ -564,53 +511,98 @@ async fn expired_key_retry_is_refused_and_not_redispatched_even_across_stale_wat
         census: CensusRegister::ungrouped(),
     };
 
-    // Watermark races past 4_000 after initial read and receipt create; post-create re-read
-    // refuses with rtdb.multi/receipt-expired without dispatching and cleans up the receipt.
     let err = desk.admit(&caller, &expired_key, 6_000, req.clone()).await.unwrap_err();
-    assert_eq!(err.code.name, "rtdb.multi/receipt-expired");
+    assert_indeterminate_expiry(&err);
     assert_eq!(dispatcher.0.load(Ordering::SeqCst), 0);
     assert!(records.receipts().read(&records.receipt_key(&pool, &expired_key).unwrap()).await.unwrap().is_none());
 
-    // Subsequent retry after watermark already moved past key is refused immediately.
     let err2 = desk.admit(&caller, &expired_key, 6_001, req).await.unwrap_err();
-    assert_eq!(err2.code.name, "rtdb.multi/receipt-expired");
+    assert_indeterminate_expiry(&err2);
     assert_eq!(dispatcher.0.load(Ordering::SeqCst), 0);
 }
 
+fn assert_indeterminate_expiry(error: &Anomaly) {
+    assert_eq!(error.code, crate::errors::RECEIPT_EXPIRED);
+    assert_eq!(error.effect(), OutcomeEffect::MayHaveApplied);
+    assert_eq!(error.retry(), Retry::ResolveFirst);
+}
+
 #[tokio::test]
-async fn a_pool_move_replays_its_receipt_to_finish_the_source_marker_without_resealing() {
-    struct MoveDispatcher(parking_lot::Mutex<Vec<(Pool, LifecycleAct)>>, ControlRecords);
+async fn expiry_while_finalizing_a_missing_lifecycle_receipt_is_indeterminate() {
+    use super::admission::ReceiptClaim;
+
+    let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
+    let desk = LifecycleDesk::new(Cell::new("c1"), records.clone(), HistoryPolicy::default(), 30_000,
+        Arc::new(AllowAll), Arc::new(CountingDispatcher(AtomicUsize::new(0))),
+        rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
+    let pool = Pool::new("p1");
+    let receipt = ReceiptKey { issued_at_millis: 4_000, principal: "alice".into(), key: "drop".into() };
+    let db = Db(Uuid::from_u128(5));
+    let dispatched = AtomicUsize::new(0);
+    let fingerprint = [1; 32];
+
+    let error = desk.with_receipt(&pool, &receipt, 4_000, fingerprint, ReceiptClaim::Ordinary(None), |fresh, _| {
+        assert!(fresh);
+        async {
+            dispatched.fetch_add(1, Ordering::SeqCst);
+            records.advance_receipt_watermark(&pool, receipt.issued_at_millis).await.unwrap();
+            records.delete_unfinished_receipt(&pool, &receipt, fingerprint).await.unwrap();
+            Ok(LifecycleOutcome::Dropped { database: db, end_position: 10 })
+        }
+    }).await.unwrap_err();
+    assert_eq!(dispatched.load(Ordering::SeqCst), 1);
+    assert_indeterminate_expiry(&error);
+}
+
+#[tokio::test]
+async fn a_pool_move_keeps_its_recorded_outcome_across_receipt_expiry() {
+    use crate::records::{MoveAdmission, MoveReservation};
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Start {
+        Fresh,
+        Selected,
+        Published,
+    }
+
+    struct MoveDispatcher {
+        calls: parking_lot::Mutex<Vec<(Pool, LifecycleAct)>>,
+        records: ControlRecords,
+        start: Start,
+        through_millis: i64,
+    }
     #[async_trait]
     impl ActDispatcher for MoveDispatcher {
         async fn read(&self, _pool: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer> {
             panic!("unexpected read {read:?}")
         }
         async fn dispatch(&self, pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
-            self.0.lock().push((pool.clone(), act.clone()));
+            self.calls.lock().push((pool.clone(), act.clone()));
             match act {
                 LifecycleAct::MovePool { db, to_pool, .. } => {
                     Ok(LifecycleOutcome::Moved { database: db, to_pool, end_position: 10 })
                 }
                 LifecycleAct::Adopt { name, db, .. } => {
                     if let Some(name) = name {
-                        self.1.bind_name(&Cell::new("c1"), pool, name.as_str(), db, crate::records::RouteClaim::Keep).await?;
+                        self.records.bind_name(&Cell::new("c1"), pool, name.as_str(), db, crate::records::RouteClaim::Keep).await?;
                     }
                     Ok(LifecycleOutcome::Moved { database: db, to_pool: pool.clone(), end_position: 10 })
                 }
                 LifecycleAct::MarkMoved { name, db, to_pool, authority } => {
-                    let route = self.1.read_route(&Cell::new("c1"), db).await?.unwrap();
-                    assert_eq!(route.value.pool, to_pool, "the source's name says Moved only once the route moved");
-                    let mark_attempts = self.0.lock().iter()
+                    let route = self.records.read_route(&Cell::new("c1"), db).await?.unwrap();
+                    assert_eq!(route.value.pool, to_pool);
+                    self.records.advance_receipt_watermark(pool, self.through_millis).await?;
+                    let mark_attempts = self.calls.lock().iter()
                         .filter(|(_, act)| matches!(act, LifecycleAct::MarkMoved { .. })).count();
-                    if mark_attempts == 1 {
+                    if self.start == Start::Published && mark_attempts == 1 {
                         return Err(Anomaly::from_code(UNAVAILABLE, "Control stopped before marking the source"));
                     }
                     if let Some(name) = name {
                         let guard = crate::records::MoveGuard {
-                            records: &self.1, cell: &Cell::new("c1"), database: db, from: pool, to: &to_pool,
+                            records: &self.records, cell: &Cell::new("c1"), database: db, from: pool, to: &to_pool,
                             authority: &authority, phase: crate::records::MovePhase::MarkSource,
                         };
-                        self.1.mark_name_moved(name.as_str(), &guard).await?;
+                        self.records.mark_name_moved(name.as_str(), &guard).await?;
                     }
                     Ok(LifecycleOutcome::Moved { database: db, to_pool, end_position: 10 })
                 }
@@ -619,50 +611,88 @@ async fn a_pool_move_replays_its_receipt_to_finish_the_source_marker_without_res
         }
     }
 
-    let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
-    let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
-    let dispatcher = Arc::new(MoveDispatcher(parking_lot::Mutex::new(Vec::new()), records.clone()));
-    let desk = LifecycleDesk::new(Cell::new("c1"), records.clone(), policy, 30_000, Arc::new(AllowAll), dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
-    let db = Db(Uuid::from_u128(5));
-    records.bind_name(&Cell::new("c1"), &Pool::new("p1"), "orders", db, crate::records::RouteClaim::Claim).await.unwrap();
-    for pool in [Pool::new("p1"), Pool::new("p2")] {
-        records.bind_pool_domain(&pool, &rtdb_store::register::Domain::new("one")).await.unwrap();
+    for start in [Start::Fresh, Start::Selected, Start::Published] {
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
+        let cell = Cell::new("c1");
+        let (source, destination) = (Pool::new("p1"), Pool::new("p2"));
+        let db = Db(Uuid::from_u128(5));
+        let name = DatabaseName::parse("orders").unwrap();
+        let key = ReceiptKey { issued_at_millis: 3_000, principal: "op".into(), key: "move-1".into() };
+        let request = LifecycleRequest::MovePool {
+            name: Some(name.clone()), from_pool: source.clone(), to_pool: destination.clone(), db,
+            route_generation: RouteGeneration::FIRST,
+        };
+        let dispatcher = Arc::new(MoveDispatcher {
+            calls: parking_lot::Mutex::default(), records: records.clone(), start, through_millis: key.issued_at_millis,
+        });
+        let desk = LifecycleDesk::new(cell.clone(), records.clone(), HistoryPolicy::default(), 30_000, Arc::new(AllowAll),
+            dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
+        records.bind_name(&cell, &source, name.as_str(), db, crate::records::RouteClaim::Claim).await.unwrap();
+        for pool in [&source, &destination] {
+            records.bind_pool_domain(pool, &rtdb_store::register::Domain::new("one")).await.unwrap();
+        }
+        let receipt_register = records.receipt_key(&source, &key).unwrap();
+        let relocation = Relocation::Lifecycle(key.clone());
+        let caller = CallerScope::Control { principal: key.principal.clone() };
+        let outcome = LifecycleOutcome::PoolMoved {
+            database: db, to_pool: destination.clone(), end_position: 10, route_generation: RouteGeneration(2),
+        };
+
+        if start == Start::Selected {
+            records.begin_receipt(&source, &key, &ReceiptRecord {
+                request_fingerprint: request.fingerprint().unwrap(), planned: Some(db),
+                outcome: None, issued_at_millis: key.issued_at_millis,
+            }).await.unwrap().unwrap();
+            let reservation = records.reserve_route_move(
+                &cell, &source, &destination, db, RouteGeneration::FIRST, &relocation,
+                MoveAdmission::Order { name: Some(name.as_str()) },
+            ).await.unwrap();
+            assert!(matches!(reservation, MoveReservation::Selected(_)));
+            records.advance_receipt_watermark(&source, key.issued_at_millis).await.unwrap();
+        }
+
+        if start == Start::Published {
+            let error = desk.admit(&caller, &key, 3_000, request.clone()).await.unwrap_err();
+            assert_eq!(error.code, UNAVAILABLE);
+            assert_eq!(error.effect(), OutcomeEffect::MayHaveApplied);
+            let record = records.receipts().read(&receipt_register).await.unwrap().unwrap();
+            assert_eq!(record.value.outcome.as_ref(), Some(&outcome));
+            assert_eq!(desk.move_named(&caller, name.clone(), destination.clone(), 3_001).await.unwrap(),
+                (destination.clone(), RouteGeneration(2)));
+        } else {
+            assert_eq!(desk.admit(&caller, &key, 3_001, request.clone()).await.unwrap(), outcome);
+        }
+        let watermark = records.receipt_watermarks().read(&records.receipt_watermark_key(&source).unwrap())
+            .await.unwrap().unwrap();
+        assert_eq!(watermark.value, key.issued_at_millis);
+        let stored = records.receipts().read(&receipt_register).await.unwrap().unwrap();
+        assert_eq!(stored.value.outcome.as_ref(), Some(&outcome));
+        assert_eq!(desk.admit(&caller, &key, 3_002, request.clone()).await.unwrap(), outcome);
+
+        let conflicting_request = LifecycleRequest::MovePool {
+            name: None, from_pool: source.clone(), to_pool: destination.clone(), db,
+            route_generation: RouteGeneration::FIRST,
+        };
+        assert_indeterminate_expiry(&desk.admit(&caller, &key, 3_003, conflicting_request).await.unwrap_err());
+        assert!(records.receipts().delete_tagged(&receipt_register, &stored.tag).await.unwrap());
+        assert_indeterminate_expiry(&desk.admit(&caller, &key, 3_004, request).await.unwrap_err());
+        assert_eq!(desk.move_named(&caller, name, destination.clone(), 3_005).await.unwrap(),
+            (destination.clone(), RouteGeneration(2)));
+
+        let sent = dispatcher.calls.lock().clone();
+        assert_eq!(sent.len(), if start == Start::Published { 4 } else { 3 });
+        assert_eq!(sent[0].0, source);
+        assert!(matches!(&sent[0].1, LifecycleAct::MovePool { to_pool, .. } if to_pool == &destination));
+        assert_eq!(sent[1].0, destination);
+        assert!(matches!(&sent[1].1, LifecycleAct::Adopt { from_pool, .. } if from_pool == &source));
+        for (pool, act) in &sent[2..] {
+            assert_eq!(pool, &source);
+            assert!(matches!(act, LifecycleAct::MarkMoved { to_pool, .. } if to_pool == &destination));
+        }
+        assert_eq!(records.read_named_route(&cell, "orders").await.unwrap().unwrap().value.pool, destination);
+        assert_eq!(records.name(&source, "orders").await.unwrap().unwrap().value,
+            crate::records::NameRecord::Moved { db, pool: destination });
     }
-    let request = LifecycleRequest::MovePool {
-        name: Some(DatabaseName::parse("orders").unwrap()),
-        from_pool: Pool::new("p1"),
-        to_pool: Pool::new("p2"),
-        db,
-        route_generation: crate::records::RouteGeneration::FIRST,
-    };
-    let key = ReceiptKey { issued_at_millis: 3_000, principal: "op".into(), key: "move-1".into() };
-    let caller = CallerScope::Control { principal: "op".into() };
-    assert_eq!(desk.admit(&caller, &key, 3_000, request.clone()).await.unwrap_err().code, UNAVAILABLE);
-    let pool = Pool::new("p1");
-    let stored = records.receipts().read(&records.receipt_key(&pool, &key).unwrap()).await.unwrap().unwrap().value;
-    assert_eq!(stored.outcome, Some(LifecycleOutcome::PoolMoved {
-        database: db, to_pool: Pool::new("p2"), end_position: 10, route_generation: RouteGeneration(2),
-    }));
-    records.advance_receipt_watermark(&pool, key.issued_at_millis).await.unwrap();
-    let name = DatabaseName::parse("orders").unwrap();
-    let err = desk.move_named(&caller, name.clone(), Pool::new("p2"), 3_001).await.unwrap_err();
-    assert_eq!(err.code, crate::errors::RECEIPT_EXPIRED);
-    assert_eq!(desk.admit(&caller, &key, 3_002, request).await.unwrap_err().code, crate::errors::RECEIPT_EXPIRED);
-    assert_eq!(desk.move_named(&caller, name, Pool::new("p2"), 3_003).await.unwrap(), (Pool::new("p2"), RouteGeneration(2)));
-    let sent = dispatcher.0.lock().clone();
-    assert_eq!(sent.len(), 4);
-    assert_eq!(sent[0].0, Pool::new("p1"));
-    assert!(matches!(&sent[0].1, LifecycleAct::MovePool { to_pool, .. } if *to_pool == Pool::new("p2")));
-    assert_eq!(sent[1].0, Pool::new("p2"));
-    assert!(matches!(&sent[1].1, LifecycleAct::Adopt { from_pool, .. } if *from_pool == Pool::new("p1")));
-    assert_eq!(sent[2].0, Pool::new("p1"));
-    assert!(matches!(&sent[2].1, LifecycleAct::MarkMoved { to_pool, .. } if *to_pool == Pool::new("p2")));
-    assert!(matches!(&sent[3].1, LifecycleAct::MarkMoved { to_pool, .. } if *to_pool == Pool::new("p2")));
-    assert_eq!(records.read_named_route(&Cell::new("c1"), "orders").await.unwrap().unwrap().value.pool, Pool::new("p2"));
-    assert_eq!(
-        records.name(&Pool::new("p1"), "orders").await.unwrap().unwrap().value,
-        crate::records::NameRecord::Moved { db, pool: Pool::new("p2") }
-    );
 }
 
 #[tokio::test]

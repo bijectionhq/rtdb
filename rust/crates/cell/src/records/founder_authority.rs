@@ -170,8 +170,6 @@ impl ControlRecords {
             next.decisions.retain(|decision| decision.key.issued_at_millis > watermark);
             next.decisions.push(FounderDecision { key: receipt.clone(), request, outcome });
             if let CasOutcome::Applied(_) = register.cas(&key, Some(&record.tag), &next).await? {
-                let watermark = self.founder_receipt_watermark(&next.receipt_pool).await?;
-                receipt.check_admission(now_millis, max_future_skew_millis, watermark)?;
                 return next.decisions.last().expect("the installed decision").outcome.open(cell, db);
             }
             observed = Some((current, next.receipt_pool));
@@ -197,10 +195,49 @@ mod tests {
     use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
     use rtdb_identity::{NodeSubject, PoolAddress, UrnSubjectCodec, local::LocalAuthority};
     use rtdb_store::register::RegisterStore;
-    use rtdb_value::names::NodeId;
+    use rtdb_value::{error::{OutcomeEffect, Retry}, names::NodeId};
     use uuid::Uuid;
 
     use super::*;
+    use crate::test_support::receipt_watermark::advance_after_write;
+
+    async fn control_identity(effects: &DeterministicEffects) -> NodeIdentity {
+        let ports = effects.effects();
+        let wall = ports.wall();
+        let authority = LocalAuthority::new(Arc::clone(wall), Duration::from_secs(60), UrnSubjectCodec::rtdb()).unwrap();
+        let subject = NodeSubject::member(NodeId::new(Uuid::from_u128(1)).unwrap(), PoolAddress::control("c1").unwrap());
+        NodeIdentity::obtain(&authority.caller(subject), authority.trust(), wall.now().to_system_time().unwrap()).await.unwrap()
+    }
+
+    #[test]
+    fn a_founder_raise_returns_its_installed_outcome_when_the_watermark_overtakes_its_cas() {
+        let effects = DeterministicEffects::new(Seed(1), FaultPlan::empty()).unwrap();
+        let blob = MemoryBlobStore::new("founder-watermark-race");
+        let (opened, _) = blob.open_with_retirement(&StorageRoot::root()).unwrap();
+        let plain = ControlRecords::new(opened.registers);
+        effects.block_on(async {
+            let identity = control_identity(&effects).await;
+            let cell = Cell::new("c1");
+            let founder = Db(Uuid::from_u128(2));
+            let pool = Pool::new("commissioning");
+            plain.create_founder_authority(&cell, founder, &pool, &identity).await.unwrap();
+
+            let retry = ReceiptKey { issued_at_millis: 100, principal: "operator".into(), key: "raise".into() };
+            let request = FounderRaise { expected_revision: NonZeroU64::MIN, bound_micros: 10 };
+            let register = plain.founders().key(cell.as_str(), &[&founder.to_string()]).unwrap();
+            let records = advance_after_write(&blob, &register, pool.clone(), retry.issued_at_millis);
+            let raised = records.raise_stale_work_bound(&cell, founder, request, &retry, 102, 1_000, &identity).await.unwrap();
+
+            assert_eq!(raised.stale_work_bound_micros(), Some(10));
+            assert_eq!(raised.entry_revision().get(), 2);
+            assert_eq!(plain.founder_authority(&cell, founder).await.unwrap(), raised);
+            assert_eq!(plain.founder_receipt_watermark(&pool).await.unwrap(), retry.issued_at_millis);
+            let error = records.raise_stale_work_bound(&cell, founder, request, &retry, 103, 1_000, &identity).await.unwrap_err();
+            assert_eq!(error.code, crate::errors::RECEIPT_EXPIRED);
+            assert_eq!(error.effect(), OutcomeEffect::MayHaveApplied);
+            assert_eq!(error.retry(), Retry::ResolveFirst);
+        });
+    }
 
     #[test]
     fn a_founder_retry_recovers_the_first_raise_after_lost_ack_and_a_second_raise() {
@@ -219,11 +256,7 @@ mod tests {
             }).unwrap();
         let records = ControlRecords::on(RegisterStore::new(opened.registers));
         effects.block_on(async {
-            let ports = effects.effects();
-            let wall = ports.wall();
-            let authority = LocalAuthority::new(Arc::clone(wall), Duration::from_secs(60), UrnSubjectCodec::rtdb()).unwrap();
-            let subject = NodeSubject::member(NodeId::new(Uuid::from_u128(1)).unwrap(), PoolAddress::control("c1").unwrap());
-            let identity = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), wall.now().to_system_time().unwrap()).await.unwrap();
+            let identity = control_identity(&effects).await;
             let cell = Cell::new("c1");
             let founder = Db(Uuid::from_u128(2));
             let pool = Pool::new("commissioning");

@@ -57,7 +57,7 @@
         "rust/crates/cell/src/lifecycle/desk/operations.rs"
       ],
       "require": {
-        "move publication and source marking happen after the replayable receipt": "(?s)let settlement = self\\.with_receipt\\(\\s*pool, receipt, now_millis, fingerprint, ReceiptClaim::Move\\(database\\),.*?\\)\\.await;\\s*let outcome = match settlement \\{.*?if matches!\\(outcome, LifecycleOutcome::PoolMoved \\{ \\.\\. \\}\\) \\{\\s*self\\.finish_pool_move\\(pool, name, database, destination, order\\)\\.await\\?;"
+        "move publication and source marking happen after the replayable receipt": "(?s)let settlement = self\\.with_receipt\\(\\s*pool, receipt, now_millis, fingerprint, ReceiptClaim::Move\\(database\\),.*?\\)\\.await;\\s*let outcome = match settlement \\{.*?if matches!\\(outcome, LifecycleOutcome::PoolMoved \\{ \\.\\. \\}\\) \\{\\s*self\\.finish_pool_move\\(pool, name, database, destination, order\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;"
       }
     },
     {
@@ -203,7 +203,8 @@
       "require": {
         "a keyless Move authorizes the target before observing or replaying the route": "(?s)pub\\(crate\\) async fn move_named\\(.*?if !caller\\.admits_pool\\(&destination\\).*?if !self\\.authorizer\\.admits\\(caller\\.principal\\(\\), LifecycleTarget::Name\\(&name\\), LifecycleVerb::MovePool\\).*?self\\.records\\.select_named_move\\(",
         "the losing route reservation records a typed conflict through its receipt": "(?s)let settlement = self\\.with_receipt\\(.*?MoveReservation::Lost => Ok\\(LifecycleOutcome::Refused \\{\\s*code: crate::errors::MOVE_CONFLICT\\.name\\.to_owned\\(\\),",
-        "an expired pending move can only resume the selected route and still refuses public disclosure": "(?s)Err\\(error\\) if error\\.code == crate::errors::RECEIPT_EXPIRED => \\{.*?self\\.resume_expired_pool_move\\(.*?return Err\\(error\\);.*?record\\.value\\.request_fingerprint != fingerprint.*?MoveReservation::Selected\\(selected\\).*?MoveAdmission::Resume,.*?self\\.execute_admitted_pool_move"
+        "an expired pending move can only resume its exact selected route": "(?s)async fn resume_expired_pool_move\\(.*?let Some\\(record\\) = self\\.records\\.receipts\\(\\)\\.read\\(&key\\)\\.await\\? else \\{ return Ok\\(None\\) \\};\\s*if record\\.value\\.request_fingerprint != fingerprint \\{\\s*return Ok\\(None\\);\\s*\\}\\s*let outcome = match record\\.value\\.outcome \\{\\s*Some\\(outcome\\) => outcome,\\s*None => \\{\\s*let MoveReservation::Selected\\(selected\\) = self\\.records\\.reserve_route_move\\(.*?MoveAdmission::Resume,\\s*\\)\\.await\\? else \\{ return Ok\\(None\\) \\};.*?self\\.execute_admitted_pool_move.*?self\\.complete_receipt\\(source, receipt, now_millis, fingerprint, settled\\)\\.await\\?\\s*\\}\\s*\\};\\s*Ok\\(Some\\(outcome\\)\\)",
+        "a Move returns its recorded outcome after publication and source cleanup across expiry": "(?s)Err\\(error\\) if error\\.code == crate::errors::RECEIPT_EXPIRED => \\{\\s*match self\\.resume_expired_pool_move\\(.*?\\)\\.await \\{\\s*Ok\\(Some\\(outcome\\)\\) => outcome,\\s*Ok\\(None\\) => return Err\\(error\\),.*?if matches!\\(outcome, LifecycleOutcome::PoolMoved \\{ \\.\\. \\}\\) \\{\\s*self\\.finish_pool_move\\(pool, name, database, destination, order\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*\\}\\s*Ok\\(outcome\\)"
       }
     },
     {

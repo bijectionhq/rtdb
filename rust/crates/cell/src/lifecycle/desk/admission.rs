@@ -302,7 +302,7 @@ impl LifecycleDesk {
                 if created_fresh && matches!(claim, ReceiptClaim::Ordinary(_)) {
                     let _ = self.records.delete_unfinished_receipt(pool, receipt_key, fingerprint).await;
                 }
-                return Err(Anomaly::from_code(crate::errors::RECEIPT_EXPIRED, "Retry key issued_at is at or below the pool's expired_through watermark"));
+                return Err(crate::errors::receipt_expired());
             }
             ReceiptAdmissionStep::FutureSkew => {
                 if created_fresh && matches!(claim, ReceiptClaim::Ordinary(_)) {

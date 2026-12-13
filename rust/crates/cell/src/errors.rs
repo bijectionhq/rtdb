@@ -1,6 +1,6 @@
 //! The error codes `rtdb-cell` raises, each bound to its `Kind` at declaration (Pass N §3.2).
 
-use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, UnsupportedKind, NotFoundKind, RouteRefusal, UnavailableKind};
+use rtdb_value::error::{Anomaly, BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, UnsupportedKind, NotFoundKind, RouteRefusal, UnavailableKind};
 
 pub const ACCESS_DENIED: Code = Code::new("rtdb.auth/access-denied", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const ACT_ANSWER: Code = Code::new("rtdb.multi/act-answer", Kind::Fault(FaultKind::Internal));
@@ -112,6 +112,12 @@ pub const QUARANTINE_OUTSIDE_BOUND: Code = Code::new("rtdb.multi/quarantine-head
 pub const QUIET_WINDOW: Code = Code::new("rtdb.multi/quiet-window", Kind::Incorrect(IncorrectKind::Invalid));
 pub const READ_ANSWER: Code = Code::new("rtdb.multi/read-answer", Kind::Fault(FaultKind::Internal));
 pub const RECEIPT_EXPIRED: Code = Code::new("rtdb.multi/receipt-expired", Kind::Conflict(ConflictKind::Conflict));
+
+pub(crate) fn receipt_expired() -> Anomaly {
+    Anomaly::from_code(RECEIPT_EXPIRED, "Retry key issued_at is at or below the pool's expired_through watermark")
+        .with_prior_use_unknown()
+}
+
 pub const RECEIPT_SKEW: Code = Code::new("rtdb.multi/receipt-skew", Kind::Incorrect(IncorrectKind::Invalid));
 pub const REGISTER_DISPOSAL: Code = Code::new("rtdb.directory/register-disposal", Kind::Incorrect(IncorrectKind::Invalid));
 pub const REGISTER_DISPOSAL_NOT_OWNER: Code = Code::new("rtdb.directory/register-disposal-not-owner", Kind::Forbidden(ForbiddenKind::NotOwner));

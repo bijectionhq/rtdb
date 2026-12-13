@@ -14,7 +14,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
   Run `cargo test --locked -p rtdb-embedded --lib memory_fired_deadlines_keep_their_id_until_acknowledged_and_rekey_on_restore`, `cargo test --locked -p rtdb-writer --lib a_mixed_deadline_minimum_settles_one_slot_and_replays_its_receipt`, and `cargo test --locked -p rtdb-writer --lib in_place_restore_rewinds_row_deadlines_and_rekeys_fired_above_cap`.
   Re-run the `version-time` deadline ordering mutation controls in `ShellTests.test_system_time_does_not_fall_with_versions_and_may_tie` and run `dev/lint-vocabulary.sh` in the final qualification pass.
 - pc-d2 administrative Move settlement.
-  Run `cargo test --locked -p rtdb-cell --lib a_pool_move_replays_its_receipt_to_finish_the_source_marker_without_resealing`, `cargo test --locked -p rtdb-cell --lib a_pending_move_loser_records_its_conflict_after_the_route_returns`, and `cargo test --locked -p rtdb-cell --lib a_keyless_move_requires_current_authority_for_an_at_target_reply`.
+  Run `cargo test --locked -p rtdb-cell --lib a_pool_move_keeps_its_recorded_outcome_across_receipt_expiry`, `cargo test --locked -p rtdb-cell --lib a_pending_move_loser_records_its_conflict_after_the_route_returns`, and `cargo test --locked -p rtdb-cell --lib a_keyless_move_requires_current_authority_for_an_at_target_reply`.
   Run `cargo test --locked -p rtdb-cell --lib records::routes::tests` and `cargo test --locked -p rtdb-cell --lib a_move_between_pools_of_different_storage_domains_is_refused`.
   The concurrent exact adoption and delayed act after a route round trip are written and unrun in `cargo test --locked -p rtdb-cell --lib a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_event` and `cargo test --locked -p rtdb-cell --lib a_pool_move_preserves_the_sources_suspension_for_the_destination`.
   Also qualify `cargo test --locked -p rtdb-cell --test lifecycle a_pool_move_rehomes_the_same_parked_head` and `cargo test --locked -p rtdb-cell --test lifecycle a_parked_move_with_a_forged_certificate_is_refused_before_adoption`.
@@ -6800,3 +6800,9 @@ Rust regressions and the new static mutation control are written and remain unru
 - `cargo test --locked -p rtdb-writer publish_requires_every_staged_leg_live_at_its_grant`
 - `cargo test --locked -p rtdb-fold-persisted history::staging`
 - The descriptor cut needs joint golden recapture and qualification.
+## pc-d2 T1 receipt expiry after settlement
+
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib a_founder_raise_returns_its_installed_outcome_when_the_watermark_overtakes_its_cas` and `cargo test --locked -p rtdb-cell --lib a_pool_move_keeps_its_recorded_outcome_across_receipt_expiry`.
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib expiry_while_finalizing_a_missing_lifecycle_receipt_is_indeterminate`, `cargo test --locked -p rtdb-cell --lib expired_key_retry_is_refused_and_not_redispatched_even_across_stale_watermark_race`, and `cargo test --locked -p rtdb-cell --lib a_prepared_fork_is_adopted_before_its_first_route_is_published`.
+- The source mutation controls for the post-CAS and post-publication expiry rechecks, exact expired-Move recovery, and indeterminate expiry are written and unrun.
+  At qualification run `ShellTests.test_founder_edits_use_the_verified_cas_predecessor`, `ShellTests.test_administrative_move_settles_under_its_selected_route`, and `ShellTests.test_expiry_keeps_recorded_outcomes_and_marks_unresolved_prior_use` in `verification/rtdb/shell_gate.py`.

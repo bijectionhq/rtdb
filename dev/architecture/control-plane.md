@@ -10,6 +10,8 @@ The in-process founder raise first checks the Control caller and ownership of th
 The founder register binds receipts to the commissioning pool's watermark and keeps that scope across later routing changes.
 One tagged replacement stores the signed authority and the exact keyed outcome, so a retry after an ambiguous acknowledgement can reopen its original revision after later raises.
 A replacement may collect decisions at or below the confirmed watermark, which also refuses those keys at admission.
+A raise whose CAS applied returns the decision it installed, including when the watermark advances before reply.
+An expiry refusal says that fresh admission is closed and leaves prior use indeterminate.
 The Move desk carries the selected source route stamp through peer preparation, destination adoption, and source marking.
 The acting pool verifies the selected phase after observing its keeper predecessor.
 The source marker removes only the invitation generations, fired entry tags, and name tag observed under that published move.
@@ -346,6 +348,8 @@ After adoption, the desk records the outcome under the source pool's lifecycle r
 It then retires the source copies, marks the source name moved, and releases the source reference.
 After a crash, the same retry helps any accepted journal entry and the saved outcome resumes unfinished publication or source cleanup.
 A selected move keeps its receipt through completion even when the public receipt cutoff has passed.
+An exact authorized Move returns the recorded outcome after any remaining publication and cleanup.
+An expired Move with no available outcome leaves prior use indeterminate.
 
 `rtdb.cell.v1.Cell/RetirePool` is available on the hosted pool listener for any data pool in the cell.
 Both `RetireIfEmpty` and `BeginDrain` require a TLS-key-bound, cell-wide capability expressly granting `retire-pool`.

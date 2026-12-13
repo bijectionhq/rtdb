@@ -1927,6 +1927,12 @@ class ShellTests(unittest.TestCase):
              ("next.decisions.clear();", "next.decisions.retain(|decision| decision.key.issued_at_millis >= watermark);")),
             ("One tagged founder replacement commits the verified edit and original decision and collects only expired receipts",
              "next.decisions.push(FounderDecision { key: receipt.clone(), request, outcome });", ("",)),
+            ("One tagged founder replacement commits the verified edit and original decision and collects only expired receipts",
+             'return next.decisions.last().expect("the installed decision").outcome.open(cell, db);',
+             ('let watermark = self.founder_receipt_watermark(&next.receipt_pool).await?;\n'
+              '                receipt.check_admission(now_millis, max_future_skew_millis, watermark)?;\n'
+              '                return next.decisions.last().expect("the installed decision").outcome.open(cell, db);',
+              "return Ok(current);")),
             ("Founder settlement requires current Control authority for the founder and ownership of the retry key",
              "|| receipt.principal != caller.principal()", ("|| false",)),
             ("a stale-work raise only changes the bound and advances the one revision by exactly one",
@@ -3899,7 +3905,7 @@ class ShellTests(unittest.TestCase):
             ("source sealing requires completed destination admission",
              "MoveReservation::Selected(selected) => {", ("_ => {",)),
             ("move publication and source marking happen after the replayable receipt",
-             "self.finish_pool_move(pool, name, database, destination, order).await?;",
+             "self.finish_pool_move(pool, name, database, destination, order).await.map_err(Anomaly::with_prior_use_unknown)?;",
              ("let _ = order;",)),
             ("a published route is marked at its source before its reservation is released",
              "if let Some(source) = self.records.publish_route_move(&self.cell, pool, db, relocation).await? {",
@@ -6386,14 +6392,38 @@ class ShellTests(unittest.TestCase):
             ("the losing route reservation records a typed conflict through its receipt",
              "code: crate::errors::MOVE_CONFLICT.name.to_owned(),",
              "code: crate::errors::ACT_ANSWER.name.to_owned(),"),
-            ("an expired pending move can only resume the selected route and still refuses public disclosure",
+            ("an expired pending move can only resume its exact selected route",
              "database, generation, relocation, MoveAdmission::Resume,",
              "database, generation, relocation, MoveAdmission::Order { name: None },"),
+            ("an expired pending move can only resume its exact selected route",
+             "if record.value.request_fingerprint != fingerprint {", "if false {"),
             ("cancel and abort consume the reserved source generation without moving its placement",
              "let generation = source.route.generation.next();\n        let route = RouteRecord { generation, ..source.route.clone() };",
              "let generation = source.route.generation;\n        let route = RouteRecord { generation, ..source.route.clone() };"),
         ):
             self.check_rejected_replacements("route-journal", law, original, (replacement,))
+
+    def test_expiry_keeps_recorded_outcomes_and_marks_unresolved_prior_use(self):
+        move_law = "a Move returns its recorded outcome after publication and source cleanup across expiry"
+        for shell, law, original, replacement in (
+            ("lifecycle-receipts", "an expired lifecycle key carries indeterminate prior use",
+             '\n        .with_prior_use_unknown()\n}', '\n}'),
+            ("lifecycle-receipts", "a receipt the refused admission created is cleaned up after the confirming read",
+             "return Err(crate::errors::receipt_expired());",
+             'return Err(Anomaly::from_code(crate::errors::RECEIPT_EXPIRED, "Expired"));'),
+            ("lifecycle-receipts", "an expired fork reservation leaves prior use indeterminate",
+             "return Err(crate::errors::receipt_expired());",
+             'return Err(Anomaly::from_code(crate::errors::FORK_NEVER_ADMITTED, "Expired"));'),
+            ("route-journal", move_law,
+             "Ok(Some(outcome)) => outcome,", "Ok(Some(_)) => return Err(error),"),
+            ("route-journal", move_law,
+             "        }\n        Ok(outcome)\n    }\n\n    async fn resume_expired_pool_move",
+             "        }\n        self.check_public_move_receipt(pool, receipt, now_millis).await?;\n"
+             "        Ok(outcome)\n    }\n\n    async fn resume_expired_pool_move"),
+            ("route-journal", move_law,
+             ".await.map_err(Anomaly::with_prior_use_unknown)?;", ".await?;"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
 
     def test_restore_versions_are_never_used_as_log_position_keys(self):
         for law, original, replacement in (

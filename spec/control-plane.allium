@@ -22,7 +22,8 @@
 -- Control commits the decision and the signed founder authority in one tagged CAS.
 -- CAS contention repeats classification from the new predecessor.
 -- Only decisions at or below the confirmed receipt watermark can be removed.
--- A key at or below that watermark cannot return a receipt or decide again.
+-- A key at or below that watermark cannot be admitted again, and an expiry refusal leaves prior use indeterminate.
+-- An admitted raise returns the outcome saved by its successful CAS even if the watermark overtakes the key before reply.
 -- An equal stale-work bound keeps the entry revision.
 -- Each change advances the entry revision by exactly one.
 -- Control conditionally creates a terminal principal revocation in its own cell on an admitted mTLS operator request.
@@ -691,6 +692,8 @@ rule CommissionGenesisDatabase {
 
 rule AdmitLifecycleReceipt {
     -- LifecycleDesk admits each ReceiptKey at most once above the single per-pool expired_through watermark.
+    -- If expiry prevents fresh admission or hides an outcome, the refusal leaves prior use indeterminate.
+    -- An expired fork reservation cannot establish that the fork was never admitted.
     -- The first admission of a Create receipt dispatches IdClaim.first so Seats checks that no head, disposal tombstone, or birth root ever claimed the id.
     -- A retry of an existing receipt dispatches IdClaim.again so it finishes what its earlier attempt started.
     when: LifecycleAdmitted(desk, key, now_micros)
@@ -710,6 +713,7 @@ rule LifecycleReadWritesNoReceipt {
 
 rule FinishLifecycleReceipt {
     -- A confirmed LifecycleAct writes its exact due report before returning its LifecycleOutcome, so the exact report lands before the receipt is finalized.
+    -- A missing receipt at completion cannot establish non-application even when the watermark has passed the key.
     when: LifecycleFinished(desk, key)
     requires: desk.receipts.contains(key) and not desk.finished_receipts.contains(key)
 
@@ -1228,7 +1232,9 @@ entity RouteMove {
 -- Publication, cancellation and abort all consume the selected source generation.
 -- Cancellation and abort advance the source generation while preserving the original placement position.
 -- A pending move receipt remains reachable through source marking and intent release.
--- Public receipt expiry still refuses the caller while the desk finishes an already selected move from its retained receipt.
+-- Expiry cannot select fresh work, and an exact pending retry may resume only its selected route intent.
+-- A caller authorized for the exact Move receives its recorded outcome once any required route publication and source cleanup finish, even if the retry key has expired.
+-- Expiry without an available outcome leaves prior use indeterminate.
 
 rule ReserveRouteMoveAtSource {
     -- The database intent belongs to its source-scoped retry key or its class order.

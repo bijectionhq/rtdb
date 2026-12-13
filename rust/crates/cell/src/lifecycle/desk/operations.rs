@@ -112,19 +112,22 @@ impl LifecycleDesk {
         let outcome = match settlement {
             Ok(outcome) => outcome,
             Err(error) if error.code == crate::errors::RECEIPT_EXPIRED => {
-                if let Err(resume) = self.resume_expired_pool_move(
+                match self.resume_expired_pool_move(
                     pool, name_ref, to, database, generation, receipt, order, now_millis, fingerprint,
                 ).await {
-                    tracing::warn!(%database, code = %resume.code, "Could not finish the selected pool move");
+                    Ok(Some(outcome)) => outcome,
+                    Ok(None) => return Err(error),
+                    Err(resume) => {
+                        tracing::warn!(%database, code = %resume.code, "Could not settle the selected pool move");
+                        return Err(error);
+                    }
                 }
-                return Err(error);
             }
             Err(error) => return Err(error),
         };
         if matches!(outcome, LifecycleOutcome::PoolMoved { .. }) {
-            self.finish_pool_move(pool, name, database, destination, order).await?;
+            self.finish_pool_move(pool, name, database, destination, order).await.map_err(Anomaly::with_prior_use_unknown)?;
         }
-        self.check_public_move_receipt(pool, receipt, now_millis).await?;
         Ok(outcome)
     }
 
@@ -132,34 +135,24 @@ impl LifecycleDesk {
         &self, source: &Pool, name: &Option<DatabaseName>, destination: &Pool, database: Db,
         generation: RouteGeneration, receipt: &ReceiptKey, relocation: &Relocation,
         now_millis: i64, fingerprint: [u8; 32],
-    ) -> Result<()> {
+    ) -> Result<Option<LifecycleOutcome>> {
         let key = self.records.receipt_key(source, receipt)?;
-        let Some(record) = self.records.receipts().read(&key).await? else { return Ok(()) };
+        let Some(record) = self.records.receipts().read(&key).await? else { return Ok(None) };
         if record.value.request_fingerprint != fingerprint {
-            return Ok(());
+            return Ok(None);
         }
         let outcome = match record.value.outcome {
             Some(outcome) => outcome,
             None => {
                 let MoveReservation::Selected(selected) = self.records.reserve_route_move(
                     &self.cell, source, destination, database, generation, relocation, MoveAdmission::Resume,
-                ).await? else { return Ok(()) };
+                ).await? else { return Ok(None) };
                 let authority = MoveAuthority::Route(selected);
                 let settled = self.execute_admitted_pool_move(source, name.clone(), database, destination.clone(), authority).await?;
                 self.complete_receipt(source, receipt, now_millis, fingerprint, settled).await?
             }
         };
-        if matches!(outcome, LifecycleOutcome::PoolMoved { .. }) {
-            self.finish_pool_move(source, name.clone(), database, destination.clone(), relocation).await?;
-        }
-        Ok(())
-    }
-
-    async fn check_public_move_receipt(&self, source: &Pool, receipt: &ReceiptKey, now_millis: i64) -> Result<()> {
-        let watermark = self.records.receipt_watermarks()
-            .read(&self.records.receipt_watermark_key(source)?).await?
-            .map_or(i64::MIN, |record| record.value);
-        receipt.check_admission(now_millis, self.max_future_skew_millis, watermark)
+        Ok(Some(outcome))
     }
 
     pub(crate) async fn execute_admitted_pool_move(
@@ -226,7 +219,7 @@ impl LifecycleDesk {
             Some(existing) => existing.value,
             None => {
                 if reservation_receipt.issued_at_millis <= watermark {
-                    return Err(Anomaly::from_code(crate::errors::FORK_NEVER_ADMITTED, "Fork reservation receipt has expired"));
+                    return Err(crate::errors::receipt_expired());
                 }
                 let receipt = self
                     .records
