@@ -145,7 +145,7 @@ impl AdmittedRoutes for DataService {
             data_paths::READ | data_paths::FAMILY_SCAN | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::READ_FENCES
             | data_paths::OWNER_COUNTER_PAGE | data_paths::READ_GLOBAL_GENERATIONS | data_paths::SUBSCRIBE_GLOBAL_CHANGES
             | data_paths::WATCH_INDEX_COVERAGE | data_paths::LOOKUP_REACTION_LANE | data_paths::LOOKUP_REACTION_LAYOUT => Some(Route::Read),
-            data_paths::SEALED_READ | data_paths::PENDING_ROW_DUES
+            data_paths::SEALED_READ | data_paths::PENDING_ROW_DUES | data_paths::REACTION_DEBT
             | data_paths::RETAINED_FOOTPRINT | data_paths::RESTORABLE_FLOORS | data_paths::RETAINED_FLOOR | data_paths::LOGICAL_CENSUS
             | data_paths::CAPABILITIES | data_paths::LIST_FENCE_ENROLLMENTS => Some(Route::Ordinary),
             data_paths::CHANGES => Some(Route::OwnerChanges),
@@ -1342,6 +1342,18 @@ impl DataService {
         Ok(Response::new(run(&admitted, verbs::pending_row_dues(&backend, body), RefusalEffect::NotApplied).await??))
     }
 
+    async fn reaction_debt(&self, request: Request<proto::ReactionDebtRequest>) -> Result<Response<proto::ReactionDebtReply>, Status> {
+        self.require_features(request.metadata())?;
+        let admitted = Admitted::of(&request)?;
+        read_right(&admitted)?;
+        let body = request.into_inner();
+        let bytes = body.encoded_len();
+        require_read_request_budget(bytes)?;
+        let _charged = charge(admitted.memory(), bytes, 2)?;
+        let backend = self.heads(&admitted, None)?;
+        Ok(Response::new(run(&admitted, verbs::reaction_debt(&backend, body), RefusalEffect::NotApplied).await??))
+    }
+
     // The shared heads route admits ReadFootprint against each exact target before opening its operational projection.
     async fn retained_footprint(&self, request: Request<proto::RetainedFootprintRequest>) -> Result<Response<proto::RetainedFootprintReply>, Status> {
         self.require_features(request.metadata())?;
@@ -1650,6 +1662,7 @@ impl Service<http::Request<Body>> for DataService {
             data_paths::PENDING_ROW_DUES => {
                 unary!(service, request, pending_row_dues, proto::PendingRowDuesRequest, proto::PendingRowDuesReply)
             }
+            data_paths::REACTION_DEBT => unary!(service, request, reaction_debt, proto::ReactionDebtRequest, proto::ReactionDebtReply),
             data_paths::PIN_FEED => unary!(service, request, pin_feed, proto::PinFeedRequest, proto::PinFeedReply),
             data_paths::RELEASE_FEED_PIN => unary!(service, request, release_feed_pin, proto::ReleaseFeedPinRequest, proto::ReleaseFeedPinReply),
             data_paths::HANDOFF => unary!(service, request, handoff, proto::HandoffRequest, proto::HandoffReply),
@@ -1757,7 +1770,7 @@ mod tests {
             assert_eq!(DataService::route(path), Some(Route::Writer), "{path}");
         }
         for path in [
-            data_paths::SEALED_READ, data_paths::PENDING_ROW_DUES,
+            data_paths::SEALED_READ, data_paths::PENDING_ROW_DUES, data_paths::REACTION_DEBT,
             data_paths::RETAINED_FOOTPRINT, data_paths::RESTORABLE_FLOORS, data_paths::RETAINED_FLOOR, data_paths::LOGICAL_CENSUS,
             data_paths::CAPABILITIES,
         ] {
@@ -1905,6 +1918,12 @@ mod tests {
     fn capabilities_publish_reaction_lane_lookup() {
         assert_eq!(DataService::route(data_paths::LOOKUP_REACTION_LANE), Some(Route::Read));
         assert!(verbs::data_features().iter().any(|name| name == rtdb_adapter_api::typed::changes::keyed::FIRING_LOOKUP_FEATURE));
+    }
+
+    #[test]
+    fn capabilities_publish_reaction_debt() {
+        assert_eq!(DataService::route(data_paths::REACTION_DEBT), Some(Route::Ordinary));
+        assert!(verbs::data_features().iter().any(|name| name == rtdb_adapter_api::typed::changes::keyed::DEBT_FEATURE));
     }
 
     #[test]

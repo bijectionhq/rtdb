@@ -135,6 +135,13 @@ value PendingRowDuesPage {
     read: List<FiredKey>
 }
 
+value ReactionDebtObservation {
+    slots_root: Bytes?
+    armed: Integer
+    fired: Integer
+    earliest_armed_at_micros: Integer?
+}
+
 value RangeCursor {
     range_id: String
     at: Integer
@@ -1888,6 +1895,25 @@ rule PendingRowDuesReadOnlyTheSelectedRows {
                 and (page.after == null or k > page.after)
         for d in page.dues:
             d in page.read
+}
+
+rule ReactionDebtReadsOneSlotRoot {
+    -- Data.ReactionDebt selects one database, table, enrollment identifier and exact member place.
+    -- A successful read counts the ordinary reaction address and every keyed generation for that tuple at one committed slot root.
+    -- The authoritative slot state decides which slots are armed and which are fired pending.
+    -- A root transition that retires a superseded firing and arms its successor exposes the successor immediately.
+    -- The reply identifies the slot root in addition to the database cut, which can stay fixed while the slot root changes.
+    -- An empty result certifies that neither slot state is present for the tuple at the observed root.
+    -- Restricted readers are refused before slot access, and a terminal head or a place with multiple deadline holders cannot certify a complete observation.
+    when: ReactionDebtObserved(observation, armed_times, fired_slots)
+
+    ensures:
+        observation.armed = armed_times.length
+        observation.fired = fired_slots.length
+        observation.armed = 0 implies observation.earliest_armed_at_micros = null
+        observation.armed > 0 implies observation.earliest_armed_at_micros in armed_times
+        for at in armed_times:
+            observation.earliest_armed_at_micros <= at
 }
 
 rule MembershipDisplacedOnlyByForeignPresentRecord {

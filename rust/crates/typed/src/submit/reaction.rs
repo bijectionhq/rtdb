@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_history::{fork_filter::ForkFilter, row_deadline::{Armed, RowAddress, Slot, Slots}};
+use rtdb_history::{fork_filter::ForkFilter, row_deadline::{Armed, REACTION_PURPOSE, RowAddress, Slot, Slots}};
 use rtdb_value::{
     cell::KeyHashRange,
     coord::Version,
@@ -34,7 +34,7 @@ pub fn require_stock(owner: u32, database: u32) -> Result<()> {
 pub fn require_read_scope(scope: Option<&ReaderScope>) -> Result<()> {
     if scope != Some(&ReaderScope::Unrestricted) {
         return Err(Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
-            "Reaction edits require unrestricted database read authority"));
+            "Reaction operations require unrestricted database read authority"));
     }
     Ok(())
 }
@@ -333,6 +333,61 @@ impl ReactionAddress {
 
     pub fn place_selected(filter: &ForkFilter, table: &TableRef, place: &[u8]) -> bool {
         filter.entries().iter().any(|selected| selected.table == *table && selected.selector.admits(place))
+    }
+}
+
+/// One enrollment and exact member place, independent of lane and layout generation.
+#[derive(Clone, Debug)]
+pub struct ReactionDebtSelection(ReactionAddress);
+
+impl ReactionDebtSelection {
+    pub fn new(table: TableRef, place: &[u8], id: Uuid) -> Option<Self> {
+        ReactionAddress::new(table, place, id).map(Self)
+    }
+
+    pub fn ordinary(&self) -> &RowAddress { self.0.row() }
+
+    /// The candidate keyed rows for this enrollment, across all layout generations.
+    /// The place follows the lane coordinates in these keys, so the tally still checks the exact place.
+    pub fn lanes(&self) -> std::ops::Range<RowAddress> {
+        let (_, id) = ReactionAddress::parts(&self.ordinary().row_key).expect("a reaction address has an enrollment");
+        let (start, end) = rtdb_value::index_key::prefix_range(ReactionAddress::lane_prefix(id));
+        let row = |row_key| RowAddress { table: self.ordinary().table.clone(), row_key };
+        row(start)..row(end)
+    }
+}
+
+/// Outstanding reaction slots at one captured deadline root.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ReactionDebt {
+    armed: u64,
+    fired: u64,
+    earliest_armed_at_micros: Option<i64>,
+}
+
+impl ReactionDebt {
+    pub fn armed(&self) -> u64 { self.armed }
+
+    pub fn fired(&self) -> u64 { self.fired }
+
+    pub fn earliest_armed_at_micros(&self) -> Option<i64> { self.earliest_armed_at_micros }
+
+    /// Fold a candidate slot row from the captured root into the exact-place observation.
+    pub fn observe(&mut self, place: &ReactionDebtSelection, row: &RowAddress, slots: &Slots) {
+        if row.table != place.ordinary().table
+            || ReactionAddress::parts(&row.row_key) != ReactionAddress::parts(&place.ordinary().row_key)
+        {
+            return;
+        }
+        match slots.get(REACTION_PURPOSE) {
+            Some(Slot::Armed(armed)) => {
+                self.armed += 1;
+                let at = armed.at_micros;
+                self.earliest_armed_at_micros = Some(self.earliest_armed_at_micros.map_or(at, |earliest| earliest.min(at)));
+            }
+            Some(Slot::FiredPending(_)) => self.fired += 1,
+            None => {}
+        }
     }
 }
 

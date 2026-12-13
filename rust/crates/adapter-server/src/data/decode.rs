@@ -773,6 +773,27 @@ impl TryFrom<proto::PendingRowDuesRequest> for DecodedPendingRowDues {
     }
 }
 
+pub(crate) struct DecodedReactionDebt {
+    pub(crate) database: DatabaseId,
+    pub(crate) place: rtdb_typed::submit::reaction::ReactionDebtSelection,
+}
+
+impl TryFrom<proto::ReactionDebtRequest> for DecodedReactionDebt {
+    type Error = Status;
+
+    fn try_from(request: proto::ReactionDebtRequest) -> std::result::Result<Self, Status> {
+        use rtdb_typed::submit::reaction::{ReactionDebtSelection, reaction_id};
+
+        let database = database(&request.database_id)?;
+        let table = typed_wire::table(request.table.as_ref())?;
+        let id = reaction_id(&request.reaction_id)
+            .ok_or_else(|| invalid_request_status("Reaction debt requires a nonzero reaction UUID"))?;
+        let place = ReactionDebtSelection::new(table.table_ref(), &request.place, id)
+            .ok_or_else(|| invalid_request_status("Reaction debt requires a valid exact place"))?;
+        Ok(Self { database, place })
+    }
+}
+
 pub(crate) fn database(bytes: &[u8]) -> std::result::Result<DatabaseId, Status> {
     DatabaseId::from_slice(bytes).ok_or_else(|| invalid_request_status("adapter database id must be 16 bytes"))
 }

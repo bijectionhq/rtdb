@@ -13,7 +13,8 @@ use crate::fired_dues::{FiredDue, FiredDuePosition, FiredSelection};
 use crate::records::WriterAdmission;
 use rtdb_database::read_progress::InflightBasis;
 use rtdb_database::read_tokens::ReadTokens;
-use rtdb_value::{error::Anomaly, labels::ReaderScope, timestamp::Timestamp};
+use rtdb_typed::submit::reaction::{ReactionDebt, ReactionDebtSelection};
+use rtdb_value::{coord::TimedCut, error::{Anomaly, Kind, UnsupportedKind}, labels::ReaderScope, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
 use crate::lifecycle::restore_points::RestoreMark;
@@ -93,6 +94,12 @@ pub struct PendingRowDues {
     pub resume: Option<PendingRowPosition>,
     /// The last listed due's position, when the page lists any (SHARD-v2 R78).
     pub watermark: Option<PendingWatermark>,
+}
+
+pub struct ReactionDebtRead {
+    pub through: TimedCut,
+    pub slots_root: Option<[u8; 32]>,
+    pub debt: ReactionDebt,
 }
 
 #[derive(Debug)]
@@ -549,6 +556,45 @@ impl HeadAccess {
         scope: PendingScope<'_>, resume: Option<PendingResume>, limit: usize,
     ) -> std::result::Result<PendingRowDues, PendingRowDuesError> {
         self.open_pending_row_dues(reader, pool, database, scope).await?.page(resume, limit).await
+    }
+
+    /// Certify the selected reaction's slot debt from exactly one authoritative deadline holder.
+    pub async fn reaction_debt(
+        &self, reader: &SealedChangesReader, pool: &str, database: Uuid, place: &ReactionDebtSelection,
+    ) -> std::result::Result<ReactionDebtRead, SealedChangesError> {
+        let Some(read) = self.row_deadline_read(reader, pool, database, false).await? else {
+            return Err(SealedChangesError::Gone(NameGone::Unknown));
+        };
+        let head = read.handle.current_head().await?;
+        let admission = read.handle.admit_replica_read(Some(head.cut().basis.position())).await?;
+        let head = admission.mask(&head);
+        let SlotHolders::One(_, holder) = holders_of(&head, database, place.ordinary())? else {
+            return Err(Anomaly::from_code(Kind::Unsupported(UnsupportedKind::Unsupported).code(),
+                "The reaction place spans multiple deadline holders")
+                .with_context("feature", "single-root-reaction-debt".to_owned().into()).into());
+        };
+        let tables = std::slice::from_ref(&place.ordinary().table);
+        head.check_erasure_pending(head.cut(), tables).await?;
+        let owner = if holder == Db(database) {
+            None
+        } else {
+            let held = self.row_deadline_read(reader, pool, holder.0, false).await?.ok_or_else(changed)?;
+            let owner = held.handle.current_head().await?;
+            let owner_admission = held.handle.admit_replica_read(Some(owner.cut().basis.position())).await?;
+            let owner = admission.admit_owner(&owner_admission.mask(&owner));
+            owner.check_erasure_pending(owner.cut(), tables).await?;
+            Some((held, owner))
+        };
+        let roots = owner.as_ref().map_or(read.roots, |(held, _)| held.roots);
+        let index = RowDeadlineIndex::new(self.registers.shared().objects(), &reader.opener.settings().memory, &reader.pool, holder);
+        let debt = index.reaction_debt(roots, place).await?;
+        read.confirm().await?;
+        read.handle.require_current_family(&InflightBasis::of(&head)).await?;
+        if let Some((held, owner)) = owner {
+            held.confirm().await?;
+            held.handle.require_current_family(&InflightBasis::of(&owner)).await?;
+        }
+        Ok(ReactionDebtRead { through: head.cut(), slots_root: roots.slots, debt })
     }
 
     pub async fn open_pending_row_dues<'a>(

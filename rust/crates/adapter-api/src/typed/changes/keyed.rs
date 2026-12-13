@@ -16,6 +16,7 @@ use crate::status::invalid_request_status as invalid;
 pub const FEATURE: &str = "typed.keyed-reactions";
 pub const FIXED_FANOUT_FEATURE: &str = "typed.keyed-reactions-fixed-fanout";
 pub const FIRING_LOOKUP_FEATURE: &str = "typed.reaction-lane-lookup";
+pub const DEBT_FEATURE: &str = "typed.reaction-debt";
 
 pub fn reaction_firing(wire: &proto::LookupReactionLaneRequest) -> Result<ReactionFiring, Status> {
     let invalid_firing = || invalid("The lookup requires an exact keyed reaction firing");

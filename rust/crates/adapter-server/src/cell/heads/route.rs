@@ -15,7 +15,7 @@ use rtdb_auth::{AccessTarget, LabelCoverage, Principal, Right, TrustRootLookup};
 use rtdb_cell::head_access::{Binding, ForkFilterReader, HeadAccess, SealedChangesReader, ServingEpoch};
 use rtdb_cell::{head_evidence::BindingRefusal, records::Pool};
 use crate::cell::decode::{DecodedArmedDeadlines, DecodedFeedPosition, DecodedFiredDeadlines, DecodedPoolHeadReplay, DecodedPoolWatch, DecodedRestoreChain, DecodedSealsAfter, HeadQuery};
-use crate::data::decode::{CensusQuery, DecodedPendingRowDues, DecodedSealedChanges, DecodedSealedRead, FootprintQuery};
+use crate::data::decode::{CensusQuery, DecodedPendingRowDues, DecodedReactionDebt, DecodedSealedChanges, DecodedSealedRead, FootprintQuery};
 use rtdb_value::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, Result};
 

@@ -1,0 +1,34 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/fold-persisted/src/row_deadlines/lanes.rs"],
+      "require": {
+        "the exact-place tally opens the slot root once for both the ordinary row and every keyed generation": "(?s)pub async fn reaction_debt\\([^}]*?self\\.pages\\.root\\(roots\\.slots\\)\\.await\\?[^}]*?\\};\\s*let ordinary = self\\.read_slots\\(&root,.*?debt\\.observe\\(place, place\\.ordinary\\(\\), &ordinary\\);.*?let lanes = place\\.lanes\\(\\);.*?cow_tree::visit\\(&self\\.pages, &root, keys,.*?debt\\.observe\\(place, &address, &slots\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/typed/src/submit/reaction.rs"],
+      "require": {
+        "the shared tally compares the table, exact place and enrollment and counts both slot variants": "(?s)pub fn observe\\(&mut self, place: &ReactionDebtSelection, row: &RowAddress, slots: &Slots\\).*?row\\.table != place\\.ordinary\\(\\)\\.table\\s*\\|\\| ReactionAddress::parts\\(&row\\.row_key\\) != ReactionAddress::parts\\(&place\\.ordinary\\(\\)\\.row_key\\).*?match slots\\.get\\(REACTION_PURPOSE\\).*?Slot::Armed\\(armed\\).*?earliest\\.min\\(at\\).*?Slot::FiredPending\\(_\\).*?self\\.fired \\+= 1"
+      }
+    },
+    {
+      "paths": ["rust/crates/embedded/src/memory/deadlines.rs"],
+      "require": {
+        "embedded uses the shared reaction tally after unrestricted visibility admission": "(?s)pub fn reaction_debt\\(.*?require_read_scope\\(Some\\(scope\\)\\)\\?;.*?self\\.state\\.deadlines\\.get\\(place\\.ordinary\\(\\)\\).*?debt\\.observe\\(place, place\\.ordinary\\(\\), slots\\);.*?self\\.state\\.deadlines\\.range\\(place\\.lanes\\(\\)\\).*?debt\\.observe\\(place, row, slots\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs"],
+      "require": {
+        "hosted admits unrestricted visibility before reading and rechecks the database's scope before delivering": "(?s)async fn reaction_debt\\(.*?self\\.sealed_read_scope\\(database\\)\\.await\\?;\\s*rtdb_typed::submit::reaction::require_read_scope\\(Some\\(&scope\\)\\)\\.map_err\\(\\|_\\| Reason::Forbidden\\(Empty \\{\\}\\)\\)\\?;.*?self\\.heads\\.access\\.reaction_debt\\(reader, &pool, database, &request\\.place\\)\\.await.*?self\\.sealed_read_scope\\(database\\)\\.await\\? != \\(pool, scope\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/head_access/row_deadlines.rs"],
+      "require": {
+        "hosted checks live custody and returns the same slot root that supplied both states": "(?s)pub async fn reaction_debt\\(.*?self\\.row_deadline_read\\(reader, pool, database, false\\)\\.await\\?.*?let SlotHolders::One\\(_, holder\\) = holders_of\\(&head, database, place\\.ordinary\\(\\)\\)\\? else.*?let roots = owner\\.as_ref\\(\\)\\.map_or\\(read\\.roots, \\|\\(held, _\\)\\| held\\.roots\\);.*?let debt = index\\.reaction_debt\\(roots, place\\)\\.await\\?;.*?read\\.confirm\\(\\)\\.await\\?;.*?held\\.confirm\\(\\)\\.await\\?;.*?slots_root: roots\\.slots, debt"
+      }
+    }
+  ]
+}

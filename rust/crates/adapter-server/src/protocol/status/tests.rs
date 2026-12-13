@@ -16,6 +16,7 @@ fn all_verbs() -> Vec<Verb> {
         Verb::SealedChanges,
         Verb::SealedRead,
         Verb::PendingRowDues,
+        Verb::ReactionDebt,
         Verb::PinFeed,
         Verb::ReleaseFeedPin,
         Verb::Handoff,

@@ -509,6 +509,13 @@ The `typed.reaction-lane-lookup` capability exposes `LookupReactionLane` to an e
 The `typed.keyed-reactions-fixed-fanout` capability requires an explicit validated enrollment count and a generation-bearing exact firing.
 `LookupReactionLayout` returns the layout and its common-guard witness to the enroller before any place needs to materialize progress.
 The Cell due runner drains superseded fired entries in bounded pages under the current enrollment and converts exact old-generation wakes by deadline-root CAS.
+The `typed.reaction-debt` capability exposes the per-enrollment, exact-place `Data.ReactionDebt` read under the `PendingRowDues` database admission.
+The read requires unrestricted row visibility and one authoritative deadline holder for the place.
+It reads the ordinary reaction address and the enrollment's keyed address range in the captured slot tree, matching the exact member bytes across generations.
+The shared embedded and hosted tally counts armed and fired-pending slots and reports the earliest armed Store time.
+The hosted reply carries the database cut and the slot-tree root, so a firing or conversion can change the observed debt at the same database cut.
+Zero counts certify no slot debt for that tuple at the observed root.
+Terminal fired-only reads and places with multiple holders cannot certify this projection.
 
 The passive lookup uses the delivered slot address for a point read, verifies that its exact UUID is pending, and opens the enrollment and partition from that same deadline root.
 It returns the enrollment's key selector, the lane's full current range, revision and exclusive receipt frontier for each constituent window.

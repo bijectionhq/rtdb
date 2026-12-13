@@ -59,6 +59,7 @@
     "typed.keyed-reactions",
     "typed.keyed-reactions-fixed-fanout",
     "typed.reaction-lane-lookup",
+    "typed.reaction-debt",
     "typed.live-min-witness",
     "typed.live-section-repair",
     "typed.on-expire-fold",

@@ -3059,6 +3059,29 @@ fn embedded_fixed_fanout_converts_idle_armed_and_pending_wakes() {
 }
 
 #[test]
+fn embedded_reaction_debt_counts_only_the_exact_place_at_each_snapshot() {
+    use rtdb_typed::{changes::lanes::LaneCount, submit::reaction::{ReactionDebt, ReactionDebtSelection}};
+    use rtdb_value::error::{ForbiddenKind, Kind};
+
+    let id = uuid::Uuid::from_u128(77);
+    let (mut db, _, _, _) = embedded_fanout_fixture(id, LaneCount::try_from(2).unwrap());
+    let selected = ReactionDebtSelection::new(table().table_ref(), b"one", id).unwrap();
+    let neighbor = ReactionDebtSelection::new(table().table_ref(), b"one-more", id).unwrap();
+    let scope = ReaderScope::Unrestricted;
+    assert_eq!(db.reaction_debt(&neighbor, &scope).unwrap(), ReactionDebt::default());
+    let armed = db.reaction_debt(&selected, &scope).unwrap();
+    assert_eq!((armed.armed(), armed.fired(), armed.earliest_armed_at_micros()), (2, 0, Some(0)));
+
+    let cut = db.cut();
+    db.fire_due_deadlines(Timestamp(3)).unwrap();
+    assert_eq!(db.cut(), cut);
+    let fired = db.reaction_debt(&selected, &scope).unwrap();
+    assert_eq!((fired.armed(), fired.fired(), fired.earliest_armed_at_micros()), (0, 2, None));
+    let error = db.reaction_debt(&selected, &ReaderScope::PublicOnly).unwrap_err();
+    assert_eq!(error.kind, Kind::Forbidden(ForbiddenKind::PermissionDenied));
+}
+
+#[test]
 fn embedded_fixed_fanout_restore_reopens_only_checkpoint_layout_wakes() {
     use rtdb_history::row_deadline::{REACTION_PURPOSE, RowRange};
     use rtdb_typed::{changes::lanes::LaneCount, submit::reaction::ReactionFiring};

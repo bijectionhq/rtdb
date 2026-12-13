@@ -1333,6 +1333,123 @@ async fn configured_read_cannot_open_governed_census_or_footprint_evidence() {
 }
 
 #[tokio::test]
+async fn reaction_debt_observes_the_armed_successor_at_the_conversion_root() {
+    use std::collections::BTreeMap;
+
+    use proto::reaction_debt_reply::Outcome;
+    use rtdb_fold_persisted::row_deadlines::{DueTarget, RowDeadlineIndex};
+    use rtdb_history::row_deadline::{REACTION_PURPOSE, RowAddress, Slots};
+    use rtdb_log::deadline::RowDeadlineRoots;
+    use rtdb_typed::{
+        changes::{KeySelector, WriterChangeCursor, lanes::LaneCount},
+        submit::reaction::{ReactionAddress, ReactionFiring, ReactionInterest},
+    };
+    use rtdb_value::coord::Version;
+
+    async fn observe(
+        client: &mut rtdb_adapter_api::DataClient<tonic::transport::Channel>, request: &proto::ReactionDebtRequest,
+    ) -> proto::ReactionDebtObservation {
+        let reply = client.reaction_debt(directory_request("full", request.clone())).await.unwrap().into_inner();
+        let Some(Outcome::Observation(observation)) = reply.outcome else { panic!("{reply:?}"); };
+        observation
+    }
+
+    let cell = HostedCell::new(Arc::new(|| Timestamp(100)));
+    let registers = Registers::in_memory();
+    let db = Db(Uuid::from_u128(25));
+    register_database(&registers, "orders", db).await;
+    cell.create(db.0).await;
+    let writer = cell.writer(db.0, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let (receipt, _) = writer.adapter_submit(epoch, [4; 32], adapter::Submit {
+        database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(*db.0.as_bytes())).bytes(),
+        within: None, retry_key: vec![8; 16], guards: vec![], alternative: None, ops: vec![define()],
+    }, adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    assert!(matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })));
+    writer.park().await.unwrap();
+    drop(writer);
+
+    let pool = Pool::new("pool");
+    let logs = Arc::new(CellLogs(cell.logs().clone()));
+    let log = logs.of(&pool).await.unwrap().database(db.0);
+    let memory = MemoryBudget::new(1 << 20);
+    let index = RowDeadlineIndex::new(registers.shared().objects(), &memory, &pool, db);
+    let id = Uuid::from_u128(u128::MAX);
+    let table = table();
+    let address = ReactionAddress::new(table.table_ref(), PLACE, id).unwrap();
+    let neighbor = ReactionAddress::new(table.table_ref(), b"home-neighbor", id).unwrap().lane(Version(1), 0);
+    let interest = ReactionInterest::new_keyed(id, table, None, KeySelector::RowId, LaneCount::ONE).unwrap();
+    let roots = index.stage_reaction_enroll(RowDeadlineRoots::default(), [4; 32], interest, Version(1)).await.unwrap();
+    let mut slots = Slots::default();
+    slots.observe_reaction(1, || Uuid::from_u128(1)).unwrap();
+    let roots = index.stage_rows(roots, BTreeMap::from([(neighbor.row().clone(), slots)])).await.unwrap();
+    let observed = log.compare_row_deadline_roots(log.head().await.unwrap(), roots).await.unwrap();
+
+    let runtime = rtdb_host::database_runtime::install();
+    let heads = NodeHeads::new(HeadAccess::new(registers.clone(), logs, None, Cell::new("cell")), runtime.cut_verifier(), runtime.frame_facts());
+    heads.attach_sealed_changes_reader(SealedChangesReader::new(pool.clone(), cell.storage().clone()));
+    let read = RightSet::only(Right::Read);
+    let (running, mut client) = serve_directory(heads, &[
+        ("public", rtdb_auth::PolicyGrant::rights(read)),
+        ("label-only", rtdb_auth::PolicyGrant::scoped(read.with(Right::ReadProtected), rtdb_value::labels::LabelScope {
+            read: [b"a".to_vec()].into(), ..Default::default()
+        })),
+        ("full", rtdb_auth::PolicyGrant::rights(read.with(Right::ReadProtected))),
+    ]).await;
+    let request = proto::ReactionDebtRequest {
+        database_id: Bytes::copy_from_slice(db.0.as_bytes()),
+        table: Some(proto::Table { schema: address.row().table.schema.clone(), name: address.row().table.table.clone() }),
+        reaction_id: Bytes::copy_from_slice(id.as_bytes()),
+        place: Bytes::from_static(PLACE),
+    };
+    let empty = observe(&mut client, &request).await;
+    assert_eq!((empty.armed, empty.fired, empty.earliest_armed_at_micros), (0, 0, None));
+    assert_eq!(empty.slots_root, roots.slots.map(|root| Bytes::copy_from_slice(&root)));
+    let restricted = Some(Outcome::Refusal(proto::Refusal::new(
+        Reason::Forbidden(Empty {}), proto::RefusalEffect::NotApplied,
+    )));
+    for user in ["public", "label-only"] {
+        let refused = client.reaction_debt(directory_request(user, request.clone())).await.unwrap().into_inner();
+        assert_eq!(refused.outcome, restricted);
+    }
+
+    let (roots, _) = index.stage_reaction_observation(roots, &address, [4; 32], Version(1)).await.unwrap();
+    let old = address.lane(Version(1), 0);
+    let event = Uuid::from_u128(2);
+    let mut slots = Slots::default();
+    slots.observe_reaction(1, || event).unwrap();
+    let roots = index.stage_rows(roots, BTreeMap::from([(old.row().clone(), slots)])).await.unwrap();
+    let (roots, _) = index.stage_fire(roots, old.row().clone(), REACTION_PURPOSE, event, 100).await.unwrap().unwrap();
+    let roots = index.stage_repartition(roots, [4; 32], id, Version(1), LaneCount::try_from(2).unwrap(), Version(2)).await.unwrap();
+    let observed = log.compare_row_deadline_roots(observed, roots).await.unwrap();
+    let pending = observe(&mut client, &request).await;
+    assert_eq!((pending.armed, pending.fired, pending.earliest_armed_at_micros), (0, 1, None));
+    assert_eq!(pending.slots_root, roots.slots.map(|root| Bytes::copy_from_slice(&root)));
+
+    let firing = ReactionFiring::new(old.row().table.clone(), &old.row().row_key, event).unwrap();
+    let converted = index.stage_reaction_conversion(roots, &firing, Version(2), DueTarget::Unsharded, |_, lane| {
+        let hash = lane.range().start();
+        let receipt = if hash == 0 { [3; 32] } else { [4; 32] };
+        Ok(Some((hash, WriterChangeCursor::event(Version(1), receipt))))
+    }).await.unwrap().unwrap();
+    assert!(converted.roots.fired.is_none());
+    let observed = log.compare_row_deadline_roots(observed, converted.roots).await.unwrap();
+    let successor = observe(&mut client, &request).await;
+    assert_eq!((successor.armed, successor.fired, successor.earliest_armed_at_micros), (2, 0, Some(0)));
+    assert_eq!(successor.through, pending.through);
+    assert_eq!(successor.slots_root, converted.roots.slots.map(|root| Bytes::copy_from_slice(&root)));
+    assert_ne!(successor.slots_root, pending.slots_root);
+    let timer = &converted.armed[0];
+    let row = RowAddress { table: timer.table.clone(), row_key: timer.row_key.clone() };
+    let (mixed, _) = index.stage_fire(converted.roots, row, REACTION_PURPOSE, timer.event_id, 100)
+        .await.unwrap().unwrap();
+    log.compare_row_deadline_roots(observed, mixed).await.unwrap();
+    let mixed = observe(&mut client, &request).await;
+    assert_eq!((mixed.armed, mixed.fired, mixed.earliest_armed_at_micros), (1, 1, Some(0)));
+    running.stop().await;
+}
+
+#[tokio::test]
 #[cfg(feature = "shard")]
 async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_rows() {
     use rtdb_cell::grant_roots::{GrantRoots, GrantSource};

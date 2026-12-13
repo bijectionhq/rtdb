@@ -12,6 +12,7 @@ pub enum Verb {
     SealedChanges,
     SealedRead,
     PendingRowDues,
+    ReactionDebt,
     PinFeed,
     ReleaseFeedPin,
     Handoff,

@@ -17,12 +17,28 @@ use uuid::Uuid;
 use rtdb_typed::{
     changes::{ChangeAction, ChangeCursor, KeySelector, KeyedSelection, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneGuard, LaneOrigin, LaneProgress, LanePublication}},
     model::TableName,
-    submit::{Mutation, Write, reaction::{AdmittedInterest, EnrollmentEdit, ReactionAddress, ReactionDecision, ReactionFiring, ReactionLaneLookup, ReactionRegistry}},
+    submit::{Mutation, Write, reaction::{AdmittedInterest, EnrollmentEdit, ReactionAddress, ReactionDebt, ReactionDebtSelection, ReactionDecision, ReactionFiring, ReactionLaneLookup, ReactionRegistry}},
 };
 
 use super::{KeyedHistory, MemoryDatabase, Result, State, StoredChange, sort_feed};
 
 impl MemoryDatabase {
+    /// The armed and fired reaction debt of one place at the current embedded snapshot.
+    pub fn reaction_debt(
+        &self, place: &ReactionDebtSelection, scope: &rtdb_value::labels::ReaderScope,
+    ) -> Result<ReactionDebt> {
+        rtdb_typed::submit::reaction::require_read_scope(Some(scope))?;
+        self.require_live()?;
+        let mut debt = ReactionDebt::default();
+        if let Some(slots) = self.state.deadlines.get(place.ordinary()) {
+            debt.observe(place, place.ordinary(), slots);
+        }
+        for (row, slots) in self.state.deadlines.range(place.lanes()) {
+            debt.observe(place, row, slots);
+        }
+        Ok(debt)
+    }
+
     /// Open a current lane by its enroller, exact place, selector and revision.
     pub fn open_reaction_lane(
         &self, principal: Digest, reaction: Uuid, selection: &KeyedSelection, guard: LaneGuard,

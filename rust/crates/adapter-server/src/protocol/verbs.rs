@@ -25,7 +25,7 @@ use crate::cell::decode::{
 use crate::cell::heads::route::{BoundHeads, NodeHeads};
 use crate::cell::lifecycle::{BoundLifecycle, Verb as LifecycleVerb};
 use crate::data::decode::{
-    DecodedCensusRequest, DecodedChangesOpen, DecodedFloorRequest, DecodedFootprintRequest, DecodedPendingRowDues, DecodedRead, DecodedSealedChanges, DecodedSealedRead,
+    DecodedCensusRequest, DecodedChangesOpen, DecodedFloorRequest, DecodedFootprintRequest, DecodedPendingRowDues, DecodedReactionDebt, DecodedRead, DecodedSealedChanges, DecodedSealedRead,
     DecodedEraseStatus, DecodedHandoff, DecodedPinFeed, DecodedRaiseFloor, DecodedReleaseFeedPin, PinFeedOrder, SealedChangeRange, SealedReadDecodeError,
 };
 use rtdb_effects::WallTime;
@@ -1402,6 +1402,19 @@ pub async fn pending_row_dues(
     let decoded = DecodedPendingRowDues::try_from(request)?;
     let database_id = Bytes::copy_from_slice(&decoded.database.0);
     Ok(pending_row_dues_reply(database_id, backend.pending_row_dues(decoded).await))
+}
+
+pub async fn reaction_debt(
+    backend: &BoundHeads, request: proto::ReactionDebtRequest,
+) -> Result<proto::ReactionDebtReply, Status> {
+    use proto::reaction_debt_reply::Outcome;
+
+    let decoded = DecodedReactionDebt::try_from(request)?;
+    let outcome = match backend.reaction_debt(decoded).await {
+        Ok(observation) => Outcome::Observation(observation),
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::ReactionDebt, reason, true)),
+    };
+    Ok(proto::ReactionDebtReply { outcome: Some(outcome) })
 }
 
 /// A pending row-dues answer as its reply: a page, the marker of the restore a continuation predated, or a refusal.

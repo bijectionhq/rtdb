@@ -17,7 +17,7 @@ package rtdb.data.v1;
 //   /rtdb.data.v1.Data/Changes          bidi: ChangesCommand -> ChangesReply,
 //                                       one typed change feed over a
 //                                       persistent interest index
-//   /rtdb.data.v1.Data/SealedChanges, SealedRead, PendingRowDues, Hold, Unhold,
+//   /rtdb.data.v1.Data/SealedChanges, SealedRead, PendingRowDues, ReactionDebt, Hold, Unhold,
 //     Handoff, EraseStatus, RetainedFootprint, RestorableFloors, LogicalCensus
 //                                       unary: the same-named Request -> Reply
 //   /rtdb.data.v1.Data/Capabilities     unary: Empty -> Capabilities
@@ -783,6 +783,36 @@ message PendingRowDuesReply {
     // any re-fired dues past the restore marker.
     ChangesRestored restored = 4;
   }
+}
+
+// Exact outstanding reaction slots at one deadline root. Requires unrestricted row visibility on the database.
+// The place must have one live deadline holder. A place spanning holders is refused as unsupported.
+message ReactionDebtRequest {
+  bytes database_id = 1;
+  Table table = 2;
+  // The nonzero, 16-byte reaction enrollment UUID.
+  bytes reaction_id = 3;
+  // The exact canonical member-place bytes from the reaction address.
+  bytes place = 4;
+}
+
+message ReactionDebtReply {
+  oneof outcome {
+    ReactionDebtObservation observation = 1;
+    Refusal refusal = 2;
+  }
+}
+
+message ReactionDebtObservation {
+  Cut through = 1;
+  // The authoritative slot-tree root, which can change without advancing through. Absent for an empty tree.
+  optional bytes slots_root = 2;
+  // Counts include every outstanding reaction slot for this tuple, including superseded keyed generations.
+  // Two zero counts certify absence at this root, regardless of whether an enrollment currently exists.
+  uint64 armed = 3;
+  uint64 fired = 4;
+  // Absolute Store microseconds. Present exactly when armed is positive.
+  optional sint64 earliest_armed_at_micros = 5;
 }
 
 message PendingRowDuesPage {
@@ -4764,6 +4794,7 @@ service Data {
   rpc LookupReactionLane(LookupReactionLaneRequest) returns (LookupReactionLaneReply);
   rpc LookupReactionLayout(LookupReactionLayoutRequest) returns (LookupReactionLayoutReply);
   rpc PendingRowDues(PendingRowDuesRequest) returns (PendingRowDuesReply);
+  rpc ReactionDebt(ReactionDebtRequest) returns (ReactionDebtReply);
   rpc PinFeed(PinFeedRequest) returns (PinFeedReply);
   rpc ReleaseFeedPin(ReleaseFeedPinRequest) returns (ReleaseFeedPinReply);
   rpc Handoff(HandoffRequest) returns (HandoffReply);

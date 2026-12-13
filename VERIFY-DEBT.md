@@ -6323,3 +6323,11 @@ Implementation only under owner items 31 and 33. The following commands and reca
 - Written and unrun: `cargo test --locked -p rtdb-shard-proof only_a_signed_loss_successor_cut_above_its_log_position_names_a_first_version` covers the successor opening, old aligned-shaped genesis, wrong child, wrong physical position, and missing interpreter.
 - Written and unrun: `cargo test --locked -p rtdb-adapter-server a_loss_successor_restore_chain_ends_at_its_signed_birth_at_its_first_version`.
 - Owner qualification also owes placed birth append/retry, reopen before the first successor checkpoint, rejection of a mismatched registered birth digest, retained archive recovery, the cold Exact restore control, and immediate-input never-placed birth bytes.
+
+### Exact-place reaction debt
+
+- `feat(data): observe reaction debt at one deadline root` adds `Data.ReactionDebt` and the shared hosted and embedded tally.
+  Written and unrun from `rust/`: `cargo test --locked -p rtdb-host --features hosted --test sealed_changes reaction_debt_observes_the_armed_successor_at_the_conversion_root`.
+  It covers an empty answer with a neighboring place armed, exact conversion with no fired entries, both states together, and typed refusal for public-only and label-scoped readers.
+- Written and unrun from `rust/`: `cargo test --locked -p rtdb-embedded embedded_reaction_debt_counts_only_the_exact_place_at_each_snapshot`, `cargo test --locked -p rtdb-adapter-server capabilities_publish_reaction_debt`, and `cargo test --locked -p rtdb-adapter-api every_data_rpc_travels_on_its_own_path`.
+- At owner qualification, run `dev/lint-vocabulary.sh` and qualify the new observation rule in `spec/control-plane.allium`.

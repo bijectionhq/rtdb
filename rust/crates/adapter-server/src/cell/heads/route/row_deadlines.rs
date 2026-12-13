@@ -52,6 +52,27 @@ impl pool_watch::PoolWatch {
 }
 
 impl BoundHeads {
+    pub(crate) async fn reaction_debt(&self, request: DecodedReactionDebt) -> Reply<proto::ReactionDebtObservation> {
+        let database = request.database.uuid();
+        let (pool, scope) = self.sealed_read_scope(database).await?;
+        rtdb_typed::submit::reaction::require_read_scope(Some(&scope)).map_err(|_| Reason::Forbidden(Empty {}))?;
+        let reader = self.heads.sealed_changes_reader.get().ok_or(Reason::Unavailable(Empty {}))?;
+        let read = self.heads.access.reaction_debt(reader, &pool, database, &request.place).await
+            .map_err(sealed_changes::sealed_error(self.cut_verifier()))?;
+        if self.sealed_read_scope(database).await? != (pool, scope) { return Err(Reason::Unavailable(Empty {})); }
+        let cut = read.through;
+        Ok(proto::ReactionDebtObservation {
+            through: Some(proto::Cut {
+                database_id: Bytes::copy_from_slice(&request.database.0), position: cut.basis.position(),
+                time_micros: (cut.basis.position() > 0).then_some(cut.system_time.0),
+            }),
+            slots_root: read.slots_root.map(|root| Bytes::copy_from_slice(&root)),
+            armed: read.debt.armed(),
+            fired: read.debt.fired(),
+            earliest_armed_at_micros: read.debt.earliest_armed_at_micros(),
+        })
+    }
+
     pub(super) async fn read_pending_row_dues(&self, request: DecodedPendingRowDues) -> Reply<PendingRowDuesResponse> {
         let database = Uuid::from_bytes(request.database.0);
         let (pool, reader_scope) = self.sealed_read_scope(database).await?;

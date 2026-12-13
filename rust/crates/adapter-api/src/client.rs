@@ -49,6 +49,7 @@ pub mod data_paths {
     pub const LOOKUP_REACTION_LAYOUT: &str = "/rtdb.data.v1.Data/LookupReactionLayout";
     pub const LOOKUP_REACTION_LANE: &str = "/rtdb.data.v1.Data/LookupReactionLane";
     pub const PENDING_ROW_DUES: &str = "/rtdb.data.v1.Data/PendingRowDues";
+    pub const REACTION_DEBT: &str = "/rtdb.data.v1.Data/ReactionDebt";
     pub const PIN_FEED: &str = "/rtdb.data.v1.Data/PinFeed";
     pub const RELEASE_FEED_PIN: &str = "/rtdb.data.v1.Data/ReleaseFeedPin";
     pub const HANDOFF: &str = "/rtdb.data.v1.Data/Handoff";
@@ -244,6 +245,7 @@ where
     unary!(read_fences, data_paths::READ_FENCES, data::ReadFencesRequest, data::FencePage);
     unary!(watch_index_coverage, data_paths::WATCH_INDEX_COVERAGE, data::WatchIndexCoverageRequest, data::WatchIndexCoverageReply);
     unary!(lookup_reaction_layout, data_paths::LOOKUP_REACTION_LAYOUT, data::LookupReactionLayoutRequest, data::LookupReactionLayoutReply);
+    unary!(reaction_debt, data_paths::REACTION_DEBT, data::ReactionDebtRequest, data::ReactionDebtReply);
     unary!(lookup_reaction_lane, data_paths::LOOKUP_REACTION_LANE, data::LookupReactionLaneRequest, data::LookupReactionLaneReply);
     unary!(owner_counter_page, data_paths::OWNER_COUNTER_PAGE, data::OwnerCounterPageRequest, data::OwnerCounterPage);
     unary!(read_global_generations, data_paths::READ_GLOBAL_GENERATIONS, data::ReadGlobalGenerationsRequest, data::ReadGlobalGenerationsReply);
@@ -436,6 +438,7 @@ mod tests {
         client.sealed_changes(data::SealedChangesRequest::default()).await.unwrap_err();
         client.sealed_read(data::SealedReadRequest::default()).await.unwrap_err();
         client.pending_row_dues(data::PendingRowDuesRequest::default()).await.unwrap_err();
+        client.reaction_debt(data::ReactionDebtRequest::default()).await.unwrap_err();
         client.pin_feed(data::PinFeedRequest::default()).await.unwrap_err();
         client.release_feed_pin(data::ReleaseFeedPinRequest::default()).await.unwrap_err();
         client.handoff(data::HandoffRequest::default()).await.unwrap_err();
@@ -451,7 +454,7 @@ mod tests {
         assert_eq!(*paths.lock().unwrap(), [
             data_paths::CHANGES, data_paths::READ, data_paths::SUBMIT, data_paths::ADMIT_PUBLICATION_PART, data_paths::PUBLISH, data_paths::PUBLISH_PAGES, data_paths::ABANDON,
             data_paths::SEALED_CHANGES, data_paths::SEALED_READ,
-            data_paths::PENDING_ROW_DUES, data_paths::PIN_FEED, data_paths::RELEASE_FEED_PIN, data_paths::HANDOFF,
+            data_paths::PENDING_ROW_DUES, data_paths::REACTION_DEBT, data_paths::PIN_FEED, data_paths::RELEASE_FEED_PIN, data_paths::HANDOFF,
             data_paths::ERASE_STATUS, data_paths::READ_INDEX, data_paths::PLACE, data_paths::RETAINED_FOOTPRINT, data_paths::RESTORABLE_FLOORS, data_paths::RETAINED_FLOOR,
             data_paths::RAISE_FLOOR,
             data_paths::LOGICAL_CENSUS, data_paths::CAPABILITIES,
