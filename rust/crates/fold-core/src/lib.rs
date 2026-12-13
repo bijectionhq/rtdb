@@ -15,8 +15,6 @@ pub mod digest;
 pub mod erasure;
 #[allow(unexpected_cfgs)]
 pub mod intake;
-#[allow(unexpected_cfgs)]
-pub mod kafka;
 mod owned_changes;
 pub mod publish_step;
 #[cfg(test)]
