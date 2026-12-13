@@ -2892,7 +2892,8 @@ mod waiting_tests {
         })], None).unwrap();
         let staged = writer.stage_publication_part(admission, &id, key, None, body, 4096).await.unwrap();
         let store = cell.units();
-        let root = writer.head().meta.staging_root();
+        let head = writer.head();
+        let root = head.meta.staging_root();
         let reader = StagingPageReader::new(&store);
         let payloads = root.protected_payloads(&reader).await.unwrap();
         let object = ObjectKey::new(payloads.first().unwrap().to_string()).unwrap();
