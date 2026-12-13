@@ -1,25 +1,9 @@
 {
   "shell": [
-    "answer-guard: missing a held answer enters the same positioned Changes witness index under its own authority in rust/crates/adapter-server/src/protocol/verbs.rs",
-    "answer-guard: missing the recipe-backed wire arm carries both tokens to the same charged interest admission in rust/crates/adapter-server/src/protocol/verbs.rs",
-    "change-feed: missing a partial hosted page bounds event count and encoded row groups in rust/crates/adapter-server/src/protocol/pages.rs",
-    "change-feed: missing a table-only marker requires a whole table interest with no row filter in rust/crates/adapter-server/src/protocol/interests.rs",
-    "change-feed: missing failed authority checks are collected by handle in rust/crates/adapter-server/src/protocol/interests.rs",
-    "change-feed: missing positioned erased images reuse their receipt after interest and visibility admission in rust/crates/adapter-server/src/protocol/pages.rs",
     "change-feed: missing the adapter change feed re-checks scope and reader authority after the snapshot, before delivery in rust/crates/adapter-server/src/data/adapter/change_feed.rs",
-    "change-feed: missing the erased address wire shape requires its receipt and carries only its table in rust/crates/adapter-api/src/typed/changes.rs",
-    "change-feed: missing the live stream emits cursor progress at the same commit in rust/crates/adapter-server/src/protocol/verbs.rs",
-    "derived-read-footprint: missing an owner advance can wake a witnessed feed even with no local row progress (R43) in rust/crates/database/src/serving.rs",
-    "derived-read-footprint: missing live registration redeems the seal under its own authority before admitting its read in rust/crates/adapter-server/src/data/adapter/change_feed.rs",
-    "derived-read-footprint: missing positioned pages judge a witnessed interest independently of its row receipt in rust/crates/adapter-server/src/data/adapter/change_feed.rs",
-    "derived-read-footprint: missing positioned witnesses drain the observation before invalidation ends their row stream in rust/crates/adapter-server/src/protocol/verbs.rs",
-    "derived-read-footprint: missing witness progress is the judged version and advances separately from the row cursor (R43) in rust/crates/adapter-server/src/protocol/verbs.rs",
     "owner-idle-time-floor: missing R96 the live feed emits only a higher time at the same cut in rust/crates/adapter-server/src/protocol/verbs.rs",
-    "read-consistency: missing indexed Changes admits the registration scope and charges retained evidence before installation in rust/crates/adapter-server/src/data/adapter/change_feed.rs",
-    "read-consistency: missing indexed Changes captures from the preceding complete cut of a partial cursor in rust/crates/adapter-server/src/protocol/verbs.rs",
     "registry-discovery-edep: missing R103 a refused live witness carries the report of its own discovery in rust/crates/adapter-server/src/data/adapter/change_feed.rs",
-    "sliced-places: missing PO-3 replay requires the exact admissions of the inherited root in rust/crates/tx/src/replay.rs",
-    "view-cache: missing the domain opens a residence under its discovered fork family in rust/crates/writer/src/opener.rs"
+    "sliced-places: missing PO-3 replay requires the exact admissions of the inherited root in rust/crates/tx/src/replay.rs"
   ],
   "layering": [
     "crate-graph: forbidden normal rtdb-adapter-server -> rtdb-keys"
