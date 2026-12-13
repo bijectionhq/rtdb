@@ -89,7 +89,7 @@
         "rust/crates/cell/src/lifecycle/seats.rs"
       ],
       "require": {
-        "the restore frontier is opened at the expected head generation and projected in versions": "if observed\\.head\\.version != expected \\{[\\s\\S]*?recorded_reader_at_head\\(self\\.log\\(db\\), observed\\.head\\)\\.await\\?;\\s+let head = reader\\.applied_head\\(\\)\\.await\\?;[\\s\\S]*?Some\\(ColdRoot::Fork\\(_\\)\\) => head\\.meta\\.inherited_birth_version\\(\\)[\\s\\S]*?_ => head\\.cut\\(\\)\\.basis\\.version\\(\\),"
+        "the restore frontier is opened at the expected head generation and projected in versions": "if observed\\.head\\.version != expected \\{[\\s\\S]*?if matches!\\(&observed\\.head\\.value, Head::Hot \\{ \\.\\. \\}\\) \\{[\\s\\S]*?opener\\.reader_at_head\\(log, observed\\.head, buffers\\.object_store\\(\\)\\.as_ref\\(\\), None\\)\\.await\\?\\s*\\} else \\{\\s*opener\\.recorded_reader_at_head\\(log, observed\\.head\\)\\.await\\?\\s*\\};\\s+let head = reader\\.applied_head\\(\\)\\.await\\?;[\\s\\S]*?Some\\(ColdRoot::Fork\\(_\\)\\) => head\\.meta\\.inherited_birth_version\\(\\)[\\s\\S]*?_ => head\\.cut\\(\\)\\.basis\\.version\\(\\),"
       }
     },
     {

@@ -637,7 +637,16 @@ impl Seats {
             return Err(head_moved(db, "the restore's recorded head changed"));
         }
         let cold = self.checked_restore_root(db, &observed.head.value).await?;
-        let reader = self.databases.opener().recorded_reader_at_head(self.log(db), observed.head).await?;
+        let opener = self.databases.opener();
+        let log = self.log(db);
+        let reader = if matches!(&observed.head.value, Head::Hot { .. }) {
+            // The awake register fixes the writer's opening boundary. Its
+            // committed tail may have appended past that position without CAS.
+            let buffers = opener.buffers();
+            opener.reader_at_head(log, observed.head, buffers.object_store().as_ref(), None).await?
+        } else {
+            opener.recorded_reader_at_head(log, observed.head).await?
+        };
         let head = reader.applied_head().await?;
         let version = match cold {
             Some(ColdRoot::Fork(_)) => head.meta.inherited_birth_version().ok_or_else(|| {

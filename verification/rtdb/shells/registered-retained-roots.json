@@ -94,7 +94,7 @@
         "rust/crates/cell/src/lifecycle/seats.rs"
       ],
       "require": {
-        "cold restore prepares its frontier and resolves time through the registry check": "let cold = self\\.checked_restore_root\\(db, &observed\\.head\\.value\\)\\.await\\?;\\s*let reader = self\\.databases\\.opener\\(\\)\\.recorded_reader_at_head[\\s\\S]*?RegisteredRetainedRoot::require\\([\\s\\S]*?registered\\.bind\\(&image\\)\\?[\\s\\S]*?self\\.checked_restore_root\\(db, &head\\.value\\)\\.await\\?;[\\s\\S]*?storage\\.reader_at_head"
+        "cold restore prepares its frontier and resolves time through the registry check": "let cold = self\\.checked_restore_root\\(db, &observed\\.head\\.value\\)\\.await\\?;\\s*let opener = self\\.databases\\.opener\\(\\);[\\s\\S]*?else \\{\\s*opener\\.recorded_reader_at_head\\(log, observed\\.head\\)\\.await\\?[\\s\\S]*?RegisteredRetainedRoot::require\\([\\s\\S]*?registered\\.bind\\(&image\\)\\?[\\s\\S]*?self\\.checked_restore_root\\(db, &head\\.value\\)\\.await\\?;[\\s\\S]*?storage\\.reader_at_head"
       }
     },
     {
