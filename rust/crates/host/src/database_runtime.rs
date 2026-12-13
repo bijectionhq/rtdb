@@ -16,6 +16,7 @@ use rtdb_cell::registers::Registers;
 use rtdb_cell::shard_node::forwarded::SeatedRequests;
 use rtdb_effects::Effects;
 use rtdb_history::{AlignedFrames, FrameExtension, admission::SchemaInventory};
+use rtdb_history::frame_facts::{AlignedFacts, FrameFacts};
 use rtdb_fold_persisted::{BaseHead, HeadExtension};
 use rtdb_identity::NodeIdentity;
 use rtdb_keys::StorageDomain;
@@ -74,6 +75,7 @@ pub(crate) struct PoolRuntime<'a> {
 
 trait Extension: Send + Sync {
     fn cut_verifier(&self) -> &'static dyn CutVerifier;
+    fn frame_facts(&self) -> &'static dyn FrameFacts;
     fn operator_commands(&self) -> &'static [OperatorCommand];
     fn admin(&self) -> &'static dyn AdminExtension;
     fn due_handler(&self) -> &'static dyn DueExtension;
@@ -118,6 +120,10 @@ impl Installation {
         self.extension.as_ref().map(|extension| extension.cut_verifier())
     }
 
+    pub fn frame_facts(&self) -> &'static dyn FrameFacts {
+        self.extension.as_ref().map_or(&AlignedFacts, |extension| extension.frame_facts())
+    }
+
     pub fn evidence_client(&self) -> ClientState {
         ClientState::installed(self.cut_verifier(), Default::default()).with_frames(self.frames)
     }
@@ -140,6 +146,7 @@ impl Installation {
         };
         ports.plane = Some(plane);
         ports.head_extension = self.heads;
+        ports.frame_facts = Some(self.frame_facts());
         ports.frame_extension = self.extension.is_none().then_some(self.frames);
         ports
     }

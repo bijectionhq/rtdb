@@ -158,7 +158,7 @@ impl Seats {
             }
             Place::Here | Place::Parked { .. } => {}
         }
-        if let Some(mark) = observed.undone_restore(&parent_log.db, rtdb_value::coord::Version(fork.cut.position)).map_err(log_error)? {
+        if let Some(mark) = observed.undone_restore(&parent_log.db, rtdb_value::coord::Version(fork.cut.position))? {
             let cap_time = (mark.position > 0 && mark.cap != Timestamp::MIN).then_some(mark.cap.0);
             return Err(Anomaly::cut_undone(*parent.0.as_bytes(), mark.at, mark.position, cap_time));
         }
@@ -662,7 +662,24 @@ impl Seats {
             return Err(evidence_mismatch());
         }
         let asked = WriterSeal::decode(seal).ok_or_else(evidence_mismatch)?;
-        let at = self.parent_cut_lsn(parent, head, Version(cut.position)).await?;
+        let storage = self.databases.opener();
+        let buffers = storage.buffers();
+        let catalog = match head {
+            Head::End { root: Some(_), .. } => storage.sealed_reader_at_head(log.clone(), observed.head.clone()).await?,
+            Head::End { root: None, .. } => storage.ended_member_reader(log.clone(), observed.head.clone()).await?,
+            Head::Hot { .. } | Head::Cold(_) => storage.reader_at_head(
+                log.clone(), observed.head.clone(), buffers.object_store().as_ref(), None,
+            ).await?,
+        };
+        let version = Version(cut.position);
+        let at = if rtdb_shard::catalog_admits_placement(&catalog.applied_head().await?.meta) {
+            let archive = rtdb_unit_store::seal_archive::Archive::new(
+                buffers.object_store().as_ref(), storage.domain_name(), parent.0,
+            );
+            rtdb_shard::placed_fork_cut_lsn(&log, observed, version, &archive).await?
+        } else {
+            self.parent_cut_lsn(parent, head, version).await?
+        };
         let exact = if let Head::End { end, .. } = head {
             if at > *end {
                 return Err(Anomaly::from_code(rtdb_writer::errors::CUT_UNSEALABLE, "The fork cut is past the parent's terminal end"));
@@ -806,6 +823,11 @@ impl Seats {
         let (_, record) = page.records.first().filter(|(at, _)| *at == newest).ok_or_else(unreadable_stream)?;
         let batch = log.segments.plain_batch(&segment, newest).await.map_err(log_error)?;
         let proof = rtdb_log::segment_log::commitment::verify_opening(&segment, newest, record, &batch)?;
-        proof.opening.header.coordinates().require_aligned()
+        let header = &proof.opening().header;
+        if header.requires_extension() {
+            return Err(Anomaly::from_code(rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED,
+                "The aligned fork path cannot open an extension frame"));
+        }
+        header.coordinates().require_aligned()
     }
 }

@@ -10,7 +10,7 @@ use crate::records::{LossStage, NamedRecord, ParkedSeal};
 use crate::records::NameRecord;
 use {
     rtdb_value::error::{Anomaly, Result},
-    rtdb_log::{fence_backed::FenceBacked, sealed_frame::{SealedBirth, SealedFrame, find_home_frame}, writer_seal::WriterSeal},
+    rtdb_log::{fence_backed::FenceBacked, sealed_frame::{SealedBirth, SealedFrame, find_line_frame}, writer_seal::WriterSeal},
 };
 
 use crate::seal_history::SealHistory;
@@ -108,7 +108,7 @@ pub(crate) async fn exact_floor_frame(
         if let Some(seal) = log.segments.latest_seal(&segment).await.map_err(log_error)? {
             through = seal.last;
         }
-        if let Some(frame) = find_home_frame(log.database().into(), version, Lsn(1), through, |at| {
+        if let Some(frame) = find_line_frame(log.database().into(), version, Lsn(1), through, log.facts(), |at| {
             live_floor_frame(log, head, at)
         }).await? {
             return Ok(frame);
@@ -351,7 +351,7 @@ pub async fn read(
     let last_restore = if matches!(observed.head.value, Head::End { .. }) {
         None
     } else {
-        observed.last_restore(&database_log.db).map_err(log_error)?
+        observed.last_restore(&database_log.db)?
     };
     let kind = match &observed.head.value {
         Head::Hot { genesis, .. } => ConfirmedKind::Awake {

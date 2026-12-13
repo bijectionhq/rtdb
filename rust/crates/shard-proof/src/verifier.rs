@@ -4,9 +4,9 @@
 
 use rtdb_adapter_api::cell::v1::RestoreUndone;
 use rtdb_adapter_api::data::v1 as proto;
-use rtdb_adapter_api::evidence::certificate::{AckVerdict, CutVerifier, FeedReducer, VerifiedRoster};
+use rtdb_adapter_api::evidence::certificate::{AckVerdict, AppliedOpening, CutVerifier, FeedReducer, VerifiedRoster};
 use rtdb_history::certificate::{
-    ClientState as HistoryState, Invalid, OpenedFrame, ReadKind, SealedFrame, Selection, Verified,
+    ClientState as HistoryState, Invalid, ReadKind, SealedFrame, Selection, Verified,
 };
 use rtdb_history::evidence::{CarriedVersionCut, PlacedEvidence};
 use rtdb_value::{coord::{Cut, Lsn}, error::Result};
@@ -22,9 +22,9 @@ pub struct PlacedCutVerifier;
 
 impl VerifiedRoster for VerifiedAckRoster {
     fn verify_ack(
-        &self, database: [u8; 16], v: u64, frame: &OpenedFrame, state: &mut HistoryState,
+        &self, database: [u8; 16], v: u64, frame: &PlacedEvidence, state: &mut HistoryState,
     ) -> std::result::Result<AckVerdict, Invalid> {
-        verify_placed_ack(database, v, frame, Some(self), state)
+        verify_placed_ack(database, v, &crate::ack::retained_opening(frame)?, Some(self), state)
     }
 }
 
@@ -69,6 +69,12 @@ impl CutVerifier for PlacedCutVerifier {
 
     fn verify_exact(&self, wire: &proto::CutCertificate, evidence: &proto::ReadCutEvidence, position: u64) -> Result<()> {
         judge::verify_exact(wire, evidence, position)
+    }
+
+    fn open_applied(
+        &self, frame: &SealedFrame, xact_opening: Option<&proto::XactOpening>, cut: &proto::Cut, database: [u8; 16],
+    ) -> Result<AppliedOpening> {
+        crate::ack::open_applied(frame, xact_opening, cut, database)
     }
 
     fn verify_ack_refresh(

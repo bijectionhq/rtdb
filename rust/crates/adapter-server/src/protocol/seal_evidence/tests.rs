@@ -386,13 +386,13 @@ fn a_loss_successor_restore_chain_ends_at_its_signed_birth_at_its_first_version(
     let succession = succession_birth_evidence(db_id, 4);
 
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields)), &page(End::Succession(succession.clone())), Some(&rtdb_shard_proof::PlacedCutVerifier)),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields)), &page(End::Succession(succession.clone())), Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts),
         Ok((vec![fields], VerifiedChainEnd::Succession(4))),
     );
     assert_eq!(
         verify_restore_chain_page(&db_id, RestoreChainStart::FromMarker(4), &proto::RestoreChainPage {
             entries: Vec::new(), end: Some(End::Succession(succession.clone())),
-        }, Some(&rtdb_shard_proof::PlacedCutVerifier)),
+        }, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts),
         Ok((Vec::new(), VerifiedChainEnd::Succession(4))),
         "a page asked from F′ itself ends at the birth",
     );
@@ -403,7 +403,7 @@ fn a_loss_successor_restore_chain_ends_at_its_signed_birth_at_its_first_version(
         (End::Birth(proto::Empty {}), "a plain birth after an entry that names a predecessor"),
     ] {
         assert_eq!(
-            verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields)), &page(end), Some(&rtdb_shard_proof::PlacedCutVerifier)),
+            verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields)), &page(end), Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts),
             Err(SealRefused::Discontinuous),
             "{why}",
         );
@@ -510,11 +510,11 @@ fn restore_chain_refuses_entry_after_birth_terminated_link() {
         end: Some(End::Birth(proto::Empty {})),
     };
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields_a)), &counterexample, Some(&rtdb_shard_proof::PlacedCutVerifier)),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields_a)), &counterexample, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts),
         Err(SealRefused::Discontinuous),
     );
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromMarker(5), &counterexample, Some(&rtdb_shard_proof::PlacedCutVerifier)),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromMarker(5), &counterexample, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts),
         Err(SealRefused::Discontinuous),
     );
     assert_eq!(
@@ -527,7 +527,7 @@ fn restore_chain_refuses_entry_after_birth_terminated_link() {
         end: Some(End::Birth(proto::Empty {})),
     };
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields_a)), &single_birth, Some(&rtdb_shard_proof::PlacedCutVerifier)),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields_a)), &single_birth, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts),
         Ok((vec![fields_a], VerifiedChainEnd::Birth)),
     );
 
@@ -536,7 +536,7 @@ fn restore_chain_refuses_entry_after_birth_terminated_link() {
         end: Some(End::Floor(exact_floor_evidence(&writer, &seg, 10))),
     };
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields_a)), &birth_with_floor, Some(&rtdb_shard_proof::PlacedCutVerifier)),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields_a)), &birth_with_floor, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts),
         Err(SealRefused::Discontinuous),
     );
 
@@ -545,7 +545,7 @@ fn restore_chain_refuses_entry_after_birth_terminated_link() {
         end: Some(End::NextMarker(1)),
     };
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields_a)), &birth_with_next, Some(&rtdb_shard_proof::PlacedCutVerifier)),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields_a)), &birth_with_next, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts),
         Err(SealRefused::Discontinuous),
     );
 }
@@ -583,7 +583,7 @@ fn restore_chain_from_head_refuses_first_entry_differing_from_last_restore() {
         end: Some(End::Birth(proto::Empty {})),
     };
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &full_page, Some(&rtdb_shard_proof::PlacedCutVerifier)),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &full_page, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts),
         Ok((vec![second_fields, first_fields], VerifiedChainEnd::Birth)),
     );
 
@@ -592,11 +592,11 @@ fn restore_chain_from_head_refuses_first_entry_differing_from_last_restore() {
         end: Some(End::Birth(proto::Empty {})),
     };
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &older_first_page, Some(&rtdb_shard_proof::PlacedCutVerifier)),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &older_first_page, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts),
         Err(SealRefused::Discontinuous),
     );
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(None), &older_first_page, Some(&rtdb_shard_proof::PlacedCutVerifier)),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(None), &older_first_page, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts),
         Err(SealRefused::Discontinuous),
     );
 
@@ -605,11 +605,11 @@ fn restore_chain_from_head_refuses_first_entry_differing_from_last_restore() {
         end: Some(End::Birth(proto::Empty {})),
     };
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &empty_birth, Some(&rtdb_shard_proof::PlacedCutVerifier)),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &empty_birth, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts),
         Err(SealRefused::Discontinuous),
     );
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(None), &empty_birth, Some(&rtdb_shard_proof::PlacedCutVerifier)),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(None), &empty_birth, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts),
         Ok((Vec::new(), VerifiedChainEnd::Birth)),
     );
 
@@ -618,7 +618,7 @@ fn restore_chain_from_head_refuses_first_entry_differing_from_last_restore() {
         end: Some(End::Floor(exact_floor_evidence(&writer, &seg, 8))),
     };
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &empty_above_last_floor, Some(&rtdb_shard_proof::PlacedCutVerifier)),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &empty_above_last_floor, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts),
         Ok((Vec::new(), VerifiedChainEnd::Floor(8))),
     );
 
@@ -627,11 +627,11 @@ fn restore_chain_from_head_refuses_first_entry_differing_from_last_restore() {
         end: Some(End::Floor(exact_floor_evidence(&writer, &seg, 7))),
     };
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &empty_at_last_floor, Some(&rtdb_shard_proof::PlacedCutVerifier)),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &empty_at_last_floor, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts),
         Err(SealRefused::Discontinuous),
     );
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromMarker(0), &empty_above_last_floor, Some(&rtdb_shard_proof::PlacedCutVerifier)),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromMarker(0), &empty_above_last_floor, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts),
         Err(SealRefused::Discontinuous),
     );
 }

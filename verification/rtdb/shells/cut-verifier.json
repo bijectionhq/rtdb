@@ -112,7 +112,7 @@
         "rust/crates/adapter-server/src/protocol/verbs.rs"
       ],
       "require": {
-        "the heads, restore chain and lifecycle replies take the verifier the composition installed": "directory::head_evidence\\(&request, &heads, backend\\.cut_verifier\\(\\)\\)[\\s\\S]*?directory::restore_chain_reply\\(decoded, &page, backend\\.cut_verifier\\(\\)\\)[\\s\\S]*?lifecycle::forked\\([^;]*backend\\.cut_verifier\\(\\)\\)[\\s\\S]*?lifecycle::attached\\([^;]*backend\\.cut_verifier\\(\\)\\)[\\s\\S]*?lifecycle::restore_done\\([^;]*backend\\.cut_verifier\\(\\)\\)"
+        "the heads, restore chain and lifecycle replies take the verifier the composition installed": "directory::head_evidence\\(&request, &heads, backend\\.cut_verifier\\(\\), backend\\.frame_facts\\(\\)\\)[\\s\\S]*?directory::restore_chain_reply\\(decoded, &page, backend\\.cut_verifier\\(\\), backend\\.frame_facts\\(\\)\\)[\\s\\S]*?lifecycle::forked\\([^;]*backend\\.cut_verifier\\(\\)\\)[\\s\\S]*?lifecycle::attached\\([^;]*backend\\.cut_verifier\\(\\)\\)[\\s\\S]*?lifecycle::restore_done\\([^;]*backend\\.cut_verifier\\(\\), backend\\.frame_facts\\(\\)\\)"
       }
     },
     {

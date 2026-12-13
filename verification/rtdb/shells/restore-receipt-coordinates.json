@@ -1,6 +1,14 @@
 {
   "checks": [
     {
+      "paths": [
+        "rust/crates/tx/src/restore_proof.rs"
+      ],
+      "require": {
+        "restore source admission propagates the interpreter refusal before matching the cut": "&& sealed\\.line\\(facts\\)\\?\\.version == version"
+      }
+    },
+    {
       "paths": ["rust/crates/writer/src/pipeline/restore.rs"],
       "require": {
         "persisted restore evidence binds the checkpoint LSN to the signed marker's predecessor": "let at = sealed_restore\\.marker_position\\(\\);[\\s\\S]*?next\\(Lsn\\(recorded\\.restore\\.through\\)\\)\\.map_err\\(\\|_\\| invalid_restore\\(\\)\\)\\? != at[\\s\\S]*?sealed_restore\\.marker_version\\(\\)\\.0 != recorded\\.restore\\.at"

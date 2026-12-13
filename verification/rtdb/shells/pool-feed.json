@@ -2,6 +2,22 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/shard-proof/src/frame.rs"
+      ],
+      "require": {
+        "only committed data frames contribute a placed batch time": "\\(FrameStream::Home \\| FrameStream::Shard \\{ \\.\\. \\}, PlacedTime::Committed\\(time\\)\\) => FrameClock::Batch\\(time\\),\\s+_ => FrameClock::Untimed"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/pool_feed.rs"
+      ],
+      "require": {
+        "the watch asks for batch time on every authenticated frame": "let frame = rtdb_log::segment_log::commitment::verify_opening\\(&segment, \\*at, record, &batch\\)\\?;\\s+if let rtdb_history::frame_facts::FrameClock::Batch\\(time\\) = log\\.facts\\(\\)\\.clock\\(&frame\\)\\?"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell/src/pool_feed.rs"
       ],
       "require": {

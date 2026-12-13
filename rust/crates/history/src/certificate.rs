@@ -153,10 +153,17 @@ impl SealedFrame {
 
     /// Authenticates the frame at its physical position under the Exact seal.
     pub fn authenticate(&self) -> Result<Lsn, Invalid> {
-        let at = self.seal.previous_last.0.checked_add(1).and_then(|first| first.checked_add(self.path.index)).ok_or(Invalid::Seal)?;
-        let at = Lsn(at);
+        let at = self.position()?;
         authenticate_frame(&self.genesis, &self.seal, &self.opening, &self.path, at)?;
         Ok(at)
+    }
+
+    pub fn verified_opening(&self) -> Result<crate::frame_facts::VerifiedOpening, Invalid> {
+        crate::frame_facts::VerifiedOpening::verify(self.position()?, self.opening.clone(), &self.genesis, &self.seal, &self.path)
+    }
+
+    fn position(&self) -> Result<Lsn, Invalid> {
+        self.seal.previous_last.0.checked_add(1).and_then(|first| first.checked_add(self.path.index)).map(Lsn).ok_or(Invalid::Seal)
     }
 
     /// Verifies the seal under the genesis and the frame's inclusion at its position, and opens what it names.

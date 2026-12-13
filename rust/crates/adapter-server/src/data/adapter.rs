@@ -2021,6 +2021,9 @@ mod tests {
             applied.xact_opening = Some(proto::XactOpening {
                 version: opening.version, coordinator: opening.coordinator, participants: opening.participants.clone(),
             });
+            let verifier = Some(&rtdb_shard_proof::PlacedCutVerifier as &'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier);
+            assert!(crate::protocol::verbs::data::applied(&applied, &TENANT.0, verifier).is_ok());
+            assert!(crate::protocol::verbs::data::applied(&applied, &TENANT.0, None).is_err());
             raw.flush().await.unwrap();
             let writer = Arc::new(HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&raw))), Arc::clone(&cell.memory)));
             let original = request(2, vec![put(&home), put(&remote)]);

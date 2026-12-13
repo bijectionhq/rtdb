@@ -282,7 +282,7 @@ impl Fixture {
         let logs: Arc<dyn PoolLogs> = Arc::new(OneLog { log: Arc::clone(&log), scoped_heads: Arc::clone(&scoped_heads), verifier: memory.identities() });
         let heads = NodeHeads::new(HeadAccess::new(
             registers.clone(), Arc::clone(&logs), Some((Pool::new("pool"), Arc::clone(&feed))), Cell::new("cell"),
-        ), None, Some(&rtdb_shard_proof::PlacedCutVerifier));
+        ), None, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts);
         let source = rtdb_cell::grant_roots::GrantSource::new(registers.shared().clone(), Cell::new("cell"), Pool::new("pool"));
         let effects = rtdb_effects::system::effects();
         let follower = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), source, SeedCustody(1));
@@ -896,7 +896,7 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
         let header = crate::protocol::seal_evidence::verify_frame(
             &entry.frames[0], entry.sealed.as_ref().unwrap(), Lsn(at),
         ).unwrap();
-        let rtdb_history::frame_header::FrameHeader::Continuing(header) = header else { panic!("continuing frame") };
+        let rtdb_history::frame_header::FrameHeader::Continuing(header) = &header.opening().header else { panic!("continuing frame") };
         assert_eq!(header.system_time(), Some(rtdb_value::timestamp::Timestamp(at as i64)));
     }
 
@@ -2284,14 +2284,14 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
     let before_heads = route.heads(queries()).await.unwrap();
     assert!(before_heads[0].last_restore.is_none());
     assert_eq!(generation(&before_heads[0]), 1 << 64);
-    crate::protocol::verbs::directory::head_evidence(&request, &before_heads, Some(&rtdb_shard_proof::PlacedCutVerifier)).unwrap();
+    crate::protocol::verbs::directory::head_evidence(&request, &before_heads, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).unwrap();
 
     // Publish first restore: marker=5, cap=2 (undone interval (2, 5)).
     let first_restore = sealed_restore_from_singleton(&segment.genesis, seals[4], first_frame, first_opening);
     log.scoped_heads.as_ref().unwrap().publish_last_restore(&log.db, &first_restore).await.unwrap();
 
     let after_first_heads = route.heads(queries()).await.unwrap();
-    crate::protocol::verbs::directory::head_evidence(&request, &after_first_heads, Some(&rtdb_shard_proof::PlacedCutVerifier)).unwrap();
+    crate::protocol::verbs::directory::head_evidence(&request, &after_first_heads, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).unwrap();
     assert_eq!(generation(&after_first_heads[0]), (1 << 64) | 5);
     let observed_restore = after_first_heads[0].last_restore.as_ref().expect("last_restore present after restore");
     assert_eq!(observed_restore.marker, Some(proto::Cut { database_id: id.clone(), position: 5, time_micros: Some(2) }));
@@ -2352,7 +2352,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
     log.scoped_heads.as_ref().unwrap().publish_last_restore(&log.db, &second_restore).await.unwrap();
 
     let after_second_heads = route.heads(queries()).await.unwrap();
-    crate::protocol::verbs::directory::head_evidence(&request, &after_second_heads, Some(&rtdb_shard_proof::PlacedCutVerifier)).unwrap();
+    crate::protocol::verbs::directory::head_evidence(&request, &after_second_heads, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).unwrap();
     assert_eq!(generation(&after_second_heads[0]), (1 << 64) | 7);
     let observed_second = after_second_heads[0].last_restore.as_ref().expect("last_restore updated");
     assert_eq!(observed_second.marker, Some(proto::Cut { database_id: id.clone(), position: 7, time_micros: Some(1) }));
@@ -2680,10 +2680,10 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     let first_sealed = sealed_restore_from_singleton(&segment.genesis, seals[3], first_frame, first_opening);
     let second_sealed = sealed_restore_from_singleton(&segment.genesis, seals[6], second_frame, second_opening);
     rtdb_unit_store::receipt_seals::record_restore_opening(
-        store.as_ref(), "domain", db.0, &first_sealed,
+        store.as_ref(), "domain", db.0, &first_sealed, &rtdb_history::frame_facts::AlignedFacts,
     ).await.unwrap();
     rtdb_unit_store::receipt_seals::record_restore_opening(
-        store.as_ref(), "domain", db.0, &second_sealed,
+        store.as_ref(), "domain", db.0, &second_sealed, &rtdb_history::frame_facts::AlignedFacts,
     ).await.unwrap();
 
     let log = fixture.logs.of(&pool).await.unwrap().database(db.0);
@@ -2705,10 +2705,11 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
 
     // HeadEvidence.last_restore carries the authenticated opening of the newest restore and never leaks record salt or plaintext.
     let heads = route.heads(vec![DatabaseId(db.0.into_bytes()).into()]).await.unwrap();
-    crate::protocol::verbs::directory::head_evidence(&proto::HeadsRequest { databases: vec![query(db)], writer_epoch: None }, &heads, Some(&rtdb_shard_proof::PlacedCutVerifier)).unwrap();
+    crate::protocol::verbs::directory::head_evidence(&proto::HeadsRequest { databases: vec![query(db)], writer_epoch: None }, &heads, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).unwrap();
     let last_restore = heads[0].last_restore.as_ref().unwrap();
     let (verified_head_restore, _) = crate::protocol::seal_evidence::verify_restored_opening(
         &id, last_restore.sealed.as_ref().unwrap(), last_restore.frame.as_ref().unwrap(), last_restore.opening.as_ref().unwrap(),
+        &rtdb_shard_proof::PlacedFrameFacts,
     ).unwrap();
     assert_eq!(verified_head_restore, second_fields);
     let opening_bytes = last_restore.opening.as_ref().unwrap().encode_to_vec();
@@ -2719,7 +2720,7 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     // restore_chain returns both openings back to End::Birth and verifies end to end.
     let full_req = DecodedRestoreChain::try_from(proto::RestoreChainRequest { database_id: id.clone(), from_marker: None, writer_epoch: None }).unwrap();
     let page = route.restore_chain(full_req).await.unwrap();
-    crate::protocol::verbs::directory::restore_chain_reply(full_req, &page, Some(&rtdb_shard_proof::PlacedCutVerifier)).unwrap();
+    crate::protocol::verbs::directory::restore_chain_reply(full_req, &page, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).unwrap();
     assert_eq!(page.entries.len(), 2);
     assert_eq!(page.end, Some(End::Birth(Empty {})));
     let (verified_chain, end) = crate::protocol::seal_evidence::verify_restore_chain_page(
@@ -2727,6 +2728,7 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
         crate::protocol::seal_evidence::RestoreChainStart::FromHead(Some(&verified_head_restore)),
         &page,
         Some(&rtdb_shard_proof::PlacedCutVerifier),
+        &rtdb_shard_proof::PlacedFrameFacts,
     ).unwrap();
     assert_eq!(verified_chain, vec![second_fields, first_fields]);
     assert_eq!(end, crate::protocol::seal_evidence::VerifiedChainEnd::Birth);
@@ -2734,7 +2736,7 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     // Starting at the earlier marker returns the remaining tail back to End::Birth.
     let tail_req = DecodedRestoreChain::try_from(proto::RestoreChainRequest { database_id: id.clone(), from_marker: Some(4), writer_epoch: None }).unwrap();
     let tail = route.restore_chain(tail_req).await.unwrap();
-    crate::protocol::verbs::directory::restore_chain_reply(tail_req, &tail, Some(&rtdb_shard_proof::PlacedCutVerifier)).unwrap();
+    crate::protocol::verbs::directory::restore_chain_reply(tail_req, &tail, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).unwrap();
     assert_eq!(tail.entries.len(), 1);
     assert_eq!(tail.end, Some(End::Birth(Empty {})));
     assert_eq!(
@@ -2743,6 +2745,7 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
             crate::protocol::seal_evidence::RestoreChainStart::FromMarker(4),
             &tail,
             Some(&rtdb_shard_proof::PlacedCutVerifier),
+            &rtdb_shard_proof::PlacedFrameFacts,
         ),
         Ok((vec![first_fields], crate::protocol::seal_evidence::VerifiedChainEnd::Birth)),
     );
@@ -2752,6 +2755,7 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
             crate::protocol::seal_evidence::RestoreChainStart::FromHead(Some(&verified_head_restore)),
             &tail,
             Some(&rtdb_shard_proof::PlacedCutVerifier),
+            &rtdb_shard_proof::PlacedFrameFacts,
         ),
         Err(crate::protocol::seal_evidence::SealRefused::Discontinuous),
     );
@@ -2764,36 +2768,37 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
             crate::protocol::seal_evidence::RestoreChainStart::FromHead(Some(&verified_head_restore)),
             &after_birth,
             Some(&rtdb_shard_proof::PlacedCutVerifier),
+            &rtdb_shard_proof::PlacedFrameFacts,
         ),
         Err(crate::protocol::seal_evidence::SealRefused::Discontinuous),
     );
-    assert!(crate::protocol::verbs::directory::restore_chain_reply(full_req, &after_birth, Some(&rtdb_shard_proof::PlacedCutVerifier)).is_err());
+    assert!(crate::protocol::verbs::directory::restore_chain_reply(full_req, &after_birth, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
 
     // Tampering previous_marker or appending an extra byte to plaintext fails verification.
     let mut tampered_prev = page.clone();
     tampered_prev.entries[0].opening.as_mut().unwrap().previous_marker = Some(3);
-    assert!(crate::protocol::seal_evidence::verify_sealed_restore(&id, &tampered_prev.entries[0]).is_err());
-    assert!(crate::protocol::verbs::directory::restore_chain_reply(full_req, &tampered_prev, Some(&rtdb_shard_proof::PlacedCutVerifier)).is_err());
+    assert!(crate::protocol::seal_evidence::verify_sealed_restore(&id, &tampered_prev.entries[0], &rtdb_shard_proof::PlacedFrameFacts).is_err());
+    assert!(crate::protocol::verbs::directory::restore_chain_reply(full_req, &tampered_prev, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
 
     let mut tampered_plaintext = page.clone();
     let mut extra = tampered_plaintext.entries[0].opening.as_ref().unwrap().plaintext.to_vec();
     extra.push(0);
     tampered_plaintext.entries[0].opening.as_mut().unwrap().plaintext = Bytes::from(extra);
-    assert!(crate::protocol::seal_evidence::verify_sealed_restore(&id, &tampered_plaintext.entries[0]).is_err());
-    assert!(crate::protocol::verbs::directory::restore_chain_reply(full_req, &tampered_plaintext, Some(&rtdb_shard_proof::PlacedCutVerifier)).is_err());
+    assert!(crate::protocol::seal_evidence::verify_sealed_restore(&id, &tampered_plaintext.entries[0], &rtdb_shard_proof::PlacedFrameFacts).is_err());
+    assert!(crate::protocol::verbs::directory::restore_chain_reply(full_req, &tampered_plaintext, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
 
     // A chain skipping a link or omitting `end` fails verification.
     let mut skipped_link = page.clone();
     skipped_link.entries.pop();
-    assert!(crate::protocol::verbs::directory::restore_chain_reply(full_req, &skipped_link, Some(&rtdb_shard_proof::PlacedCutVerifier)).is_err());
+    assert!(crate::protocol::verbs::directory::restore_chain_reply(full_req, &skipped_link, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
     let mut missing_end = page.clone();
     missing_end.end = None;
-    assert!(crate::protocol::verbs::directory::restore_chain_reply(full_req, &missing_end, Some(&rtdb_shard_proof::PlacedCutVerifier)).is_err());
+    assert!(crate::protocol::verbs::directory::restore_chain_reply(full_req, &missing_end, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
 
     // Raising the restorable floor above marker 4 ends the chain with typed End::Floor carrying authenticated floor evidence.
     log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor { position: 6, time_micros: Some(6) }, logkeeper_contract::Lsn(6)).await.unwrap();
     let floored_page = route.restore_chain(full_req).await.unwrap();
-    crate::protocol::verbs::directory::restore_chain_reply(full_req, &floored_page, Some(&rtdb_shard_proof::PlacedCutVerifier)).unwrap();
+    crate::protocol::verbs::directory::restore_chain_reply(full_req, &floored_page, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).unwrap();
     assert_eq!(floored_page.entries.len(), 1);
     let Some(End::Floor(floor)) = &floored_page.end else {
         panic!("expected typed End::Floor, got {:?}", floored_page.end);
@@ -2805,11 +2810,11 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     let mut no_evidence_floor = floored_page.clone();
     let Some(End::Floor(bad_floor)) = no_evidence_floor.end.as_mut() else { unreachable!() };
     bad_floor.evidence = None;
-    assert!(crate::protocol::verbs::directory::restore_chain_reply(full_req, &no_evidence_floor, Some(&rtdb_shard_proof::PlacedCutVerifier)).is_err());
+    assert!(crate::protocol::verbs::directory::restore_chain_reply(full_req, &no_evidence_floor, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
 
     let mut tampered_heads = heads.clone();
     tampered_heads[0].last_restore.as_mut().unwrap().opening.as_mut().unwrap().previous_marker = None;
-    assert!(crate::protocol::verbs::directory::head_evidence(&proto::HeadsRequest { databases: vec![query(db)], writer_epoch: None }, &tampered_heads, Some(&rtdb_shard_proof::PlacedCutVerifier)).is_err());
+    assert!(crate::protocol::verbs::directory::head_evidence(&proto::HeadsRequest { databases: vec![query(db)], writer_epoch: None }, &tampered_heads, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
 }
 
 #[tokio::test]
@@ -2889,7 +2894,7 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
         sealed_restore_from_singleton(&segment.genesis, seals[6], second_frame, second_opening),
     ] {
         rtdb_unit_store::receipt_seals::record_restore_opening(
-            store.as_ref(), "domain", db.0, &sealed,
+            store.as_ref(), "domain", db.0, &sealed, &rtdb_history::frame_facts::AlignedFacts,
         ).await.unwrap();
         log.scoped_heads.as_ref().unwrap().publish_last_restore(&log.db, &sealed).await.unwrap();
     }
@@ -2903,7 +2908,7 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
         writer_epoch: None,
     };
     let heads = route.heads(crate::cell::decode::DecodedHeadsRequest::try_from(&request).unwrap().queries).await.unwrap();
-    crate::protocol::verbs::directory::head_evidence(&request, &heads, Some(&rtdb_shard_proof::PlacedCutVerifier)).unwrap();
+    crate::protocol::verbs::directory::head_evidence(&request, &heads, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).unwrap();
     let head = &heads[0];
     let generation = u128::from_be_bytes(head.incarnation_generation.as_ref().unwrap().as_ref().try_into().unwrap());
     assert_eq!(generation as u64, 7);
@@ -2915,7 +2920,7 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
         proto::RestoreChainRequest { database_id: id.clone(), from_marker: None, writer_epoch: None },
     ).unwrap();
     let chain = route.restore_chain(chain_request).await.unwrap();
-    crate::protocol::verbs::directory::restore_chain_reply(chain_request, &chain, Some(&rtdb_shard_proof::PlacedCutVerifier)).unwrap();
+    crate::protocol::verbs::directory::restore_chain_reply(chain_request, &chain, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).unwrap();
     let chain_markers = |page: &proto::RestoreChainPage| page.entries.iter().map(|entry| {
         let opening = entry.opening.as_ref().unwrap();
         (opening.marker_position, opening.marker_version.unwrap())
@@ -2964,7 +2969,7 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
     assert_eq!(floors.database_floor, cut(6));
     assert_eq!(keyed(&floors), vec![(restored_at(7), None, Some(6)), (restored_at(4), retired(7, 8, 1), Some(1))]);
     let chain = route.restore_chain(chain_request).await.unwrap();
-    crate::protocol::verbs::directory::restore_chain_reply(chain_request, &chain, Some(&rtdb_shard_proof::PlacedCutVerifier)).unwrap();
+    crate::protocol::verbs::directory::restore_chain_reply(chain_request, &chain, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).unwrap();
     assert_eq!(chain_markers(&chain), vec![(7, 8)]);
     let Some(proto::restore_chain_page::End::Floor(floor)) = chain.end else { panic!("the older restore is below the floor") };
     let Some(proto::restorable_floor::Evidence::Exact(sealed)) = &floor.evidence else { panic!("expected an Exact floor") };
@@ -2972,7 +2977,7 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
     assert_eq!(floor_address, Lsn(5));
     let mut against_wrong_version = floor.clone();
     against_wrong_version.cut.as_mut().unwrap().position = 5;
-    assert!(crate::protocol::seal_evidence::verify_restorable_floor(&id, &against_wrong_version, Some(&rtdb_shard_proof::PlacedCutVerifier)).is_err());
+    assert!(crate::protocol::seal_evidence::verify_restorable_floor(&id, &against_wrong_version, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
     assert!(floors.targets.is_empty());
 
     // A promotable fork born at 5 lowers every floor above its birth cut to it.

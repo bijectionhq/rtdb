@@ -742,7 +742,7 @@ async fn a_parked_restore_writes_and_archives_the_first_batch_of_its_successor()
     let plain = handle.segments.plain_batch(&segment, at).await.unwrap();
     let opened = restorer.db_log.open_frame(at, frame, &segment, &plain).await.unwrap().expect("unpunctured restore frame");
     let restore_opening = restorer.db_log.open_restore_opening(at, frame, &segment, &plain).await.unwrap().expect("authenticated restore opening");
-    let sealed_restore = rtdb_log::sealed_frame::SealedRestore::decode(&recorded.sealed_restore).unwrap();
+    let sealed_restore = rtdb_log::sealed_frame::SealedRestore::decode(&recorded.sealed_restore, &rtdb_history::frame_facts::AlignedFacts).unwrap();
     assert_eq!(sealed_restore.opening, restore_opening);
     let entry = restorer.db_log.decode(at, &opened).unwrap();
     let rtdb_history::lineage::Restored { scope_change: Some(bound), position, .. } = entry.sections

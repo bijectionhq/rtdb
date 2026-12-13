@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/shard/src/lifecycle.rs"
+      ],
+      "require": {
+        "a catalog-admitted pre-Place fork finds the signed Home anchor at its cut": "find_line_frame\\(log\\.database\\(\\)\\.into\\(\\), cut, Lsn\\(1\\), newest, &PlacedFrameFacts, \\|at\\| \\{\\s+fork_frame\\(log, head, archive, at\\)\\s+\\}\\)\\.await\\?;\\s+found\\.ok_or_else\\([\\s\\S]*?\\?\\.position\\(\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/shard/src/multi/fork.rs"
       ],
       "require": {

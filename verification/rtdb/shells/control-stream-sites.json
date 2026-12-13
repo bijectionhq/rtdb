@@ -69,7 +69,7 @@
         "rust/crates/shard-proof/src/lib.rs"
       ],
       "require": {
-        "certificate search tests the frame stream before its version bound": "if\\s*!selected\\(header\\.coordinates\\(\\)\\.stream\\)\\s*\\{\\s*continue;\\s*\\}\\s*if\\s*frame\\.version\\(\\)\\?\\s*>\\s*through\\s*\\{\\s*break;\\s*\\}"
+        "certificate search tests the frame stream before its version bound": "if\\s*!selected\\(header\\.coordinates\\(\\)\\.stream\\)\\s*\\{\\s*continue;\\s*\\}\\s*if\\s*frame\\.line\\(&PlacedFrameFacts\\)\\?\\.version\\s*>\\s*through\\s*\\{\\s*break;\\s*\\}"
       }
     },
     {
@@ -142,7 +142,7 @@
         "rust/crates/log/src/sealed_frame.rs"
       ],
       "require": {
-        "exact Home evidence compares versions only on the Home stream": "if\\s*coordinates\\.stream\\s*==\\s*FrameStream::Home\\s*\\{"
+        "exact Home evidence compares versions only on the Home stream": "let LinePosition \\{ version: found, kind \\} = frame\\.line\\(facts\\)\\?;\\s*if kind != LineKind::Off \\{"
       }
     },
     {

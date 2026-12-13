@@ -51,6 +51,7 @@ pub struct NodeHeads {
     pool_envelope: OnceLock<rtdb_cell::pool_envelope::PoolEnvelopeSource>,
     /// The placed cut verifier the composition installs, or none: the heads and restore chain replies are checked with it.
     cut_verifier: Option<&'static dyn CutVerifier>,
+    frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
 }
 
 impl NodeHeads {
@@ -58,6 +59,7 @@ impl NodeHeads {
 
     /// The placed cut verifier installed for this node, or none.
     pub(crate) fn cut_verifier(&self) -> Option<&'static dyn CutVerifier> { self.cut_verifier }
+    pub(crate) fn frame_facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts { self.frame_facts }
 
     pub fn route_view_follower(&self) -> rtdb_cell::head_access::RouteViewFollower {
         self.access.route_view_follower()
@@ -65,6 +67,7 @@ impl NodeHeads {
 
     pub fn new(
         access: HeadAccess, owner_feed_home: Option<rtdb_cell::pool_reads::OwnerFeedHome>, cut_verifier: Option<&'static dyn CutVerifier>,
+        frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
     ) -> Arc<Self> {
         Arc::new(Self {
             access,
@@ -76,6 +79,7 @@ impl NodeHeads {
             footprint_inventory: OnceLock::new(),
             pool_envelope: OnceLock::new(),
             cut_verifier,
+            frame_facts,
         })
     }
 
@@ -185,6 +189,7 @@ pub struct BoundHeads {
 impl BoundHeads {
     /// The placed cut verifier installed for this node, or none.
     pub(crate) fn cut_verifier(&self) -> Option<&'static dyn CutVerifier> { self.heads.cut_verifier() }
+    pub(crate) fn frame_facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts { self.heads.frame_facts() }
 
     pub(crate) async fn fence_ledger_name(&self, ledger: DatabaseId) -> Reply<String> {
         self.heads.access.binding(ledger.uuid(), self.principal.user_id(), |name| {

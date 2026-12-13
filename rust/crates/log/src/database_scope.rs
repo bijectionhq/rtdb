@@ -136,6 +136,10 @@ pub struct DatabaseLog {
 }
 
 impl DatabaseLog {
+    pub fn facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts {
+        self.scoped_heads.as_ref().map_or(&rtdb_history::frame_facts::AlignedFacts, |registers| registers.facts)
+    }
+
     pub fn append_capacity(&self) -> Option<&Arc<AppendCapacity>> { self.append_capacity.as_ref() }
 
     /// `db` of `scope`'s pool, through `log`, the pool's handle.

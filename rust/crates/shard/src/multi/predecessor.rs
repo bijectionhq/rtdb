@@ -73,7 +73,7 @@ pub(super) async fn resolve(
             PredecessorDecision::Adopt(marker) => return Ok(marker),
             PredecessorDecision::Authenticate(marker) => {
                 let db = db.as_ref().ok_or_else(rtdb_log::no_writer)?;
-                let authenticated = restore_marker(store, &domain, db, marker).await?.is_some();
+                let authenticated = restore_marker(store, &domain, db, marker, &rtdb_shard_proof::PlacedFrameFacts).await?.is_some();
                 decision = PredecessorDecision::decide(RestoreEvidence::Publication {
                     marker,
                     authenticated,
@@ -82,7 +82,7 @@ pub(super) async fn resolve(
             PredecessorDecision::Republish(marker) => {
                 let db = db.as_ref().ok_or_else(rtdb_log::no_writer)?;
                 republish(core, marker).await?;
-                return restore_marker(store, &domain, db, marker)
+                return restore_marker(store, &domain, db, marker, &rtdb_shard_proof::PlacedFrameFacts)
                     .await?
                     .map(|_| Some(marker))
                     .ok_or_else(|| unresolved(marker));

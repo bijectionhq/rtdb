@@ -103,20 +103,10 @@ pub trait RecordLog {
         &self, lsn: Lsn, stream: FrameCoordinates, entry: &mut Entry<Record>,
     ) -> Result<PreparedFrame>;
 
-    /// Seals a Home data frame below the first Place, using its Home sequencer coordinates.
-    async fn encode_before_first_place(
-        &self, lsn: Lsn, coordinates: FrameCoordinates, entry: &mut Entry<Record>,
-    ) -> Result<PreparedFrame>;
-
     /// As [`Self::encode`], at the `coordinates` the appender places the frame at: on home's log,
     /// another shard's stream or a version no aligned map names (SHARD-v1 §0, §11 F2).
     async fn encode_placed(
         &self, lsn: Lsn, coordinates: FrameCoordinates, entry: &mut Entry<Record>,
-    ) -> Result<PreparedFrame>;
-
-    /// Seals a Held or its terminal with the original grant's time on a placed data stream.
-    async fn encode_timed_xact(
-        &self, lsn: Lsn, coordinates: FrameCoordinates, entry: &mut Entry<Record>, grant_time: Timestamp,
     ) -> Result<PreparedFrame>;
 
     /// Seals the first frame and its lineage sections under the signed birth.
@@ -141,22 +131,10 @@ impl RecordLog for SegmentLog {
         encode_placed_entry(self, lsn, coordinates, entry, None, placed).await
     }
 
-    async fn encode_before_first_place(
-        &self, lsn: Lsn, coordinates: FrameCoordinates, entry: &mut Entry<Record>,
-    ) -> Result<PreparedFrame> {
-        encode_placed_entry(self, lsn, coordinates, entry, None, false).await
-    }
-
     async fn encode_placed(
         &self, lsn: Lsn, coordinates: FrameCoordinates, entry: &mut Entry<Record>,
     ) -> Result<PreparedFrame> {
         encode_placed_entry(self, lsn, coordinates, entry, None, true).await
-    }
-
-    async fn encode_timed_xact(
-        &self, lsn: Lsn, coordinates: FrameCoordinates, entry: &mut Entry<Record>, grant_time: Timestamp,
-    ) -> Result<PreparedFrame> {
-        encode_placed_entry(self, lsn, coordinates, entry, Some(grant_time), true).await
     }
 
     async fn encode_genesis(
@@ -260,6 +238,34 @@ async fn encode_placed_entry(
     log: &SegmentLog, lsn: Lsn, coordinates: FrameCoordinates, entry: &mut Entry<Record>, grant_time: Option<Timestamp>,
     placed: bool,
 ) -> Result<PreparedFrame> {
+    let PreparedContinuing { payload, header, folds_witness, masks } =
+        prepare_continuing_entry(lsn, coordinates, entry, grant_time, placed)?;
+    let header = match header {
+        ContinuingInput::Ordinary { time, control } => HeaderInput::Continuing { time, placed, control },
+        ContinuingInput::Restored(fields) => HeaderInput::Restored { fields, placed },
+    };
+    let frame = log.frame(lsn, coordinates, entry.epoch, &payload, folds_witness, masks, header).await?;
+    entry.witnessed = frame.witnessed.clone();
+    entry.coordinates = coordinates;
+    Ok(frame)
+}
+
+/// The framed record and the constraints the appender uses to seal its continuing header.
+pub struct PreparedContinuing {
+    pub payload: Vec<u8>,
+    pub header: ContinuingInput,
+    pub folds_witness: bool,
+    pub masks: bool,
+}
+
+pub enum ContinuingInput {
+    Ordinary { time: ContinuingTime, control: Option<rtdb_history::frame_header::ControlCommitment> },
+    Restored(rtdb_history::frame_header::RestoredControlFields),
+}
+
+pub fn prepare_continuing_entry(
+    lsn: Lsn, coordinates: FrameCoordinates, entry: &Entry<Record>, grant_time: Option<Timestamp>, placed: bool,
+) -> Result<PreparedContinuing> {
     let control = coordinates.stream == FrameStream::Control;
     let control_record = matches!(&entry.record, Record::Shard(record) if record.is_control_entry());
     if control != control_record || control && !entry.sections.is_empty() {
@@ -275,8 +281,8 @@ async fn encode_placed_entry(
     let payload = encode_continuing(&entry.record, &entry.sections)?;
     let folds_witness = entry.sections.section(<rtdb_fold_persisted::sections::RootPublish as Schema>::NAME).is_none();
     let header = match restored_control_fields(lsn, coordinates, &entry.sections)? {
-        Some(fields) => HeaderInput::Restored { fields, placed },
-        None => HeaderInput::Continuing {
+        Some(fields) => ContinuingInput::Restored(fields),
+        None => ContinuingInput::Ordinary {
             time: match timed_xact {
                 Some(time) => time,
                 None => match &entry.record {
@@ -284,15 +290,11 @@ async fn encode_placed_entry(
                     Record::Beacon => sections_time(&entry.sections)?,
                 },
             },
-            placed,
             control: control_of(&entry.record),
         },
     };
     let masks = masking(&entry.record)? || sections_masking(&entry.sections)?;
-    let frame = log.frame(lsn, coordinates, entry.epoch, &payload, folds_witness, masks, header).await?;
-    entry.witnessed = frame.witnessed.clone();
-    entry.coordinates = coordinates;
-    Ok(frame)
+    Ok(PreparedContinuing { payload, header, folds_witness, masks })
 }
 
 fn placed_xact_time(

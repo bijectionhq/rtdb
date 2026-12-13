@@ -92,6 +92,7 @@ fn api_harness() -> (Arc<LifecycleApi>, Arc<RecordingDispatcher>, ControlRecords
     ));
     let api = LifecycleApi::new(
         desk.clone(), Pool::new("pool-1"), rtdb_effects::system::wall(), Arc::new(PlaceInPool { desk }), Some(&rtdb_shard_proof::PlacedCutVerifier),
+        &rtdb_shard_proof::PlacedFrameFacts,
     );
     (api, dispatcher, records)
 }

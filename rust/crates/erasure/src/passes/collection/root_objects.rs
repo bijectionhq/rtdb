@@ -32,7 +32,7 @@ use rtdb_fold_persisted::durable_roots::{self, ColdRoot};
 pub(super) async fn retire_root_objects(
     store: &Arc<UnitStore>, retirement: &rtdb_unit_store::retirement::ObjectRetirement,
     domain: &str, names: ObjectNameKey, cache: Arc<PageCache>, db: Uuid,
-    witnessed: Option<Timestamp>, head: &Versioned<Head>,
+    witnessed: Option<Timestamp>, head: &Versioned<Head>, facts: &dyn rtdb_history::frame_facts::FrameFacts,
 ) -> Result<usize> {
     let restorable = RestorableFloor::from_head(head).map_err(rtdb_log::log_error)?;
     let records = CollectionRecords::new(store.as_ref());
@@ -95,7 +95,7 @@ pub(super) async fn retire_root_objects(
         && present_recovery_basis(head, newest)?
         && root_serves_pruned_floor(newest, &catalog, raised.position.min(restorable.position), raised.time).await?
         && rtdb_unit_store::seal_archive::Archive::new(store.as_ref(), domain, db)
-            .home_frame(rtdb_value::coord::Version(raised.position.min(restorable.position)), newest.through).await?.is_some()
+            .signed_floor(rtdb_value::coord::Version(raised.position.min(restorable.position)), newest.through, facts).await?.is_some()
     {
         let materialized_birth = if meta.as_ref().is_some_and(|meta| meta.fork_edge().is_none()) {
             objects.iter().find_map(|(key, root)| matches!(root, ColdRoot::Fork(_)).then(|| key.clone()))

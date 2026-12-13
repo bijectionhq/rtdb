@@ -768,6 +768,7 @@ impl WriterCore {
     }
 
     fn install_committed(&mut self, state: Committed) {
+        let state = state.with_frame_facts(self.db_log.facts());
         // R79 §3.1: a database whose replay folded a `Place` seals every later home frame `PLACED`.
         if state.transactions.head().meta.shard_placement().mark_fold_state().placed_from() > 0 {
             self.db_log.mark_placed();

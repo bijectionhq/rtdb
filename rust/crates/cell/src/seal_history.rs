@@ -71,7 +71,7 @@ impl SealHistory {
         &self, log: &DatabaseLog, version: Version, through: Lsn,
     ) -> rtdb_value::error::Result<Option<SealedFrame>> {
         let archive = Archive::new(self.store.as_ref(), &self.domain, log.database());
-        Ok(archive.home_frame(version, through).await?.filter(|frame| frame.witness.genesis.db.same_database(&log.db)))
+        Ok(archive.signed_floor(version, through, log.facts()).await?.filter(|frame| frame.witness.genesis.db.same_database(&log.db)))
     }
 
     pub(crate) async fn kept_birth(&self, log: &DatabaseLog) -> rtdb_value::error::Result<Option<SealedBirth>> {
@@ -124,7 +124,7 @@ impl SealHistory {
             _ => {}
         }
         let floor = rtdb_log::restorable_floor::RestorableFloor::from_head(&observed.head).map_err(log_error)?;
-        let last = observed.last_restore(&log.db).map_err(log_error)?;
+        let last = observed.last_restore(&log.db)?;
         let mut current = match from_marker {
             None => match &last {
                 Some(last) => Some(last.marker_version()),
@@ -177,7 +177,7 @@ impl SealHistory {
     ///
     /// [`FrameHeader::succession_first`]: rtdb_history::frame_header::FrameHeader::succession_first
     pub(crate) async fn predecessor(&self, log: &DatabaseLog, version: Version) -> Result<Predecessor, HistoryError> {
-        if let Some(restore) = rtdb_unit_store::receipt_seals::restore_marker(self.store.as_ref(), &self.domain, &log.db, version).await? {
+        if let Some(restore) = rtdb_unit_store::receipt_seals::restore_marker(self.store.as_ref(), &self.domain, &log.db, version, log.facts()).await? {
             return Ok(Predecessor::Restored(restore));
         }
         match self.kept_any_birth(log).await? {
@@ -304,7 +304,7 @@ impl SealHistory {
             let floor_lsn = frame.position()?;
             if at < floor_lsn { return Err(HistoryError::Retired(floor_lsn.0)); }
         }
-        if observed.last_restore(&log.db).map_err(log_error)?.is_none() {
+        if observed.last_restore(&log.db)?.is_none() {
             return Ok(());
         }
         let start = (!begins_at_genesis && at != through).then_some(at);
@@ -316,7 +316,7 @@ impl SealHistory {
             if frame.position()? != boundary || !frame.witness.genesis.db.same_database(&log.db) {
                 return Err(HistoryError::Discontinuous);
             }
-            if let Some(mark) = observed.undone_restore(&log.db, frame.version()?).map_err(log_error)? {
+            if let Some(mark) = observed.undone_restore(&log.db, frame.line(log.facts())?.version)? {
                 return Err(HistoryError::Undone(mark));
             }
         }

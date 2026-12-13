@@ -29,6 +29,8 @@ impl EvidenceTag {
     pub const PLACEMENT_MARK: Self = Self(4);
     /// A placed custody dependency at the accompanying cut.
     pub const CUSTODY_EDEP: Self = Self(5);
+    /// An admitted Exact Applied frame awaiting comparison with the roster.
+    pub const APPLIED_FRAME: Self = Self(6);
 
     pub const fn get(self) -> u16 { self.0 }
 }

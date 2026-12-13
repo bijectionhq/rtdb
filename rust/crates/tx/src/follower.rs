@@ -50,6 +50,7 @@ impl Follower {
         catalogs: Catalogs,
         receipt_retention: Duration,
     ) -> Self {
+        let committed = committed.with_frame_facts(db_log.facts());
         Self {
             db_log,
             catalogs,

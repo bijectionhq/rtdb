@@ -471,7 +471,7 @@ impl LogShardDatabases {
             {
                 continue;
             }
-            let version = frame.version()?;
+            let version = frame.line(&rtdb_shard_proof::PlacedFrameFacts)?.version;
             if version < floor.first_version { break; }
             if version > through { continue; }
             if let Some(after) = timed_after {
@@ -783,7 +783,7 @@ impl ShardDatabases for LogShardDatabases {
                 let Some(frame) = read(Lsn(at)).await? else { continue };
                 let header = &frame.frame.opening.header;
                 if header.coordinates().stream != FrameStream::Control { continue; }
-                let version = frame.version()?;
+                let version = frame.line(&rtdb_shard_proof::PlacedFrameFacts)?.version;
                 if version < from { break; }
                 if version <= through && header.control().is_some_and(|control| control.kind == ControlKind::Mark && control.digest == digest) {
                     return as_certificate_frame(frame).map(Some);
@@ -1067,7 +1067,7 @@ mod tests {
                 Placement::Static(self.keepers.members()), self.cell_id.clone(), pool.clone(),
                 self.keepers.quiet_ms(), LogConfig::new(Duration::from_millis(self.keepers.quiet_ms())), self.keepers.identities(),
                 self.keys.clone(), Arc::new(NoRoots),
-            ).unwrap();
+            ).unwrap().with_frame_facts(&rtdb_shard_proof::PlacedFrameFacts);
             PoolLog::new(tier.log().unwrap(), self.keepers.identities(), CellLimits::TEST_DEFAULT, Scope { cell: self.cell_id.clone(), pool })
                 .with_scoped_heads(tier.scoped_heads())
         }

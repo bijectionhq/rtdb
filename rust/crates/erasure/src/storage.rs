@@ -65,6 +65,7 @@ pub struct ErasureOptions {
 /// Passive storage handle for collection, disposal, and physical erasure passes.
 #[derive(Clone)]
 pub struct ErasureStorage {
+    frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
     domain: StorageDomain,
     store: Arc<UnitStore>,
     keys: Arc<dyn KeyService>,
@@ -95,6 +96,7 @@ impl ErasureStorage {
         object_retirement: ObjectRetirement,
     ) -> Self {
         Self {
+            frame_facts: &rtdb_history::frame_facts::AlignedFacts,
             domain,
             store,
             keys,
@@ -114,6 +116,15 @@ impl ErasureStorage {
     pub fn with_settlement_inputs(mut self, inputs: Arc<dyn SettlementInputs>) -> Self {
         self.settlement_inputs = Some(inputs);
         self
+    }
+
+    pub fn with_frame_facts(mut self, facts: &'static dyn rtdb_history::frame_facts::FrameFacts) -> Self {
+        self.frame_facts = facts;
+        self
+    }
+
+    pub(crate) fn frame_facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts {
+        self.frame_facts
     }
 
     pub(crate) async fn after_settlement_input(&self, issuer: Uuid, erase: u64, retired_anchors: Option<&BTreeSet<UnitAnchorKey>>) -> Result<()> {

@@ -110,6 +110,7 @@ impl LogkeeperLogs {
         verifier: Arc<dyn IdentityVerifier>,
         segment_keys: Arc<dyn SegmentKeys>,
         recovery_history: Option<RecoveryHistory>,
+        frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
         effects: &Effects,
     ) -> Result<Arc<Self>> {
         let KeeperBoundary { port, placement } = keepers;
@@ -189,6 +190,7 @@ impl LogkeeperLogs {
             Arc::clone(&parent_roots) as Arc<dyn RootFetch>,
         )
         .map_err(|refusal| Anomaly::from_code(crate::errors::LOG_TIER_INPUT, refusal.to_string()))?
+        .with_frame_facts(frame_facts)
         .with_feed_key_lookup(Arc::new(BirthFeedKeys::new(feed_keys.clone())))
         .with_root_time(cold_root_time);
         let tier = Arc::new(tier);

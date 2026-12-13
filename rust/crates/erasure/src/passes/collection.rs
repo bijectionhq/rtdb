@@ -389,6 +389,7 @@ fn db_root(db: Uuid, through: u64, digest: [u8; 32]) -> DbRoot { DbRoot { db, ro
 
 async fn archive_floor_bound(
     archive: &rtdb_unit_store::seal_archive::Archive<'_>, head: Option<&Versioned<Head>>,
+    facts: &dyn rtdb_history::frame_facts::FrameFacts,
 ) -> Result<Option<Lsn>> {
     let Some(head) = head else { return Ok(None); };
     if let Some(at) = RestorableFloor::recorded_lsn(head).map_err(rtdb_log::log_error)? {
@@ -397,7 +398,7 @@ async fn archive_floor_bound(
     let floor = RestorableFloor::from_head(head).map_err(rtdb_log::log_error)?;
     if floor.position == 0 { return Ok(None); }
     // Older annexes carry only the version. An archived opening can authenticate the physical boundary.
-    let frame = archive.home_frame(rtdb_value::coord::Version(floor.position), head.value.recorded()).await?;
+    let frame = archive.signed_floor(rtdb_value::coord::Version(floor.position), head.value.recorded(), facts).await?;
     frame.map(|frame| frame.position()).transpose()
 }
 
@@ -739,7 +740,7 @@ impl Reclamation<'_> {
             if candidate.position > floor.position {
                 let archive = rtdb_unit_store::seal_archive::Archive::new(self.storage.store().as_ref(), self.storage.domain_name(), db);
                 // The floor's signed home frame gives the physical boundary the raise is judged at (engine audit A9).
-                let Some(frame) = archive.home_frame(rtdb_value::coord::Version(candidate.position), observed.head.value.recorded()).await? else {
+                let Some(frame) = archive.signed_floor(rtdb_value::coord::Version(candidate.position), observed.head.value.recorded(), self.storage.frame_facts()).await? else {
                     return Err(Anomaly::from_code(crate::errors::SEAL_UNAVAILABLE,
                         "The parked floor's Exact seal is unavailable"));
                 };
@@ -870,7 +871,7 @@ impl Reclamation<'_> {
             let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
             collected.deleted += root_objects::retire_root_objects(
                 self.storage.store(), self.storage.object_retirement(), self.storage.domain_name(),
-                self.storage.object_names(db).await?, cache, db, self.witnessed_lower(db).await, head,
+                self.storage.object_names(db).await?, cache, db, self.witnessed_lower(db).await, head, self.storage.frame_facts(),
             ).await?;
         }
         Ok(collected)
@@ -1208,7 +1209,7 @@ impl Reclamation<'_> {
         let registered = collection.registered_epoch(db).await?;
         let has_live_roots = collection.has_registered_root(db).await?;
         let archive = rtdb_unit_store::seal_archive::Archive::new(store, self.storage.domain_name(), db);
-        let archive_floor = archive_floor_bound(&archive, head).await?.unwrap_or(Lsn(0));
+        let archive_floor = archive_floor_bound(&archive, head, self.storage.frame_facts()).await?.unwrap_or(Lsn(0));
         let mut expired: BTreeSet<_> = archive.retired(archive_floor).await?.into_iter().collect();
         expired.extend(tags.keys().filter(|key| archive.expired_upload(key, archive_floor)).cloned());
         let mut active_erases = BTreeSet::new();

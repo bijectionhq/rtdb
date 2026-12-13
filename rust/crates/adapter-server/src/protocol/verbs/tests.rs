@@ -35,7 +35,7 @@ where
     F: Future<Output = Outcome<SubmitResult>> + Send + 'static,
 {
     let requests = requests.into_iter().collect::<Vec<_>>();
-    let mut session = verbs::SubmitSession::new(writer);
+    let mut session = verbs::SubmitSession::new(writer, None);
     try_stream! {
         for request in requests {
             let wire_bytes = request.encoded_len();
@@ -471,18 +471,18 @@ fn an_applied_receipt_sealed_below_its_cut_is_refused() {
         escrow: None,
         xact_opening: None,
     };
-    assert!(data::applied(&applied(3), &DATABASE).is_ok());
-    assert!(data::applied(&applied(4), &DATABASE).is_ok(), "a covering seal of a later batch end");
+    assert!(data::applied(&applied(3), &DATABASE, None).is_ok());
+    assert!(data::applied(&applied(4), &DATABASE, None).is_ok(), "a covering seal of a later batch end");
     let exact = |last: u64| {
         let mut applied = applied(last);
         applied.sealed.as_mut().unwrap().kind = proto::SealKind::Exact.into();
         applied
     };
-    assert!(data::applied(&exact(3), &DATABASE).is_err(), "an exact seal comes with its frame's proof");
-    assert!(data::applied(&applied(2), &DATABASE).is_err(), "a seal of a batch end below the cut does not cover it");
+    assert!(data::applied(&exact(3), &DATABASE, None).is_err(), "an exact seal comes with its frame's proof");
+    assert!(data::applied(&applied(2), &DATABASE, None).is_err(), "a seal of a batch end below the cut does not cover it");
     let mut other = applied(3);
     other.sealed.as_mut().unwrap().segment_id = Bytes::from_static(&[0; 16]);
-    assert!(data::applied(&other, &DATABASE).is_err(), "the genesis digests to the segment id it names");
+    assert!(data::applied(&other, &DATABASE, None).is_err(), "the genesis digests to the segment id it names");
 }
 
 #[test]
@@ -511,35 +511,35 @@ fn an_applied_exact_seal_carries_the_inclusion_proof_of_the_submits_own_frame() 
 
     for at in 1..=3 {
         let own = applied(timed(at, at as i64), sealed_frame(signer, genesis, 0, 3, at, 0));
-        assert!(data::applied(&own, &DATABASE).is_ok(), "frame {at} of a three-frame group's batch");
+        assert!(data::applied(&own, &DATABASE, None).is_ok(), "frame {at} of a three-frame group's batch");
     }
-    assert!(data::applied(&applied(timed(2, 2), sealed_frame(signer, genesis, 0, 3, 3, 0)), &DATABASE).is_err(),
+    assert!(data::applied(&applied(timed(2, 2), sealed_frame(signer, genesis, 0, 3, 3, 0)), &DATABASE, None).is_err(),
         "a neighbour's frame in the same batch is not the submit's own");
-    assert!(data::applied(&applied(timed(2, 7), sealed_frame(signer, genesis, 0, 3, 2, 0)), &DATABASE).is_err(),
+    assert!(data::applied(&applied(timed(2, 7), sealed_frame(signer, genesis, 0, 3, 2, 0)), &DATABASE, None).is_err(),
         "the frame's header carries the cut's time");
-    assert!(data::applied(&applied(timed(12, 12), sealed_frame(signer, genesis, 0, 3, 2, 10)), &DATABASE).is_ok(),
+    assert!(data::applied(&applied(timed(12, 12), sealed_frame(signer, genesis, 0, 3, 2, 10)), &DATABASE, None).is_ok(),
         "the cut is the frame's version through its coordinates, not its log position");
-    assert!(data::applied(&applied(timed(2, 12), sealed_frame(signer, genesis, 0, 3, 2, 10)), &DATABASE).is_err(),
+    assert!(data::applied(&applied(timed(2, 12), sealed_frame(signer, genesis, 0, 3, 2, 10)), &DATABASE, None).is_err(),
         "a frame's log position is not its version under an offset");
 
     let mut forged = applied(timed(2, 2), sealed_frame(signer, genesis, 0, 3, 2, 0));
     forged.frame.as_mut().unwrap().record_leaf = Bytes::from_static(&[0; 32]);
-    assert!(data::applied(&forged, &DATABASE).is_err(), "the opening is the one the batch's root commits to");
+    assert!(data::applied(&forged, &DATABASE, None).is_err(), "the opening is the one the batch's root commits to");
     let mut moved = applied(timed(2, 2), sealed_frame(signer, genesis, 0, 3, 2, 0));
     moved.frame.as_mut().unwrap().batch_index = 0;
-    assert!(data::applied(&moved, &DATABASE).is_err(), "the path names the frame's own index");
+    assert!(data::applied(&moved, &DATABASE, None).is_err(), "the path names the frame's own index");
     let mut other_batch = applied(timed(2, 2), sealed_frame(signer, genesis, 0, 3, 2, 0));
     let (signed_elsewhere, _) = sealed_frame(signer, genesis, 0, 2, 2, 0);
     other_batch.sealed = Some(signed_elsewhere);
-    assert!(data::applied(&other_batch, &DATABASE).is_err(), "the proof opens under the seal it is sent with");
+    assert!(data::applied(&other_batch, &DATABASE, None).is_err(), "the proof opens under the seal it is sent with");
 
     let mut unproven = applied(timed(2, 2), sealed_frame(signer, genesis, 0, 3, 2, 0));
     unproven.frame = None;
-    assert!(data::applied(&unproven, &DATABASE).is_err(), "an Exact seal never comes without its frame's proof");
+    assert!(data::applied(&unproven, &DATABASE, None).is_err(), "an Exact seal never comes without its frame's proof");
     let mut covering = applied(timed(3, 3), sealed_frame(signer, genesis, 0, 3, 3, 0));
     let chain = logkeeper_contract::chain_base(genesis.id());
     covering.sealed = Some(crate::protocol::seal_evidence::seal_evidence(genesis, Some(&seal(signer, genesis, 0, 3, chain, chain, 3)), proto::SealKind::Covering));
-    assert!(data::applied(&covering, &DATABASE).is_err(), "a covering seal carries no frame proof");
+    assert!(data::applied(&covering, &DATABASE, None).is_err(), "a covering seal carries no frame proof");
 }
 
 #[tokio::test]
@@ -1100,7 +1100,7 @@ async fn adapter_submit_reply_carries_the_refusal_site_with_its_original_reason(
     let writer = WriterBinding {
         database: BOUND, db_log: LogId::of(BOUND), epoch: WriterEpoch(1),
     };
-    let mut session = SubmitSession::new(Ok(writer));
+    let mut session = SubmitSession::new(Ok(writer), None);
     for (site, wire) in [
         (SubmitSite::Condition, proto::SubmitSite::Condition),
         (SubmitSite::Primary, proto::SubmitSite::Primary),
@@ -1144,12 +1144,12 @@ fn adapter_contract_applied_receipt_requires_time_and_frame_digest() {
         escrow: None,
         xact_opening: None,
     };
-    assert!(data::applied(&applied, &DATABASE).is_ok());
+    assert!(data::applied(&applied, &DATABASE, None).is_ok());
     let mut untimed = applied.clone();
     untimed.cut.as_mut().unwrap().time_micros = None;
-    assert!(data::applied(&untimed, &DATABASE).is_err());
+    assert!(data::applied(&untimed, &DATABASE, None).is_err());
     applied.batch_digest = Bytes::new();
-    assert!(data::applied(&applied, &DATABASE).is_err());
+    assert!(data::applied(&applied, &DATABASE, None).is_err());
 }
 
 /// What a scripted chain grants an interest: every place or only named ones, until when.
@@ -2646,9 +2646,9 @@ fn a_heads_read_names_each_database_once_and_is_answered_in_its_order() {
     assert!(crate::cell::decode::DecodedHeadsRequest::try_from(&request(vec![head_query(1), head_query(1)])).is_err(), "a database named twice");
     assert!(crate::cell::decode::DecodedHeadsRequest::try_from(&request((0..=directory::MAX_HEADS).map(|_| head_query(1)).collect())).is_err(), "past the most one read names");
     let asked = request(vec![head_query(1), head_query(2)]);
-    assert!(directory::head_evidence(&asked, &[parked(1), parked(2)], Some(&rtdb_shard_proof::PlacedCutVerifier)).is_ok());
-    assert!(directory::head_evidence(&asked, &[parked(2), parked(1)], Some(&rtdb_shard_proof::PlacedCutVerifier)).is_err(), "out of order");
-    assert!(directory::head_evidence(&asked, &[parked(1)], Some(&rtdb_shard_proof::PlacedCutVerifier)).is_err(), "one evidence per query");
+    assert!(directory::head_evidence(&asked, &[parked(1), parked(2)], Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_ok());
+    assert!(directory::head_evidence(&asked, &[parked(2), parked(1)], Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err(), "out of order");
+    assert!(directory::head_evidence(&asked, &[parked(1)], Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err(), "one evidence per query");
 }
 
 #[test]
@@ -2656,9 +2656,9 @@ fn a_parked_head_refuses_missing_floor_evidence_and_accepts_an_annex_only_versio
     let request = proto::HeadsRequest { databases: vec![head_query(1)], writer_epoch: None };
     let mut evidence = parked(1);
     evidence.version = 2;
-    assert!(directory::head_evidence(&request, std::slice::from_ref(&evidence), Some(&rtdb_shard_proof::PlacedCutVerifier)).is_ok());
+    assert!(directory::head_evidence(&request, std::slice::from_ref(&evidence), Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_ok());
     evidence.restorable_floor = None;
-    assert!(directory::head_evidence(&request, &[evidence], Some(&rtdb_shard_proof::PlacedCutVerifier)).is_err());
+    assert!(directory::head_evidence(&request, &[evidence], Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
 }
 
 #[test]
@@ -2675,13 +2675,13 @@ fn heads_refuses_a_missing_or_mismatched_fork_floor() {
         evidence: Some(Evidence::ForkBirth(crate::protocol::seal_evidence::tests::birth_evidence([1; 16], [2; 16], 7, Some(70), None))),
         exact_frame: None,
     });
-    assert!(directory::head_evidence(&request, std::slice::from_ref(&evidence), Some(&rtdb_shard_proof::PlacedCutVerifier)).is_ok());
+    assert!(directory::head_evidence(&request, std::slice::from_ref(&evidence), Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_ok());
     let mut changed = evidence.clone();
     changed.restorable_floor.as_mut().unwrap().cut.as_mut().unwrap().position = 6;
-    assert!(directory::head_evidence(&request, &[changed], Some(&rtdb_shard_proof::PlacedCutVerifier)).is_err());
+    assert!(directory::head_evidence(&request, &[changed], Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
     evidence.restorable_floor = None;
     let legacy = proto::HeadEvidence::decode(evidence.encode_to_vec().as_slice()).unwrap();
-    assert!(directory::head_evidence(&request, &[legacy], Some(&rtdb_shard_proof::PlacedCutVerifier)).is_err());
+    assert!(directory::head_evidence(&request, &[legacy], Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
 }
 
 #[test]
@@ -2692,7 +2692,7 @@ fn heads_validates_created_birth_evidence_and_refuses_mismatches() {
     evidence.scope.as_mut().unwrap().r#ref.as_mut().unwrap().writer_epoch = 2;
     let created = crate::protocol::seal_evidence::tests::created_birth_evidence([1; 16], 2, "p", "c");
     evidence.birth = Some(proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Created(created)) });
-    assert!(directory::head_evidence(&request, std::slice::from_ref(&evidence), Some(&rtdb_shard_proof::PlacedCutVerifier)).is_ok());
+    assert!(directory::head_evidence(&request, std::slice::from_ref(&evidence), Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_ok());
 
     let mut wrong_db = evidence.clone();
     wrong_db.birth = Some(proto::BirthEvidence {
@@ -2700,7 +2700,7 @@ fn heads_validates_created_birth_evidence_and_refuses_mismatches() {
             crate::protocol::seal_evidence::tests::created_birth_evidence([2; 16], 2, "p", "c"),
         )),
     });
-    assert!(directory::head_evidence(&request, &[wrong_db], Some(&rtdb_shard_proof::PlacedCutVerifier)).is_err());
+    assert!(directory::head_evidence(&request, &[wrong_db], Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
 
     let mut wrong_cell = evidence.clone();
     wrong_cell.birth = Some(proto::BirthEvidence {
@@ -2708,7 +2708,7 @@ fn heads_validates_created_birth_evidence_and_refuses_mismatches() {
             crate::protocol::seal_evidence::tests::created_birth_evidence([1; 16], 2, "p", "other"),
         )),
     });
-    assert!(directory::head_evidence(&request, &[wrong_cell], Some(&rtdb_shard_proof::PlacedCutVerifier)).is_err());
+    assert!(directory::head_evidence(&request, &[wrong_cell], Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
 }
 
 #[test]
@@ -2734,7 +2734,7 @@ fn heads_validation_refuses_the_reserved_retired_head_tag() {
 
     assert!(reply.head.is_none());
     let request = proto::HeadsRequest { databases: vec![head_query(1)], writer_epoch: None };
-    assert!(directory::head_evidence(&request, &[reply], Some(&rtdb_shard_proof::PlacedCutVerifier)).is_err());
+    assert!(directory::head_evidence(&request, &[reply], Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
 }
 
 #[test]
@@ -3078,9 +3078,9 @@ async fn undone_read_refusal_sets_not_applied_and_validates_bounds_and_head_last
         ..Default::default()
     };
     let asked = proto::HeadsRequest { databases: vec![head_query(1)], writer_epoch: None };
-    assert!(directory::head_evidence(&asked, &[refused_head.clone()], Some(&rtdb_shard_proof::PlacedCutVerifier)).is_ok());
+    assert!(directory::head_evidence(&asked, &[refused_head.clone()], Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_ok());
     refused_head.last_restore = Some(proto::LastRestoreEvidence::default());
-    assert!(directory::head_evidence(&asked, &[refused_head], Some(&rtdb_shard_proof::PlacedCutVerifier)).is_err());
+    assert!(directory::head_evidence(&asked, &[refused_head], Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
 }
 
 #[test]

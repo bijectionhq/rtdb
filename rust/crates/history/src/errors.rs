@@ -14,6 +14,8 @@ pub const INVALID_RESTORE: Code = Code::new("rtdb.history/invalid-restore", Kind
 pub const MISSING_SNAPSHOT: Code = Code::new("rtdb.history/missing-snapshot", Kind::Incorrect(IncorrectKind::Invalid));
 pub const SPLIT_FILTER: Code = Code::new("rtdb/split-filter", Kind::Fault(FaultKind::Internal));
 pub const FRAME_HEADER: Code = Code::new("rtdb.adapter/frame-header", Kind::Fault(FaultKind::Internal));
+pub const FRAME_EXTENSION_UNSUPPORTED: Code =
+    Code::new("rtdb/frame-extension-unsupported", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const SHARD_FRAME_UNSUPPORTED: Code = Code::new("rtdb/shard-frame-unsupported", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const STREAM_MISALIGNED: Code = Code::new("rtdb/stream-misaligned", Kind::Fault(FaultKind::Internal));
 pub const VERSION_UNMAPPED: Code = Code::new("rtdb/version-unmapped", Kind::Fault(FaultKind::Internal));

@@ -534,15 +534,15 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
         local_compaction, agent, history_policy, pool_class, max_nodes, follower_read_target, database_runtime: runtime_options,
     } = sections;
     let registers = Registers::new(store.clone());
+    let runtime = database_runtime::install();
     let logs = LogkeeperLogs::over(&identity, &domain.storage.domain, log, heads, registers.control_records(), limits, scale, keeper_verifier, segment_keys,
-        domain.storage.recovery_history.clone(), &effects)?;
+        domain.storage.recovery_history.clone(), runtime.frame_facts(), &effects)?;
     if let Err(error) = logs.refresh_keepers().await {
         tracing::warn!(code = %error.code.name, "The keeper hints could not be read at startup; the node retries before placing a segment");
     }
     let pool = rtdb_cell::peer::own_pool(&identity.scope())?;
     let lifecycle_logs = logs.lifecycle_logs();
     let own_log = lifecycle_logs.pools.of(&pool).await?;
-    let runtime = database_runtime::install();
     let extension = runtime.connect_node(PoolRuntime {
         network: &network, identity: &identity, registers: &registers, log: &own_log, pool: &pool, effects: &effects,
     }, runtime_options)?;
@@ -551,7 +551,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
         rtdb_store::register::Cell::new(identity.scope().cell.to_string()),
     );
     let owner_feed_home = extension.as_ref().and_then(|extension| extension.attach_head_access(&access));
-    let heads = rtdb_adapter_server::cell::heads::route::NodeHeads::new(access, owner_feed_home, runtime.cut_verifier());
+    let heads = rtdb_adapter_server::cell::heads::route::NodeHeads::new(access, owner_feed_home, runtime.cut_verifier(), runtime.frame_facts());
     configuration = configuration.with_adapter_heads(Arc::clone(&heads));
     configuration.trust_roots = Some(heads.clone());
     let pool_limits = rtdb_cell::pool_envelope::PoolLimits {
@@ -659,7 +659,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         Arc::clone(effects.wall()),
     ));
     let lifecycle = Arc::new(PoolLifecycle::new(
-        desk, pool.clone(), Arc::clone(effects.wall()), control_lifecycle.clone(), settings.runtime.cut_verifier(),
+        desk, pool.clone(), Arc::clone(effects.wall()), control_lifecycle.clone(), settings.runtime.cut_verifier(), settings.runtime.frame_facts(),
     ));
     settings.configuration = settings.configuration.with_adapter_lifecycle(lifecycle.clone());
     let placed = HostedOptions { pool_data: Some(pool_data), control_lifecycle: Some(control_lifecycle), key_home: Some(Arc::clone(&domain.storage.key_home)), ..Default::default() };

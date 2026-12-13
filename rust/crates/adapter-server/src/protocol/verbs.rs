@@ -57,6 +57,7 @@ pub struct Answered<R> {
 pub struct SubmitSession {
     writer: Outcome<WriterBinding>,
     carried_genesis: Option<Bytes>,
+    verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
 }
 
 /// One submit's reply, whether it was handed to the writer, and whether the session ends after it.
@@ -68,8 +69,10 @@ pub struct Submitted {
 
 impl SubmitSession {
     /// The session bound to the writer captured at its admission.
-    pub fn new(writer: Outcome<WriterBinding>) -> Self {
-        Self { writer, carried_genesis: None }
+    pub fn new(
+        writer: Outcome<WriterBinding>, verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
+    ) -> Self {
+        Self { writer, carried_genesis: None, verifier }
     }
 
     /// Answer one submit of the session in request order. The writer confirms the binding at the ordered append.
@@ -102,7 +105,7 @@ impl SubmitSession {
         let mut outcome = (|| -> Result<Outcome, Status> {
             Ok(match resolved {
                 Ok(SubmitResult::Applied(mut applied)) => {
-                    data::applied(&applied, &database)?;
+                    data::applied(&applied, &database, self.verifier)?;
                     fields::seal_kind(applied.sealed.as_ref(), seal_kind)?;
                     if let Some(sealed) = applied.sealed.as_mut().filter(|sealed| sealed.kind() == proto::SealKind::Covering) {
                         match carried_genesis.as_ref() == Some(&sealed.segment_id) {
@@ -1173,7 +1176,7 @@ pub async fn heads(backend: &BoundHeads, request: proto::HeadsRequest) -> Result
     let decoded = DecodedHeadsRequest::try_from(&request)?;
     let outcome = match backend.heads(decoded.queries).await {
         Ok(heads) => {
-            directory::head_evidence(&request, &heads, backend.cut_verifier())?;
+            directory::head_evidence(&request, &heads, backend.cut_verifier(), backend.frame_facts())?;
             Outcome::Read(proto::HeadsRead { heads })
         }
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Heads, reason, true)),
@@ -1385,7 +1388,7 @@ pub async fn restore_chain(
     let decoded = DecodedRestoreChain::try_from(request)?;
     let outcome = match backend.restore_chain(decoded).await {
         Ok(page) => {
-            directory::restore_chain_reply(decoded, &page, backend.cut_verifier())?;
+            directory::restore_chain_reply(decoded, &page, backend.cut_verifier(), backend.frame_facts())?;
             Outcome::Page(page)
         }
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RestoreChain, reason, true)),
@@ -1734,7 +1737,7 @@ pub async fn restore(backend: &BoundLifecycle, request: proto::RestoreRequest) -
             let (scope, target, keeps) = (decoded.scope, decoded.target, decoded.keep_name.is_some());
             let result = backend.restore(decoded).await;
             if let Ok(done) = &result {
-                lifecycle::restore_done(done, scope, target, keeps, backend.cut_verifier()).map_err(post)?;
+                lifecycle::restore_done(done, scope, target, keeps, backend.cut_verifier(), backend.frame_facts()).map_err(post)?;
             }
             (scope.database_id.0, result)
         }

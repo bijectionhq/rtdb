@@ -134,6 +134,10 @@ impl BoundLifecycle {
         self.api.cut_verifier()
     }
 
+    pub(crate) fn frame_facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts {
+        self.api.frame_facts
+    }
+
     fn admit(&self, verb: Verb) -> Reply<()> {
         let needed = match verb {
             Verb::Create => AccessVerb::Create,
@@ -249,8 +253,9 @@ impl PoolLifecycle {
     pub fn new(
         desk: Arc<LifecycleDesk>, pool: Pool, wall: Arc<dyn WallClock>, placement: Arc<dyn BirthPlacement>,
         cut_verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
+        frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
     ) -> Self {
-        Self { api: LifecycleApi::new(desk, pool.clone(), Arc::clone(&wall), placement, cut_verifier), pool, wall }
+        Self { api: LifecycleApi::new(desk, pool.clone(), Arc::clone(&wall), placement, cut_verifier, frame_facts), pool, wall }
     }
 }
 

@@ -164,6 +164,7 @@ pub struct SegmentLog {
     seat: Option<SeatedLog>,
     protection: Option<Arc<dyn commitment::RecordProtection>>,
     frame_extension: Option<&'static dyn rtdb_history::FrameExtension>,
+    frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
     fork_birth: Option<(rtdb_history::lineage::ForkedBirth, Option<Bytes>)>,
     /// R79 §3.1 `PLACED`: whether a `Place` precedes the next home frame in this log. Set once the writer's replay finds the
     /// database placed, or a `Place` frame of this log is sealed; never cleared, so every later home frame carries it.
@@ -329,7 +330,17 @@ pub struct Framed {
 
 impl SegmentLog {
     pub fn new(database: Uuid) -> Self {
-        Self { database, tail: Arc::default(), seat: None, protection: None, frame_extension: None, fork_birth: None, placed: Arc::default() }
+        Self { database, tail: Arc::default(), seat: None, protection: None, frame_extension: None,
+            frame_facts: &rtdb_history::frame_facts::AlignedFacts, fork_birth: None, placed: Arc::default() }
+    }
+
+    pub fn with_frame_facts(self, frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts) -> Self {
+        Self { frame_facts, ..self }
+    }
+
+    pub fn facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts {
+        self.seat.as_ref().and_then(|seat| seat.log.scoped_heads.as_ref())
+            .map_or(self.frame_facts, |registers| registers.facts)
     }
 
     /// R79 §3.1: whether a `Place` precedes the next home frame this log seals.
@@ -659,6 +670,16 @@ impl SegmentLog {
             _ => Vec::new(),
         };
         PreparedPlain::new(epoch, record, witnessed)
+    }
+
+    /// Seals prepared plaintext using the appender's address and signed header builder.
+    pub async fn seal_prepared(
+        &self, at: Lsn, address: rtdb_history::frame_header::FrameAddress, plain: PreparedPlain,
+        masking: bool, header: commitment::SealHeader<'_>,
+    ) -> Result<PreparedFrame> {
+        let protection = self.protection.as_ref().ok_or_else(crate::no_writer)?;
+        let (opening, ciphertext, restore) = protection.seal(at, address, header, plain.bytes()).await?;
+        plain.finish_frame(opening, ciphertext, restore, masking)
     }
 
     async fn seal_plain(

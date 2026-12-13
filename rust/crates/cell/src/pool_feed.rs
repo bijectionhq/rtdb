@@ -35,7 +35,6 @@ use logkeeper_contract::{
     SegmentGenesis, SegmentRef, chain_base, root_digest,
 };
 use rtdb_log::feed_key::FeedInterval;
-use rtdb_history::frame_header::FrameHeader;
 use rtdb_log::head_annex::HeadAnnex;
 pub use rtdb_log::scoped_head::HeadObservation;
 use rtdb_log::segment_continuity::{ContinuityRefusal, SegmentContinuation};
@@ -1018,7 +1017,7 @@ impl PoolFeedVerifier {
         let invalid = || Anomaly::from_code(rtdb_writer::errors::RESTORE_EVIDENCE, "A restore feed entry lacks its parked cut");
         let Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, chain, .. }, .. }) = &observed.head.value else { return Err(invalid()) };
         let frame = observed.cut.frame_digest.ok_or_else(invalid)?;
-        rtdb_writer::RecordedRestore::from_feed(detail, address, observed.writer_epoch, *through, *chain, frame)
+        rtdb_writer::RecordedRestore::from_feed(detail, address, observed.writer_epoch, *through, *chain, frame, observed.facts())
     }
 
     pub async fn time_at(&self, genesis: &SegmentGenesis, before: Lsn, at: Lsn) -> Result<WatchTime> {
@@ -1045,9 +1044,7 @@ impl PoolFeedVerifier {
             for (at, record) in records.iter().rev() {
                 let batch = log.segments.plain_batch(&segment, *at).await.map_err(rtdb_log::log_anomaly)?;
                 let frame = rtdb_log::segment_log::commitment::verify_opening(&segment, *at, record, &batch)?;
-                if let FrameHeader::Continuing(header) = &frame.opening.header
-                    && let Some(time) = header.system_time()
-                {
+                if let rtdb_history::frame_facts::FrameClock::Batch(time) = log.facts().clock(&frame)? {
                     return Ok(WatchTime::Batch(time.0));
                 }
             }

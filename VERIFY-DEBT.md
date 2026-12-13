@@ -5484,3 +5484,13 @@ Each row names a commit whose `Verify:` trailer cites removed crates or tests; t
 - Rust tests written and unrun under the implementation-only lane. Target `rtdb-adapter-api` evidence and retired wire, `rtdb-adapter-server` request decode and refusal relay, `rtdb-fold-persisted` custody history, birth root and erase ledger, `rtdb-format` Adopted, `rtdb-tx` ordered request and Xact share, `rtdb-shard` pinned observations and Publish, `rtdb-writer` scoped erase and stamped head restore, and the hosted flight and lifecycle regressions.
 - Recheck PO-1 with the existing transaction section IDs and `n1_frames_keyring_names_and_units_equal_the_pre_shard_build` golden.
 - The vocabulary advisory remains owed because it invokes Cargo metadata.
+
+## Frame-header seam F2/F3 draft
+
+- `cargo test --locked -p rtdb-shard-proof frame::tests`
+- `cargo test --locked -p rtdb-log sealed_frame`
+- `cargo test --locked -p rtdb-tx restore_proof`
+- `cargo test --locked -p rtdb-adapter-server adapter_contract_applied`
+- `cargo test --locked -p rtdb-host a_fork_at_a_past_cut`
+- `dev/lint-vocabulary.sh` (invokes Cargo).
+- `python3 verification/rtdb/shell_gate.py --selftest` (creates and deletes fixtures).

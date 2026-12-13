@@ -1108,11 +1108,8 @@ impl HomeLog for SegmentHomeLog {
                 coordinates: frame.coordinates,
             };
             // R87 X.19, XT-TIME: a Held or holder terminal is sealed at its reserved slot's granted time.
-            let prepared = match (frame.time, frame.placement) {
-                (Some(time), _) => self.db_log.encode_timed_xact(at, frame.coordinates, &mut entry, time).await?,
-                (None, FramePlacement::BeforeFirstPlace) => self.db_log.encode_before_first_place(at, frame.coordinates, &mut entry).await?,
-                (None, FramePlacement::Placed) => self.db_log.encode_placed(at, frame.coordinates, &mut entry).await?,
-            };
+            let placed = frame.time.is_some() || matches!(frame.placement, FramePlacement::Placed);
+            let prepared = crate::write::appender::append_frame(&self.db_log, at, frame.coordinates, &mut entry, frame.time, placed).await?;
             carried = entry.witnessed.iter().map(|folded| Timestamp(folded.interval().lo)).chain(carried).max();
             records.push((at, prepared.record));
             at = next(at)?;

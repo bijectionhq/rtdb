@@ -188,7 +188,7 @@ impl HeadAccess {
         let observed = head_evidence::observe(&logs, db).await?;
         self.ended_or_moved(&here, db, &observed.head).await?;
         let own = own_floor(&observed, &log)?;
-        let live_marker = observed.last_restore(&log.db).map_err(keeper_refusal)?
+        let live_marker = observed.last_restore(&log.db)?
             .map(|latest| latest.marker_position());
 
         let mut restores = Vec::new();

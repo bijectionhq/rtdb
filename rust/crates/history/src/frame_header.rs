@@ -146,6 +146,11 @@ impl RestoredRecordOpening {
         Ok(self.fields.valid() && self.digest()? == digest)
     }
 
+    pub fn verifies_commitment(&self, commitment: &crate::frame_facts::RestoreCommitment) -> Result<bool> {
+        Ok(commitment.at == self.fields.marker_position && commitment.version == self.fields.marker_version
+            && self.verifies_digest(commitment.digest)?)
+    }
+
     pub fn verifies(&self, header: &FrameHeader) -> Result<bool> {
         if !self.fields.valid() || !matches!(header, FrameHeader::Continuing(next) if next.time == ContinuingTime::Untimed) {
             return Ok(false);
@@ -442,6 +447,12 @@ impl ContinuingHeader {
 }
 
 impl FrameHeader {
+    /// Whether this opening requires the frame extension's interpreter.
+    pub fn requires_extension(&self) -> bool {
+        self.placed() || self.control().is_some() || self.coordinates().require_aligned().is_err()
+            || matches!(self, Self::Continuing(next) if matches!(next.time, ContinuingTime::Pending(_) | ContinuingTime::Terminal(_)))
+    }
+
     /// Shortest encoded `FrameHeader::Continuing` (version, variant, hiding digest, zero flags).
     pub const MIN_CONTINUING_BYTES: usize = 1 + 1 + 16 + 32 + 1;
     /// Shortest encoded `FrameHeader::Genesis` (fixed continuing prefix plus minimal canonical `Birth`).

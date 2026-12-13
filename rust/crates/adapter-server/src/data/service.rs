@@ -1211,7 +1211,7 @@ impl DataService {
             Err(_) => Err(Reason::InvalidRequest(proto::Empty {})),
         };
         let database = Arc::clone(call.database());
-        let mut session = verbs::SubmitSession::new(binding);
+        let mut session = verbs::SubmitSession::new(binding, self.cut_verifier());
         let service = self.clone();
         let replies: Replies<proto::SubmitReply> = Box::pin(async_stream::try_stream! {
             let _held = held;

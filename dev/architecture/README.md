@@ -199,7 +199,8 @@ The writer takes a resolved transaction through the resolution port.
 - `rtdb-writer -> rtdb-reclaim` for ledger recording and retirement decisions.
 - `rtdb-shard -> rtdb-writer` for the single-log writer and its `Plane` port, and `rtdb-shard -> rtdb-tx`, `rtdb-history`, `rtdb-fold-persisted`, `rtdb-log`, `rtdb-format` and `rtdb-value` for transactions, cuts, folds and log evidence.
 - `rtdb-shard-api -> rtdb-shard` for the shard port's request and reply types, in place of any dependency on `rtdb-writer`.
-- `rtdb-shard`, `rtdb-shard-api` and `rtdb-host` may use `rtdb-shard-proof` for placed evidence; `rtdb-adapter-server` only in its tests.
+- `rtdb-shard`, `rtdb-shard-api` and `rtdb-host` may use `rtdb-shard-proof` for placed evidence.
+  `rtdb-adapter-server` and `rtdb-conformance` install it directly only in tests.
 - `rtdb-shard-proof` uses base crates only, and `rtdb-adapter-api` for the `CutVerifier` interface it implements; adapter-api never names it.
 - `rtdb-database`, `rtdb-cell` and `rtdb-host` may use `rtdb-shard` (sharded reads, seat intents and the shard node, assembly); `rtdb-writer` must not use `rtdb-shard`.
 - `rtdb-erasure -> rtdb-reclaim` for reclaim decisions and evidence, and `rtdb-erasure -> rtdb-maintenance` for rewrites.

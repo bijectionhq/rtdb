@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/log/src/scoped_head.rs"
+      ],
+      "require": {
+        "a parked move independently authenticates an Anchor at its floor": "let line = frame\\.line\\(self\\.facts\\(\\)\\)[\\s\\S]*?let expected = LinePosition \\{ version: Version\\(annex\\.floor\\.position\\), kind: LineKind::Anchor \\};\\s+if at > through \\|\\| line != expected\\s+\\|\\| annex\\.floor_lsn\\.is_some_and\\(\\|bound\\| bound > at\\)\\s+\\|\\| !frame\\.witness\\.genesis\\.db\\.same_database\\(source\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/shard/src/multi/own/own_log.rs"
       ],
       "require": {

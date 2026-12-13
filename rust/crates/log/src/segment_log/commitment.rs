@@ -9,7 +9,8 @@ use rtdb_history::{
     },
     lineage::FilterDigest,
 };
-use {rtdb_value::error::{Anomaly, Result}, rtdb_history::frame_header::{ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, RestoredRecordOpening}, crate::sealed_frame::FrameProof};
+use rtdb_history::frame_facts::VerifiedOpening;
+use {rtdb_value::error::{Anomaly, Result}, rtdb_history::frame_header::{ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, RestoredRecordOpening}};
 use uuid::Uuid;
 
 const MAGIC: &[u8] = b"RTDB-RECORD\x03";
@@ -157,12 +158,11 @@ pub fn frame_evidence(bytes: &[u8]) -> Result<([u8; 32], FrameTime)> {
     Ok((header.digest(), time))
 }
 
-pub fn verify_opening(segment: &SegmentRef, at: Lsn, record: &Record, batch: &PlainBatch) -> Result<FrameProof> {
+pub fn verify_opening(segment: &SegmentRef, at: Lsn, record: &Record, batch: &PlainBatch) -> Result<VerifiedOpening> {
     let opening = StoredFrame::decode(&record.bytes)?.opening;
     let path = batch.path(at).ok_or_else(invalid)?;
     let commit = opening.commitment()?;
     if opening.header.segment() != segment.id || commit != record.plain_commit
-        || !batch.seal.verifies_plain_commitment(&segment.genesis.header(), at, &commit, &path)
         || opening.header.birth().is_some_and(|birth| {
             birth.database().0 != segment.genesis.db.db.0.to_be_bytes() || path.index != 0
                 || batch.seal.last != at || segment.genesis.base != at
@@ -172,7 +172,7 @@ pub fn verify_opening(segment: &SegmentRef, at: Lsn, record: &Record, batch: &Pl
     {
         return Err(invalid());
     }
-    Ok(FrameProof { opening, path })
+    VerifiedOpening::verify(at, opening, &segment.genesis, &batch.seal, &path).map_err(|_| invalid())
 }
 
 fn invalid() -> Anomaly {

@@ -959,7 +959,7 @@ mod tests {
         let Ok(SubmitResult::FenceNoop(answer)) = receipt_submit(database, &receipt) else { panic!("fence no-op") };
         assert_eq!(answer.cut.as_ref().unwrap().position, 12);
         assert_eq!(typed_wire::fences::state(&answer.fences[0]).unwrap(), fence);
-        assert!(super::super::verbs::data::applied(&answer, &database.0).is_err());
+        assert!(super::super::verbs::data::applied(&answer, &database.0, None).is_err());
         assert!(super::super::verbs::data::fence_noop(&answer, &database.0).is_ok());
     }
 

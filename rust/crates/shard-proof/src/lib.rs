@@ -1,5 +1,6 @@
 //! Signed evidence for databases that use the shard runtime.
 
+mod ack;
 mod certificate;
 mod codec;
 mod frame;
@@ -12,7 +13,7 @@ pub use certificate::{
     AckRoster, Certificate, CertifiedVersionCut, VerifiedAckRoster, certified_cut, reuse_page, verify, verify_and_remember_page,
     verify_placed_ack,
 };
-pub use frame::{AdmittedFrame, admit_for_decision};
+pub use frame::{AdmittedFrame, PlacedCommitment, PlacedFrameFacts, PlacedFrameHeader, PlacedTime, admit_for_decision};
 pub use mark::{AdmittedMark, HomeProof, admit_mark};
 pub use proof::{
     OwnerEvidence, OwnerProof, PlacementProof, ProvenRow, RowAtU, SealedOwner, SegmentProof, TableClass, TenureProof, TimeWitness,
@@ -48,7 +49,7 @@ where
             }
         }
         if let Some((at, frame)) = landed {
-            if frame.version()? < from {
+            if frame.line(&PlacedFrameFacts)?.version < from {
                 let Some(next) = at.checked_add(1) else { break };
                 low = next;
                 continue;
@@ -65,7 +66,7 @@ where
         if !selected(header.coordinates().stream) {
             continue;
         }
-        if frame.version()? > through {
+        if frame.line(&PlacedFrameFacts)?.version > through {
             break;
         }
         if !matches!(header, FrameHeader::Continuing(_)) {

@@ -7572,12 +7572,12 @@ class ShellTests(unittest.TestCase):
             ("a restore version resolves through the retained index and authenticates the resulting LSN",
              "restore.marker_version() != version || restore.marker_position() != at", "false"),
             ("an Exact restore cut uses the authenticated version of its signed frame",
-             "sealed.version().is_ok_and(|bound| bound == version)",
+             "sealed.line(facts)?.version == version",
              "sealed.position().is_ok_and(|at| at == Lsn(version.0))"),
             ("restore caps and predecessor versions are ordered against the marker version",
              "self.cap_position < self.marker_version", "self.cap_position.0 < self.marker_position.0"),
             ("an Exact floor resolves a version to a signed home frame",
-             "let found = frame.version()?;", "let found = Version(frame.position()?.0);"),
+             "let LinePosition { version: found, kind } = frame.line(facts)?;", "let LinePosition { version: _, kind } = frame.line(facts)?; let found = Version(frame.position()?.0);"),
             ("archived Exact evidence requires an LSN for physical reads",
              "pub async fn cut(&self, at: Lsn)", "pub async fn cut(&self, at: u64)"),
             ("floor projection compares the requested version against the applied version frontier",
@@ -7594,7 +7594,7 @@ class ShellTests(unittest.TestCase):
             ("replay takes the pin's physical position from the signed fork catalog",
              "root_lsn: catalog.through, root: catalog.root", "root_lsn: rtdb_value::coord::Lsn(frame_version.0), root: catalog.root"),
             ("SealsAfter checks undone intervals in the signed endpoint version",
-             "observed.undone_restore(&log.db, frame.version()?)",
+             "observed.undone_restore(&log.db, frame.line(log.facts())?.version)",
              "observed.undone_restore(&log.db, Version(boundary.0))"),
         ):
             self.check_rejected_replacements("restore-scales", law, original, (replacement,))
@@ -7746,7 +7746,7 @@ class ShellTests(unittest.TestCase):
              "crate::seal_history::Predecessor::Succession(birth) => Some(birth.witness.genesis.base),"),
             ("restore-chain", verifier, "if expected != ExpectedLink::Marker(first) {", "if false {"),
             ("restore-chain", birth, " || birth.child().0.as_slice() != database_id {", " {"),
-            ("restore-chain", birth, "header.succession_first(genesis.base).map(|first| first.0).ok_or(SealRefused::Discontinuous)",
+            ("restore-chain", birth, "header.opening().header.succession_first(genesis.base).map(|first| first.0).ok_or(SealRefused::Discontinuous)",
              "header.coordinates().version(genesis.base).map(|first| first.0).map_err(|_| SealRefused::Discontinuous)"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
@@ -7790,7 +7790,7 @@ class ShellTests(unittest.TestCase):
             ("a floor end is authenticated and lies strictly above the retired marker",
              "ExpectedLink::Marker(stopped_at) if stopped_at < floor_pos => {}", "ExpectedLink::Marker(stopped_at) if stopped_at <= floor_pos => {}"),
             ("a floor end is authenticated and lies strictly above the retired marker",
-             "let floor_pos = verify_restorable_floor(database_id, floor, verifier)?;",
+             "let floor_pos = verify_restorable_floor(database_id, floor, verifier, facts)?;",
              "let floor_pos = floor.cut.as_ref().map_or(0, |cut| cut.position);"),
             ("a restore chain read enforces the head evidence scope",
              "_ => head_evidence::require_scope(&self.registers, &self.cell, &pool_log, db, &observed, epoch).await?,\n            }\n        }\n        history.restore_chain(",
@@ -15725,8 +15725,8 @@ class ShellTests(unittest.TestCase):
              '!matches!(frame.record, Record::Shard(_)) && crate::multi::home::ships_to_shards(&frame.record, &frame.sections)',
              'crate::multi::home::ships_to_shards(&frame.record, &frame.sections)'),
             ('exact Home evidence compares versions only on the Home stream',
-             'if coordinates.stream == FrameStream::Home {',
-             'if coordinates.stream != FrameStream::Home {'),
+             'if kind != LineKind::Off {',
+             'if kind == LineKind::Off {'),
             ('lost globals read back only from the Home stream',
              '.stream_end_at(ShardId::HOME, after, settled_log.end)',
              '.stream_end_at(ShardId(FrameStream::CONTROL_ORDINAL), after, settled_log.end)'),
@@ -18703,8 +18703,8 @@ class ShellTests(unittest.TestCase):
         """R87 X.19, XT-TIME: a timed Held or terminal is sealed at its slot's granted time, never untimed."""
         self.check_rejected_replacements(
             "multiplexed-replay", "home seals each frame under its writer epoch at the coordinates it placed the frame at",
-            "(Some(time), _) => self.db_log.encode_timed_xact(at, frame.coordinates, &mut entry, time).await?,",
-            ("(Some(_), _) => self.db_log.encode_placed(at, frame.coordinates, &mut entry).await?,",))
+            "&mut entry, frame.time, placed).await?;",
+            ("&mut entry, None, placed).await?;",))
         self.check_rejected_replacements(
             "shard-fence", "a refused batch answers its refusal and appends nothing of itself",
             "frame.hold_mask.clone(), frame.time));", ("frame.hold_mask.clone(), None));",))
@@ -19817,7 +19817,7 @@ class ShellTests(unittest.TestCase):
             ("orphan collection uses the committed archive floor or disposal", "expired.contains(*key) || family.disposed ||",
              "family.disposed ||"),
             ("orphan collection uses the committed archive floor or disposal",
-             "let archive_floor = archive_floor_bound(&archive, head).await?.unwrap_or(Lsn(0));",
+             "let archive_floor = archive_floor_bound(&archive, head, self.storage.frame_facts()).await?.unwrap_or(Lsn(0));",
              "let archive_floor = Lsn(u64::MAX);"),
             ("orphan collection uses the committed archive floor or disposal",
              "let evidence = if expired.contains(key) { &expired_claims } else { &claims };", "let evidence = &claims;"),
@@ -20585,6 +20585,72 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
 
+    def test_verified_frame_facts_reject_altered_admission(self):
+        for shell, law, original, mutants in (
+            ("frame-facts", "each fact takes exactly one verified opening",
+             "fn line(&self, frame: &VerifiedOpening) -> Result<LinePosition>;",
+             ("fn line(&self, frame: &VerifiedOpening, roster: &Roster) -> Result<LinePosition>;",
+              "fn line(&self, frame: &VerifiedOpening, next: &VerifiedOpening) -> Result<LinePosition>;")),
+            ("frame-facts", "the placed interpreter delegates each base arm to AlignedFacts",
+             "return AlignedFacts.line(frame);", ("return self.redecode_aligned(frame);",)),
+            ("frame-facts", "every aligned projection refuses uninstalled critical frames typed",
+             "if header.requires_extension() {", ("if false {",)),
+            ("frame-facts", "every aligned projection refuses uninstalled critical frames typed",
+             "        require_aligned(header)?;",
+             ("        return Ok(FrameClock::Untimed);", "        return Ok(None);",
+              "        return Ok(LinePosition { version: Version(0), kind: LineKind::Off });")),
+            ("frame-facts", "a verified opening has private fields and is built after seal authentication",
+             "crate::writer_evidence::authenticate_frame(genesis, seal, &opening, path, at)?;",
+             ("",)),
+            ("pool-feed", "the watch asks for batch time on every authenticated frame",
+             "if let rtdb_history::frame_facts::FrameClock::Batch(time) = log.facts().clock(&frame)?",
+             ("if !frame.opening().header.requires_extension() && let rtdb_history::frame_facts::FrameClock::Batch(time) = log.facts().clock(&frame)?",)),
+            ("pool-feed", "only committed data frames contribute a placed batch time",
+             "PlacedTime::Committed(time)) => FrameClock::Batch(time),",
+             ("PlacedTime::Committed(time) | PlacedTime::Pending(time)) => FrameClock::Batch(time),",)),
+            ("r79-applied", "placed Exact Applied opens through the installed verifier",
+             "require(verifier)?.open_applied(&frame, applied.xact_opening.as_ref(), cut, database)",
+             ("arrive_unverified(&frame, cut, database)",)),
+            ("r79-applied", "conformance checks the neutral owner of the verified opening",
+             "opening.owner != address.owner", ("frame.shard() != address.owner",)),
+            ("archive-floor-coordinates", "archive floor matching authenticates line then requires a Home anchor",
+             "found == version && kind == LineKind::Anchor", ("found == version",)),
+        ):
+            occurrences = 3 if original == "        require_aligned(header)?;" else 1
+            self.check_rejected_replacements(shell, law, original, mutants, occurrences=occurrences)
+        self.check_forbidden_replacements(
+            "frame-facts", "evidence services obtain frame facts through the installed interpreter",
+            "log.facts().clock(&frame)?", ("frame.opening().header.system_time()",),
+        )
+        for shell in ("r60-fork-paths", "shard-fork-child", "r79-certified-fork"):
+            self.check_rejected_replacements(
+                shell, "a catalog-admitted pre-Place fork finds the signed Home anchor at its cut",
+                "find_line_frame(log.database().into(), cut, Lsn(1), newest, &PlacedFrameFacts, |at| {",
+                ("find_line_frame(log.database().into(), Version(newest.0), Lsn(1), newest, &PlacedFrameFacts, |at| {",),
+            )
+        for shell in ("row-deadline-move", "pool-due-move", "shard-slots-move"):
+            self.check_rejected_replacements(
+                shell, "a parked move independently authenticates an Anchor at its floor",
+                "kind: LineKind::Anchor", ("kind: LineKind::Home",),
+            )
+        for shell in ("restorable-floor", "floor-evidence", "hold-undone-everywhere"):
+            self.check_rejected_replacements(
+                shell, "the signed version of every history boundary is checked for undo",
+                "if let Some(mark) = observed.undone_restore(&log.db, frame.line(log.facts())?.version)?",
+                ("if frame.line(log.facts())?.kind != LineKind::Off && let Some(mark) = observed.undone_restore(&log.db, frame.line(log.facts())?.version)?",),
+            )
+        for shell in ("restore-chain", "restore-mark-versions", "seal-evidence"):
+            self.check_rejected_replacements(
+                shell, "a restore marker verifies the seal then the commitment of its frame arm",
+                "if !self.opening.verifies_commitment(&commitment)?", ("if false",),
+            )
+        for shell in ("shard-restore-receipt", "restore-receipt-coordinates"):
+            self.check_rejected_replacements(
+                shell, "restore source admission propagates the interpreter refusal before matching the cut",
+                "&& sealed.line(facts)?.version == version",
+                ("&& sealed.line(facts).is_ok_and(|position| position.version == version)",),
+            )
+
     def test_exact_frame_coordinates_require_seal_inclusion(self):
         for law, original, replacement in (
             ("an Exact frame opening authenticates the seal and inclusion at the supplied position",
@@ -20708,7 +20774,7 @@ class ShellTests(unittest.TestCase):
             ("a floor raise carries its physical bound into the same annex write",
              "annex.floor_lsn = archive_boundary;", "annex.floor_lsn = Some(Lsn(floor.position));"),
             ("archive retirement resolves a legacy logical floor through a signed opening",
-             "archive.home_frame(rtdb_value::coord::Version(floor.position), head.value.recorded()).await?",
+             "archive.signed_floor(rtdb_value::coord::Version(floor.position), head.value.recorded(), facts).await?",
              "archive.cut(Lsn(floor.position)).await?"),
             ("an archive upload at the floor is retained by its physical end",
              "range.last < floor", "range.last <= floor"),
@@ -20852,9 +20918,9 @@ class ShellTests(unittest.TestCase):
             (matching, "|| head.feed_key != next.feed_key || head.annex != next.annex", "|| head.feed_key != next.feed_key"),
             (matching, "(Head::Cold(before), Head::Cold(after)) if before == after", "(Head::Cold(_), Head::Cold(_))"),
             ("adoption verifies the inherited proof for the recorded origin under the empty annex",
-             "if !has_floor { return Err(Refusal::InvalidBasis); }", ""),
+             "if !has_floor { return Err(invalid()); }", ""),
             ("adoption bounds carried floor evidence by the moved cut",
-             "if at > through || version.0 != annex.floor.position", "if version.0 != annex.floor.position"),
+             "if at > through || line != expected", "if line != expected"),
             ("cold move rechecks the raised floor seal before the destination CAS",
              "&from_log, &old, Some(&history), Version(floor.position),", "&from_log, &old, Some(&history), Version(1),"),
             ("cold move rechecks the raised floor seal before the destination CAS",
@@ -21045,11 +21111,11 @@ class ShellTests(unittest.TestCase):
             ("replacing the prior root requires a pruned recovery basis and archived floor seal",
              "&& present_recovery_basis(head, newest)?", "&& true"),
             ("replacing the prior root requires a pruned recovery basis and archived floor seal",
-             ".home_frame(rtdb_value::coord::Version(raised.position.min(restorable.position)), newest.through).await?.is_some()", ".home_frame(rtdb_value::coord::Version(raised.position.min(restorable.position)), newest.through).await?.is_none()"),
+             ".signed_floor(rtdb_value::coord::Version(raised.position.min(restorable.position)), newest.through, facts).await?.is_some()", ".signed_floor(rtdb_value::coord::Version(raised.position.min(restorable.position)), newest.through, facts).await?.is_none()"),
             ("root retirement receives the confirmed head", "self.witnessed_lower(db).await, head,",
              "self.witnessed_lower(db).await, &unconfirmed_head,"),
             ("archive retirement uses only the confirmed annex",
-             "let archive_floor = archive_floor_bound(&archive, head).await?.unwrap_or(Lsn(0));",
+             "let archive_floor = archive_floor_bound(&archive, head, self.storage.frame_facts()).await?.unwrap_or(Lsn(0));",
              "let archive_floor = head.map_or(Lsn(0), |head| head.value.recorded());"),
             ("the writer passes the same log and head into reclamation", "self.reclaim.collect(self, log, head).await",
              "self.reclaim.collect(self, log, &log.head().await.map_err(rtdb_log::log_error)?).await"),
@@ -21146,7 +21212,7 @@ class ShellTests(unittest.TestCase):
              "let evidence = parked_restore_cut(head.value.recorded(), &last_restore.opening, recorded.marker.frame_digest)?;",
              "let evidence = RecordedCut::parked(scope.cut_time_micros, recorded.marker.frame_digest);"),
             ("restore replay checks cut proof and lineage before applying the fold",
-             "|| !matches_basis || !crate::restore_proof::authenticates_restore(proof, scope.database, position, scope.cut_time_micros)", ""),
+             "crate::restore_proof::authenticates_restore(proof, scope.database, position, scope.cut_time_micros, self.frame_facts)", ""),
             ("the saved proof and exact marker are checked before exposure",
              "if self.database.fork_history().recorded_restore(retry).await?.as_ref() != Some(&recorded) {", "if false {"),
         ):
@@ -21481,9 +21547,9 @@ class ShellTests(unittest.TestCase):
             ("the R79 evidence search keeps one stream, authenticated version bounds and the Mark digest (R87 X.36.1)",
              "if !selected(header.coordinates().stream) {", ("if false {",)),
             ("the R79 evidence search keeps one stream, authenticated version bounds and the Mark digest (R87 X.36.1)",
-             "if frame.version()? < from {", ("if frame.version()? > from {",)),
+             "if frame.line(&PlacedFrameFacts)?.version < from {", ("if frame.line(&PlacedFrameFacts)?.version > from {",)),
             ("the R79 evidence search keeps one stream, authenticated version bounds and the Mark digest (R87 X.36.1)",
-             "if frame.version()? > through {", ("if frame.version()? < through {",)),
+             "if frame.line(&PlacedFrameFacts)?.version > through {", ("if frame.line(&PlacedFrameFacts)?.version < through {",)),
             ("the R79 evidence search keeps one stream, authenticated version bounds and the Mark digest (R87 X.36.1)",
              "if mark == judge {", ("if true {", "if mark.is_some() == judge.is_some() {")),
             ("the child's birth CAS retains the predecessor certificate alongside the original birth (R79 §3.5)",
@@ -21736,9 +21802,9 @@ class ShellTests(unittest.TestCase):
             ("an in-place restore receipt is checked with the installed cut verifier, never a named implementation",
              "ClientState::installed(verifier, Default::default())", ("ClientState::default()",)),
             ("the heads, restore chain and lifecycle replies take the verifier the composition installed",
-             "directory::head_evidence(&request, &heads, backend.cut_verifier())", ("directory::head_evidence(&request, &heads, None)",)),
+             "directory::head_evidence(&request, &heads, backend.cut_verifier(), backend.frame_facts())", ("directory::head_evidence(&request, &heads, None)",)),
             ("the heads, restore chain and lifecycle replies take the verifier the composition installed",
-             "lifecycle::restore_done(done, scope, target, keeps, backend.cut_verifier())",
+             "lifecycle::restore_done(done, scope, target, keeps, backend.cut_verifier(), backend.frame_facts())",
              ("lifecycle::restore_done(done, scope, target, keeps, None)",)),
             ("the shard composition installs the rtdb-shard-proof verifier",
              "&rtdb_shard_proof::PlacedCutVerifier", ("&NoVerifier",)),

@@ -2,6 +2,30 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/conformance/src/adapter.rs"
+      ],
+      "require": {
+        "conformance checks the neutral owner of the verified opening": "let opening = exact_applied_frame\\(&applied, self\\.target\\.id, self\\.verifier\\)\\?;\\s+let settled = opening\\.version;\\s+if opening\\.owner != address\\.owner"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/verbs/data.rs"
+      ],
+      "require": {
+        "the server requires its Exact Applied frame to open through its verifier": "exact_applied_frame\\(applied, database, verifier\\)\\s+\\.map\\(\\|_\\| \\(\\)\\)\\.map_err"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/evidence/certificate.rs"
+      ],
+      "require": {
+        "placed Exact Applied opens through the installed verifier": "let opening = frame\\.verified_opening\\(\\)\\.map_err\\(Invalid::anomaly\\)\\?;\\s+if opening\\.opening\\(\\)\\.header\\.requires_extension\\(\\) \\{\\s+return require\\(verifier\\)\\?\\.open_applied\\(&frame, applied\\.xact_opening\\.as_ref\\(\\), cut, database\\);"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {

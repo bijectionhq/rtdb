@@ -46,6 +46,10 @@ impl super::Extension for Extension {
         &rtdb_shard_proof::PlacedCutVerifier
     }
 
+    fn frame_facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts {
+        &rtdb_shard_proof::PlacedFrameFacts
+    }
+
     fn plane(&self, node: Option<&NodeId>) -> Arc<dyn Plane> {
         Arc::new(ShardPlane { node: node.map(|node| node.as_str().to_owned()), ..Default::default() })
     }

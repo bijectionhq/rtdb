@@ -406,7 +406,7 @@
         "rust/crates/adapter-server/src/data/adapter/publication.rs"
       ],
       "require": {
-        "paged Publish waits for the same ordered judgement as unary Publish before emitting any pages": "(?s)pub\\(in crate::data\\) async fn publish_parts\\(.*?let \\(receipt, exact\\) = self\\.attachment\\(\\)\\.adapter_publish\\(.*?pub\\(in crate::data\\) async fn publish_reply_pages\\(.*?let reply = self\\.publish_parts\\(target, request\\)\\.await\\?;\\s*let mut pages = PublicationPages::of\\("
+        "paged Publish waits for the same ordered judgement as unary Publish before emitting any pages": "(?s)pub\\(in crate::data\\) async fn publish_parts\\(.*?let \\(receipt, exact\\) = self\\.attachment\\(\\)\\.adapter_publish\\(.*?pub\\(in crate::data\\) async fn publish_reply_pages\\(.*?let reply = self\\.publish_parts\\(target, request, verifier\\)\\.await\\?;\\s*let mut pages = PublicationPages::of\\("
       }
     }
   ]

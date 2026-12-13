@@ -929,8 +929,7 @@ impl Seats {
             } else {
                 None
             };
-            old.verify_move_evidence(&from_log.db, inherited_version, self.birth_origin(db).await?, floor_frame.as_ref())
-                .map_err(log_error)?;
+            old.verify_move_evidence(&from_log.db, inherited_version, self.birth_origin(db).await?, floor_frame.as_ref())?;
         }
         self.owner_pools(pools).carry(db, from, ended_owners).await?;
         let timers = self.registers.timers();

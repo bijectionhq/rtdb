@@ -8,6 +8,7 @@ use logkeeper_contract::Lsn;
 use prost::Message;
 use rtdb_cell::records::{Db, ScopeRef};
 use rtdb_adapter_api::evidence::certificate::CutVerifier;
+use rtdb_history::frame_facts::FrameFacts;
 use rtdb_history::writer_evidence::VerifiedSeal;
 use rtdb_log::writer_seal::WriterSeal;
 use rtdb_value::coord::{TerminalCut, Version};
@@ -216,6 +217,7 @@ pub(crate) fn standalone_seal(sealed: Option<&proto::SealEvidence>, at: u64) -> 
 
 pub(crate) fn restore_done(
     done: &proto::RestoreDone, scope: ScopeRef, to: TerminalCut, keeps: bool, verifier: Option<&'static dyn CutVerifier>,
+    facts: &dyn FrameFacts,
 ) -> Result<(), Status> {
     let database = *scope.database_id.0.as_bytes();
     let predecessor = serving_scope_reply(done.predecessor.as_ref(), &database)?;
@@ -249,7 +251,7 @@ pub(crate) fn restore_done(
         (Some(marker), Some(evidence), Some(marker_evidence)) if !in_place && predecessor.writer_epoch < successor.writer_epoch => {
             let cut = evidence.surviving_cut.as_ref().filter(|cut| matches_target(cut)).ok_or_else(invalid)?;
             let successor = done.successor.as_ref().ok_or_else(invalid)?;
-            cold_restore_marker(marker, evidence, marker_evidence, cut, successor, &database, verifier)
+            cold_restore_marker(marker, evidence, marker_evidence, cut, successor, &database, verifier, facts)
         }
         _ => Err(invalid()),
     }
@@ -263,6 +265,7 @@ fn cold_restore_marker(
     successor: &proto::ServingScope,
     database: &[u8],
     verifier: Option<&'static dyn CutVerifier>,
+    facts: &dyn FrameFacts,
 ) -> Result<(), Status> {
     use proto::{read_cut_evidence::Anchor, restore_cut_evidence::Proof};
 
@@ -273,8 +276,8 @@ fn cold_restore_marker(
         (Some(Proof::Exact(exact)), Some(frame)) if version > Version(0) => {
             let sealed = exact.sealed.as_ref().ok_or_else(invalid)?;
             let Some(Anchor::Record(record)) = &exact.anchor else { return Err(invalid()); };
-            let (at, header) = seal_evidence::exact_version_frame(database, version, sealed, frame).map_err(|_| invalid())?;
-            if record.frame_digest.as_ref() != header.digest().as_slice() || at > source_through {
+            let (opened, _) = seal_evidence::exact_version_frame(database, version, sealed, frame, facts).map_err(|_| invalid())?;
+            if record.frame_digest.as_ref() != opened.opening().header.digest().as_slice() || opened.at() > source_through {
                 return Err(invalid());
             }
         }
@@ -297,15 +300,15 @@ fn cold_restore_marker(
     let sealed = exact.sealed.as_ref().ok_or_else(invalid)?;
     let frame = exact.frame.as_ref().ok_or_else(invalid)?;
     let opening = marker_evidence.opening.as_ref().ok_or_else(invalid)?;
-    let (signed, _) = seal_evidence::verify_restored_opening(database, sealed, frame, opening).map_err(|_| invalid())?;
+    let (signed, _) = seal_evidence::verify_restored_opening(database, sealed, frame, opening, facts).map_err(|_| invalid())?;
     let marker_lsn = signed.marker_position;
     let writer = exact_custody_seal(sealed, marker_lsn.0).map_err(|_| invalid())?;
     let batch = writer.seal.ok_or_else(invalid)?;
-    let header = seal_evidence::verify_frame(frame, sealed, marker_lsn).map_err(|_| invalid())?;
+    let opened = seal_evidence::verify_frame(frame, sealed, marker_lsn).map_err(|_| invalid())?;
     if writer.genesis.base != marker_lsn || batch.last != marker_lsn || batch.previous_last != source_through
         || source_through.0.checked_add(1).map(Lsn) != Some(marker_lsn)
         || successor.pool != writer.genesis.db.pool.name.as_str() || successor.cell != writer.genesis.db.cell.as_str()
-        || record.frame_digest.as_ref() != header.digest().as_slice() || evidence.source_root.len() != 32
+        || record.frame_digest.as_ref() != opened.opening().header.digest().as_slice() || evidence.source_root.len() != 32
         || signed.cap_position != version || signed.cap_time_micros != cut.time_micros
         || marker.cap.map(Version) != Some(signed.cap_position) || marker.cap_time_micros != signed.cap_time_micros
         || Version(marker_cut.position) != signed.marker_version || marker.at.map(Version) != Some(signed.marker_version)
@@ -380,20 +383,20 @@ mod restore_tests {
         }).unwrap();
         let scope = proto::ServingScope::placed(reference.clone(), "p", "c");
         let mut done = proto::RestoreDone { predecessor: Some(scope.clone()), successor: Some(scope), ..Default::default() };
-        assert!(restore_done(&done, asked.scope, asked.target, false, Some(&rtdb_shard_proof::PlacedCutVerifier)).is_ok());
-        assert!(restore_done(&done, asked.scope, asked.target, true, Some(&rtdb_shard_proof::PlacedCutVerifier)).is_err());
+        assert!(restore_done(&done, asked.scope, asked.target, false, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_ok());
+        assert!(restore_done(&done, asked.scope, asked.target, true, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
         done.successor.as_mut().unwrap().r#ref.as_mut().unwrap().writer_epoch += 1;
-        assert!(restore_done(&done, asked.scope, asked.target, false, Some(&rtdb_shard_proof::PlacedCutVerifier)).is_err());
+        assert!(restore_done(&done, asked.scope, asked.target, false, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
         done.restored = Some(proto::ChangesRestored { cap: Some(0), at: Some(9), cap_time_micros: None });
         done.cut_evidence = Some(proto::RestoreCutEvidence {
             surviving_cut: Some(to.clone()), source_through: 8, source_root: vec![2; 32].into(), proof: None, exact_frame: None,
         });
-        assert!(restore_done(&done, asked.scope, asked.target, false, Some(&rtdb_shard_proof::PlacedCutVerifier)).is_err());
+        assert!(restore_done(&done, asked.scope, asked.target, false, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
         done.cut_evidence.as_mut().unwrap().proof = Some(proto::restore_cut_evidence::Proof::Exact(proto::ReadCutEvidence {
             frame: None, frame_sealed: None,
             anchor: Some(proto::read_cut_evidence::Anchor::Genesis(proto::Empty {})), sealed: None, certificate: None,
         }));
-        assert!(restore_done(&done, asked.scope, asked.target, false, Some(&rtdb_shard_proof::PlacedCutVerifier)).is_err());
+        assert!(restore_done(&done, asked.scope, asked.target, false, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
         use crate::protocol::seal_evidence::tests::{genesis, sealed_restore_entry};
         use logkeeper_contract::{CellId, DbId, Predecessor, Signer};
         use rtdb_history::frame_header::RestoredControlFields;
@@ -417,13 +420,13 @@ mod restore_tests {
             }),
             opening: signed.opening,
         });
-        assert!(restore_done(&done, asked.scope, asked.target, false, Some(&rtdb_shard_proof::PlacedCutVerifier)).is_ok());
+        assert!(restore_done(&done, asked.scope, asked.target, false, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_ok());
         let other_cut = TerminalCut { position: 1, ..asked.target };
-        assert!(restore_done(&done, asked.scope, other_cut, false, Some(&rtdb_shard_proof::PlacedCutVerifier)).is_err());
+        assert!(restore_done(&done, asked.scope, other_cut, false, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
         let other_epoch = ScopeRef { writer_epoch: 6, ..asked.scope };
-        assert!(restore_done(&done, other_epoch, asked.target, false, Some(&rtdb_shard_proof::PlacedCutVerifier)).is_err());
+        assert!(restore_done(&done, other_epoch, asked.target, false, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
         done.cut_evidence.as_mut().unwrap().source_through = 51;
-        assert!(restore_done(&done, asked.scope, asked.target, false, Some(&rtdb_shard_proof::PlacedCutVerifier)).is_err());
+        assert!(restore_done(&done, asked.scope, asked.target, false, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
     }
 
     #[test]
@@ -446,16 +449,16 @@ mod restore_tests {
             certificate: Some(placed_cut_certificate(database, 40, Incarnation { marker_lsn: 15, cap_version: 40, marker_version: 52 })),
             ..Default::default()
         };
-        assert!(restore_done(&done, asked, target, false, Some(&rtdb_shard_proof::PlacedCutVerifier)).is_ok());
+        assert!(restore_done(&done, asked, target, false, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_ok());
         done.marker_home_lsn = Some(52);
-        assert!(restore_done(&done, asked, target, false, Some(&rtdb_shard_proof::PlacedCutVerifier)).is_err());
+        assert!(restore_done(&done, asked, target, false, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
         done.marker_home_lsn = Some(15);
         done.undone.as_mut().unwrap().through = 15;
-        assert!(restore_done(&done, asked, target, false, Some(&rtdb_shard_proof::PlacedCutVerifier)).is_err());
+        assert!(restore_done(&done, asked, target, false, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
         done.undone.as_mut().unwrap().through = 52;
-        assert!(restore_done(&done, asked, TerminalCut { position: 41, ..target }, false, Some(&rtdb_shard_proof::PlacedCutVerifier)).is_err());
+        assert!(restore_done(&done, asked, TerminalCut { position: 41, ..target }, false, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
         done.certificate = None;
-        assert!(restore_done(&done, asked, target, false, Some(&rtdb_shard_proof::PlacedCutVerifier)).is_err());
+        assert!(restore_done(&done, asked, target, false, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
     }
 
 }

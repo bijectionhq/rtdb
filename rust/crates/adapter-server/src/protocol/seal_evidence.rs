@@ -5,6 +5,7 @@
 
 use bytes::Bytes;
 use rtdb_adapter_api::evidence::certificate::CutVerifier;
+use rtdb_history::frame_facts::{FrameFacts, LineKind, LinePosition, VerifiedOpening};
 use rtdb_history::lineage::{Birth, ForkedBirth};
 use rtdb_value::coord::{DatabaseId, WriterEpoch};
 use logkeeper_contract::{BatchSeal, Checkpoint, DbId, IdentityVerifier, Lsn, RootBasis, SegmentGenesis, SegmentId};
@@ -195,7 +196,7 @@ pub fn birth_evidence(
 
 pub fn verify_frame(
     frame: &proto::FrameEvidence, sealed: &proto::SealEvidence, position: Lsn,
-) -> Result<rtdb_history::frame_header::FrameHeader, SealRefused> {
+) -> Result<VerifiedOpening, SealRefused> {
     use rtdb_history::frame_header::{FrameHeader, FrameOpening};
     use rtdb_log::{sealed_frame::FrameProof, writer_seal::WriterSeal};
 
@@ -209,15 +210,18 @@ pub fn verify_frame(
         opening: FrameOpening { header, record_leaf },
         path: logkeeper_contract::PlainCommitmentPath { index: frame.batch_index, siblings },
     };
-    proof.verify(&WriterSeal { genesis, seal }, position).map_err(|_| SealRefused::BadSignature)?;
-    Ok(proof.opening.header)
+    proof.verify(&WriterSeal { genesis, seal }, position).map_err(|_| SealRefused::BadSignature)
+}
+
+fn frame_fact_error(error: rtdb_value::error::Anomaly, invalid: SealRefused) -> SealRefused {
+    if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED { SealRefused::UnsupportedExtension } else { invalid }
 }
 
 /// Opens the frame that binds the requested version, using the signed batch and the path to locate its LSN.
 pub(crate) fn exact_version_frame(
     database: &[u8], version: rtdb_value::coord::Version,
-    sealed: &proto::SealEvidence, frame: &proto::FrameEvidence,
-) -> Result<(Lsn, rtdb_history::frame_header::FrameHeader), SealRefused> {
+    sealed: &proto::SealEvidence, frame: &proto::FrameEvidence, facts: &dyn FrameFacts,
+) -> Result<(VerifiedOpening, LinePosition), SealRefused> {
     let (genesis, batch) = decode(sealed, None)?;
     let batch = batch.ok_or(SealRefused::Malformed)?;
     if !genesis.well_formed() || genesis.db.db.0.to_be_bytes().as_slice() != database {
@@ -225,11 +229,12 @@ pub(crate) fn exact_version_frame(
     }
     let at = batch.previous_last.0.checked_add(1)
         .and_then(|first| first.checked_add(frame.batch_index)).map(Lsn).ok_or(SealRefused::Malformed)?;
-    let header = verify_frame(frame, sealed, at)?;
-    if header.coordinates().version(at).ok() != Some(version) {
+    let verified = verify_frame(frame, sealed, at)?;
+    let line = facts.line(&verified).map_err(|error| frame_fact_error(error, SealRefused::Discontinuous))?;
+    if line.version != version {
         return Err(SealRefused::Discontinuous);
     }
-    Ok((at, header))
+    Ok((verified, line))
 }
 
 
@@ -248,7 +253,7 @@ pub fn verify_created_birth(
         return Err(SealRefused::Discontinuous);
     }
     let header = verify_frame(frame, sealed, genesis.base)?;
-    let (database, writer_epoch) = header.birth().and_then(Birth::created).ok_or(SealRefused::Malformed)?;
+    let (database, writer_epoch) = header.opening().header.birth().and_then(Birth::created).ok_or(SealRefused::Malformed)?;
     if database.0 != genesis.db.db.0.to_be_bytes()
         || database == DatabaseId::default()
         || writer_epoch.0 == 0
@@ -276,7 +281,7 @@ pub fn verify_fork_birth_with_genesis(
         return Err(SealRefused::Discontinuous);
     }
     let header = verify_frame(frame, sealed, genesis.base)?;
-    let birth = header.birth().and_then(Birth::forked).ok_or(SealRefused::Malformed)?;
+    let birth = header.opening().header.birth().and_then(Birth::forked).ok_or(SealRefused::Malformed)?;
     if birth.child().0 != genesis.db.db.0.to_be_bytes() { return Err(SealRefused::Discontinuous); }
     if let Some(certificate) = &evidence.parent_certificate {
         let verifier = verifier.ok_or(SealRefused::UnsupportedExtension)?;
@@ -306,11 +311,11 @@ pub fn verify_succession_birth(database_id: &[u8], evidence: &proto::ForkBirthEv
         return Err(SealRefused::Discontinuous);
     }
     let header = verify_frame(frame, sealed, genesis.base)?;
-    let birth = header.birth().and_then(Birth::forked).ok_or(SealRefused::Malformed)?;
+    let birth = header.opening().header.birth().and_then(Birth::forked).ok_or(SealRefused::Malformed)?;
     if birth.child().0 != genesis.db.db.0.to_be_bytes() || birth.child().0.as_slice() != database_id {
         return Err(SealRefused::Discontinuous);
     }
-    header.succession_first(genesis.base).map(|first| first.0).ok_or(SealRefused::Discontinuous)
+    header.opening().header.succession_first(genesis.base).map(|first| first.0).ok_or(SealRefused::Discontinuous)
 }
 
 pub fn verify_birth(
@@ -397,8 +402,9 @@ pub fn verify_restored_opening(
     sealed: &proto::SealEvidence,
     frame: &proto::FrameEvidence,
     opening: &proto::RestoredRecordOpening,
+    facts: &dyn FrameFacts,
 ) -> Result<(rtdb_history::frame_header::RestoredControlFields, SegmentGenesis), SealRefused> {
-    use rtdb_history::frame_header::{FrameHeader, ContinuingTime, RestoredControlFields, RestoredRecordOpening};
+    use rtdb_history::frame_header::{RestoredControlFields, RestoredRecordOpening};
     use rtdb_value::coord::Version;
 
     let cap = opening.cap.as_ref()
@@ -426,23 +432,22 @@ pub fn verify_restored_opening(
     {
         return Err(SealRefused::Discontinuous);
     }
-    let header = verify_frame(frame, sealed, parsed.fields.marker_position)?;
-    if !matches!(&header, FrameHeader::Continuing(next) if next.time == ContinuingTime::Untimed) {
-        return Err(SealRefused::Malformed);
-    }
-    if !parsed.verifies(&header).map_err(|_| SealRefused::Malformed)? {
+    let verified = verify_frame(frame, sealed, parsed.fields.marker_position)?;
+    let commitment = facts.restore_commitment(&verified)
+        .map_err(|error| frame_fact_error(error, SealRefused::Malformed))?.ok_or(SealRefused::Malformed)?;
+    if !parsed.verifies_commitment(&commitment).map_err(|_| SealRefused::Malformed)? {
         return Err(SealRefused::BadSignature);
     }
     Ok((parsed.fields, genesis))
 }
 
 pub fn verify_sealed_restore(
-    database_id: &[u8], entry: &proto::SealedRestore,
+    database_id: &[u8], entry: &proto::SealedRestore, facts: &dyn FrameFacts,
 ) -> Result<(rtdb_history::frame_header::RestoredControlFields, SegmentGenesis), SealRefused> {
     let sealed = entry.sealed.as_ref().ok_or(SealRefused::Malformed)?;
     let frame = entry.frame.as_ref().ok_or(SealRefused::Malformed)?;
     let opening = entry.opening.as_ref().ok_or(SealRefused::Malformed)?;
-    verify_restored_opening(database_id, sealed, frame, opening)
+    verify_restored_opening(database_id, sealed, frame, opening, facts)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -492,13 +497,14 @@ pub fn verify_restore_chain_page(
     start: RestoreChainStart<'_>,
     page: &proto::RestoreChainPage,
     verifier: Option<&'static dyn CutVerifier>,
+    facts: &dyn FrameFacts,
 ) -> Result<(Vec<rtdb_history::frame_header::RestoredControlFields>, VerifiedChainEnd), SealRefused> {
     let expected = match start {
         RestoreChainStart::FromHead(Some(last_restore)) => ExpectedLink::Head(last_restore),
         RestoreChainStart::FromHead(None) => ExpectedLink::Birth,
         RestoreChainStart::FromMarker(marker) => ExpectedLink::Marker(marker),
     };
-    verify_restore_chain_page_with(database_id, expected, page, verifier)
+    verify_restore_chain_page_with(database_id, expected, page, verifier, facts)
 }
 
 /// Server-side reply self-check for `RestoreChainRequest` -> `RestoreChainPage`, where no separate
@@ -509,12 +515,13 @@ pub(super) fn verify_restore_chain_reply(
     from_marker: Option<u64>,
     page: &proto::RestoreChainPage,
     verifier: Option<&'static dyn CutVerifier>,
+    facts: &dyn FrameFacts,
 ) -> Result<(Vec<rtdb_history::frame_header::RestoredControlFields>, VerifiedChainEnd), SealRefused> {
     let expected = match from_marker {
         Some(marker) => ExpectedLink::Marker(marker),
         None => ExpectedLink::UnanchoredFirst,
     };
-    verify_restore_chain_page_with(database_id, expected, page, verifier)
+    verify_restore_chain_page_with(database_id, expected, page, verifier, facts)
 }
 
 fn verify_restore_chain_page_with(
@@ -522,6 +529,7 @@ fn verify_restore_chain_page_with(
     mut expected: ExpectedLink<'_>,
     page: &proto::RestoreChainPage,
     verifier: Option<&'static dyn CutVerifier>,
+    facts: &dyn FrameFacts,
 ) -> Result<(Vec<rtdb_history::frame_header::RestoredControlFields>, VerifiedChainEnd), SealRefused> {
     use proto::restore_chain_page::End;
 
@@ -533,7 +541,7 @@ fn verify_restore_chain_page_with(
 
     let mut verified = Vec::with_capacity(page.entries.len());
     for entry in &page.entries {
-        let (fields, _) = verify_sealed_restore(database_id, entry)?;
+        let (fields, _) = verify_sealed_restore(database_id, entry, facts)?;
         match expected {
             ExpectedLink::UnanchoredFirst => {}
             ExpectedLink::Head(head) if fields == *head => {}
@@ -569,7 +577,7 @@ fn verify_restore_chain_page_with(
             VerifiedChainEnd::Succession(first)
         }
         End::Floor(floor) => {
-            let floor_pos = verify_restorable_floor(database_id, floor, verifier)?;
+            let floor_pos = verify_restorable_floor(database_id, floor, verifier, facts)?;
             match expected {
                 ExpectedLink::Marker(stopped_at) if stopped_at < floor_pos => {}
                 ExpectedLink::Head(head) if head.marker_version.0 < floor_pos => {}
@@ -583,7 +591,7 @@ fn verify_restore_chain_page_with(
 }
 
 pub fn verify_restorable_floor(
-    database_id: &[u8], floor: &proto::RestorableFloor, verifier: Option<&'static dyn CutVerifier>,
+    database_id: &[u8], floor: &proto::RestorableFloor, verifier: Option<&'static dyn CutVerifier>, facts: &dyn FrameFacts,
 ) -> Result<u64, SealRefused> {
     use proto::restorable_floor::Evidence;
 
@@ -592,7 +600,7 @@ pub fn verify_restorable_floor(
         .ok_or(SealRefused::Malformed)?;
     match (floor.evidence.as_ref().ok_or(SealRefused::Malformed)?, floor.exact_frame.as_ref()) {
         (Evidence::Exact(exact), Some(frame)) if start.position > 0 => {
-            exact_floor_frame(database_id, start.position, exact, frame)?;
+            exact_floor_frame(database_id, start.position, exact, frame, facts)?;
             Ok(start.position)
         }
         (Evidence::Genesis(genesis), None) if start.position == 0 && start.time_micros.is_none() && genesis.position == 0 => {
@@ -620,12 +628,11 @@ pub fn verify_restorable_floor(
 }
 
 pub(crate) fn exact_floor_frame(
-    database: &[u8], version: u64, sealed: &proto::SealEvidence, frame: &proto::FrameEvidence,
+    database: &[u8], version: u64, sealed: &proto::SealEvidence, frame: &proto::FrameEvidence, facts: &dyn FrameFacts,
 ) -> Result<Lsn, SealRefused> {
-    let (at, header) = exact_version_frame(database, rtdb_value::coord::Version(version), sealed, frame)?;
-    let coordinates = header.coordinates();
-    if coordinates.stream != rtdb_history::frame_header::FrameStream::Home || coordinates.ordinal != 0 {
+    let (frame, line) = exact_version_frame(database, rtdb_value::coord::Version(version), sealed, frame, facts)?;
+    if line.kind != LineKind::Anchor {
         return Err(SealRefused::Discontinuous);
     }
-    Ok(at)
+    Ok(frame.at())
 }

@@ -4,9 +4,10 @@ pub use logkeeper_contract::Lsn;
 use logkeeper_contract::{PlainBatch, PlainCommitmentPath};
 
 use rtdb_history::lineage::{Birth, ForkPoint, ForkedBirth, RestoreMark};
+use rtdb_history::frame_facts::{FrameFacts, LineKind, LinePosition, VerifiedOpening};
 use rtdb_value::coord::{DatabaseId, Version, WriterEpoch};
 
-use {rtdb_value::error::Result, rtdb_history::frame_header::{FrameOpening, FrameStream, RestoredRecordOpening}, crate::{seal_pack::malformed, writer_seal::WriterSeal}};
+use {rtdb_value::error::Result, rtdb_history::frame_header::{FrameOpening, RestoredRecordOpening}, crate::{seal_pack::malformed, writer_seal::WriterSeal}};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FrameProof {
@@ -40,12 +41,9 @@ impl FrameProof {
         })
     }
 
-    pub fn verify(&self, witness: &WriterSeal, at: Lsn) -> Result<()> {
+    pub fn verify(&self, witness: &WriterSeal, at: Lsn) -> Result<VerifiedOpening> {
         let seal = witness.seal.as_ref().ok_or_else(malformed)?;
-        if !self.opening.matches_seal(&witness.genesis, seal, at, &self.path)? {
-            return Err(malformed());
-        }
-        Ok(())
+        VerifiedOpening::verify(at, self.opening.clone(), &witness.genesis, seal, &self.path).map_err(|_| malformed())
     }
 }
 
@@ -106,23 +104,17 @@ impl SealedFrame {
     }
 
     pub fn verify(&self) -> Result<()> {
-        self.frame.verify(&self.witness, self.position()?)
+        self.frame.verify(&self.witness, self.position()?).map(|_| ())
     }
 
-    /// Resolves the version only after authenticating the header at its physical position.
-    pub fn version(&self) -> Result<Version> {
-        if !self.witness.genesis.well_formed() {
-            return Err(malformed());
-        }
-        let at = self.position()?;
-        self.frame.verify(&self.witness, at)?;
-        self.frame.opening.header.coordinates().version(at)
+    pub fn line(&self, facts: &dyn FrameFacts) -> Result<LinePosition> {
+        facts.line(&self.frame.verify(&self.witness, self.position()?)?)
     }
 }
 
 /// Finds an authenticated home version in a physical range of retained frames.
-pub async fn find_home_frame<F>(
-    database: DatabaseId, version: Version, first: Lsn, last: Lsn,
+pub async fn find_line_frame<F>(
+    database: DatabaseId, version: Version, first: Lsn, last: Lsn, facts: &dyn FrameFacts,
     read: impl Fn(Lsn) -> F + Send,
 ) -> Result<Option<SealedFrame>>
 where
@@ -142,10 +134,9 @@ where
             if frame.position()? != at || frame.witness.genesis.db.db.0.to_be_bytes() != database.0 {
                 return Err(malformed());
             }
-            let found = frame.version()?;
-            let coordinates = frame.frame.opening.header.coordinates();
-            if coordinates.stream == FrameStream::Home {
-                if found == version && coordinates.ordinal == 0 {
+            let LinePosition { version: found, kind } = frame.line(facts)?;
+            if kind != LineKind::Off {
+                if found == version && kind == LineKind::Anchor {
                     return Ok(Some(frame));
                 }
                 if found < version {
@@ -236,7 +227,7 @@ impl SealedBirth {
         {
             return Err(malformed());
         }
-        self.frame.verify(&self.witness, genesis.base)
+        self.frame.verify(&self.witness, genesis.base).map(|_| ())
     }
 
     pub fn encode(&self) -> Result<Vec<u8>> {
@@ -310,23 +301,25 @@ impl SealedRestore {
         }
     }
 
-    pub fn verify(&self, db: &logkeeper_contract::DbRef) -> Result<()> {
+    pub fn verify(&self, db: &logkeeper_contract::DbRef, facts: &dyn FrameFacts) -> Result<()> {
         let genesis = &self.sealed.genesis;
         let seal = self.sealed.seal.as_ref().ok_or_else(malformed)?;
         let marker = self.opening.fields.marker_position;
         if !genesis.db.same_database(db)
             || !genesis.well_formed()
-            || !self.opening.verifies(&self.frame.opening.header)?
             || !seal.holds(marker)
         {
             return Err(malformed());
         }
-        self.frame.verify(&self.sealed, marker)
+        let frame = self.frame.verify(&self.sealed, marker)?;
+        let commitment = facts.restore_commitment(&frame)?.ok_or_else(malformed)?;
+        if !self.opening.verifies_commitment(&commitment)? { return Err(malformed()); }
+        Ok(())
     }
 
-    pub fn encode(&self) -> Result<Vec<u8>> {
+    pub fn encode(&self, facts: &dyn FrameFacts) -> Result<Vec<u8>> {
         let db = self.sealed.genesis.db.clone();
-        self.verify(&db)?;
+        self.verify(&db, facts)?;
         let witness = self.sealed.bytes().ok_or_else(malformed)?;
         let frame_opening = self.frame.opening.encode()?;
         let opening = self.opening.encode()?;
@@ -346,7 +339,7 @@ impl SealedRestore {
         Ok(bytes)
     }
 
-    pub fn decode(bytes: &[u8]) -> Result<Self> {
+    pub fn decode(bytes: &[u8], facts: &dyn FrameFacts) -> Result<Self> {
         let (&version, mut cursor) = bytes.split_first().ok_or_else(malformed)?;
         if version != 1 { return Err(malformed()); }
         fn take_vec<'a>(input: &mut &'a [u8]) -> Result<&'a [u8]> {
@@ -377,7 +370,7 @@ impl SealedRestore {
         let opening = RestoredRecordOpening::decode(opening_bytes)?;
         let restore = Self { sealed, frame, opening };
         let db = restore.sealed.genesis.db.clone();
-        restore.verify(&db)?;
+        restore.verify(&db, facts)?;
         Ok(restore)
     }
 }
@@ -487,18 +480,19 @@ pub(crate) mod tests {
             frame,
             opening: restore_opening,
         };
-        let encoded = restore.encode().unwrap();
-        assert_eq!(SealedRestore::decode(&encoded).unwrap(), restore);
+        let facts = &rtdb_history::frame_facts::AlignedFacts;
+        let encoded = restore.encode(facts).unwrap();
+        assert_eq!(SealedRestore::decode(&encoded, facts).unwrap(), restore);
 
         let mut trailing = encoded.clone();
         trailing.push(0);
-        assert!(SealedRestore::decode(&trailing).is_err());
+        assert!(SealedRestore::decode(&trailing, facts).is_err());
 
         let mut wrong_version = encoded.clone();
         wrong_version[0] = 2;
-        assert!(SealedRestore::decode(&wrong_version).is_err());
+        assert!(SealedRestore::decode(&wrong_version, facts).is_err());
 
-        assert!(SealedRestore::decode(&encoded[..encoded.len() - 1]).is_err());
+        assert!(SealedRestore::decode(&encoded[..encoded.len() - 1], facts).is_err());
     }
 
     #[tokio::test]
@@ -524,7 +518,7 @@ pub(crate) mod tests {
         for (at, opening) in (1..=3).zip(&openings) {
             let sealed = batch.clone().take(Lsn(at)).unwrap();
             assert_eq!(sealed.position().unwrap(), Lsn(at));
-            assert_eq!(sealed.version().unwrap(), super::Version(at + 20));
+            assert_eq!(sealed.line(&rtdb_history::frame_facts::AlignedFacts).unwrap().version, super::Version(at + 20));
             assert_eq!(super::FrameProof::decode(&sealed.frame.encode().unwrap()).unwrap(), sealed.frame);
             assert_eq!(sealed.digest(), opening.header.digest());
             sealed.verify().unwrap();
@@ -533,22 +527,22 @@ pub(crate) mod tests {
         assert!(batch.clone().take(Lsn(4)).is_err(), "above the batch");
         let database = super::DatabaseId(batch.witness.genesis.db.db.0.to_be_bytes());
         let version = super::Version(22);
-        let located = super::find_home_frame(database, version, Lsn(1), Lsn(3), |at| {
+        let located = super::find_line_frame(database, version, Lsn(1), Lsn(3), &rtdb_history::frame_facts::AlignedFacts, |at| {
             std::future::ready(batch.clone().take(at).map(Some))
         }).await.unwrap().unwrap();
         assert_eq!(located.position().unwrap(), Lsn(2));
-        assert!(super::find_home_frame(database, version, Lsn(1), Lsn(1), |at| {
+        assert!(super::find_line_frame(database, version, Lsn(1), Lsn(1), &rtdb_history::frame_facts::AlignedFacts, |at| {
             std::future::ready(batch.clone().take(at).map(Some))
         }).await.unwrap().is_none());
 
         let mut other = batch.take(Lsn(2)).unwrap();
         other.frame.path.index = 0;
-        assert!(other.version().is_err(), "a path names the frame's own position");
+        assert!(other.line(&rtdb_history::frame_facts::AlignedFacts).is_err(), "a path names the frame's own position");
         other.frame.path.index = 1;
         if let FrameHeader::Continuing(header) = &mut other.frame.opening.header {
             header.coordinates = FrameCoordinates::aligned(0);
         }
-        assert!(other.version().is_err(), "the offset is signed");
+        assert!(other.line(&rtdb_history::frame_facts::AlignedFacts).is_err(), "the offset is signed");
         let SealedFrame { mut frame, witness } = other;
         frame.opening = opening(b"forged");
         assert!(SealedFrame { frame, witness }.verify().is_err(), "an opening is the batch's own");

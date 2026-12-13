@@ -4,7 +4,8 @@ use bytes::Bytes;
 use logkeeper::{Condition, FencedPrefix, Log, RegisterError, Objects, Tag, head_key};
 use logkeeper_contract::{BatchSeal, BoxFuture, CheckpointEvidence, DbRef, Digest32, EndCause, Head, HeadRecord, HeadSlot, HeadVersion, Lsn, Predecessor, ReadResult, RootBasis, Scope, SegmentReads, Refusal, SegmentId, SegmentRef, UnbornFenceReceipt, Versioned};
 use logkeeper_proto::{CasOutcome, settle};
-use rtdb_history::{frame_header::FrameStream, lineage::RestoreMark};
+use rtdb_history::frame_facts::{AlignedFacts, FrameFacts, LineKind, LinePosition};
+use rtdb_history::lineage::RestoreMark;
 use rtdb_value::coord::Version;
 use crate::{sealed_frame::{SealedBirth, SealedFrame, SealedRestore}, writer_seal::WriterSeal};
 use uuid::Uuid;
@@ -132,14 +133,35 @@ impl RecordedCut {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
 pub struct HeadObservation {
     pub head: Versioned<Head>,
     pub writer_epoch: u64,
     pub last_seal: HeadVersion,
     pub cut: RecordedCut,
     register: Option<ObservedRegister>,
+    facts: &'static dyn FrameFacts,
 }
+
+impl std::fmt::Debug for HeadObservation {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.debug_struct("HeadObservation")
+            .field("head", &self.head)
+            .field("writer_epoch", &self.writer_epoch)
+            .field("last_seal", &self.last_seal)
+            .field("cut", &self.cut)
+            .field("register", &self.register)
+            .finish()
+    }
+}
+
+impl PartialEq for HeadObservation {
+    fn eq(&self, other: &Self) -> bool {
+        self.head == other.head && self.writer_epoch == other.writer_epoch && self.last_seal == other.last_seal
+            && self.cut == other.cut && self.register == other.register
+    }
+}
+
+impl Eq for HeadObservation {}
 
 pub type LastRestoreEvidence = SealedRestore;
 
@@ -174,6 +196,8 @@ pub enum BirthOrigin {
 }
 
 impl HeadObservation {
+    pub fn facts(&self) -> &'static dyn FrameFacts { self.facts }
+
     /// The first placed Mark retained beside this head, carried opaque: the log stores and compares its bytes only, and every
     /// consumer re-admits it through the placed verifier (`rtdb_shard_proof::admit_mark`).
     pub fn placement_mark(&self) -> Option<rtdb_history::evidence::PlacedEvidence> {
@@ -189,7 +213,7 @@ impl HeadObservation {
     }
 
     pub fn from_parts(head: Versioned<Head>, writer_epoch: u64, last_seal: HeadVersion, cut: RecordedCut) -> Self {
-        Self { head, writer_epoch, last_seal, cut, register: None }
+        Self { head, writer_epoch, last_seal, cut, register: None, facts: &AlignedFacts }
     }
 
     pub(crate) fn feed_key(&self) -> ReadResult<Option<logkeeper_contract::FeedKey>> {
@@ -210,13 +234,13 @@ impl HeadObservation {
         Ok(self.birth(db)?.filter(SealedBirth::is_forked))
     }
 
-    pub fn last_restore(&self, db: &DbRef) -> ReadResult<Option<LastRestoreEvidence>> {
-        Ok(decode_restores(db, self.register.as_ref().map_or(&[], |register| register.restores.as_ref()))?
+    pub fn last_restore(&self, db: &DbRef) -> rtdb_value::error::Result<Option<LastRestoreEvidence>> {
+        Ok(decode_restores(db, self.register.as_ref().map_or(&[], |register| register.restores.as_ref()), self.facts())?
             .map(|evidence| evidence.last))
     }
 
-    pub fn undone_restore(&self, db: &DbRef, version: rtdb_value::coord::Version) -> ReadResult<Option<RestoreMark>> {
-        Ok(decode_restores(db, self.register.as_ref().map_or(&[], |register| register.restores.as_ref()))?
+    pub fn undone_restore(&self, db: &DbRef, version: rtdb_value::coord::Version) -> rtdb_value::error::Result<Option<RestoreMark>> {
+        Ok(decode_restores(db, self.register.as_ref().map_or(&[], |register| register.restores.as_ref()), self.facts())?
             .and_then(|evidence| evidence.undone(version.0)))
     }
 
@@ -224,45 +248,48 @@ impl HeadObservation {
     pub fn verify_move_evidence(
         &self, source: &DbRef, inherited_version: Option<Version>, origin: Option<BirthOrigin>,
         floor_frame: Option<&SealedFrame>,
-    ) -> ReadResult<()> {
+    ) -> rtdb_value::error::Result<()> {
+        let invalid = || crate::log_error(Refusal::InvalidBasis);
+        let corrupted = || crate::log_error(Refusal::Corrupted);
         if self.head.pool != source.pool || !matches!(self.head.value, Head::Cold(_)) {
-            return Err(Refusal::InvalidBasis);
+            return Err(invalid());
         }
-        let register = self.register.as_ref().ok_or(Refusal::InvalidBasis)?;
-        let record = HeadRecord::decode(&register.raw).ok_or(Refusal::Corrupted)?;
+        let register = self.register.as_ref().ok_or_else(invalid)?;
+        let record = HeadRecord::decode(&register.raw).ok_or_else(corrupted)?;
         if record.db != *source || Versioned::from(record) != self.head {
-            return Err(Refusal::InvalidBasis);
+            return Err(invalid());
         }
         let through = self.head.value.recorded();
-        let annex = HeadAnnex::decode(&self.head.annex).ok_or(Refusal::Corrupted)?;
+        let annex = HeadAnnex::decode(&self.head.annex).ok_or_else(corrupted)?;
         match floor_frame {
             None if annex.floor.position == 0 => {}
             Some(frame) if annex.floor.position > 0 => {
-                let at = frame.position().map_err(|_| Refusal::InvalidBasis)?;
-                let version = frame.version().map_err(|_| Refusal::InvalidBasis)?;
-                let coordinates = frame.frame.opening.header.coordinates();
-                if at > through || version.0 != annex.floor.position
+                let at = frame.position().map_err(|_| invalid())?;
+                let line = frame.line(self.facts()).map_err(|error| {
+                    if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED { error } else { invalid() }
+                })?;
+                let expected = LinePosition { version: Version(annex.floor.position), kind: LineKind::Anchor };
+                if at > through || line != expected
                     || annex.floor_lsn.is_some_and(|bound| bound > at)
                     || !frame.witness.genesis.db.same_database(source)
-                    || coordinates.stream != FrameStream::Home || coordinates.ordinal != 0
                 {
-                    return Err(Refusal::InvalidBasis);
+                    return Err(invalid());
                 }
             }
-            _ => return Err(Refusal::InvalidBasis),
+            _ => return Err(invalid()),
         }
-        let birth = decode_birth(source, &register.birth)?;
+        let birth = decode_birth(source, &register.birth).map_err(crate::log_error)?;
         let signed_version = birth.as_ref().and_then(SealedBirth::forked)
             .and_then(rtdb_history::lineage::ForkedBirth::point)
             .map(|point| point.cut.basis.version());
         if signed_version != inherited_version
             || birth.as_ref().is_some_and(|birth| birth.witness.genesis.base > through)
         {
-            return Err(Refusal::InvalidBasis);
+            return Err(invalid());
         }
-        let restores = decode_restores(source, &register.restores)?;
+        let restores = decode_restores(source, &register.restores, self.facts())?;
         if restores.as_ref().is_some_and(|evidence| evidence.last.marker_position() > through) {
-            return Err(Refusal::InvalidBasis);
+            return Err(invalid());
         }
         if annex.floor.position == 0 {
             let has_floor = match origin {
@@ -280,7 +307,7 @@ impl HeadObservation {
                         basis: RootBasis::Fork { .. } | RootBasis::Lost { .. }, ..
                     })),
             };
-            if !has_floor { return Err(Refusal::InvalidBasis); }
+            if !has_floor { return Err(invalid()); }
         }
         Ok(())
     }
@@ -308,6 +335,7 @@ pub struct ScopedHeadRegisters {
     source: OnceLock<BoundLog>,
     pub(crate) feed_keys: Option<Arc<dyn FeedKeyLookup>>,
     scopes: Arc<Mutex<ActiveScopes>>,
+    pub(crate) facts: &'static dyn FrameFacts,
 }
 
 /// Passive enumeration and observation of durable home heads for fence recovery.
@@ -339,7 +367,7 @@ impl HeadCensus {
             })?.0.db,
         };
         if db.cell != *cell || head_key(&db) != key { return Err(Refusal::Corrupted); }
-        ScopedHeadRegisters::observe_bytes(&db, key.to_owned(), bytes, tag, None).map(|observed| (db.db, observed))
+        self.heads.observe_bytes(&db, key.to_owned(), bytes, tag, None).map(|observed| (db.db, observed))
     }
 
     pub async fn read(&self, db: &DbRef) -> Result<HeadObservation, Refusal> {
@@ -355,7 +383,7 @@ struct BoundLog {
 
 impl ScopedHeadRegisters {
     pub fn new(store: Arc<dyn Objects>) -> Self {
-        Self { store, source: OnceLock::new(), feed_keys: None, scopes: Arc::default() }
+        Self { store, source: OnceLock::new(), feed_keys: None, scopes: Arc::default(), facts: &AlignedFacts }
     }
 
     pub fn bind_log(&self, log: &Arc<Log>, scope: Scope, root_time: Option<RootTime>) {
@@ -595,10 +623,10 @@ impl ScopedHeadRegisters {
         }
         let key = head_key(db);
         let (bytes, tag) = self.store.get(&key).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
-        Self::observe_bytes(db, key, bytes, tag, restore)
+        self.observe_bytes(db, key, bytes, tag, restore)
     }
 
-    fn observe_bytes(db: &DbRef, key: String, bytes: Bytes, tag: Tag, restore: Option<&RestoreTurn>) -> ReadResult<HeadObservation> {
+    fn observe_bytes(&self, db: &DbRef, key: String, bytes: Bytes, tag: Tag, restore: Option<&RestoreTurn>) -> ReadResult<HeadObservation> {
         if let Some(receipt) = UnbornFenceReceipt::decode(&bytes) {
             if !receipt.child.same_database(db) { return Err(Refusal::Corrupted); }
             return Err(Refusal::RetiredUnborn { receipt: Box::new(receipt) });
@@ -615,7 +643,7 @@ impl ScopedHeadRegisters {
             restores: bytes.slice_ref(birth.restores), placement_mark: bytes.slice_ref(birth.placement_mark),
             parent_certificate: bytes.slice_ref(birth.parent_certificate), tag,
         });
-        Ok(HeadObservation { head: record.into(), writer_epoch, cut, last_seal, register })
+        Ok(HeadObservation { head: record.into(), writer_epoch, cut, last_seal, register, facts: self.facts })
     }
 
     pub async fn restore_state(&self, db: &DbRef, retry: [u8; 32], predecessor_epoch: u64)
@@ -730,7 +758,7 @@ impl ScopedHeadRegisters {
             return Err(Refusal::Corrupted);
         }
         let prior = split_birth(pending.working).ok_or(Refusal::Corrupted)?.0;
-        let next_restores = encode_restores(prior.restores, db, last_restore)?;
+        let next_restores = encode_restores(prior.restores, db, last_restore, self.facts)?;
         self.write_head(
             &key,
             encode_with_birth(epoch, cut, raw, BirthEvidence { restores: &next_restores, ..prior }, last_seal),
@@ -778,13 +806,13 @@ impl ScopedHeadRegisters {
             let (prior, _) = split_birth(&bytes).ok_or(Refusal::Corrupted)?;
             let (head, epoch, cut, raw, last_seal) = decode(&bytes).ok_or(Refusal::Corrupted)?;
             if head.db != *db { return Err(Refusal::Corrupted); }
-            if let Some(existing) = decode_restores(db, prior.restores)? {
+            if let Some(existing) = decode_restores(db, prior.restores, self.facts).map_err(|_| Refusal::Corrupted)? {
                 if existing.last == *last_restore { return Ok(()); }
                 if existing.last.marker_position() >= last_restore.marker_position() {
                     return Ok(());
                 }
             }
-            let next_restores = encode_restores(prior.restores, db, last_restore)?;
+            let next_restores = encode_restores(prior.restores, db, last_restore, self.facts)?;
             let next = encode_with_birth(epoch, cut, raw, BirthEvidence { restores: &next_restores, ..prior }, last_seal);
             match self.write_head(&key, next, Condition::Matches(tag)).await {
                 Ok(_) => return Ok(()),
@@ -900,35 +928,40 @@ fn decode_birth(db: &DbRef, bytes: &[u8]) -> ReadResult<Option<SealedBirth>> {
     Ok(Some(birth))
 }
 
-fn decode_restores(db: &DbRef, bytes: &[u8]) -> ReadResult<Option<RestoreHeadEvidence>> {
+fn decode_restores(db: &DbRef, bytes: &[u8], facts: &dyn FrameFacts) -> rtdb_value::error::Result<Option<RestoreHeadEvidence>> {
+    let corrupted = || crate::log_error(Refusal::Corrupted);
     if bytes.is_empty() { return Ok(None); }
-    let (sealed_bytes, rest) = take_evidence(bytes).ok_or(Refusal::Corrupted)?;
-    let (count, mut rest) = rest.split_first_chunk::<4>().ok_or(Refusal::Corrupted)?;
+    let (sealed_bytes, rest) = take_evidence(bytes).ok_or_else(corrupted)?;
+    let (count, mut rest) = rest.split_first_chunk::<4>().ok_or_else(corrupted)?;
     let count = u32::from_be_bytes(*count) as usize;
-    let last = SealedRestore::decode(sealed_bytes).map_err(|_| Refusal::Corrupted)?;
-    last.verify(db).map_err(|_| Refusal::Corrupted)?;
+    let last = SealedRestore::decode(sealed_bytes, facts).map_err(restore_read_error)?;
+    if !last.sealed.genesis.db.same_database(db) { return Err(corrupted()); };
     let marker_version = last.marker_version().0;
     let mut prior = Vec::with_capacity(count.min(64));
     for _ in 0..count {
-        let (at, next) = rest.split_first_chunk::<8>().ok_or(Refusal::Corrupted)?;
+        let (at, next) = rest.split_first_chunk::<8>().ok_or_else(corrupted)?;
         let at = u64::from_be_bytes(*at);
-        let (pos, mut next) = next.split_first_chunk::<8>().ok_or(Refusal::Corrupted)?;
+        let (pos, mut next) = next.split_first_chunk::<8>().ok_or_else(corrupted)?;
         let position = u64::from_be_bytes(*pos);
-        let time = take_option(&mut next, i64::from_be_bytes).ok_or(Refusal::Corrupted)?;
+        let time = take_option(&mut next, i64::from_be_bytes).ok_or_else(corrupted)?;
         rest = next;
         if at <= position || at >= marker_version || (position == 0 && time.is_some()) {
-            return Err(Refusal::Corrupted);
+            return Err(corrupted());
         }
         let cap = time.map_or(rtdb_value::timestamp::Timestamp::MIN, rtdb_value::timestamp::Timestamp);
         prior.push(RestoreMark { position, cap, at });
     }
-    if !rest.is_empty() { return Err(Refusal::Corrupted); }
+    if !rest.is_empty() { return Err(corrupted()); }
     Ok(Some(RestoreHeadEvidence { last, prior }))
 }
 
-fn encode_restores(prior_bytes: &[u8], db: &DbRef, next: &LastRestoreEvidence) -> ReadResult<Vec<u8>> {
-    next.verify(db).map_err(|_| Refusal::Corrupted)?;
-    let existing = decode_restores(db, prior_bytes)?;
+fn restore_read_error(error: rtdb_value::error::Anomaly) -> rtdb_value::error::Anomaly {
+    if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED { error } else { crate::log_error(Refusal::Corrupted) }
+}
+
+fn encode_restores(prior_bytes: &[u8], db: &DbRef, next: &LastRestoreEvidence, facts: &dyn FrameFacts) -> ReadResult<Vec<u8>> {
+    next.verify(db, facts).map_err(|_| Refusal::Corrupted)?;
+    let existing = decode_restores(db, prior_bytes, facts).map_err(|_| Refusal::Corrupted)?;
     if let Some(existing) = &existing {
         if existing.last == *next { return Ok(prior_bytes.to_vec()); }
         if existing.last.marker_position() >= next.marker_position()
@@ -938,7 +971,7 @@ fn encode_restores(prior_bytes: &[u8], db: &DbRef, next: &LastRestoreEvidence) -
             return Err(Refusal::Corrupted);
         }
     }
-    let sealed_bytes = next.encode().map_err(|_| Refusal::Corrupted)?;
+    let sealed_bytes = next.encode(facts).map_err(|_| Refusal::Corrupted)?;
     let mut prior = Vec::new();
     if let Some(existing) = existing {
         for mark in existing.prior.into_iter().chain(std::iter::once(existing.last.mark())) {
@@ -962,7 +995,7 @@ fn encode_restores(prior_bytes: &[u8], db: &DbRef, next: &LastRestoreEvidence) -
         put_option(&mut out, time.is_some());
         if let Some(time) = time { out.extend_from_slice(&time.to_be_bytes()); }
     }
-    decode_restores(db, &out)?;
+    decode_restores(db, &out, facts).map_err(|_| Refusal::Corrupted)?;
     Ok(out)
 }
 

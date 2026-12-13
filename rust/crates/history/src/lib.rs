@@ -9,6 +9,7 @@ pub mod evidence;
 pub mod fence_evidence;
 pub mod fork_filter;
 mod frame_extension;
+pub mod frame_facts;
 pub mod frame_header;
 pub mod history_pin;
 pub mod lineage;

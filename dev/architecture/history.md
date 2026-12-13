@@ -102,13 +102,20 @@ Cold rewind replay checks that the marker immediately follows the restored root 
 Initial receipt exposure and retries bind the parked head to the marker's signed LSN.
 The parked head publishes the cap time from the signed marker opening, preserving an absent time.
 The marker and surviving cut still order the undone interval by database version, including on an offset stream.
-Replay and the cell wire verifier authenticate the opening, derive the cut version from the signed frame coordinates and check its hiding digest.
+Replay and the cell wire verifier authenticate the opening before projecting a restore source's version through `FrameFacts::line`.
+The evidence interpreter receives one seal-verified opening and returns its version and its kind on the Home line, its committed batch clock, or its restore commitment.
+The host installs the interpreter for the signed frame arm alongside the cut verifier.
+An aligned interpreter refuses a critical frame with `FRAME_EXTENSION_UNSUPPORTED`.
+Exact Applied opens its coordinator evidence through the installed cut verifier and carries the neutral owner into the adapter verdict.
 An Exact restorable floor carries the frame opening under the original batch seal.
 The floor reader seeks authenticated home versions through the physical positions of live frames and archived packs.
 The wire verifier authenticates the same opening, including its physical position, before comparing the floor version with a restore link.
 The seal archive takes a typed LSN for physical reads and resolves logical floor versions by authenticating their home frames.
 A projected restorable floor uses the applied logical frontier as its upper bound.
-Pool adoption verifies that frame and bounds its LSN by the moved cut, while collection checks that the recovery floor version still has an authenticated archived frame.
+Pool adoption independently authenticates the Home anchor and bounds its LSN by the moved cut, while collection checks that the recovery floor version still has an authenticated archived frame.
+Seal history uses the signed logical version of every physical boundary when checking for undo, including a frame outside the Home line.
+For a catalog-admitted parent whose fork cut precedes the first Place, the shard runtime resolves the signed Home anchor at the requested version from live or archived frames.
+A newer Control frame supplies no coordinate for that fork.
 Fork birth inherits the parent's raised version floor so an earlier exact version at that timestamp stays retired across birth and checkpoint reload.
 Fork and restore caps retain the resolved time and version in the catalog.
 The fork-root opener receives the physical root LSN independently of the exact cut version.

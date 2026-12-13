@@ -193,6 +193,11 @@ impl LogTier {
         self
     }
 
+    pub fn with_frame_facts(mut self, facts: &'static dyn rtdb_history::frame_facts::FrameFacts) -> Self {
+        Arc::get_mut(&mut self.registers).expect("the tier has not opened a log").facts = facts;
+        self
+    }
+
     pub fn with_feed_key_lookup(mut self, lookup: Arc<dyn crate::scoped_head::FeedKeyLookup>) -> Self {
         Arc::get_mut(&mut self.registers).expect("the tier has not opened a log").feed_keys = Some(lookup);
         self

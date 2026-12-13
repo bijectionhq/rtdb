@@ -166,6 +166,7 @@ const INDEX_READ_BUFFER_BYTES: usize = 4 << 20;
 /// Its memory is bounded by the unpublished budget: the live index holds only rows above the newest absorb, and `records` only the log above the trim floor, which trails the newest `RootPublish` by at most one flush cut.
 pub struct Committed {
     pub transactions: TransactState,
+    frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
     readable_schemas: SchemaInventory,
     prepared_census: Option<(Version, rtdb_fold_persisted::census::CensusFold)>,
     /// The buffers the reads a record derives its index entries from are prefetched through
@@ -239,6 +240,11 @@ fn root_reader_pin(head: &rtdb_fold_persisted::head::HeadState, root: &RootPubli
 }
 
 impl Committed {
+    pub fn with_frame_facts(mut self, facts: &'static dyn rtdb_history::frame_facts::FrameFacts) -> Self {
+        self.frame_facts = facts;
+        self
+    }
+
     /// Folds a Store hold change into the head's fold metadata, where a root carries it.
     /// The replayable upper bound for a publication's horizon.
     /// The serving writer also checks the leases in its epoch before appending.
@@ -289,6 +295,7 @@ impl Committed {
         Ok(Self {
             transactions: TransactState::new(head, Arc::clone(&catalogs.memory))
                 .with_adapter_receipt_retention(receipt_retention),
+            frame_facts: &rtdb_history::frame_facts::AlignedFacts,
             readable_schemas: catalogs.schemas()?,
             prepared_census: None,
             buffers,
@@ -427,6 +434,7 @@ impl Committed {
         let Some(mut state) = previous.take() else {
             return Self::open(db_log, catalogs, receipt_retention, end).await;
         };
+        state.frame_facts = db_log.facts();
         let mut verify = (!state.records.is_empty()).then_some(state.head);
         let mut from = match verify {
             Some(head) => head,
@@ -535,6 +543,7 @@ impl Committed {
         };
         let mut state = Self::over(head, catalogs, receipt_retention, floor, root).await
             .map_err(|error| ReplayError::failed(error, None))?;
+        state.frame_facts = db_log.facts();
         state.expected_fork_filter_digest = expected_fork_filter_digest;
         // Home's log of a database of shards reads with its versions from its headers, whatever shard count the node is
         // configured with: its root lists the other shards' roots, or it retains a record only shards write
@@ -1168,10 +1177,15 @@ impl Committed {
                                     cap != i64::MIN && !matches!(proof, RestoreCutProof::ForkBirth(_)),
                                     |time| time != cap,
                                 )
-                                || !matches_basis || !crate::restore_proof::authenticates_restore(proof, scope.database, position, scope.cut_time_micros)
+                                || !matches_basis
                             {
                                 return Err(invalid("A restore frame disagrees with its scope or cut"));
                             }
+                            crate::restore_proof::authenticates_restore(proof, scope.database, position, scope.cut_time_micros, self.frame_facts)
+                                .map_err(|error| {
+                                    if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED { error }
+                                    else { invalid("A restore frame disagrees with its scope or cut") }
+                                })?;
                         }
                         let restore = Restore {
                             position: position.0, cap: Timestamp(cap), at: frame_version.0, through: at.0, root,

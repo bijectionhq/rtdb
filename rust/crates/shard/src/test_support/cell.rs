@@ -286,7 +286,10 @@ impl Cell {
             reclaim: Arc::new(DomainCollection {
                 reach: ByReachability::without_retirement(), objects: objects.clone(), registers: registers.clone(),
             }),
-            ports: PoolPorts { masking_marks: Some(masking_marks()), plane: Some(Arc::new(crate::ShardPlane::default())), ..PoolPorts::default() },
+            ports: PoolPorts {
+                masking_marks: Some(masking_marks()), plane: Some(Arc::new(crate::ShardPlane::default())),
+                frame_facts: Some(&rtdb_shard_proof::PlacedFrameFacts), ..PoolPorts::default()
+            },
         });
         let passes = erasure_storage(&passes_opener, registers, objects.clone());
         let storage = DatabaseOpener::new(OpenerParts {
@@ -300,6 +303,7 @@ impl Cell {
             ports: PoolPorts {
                 masking_marks: Some(masking_marks()),
                 row_deadline_store: Some(rtdb_store::register::RegisterStore::in_memory()),
+                frame_facts: Some(&rtdb_shard_proof::PlacedFrameFacts),
                 plane: Some(Arc::new(crate::ShardPlane::default())), ..PoolPorts::default()
             },
         });
@@ -447,7 +451,7 @@ fn erasure_storage(opener: &DatabaseOpener, registers: rtdb_log::terminal_regist
         Arc::clone(opener.incidents()),
         Arc::new(WriterParkedFloor(opener.clone())),
         objects,
-    )
+    ).with_frame_facts(opener.frame_facts())
 }
 
 /// The passes over whichever opener asks, as the cell's collection runs them.

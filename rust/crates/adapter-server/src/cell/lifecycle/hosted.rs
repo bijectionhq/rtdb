@@ -44,14 +44,16 @@ pub(super) struct LifecycleApi {
     placement: Arc<dyn rtdb_cell::control::BirthPlacement>,
     /// The placed cut verifier the composition installs, or none: lifecycle receipts are checked with it.
     cut_verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
+    pub(super) frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
 }
 
 impl LifecycleApi {
     pub(super) fn new(
         desk: Arc<LifecycleDesk>, pool: Pool, wall: Arc<dyn WallClock>, placement: Arc<dyn rtdb_cell::control::BirthPlacement>,
         cut_verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
+        frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
     ) -> Arc<Self> {
-        Arc::new(Self { desk, pool, wall, placement, cut_verifier })
+        Arc::new(Self { desk, pool, wall, placement, cut_verifier, frame_facts })
     }
 
     pub(super) fn cut_verifier(&self) -> Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier> {
@@ -469,7 +471,7 @@ impl LifecycleApi {
                     .ok_or_else(|| Anomaly::from_code(crate::errors::RESTORE_RECEIPT, "A restore answered no receipt"))?;
                 let (restored, cut_evidence, marker_evidence) = match &receipt.restored {
                     Some(cut) => {
-                        let signed = rtdb_log::sealed_frame::SealedRestore::decode(&cut.sealed_restore)?;
+                        let signed = rtdb_log::sealed_frame::SealedRestore::decode(&cut.sealed_restore, self.frame_facts)?;
                         let mut exact = restore_cut_anchor(&cut.marker)?;
                         exact.frame = Some(crate::protocol::seal_evidence::frame_evidence(&signed.frame)?);
                         let opening = crate::protocol::seal_evidence::restored_record_opening(&wire(*database), &signed.opening)?;

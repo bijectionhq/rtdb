@@ -4211,6 +4211,7 @@ dependencies = [
  "rtdb-embedded",
  "rtdb-history",
  "rtdb-index",
+ "rtdb-shard-proof",
  "rtdb-typed",
  "rtdb-value",
  "serde",

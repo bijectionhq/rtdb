@@ -43,8 +43,9 @@ impl DataService {
     }
 
     pub(super) async fn publish(&self, request: Request<proto::PublishRequest>) -> Result<Response<proto::SubmitReply>, Status> {
+        let verifier = self.cut_verifier();
         self.publication(request, |body| &body.target,
-            |call, target, body, _| async move { call.publish_parts(target, body).await },
+            |call, target, body, _| async move { call.publish_parts(target, body, verifier).await },
             |mut client, request| async move { client.publish(request).await },
         ).await
     }
@@ -62,7 +63,7 @@ impl DataService {
                     let digest = rtdb_adapter_api::evidence::member_read::message_digest(&body);
                     call.descendant_reader = self.descendant_reader(&admitted, &metadata, digest);
                     let database = Arc::clone(call.database());
-                    let pages = run(&admitted, call.publish_reply_pages(target, body, admitted.memory()), effect).await??;
+                    let pages = run(&admitted, call.publish_reply_pages(target, body, admitted.memory(), self.cut_verifier()), effect).await??;
                     let service = self.clone();
                     Box::pin(async_stream::try_stream! {
                         let (_held, _charged) = (held, charged);

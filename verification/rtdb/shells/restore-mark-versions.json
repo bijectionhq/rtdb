@@ -1,6 +1,14 @@
 {
   "checks": [
     {
+      "paths": [
+        "rust/crates/log/src/sealed_frame.rs"
+      ],
+      "require": {
+        "a restore marker verifies the seal then the commitment of its frame arm": "let frame = self\\.frame\\.verify\\(&self\\.sealed, marker\\)\\?;\\s+let commitment = facts\\.restore_commitment\\(&frame\\)\\?\\.ok_or_else\\(malformed\\)\\?;\\s+if !self\\.opening\\.verifies_commitment\\(&commitment\\)\\?"
+      }
+    },
+    {
       "paths": ["rust/crates/cell/src/lifecycle/restore_points.rs"],
       "require": {
         "restore mark exposes only logical versions for cap and marker": "pub struct RestoreMark \\{\\s*pub cap: Version,\\s*pub at: Version,"

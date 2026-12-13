@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/shard/src/lifecycle.rs"
+      ],
+      "require": {
+        "a catalog-admitted pre-Place fork finds the signed Home anchor at its cut": "find_line_frame\\(log\\.database\\(\\)\\.into\\(\\), cut, Lsn\\(1\\), newest, &PlacedFrameFacts, \\|at\\| \\{\\s+fork_frame\\(log, head, archive, at\\)\\s+\\}\\)\\.await\\?;\\s+found\\.ok_or_else\\([\\s\\S]*?\\?\\.position\\(\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/adapter-server/src/cell/decode.rs"
       ],
       "require": {
@@ -13,7 +21,7 @@
         "rust/crates/cell/src/lifecycle/seats/fork.rs"
       ],
       "require": {
-        "the unplaced fork compares the batch with an LSN from the parent stream map": "let at = self\\.parent_cut_lsn\\(parent, head, Version\\(cut\\.position\\)\\)\\.await\\?;\\s*let exact = if let Head::End \\{ end, \\.\\. \\} = head \\{\\s*if at > \\*end \\{[\\s\\S]*?if exact\\.holds\\(at\\)[\\s\\S]*?exact\\.reseals\\(&asked\\)",
+        "the unplaced fork compares the batch with an LSN from the parent stream map": "\\} else \\{\\s*self\\.parent_cut_lsn\\(parent, head, version\\)\\.await\\?\\s*\\};\\s*let exact = if let Head::End \\{ end, \\.\\. \\} = head \\{\\s*if at > \\*end \\{[\\s\\S]*?if exact\\.holds\\(at\\)[\\s\\S]*?exact\\.reseals\\(&asked\\)",
         "the adoption certificate agrees with the request's incarnation and version": "let certificate = self\\.parent_certificate\\(parent, cut\\)\\.await\\?;\\s*require_incarnation\\(certificate\\.as_ref\\(\\), cut, incarnation\\)\\?;\\s*let image = registered\\.image\\(\\);\\s*match log\\.adopt_fork_with_evidence"
       }
     },

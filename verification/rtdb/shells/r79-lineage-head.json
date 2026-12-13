@@ -30,7 +30,7 @@
         "rust/crates/shard-proof/src/lib.rs"
       ],
       "require": {
-        "the R79 evidence search keeps one stream, authenticated version bounds and the Mark digest (R87 X.36.1)": "selected\\(frame\\.frame\\.opening\\.header\\.coordinates\\(\\)\\.stream\\)[\\s\\S]*?frame\\.version\\(\\)\\? < from[\\s\\S]*?if !selected\\(header\\.coordinates\\(\\)\\.stream\\) \\{[\\s\\S]*?if frame\\.version\\(\\)\\? > through[\\s\\S]*?control\\.kind == ControlKind::Mark\\)\\.map\\(\\|control\\| control\\.digest\\);\\s*if mark == judge \\{"
+        "the R79 evidence search keeps one stream, authenticated version bounds and the Mark digest (R87 X.36.1)": "selected\\(frame\\.frame\\.opening\\.header\\.coordinates\\(\\)\\.stream\\)[\\s\\S]*?frame\\.line\\(&PlacedFrameFacts\\)\\?\\.version < from[\\s\\S]*?if !selected\\(header\\.coordinates\\(\\)\\.stream\\) \\{[\\s\\S]*?if frame\\.line\\(&PlacedFrameFacts\\)\\?\\.version > through[\\s\\S]*?control\\.kind == ControlKind::Mark\\)\\.map\\(\\|control\\| control\\.digest\\);\\s*if mark == judge \\{"
       }
     },
     {

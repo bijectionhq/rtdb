@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/log/src/sealed_frame.rs"
+      ],
+      "require": {
+        "a restore marker verifies the seal then the commitment of its frame arm": "let frame = self\\.frame\\.verify\\(&self\\.sealed, marker\\)\\?;\\s+let commitment = facts\\.restore_commitment\\(&frame\\)\\?\\.ok_or_else\\(malformed\\)\\?;\\s+if !self\\.opening\\.verifies_commitment\\(&commitment\\)\\?"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/adapter-server/src/protocol/verbs/fields.rs",
         "rust/crates/adapter-server/src/protocol/verbs/lifecycle.rs"
       ],
@@ -28,7 +36,7 @@
         "rust/crates/history/src/certificate.rs"
       ],
       "require": {
-        "an Exact certificate derives its physical position and authenticates before projecting a version": "pub fn authenticate\\(&self\\) -> Result<Lsn, Invalid> \\{\\s*let at = self\\.seal\\.previous_last\\.0\\.checked_add\\(1\\)\\.and_then\\(\\|first\\| first\\.checked_add\\(self\\.path\\.index\\)\\)\\.ok_or\\(Invalid::Seal\\)\\?;\\s*let at = Lsn\\(at\\);\\s*authenticate_frame\\(&self\\.genesis, &self\\.seal, &self\\.opening, &self\\.path, at\\)\\?;\\s*Ok\\(at\\)\\s*\\}[\\s\\S]*?pub fn open\\(&self\\) -> Result<OpenedFrame, Invalid> \\{\\s*let at = self\\.authenticate\\(\\)\\?;"
+        "an Exact certificate derives its physical position and authenticates before projecting a version": "pub fn authenticate\\(&self\\) -> Result<Lsn, Invalid> \\{\\s*let at = self\\.position\\(\\)\\?;\\s*authenticate_frame\\(&self\\.genesis, &self\\.seal, &self\\.opening, &self\\.path, at\\)\\?;\\s*Ok\\(at\\)\\s*\\}[\\s\\S]*?fn position\\(&self\\) -> Result<Lsn, Invalid> \\{\\s*self\\.seal\\.previous_last\\.0\\.checked_add\\(1\\)\\.and_then\\(\\|first\\| first\\.checked_add\\(self\\.path\\.index\\)\\)\\.map\\(Lsn\\)\\.ok_or\\(Invalid::Seal\\)[\\s\\S]*?pub fn open\\(&self\\) -> Result<OpenedFrame, Invalid> \\{\\s*let at = self\\.authenticate\\(\\)\\?;"
       }
     },
     {

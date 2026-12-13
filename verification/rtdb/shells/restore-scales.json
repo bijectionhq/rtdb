@@ -156,7 +156,7 @@
         "rust/crates/unit-store/src/receipt_seals.rs"
       ],
       "require": {
-        "a restore version resolves through the retained index and authenticates the resulting LSN": "let Some\\(pointer\\) = read\\(store, &restore_version_key\\(domain, database, version\\)\\?\\)\\.await\\? else \\{ return Ok\\(None\\); \\};\\s+let at = Lsn\\(u64::from_be_bytes\\(pointer\\.as_ref\\(\\)\\.try_into\\(\\)\\.map_err\\(\\|_\\| rtdb_log::seal_pack::malformed\\(\\)\\)\\?\\)\\);\\s+let bytes = read\\(store, &restore_opening_key\\(domain, database, at\\)\\?\\)\\.await\\?\\s+\\.ok_or_else\\(rtdb_log::seal_pack::malformed\\)\\?;\\s+let restore = SealedRestore::decode\\(&bytes\\)\\?;\\s+restore\\.verify\\(db\\)\\?;\\s+if restore\\.marker_version\\(\\) != version \\|\\| restore\\.marker_position\\(\\) != at \\{"
+        "a restore version resolves through the retained index and authenticates the resulting LSN": "let Some\\(pointer\\) = read\\(store, &restore_version_key\\(domain, database, version\\)\\?\\)\\.await\\? else \\{ return Ok\\(None\\); \\};\\s+let at = Lsn\\(u64::from_be_bytes\\(pointer\\.as_ref\\(\\)\\.try_into\\(\\)\\.map_err\\(\\|_\\| rtdb_log::seal_pack::malformed\\(\\)\\)\\?\\)\\);\\s+let bytes = read\\(store, &restore_opening_key\\(domain, database, at\\)\\?\\)\\.await\\?\\s+\\.ok_or_else\\(rtdb_log::seal_pack::malformed\\)\\?;\\s+let restore = SealedRestore::decode\\(&bytes, facts\\)\\?;\\s+if !restore\\.sealed\\.genesis\\.db\\.same_database\\(db\\) \\|\\| restore\\.marker_version\\(\\) != version \\|\\| restore\\.marker_position\\(\\) != at \\{"
       }
     },
     {
@@ -164,7 +164,7 @@
         "rust/crates/tx/src/restore_proof.rs"
       ],
       "require": {
-        "an Exact restore cut uses the authenticated version of its signed frame": "&& sealed\\.digest\\(\\) == exact\\.seal\\.frame_digest\\s+&& sealed\\.version\\(\\)\\.is_ok_and\\(\\|bound\\| bound == version\\)"
+        "an Exact restore cut uses the authenticated version of its signed frame": "&& sealed\\.digest\\(\\) == exact\\.seal\\.frame_digest\\s+&& sealed\\.line\\(facts\\)\\?\\.version == version"
       }
     },
     {
@@ -188,7 +188,7 @@
         "rust/crates/log/src/sealed_frame.rs"
       ],
       "require": {
-        "an Exact floor resolves a version to a signed home frame": "let found = frame\\.version\\(\\)\\?;\\s+let coordinates = frame\\.frame\\.opening\\.header\\.coordinates\\(\\);\\s+if coordinates\\.stream == FrameStream::Home \\{\\s+if found == version && coordinates\\.ordinal == 0"
+        "an Exact floor resolves a version to a signed home frame": "let LinePosition \\{ version: found, kind \\} = frame\\.line\\(facts\\)\\?;\\s+if kind != LineKind::Off \\{\\s+if found == version && kind == LineKind::Anchor"
       }
     },
     {
@@ -204,7 +204,7 @@
         "rust/crates/cell/src/seal_history.rs"
       ],
       "require": {
-        "SealsAfter checks undone intervals in the signed endpoint version": "if frame\\.position\\(\\)\\? != boundary \\|\\| !frame\\.witness\\.genesis\\.db\\.same_database\\(&log\\.db\\) \\{\\s+return Err\\(HistoryError::Discontinuous\\);\\s+\\}\\s+if let Some\\(mark\\) = observed\\.undone_restore\\(&log\\.db, frame\\.version\\(\\)\\?\\)\\.map_err\\(log_error\\)\\? \\{"
+        "SealsAfter checks undone intervals in the signed endpoint version": "if frame\\.position\\(\\)\\? != boundary \\|\\| !frame\\.witness\\.genesis\\.db\\.same_database\\(&log\\.db\\) \\{\\s+return Err\\(HistoryError::Discontinuous\\);\\s+\\}\\s+if let Some\\(mark\\) = observed\\.undone_restore\\(&log\\.db, frame\\.line\\(log\\.facts\\(\\)\\)\\?\\.version\\)\\? \\{"
       }
     },
     {
@@ -229,7 +229,7 @@
         "rust/crates/shard/src/multi/predecessor.rs"
       ],
       "require": {
-        "a sharded restore's predecessor resolves through the restore index to its signed opening, or is the successor's birth mark (SHARD-v2 R60 §4, L6, engine audit A9)": "\\}\\s+if\\s+marker\\s+==\\s+birth_succession\\s+=>\\s+Self::Adopt\\(marker\\),[\\s\\S]*?\\}\\s+=>\\s+Self::Authenticate\\(marker\\),[\\s\\S]*?authenticated:\\s+true,\\s+\\}\\s+=>\\s+Self::Adopt\\(Some\\(marker\\)\\),[\\s\\S]*?authenticated:\\s+false,\\s+\\}\\s+=>\\s+Self::Republish\\(marker\\),[\\s\\S]*?marker:\\s+head\\.meta\\.last_restore_marker\\(\\),\\s+birth_succession:\\s+head\\.meta\\.birth_succession\\(\\),[\\s\\S]*?PredecessorDecision::Adopt\\(marker\\)\\s+=>\\s+return\\s+Ok\\(marker\\),[\\s\\S]*?let\\s+authenticated\\s+=\\s+restore_marker\\(store,\\s+\\&domain,\\s+db,\\s+marker\\)\\.await\\?\\.is_some\\(\\);\\s+decision\\s+=\\s+PredecessorDecision::decide\\(RestoreEvidence::Publication\\s+\\{\\s+marker,\\s+authenticated,\\s+\\}\\);[\\s\\S]*?republish\\(core,\\s+marker\\)\\.await\\?;\\s+return\\s+restore_marker\\(store,\\s+\\&domain,\\s+db,\\s+marker\\)\\s+\\.await\\?\\s+\\.map\\(\\|_\\|\\s+Some\\(marker\\)\\)\\s+\\.ok_or_else\\(\\|\\|\\s+unresolved\\(marker\\)\\);[\\s\\S]*?core\\.forks\\(\\)\\s+\\.publish_restore_marker\\(lsn\\.ok_or_else\\(\\|\\|\\s+unresolved\\(marker\\)\\)\\?\\)\\s+\\.await"
+        "a sharded restore's predecessor resolves through the restore index to its signed opening, or is the successor's birth mark (SHARD-v2 R60 §4, L6, engine audit A9)": "\\}\\s+if\\s+marker\\s+==\\s+birth_succession\\s+=>\\s+Self::Adopt\\(marker\\),[\\s\\S]*?\\}\\s+=>\\s+Self::Authenticate\\(marker\\),[\\s\\S]*?authenticated:\\s+true,\\s+\\}\\s+=>\\s+Self::Adopt\\(Some\\(marker\\)\\),[\\s\\S]*?authenticated:\\s+false,\\s+\\}\\s+=>\\s+Self::Republish\\(marker\\),[\\s\\S]*?marker:\\s+head\\.meta\\.last_restore_marker\\(\\),\\s+birth_succession:\\s+head\\.meta\\.birth_succession\\(\\),[\\s\\S]*?PredecessorDecision::Adopt\\(marker\\)\\s+=>\\s+return\\s+Ok\\(marker\\),[\\s\\S]*?let\\s+authenticated\\s+=\\s+restore_marker\\(store,\\s+\\&domain,\\s+db,\\s+marker, &rtdb_shard_proof::PlacedFrameFacts\\)\\.await\\?\\.is_some\\(\\);\\s+decision\\s+=\\s+PredecessorDecision::decide\\(RestoreEvidence::Publication\\s+\\{\\s+marker,\\s+authenticated,\\s+\\}\\);[\\s\\S]*?republish\\(core,\\s+marker\\)\\.await\\?;\\s+return\\s+restore_marker\\(store,\\s+\\&domain,\\s+db,\\s+marker, &rtdb_shard_proof::PlacedFrameFacts\\)\\s+\\.await\\?\\s+\\.map\\(\\|_\\|\\s+Some\\(marker\\)\\)\\s+\\.ok_or_else\\(\\|\\|\\s+unresolved\\(marker\\)\\);[\\s\\S]*?core\\.forks\\(\\)\\s+\\.publish_restore_marker\\(lsn\\.ok_or_else\\(\\|\\|\\s+unresolved\\(marker\\)\\)\\?\\)\\s+\\.await"
       }
     },
     {
@@ -245,7 +245,7 @@
         "rust/crates/cell/src/seal_history.rs"
       ],
       "require": {
-        "a restore's predecessor is a Restored opening the index resolves, or the successor's birth whose F′ it is (SHARD-v2 R60 RV2, A9)": "if let Some\\(restore\\) = rtdb_unit_store::receipt_seals::restore_marker\\(self\\.store\\.as_ref\\(\\), &self\\.domain, &log\\.db, version\\)\\.await\\? \\{\\s+return Ok\\(Predecessor::Restored\\(restore\\)\\);\\s+\\}\\s+match self\\.kept_any_birth\\(log\\)\\.await\\? \\{\\s+Some\\(birth\\) if birth\\.frame\\.opening\\.header\\.succession_first\\(birth\\.witness\\.genesis\\.base\\) == Some\\(version\\) => \\{\\s+Ok\\(Predecessor::Succession\\(birth\\)\\)\\s+\\}\\s+_ => Err\\(HistoryError::Unsealable\\),\\s+\\}"
+        "a restore's predecessor is a Restored opening the index resolves, or the successor's birth whose F′ it is (SHARD-v2 R60 RV2, A9)": "if let Some\\(restore\\) = rtdb_unit_store::receipt_seals::restore_marker\\(self\\.store\\.as_ref\\(\\), &self\\.domain, &log\\.db, version, log\\.facts\\(\\)\\)\\.await\\? \\{\\s+return Ok\\(Predecessor::Restored\\(restore\\)\\);\\s+\\}\\s+match self\\.kept_any_birth\\(log\\)\\.await\\? \\{\\s+Some\\(birth\\) if birth\\.frame\\.opening\\.header\\.succession_first\\(birth\\.witness\\.genesis\\.base\\) == Some\\(version\\) => \\{\\s+Ok\\(Predecessor::Succession\\(birth\\)\\)\\s+\\}\\s+_ => Err\\(HistoryError::Unsealable\\),\\s+\\}"
       }
     },
     {

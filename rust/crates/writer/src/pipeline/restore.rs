@@ -67,12 +67,12 @@ impl Forks<'_> {
         let index = at.0.checked_sub(seal.previous_last.0 + 1).ok_or_else(invalid_restore)? as usize;
         let frame = batch.frames.get(index).cloned().ok_or_else(invalid_restore)?;
         let last_restore = rtdb_log::sealed_frame::SealedRestore { sealed: batch.witness, frame, opening };
-        last_restore.verify(&seat.log.db)?;
+        last_restore.verify(&seat.log.db, seat.log.facts())?;
         let seat_log = seat.log.clone();
         let publication = self.database.flush_read().publications_under(writer_epoch).publication();
         receipt_seals::record_restore_opening(
             publication.store.as_ref(), &self.database.options.domain, self.database.options.database,
-            &last_restore,
+            &last_restore, seat_log.facts(),
         ).await?;
         publication.keys.publish().await?;
         if let Some(registers) = &seat_log.scoped_heads {
@@ -188,12 +188,12 @@ impl Forks<'_> {
                     frame,
                     opening,
                 };
-                last_restore.verify(&seat.log.db)?;
+                last_restore.verify(&seat.log.db, seat.log.facts())?;
                 let seat_log = seat.log.clone();
                 let publication = self.database.flush_read().publications_under(writer_epoch).publication();
                 receipt_seals::record_restore_opening(
                     publication.store.as_ref(), &self.database.options.domain, self.database.options.database,
-                    &last_restore,
+                    &last_restore, seat_log.facts(),
                 ).await?;
                 publication.keys.publish().await?;
                 if let Some(registers) = &seat_log.scoped_heads {
@@ -502,8 +502,7 @@ impl Forks<'_> {
             frame: frame_proof,
             opening: restore_opening,
         };
-        sealed_restore.verify(&log.db)?;
-        let sealed_restore_bytes = sealed_restore.encode()?;
+        let sealed_restore_bytes = sealed_restore.encode(log.facts())?;
         let restore = self.database.state().transactions.head().meta.restores().last().cloned()
             .ok_or_else(invalid_restore)?;
         let recorded = RecordedRestore {
@@ -531,7 +530,7 @@ impl Forks<'_> {
         };
         receipt_seals::record_restore(publication.store.as_ref(), &options.domain, options.database, &retry, recorded.encode()?).await?;
         receipt_seals::record_restore_opening(
-            publication.store.as_ref(), &options.domain, options.database, &sealed_restore,
+            publication.store.as_ref(), &options.domain, options.database, &sealed_restore, log.facts(),
         ).await?;
         publication.keys.publish().await?;
         if let Some(pack) = pack {
@@ -896,7 +895,7 @@ impl Forks<'_> {
 
     async fn expose_restore(&self, log: &DatabaseLog, head: &Versioned<Head>, recorded: &RecordedRestore) -> Result<()> {
         let scope = recorded.restore.scope_change.as_ref().ok_or_else(invalid_restore)?;
-        let last_restore = SealedRestore::decode(&recorded.sealed_restore).map_err(|_| invalid_restore())?;
+        let last_restore = SealedRestore::decode(&recorded.sealed_restore, log.facts()).map_err(restore_proof_error)?;
         let evidence = parked_restore_cut(head.value.recorded(), &last_restore.opening, recorded.marker.frame_digest)?;
         rtdb_unit_store::held_answers::HeldAnswers::new(std::sync::Arc::clone(&self.database.store), self.database.options.database)
             .retire_before(recorded.restore.at).await?;
@@ -1003,13 +1002,14 @@ impl RecordedRestore {
 
     pub fn from_feed(
         bytes: &[u8], db: &logkeeper_contract::DbRef, epoch: u64, at: Lsn, chain: [u8; 32], frame_digest: [u8; 32],
+        facts: &dyn rtdb_history::frame_facts::FrameFacts,
     ) -> Result<WriterSeal> {
         let body = bytes.strip_prefix(RESTORE_RECEIPT_FORMAT).ok_or_else(invalid_restore)?;
         let recorded: Self = ciborium::from_reader(body).map_err(|_| invalid_restore())?;
         let scope = recorded.restore.scope_change.as_ref().ok_or_else(invalid_restore)?;
         let seal = WriterSeal::decode(&recorded.marker.sealed).ok_or_else(invalid_restore)?;
         let database = rtdb_log::log_address::database(db);
-        Self::decode(bytes, database, scope.retry_digest)?;
+        Self::decode(bytes, database, scope.retry_digest, facts)?;
         if seal.genesis.db != *db || scope.cell != db.cell.as_str() || scope.pool != db.pool.name.as_str()
             || scope.successor_epoch != epoch || recorded.marker.frame_digest != frame_digest
             || !seal.seal.is_some_and(|seal| seal.last == at && seal.chain == chain)
@@ -1019,17 +1019,16 @@ impl RecordedRestore {
         Ok(seal)
     }
 
-    fn decode(bytes: &[u8], database: Uuid, retry: [u8; 32]) -> Result<Self> {
+    fn decode(bytes: &[u8], database: Uuid, retry: [u8; 32], facts: &dyn rtdb_history::frame_facts::FrameFacts) -> Result<Self> {
         let bytes = bytes.strip_prefix(RESTORE_RECEIPT_FORMAT).ok_or_else(invalid_restore)?;
         let mut input = bytes;
         let recorded: Self = ciborium::from_reader(&mut input).map_err(|_| invalid_restore())?;
         let scope = recorded.restore.scope_change.as_ref().ok_or_else(invalid_restore)?;
         let seal = WriterSeal::decode(&recorded.marker.sealed).ok_or_else(invalid_restore)?;
-        let sealed_restore = rtdb_log::sealed_frame::SealedRestore::decode(&recorded.sealed_restore).map_err(|_| invalid_restore())?;
+        let sealed_restore = rtdb_log::sealed_frame::SealedRestore::decode(&recorded.sealed_restore, facts).map_err(restore_proof_error)?;
         let at = sealed_restore.marker_position();
         let expected_cap_time = (recorded.restore.position > 0).then_some(scope.cut_time_micros).flatten();
         if !input.is_empty() || scope.database != database.into_bytes() || scope.retry_digest != retry
-            || !scope.proof.as_ref().is_some_and(|proof| rtdb_tx::restore_proof::authenticates_restore(proof, scope.database, rtdb_value::coord::Version(recorded.restore.position), scope.cut_time_micros))
             || rtdb_log::log_address::database(&seal.genesis.db) != database || seal.genesis.base != at
             || next(Lsn(recorded.restore.through)).map_err(|_| invalid_restore())? != at
             || !seal.seal.is_some_and(|batch| batch.last == at && batch.span_valid(at) && batch.verifies_batch(&seal.genesis.header()))
@@ -1041,6 +1040,10 @@ impl RecordedRestore {
         {
             return Err(invalid_restore());
         }
+        let proof = scope.proof.as_ref().ok_or_else(invalid_restore)?;
+        rtdb_tx::restore_proof::authenticates_restore(
+            proof, scope.database, Version(recorded.restore.position), scope.cut_time_micros, facts,
+        ).map_err(restore_proof_error)?;
         Ok(recorded)
     }
 }
@@ -1051,6 +1054,10 @@ fn successor_epoch(version: HeadVersion) -> Result<u64> {
 
 fn head_moved() -> Anomaly {
     Anomaly::from_code(crate::errors::RESTORE_HEAD_MOVED, "The head moved since the restore read it; retry")
+}
+
+fn restore_proof_error(error: Anomaly) -> Anomaly {
+    if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED { error } else { invalid_restore() }
 }
 
 fn invalid_restore() -> Anomaly {
@@ -1285,7 +1292,7 @@ impl ForkHistory<'_> {
             let view = self.database.write_view();
             let evidence = view.cut_evidence(view.cut_lsn(target)?, Some(log)).await?
                 .ok_or_else(|| Anomaly::from_code(crate::errors::SEAL_UNAVAILABLE, "The committed restore cut's seal is pending"))?;
-            if evidence.version()?.0 != position {
+            if evidence.line(log.facts())?.version.0 != position {
                 return Err(invalid_restore());
             }
             Some(RestoreCutProof::Exact(ExactRestoreCut {
@@ -1300,7 +1307,7 @@ impl ForkHistory<'_> {
         let options = &self.database.options;
         receipt_seals::restore(self.database.store.as_ref(), &options.domain, options.database, &retry).await?
             .filter(|bytes| !bytes.starts_with(STAMPED_HEAD_FORMAT))
-            .map(|bytes| RecordedRestore::decode(&bytes, options.database, retry)).transpose()
+            .map(|bytes| RecordedRestore::decode(&bytes, options.database, retry, self.database.db_log.facts())).transpose()
     }
 
     pub async fn recorded_stamped_head(&self, retry: [u8; 32]) -> Result<Option<RecordedHeadRestore>> {
@@ -1399,13 +1406,13 @@ mod tests {
     #[test]
     fn restore_receipt_refuses_format_v2_without_predecessor_marker() {
         let legacy = b"RTDB-RESTORED\x02\xa0";
-        assert_eq!(RecordedRestore::decode(legacy, Uuid::from_u128(1), [2; 32]).unwrap_err().code.name, "rtdb/restore-evidence");
+        assert_eq!(RecordedRestore::decode(legacy, Uuid::from_u128(1), [2; 32], &rtdb_history::frame_facts::AlignedFacts).unwrap_err().code.name, "rtdb/restore-evidence");
     }
 
     #[test]
     fn restore_receipt_refuses_format_v3_without_sealed_restore_opening() {
         let legacy = b"RTDB-RESTORED\x03\xa0";
-        assert_eq!(RecordedRestore::decode(legacy, Uuid::from_u128(1), [2; 32]).unwrap_err().code.name, "rtdb/restore-evidence");
+        assert_eq!(RecordedRestore::decode(legacy, Uuid::from_u128(1), [2; 32], &rtdb_history::frame_facts::AlignedFacts).unwrap_err().code.name, "rtdb/restore-evidence");
     }
 }
 

@@ -409,7 +409,7 @@ async fn a_restore_in_place_returns_the_database_to_a_past_cut_under_the_same_na
     let marker = receipt.restored.unwrap();
     assert_eq!(marker.mark.cap, rtdb_value::coord::Version(to.position));
     assert_eq!(node.serving_scope(db).await.unwrap(), receipt.successor);
-    let signed = rtdb_log::sealed_frame::SealedRestore::decode(&marker.sealed_restore).unwrap();
+    let signed = rtdb_log::sealed_frame::SealedRestore::decode(&marker.sealed_restore, &rtdb_history::frame_facts::AlignedFacts).unwrap();
     let sealed = rtdb_log::writer_seal::WriterSeal::decode(&marker.marker.sealed).unwrap();
     assert_eq!(sealed.genesis.base, signed.marker_position());
     assert_eq!(marker.mark.at, signed.marker_version());
@@ -475,7 +475,7 @@ async fn rewind_fork_floor(move_pools: bool) {
     let restored = receipt.restored.as_ref().unwrap();
     assert_eq!(restored.mark.cap, rtdb_value::coord::Version(position));
     assert_eq!(restored.proof, RestoreCutProof::ForkBirth(birth.encode().unwrap()));
-    let signed = rtdb_log::sealed_frame::SealedRestore::decode(&restored.sealed_restore).unwrap();
+    let signed = rtdb_log::sealed_frame::SealedRestore::decode(&restored.sealed_restore, &rtdb_history::frame_facts::AlignedFacts).unwrap();
     assert_eq!(exact_seal(Some(restored.marker.sealed.clone()), signed.marker_position().0).last, signed.marker_position());
     assert_eq!(restored.mark.at, signed.marker_version());
     assert_eq!(serving.restore(child, to.position, retry).await.unwrap(), Some(receipt));
@@ -1046,7 +1046,7 @@ async fn a_pool_move_creates_the_destination_with_the_committed_floor() {
         else { panic!("Heads reports the raised floor"); };
     assert_eq!(reported, floor);
     assert_eq!(frame.position().unwrap(), Lsn(position));
-    assert_eq!(frame.version().unwrap(), rtdb_value::coord::Version(position));
+    assert_eq!(frame.line(&rtdb_history::frame_facts::AlignedFacts).unwrap().version, rtdb_value::coord::Version(position));
     first.kill().await;
     second.kill().await;
 }
@@ -2378,7 +2378,7 @@ async fn seal_at_restore_marker(move_to_another_pool: bool) {
     let to = TerminalCut { position, time_micros: Some(cap) };
     let receipt = node.restore(parent, to.position, None).await.unwrap().unwrap();
     let marker = receipt.restored.unwrap();
-    let signed = rtdb_log::sealed_frame::SealedRestore::decode(&marker.sealed_restore).unwrap();
+    let signed = rtdb_log::sealed_frame::SealedRestore::decode(&marker.sealed_restore, &rtdb_history::frame_facts::AlignedFacts).unwrap();
     let observed = node.head_evidence(parent).await.unwrap();
     assert!(matches!(observed.kind, ConfirmedKind::Parked { .. }));
     assert_eq!(observed.position, signed.marker_position().0);

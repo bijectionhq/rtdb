@@ -73,10 +73,7 @@ impl FrameExtension for AlignedFrames {
 }
 
 fn require_aligned(header: &FrameHeader) -> Result<()> {
-    header.coordinates().require_aligned()?;
-    if header.placed() || header.control().is_some()
-        || matches!(header, FrameHeader::Continuing(next) if matches!(next.time, ContinuingTime::Pending(_) | ContinuingTime::Terminal(_)))
-    {
+    if header.requires_extension() {
         return Err(Anomaly::from_code(crate::errors::SHARD_FRAME_UNSUPPORTED, "The frame requires an opening extension"));
     }
     Ok(())

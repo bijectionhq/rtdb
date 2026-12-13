@@ -5,6 +5,7 @@ use rtdb_store::ObjectRead;
 use bytes::Bytes;
 use rtdb_blob::key::ObjectKey;
 use rtdb_log::sealed_frame::{Lsn, SealedRestore};
+use rtdb_history::frame_facts::FrameFacts;
 use rtdb_value::{coord::Version, error::Result};
 use uuid::Uuid;
 
@@ -41,30 +42,31 @@ fn restore_version_key(domain: &str, database: Uuid, version: Version) -> Result
 /// Resolves a version through the retained restore index and checks the signed opening at the resulting LSN.
 pub async fn restore_marker(
     store: &UnitStore, domain: &str, db: &logkeeper_contract::DbRef, version: Version,
+    facts: &dyn FrameFacts,
 ) -> Result<Option<SealedRestore>> {
     let database = rtdb_log::log_address::database(db);
     let Some(pointer) = read(store, &restore_version_key(domain, database, version)?).await? else { return Ok(None); };
     let at = Lsn(u64::from_be_bytes(pointer.as_ref().try_into().map_err(|_| rtdb_log::seal_pack::malformed())?));
     let bytes = read(store, &restore_opening_key(domain, database, at)?).await?
         .ok_or_else(rtdb_log::seal_pack::malformed)?;
-    let restore = SealedRestore::decode(&bytes)?;
-    restore.verify(db)?;
-    if restore.marker_version() != version || restore.marker_position() != at {
+    let restore = SealedRestore::decode(&bytes, facts)?;
+    if !restore.sealed.genesis.db.same_database(db) || restore.marker_version() != version || restore.marker_position() != at {
         return Err(rtdb_log::seal_pack::malformed());
     }
     Ok(Some(restore))
 }
 
 pub async fn record_restore_opening(
-    sealing: &UnitStore, domain: &str, database: Uuid, restore: &SealedRestore,
+    sealing: &UnitStore, domain: &str, database: Uuid, restore: &SealedRestore, facts: &dyn FrameFacts,
 ) -> Result<()> {
     let db = &restore.sealed.genesis.db;
     if database != rtdb_log::log_address::database(db) {
         return Err(rtdb_log::seal_pack::malformed());
     }
+    let encoded = restore.encode(facts)?;
     let at = restore.marker_position();
     let version = restore.marker_version();
-    keep(sealing, restore_opening_key(domain, database, at)?, restore.encode()?.into()).await?;
+    keep(sealing, restore_opening_key(domain, database, at)?, encoded.into()).await?;
     keep(sealing, restore_version_key(domain, database, version)?, Bytes::copy_from_slice(&at.0.to_be_bytes())).await
 }
 

@@ -172,7 +172,10 @@ impl WriteCall {
         })
     }
 
-    pub(in crate::data) async fn publish_parts(&self, target: PublicationTarget, request: proto::PublishRequest) -> Result<proto::SubmitReply, Status> {
+    pub(in crate::data) async fn publish_parts(
+        &self, target: PublicationTarget, request: proto::PublishRequest,
+        verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
+    ) -> Result<proto::SubmitReply, Status> {
         fields::require(target.writer_epoch.is_some(), "Publish requires the current writer epoch")?;
         let manifest = digest(&request.manifest)?;
         let within = request.within.as_ref().map(|window| {
@@ -213,17 +216,18 @@ impl WriteCall {
             .map_err(|reason| refusal(Verb::Publish, reason, true))?;
         self.add_conflict_reservation(writer.epoch.0, principal, &retry_key, &receipt, within, reserve_on_conflict, &mut result).await
             .map_err(|reason| refusal(Verb::Publish, reason, true))?;
-        publish_reply(to_wire(target.database), result, kind)
+        publish_reply(to_wire(target.database), result, kind, verifier)
             .map_err(|error| status_after_handoff(Verb::Publish, error))
     }
 
     pub(in crate::data) async fn publish_reply_pages(
         &self, target: PublicationTarget, request: proto::PublishRequest, memory: &Arc<MemoryBudget>,
+        verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
     ) -> Result<PublicationPages, Status> {
         let request_sha256 = rtdb_adapter_api::evidence::publication::request_digest(&request);
         let manifest = request.manifest.clone();
         let receipt_key = rtdb_tx::publication::receipt_key(&self.receipt_principal(), &target.key);
-        let reply = self.publish_parts(target, request).await?;
+        let reply = self.publish_parts(target, request, verifier).await?;
         let mut pages = PublicationPages::of(manifest, receipt_key.into(), request_sha256, reply, memory)
             .map_err(|error| writer_refusal(Verb::Publish, error))?;
         if let Some(capability) = self.principal.capability() {
@@ -283,11 +287,14 @@ impl Iterator for PublicationPages {
     }
 }
 
-fn publish_reply(database_id: Bytes, result: SubmitResult, kind: proto::SealKind) -> Result<proto::SubmitReply, Status> {
+fn publish_reply(
+    database_id: Bytes, result: SubmitResult, kind: proto::SealKind,
+    verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
+) -> Result<proto::SubmitReply, Status> {
     let mut refusal_site = None;
     let outcome = match result {
         SubmitResult::Applied(applied) => {
-            data::applied(&applied, &database_id)?;
+            data::applied(&applied, &database_id, verifier)?;
             fields::seal_kind(applied.sealed.as_ref(), kind)?;
             submit_reply::Outcome::Applied(applied)
         }

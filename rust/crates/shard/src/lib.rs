@@ -34,12 +34,17 @@ mod due_inventory;
 mod claims;
 mod kept_owner;
 mod errors;
+mod lifecycle;
+pub use lifecycle::{catalog_admits_placement, placed_fork_cut_lsn};
 pub use errors::{CERTIFICATE_REQUIRED, SHARD_STALE, SPAN_BUSY};
 pub use rtdb_writer::errors::SHARD_UNSUPPORTED;
 mod multi;
 mod owner;
 mod placement;
 mod staging;
+mod write {
+    pub(crate) mod appender;
+}
 #[cfg(test)]
 mod test_support;
 

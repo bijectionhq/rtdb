@@ -6,7 +6,50 @@
 
 use logkeeper_contract::Lsn;
 use rtdb_history::certificate::{Invalid, SealedFrame};
+use rtdb_history::frame_facts::{AlignedFacts, FrameClock, FrameFacts, LineKind, LinePosition, RestoreCommitment, VerifiedOpening};
+use rtdb_history::frame_header::{FrameHeader, FrameStream};
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
+
+mod codec;
+pub use codec::{PlacedCommitment, PlacedFrameHeader, PlacedTime};
+
+/// Interprets authenticated extension frames and delegates aligned frames to the base codec.
+pub struct PlacedFrameFacts;
+
+impl FrameFacts for PlacedFrameFacts {
+    fn line(&self, frame: &VerifiedOpening) -> Result<LinePosition> {
+        let header = &frame.opening().header;
+        if !header.requires_extension() { return AlignedFacts.line(frame); }
+        let coordinates = PlacedFrameHeader::decode(&header.encode()?)?.coordinates;
+        let kind = match (coordinates.stream, coordinates.ordinal) {
+            (FrameStream::Home, 0) => LineKind::Anchor,
+            (FrameStream::Home, _) => LineKind::Home,
+            (FrameStream::Control | FrameStream::Shard { .. }, _) => LineKind::Off,
+        };
+        Ok(LinePosition { version: coordinates.version(frame.at())?, kind })
+    }
+
+    fn clock(&self, frame: &VerifiedOpening) -> Result<FrameClock> {
+        let header = &frame.opening().header;
+        if !header.requires_extension() { return AlignedFacts.clock(frame); }
+        let placed = PlacedFrameHeader::decode(&header.encode()?)?;
+        Ok(match (placed.coordinates.stream, placed.time) {
+            (FrameStream::Home | FrameStream::Shard { .. }, PlacedTime::Committed(time)) => FrameClock::Batch(time),
+            _ => FrameClock::Untimed,
+        })
+    }
+
+    fn restore_commitment(&self, frame: &VerifiedOpening) -> Result<Option<RestoreCommitment>> {
+        let header = &frame.opening().header;
+        if !header.requires_extension() { return AlignedFacts.restore_commitment(frame); }
+        let placed = PlacedFrameHeader::decode(&header.encode()?)?;
+        if placed.coordinates.stream != FrameStream::Home || placed.time != PlacedTime::Untimed {
+            return Ok(None);
+        }
+        let Some(PlacedCommitment::Restore(digest)) = placed.commitment else { return Ok(None) };
+        Ok(Some(RestoreCommitment { at: frame.at(), version: placed.coordinates.version(frame.at())?, digest }))
+    }
+}
 
 /// A frame authenticated under its Exact seal, with what a decision may read from it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,8 +73,28 @@ impl AdmittedFrame {
 /// Authenticates `frame` under its Exact seal and opens its decision coordinates. A frame that fails its seal or does not
 /// open is refused typed (`rtdb.shard/certificate-invalid`) before any decision reads it.
 pub fn admit_for_decision(frame: &SealedFrame) -> Result<AdmittedFrame> {
-    let opened = frame.open().map_err(Invalid::anomaly)?;
-    Ok(AdmittedFrame { at: Lsn(opened.at), version: Version(opened.version), time: opened.header.system_time() })
+    let opened = frame.verified_opening().map_err(Invalid::anomaly)?;
+    if !matches!(opened.opening().header, FrameHeader::Continuing(_)) {
+        return Err(Invalid::Malformed.anomaly());
+    }
+    let header = &opened.opening().header;
+    let (version, time) = if header.requires_extension() {
+        let placed = PlacedFrameHeader::decode(&header.encode()?).map_err(|_| Invalid::Malformed.anomaly())?;
+        let version = placed.coordinates.version(opened.at()).map_err(|_| Invalid::Malformed.anomaly())?;
+        let time = match placed.time {
+            PlacedTime::Committed(time) => Some(time),
+            _ => None,
+        };
+        (version, time)
+    } else {
+        let version = AlignedFacts.line(&opened).map_err(|_| Invalid::Malformed.anomaly())?.version;
+        let time = match AlignedFacts.clock(&opened)? {
+            FrameClock::Untimed => None,
+            FrameClock::Batch(time) => Some(time),
+        };
+        (version, time)
+    };
+    Ok(AdmittedFrame { at: opened.at(), version, time })
 }
 
 #[cfg(test)]
@@ -40,12 +103,23 @@ mod tests {
         BatchSeal, CellId, DbId, DbRef, FeedKey, KeeperId, LOG_FORMAT, Member, NodeId, PlainBatch, PoolId, Predecessor, SegmentGenesis,
         Signer, Zone, chain_base, plain_root,
     };
-    use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, FrameStream};
+    use rtdb_history::frame_header::{
+        ContinuingHeader, ContinuingTime, ControlCommitment, ControlKind, FrameCoordinates, FrameHeader, FrameOpening, FrameStream,
+        HeaderCommitment, RestoredControlFields, RestoredRecordOpening,
+    };
 
     use super::*;
 
     // Fixture guessed from `rtdb_history::certificate::tests` (`genesis`, `sealed`, `header`); unrun (VERIFY-DEBT).
     fn sealed(at: u64, version: u64, time: ContinuingTime) -> SealedFrame {
+        seal_frame(at, |segment| ContinuingHeader {
+            segment, idle_rounds: Vec::new(), time,
+            coordinates: FrameCoordinates::aligned(version as i64 - at as i64),
+            digest: [version as u8; 32], placed: true, commitment: None,
+        })
+    }
+
+    fn seal_frame(at: u64, header: impl FnOnce(logkeeper_contract::SegmentId) -> ContinuingHeader) -> SealedFrame {
         let signer = Signer::from_seed(&[1; 32]);
         let genesis = SegmentGenesis {
             format: LOG_FORMAT,
@@ -61,12 +135,7 @@ mod tests {
             nonce: 1,
             last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS), time_floor: 0,
         };
-        let header = ContinuingHeader {
-            segment: genesis.id(), idle_rounds: Vec::new(), time,
-            coordinates: FrameCoordinates { stream: FrameStream::Home, offset: version as i64 - at as i64, ordinal: 0 },
-            digest: [version as u8; 32], placed: true, commitment: None,
-        };
-        let opening = FrameOpening { header: FrameHeader::Continuing(header), record_leaf: [at as u8; 32] };
+        let opening = FrameOpening { header: FrameHeader::Continuing(header(genesis.id())), record_leaf: [at as u8; 32] };
         let commit = opening.commitment().unwrap();
         let root = plain_root(Lsn(at), [commit].into_iter()).unwrap();
         let chain = chain_base(genesis.id());
@@ -87,5 +156,72 @@ mod tests {
         let mut frame = sealed(4, 9, ContinuingTime::Untimed);
         frame.opening.record_leaf = [0xee; 32];
         assert_eq!(admit_for_decision(&frame).unwrap_err().code, rtdb_history::errors::CERTIFICATE_INVALID);
+    }
+
+    #[test]
+    fn a_placed_pending_opening_is_untimed_and_requires_an_installed_interpreter() {
+        let frame = sealed(4, 9, ContinuingTime::Pending(Timestamp(7))).verified_opening().unwrap();
+        assert_eq!(PlacedFrameFacts.line(&frame).unwrap(), LinePosition { version: Version(9), kind: LineKind::Anchor });
+        assert_eq!(PlacedFrameFacts.clock(&frame).unwrap(), FrameClock::Untimed);
+        assert_eq!(PlacedFrameFacts.restore_commitment(&frame).unwrap(), None);
+        for error in [
+            AlignedFacts.line(&frame).unwrap_err(),
+            AlignedFacts.clock(&frame).unwrap_err(),
+            AlignedFacts.restore_commitment(&frame).unwrap_err(),
+        ] {
+            assert_eq!(error.code, rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED);
+        }
+    }
+
+    #[test]
+    fn the_placed_codec_preserves_v10_and_refuses_the_reserved_coordinate_bit() {
+        let sealed = sealed(9, 4, ContinuingTime::Terminal(Version(3)));
+        let bytes = sealed.opening.header.encode().unwrap();
+        let placed = PlacedFrameHeader::decode(&bytes).unwrap();
+        assert_eq!(placed.coordinates.offset, -5);
+        assert_eq!(placed.time, PlacedTime::Terminal(Version(3)));
+        assert_eq!(placed.encode().unwrap(), bytes);
+
+        let mut reserved = bytes.clone();
+        reserved[50] |= 0x04;
+        assert!(PlacedFrameHeader::decode(&reserved).is_err());
+        let mut trailer = bytes;
+        trailer.push(0);
+        assert!(PlacedFrameHeader::decode(&trailer).is_err());
+    }
+
+    #[test]
+    fn a_control_mark_keeps_its_off_line_version_and_is_not_a_batch_clock() {
+        let sealed = seal_frame(12, |segment| ContinuingHeader {
+            segment, idle_rounds: Vec::new(), time: ContinuingTime::Committed(Timestamp(7)),
+            coordinates: FrameCoordinates { stream: FrameStream::Control, offset: -3, ordinal: 1 },
+            digest: [3; 32], placed: true,
+            commitment: Some(HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: [5; 32] })),
+        });
+        let frame = sealed.verified_opening().unwrap();
+        assert_eq!(PlacedFrameFacts.line(&frame).unwrap(), LinePosition { version: Version(9), kind: LineKind::Off });
+        assert_eq!(PlacedFrameFacts.clock(&frame).unwrap(), FrameClock::Untimed);
+        assert_eq!(admit_for_decision(&sealed).unwrap().time(), Some(Timestamp(7)));
+    }
+
+    #[test]
+    fn a_signed_placed_restore_commits_its_version_position_and_fields() {
+        let opening = RestoredRecordOpening {
+            salt: [2; 32],
+            fields: RestoredControlFields {
+                marker_position: Lsn(4), marker_version: Version(9), cap_position: Version(7),
+                cap_time_micros: Some(5), previous_marker: None, restore_time_micros: Some(5),
+            },
+        };
+        let frame = seal_frame(4, |segment| ContinuingHeader {
+            segment, idle_rounds: Vec::new(), time: ContinuingTime::Untimed,
+            coordinates: FrameCoordinates::aligned(5), digest: [4; 32], placed: true,
+            commitment: Some(HeaderCommitment::Restore(opening.digest().unwrap())),
+        }).verified_opening().unwrap();
+        let commitment = PlacedFrameFacts.restore_commitment(&frame).unwrap().unwrap();
+        assert!(opening.verifies_commitment(&commitment).unwrap());
+        assert!(!opening.verifies_commitment(&RestoreCommitment { at: Lsn(5), ..commitment }).unwrap());
+        assert!(!opening.verifies_commitment(&RestoreCommitment { version: Version(10), ..commitment }).unwrap());
+        assert!(!opening.verifies_commitment(&RestoreCommitment { digest: [0; 32], ..commitment }).unwrap());
     }
 }

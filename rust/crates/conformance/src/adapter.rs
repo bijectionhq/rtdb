@@ -53,6 +53,7 @@ pub struct Adapter {
     features: AsciiMetadataValue,
     definitions: BTreeMap<TableName, Defined>,
     receipts: BTreeMap<u64, (wire::Cut, wire::SealEvidence)>,
+    verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
 }
 
 impl Adapter {
@@ -63,6 +64,7 @@ impl Adapter {
         target: Target,
         metadata: Metadata,
         features: &[&str],
+        verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
     ) -> Result<Self> {
         Ok(Self {
             data: DataClient::new(channel.clone()),
@@ -74,6 +76,7 @@ impl Adapter {
             features: features.join(",").parse()?,
             definitions: BTreeMap::new(),
             receipts: BTreeMap::new(),
+            verifier,
         })
     }
 
@@ -621,8 +624,9 @@ impl Adapter {
             };
             match reply.outcome {
                 Some(Outcome::Applied(applied)) if revision == counter.revision => {
-                    let (settled, frame) = exact_applied_frame(&applied, self.target.id)?;
-                    if frame.shard() != address.owner
+                    let opening = exact_applied_frame(&applied, self.target.id, self.verifier)?;
+                    let settled = opening.version;
+                    if opening.owner != address.owner
                         || settled <= counter.revision
                         || decided.is_some_and(|progress| progress != settled)
                     {

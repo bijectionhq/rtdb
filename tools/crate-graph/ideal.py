@@ -123,7 +123,7 @@ def permits(src_crate, dst_crate, kind):
     source, target = MAP[src_crate], MAP[dst_crate]
     src, dst = src_crate.removeprefix('rtdb-'), dst_crate.removeprefix('rtdb-')
     if dst == 'shard-proof':
-        return src in {'shard', 'shard-api', 'host'} or kind == 'dev' and src == 'adapter-server'
+        return src in {'shard', 'shard-api', 'host'} or kind == 'dev' and src in {'adapter-server', 'conformance'}
     if src == 'shard-proof':
         return target == 'Foundation' or dst in {'adapter-api', 'log'}
     if dst in TEST_SUPPORT:

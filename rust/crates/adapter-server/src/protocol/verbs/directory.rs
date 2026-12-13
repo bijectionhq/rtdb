@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 
 use logkeeper_contract::Lsn;
 use rtdb_adapter_api::evidence::certificate::CutVerifier;
+use rtdb_history::frame_facts::FrameFacts;
 use tonic::Status;
 
 use crate::protocol::{
@@ -174,9 +175,10 @@ pub(crate) fn pool_feed_scope(pool: &str, intervals: &[proto::FeedKeyInterval]) 
 
 pub(crate) fn restore_chain_reply(
     request: crate::cell::decode::DecodedRestoreChain, page: &proto::RestoreChainPage, verifier: Option<&'static dyn CutVerifier>,
+    facts: &dyn FrameFacts,
 ) -> Result<(), Status> {
     let invalid = || internal("invalid adapter restore chain page");
-    seal_evidence::verify_restore_chain_reply(&request.database.0, request.from_marker.map(std::num::NonZeroU64::get), page, verifier)
+    seal_evidence::verify_restore_chain_reply(&request.database.0, request.from_marker.map(std::num::NonZeroU64::get), page, verifier, facts)
         .map_err(|_| invalid())?;
     Ok(())
 }
@@ -333,6 +335,7 @@ pub(crate) fn footprint_reply(
 
 pub(crate) fn head_evidence(
     request: &proto::HeadsRequest, heads: &[proto::HeadEvidence], verifier: Option<&'static dyn CutVerifier>,
+    facts: &dyn FrameFacts,
 ) -> Result<(), Status> {
     use proto::head_evidence::Head;
     use crate::protocol::seal_evidence::{decode, parked_fence, verify_parked_exact};
@@ -383,18 +386,18 @@ pub(crate) fn head_evidence(
                 if seal.is_some() || genesis.predecessor_end().0 != cut.position
                     || genesis.db.db.0.to_be_bytes().as_slice() != query.database_id.as_ref()
                 { return Err(invalid()); }
-                restorable_floor(cut, floor, Some(&genesis), verifier)?;
+                restorable_floor(cut, floor, Some(&genesis), verifier, facts)?;
                 if let Some(last_restore) = &evidence.last_restore {
-                    head_last_restore(&query.database_id, placed, cut, last_restore, Some(&genesis))?;
+                    head_last_restore(&query.database_id, placed, cut, last_restore, Some(&genesis), facts)?;
                 }
             }
             Some(Head::Parked(parked)) => {
                 if parked.chain.len() != 32 || parked.through != cut.position {
                     return Err(invalid());
                 }
-                restorable_floor(cut, floor, None, verifier)?;
+                restorable_floor(cut, floor, None, verifier, facts)?;
                 if let Some(last_restore) = &evidence.last_restore {
-                    head_last_restore(&query.database_id, placed, cut, last_restore, None)?;
+                    head_last_restore(&query.database_id, placed, cut, last_restore, None, facts)?;
                 }
                 match &parked.evidence {
                     Some(proto::parked_head::Evidence::Exact(_)) => { verify_parked_exact(evidence).map_err(|_| invalid())?; }
@@ -448,6 +451,7 @@ pub(crate) fn head_birth(
 pub(crate) fn head_last_restore(
     database_id: &[u8], scope: &proto::ServingScope, cut: &proto::Cut,
     last_restore: &proto::LastRestoreEvidence, awake: Option<&logkeeper_contract::SegmentGenesis>,
+    facts: &dyn FrameFacts,
 ) -> Result<(), Status> {
     let invalid = || internal("invalid adapter head last_restore evidence");
     let marker = last_restore.marker.as_ref()
@@ -462,7 +466,7 @@ pub(crate) fn head_last_restore(
     let exact = last_restore.sealed.as_ref().ok_or_else(invalid)?;
     let frame = last_restore.frame.as_ref().ok_or_else(invalid)?;
     let opening = last_restore.opening.as_ref().ok_or_else(invalid)?;
-    let (fields, genesis) = seal_evidence::verify_restored_opening(database_id, exact, frame, opening)
+    let (fields, genesis) = seal_evidence::verify_restored_opening(database_id, exact, frame, opening, facts)
         .map_err(|_| invalid())?;
     if fields.marker_position.0 != marker.position
         || fields.cap_position.0 != cap.position
@@ -477,7 +481,7 @@ pub(crate) fn head_last_restore(
 
 pub(crate) fn restorable_floor(
     cut: &proto::Cut, floor: &proto::RestorableFloor, awake: Option<&logkeeper_contract::SegmentGenesis>,
-    verifier: Option<&'static dyn CutVerifier>,
+    verifier: Option<&'static dyn CutVerifier>, facts: &dyn FrameFacts,
 ) -> Result<(), Status> {
     use crate::protocol::seal_evidence::decode;
     let invalid = || internal("invalid adapter restorable floor");
@@ -487,7 +491,7 @@ pub(crate) fn restorable_floor(
     match &floor.evidence {
         Some(Evidence::Exact(exact)) if start.position > 0 && exact.kind == proto::SealKind::Exact as i32 => {
             let frame = floor.exact_frame.as_ref().ok_or_else(invalid)?;
-            let at = seal_evidence::exact_floor_frame(&cut.database_id, start.position, exact, frame).map_err(|_| invalid())?;
+            let at = seal_evidence::exact_floor_frame(&cut.database_id, start.position, exact, frame, facts).map_err(|_| invalid())?;
             let (genesis, _) = decode(exact, None).map_err(|_| invalid())?;
             if at.0 > cut.position && awake != Some(&genesis) { return Err(invalid()); }
         }

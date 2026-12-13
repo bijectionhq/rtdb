@@ -9,7 +9,7 @@ use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
 use rtdb_store::ObjectRead;
 use {
     rtdb_value::{coord::Version, error::Result},
-    rtdb_log::{seal_pack, sealed_frame::{FrameProof, Lsn, SealedFrame, SealedFrames, find_home_frame}, writer_seal::WriterSeal},
+    rtdb_log::{seal_pack, sealed_frame::{FrameProof, Lsn, SealedFrame, SealedFrames, find_line_frame}, writer_seal::WriterSeal},
     rtdb_keys::names::UnitSeal,
     rtdb_blob::key::ObjectKey,
 };
@@ -266,10 +266,12 @@ impl<'a> Archive<'a> {
     }
 
     /// Looks up a logical home version within the physical bound of the observed head.
-    pub async fn home_frame(&self, version: Version, through: Lsn) -> Result<Option<SealedFrame>> {
+    pub async fn signed_floor(
+        &self, version: Version, through: Lsn, facts: &dyn rtdb_history::frame_facts::FrameFacts,
+    ) -> Result<Option<SealedFrame>> {
         for range in self.packs_through(through).await?.into_iter().rev() {
             let key = self.key(range)?;
-            if let Some(frame) = find_home_frame(self.database.into(), version, range.first, range.last.min(through), |at| {
+            if let Some(frame) = find_line_frame(self.database.into(), version, range.first, range.last.min(through), facts, |at| {
                 self.cut_in(range, &key, at)
             }).await? {
                 return Ok(Some(frame));

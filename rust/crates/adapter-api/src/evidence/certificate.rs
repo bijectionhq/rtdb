@@ -38,7 +38,7 @@ pub enum AckVerdict {
 /// actual frame; a roster that does not cover the frame answers [`AckVerdict::Provisional`].
 pub trait VerifiedRoster: Send + Sync + std::fmt::Debug {
     fn verify_ack(
-        &self, database: [u8; 16], v: u64, frame: &core::OpenedFrame, state: &mut HistoryState,
+        &self, database: [u8; 16], v: u64, frame: &PlacedEvidence, state: &mut HistoryState,
     ) -> std::result::Result<AckVerdict, Invalid>;
 }
 
@@ -73,6 +73,10 @@ pub trait CutVerifier: Send + Sync {
     ) -> Result<Verified>;
     /// Checks that an Exact read's frame, at the read's own cut `position`, is a sealed owner of its placed certificate.
     fn verify_exact(&self, wire: &proto::CutCertificate, evidence: &proto::ReadCutEvidence, position: u64) -> Result<()>;
+    /// Opens an Exact Applied's placed frame and its coordinator receipt before roster verification.
+    fn open_applied(
+        &self, frame: &SealedFrame, xact_opening: Option<&proto::XactOpening>, cut: &proto::Cut, database: [u8; 16],
+    ) -> Result<AppliedOpening>;
     /// Authenticates an evidenced zero-query head's roster under its placed certificate's Mark (R79 §3.5).
     fn verify_ack_refresh(
         &self, opening: &proto::CutCertificate, roster: &Option<proto::AckRoster>, database: [u8; 16], version: u64,
@@ -164,34 +168,39 @@ pub fn placed_opening(wire: &proto::CutCertificate) -> Result<&proto::PlacedCutC
     }
 }
 
-/// Opens the frame of an Exact Applied reply. This step authenticates the
-/// commit coordinates and, for an Xact, the coordinator's public opening.
-pub fn exact_applied_frame(applied: &proto::Applied, database: [u8; 16]) -> Result<(u64, core::OpenedFrame)> {
-    use rtdb_history::frame_header::FrameHeader;
+/// The authenticated Exact Applied address and the optional opening for comparison with a placed roster.
+#[derive(Debug)]
+pub struct AppliedOpening {
+    pub version: u64,
+    pub time: i64,
+    pub owner: u32,
+    pub placed: Option<PlacedEvidence>,
+}
+
+/// Opens the frame of an Exact Applied reply and verifies that it names the cut.
+pub fn exact_applied_frame(
+    applied: &proto::Applied, database: [u8; 16], verifier: Option<&'static dyn CutVerifier>,
+) -> Result<AppliedOpening> {
+    use rtdb_history::frame_facts::{AlignedFacts, FrameClock, FrameFacts};
 
     let invalid = || Invalid::Ack.anomaly();
     let cut = required(&applied.cut)?;
-    if cut.database_id.as_ref() != database || cut.position == 0 || cut.time_micros.is_none()
-        || applied.batch_digest.len() != 32
+    let time = cut.time_micros.ok_or_else(invalid)?;
+    if cut.database_id.as_ref() != database || cut.position == 0 || applied.batch_digest.len() != 32 {
+        return Err(invalid());
+    }
+    let frame = sealed_frame(required(&applied.sealed)?, required(&applied.frame)?)?;
+    let opening = frame.verified_opening().map_err(Invalid::anomaly)?;
+    if opening.opening().header.requires_extension() {
+        return require(verifier)?.open_applied(&frame, applied.xact_opening.as_ref(), cut, database);
+    }
+    if applied.xact_opening.is_some() || frame.genesis.db.db.0.to_be_bytes() != database
+        || AlignedFacts.line(&opening)?.version.0 != cut.position
+        || AlignedFacts.clock(&opening)? != FrameClock::Batch(rtdb_value::timestamp::Timestamp(time))
     {
         return Err(invalid());
     }
-    let frame = sealed_frame(required(&applied.sealed)?, required(&applied.frame)?)?.open().map_err(Invalid::anomaly)?;
-    if let Some(wire) = &applied.xact_opening {
-        let opening = core::XactOpening { version: wire.version, coordinator: wire.coordinator, participants: wire.participants.clone() };
-        if !opening.opens(&frame, cut.position) { return Err(invalid()); }
-    } else {
-        let FrameHeader::Continuing(header) = &frame.header else { return Err(invalid()) };
-        if header.control().is_some() || header.system_time().map(|time| time.0) != cut.time_micros
-            || frame.version != cut.position
-        {
-            return Err(invalid());
-        }
-    }
-    if (frame.shard() == 0 && frame.database != database) || (frame.shard() != 0 && !frame.header.placed()) {
-        return Err(invalid());
-    }
-    Ok((cut.position, frame))
+    Ok(AppliedOpening { version: cut.position, time, owner: 0, placed: None })
 }
 
 /// Checks an Exact acknowledgement against the current verified roster, if it covers the commit.
@@ -199,9 +208,8 @@ pub fn exact_applied_frame(applied: &proto::Applied, database: [u8; 16]) -> Resu
 pub fn verify_applied(
     applied: &proto::Applied, database: [u8; 16], cache: Option<&dyn VerifiedRoster>, state: &mut ClientState,
 ) -> Result<AckVerdict> {
-    let (version, frame) = exact_applied_frame(applied, database)?;
-    if frame.header.placed() {
-        state.require_verifier()?;
+    let AppliedOpening { version, placed, .. } = exact_applied_frame(applied, database, state.verifier)?;
+    if let Some(frame) = placed {
         let Some(cache) = cache else { return Ok(AckVerdict::Provisional) };
         return cache.verify_ack(database, version, &frame, &mut state.history).map_err(Invalid::anomaly);
     }

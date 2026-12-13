@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/tx/src/restore_proof.rs"
+      ],
+      "require": {
+        "restore source admission propagates the interpreter refusal before matching the cut": "&& sealed\\.line\\(facts\\)\\?\\.version == version"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {

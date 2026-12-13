@@ -411,7 +411,8 @@ impl Cell {
         let parent_roots = Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached());
         let tier = LogTier::new(port, self.head_registers(), rtdb_log::keeper::Placement::Static(self.keepers.members()), cell.clone(), pool, LIMITS.quiet_ms(), config,
             self.keepers.identities(), segment_keys, Arc::clone(&parent_roots) as Arc<dyn logkeeper_contract::RootFetch>)
-            .map_err(|error| Anomaly::from_code(LOG_TIER_2, error.to_string()))?;
+            .map_err(|error| Anomaly::from_code(LOG_TIER_2, error.to_string()))?
+            .with_frame_facts(rtdb_host::database_runtime::install().frame_facts());
         let logs: Arc<dyn PoolLogs> = Arc::new(TierLogs { tier, cell, verifier: self.keepers.identities() });
 
         let configuration = NodeConfiguration::from_yaml_with_environment(
