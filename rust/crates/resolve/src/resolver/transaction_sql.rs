@@ -171,6 +171,9 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
         match ddl {
             Ddl::CreateTable { table, columns, placement } => {
                 let table = table.table;
+                for (name, _) in &columns {
+                    rtdb_value::unit_digest::require_application_column(name)?;
+                }
                 self.writes.declare_table(table.clone(), columns.iter().map(|(name, _)| name.clone()))?;
                 if !placement.is_home() { self.writes.buffer.declare_placement(table.clone(), placement)?; }
                 return self.writes.buffer.record_sql_declaration(&table, &columns);

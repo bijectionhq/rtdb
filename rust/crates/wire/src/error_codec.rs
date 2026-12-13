@@ -72,6 +72,7 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
         }
         Kind::Incorrect(IncorrectKind::KeyColumnChanged) => ErrorKind::IncorrectKeyColumnChanged,
         Kind::Incorrect(IncorrectKind::UnidentifiedRedaction) => ErrorKind::IncorrectUnidentifiedRedaction,
+        Kind::Incorrect(IncorrectKind::ReservedColumn) => ErrorKind::IncorrectReservedColumn,
         Kind::Incorrect(IncorrectKind::MemberIpv4) => ErrorKind::IncorrectMemberIpv4,
         Kind::Conflict(ConflictKind::RankedContinuationStale) => ErrorKind::ConflictRankedContinuationStale,
         Kind::Conflict(ConflictKind::FusionImageConflict) => ErrorKind::ConflictFusionImage,
@@ -411,6 +412,7 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
         }
         ErrorKind::IncorrectKeyColumnChanged => Kind::Incorrect(IncorrectKind::KeyColumnChanged),
         ErrorKind::IncorrectUnidentifiedRedaction => Kind::Incorrect(IncorrectKind::UnidentifiedRedaction),
+        ErrorKind::IncorrectReservedColumn => Kind::Incorrect(IncorrectKind::ReservedColumn),
         ErrorKind::IncorrectMemberIpv4 => Kind::Incorrect(IncorrectKind::MemberIpv4),
         ErrorKind::ConflictRankedContinuationStale => Kind::Conflict(ConflictKind::RankedContinuationStale),
         ErrorKind::ConflictFusionImage => Kind::Conflict(ConflictKind::FusionImageConflict),
@@ -775,6 +777,7 @@ mod tests {
             (Kind::Conflict(ConflictKind::RowAbsent), ErrorKind::ConflictRowAbsent),
             (Kind::Incorrect(IncorrectKind::KeyColumnChanged), ErrorKind::IncorrectKeyColumnChanged),
             (Kind::Incorrect(IncorrectKind::UnidentifiedRedaction), ErrorKind::IncorrectUnidentifiedRedaction),
+            (Kind::Incorrect(IncorrectKind::ReservedColumn), ErrorKind::IncorrectReservedColumn),
             (Kind::Conflict(ConflictKind::LayoutGenerationStale), ErrorKind::ConflictLayoutGenerationStale),
             (Kind::Incorrect(IncorrectKind::MemberIpv4), ErrorKind::IncorrectMemberIpv4),
             (Kind::Conflict(ConflictKind::RankedContinuationStale), ErrorKind::ConflictRankedContinuationStale),

@@ -187,6 +187,23 @@ fn table_and_role_declarations_bind_as_ddl() {
 }
 
 #[test]
+fn create_and_alter_table_refuse_the_erasure_attachment_column() {
+    use rtdb_value::error::{IncorrectKind, Kind};
+
+    let options = PrepareOptions::default();
+    for sql in [
+        "CREATE TABLE docs (_UNITS VARBINARY)",
+        r#"CREATE TABLE docs ("_units" TEXT)"#,
+        r#"CREATE OR ALTER TABLE docs (_id, "_units")"#,
+    ] {
+        let error = prepare(sql, &Fixture, &options).unwrap_err();
+        assert_eq!(error.kind, Kind::Incorrect(IncorrectKind::ReservedColumn), "{sql}");
+        assert_eq!(error.context.get("column").and_then(|value| value.as_str()), Some("_units"));
+    }
+    assert!(matches!(prepare("CREATE TABLE docs (_id, units)", &Fixture, &options).unwrap().statement, Statement::Ddl(_)));
+}
+
+#[test]
 fn typed_declarations_bind_native_columns_and_allow_untyped_neighbors() {
     let sql = r#"CREATE TABLE docs (_id TEXT, "ExactName" BIGINT, effective TIMESTAMPTZ, tags TEXT[], dynamic)"#;
     let statement = prepare(sql, &Fixture, &PrepareOptions::default()).unwrap().statement;

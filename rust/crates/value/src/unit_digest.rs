@@ -4,6 +4,19 @@ use crate::{cell::Cell, error::{Anomaly, IncorrectKind, Kind, Result}, id::Entit
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+/// The stored column that carries a row's erasure attachments.
+pub const UNITS: &str = "_units";
+
+/// Checks a column name from application DDL against the stored attachment name.
+pub fn require_application_column(name: &str) -> Result<()> {
+    if name == UNITS {
+        return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::ReservedColumn).code(),
+            "The column _units is reserved for erasure attachments")
+            .with_context("column", UNITS.into()));
+    }
+    Ok(())
+}
+
 /// The unit prefix that routes an R97 anchor to Home in every database.
 pub const HOME_UNIT_PREFIX: u64 = 0xFFFF_FFFF_FFFF_FFFF;
 

@@ -542,3 +542,9 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
 | Redaction keeps authenticated identity or refuses the source before encoding any replacement row. | NEW | `held-image-erasure` and `erasure-removal` bind the position and origin check inside the shared mask consumer. |
 | A definite worker refusal parks its exact source and its due rewrite remains in the keeper-witnessed deadline report. | NEW | `erasure-removal` binds dispatch and planning separately and checks that parked work cannot project timely completion. |
 | The deadline throttle evaluates each owner with the same keeper witness and retains erasure-first ordering. | MOVED | `erasure-removal` follows standing into the planner that also excludes parked work. |
+
+## D21 post-review attachment column reservation
+
+| Law | Disposition | Binding |
+| --- | --- | --- |
+| Application declarations cannot claim the stored attachment column. | NEW | `captured-erasure` binds the typed refusal and the name shared with storage, the SQL binder after normalization, the DDL executor before staging, and the typed identifier grammar. |

@@ -68,7 +68,7 @@ pub fn typed_table(schema: &str, name: &str) -> bool {
 /// The system cells of a typed row.
 pub const ID: &str = "_id";
 pub const PLACE: &str = "_place";
-pub const UNITS: &str = "_units";
+pub use rtdb_value::unit_digest::UNITS;
 pub const EXPIRES: &str = "_expires";
 pub const VALID_FROM: &str = "_valid_from";
 pub const VALID_TO: &str = "_valid_to";

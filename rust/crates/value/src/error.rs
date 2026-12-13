@@ -158,6 +158,8 @@ pub enum IncorrectKind {
     KeyColumnChanged,
     /// A closed assertion in a legacy compaction input has neither position nor origin.
     UnidentifiedRedaction,
+    /// Application DDL names a stored system column reserved for the engine.
+    ReservedColumn,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -674,6 +676,7 @@ impl Kind {
             Self::Conflict(ConflictKind::PreparedQueryOutOfDate) => "rtdb.error/conflict-prepared-query-out-of-date",
             Self::Incorrect(IncorrectKind::KeyColumnChanged) => "rtdb.reaction/key-column-changed",
             Self::Incorrect(IncorrectKind::UnidentifiedRedaction) => "rtdb.maintenance/unidentified-redaction",
+            Self::Incorrect(IncorrectKind::ReservedColumn) => "rtdb.error/reserved-column",
             Self::Incorrect(IncorrectKind::MemberIpv4) => "rtdb.net/member-ipv4",
             Self::Conflict(ConflictKind::RankedContinuationStale) => "rtdb.error/conflict-ranked-continuation-stale",
             Self::Conflict(ConflictKind::FusionImageConflict) => "rtdb.error/conflict-fusion-image",

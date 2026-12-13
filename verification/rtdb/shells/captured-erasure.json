@@ -267,6 +267,38 @@
       "require": {
         "scoped SQL feeds project the written image and keep denied predecessor coverage": "for event in &mut visible_before \\{\\s*if visible\\(event\\) \\{\\s*has_readable_predecessor = true;\\s*\\} else \\{\\s*event\\.operation = StoredOperation::Delete;\\s*\\}\\s*\\}[\\s\\S]*?project_event_at_cut\\(head, &write\\.table, batch\\.cut\\.basis, &mut written, &scope\\);"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/value/src/unit_digest.rs"
+      ],
+      "require": {
+        "the stored attachment column is reserved by a typed DDL refusal": "pub const UNITS: &str = \"_units\";[\\s\\S]*?pub fn require_application_column\\(name: &str\\) -> Result<\\(\\)> \\{\\s*if name == UNITS \\{\\s*return Err\\(Anomaly::from_code\\(Kind::Incorrect\\(IncorrectKind::ReservedColumn\\)\\.code\\(\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/sql/src/bind.rs"
+      ],
+      "require": {
+        "SQL reserves stored attachments after normalization and before binding a declaration": "ast::Statement::CreateTable\\(ct\\) => \\{[\\s\\S]*?let name = identifier\\(&col\\.name\\)\\.normalized\\(\\);\\s*rtdb_value::unit_digest::require_application_column\\(&name\\)\\?;[\\s\\S]*?Ok\\(Statement::Ddl\\(Ddl::CreateTable"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/resolve/src/resolver/transaction_sql.rs"
+      ],
+      "require": {
+        "plan execution refuses an attachment column before opening a table write": "Ddl::CreateTable \\{ table, columns, placement \\} => \\{\\s*let table = table\\.table;\\s*for \\(name, _\\) in &columns \\{\\s*rtdb_value::unit_digest::require_application_column\\(name\\)\\?;\\s*\\}\\s*self\\.writes\\.declare_table"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/model.rs"
+      ],
+      "require": {
+        "typed declarations exclude the engine prefix and share the stored attachment name": "fn declared_identifier\\(name: &str\\) -> bool \\{[\\s\\S]*?&& bytes\\[0\\]\\.is_ascii_lowercase\\(\\)[\\s\\S]*?pub use rtdb_value::unit_digest::UNITS;[\\s\\S]*?self\\.columns\\.iter\\(\\)\\.any\\(\\|column\\| !declared_identifier\\(&column\\.name\\)\\)"
+      }
     }
   ]
 }

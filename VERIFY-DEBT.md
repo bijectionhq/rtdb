@@ -6387,3 +6387,8 @@ Implementation only under owner items 31 and 33. The following commands and reca
 - Written and unrun: `cargo test --locked -p rtdb-maintenance a_closed_legacy_assertion_refuses_its_input_before_publication` covers the real pre-R70 input and the carried typed refusal.
 - Written and unrun: `cargo test --locked -p rtdb-maintenance a_parked_erasure_rewrite_stays_in_the_deadline_report` and `cargo test --locked -p rtdb-wire every_decision_leaf_round_trips_on_its_own_error_kind`.
 - Qualify local and remote maintenance dispatch with a parked input and a separate runnable job in the same pass.
+
+### Live D21B reserved attachment column
+
+- Written and unrun: `cargo test --locked -p rtdb-sql --test binding create_and_alter_table_refuse_the_erasure_attachment_column`.
+- Written and unrun: `cargo test --locked -p rtdb-wire every_decision_leaf_round_trips_on_its_own_error_kind` also covers `Incorrect(ReservedColumn)`.

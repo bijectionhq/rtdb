@@ -462,10 +462,11 @@ impl<'input> StatementBinder<'_, 'input> {
                     .columns
                     .iter()
                     .map(|col| {
+                        let name = identifier(&col.name).normalized();
+                        rtdb_value::unit_digest::require_application_column(&name)?;
                         if col.nullable == Some(false) {
                             return Err(error("CREATE TABLE does not support NOT NULL column constraints"));
                         }
-                        let name = identifier(&col.name).normalized();
                         if !seen.insert(name.clone()) {
                             return Err(error("CREATE TABLE repeats a column"));
                         }
