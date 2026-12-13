@@ -268,7 +268,17 @@ async fn open_inherited_catalog(database: Uuid, parent: Uuid, pin: ForkPin, birt
     let tx_id = i64::try_from(pin.root_lsn.0).map(TxId).map_err(|_| refused(&"the fork position exceeds the transaction id range"))?;
     let edge = ForkEdge { predecessor: database_id(parent), through: pin.root_lsn, evidence: pin.root };
     let parent_head = parent_meta.head();
-    let root = BirthRoot { version: parent_head.basis.version(), time: parent_head.system_time };
+    let root = if cut.is_some_and(|cut| cut.basis.version() > parent_head.basis.version() || cut.system_time > parent_head.system_time) {
+        // A root may cover control frames above the last batch recorded in
+        // its data fold. Only its registered publication can extend that bound.
+        let registered = RegisteredRetainedRoot::require(
+            catalogs.store.as_ref(), parent, logkeeper_contract::Lsn(pin.root_lsn.0), pin.root,
+        ).await?;
+        let (_, image) = registered.image(catalogs.store.as_ref()).await?;
+        BirthRoot { version: image.root_publish.frontier, time: image.root_publish.t_through }
+    } else {
+        BirthRoot { version: parent_head.basis.version(), time: parent_head.system_time }
+    };
     let mut meta = DbHead::fork_child_at_root(&parent_meta, *parent.as_bytes(), *database.as_bytes(), pin.root_lsn, root, cut, edge, catalogs.fold_meta_limits)
         .map_err(|error| refused(&error))?;
     let system_time = meta.head().system_time;

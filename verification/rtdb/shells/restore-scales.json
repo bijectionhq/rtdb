@@ -106,7 +106,8 @@
         "rust/crates/fold-persisted/src/catalog/roots.rs"
       ],
       "require": {
-        "a single-stream fork bounds the inherited cut by the authenticated image's version": "let parent_head = parent_meta\\.head\\(\\);\\s+let root = BirthRoot \\{ version: parent_head\\.basis\\.version\\(\\), time: parent_head\\.system_time \\};\\s+let mut meta = DbHead::fork_child_at_root\\(&parent_meta, \\*parent\\.as_bytes\\(\\), \\*database\\.as_bytes\\(\\), pin\\.root_lsn, root, cut, edge, catalogs\\.fold_meta_limits\\)"
+        "a single-stream fork bounds the inherited cut by the authenticated image's version": "else \\{\\s+BirthRoot \\{ version: parent_head\\.basis\\.version\\(\\), time: parent_head\\.system_time \\}\\s*\\};\\s+let mut meta = DbHead::fork_child_at_root\\(&parent_meta, \\*parent\\.as_bytes\\(\\), \\*database\\.as_bytes\\(\\), pin\\.root_lsn, root, cut, edge, catalogs\\.fold_meta_limits\\)",
+        "exact fork cuts above the last batch use the registered publication": "RegisteredRetainedRoot::require\\(\\s*catalogs\\.store\\.as_ref\\(\\), parent, logkeeper_contract::Lsn\\(pin\\.root_lsn\\.0\\), pin\\.root,\\s*\\)\\.await\\?;\\s+let \\(_, image\\) = registered\\.image\\(catalogs\\.store\\.as_ref\\(\\)\\)\\.await\\?;\\s+BirthRoot \\{ version: image\\.root_publish\\.frontier, time: image\\.root_publish\\.t_through \\}"
       }
     },
     {

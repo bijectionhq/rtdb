@@ -7602,7 +7602,9 @@ class ShellTests(unittest.TestCase):
     def test_a_single_stream_fork_uses_its_signed_root_image_version(self):
         for shell, law, original, mutant in (
             ("restore-scales", "a single-stream fork bounds the inherited cut by the authenticated image's version",
-             "version: parent_head.basis.version(),", "version: Version(pin.at.0),"),
+             "version: parent_head.basis.version(),", "version: Version(pin.root_lsn.0),"),
+            ("restore-scales", "exact fork cuts above the last batch use the registered publication",
+             "version: image.root_publish.frontier,", "version: Version(pin.root_lsn.0),"),
             ("restore-scales", "an as-of fork stages the exact version the opened birth inherited",
              "head.meta.inherited_birth_version().zip(fork.as_of())", "Some(Version(fork.at)).zip(fork.as_of())"),
             ("fold-subfolds", "fork carries shared state and Home anchors and starts database local subfolds fresh (HP-2)",
