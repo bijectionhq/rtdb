@@ -6493,3 +6493,10 @@ Implementation only under owner items 31 and 33. The following commands and reca
 ### Explicit tenant provisioning · verified chain member
 
 - Updated and unrun in `rtdb-trust`: `cargo test --locked -p rtdb-trust leafless_prefix_verifies_round_trips_and_extends_to_a_complete_chain`, `cargo test --locked -p rtdb-trust a_chain_under_a_cell_root_admits_in_every_pool_of_the_cell`, and `cargo test --locked -p rtdb-trust a_pool_signer_chain_admits_only_in_the_pool_it_names`.
+## Authz noninterference qualification
+
+- Run `cargo test --locked -p rtdb-host --test authz_noninterference` for the two-world SQL, Flight metadata, typed Data, and tenant admission harness.
+- Run `cargo test --locked -p rtdb-host --test wire pgwire_refuses_login_without_an_authentication_rule_even_with_a_grant` for the shared pgwire fixture path.
+- After the underlying findings close, run `cargo test --locked -p rtdb-host --test authz_noninterference -- --ignored` and remove each `OPEN` marker only after its contract passes.
+  The ignored cases track S1 catalog projection, S2 roster isolation, S3 numeric metrics, C3 identity proof, C4 cosmetic roles, C5 signed birth and pool admission, C7 native and direct Data refusal, C8 erasure authority, and OIDC audience binding.
+- The Rust tests were written and remain unrun under resume brief items 31 and 33.

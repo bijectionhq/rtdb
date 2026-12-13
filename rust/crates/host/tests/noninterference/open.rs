@@ -1,0 +1,211 @@
+use super::*;
+
+#[tokio::test]
+#[ignore = "OPEN S2: Read on the system database still exposes a node-wide account roster"]
+async fn tenant_auth_catalog_does_not_list_unrelated_accounts() {
+    let world = World::start(Difference::OtherTenant, true).await;
+    let mut pg = world.pg_client(CATALOG_READER, MAIN).await;
+    for (relation, column) in [("pg_user", "usename"), ("pg_roles", "rolname")] {
+        let own = format!("SELECT {column} FROM pg_catalog.{relation} WHERE {column} = '{CATALOG_READER}'");
+        let other = format!("SELECT {column} FROM pg_catalog.{relation} WHERE {column} = '{TENANT_B}'");
+        let rows = pg.query(&own).await;
+        assert_eq!(wire::rows(&rows).len(), 1, "{own}: {rows:?}");
+        let rows = pg.query(&other).await;
+        assert!(wire::tags(&rows).contains(&b'C'), "{other}: {rows:?}");
+        assert!(wire::rows(&rows).is_empty(), "{other}: {rows:?}");
+    }
+    drop(pg);
+    world.stop().await;
+}
+
+#[tokio::test]
+#[ignore = "OPEN C3: a name-only login must not satisfy a tenant grant that requires proved identity"]
+async fn tenant_membership_requires_proof_of_the_account() {
+    let world = World::start(Difference::OtherTenant, true).await;
+    let mut authenticated = world.pg_client(TENANT_B, TENANT).await;
+    assert_eq!(
+        wire::rows(&authenticated.query("SELECT COUNT(*) FROM visible_rows").await),
+        [vec![Some(b"2".to_vec())]]
+    );
+    drop(authenticated);
+
+    let AuthConfig::UserList { users, grants, .. } = auth_config() else { unreachable!() };
+    let auth = AuthConfig::UserList { users, grants, rules: vec![MethodRule::any(Method::Trust)] };
+    let auth =
+        Authenticator::open(auth, world.running.node.memory().clone(), world.running.node.clock().clone(), None)
+            .await
+            .unwrap();
+    let (listener, task) = wire::listen(
+        Default::default(),
+        pool_sessions(&world.running.node),
+        auth,
+        None,
+        world.running.node.memory().clone(),
+    )
+    .await;
+    assert!(wire::Client::startup(&listener, TENANT_B, TENANT, None, None).await.is_err());
+    listener.shutdown();
+    task.await.unwrap().unwrap();
+    world.stop().await;
+}
+
+#[tokio::test]
+#[ignore = "OPEN C4: role-membership statements must be refused until they decide authority"]
+async fn sql_grant_and_revoke_do_not_report_cosmetic_success() {
+    let running = wire::Running::start(Default::default(), Some(PASSWORD)).await;
+    let mut writer = wire::Client::connect(&running.server, Some(PASSWORD)).await;
+    for statement in ["GRANT tenant_b TO tenant_a", "REVOKE tenant_b FROM tenant_a"] {
+        let response = writer.query(statement).await;
+        let error =
+            response.iter().find(|frame| frame.0 == b'E').expect("unimplemented role changes must be refused");
+        assert_eq!(wire::error_fields(&error.1).0, "0A000");
+    }
+    drop(writer);
+    running.stop().await;
+}
+
+#[tokio::test]
+#[ignore = "OPEN C5: ordinary database admission must check the signed birth key and verifying pool"]
+async fn database_read_permit_checks_full_capability_target() {
+    use rtdb_auth::Principal;
+    use rtdb_crypto::signed::Signed;
+    use rtdb_effects::WallTime;
+    use rtdb_session::connection::{Caller, CallerOwner};
+    use rtdb_trust::{
+        capability::{
+            Chain, Coverage, LabelCoverage, Leaf, PoolRoots, PoolSigner, RootCeiling, RootRef, RootRule, RootSet,
+            RootTransition,
+        },
+        trust_roots::TrustRootFreshness,
+    };
+    use rtdb_value::{
+        names::{CellName, PoolName, RootId},
+        timestamp::Timestamp,
+    };
+    use tokio_util::sync::CancellationToken;
+
+    let world = World::start(Difference::HiddenLabels, false).await;
+    let node = &world.running.node;
+    let database = node.catalog().database(MAIN).unwrap();
+    let (pool, birth) = database.serving().placed().capability_scope().unwrap();
+    let issuer = PoolSigner::new(1, &[7; 32]);
+    let root = RootId::try_from("fixture-root".to_owned()).unwrap();
+    let cell = CellName::try_from("cell".to_owned()).unwrap();
+    let right = RightSet::only(Right::Read);
+    let roots = RootSet::genesis()
+        .apply(RootTransition::Register {
+            id: root.clone(),
+            ceiling: RootCeiling { coverage: Coverage::Cell, rights: right },
+            rule: RootRule::Single { key: issuer.slot().key().clone() },
+        })
+        .unwrap();
+    let cancel = CancellationToken::new();
+    for (verifying_pool, birth_key, expected) in
+        [(pool, birth.to_vec(), true), (pool, vec![7; birth.len()], false), ("other-pool", birth.to_vec(), false)]
+    {
+        let current = Arc::new(TrustRootFreshness::new(node.monotonic().clone()));
+        current.install(
+            PoolRoots::new(PoolName::try_from(verifying_pool.to_owned()).unwrap(), roots.clone(), None),
+            node.monotonic().now(),
+        );
+        let leaf = Leaf {
+            cell: cell.clone(),
+            root: RootRef::Operator(root.clone()),
+            root_version: 1,
+            parent_digest: [0; 32],
+            subject_key: [9; 32],
+            coverage: Coverage::Database { id: database.database_id(), birth_key, labels: LabelCoverage::All },
+            rights: right,
+            expires_at: Timestamp(node.now().0 + 1_000_000),
+            access: None,
+        };
+        let signed = Signed::sign(&leaf, &issuer).unwrap();
+        let chain = Chain::single_leaf(cell.clone(), leaf.root.clone(), leaf.root_version, signed).unwrap();
+        let proof = current.admit(&chain, leaf.subject_key, WallTime::from_micros(node.now().0)).unwrap();
+        let caller = Caller {
+            owner: CallerOwner::Anonymous,
+            principal: Principal::keyed(proof, node.memory()).unwrap(),
+            mac: None,
+        };
+        assert_eq!(rtdb_session::admit(&caller, &database, Right::Read, node, &cancel).is_ok(), expected);
+    }
+    drop(database);
+    world.stop().await;
+}
+
+#[tokio::test]
+#[ignore = "OPEN C8: ordinary Write still authorizes erasure"]
+async fn write_only_operator_cannot_erase_rows() {
+    let world = World::start(Difference::HiddenLabels, false).await;
+    let mut writer = world.pg_client(OWNER, MAIN).await;
+    let response = writer.query("ERASE FROM visible_rows WHERE _id = 1").await;
+    let error = response.iter().find(|frame| frame.0 == b'E').expect("erasure requires an independent grant");
+    assert_eq!(wire::error_fields(&error.1).0, "42501");
+    assert_eq!(wire::rows(&writer.query("SELECT _id FROM visible_rows").await), [vec![Some(b"1".to_vec())]]);
+    drop(writer);
+    world.stop().await;
+}
+
+#[tokio::test]
+#[ignore = "OPEN OIDC audience (AUDIT suspected): omitted audience must not accept proof for a different client"]
+async fn oidc_login_requires_the_configured_resource_binding() {
+    use rtdb_auth::{MethodOutcome, OidcConfig, Secret};
+    use rtdb_budget::memory::MemoryBudget;
+    use rtdb_outbound::{HttpExchange, HttpRequest, HttpResponse, TrustAnchors};
+    use serde_json::json;
+
+    struct Issuer;
+    #[async_trait::async_trait]
+    impl HttpExchange for Issuer {
+        async fn execute(&self, request: HttpRequest) -> rtdb_value::error::Result<HttpResponse> {
+            let body = match request.destination.path_and_query() {
+                Some("/.well-known/openid-configuration") => json!({
+                    "issuer": "https://issuer.example",
+                    "token_endpoint": "https://issuer.example/token",
+                    "userinfo_endpoint": "https://issuer.example/userinfo"
+                }),
+                Some("/token") => json!({"access_token": "fixture-token"}),
+                Some("/userinfo") => json!({"sub": "tenant_a", "aud": "other-client"}),
+                path => panic!("unexpected fixture request {path:?}"),
+            };
+            HttpResponse::json(200, &body)
+        }
+    }
+
+    let cert = rcgen::generate_simple_self_signed(vec!["issuer.example".into()]).unwrap();
+    let config = OidcConfig {
+        issuer_url: "https://issuer.example".parse().unwrap(),
+        issuer_anchors: TrustAnchors::from_pem(cert.cert.pem().as_bytes()).unwrap(),
+        endpoint_hosts: vec![],
+        audience: None,
+        client_id: "rtdb-client".into(),
+        client_secret: Secret::new(PASSWORD),
+        rules: vec![MethodRule::any(Method::Password)],
+        grants: Default::default(),
+    };
+
+    for (audience, expect_proof) in [(Some("other-client"), true), (Some("rtdb-client"), false), (None, false)] {
+        let config =
+            AuthConfig::OpenIdConnect(OidcConfig { audience: audience.map(str::to_owned), ..config.clone() });
+        let result = Authenticator::open(
+            config,
+            MemoryBudget::new(1 << 20),
+            rtdb_effects::system::wall(),
+            Some(Arc::new(Issuer)),
+        )
+        .await;
+        match result {
+            Ok(authenticator) => assert_eq!(
+                matches!(
+                    authenticator.resolve_password(READER, PASSWORD, Some("127.0.0.1")).await,
+                    Ok(MethodOutcome::Proved(_))
+                ),
+                expect_proof,
+            ),
+            Err(error) => {
+                assert!(audience.is_none(), "configured audience should be validated during login: {error:?}");
+                assert!(!expect_proof);
+            }
+        }
+    }
+}

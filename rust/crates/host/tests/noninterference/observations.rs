@@ -1,0 +1,299 @@
+use std::{collections::BTreeMap, sync::Arc};
+
+use arrow_array::RecordBatch;
+use arrow_flight::{
+    Action, FlightDescriptor, HandshakeRequest, decode::FlightRecordBatchStream,
+    flight_service_client::FlightServiceClient, sql::ProstMessageExt,
+};
+use arrow_ipc::reader::StreamReader;
+use arrow_schema::Schema;
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use futures::TryStreamExt;
+use prost::Message;
+use rtdb_adapter_api::{DataClient, data::v1 as data};
+use rtdb_native_api::grpc::NativeClient;
+use rtdb_wire::v1 as native;
+use tonic::{Code, Request, Status, metadata::MetadataMap, transport::Channel};
+
+use crate::{PASSWORD, wire};
+
+#[derive(Debug, PartialEq)]
+pub struct Refusal {
+    code: Code,
+    message: String,
+    details: Vec<u8>,
+    anomaly: Option<bytes::Bytes>,
+}
+
+impl From<Status> for Refusal {
+    fn from(status: Status) -> Self {
+        let details = rtdb_adapter_server::protocol::decode_status_refusal(&status)
+            .map(without_read_timing)
+            .map_or_else(|| status.details().to_vec(), |refusal| refusal.encode_to_vec());
+        Self {
+            code: status.code(),
+            message: status.message().to_owned(),
+            details,
+            anomaly: status.metadata().get_bin("rtdb-error-bin").map(|detail| detail.to_bytes().unwrap()),
+        }
+    }
+}
+
+fn without_read_timing(mut refusal: data::Refusal) -> data::Refusal {
+    for work in &mut refusal.work {
+        work.serve_ns = 0;
+    }
+    refusal
+}
+
+pub fn authenticated<T>(user: &str, body: T) -> Request<T> {
+    let mut request = Request::new(body);
+    let credential = STANDARD.encode(format!("{user}:{PASSWORD}"));
+    request.metadata_mut().insert("authorization", format!("Basic {credential}").parse().unwrap());
+    request
+}
+
+#[derive(Debug, PartialEq)]
+pub struct PgResult {
+    pub description: Vec<(u8, Vec<u8>)>,
+    pub frames: Vec<(u8, Vec<u8>)>,
+}
+
+pub async fn pg_query(client: &mut wire::Client, sql: &str, ordered: bool) -> PgResult {
+    client.parse("", sql, &[]).await;
+    client.send(b'D', b"S\0").await;
+    client.send(b'S', &[]).await;
+    let description = client.through(b'Z').await;
+    let mut frames = client.query(sql).await;
+    if !ordered {
+        let mut rows = frames.iter_mut().filter(|(tag, _)| *tag == b'D').collect::<Vec<_>>();
+        let mut sorted = rows.iter().map(|(_, body)| body.clone()).collect::<Vec<_>>();
+        sorted.sort();
+        for (frame, body) in rows.iter_mut().zip(sorted) {
+            frame.1 = body;
+        }
+    }
+    PgResult { description, frames }
+}
+
+#[derive(Debug)]
+pub struct ArrowRows {
+    pub schema: Arc<Schema>,
+    pub batches: Vec<RecordBatch>,
+}
+
+impl ArrowRows {
+    fn from_ipc(bytes: &[u8]) -> Self {
+        let reader = StreamReader::try_new(bytes, None).expect("an Arrow result has an IPC schema");
+        let schema = reader.schema();
+        let batches = reader.collect::<Result<_, _>>().unwrap();
+        Self { schema, batches }
+    }
+
+    pub fn len(&self) -> usize {
+        self.batches.iter().map(RecordBatch::num_rows).sum()
+    }
+
+    pub fn assert_equal(&self, other: &Self, ordered: bool, probe: &str) {
+        assert_eq!(self.schema, other.schema, "{probe}: Arrow schema");
+        assert_eq!(self.len(), other.len(), "{probe}: row count");
+        let rows = |batches: &[RecordBatch]| {
+            batches.iter().flat_map(|batch| (0..batch.num_rows()).map(|i| batch.slice(i, 1))).collect::<Vec<_>>()
+        };
+        let left = rows(&self.batches);
+        let mut right = rows(&other.batches);
+        if ordered {
+            assert_eq!(left, right, "{probe}: rows");
+        } else {
+            for row in left {
+                let index = right
+                    .iter()
+                    .position(|candidate| candidate == &row)
+                    .unwrap_or_else(|| panic!("{probe}: row {row:?} missing in {right:?}"));
+                right.swap_remove(index);
+            }
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct FlightResult {
+    pub rows: ArrowRows,
+    pub total_records: i64,
+    pub total_bytes: i64,
+    pub ordered: bool,
+}
+
+pub struct Flight {
+    client: FlightServiceClient<Channel>,
+    session: MetadataMap,
+}
+
+impl Flight {
+    pub async fn login(channel: Channel, user: &str) -> Self {
+        let mut client = FlightServiceClient::new(channel);
+        let response = client
+            .handshake(authenticated(user, futures::stream::iter([HandshakeRequest::default()])))
+            .await
+            .unwrap();
+        let mut session = MetadataMap::new();
+        if let Some(cookie) = response.metadata().get("set-cookie") {
+            session.insert("cookie", cookie.clone());
+        }
+        session.insert("authorization", response.metadata().get("authorization").unwrap().clone());
+        assert!(response.into_inner().message().await.unwrap().is_none());
+        Self { client, session }
+    }
+
+    fn request<T>(&self, body: T) -> Request<T> {
+        let mut request = Request::new(body);
+        *request.metadata_mut() = self.session.clone();
+        request
+    }
+
+    pub async fn observe<M: ProstMessageExt>(&mut self, command: M) -> Result<FlightResult, Refusal> {
+        self.observe_on(command, None).await
+    }
+
+    pub async fn observe_on<M: ProstMessageExt>(
+        &mut self,
+        command: M,
+        database: Option<&str>,
+    ) -> Result<FlightResult, Refusal> {
+        let on_database = |metadata: &mut MetadataMap| {
+            if let Some(name) = database {
+                metadata.insert("x-rtdb-database", name.parse().unwrap());
+            }
+        };
+        let desc = FlightDescriptor::new_cmd(command.as_any().encode_to_vec());
+        let mut request = self.request(desc);
+        on_database(request.metadata_mut());
+        let info = self.client.get_flight_info(request).await?.into_inner();
+        let schema = Arc::new(info.clone().try_decode_schema().unwrap());
+        let mut batches = Vec::new();
+        for endpoint in &info.endpoint {
+            let mut request = self.request(endpoint.ticket.clone().unwrap());
+            on_database(request.metadata_mut());
+            let stream = self.client.do_get(request).await?.into_inner();
+            let mut stream = FlightRecordBatchStream::new_from_flight_data(stream.map_err(Into::into));
+            while let Some(batch) = stream.try_next().await.map_err(flight_error)? {
+                assert_eq!(batch.schema(), schema);
+                batches.push(batch);
+            }
+            assert_eq!(stream.schema().expect("Flight sends a stream schema"), &schema);
+        }
+        Ok(FlightResult {
+            rows: ArrowRows { schema, batches },
+            total_records: info.total_records,
+            total_bytes: info.total_bytes,
+            ordered: info.ordered,
+        })
+    }
+
+    pub async fn select_catalog(&mut self, name: &str) -> Result<SetOptionsResult, Refusal> {
+        let options = SetOptions { values: [("catalog".into(), StringOption { value: name.into() })].into() };
+        let request =
+            self.request(Action { r#type: "SetSessionOptions".into(), body: options.encode_to_vec().into() });
+        let result: Vec<arrow_flight::Result> =
+            self.client.do_action(request).await?.into_inner().try_collect().await?;
+        let [result] = result.as_slice() else { panic!("expected one SetSessionOptions result") };
+        Ok(SetOptionsResult::decode(result.body.as_ref()).unwrap())
+    }
+}
+
+fn flight_error(error: arrow_flight::error::FlightError) -> Refusal {
+    match error {
+        arrow_flight::error::FlightError::Tonic(status) => (*status).into(),
+        other => panic!("invalid Flight result stream: {other}"),
+    }
+}
+
+// Flight 58's client bindings omit the Flight.proto session option messages.
+#[derive(Clone, PartialEq, Message)]
+struct SetOptions {
+    #[prost(btree_map = "string, message", tag = "1")]
+    values: BTreeMap<String, StringOption>,
+}
+
+#[derive(Clone, PartialEq, Message)]
+struct StringOption {
+    #[prost(string, tag = "1")]
+    value: String,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct SetOptionsResult {
+    #[prost(btree_map = "string, message", tag = "1")]
+    pub errors: BTreeMap<String, OptionError>,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct OptionError {
+    #[prost(int32, tag = "1")]
+    pub value: i32,
+}
+
+#[derive(Debug)]
+pub struct NativeResult {
+    pub rows: ArrowRows,
+    pub trailer: native::QueryTrailer,
+}
+
+pub async fn native_query(channel: Channel, user: &str, database: &str, sql: &str) -> Result<NativeResult, Refusal> {
+    let request = authenticated(
+        user,
+        native::QueryRequest {
+            database: database.into(),
+            sql: sql.into(),
+            source: Some(native::Source { layer: native::Layer::Merged as i32, at: None }),
+            ..Default::default()
+        },
+    );
+    let mut client = NativeClient::new(channel);
+    let mut stream = client.query(request).await?.into_inner();
+    let mut ipc = Vec::new();
+    let trailer = loop {
+        match stream.message().await?.expect("native Query ends with a trailer").frame.unwrap() {
+            native::query_frame::Frame::ArrowIpc(bytes) => ipc.extend_from_slice(&bytes),
+            native::query_frame::Frame::Trailer(trailer) => break trailer,
+        }
+    };
+    assert!(stream.message().await?.is_none());
+    Ok(NativeResult { rows: ArrowRows::from_ipc(&ipc), trailer })
+}
+
+pub async fn data_read(
+    channel: Channel,
+    user: &str,
+    database: &str,
+    id: [u8; 16],
+    queries: Vec<data::Query>,
+) -> Result<Vec<data::ReadReply>, Refusal> {
+    let request = authenticated(
+        user,
+        data::ReadRequest {
+            database: database.into(),
+            database_id: Some(id.to_vec().into()),
+            selector: Some(data::read_request::Selector::MinCut(0)),
+            queries,
+            report_work: true,
+            ..Default::default()
+        },
+    );
+    let mut client = DataClient::new(channel);
+    let mut replies: Vec<data::ReadReply> = client.read(request).await?.into_inner().try_collect().await?;
+    assert!(!replies.is_empty());
+    for reply in &mut replies {
+        match reply.outcome.as_mut().expect("Data.Read returns a page or typed refusal") {
+            data::read_reply::Outcome::Page(page) => {
+                for work in &mut page.work {
+                    work.serve_ns = 0;
+                }
+            }
+            data::read_reply::Outcome::Refusal(refusal) => {
+                *refusal = without_read_timing(std::mem::take(refusal));
+            }
+        }
+    }
+    Ok(replies)
+}

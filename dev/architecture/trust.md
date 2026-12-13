@@ -4,6 +4,8 @@ Spec: [trust.allium](../../spec/trust.allium) · Lean namespace: `RTDB.Trust` ·
 
 ## Scope and invariants
 
+The [authorization deployment premises](authz-premises.md) record the external trust assumptions and the consequences of violating them.
+
 The AWS Private CA issuer and AWS HTTPS credential providers use the same outbound Smithy transport as storage and CloudWatch.
 Their HTTPS trust comes from explicitly configured PEM anchors under exact Infrastructure grants.
 Those grants also govern the AWS clients RTDB provides for Logkeeper's storage and segment-key custody.

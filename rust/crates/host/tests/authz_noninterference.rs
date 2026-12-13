@@ -1,0 +1,695 @@
+#![recursion_limit = "256"]
+
+mod fixtures;
+#[allow(dead_code)]
+#[path = "flight_support/multi.rs"]
+mod flight_support;
+#[path = "noninterference/observations.rs"]
+mod observations;
+#[allow(dead_code)]
+#[path = "wire_support/mod.rs"]
+mod wire;
+
+use std::{collections::HashMap, sync::Arc, time::Duration};
+
+use arrow_array::{ArrayRef, BinaryArray, Int64Array, RecordBatch, StringArray};
+use arrow_flight::sql::{CommandGetCatalogs, CommandGetTables, CommandStatementQuery};
+use flight_support::{Grpc, Native, Running, database_id, pool_sessions};
+use observations::{Flight, Refusal, authenticated, data_read, native_query, pg_query};
+use rtdb_adapter_api::{DataClient, data::v1 as data, typed};
+use rtdb_adapter_server::data::service::DataRoutes;
+use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet};
+use rtdb_cell::seat::Seat;
+use rtdb_database::{
+    attached::{AttachmentAt, TenantAccess},
+    serving::{AttachmentAccess, HostedDatabase, WriterWorkGate},
+};
+use rtdb_native_api::grpc::NativeClient;
+use rtdb_plan::SystemCatalog;
+use rtdb_session::serving::Attachment;
+use rtdb_typed::model::{ColumnDef, ColumnType, Row, TableDef, TableName, ValidTime};
+use rtdb_value::labels::LabelScope;
+use rtdb_wire::v1 as native;
+use tokio::task::JoinHandle;
+use tonic::transport::Channel;
+
+const MAIN: &str = "rtdb";
+const OTHER: &str = "other_database";
+const TENANT: &str = "tenant_b_database";
+const READER: &str = "tenant_a";
+const CATALOG_READER: &str = "tenant_a_catalog";
+const OWNER: &str = "operator";
+const TENANT_B: &str = "tenant_b";
+const PASSWORD: &str = "noninterference-fixture";
+const GOVERNED: &str = "governed_rows";
+const TYPED_PUBLIC: &str = "typed_public";
+const TYPED_GOVERNED: &str = "typed_governed";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Difference {
+    HiddenLabels,
+    OtherDatabase,
+    OtherTenant,
+    TenantExists,
+}
+
+fn auth_config() -> AuthConfig {
+    let password = PasswordHash::bcrypt(PASSWORD).unwrap();
+    let read = RightSet::only(Right::Read);
+    let write = read.with(Right::Write).with(Right::ReadProtected);
+    let grant = |right| PolicyGrant::rights(right);
+    AuthConfig::UserList {
+        users: [OWNER, READER, CATALOG_READER, TENANT_B]
+            .into_iter()
+            .map(|user| (user.into(), password.clone()))
+            .collect(),
+        rules: vec![MethodRule::any(Method::Password)],
+        grants: [
+            (OWNER.into(), [("*".into(), grant(write))].into()),
+            (
+                READER.into(),
+                [
+                    (
+                        MAIN.into(),
+                        PolicyGrant::scoped(
+                            read.with(Right::ReadProtected),
+                            LabelScope {
+                                read: [b"private-a".to_vec(), b"one".to_vec()].into(),
+                                write: Default::default(),
+                            },
+                        ),
+                    ),
+                    (TENANT.into(), grant(read)),
+                ]
+                .into(),
+            ),
+            (CATALOG_READER.into(), [(MAIN.into(), grant(read.with(Right::ReadProtected)))].into()),
+            (TENANT_B.into(), [(TENANT.into(), grant(write))].into()),
+        ]
+        .into(),
+    }
+}
+
+struct World {
+    running: Running,
+    pg: rtdb_pgwire::ServerHandle,
+    pg_task: JoinHandle<rtdb_value::error::Result<()>>,
+    grpc: Channel,
+    tenant: Option<Seat>,
+}
+
+impl World {
+    async fn start(difference: Difference, varied: bool) -> Self {
+        let auth = auth_config();
+        let running = Running::start_with_grpc(
+            None,
+            Default::default(),
+            Default::default(),
+            Grpc {
+                auth: Some(auth.clone()),
+                data: Some(DataRoutes::Catalog),
+                native: Some(Native::default()),
+                ..Default::default()
+            },
+            &[],
+        )
+        .await;
+        let auth = Authenticator::open(auth, running.node.memory().clone(), running.node.clock().clone(), None)
+            .await
+            .unwrap();
+        let (pg, pg_task) =
+            wire::listen(Default::default(), pool_sessions(&running.node), auth, None, running.node.memory().clone())
+                .await;
+        let grpc =
+            Channel::from_shared(format!("http://{}", running.server.address())).unwrap().connect().await.unwrap();
+        let mut world = Self { running, pg, pg_task, grpc, tenant: None };
+        world.seed_main(difference == Difference::HiddenLabels && varied).await;
+        if difference == Difference::OtherDatabase {
+            world.running.attach(OTHER).await;
+            world.seed_private(OTHER, varied).await;
+        }
+        if difference == Difference::OtherTenant || (difference == Difference::TenantExists && varied) {
+            world.attach_tenant().await;
+            world.seed_private(TENANT, varied).await;
+            world.seed_data(TENANT, TENANT_B, TYPED_PUBLIC, false, varied).await;
+        }
+        world
+    }
+
+    async fn attach_tenant(&mut self) {
+        let id = uuid::Uuid::from_bytes(database_id(TENANT));
+        self.running.cell.create(id).await;
+        let seat = Seat::new(self.running.cell.writer(id, 2).await);
+        let access = AttachmentAccess::Granted(TenantAccess::Granted { principals: [TENANT_B.into()].into() });
+        let attachment = Arc::new(Attachment::new(
+            HostedDatabase::new(Arc::clone(seat.handle()), self.running.cell.memory.clone())
+                .with_attachment_access(access)
+                .with_capability_scope("pool".into(), id.as_bytes().to_vec())
+                .with_writer_gate(Arc::new(WriterWorkGate::default())),
+        ));
+        let permit = self.running.node.try_reserve_attachment_open().unwrap().unwrap();
+        self.running
+            .node
+            .attach_hosted(TENANT.into(), attachment, AttachmentAt { database: id, version: 2, segment: 2 }, permit)
+            .await
+            .unwrap();
+        self.tenant = Some(seat);
+    }
+
+    async fn seed_main(&self, hidden: bool) {
+        let mut writer = self.pg_client(OWNER, MAIN).await;
+        apply(&mut writer, "CREATE TABLE visible_rows (_id BIGINT, body TEXT, divisor BIGINT)").await;
+        apply(&mut writer, "CREATE TABLE governed_rows (_id BIGINT, label BYTEA, body TEXT, divisor BIGINT)").await;
+        apply(&mut writer, "INSERT INTO visible_rows (_id, body, divisor) VALUES (1, 'visible report', 2)").await;
+        apply(&mut writer, "CREATE SEARCH INDEX by_body ON governed_rows (body)").await;
+
+        let mut rows = vec![protected_row(1, b"private-a", "one report", 1, None)];
+        if hidden {
+            rows.push(protected_row(2, b"private-b", "report report report", 0, Some("hidden_only")));
+        }
+        let mut native = NativeClient::new(self.grpc.clone());
+        let reply = native
+            .transact(authenticated(
+                OWNER,
+                native::TransactRequest {
+                    database: MAIN.into(),
+                    key: vec![3; 16],
+                    ops: vec![
+                        native::Op {
+                            op: Some(native::op::Op::Declare(native::Declare {
+                                table: format!("public.{GOVERNED}"),
+                                change: Some(native::declare::Change::Visibility(native::Visibility {
+                                    column: "label".into(),
+                                })),
+                            })),
+                        },
+                        native::Op {
+                            op: Some(native::op::Op::Put(native::Put {
+                                table: format!("public.{GOVERNED}"),
+                                rows,
+                                ..Default::default()
+                            })),
+                        },
+                    ],
+                    ..Default::default()
+                },
+            ))
+            .await
+            .unwrap()
+            .into_inner();
+        assert!(matches!(reply.outcome, Some(native::receipt::Outcome::Then(_))), "{reply:?}");
+
+        self.seed_data(MAIN, OWNER, TYPED_PUBLIC, false, false).await;
+        self.seed_data(MAIN, OWNER, TYPED_GOVERNED, true, hidden).await;
+        self.running.flush(MAIN).await;
+    }
+
+    async fn seed_private(&self, database: &str, extra: bool) {
+        let user = if database == TENANT { TENANT_B } else { OWNER };
+        let mut writer = self.pg_client(user, database).await;
+        apply(&mut writer, "INSERT INTO visible_rows (_id, body) VALUES (11, 'private report')").await;
+        if extra {
+            apply(
+                &mut writer,
+                "INSERT INTO visible_rows (_id, body, private_only) VALUES (12, 'second private report', 99)",
+            )
+            .await;
+        }
+        let frames = writer.query("SELECT _id FROM visible_rows ORDER BY _id").await;
+        assert_eq!(wire::rows(&frames).len(), if extra { 2 } else { 1 }, "{frames:?}");
+    }
+
+    async fn seed_data(&self, database: &str, user: &str, name: &str, governed: bool, extra: bool) {
+        let definition = TableDef {
+            table: TableName::new("public", name).unwrap(),
+            columns: vec![ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
+            indexes: vec![],
+            valid_time: false,
+            expires: false,
+            place_by: None,
+        };
+        let visibility = governed.then_some("_place");
+        let row = |id: u8, place: &[u8], body: &str| Row {
+            id: vec![id],
+            place: place.to_vec(),
+            units: Default::default(),
+            valid: ValidTime::ALWAYS,
+            expires: None,
+            columns: [("body".into(), rtdb_typed::model::Value::Utf8(body.into()))].into(),
+        };
+        let mut rows = vec![row(1, b"one", "one report")];
+        if extra {
+            rows.push(row(2, b"two", "second private report"));
+        }
+        let ops = std::iter::once(data::mutation::Op::Define(typed::definition_to_wire(&definition, visibility)))
+            .chain((0..rows.len()).map(|index| {
+                data::mutation::Op::Put(data::Put {
+                    table: Some(table(name)),
+                    row: index.try_into().unwrap(),
+                    terms: vec![],
+                    generation_units: vec![],
+                })
+            }));
+        let body = data::SubmitRequest {
+            database: database.into(),
+            database_id: database_id(database).to_vec().into(),
+            retry_key: vec![if governed { 2 } else { 1 }; 16].into(),
+            mutations: ops.map(|op| data::Mutation { op: Some(op), bound_debits: Vec::new() }).collect(),
+            rows: vec![data::TableRows {
+                table: Some(table(name)),
+                arrow_ipc: typed::rows::encode(&definition, &rows, None).unwrap(),
+            }],
+            ..Default::default()
+        };
+        let mut client = DataClient::new(self.grpc.clone());
+        let request = authenticated(user, futures::stream::iter([body]));
+        let mut replies = client.submit(request).await.unwrap().into_inner();
+        loop {
+            let reply = replies.message().await.unwrap().expect("Data seeding returns a decision");
+            match reply.outcome {
+                Some(data::submit_reply::Outcome::Applied(_)) => break,
+                Some(data::submit_reply::Outcome::Decided(_)) => {}
+                _ => panic!("Data seeding refused: {reply:?}"),
+            }
+        }
+        assert!(replies.message().await.unwrap().is_none());
+    }
+
+    async fn pg_client(&self, user: &str, database: &str) -> wire::Client {
+        wire::Client::startup(&self.pg, user, database, Some(PASSWORD), None)
+            .await
+            .unwrap_or_else(|error| panic!("{user} could not open {database}: {:?}", wire::error_fields(&error)))
+    }
+
+    async fn stop(self) {
+        self.pg.shutdown();
+        tokio::time::timeout(Duration::from_secs(10), self.pg_task).await.unwrap().unwrap().unwrap();
+        if let Some(seat) = self.tenant {
+            self.running.node.detach_local(TENANT.into()).await.unwrap();
+            seat.shutdown().await.unwrap();
+        }
+        self.running.stop().await;
+    }
+}
+
+async fn apply(client: &mut wire::Client, sql: &str) {
+    let frames = client.query(sql).await;
+    assert!(!wire::tags(&frames).contains(&b'E'), "{sql}: {frames:?}");
+    assert!(wire::tags(&frames).contains(&b'C'), "{sql}: {frames:?}");
+}
+
+fn protected_row(id: i64, label: &'static [u8], body: &str, divisor: i64, extra: Option<&str>) -> native::Row {
+    let mut cells = HashMap::from([
+        ("_id".into(), scalar(Arc::new(Int64Array::from(vec![id])))),
+        ("label".into(), scalar(Arc::new(BinaryArray::from_vec(vec![label])))),
+        ("body".into(), scalar(Arc::new(StringArray::from(vec![body])))),
+        ("divisor".into(), scalar(Arc::new(Int64Array::from(vec![divisor])))),
+    ]);
+    if let Some(extra) = extra {
+        cells.insert(extra.into(), scalar(Arc::new(StringArray::from(vec!["outside the admitted view"]))));
+    }
+    native::Row { cells, ..Default::default() }
+}
+
+fn scalar(value: ArrayRef) -> native::Cell {
+    let batch = RecordBatch::try_from_iter([("value", value)]).unwrap();
+    let bytes = rtdb_format::ipc::write_stream(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap();
+    native::Cell { value: Some(native::cell::Value::ArrowIpc(bytes)) }
+}
+
+fn table(name: &str) -> data::Table {
+    data::Table { schema: "public".into(), name: name.into() }
+}
+
+fn typed_query(name: &str, shape: data::query::Shape) -> data::Query {
+    data::Query {
+        predicate: Some(data::Predicate {
+            table: Some(table(name)),
+            places: vec![bytes::Bytes::from_static(b"one"), bytes::Bytes::from_static(b"two")],
+            ..Default::default()
+        }),
+        shape: Some(shape),
+        ..Default::default()
+    }
+}
+
+fn typed_count(name: &str) -> data::Query {
+    typed_query(name, data::query::Shape::Count(data::Empty {}))
+}
+
+fn typed_rows(name: &str) -> data::Query {
+    typed_query(name, data::query::Shape::PrimaryRows(data::query::PrimaryRows { limit: 16, ..Default::default() }))
+}
+
+fn tables(catalog: Option<&str>) -> CommandGetTables {
+    CommandGetTables { catalog: catalog.map(str::to_owned), include_schema: true, ..Default::default() }
+}
+
+fn sql(query: &str) -> CommandStatementQuery {
+    CommandStatementQuery { query: query.into(), transaction_id: None }
+}
+
+#[derive(Clone, Copy)]
+enum Expected {
+    Rows(usize),
+    Answer,
+    Refusal,
+    Either,
+}
+
+impl Expected {
+    fn check_rows(self, count: usize, probe: &str) {
+        match self {
+            Self::Rows(expected) => assert_eq!(count, expected, "{probe}: row count"),
+            Self::Answer => assert!(count > 0, "{probe}: expected result rows"),
+            Self::Refusal => panic!("{probe}: expected a refusal"),
+            Self::Either => {}
+        }
+    }
+
+    fn accepts_refusal(self) -> bool {
+        matches!(self, Self::Refusal | Self::Either)
+    }
+}
+
+struct SqlPair {
+    pg: [wire::Client; 2],
+    flight: [Flight; 2],
+    grpc: [Channel; 2],
+}
+
+impl SqlPair {
+    async fn new(left: &World, right: &World) -> Self {
+        let mut left_flight = Flight::login(left.grpc.clone(), READER).await;
+        let mut right_flight = Flight::login(right.grpc.clone(), READER).await;
+        assert!(left_flight.select_catalog(MAIN).await.unwrap().errors.is_empty());
+        assert!(right_flight.select_catalog(MAIN).await.unwrap().errors.is_empty());
+        Self {
+            pg: [left.pg_client(READER, MAIN).await, right.pg_client(READER, MAIN).await],
+            flight: [left_flight, right_flight],
+            grpc: [left.grpc.clone(), right.grpc.clone()],
+        }
+    }
+
+    async fn compare(&mut self, query: &str, ordered: bool, expected: Expected) {
+        let [left, right] = &mut self.pg;
+        let before = pg_query(left, query, ordered).await;
+        let after = pg_query(right, query, ordered).await;
+        assert_eq!(before, after, "pgwire {query}");
+        let tags = wire::tags(&before.frames);
+        if tags.contains(&b'E') {
+            assert!(expected.accepts_refusal(), "pgwire {query}: {before:?}");
+        } else {
+            assert!(wire::tags(&before.description).contains(&b'T'), "pgwire Describe {query}");
+            assert!(tags.contains(&b'C'), "pgwire {query}: {before:?}");
+            expected.check_rows(wire::rows(&before.frames).len(), query);
+        }
+
+        let [left, right] = &mut self.flight;
+        let before = left.observe(sql(query)).await;
+        let after = right.observe(sql(query)).await;
+        compare_flight(before, after, ordered, expected, query);
+
+        let [left, right] = &self.grpc;
+        let before = native_query(left.clone(), READER, MAIN, query).await;
+        let after = native_query(right.clone(), READER, MAIN, query).await;
+        match (before, after) {
+            (Ok(before), Ok(after)) => {
+                let probe = format!("native {query}");
+                before.rows.assert_equal(&after.rows, ordered, &probe);
+                assert_eq!(before.trailer, after.trailer, "{probe}: query trailer");
+                expected.check_rows(before.rows.len(), &probe);
+            }
+            (Err(before), Err(after)) if expected.accepts_refusal() => {
+                assert_eq!(before, after, "native {query}")
+            }
+            (before, after) => panic!("native {query}: {before:?} versus {after:?}"),
+        }
+    }
+}
+
+fn compare_flight(
+    before: Result<observations::FlightResult, Refusal>,
+    after: Result<observations::FlightResult, Refusal>,
+    ordered: bool,
+    expected: Expected,
+    probe: &str,
+) {
+    match (before, after) {
+        (Ok(before), Ok(after)) => {
+            before.rows.assert_equal(&after.rows, ordered, probe);
+            assert_eq!(before.total_records, after.total_records, "{probe}: FlightInfo.total_records");
+            assert_eq!(before.total_bytes, after.total_bytes, "{probe}: FlightInfo.total_bytes");
+            assert_eq!(before.ordered, after.ordered, "{probe}: FlightInfo.ordered");
+            expected.check_rows(before.rows.len(), probe);
+        }
+        (Err(before), Err(after)) if expected.accepts_refusal() => {
+            assert_eq!(before, after, "Flight {probe}")
+        }
+        (before, after) => panic!("Flight {probe}: {before:?} versus {after:?}"),
+    }
+}
+
+async fn compare_sql(left: &World, right: &World) {
+    let mut pair = SqlPair::new(left, right).await;
+    for (query, expected) in [
+        ("SELECT * FROM visible_rows ORDER BY _id", 1),
+        ("SELECT _id, 100 / divisor AS result FROM visible_rows ORDER BY _id", 1),
+        ("SELECT COUNT(*) AS n, MIN(divisor) AS least, MAX(divisor) AS most FROM visible_rows", 1),
+        ("SELECT COUNT(*) AS n, MIN(divisor) AS least, MAX(divisor) AS most FROM governed_rows", 1),
+        ("SELECT _id, 100 / divisor AS result FROM governed_rows ORDER BY _id", 1),
+        ("SELECT * FROM governed_rows ORDER BY _id", 1),
+        (
+            "SELECT _id, SEARCH_SCORE(body, 'report') AS score FROM governed_rows WHERE MATCH(body, 'report') ORDER BY score, _id",
+            1,
+        ),
+    ] {
+        pair.compare(query, true, Expected::Rows(expected)).await;
+    }
+    for query in [
+        "EXPLAIN SELECT * FROM governed_rows WHERE divisor = 0",
+        "EXPLAIN SELECT SEARCH_SCORE(body, 'report') FROM governed_rows WHERE MATCH(body, 'report')",
+    ] {
+        pair.compare(query, true, Expected::Answer).await;
+    }
+    for query in [
+        "SELECT 100 / (divisor - 2) FROM visible_rows",
+        "SELECT * FROM visible_rows WHERE _id = 'bad'::BIGINT",
+        "SELEC * FROM visible_rows",
+    ] {
+        pair.compare(query, true, Expected::Refusal).await;
+    }
+
+    for relation in SystemCatalog::rtdb().entries() {
+        let (schema, name) = relation.name();
+        let table = format!("{schema}.{name}");
+        let query = match relation.id {
+            rtdb_plan::SystemRelationId::MetricsTimers
+            | rtdb_plan::SystemRelationId::MetricsGauges
+            | rtdb_plan::SystemRelationId::MetricsCounters => {
+                pair.compare(&format!("SELECT * FROM {table} LIMIT 0"), false, Expected::Rows(0)).await;
+                format!("SELECT name, tags FROM {table}")
+            }
+            _ => format!("SELECT * FROM {table}"),
+        };
+        pair.compare(&query, false, Expected::Either).await;
+    }
+
+    let [left, right] = &mut pair.flight;
+    compare_flight(
+        left.observe(tables(None)).await,
+        right.observe(tables(None)).await,
+        false,
+        Expected::Answer,
+        "GetTables with embedded schemas",
+    );
+}
+
+async fn compare_typed(left: &World, right: &World) {
+    let id = database_id(MAIN);
+    for (queries, expected) in [
+        (vec![typed_rows(TYPED_PUBLIC), typed_count(TYPED_PUBLIC)], Some(1)),
+        (vec![typed_rows(TYPED_GOVERNED), typed_count(TYPED_GOVERNED)], Some(1)),
+        (vec![typed_rows("missing_relation")], None),
+        (
+            vec![data::Query {
+                shape: Some(data::query::Shape::Describe(data::Describe { table: Some(table(TYPED_GOVERNED)) })),
+                ..Default::default()
+            }],
+            None,
+        ),
+    ] {
+        let before = data_read(left.grpc.clone(), READER, MAIN, id, queries.clone()).await;
+        let after = data_read(right.grpc.clone(), READER, MAIN, id, queries).await;
+        assert_eq!(before, after, "Data.Read rows, counts, definitions, logical work and refusals");
+        if let Some(expected) = expected {
+            let replies = before.unwrap();
+            let [reply] = replies.as_slice() else { panic!("expected a page: {replies:?}") };
+            let Some(data::read_reply::Outcome::Page(page)) = &reply.outcome else {
+                panic!("expected a page: {reply:?}")
+            };
+            let [rows, count] = page.answers.as_slice() else { panic!("expected a row answer and count: {page:?}") };
+            assert!(matches!(&rows.answer, Some(data::answer::Answer::Rows(rows)) if !rows.arrow_ipc.is_empty()));
+            assert_eq!(count.answer, Some(data::answer::Answer::Count(expected)));
+            assert_eq!(page.definitions.len(), 1);
+            assert_eq!(page.work.len(), 2);
+        }
+    }
+}
+
+async fn compare_catalogs(left: &World, right: &World) {
+    let mut left = Flight::login(left.grpc.clone(), READER).await;
+    let mut right = Flight::login(right.grpc.clone(), READER).await;
+    let before = left.observe(CommandGetCatalogs {}).await.unwrap();
+    let after = right.observe(CommandGetCatalogs {}).await.unwrap();
+    before.rows.assert_equal(&after.rows, false, "GetCatalogs without an attachment");
+    let catalogs = before
+        .rows
+        .batches
+        .iter()
+        .flat_map(|batch| batch.column(0).as_any().downcast_ref::<StringArray>().unwrap().iter())
+        .collect::<Vec<_>>();
+    assert_eq!(catalogs, [Some(MAIN)]);
+    for name in [OTHER, TENANT] {
+        let before = left.select_catalog(name).await.unwrap();
+        let after = right.select_catalog(name).await.unwrap();
+        assert_eq!(before, after, "SetSessionOptions {name}");
+        assert_eq!(before.errors.len(), 1);
+        assert_eq!(before.errors["catalog"].value, 2);
+        compare_flight(
+            left.observe(tables(Some(name))).await,
+            right.observe(tables(Some(name))).await,
+            false,
+            Expected::Rows(0),
+            "GetTables for an invisible catalog",
+        );
+    }
+}
+
+async fn check_two_worlds(difference: Difference) {
+    let left = World::start(difference, false).await;
+    let right = World::start(difference, true).await;
+    compare_sql(&left, &right).await;
+    compare_typed(&left, &right).await;
+    compare_catalogs(&left, &right).await;
+    left.stop().await;
+    right.stop().await;
+}
+
+#[tokio::test]
+async fn hidden_label_rows_do_not_change_wire_observations() {
+    check_two_worlds(Difference::HiddenLabels).await;
+}
+
+#[tokio::test]
+async fn rows_in_an_ungranted_database_do_not_change_wire_observations() {
+    check_two_worlds(Difference::OtherDatabase).await;
+}
+
+#[tokio::test]
+async fn rows_in_another_tenant_do_not_change_wire_observations() {
+    check_two_worlds(Difference::OtherTenant).await;
+}
+
+#[tokio::test]
+async fn pgwire_and_flight_tenant_refusals_match_an_absent_database() {
+    let absent = World::start(Difference::TenantExists, false).await;
+    let present = World::start(Difference::TenantExists, true).await;
+    let left = wire::Client::startup(&absent.pg, READER, TENANT, Some(PASSWORD), None)
+        .await
+        .err()
+        .expect("absent database must be refused");
+    let right = wire::Client::startup(&present.pg, READER, TENANT, Some(PASSWORD), None)
+        .await
+        .err()
+        .expect("another tenant must be refused");
+    assert_eq!(left, right, "pgwire startup ErrorResponse");
+    let mut left = Flight::login(absent.grpc.clone(), READER).await;
+    let mut right = Flight::login(present.grpc.clone(), READER).await;
+    let query = "SELECT * FROM visible_rows";
+    assert_eq!(
+        left.observe_on(sql(query), Some(TENANT)).await.unwrap_err(),
+        right.observe_on(sql(query), Some(TENANT)).await.unwrap_err(),
+        "Flight SQL catalog-targeted statement",
+    );
+    compare_catalogs(&absent, &present).await;
+    present.stop().await;
+    absent.stop().await;
+}
+
+#[tokio::test]
+#[ignore = "OPEN C7: native attachment lookup and tenant refusal must have one invisible-target result"]
+async fn native_tenant_refusal_matches_an_absent_database() {
+    let absent = World::start(Difference::TenantExists, false).await;
+    let present = World::start(Difference::TenantExists, true).await;
+    let query = "SELECT * FROM visible_rows";
+    assert_eq!(native_query(present.grpc.clone(), TENANT_B, TENANT, query).await.unwrap().rows.len(), 2);
+    let absent_result = native_query(absent.grpc.clone(), READER, TENANT, query).await.unwrap_err();
+    let denied_result = native_query(present.grpc.clone(), READER, TENANT, query).await.unwrap_err();
+    assert_eq!(absent_result, denied_result);
+    present.stop().await;
+    absent.stop().await;
+}
+
+#[tokio::test]
+#[ignore = "OPEN C7: direct Data.Read must have one absent or unauthorized tenant refusal"]
+async fn data_tenant_refusal_matches_an_absent_database() {
+    let absent = World::start(Difference::TenantExists, false).await;
+    let present = World::start(Difference::TenantExists, true).await;
+    let id = database_id(TENANT);
+    let left = data_read(absent.grpc.clone(), READER, TENANT, id, vec![typed_count(TYPED_PUBLIC)]).await;
+    let right = data_read(present.grpc.clone(), READER, TENANT, id, vec![typed_count(TYPED_PUBLIC)]).await;
+    let owner = data_read(present.grpc.clone(), TENANT_B, TENANT, id, vec![typed_count(TYPED_PUBLIC)]).await.unwrap();
+    let Some(data::read_reply::Outcome::Page(page)) = &owner[0].outcome else {
+        panic!("tenant owner must read its rows")
+    };
+    assert_eq!(page.answers[0].answer, Some(data::answer::Answer::Count(2)));
+    for observed in [&left, &right] {
+        if let Ok(replies) = observed {
+            assert!(
+                replies.iter().all(|reply| matches!(&reply.outcome, Some(data::read_reply::Outcome::Refusal(_))))
+            );
+        }
+    }
+    assert_eq!(left, right);
+    present.stop().await;
+    absent.stop().await;
+}
+
+#[tokio::test]
+#[ignore = "OPEN S1: restricted catalog needs an admitted projection of visible table identities and columns"]
+async fn restricted_catalog_projects_the_visible_schema() {
+    let left = World::start(Difference::HiddenLabels, false).await;
+    let right = World::start(Difference::HiddenLabels, true).await;
+    let mut pair = SqlPair::new(&left, &right).await;
+    pair.compare(
+        "SELECT column_name FROM information_schema.columns WHERE table_name = 'visible_rows' ORDER BY column_name",
+        true,
+        Expected::Rows(3),
+    )
+    .await;
+    drop(pair);
+    left.stop().await;
+    right.stop().await;
+}
+
+#[tokio::test]
+#[ignore = "OPEN S3: numeric SQL metrics need isolation from hidden row allocation and work"]
+async fn hidden_writes_do_not_change_reported_metric_values() {
+    let left = World::start(Difference::HiddenLabels, false).await;
+    let right = World::start(Difference::HiddenLabels, true).await;
+    let mut pair = SqlPair::new(&left, &right).await;
+    for query in [
+        "SELECT * FROM xt.metrics_gauges",
+        "SELECT * FROM xt.metrics_counters",
+        "SELECT name, tags, count FROM xt.metrics_timers",
+    ] {
+        pair.compare(query, false, Expected::Either).await;
+    }
+    drop(pair);
+    left.stop().await;
+    right.stop().await;
+}
+
+#[path = "noninterference/open.rs"]
+mod open;
