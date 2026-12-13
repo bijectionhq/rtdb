@@ -2468,7 +2468,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let request = client.request(proto::PublishRequest { target: Some(target(2)), manifest: stale.manifest, ..Default::default() });
         let reply = client.client.publish(request).await.unwrap().into_inner();
         assert!(matches!(reply.outcome, Some(submit_reply::Outcome::Refusal(refused))
-            if matches!(refused.reason, Some(Reason::AssertFailed(failed)) if failed.guard_index == Some(0))));
+            if matches!(&refused.reason, Some(Reason::AssertFailed(failed)) if failed.guard_index == Some(0))));
         assert_eq!(count(&mut client, None).await, 1);
 
         let request = client.request(stage(4, program(4, b"paged-program", second.witness)));
