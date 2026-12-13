@@ -5,7 +5,7 @@ use super::*;
 use rtdb_adapter_api::typed::changes::keyed::KeyedRows;
 use crate::protocol::{interests::WatchedWitness, verbs::changes_read_refusal};
 use rtdb_typed::{
-    changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LanePartition}},
+    changes::{KeySelector, WriterChangeCursor, lanes::Lane},
     read::ReadReport,
     submit::reaction::ReactionAddress,
 };
@@ -324,8 +324,7 @@ impl ChangeFeedPort for FeedPort {
             let before = Version(after.version().0.saturating_sub(u64::from(after.receipt().is_some())));
             call.require_standalone_key(rows, before).await?;
             let baseline = WriterChangeCursor::commit(before);
-            LanePartition::new(rows.lane_range, baseline, Version(0)).lane(rows.lane_range.start())
-                .expect("an initial lane covers the request range").clone()
+            Lane::uniform(rows.lane_range, baseline, Version(0))
         };
         call.interest_scope_after_snapshot(self.opened.monotonic.now()).await?;
         Ok(lane)

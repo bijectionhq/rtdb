@@ -4652,6 +4652,19 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: SHARD-v2 R60 P1 §3, R61, R74, RTDB.Repr.Catalog.Readmit.Masked, keyed-merge-carriage.
 - mutation-controls: skip readmission, take another cell or a receipt at or above Place or below the floor, overwrite a share, silently accept conflicting copies, reopen a receipt beyond the placement line.
 
+## R74 fixed fan-out and Program publication
+
+- status: implementation mounts written, owner verification owed
+- files: `spec/{read,transaction,writer,history,control-plane,shard}.allium`, `verification/rtdb/shells/{keyed-changes,placed-reaction-lane,fired-row-dues}.json`, `verification/rtdb/SHELL-LAWS.md`
+- obligation: A selected Publish opens and compares its layout witness against the authenticated ordered predecessor, then commits the Program and any layout edit at one version.
+  The layout tiles the entire hash domain, and every count change preserves the exclusive frontier pointwise.
+  Immutable declared keys preserve receipt routing through every predecessor slice.
+  A guarded settlement checks the current generation, revision and pending UUID in the reservation that makes its effects visible.
+  Each superseded wake conserves unconsumed per-window debt under the winning head CAS, including when a timer, reporter or append reply is lost.
+  Restore reopens the selected progress at the marker generation, and a fork begins at its own boundary and inherits the selected count.
+- maps-to: `RTDB.Read.Changes`, R74 `keyed-changes`, `placed-reaction-lane`, `fired-row-dues`, and the Bijection repin's `ConcurrentServing` and exact delivery laws.
+- mutation-controls: trust an unauthenticated or stale layout, move one frontier during a count change, accept placement with inherited count above one, compare an incomplete valid-time image, consume on CheckFiring, settle a superseded UUID, seek only the globally newest receipt, lose the fired-index continuation, forget to pre-arm a successor, or reuse the parent's generation at child birth.
+
 ## R74 certified historical routing
 
 - status: todo

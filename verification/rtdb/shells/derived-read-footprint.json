@@ -124,7 +124,7 @@
         "rust/crates/tx/src/transact.rs"
       ],
       "require": {
-        "the writer opens the same sealed evidence as the live reader": "let opened = tokens::open_derived_witness\\(database, keys, sealed\\)\\.await;\\s*if let Some\\(work\\) = &adapter\\.work \\{ work\\.witness_checked\\(\\); \\}\\s*adapter\\.witnesses\\.insert\\(sealed\\.clone\\(\\), opened\\);"
+        "the writer opens the same sealed evidence as the live reader": "let opened = match tokens::open_derived_witness\\(database, keys, sealed\\)\\.await \\{\\s*Ok\\(witness\\) => Ok\\(OpenedWitness::Derived\\(witness\\)\\),[\\s\\S]*?\\};\\s*if let Some\\(work\\) = &adapter\\.work \\{ work\\.witness_checked\\(\\); \\}\\s*adapter\\.witnesses\\.insert\\(sealed\\.clone\\(\\), opened\\);"
       }
     },
     {
@@ -160,7 +160,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
       ],
       "require": {
-        "the ordered decision routes authenticated witness evidence to its complete-commit judge": "Some\\(Ok\\(witness\\)\\) => witnessed_changes\\(view, &self\\.definitions, witness, request\\.visibility\\.read_scope\\(\\), false\\)\\?,"
+        "the ordered decision routes authenticated witness evidence to its complete-commit judge": "Some\\(Ok\\(OpenedWitness::Derived\\(witness\\)\\)\\) => witnessed_changes\\(view, &self\\.definitions, witness, request\\.visibility\\.read_scope\\(\\), false\\)\\?,"
       }
     },
     {

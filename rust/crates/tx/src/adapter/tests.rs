@@ -213,7 +213,7 @@ fn outcome(view: &View, submit: &Submit) -> BatchOutcome {
 #[test]
 fn a_declared_reaction_key_refuses_a_put_even_after_an_earlier_delete_in_the_arm() {
     use rtdb_typed::changes::DeclaredReactionKey;
-    use rtdb_value::error::{ConflictKind, Kind};
+    use rtdb_value::error::{IncorrectKind, Kind};
 
     let mut view = defined();
     let old = row(b"a", "east", &[]);
@@ -225,7 +225,7 @@ fn a_declared_reaction_key_refuses_a_put_even_after_an_earlier_delete_in_the_arm
     let delete = |id: &[u8]| Mutation::Delete { table: table(), place: b"home".to_vec(), id: id.to_vec() };
     for arm in [vec![delete(b"a"), put(b"a", "west")], vec![put(b"b", "east"), delete(b"b"), put(b"b", "west")]] {
         let Err(Refusal::Reaction(error)) = decide(&view, &submit(arm)) else { panic!("the declared key changed"); };
-        assert_eq!(error.kind, Kind::Conflict(ConflictKind::KeyConflict));
+        assert_eq!(error.kind, Kind::Incorrect(IncorrectKind::KeyColumnChanged));
     }
 }
 

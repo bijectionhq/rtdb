@@ -21,6 +21,8 @@ use logkeeper_contract::Lsn;
 mod birth_deadlines;
 mod fork_certificate;
 
+pub(crate) use birth_deadlines::require_placed_birth_layouts;
+
 /// The installed route resolves the current Home on each reconnect.
 pub trait OwnerFeedPorts: Send + Sync {
     fn port_of(&self, database: DatabaseId) -> Arc<dyn crate::ShardPort>;

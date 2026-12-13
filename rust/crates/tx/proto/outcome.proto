@@ -1134,16 +1134,24 @@ message ReactionEdit {
   }
   message EnrollKeyed {
     Enroll enrollment = 1;
-    KeyHashRange lane_range = 2;
+    reserved 2;
+    reserved "lane_range";
+    optional uint32 lane_count = 5;
     oneof by {
       Empty row_id = 3;
       string declared_column = 4;
     }
   }
+  message Repartition {
+    optional bytes id = 1;
+    optional uint64 expected_generation = 2;
+    optional uint32 lane_count = 3;
+  }
   message Lane {
     message Guard {
       optional uint32 start = 1;
       optional uint64 revised_at = 2;
+      optional uint64 layout_generation = 3;
     }
     message Cursor {
       optional uint64 version = 1;
@@ -1154,20 +1162,17 @@ message ReactionEdit {
       optional bytes event_id = 2;
       Cursor through = 3;
     }
-    message Split {
+    message CheckFiring {
       Guard lane = 1;
-      optional uint32 at_hash = 2;
+      optional bytes event_id = 2;
     }
-    message Merge {
-      Guard left = 1;
-      Guard right = 2;
-    }
+    reserved 4, 5;
+    reserved "split", "merge";
     optional bytes reaction = 1;
     optional bytes place = 2;
     oneof edit {
       Advance advance = 3;
-      Split split = 4;
-      Merge merge = 5;
+      CheckFiring check_firing = 6;
     }
   }
   oneof edit {
@@ -1176,6 +1181,7 @@ message ReactionEdit {
     Advance advance = 3;
     EnrollKeyed enroll_keyed = 4;
     Lane lane = 5;
+    Repartition repartition = 6;
   }
 }
 

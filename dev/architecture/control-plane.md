@@ -506,6 +506,10 @@ The embedded writer applies the same lane decision to the passive transaction sn
 Embedded cursors resolve the original receipt to its ordinal, and a fork binds the inherited lane ranges to the child birth position.
 The Data capability `typed.keyed-reactions` advertises live enrollment, delivery and atomic cursor settlement for never-placed history.
 The `typed.reaction-lane-lookup` capability exposes `LookupReactionLane` to an enroller with unrestricted database read authority.
+The `typed.keyed-reactions-fixed-fanout` capability requires an explicit validated enrollment count and a generation-bearing exact firing.
+`LookupReactionLayout` returns the layout and its common-guard witness to the enroller before any place needs to materialize progress.
+The Cell due runner drains superseded fired entries in bounded pages under the current enrollment and converts exact old-generation wakes by deadline-root CAS.
+
 The passive lookup uses the delivered slot address for a point read, verifies that its exact UUID is pending, and opens the enrollment and partition from that same deadline root.
 It returns the enrollment's key selector, the lane's full current range, revision and exclusive receipt frontier for each constituent window.
 It also reads the immediate neighbors' armings and pending firings from that root and returns whether each neighbor owes work alongside its own cursor.

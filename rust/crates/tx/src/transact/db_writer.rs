@@ -382,6 +382,10 @@ impl<'a> Reads<'a> {
     /// ([`ReadSet::across`]).
     pub(crate) fn across(&self) -> Option<u64> { self.set.across() }
 
+    pub(crate) fn reaction_layout(&self, id: uuid::Uuid) -> Option<(rtdb_value::hash::Digest, rtdb_typed::changes::lanes::Layout)> {
+        self.set.reaction_layout(id)
+    }
+
     pub(crate) fn reaction_keys(&self) -> Option<&rtdb_typed::submit::reaction::DeclaredReactionKeys> {
         self.set.reaction_keys()
     }
@@ -1194,7 +1198,7 @@ fn declared_key_receipt_uses_the_bound_column_coordinate() {
     };
     let enrollment = ReactionInterest::new_keyed(
         uuid::Uuid::from_u128(1), table.clone(), None, KeySelector::DeclaredColumn("queue".into()),
-        rtdb_value::cell::KeyHashRange::new(0, 1 << 32).unwrap(),
+        rtdb_typed::changes::lanes::LaneCount::ONE,
     ).unwrap();
     let columns = ReceiptKeys::bind(
         &DeclaredReactionKeys::from_interests([&enrollment]),

@@ -14,7 +14,7 @@
         "rust/crates/fold-persisted/src/persisted/read_set.rs"
       ],
       "require": {
-        "a changed read cut discards the earlier captured reaction keys (R74)": "(?s)pub fn rebase\\(.*?if self\\.cut != at \\{\\s*self\\.coverages\\.clear\\(\\);\\s*self\\.reaction_keys = None;"
+        "a changed read cut discards the earlier captured reaction keys (R74)": "(?s)pub fn rebase\\(.*?if self\\.cut != at \\{\\s*self\\.coverages\\.clear\\(\\);\\s*self\\.reaction_keys = None;\\s*self\\.reaction_layouts\\.clear\\(\\);"
       }
     },
     {
@@ -30,7 +30,7 @@
         "rust/crates/fold-persisted/src/row_deadlines/lanes.rs"
       ],
       "require": {
-        "a lane edit derives its selector range and initial frontier from the authenticated enrollment (R74)": "(?s)pub async fn reaction_lanes\\(.*?self\\.reaction_enrollment\\(roots, id\\)\\.await\\?.*?enrollment\\.require_principal\\(principal\\)\\?;.*?let keyed = enrollment\\.interest\\.keyed\\(\\).*?enrollment\\.enrolled_at\\.0\\.checked_sub\\(1\\).*?let range = keyed\\.range\\(\\);.*?LanePartition::new\\(range, WriterChangeCursor::commit\\(origin\\.initial_after\\(Version\\(first\\)\\)\\),\\s*origin\\.initial_revision\\(enrollment\\.enrolled_at\\)\\).*?Ok\\(\\(keyed\\.key\\(\\)\\.clone\\(\\), partition\\)\\).*?pub async fn stage_reaction_lane\\(.*?let \\(key, prior\\) = self\\.reaction_lanes\\(roots, address, principal, Version\\(predecessor\\)\\)\\.await\\?;.*?\\|lane\\| newest\\(&key, lane\\)"
+        "a lane edit derives its selector range and initial frontier from the authenticated enrollment (R74)": "(?s)async fn initial_progress.*?enrollment\\.enrolled_at\\.0\\.checked_sub\\(1\\).*?LaneProgress::new\\(WriterChangeCursor::commit\\(origin\\.initial_after\\(Version\\(first\\)\\)\\)\\).*?async fn keyed_at.*?self\\.reaction_enrollment\\(roots, id\\)\\.await\\?.*?entry\\.require_principal\\(principal\\)\\?;.*?entry\\.layout\\(\\).*?pub async fn stage_reaction_lane.*?self\\.keyed_at\\(roots, address, Some\\(principal\\), predecessor\\)\\.await\\?;.*?validate_cursor\\(key, lane, through\\).*?newest\\(key, lane\\)"
       }
     },
     {
@@ -97,9 +97,9 @@
         "rust/crates/embedded/src/memory/deadlines.rs"
       ],
       "require": {
-        "the embedded decision replaces predecessor cursor and dues in one state (R74)": "(?s)let staged = LanePublication::stage\\(&partition, commit, at,.*?self\\.deadlines\\.get\\(address\\.lane\\(start\\)\\.row\\(\\)\\).*?db\\.newest_lane_receipt\\(address, key, lane, at, feed\\).*?self\\.deadlines\\.insert\\(lane\\.row\\(\\)\\.clone\\(\\), replacement\\.successor\\);.*?self\\.reaction_lanes\\.insert\\(address\\.clone\\(\\), staged\\.partition\\);",
+        "the embedded decision replaces predecessor cursor and dues in one state (R74)": "(?s)let staged = LanePublication::stage\\(layout, &progress, commit, at, slot,.*?db\\.newest_lane_receipt\\(address, key, lane, at, feed\\).*?self\\.deadlines\\.insert\\(lane_address\\.row\\(\\)\\.clone\\(\\), staged\\.successor\\);.*?self\\.reaction_progress\\.insert\\(address\\.clone\\(\\), staged\\.progress\\);",
         "embedded boundary postings use the shared exclusive lane frontier (R74)": "(?s)fn newest_lane_receipt\\(.*?let cursor = ChangeCursor::Event \\{ version: at, ordinal \\};\\s*if lane\\.owes_receipt\\(hash, cursor\\) \\{\\s*return Ok\\(Some\\(\\(hash, cursor\\)\\)\\);",
-        "embedded registration opens the current lane owned by the enroller (R74)": "(?s)pub fn open_reaction_lane.*?enrollment\\.require_principal\\(principal\\)\\?;.*?keyed\\.key\\(\\) != selection\\.key\\(\\).*?lane\\.guard\\(\\) == guard && lane\\.range\\(\\) == selection\\.range\\(\\).*?self\\.retained\\(lane\\.retained_after\\(\\)\\.version\\(\\)\\.0\\)\\?;"
+        "embedded registration opens the current lane owned by the enroller (R74)": "(?s)pub fn open_reaction_lane.*?enrollment\\.require_principal\\(principal\\)\\?;.*?keyed\\.key\\(\\) != selection\\.key\\(\\).*?\\.guarded\\(layout, guard\\)\\?;\\s*if lane\\.range\\(\\) != selection\\.range\\(\\).*?self\\.retained\\(lane\\.retained_after\\(\\)\\.version\\(\\)\\.0\\)\\?;"
       }
     },
     {
@@ -107,12 +107,13 @@
         "rust/crates/typed/src/changes/lanes.rs"
       ],
       "require": {
-        "a split keeps the exact consumed prefixes in disjoint successor ranges (R74)": "(?s)let parent = self\\.guarded\\(lane, at\\)\\?;.*?lanes\\.insert\\(left\\.start\\(\\), parent\\.clipped\\(left, at\\)\\);\\s*lanes\\.insert\\(right\\.start\\(\\), parent\\.clipped\\(right, at\\)\\);",
-        "a merge guards both lanes and keeps every predecessor frontier (R74)": "(?s)let left = self\\.guarded\\(left, at\\)\\?;\\s*let right = self\\.guarded\\(right, at\\)\\?;.*?if left\\.range\\.end\\(\\) != u64::from\\(right\\.range\\.start\\(\\)\\).*?Lane::with_frontiers\\(range, at, left\\.windows\\(\\)\\.chain\\(right\\.windows\\(\\)\\)\\)",
-        "a lane guard compares the exact cursor revision before an ordered edit (R74)": "filter\\(\\|lane\\| lane\\.guard\\(\\) == guard && lane\\.revised_at < at\\)",
-        "a guarded lane advance ends the exact pending firing in its staged cursor and slot publication (R74)": "(?s)let partition = prior\\.decide\\(edit, at\\)\\?;.*?let ended = slot_at\\(start\\);\\s*if let Some\\(firing\\) = guard\\s*&& !ended\\.is_some_and\\(\\|slot\\| slot\\.is_pending_event\\(firing\\)\\)\\s*\\{\\s*return Err\\(stale\\(\"The exact lane firing is no longer pending\"\\)\\);\\s*\\}.*?slots\\.insert\\(start, LaneSlotReplacement \\{ ended, successor \\}\\);.*?Ok\\(Self \\{ partition, slots \\}\\)",
-        "a replacement arms only successors with matching work after their own frontier (R74)": "(?s)if let Some\\(lane\\) = partition\\.lane\\(start\\)\\s*&& let Some\\(\\(hash, newest\\)\\) = newest_unconsumed\\(lane\\)\\?\\s*\\{\\s*if newest\\.version\\(\\) > at \\|\\| !lane\\.owes_receipt\\(hash, newest\\) \\{\\s*return Err\\(invalid\\(\"The successor wake lies outside its unconsumed history\"\\)\\);\\s*\\}\\s*successor\\.observe_reaction\\(newest\\.version\\(\\)\\.0, Uuid::new_v4\\)",
-        "a lane tests a receipt against its own exclusive hash window (R74)": "(?s)pub fn owes_receipt\\(&self, hash: u32, receipt: C\\) -> bool \\{\\s*self\\.windows\\(\\)\\.any\\(\\|\\(range, after\\)\\| range\\.contains\\(hash\\) && receipt > after\\)\\s*\\}"
+        "a lane guard compares the exact cursor revision before an ordered edit (R74)": "(?s)if guard\\.layout_generation != layout\\.generation \\{\\s*return Err\\(stale_layout\\(\\)\\);\\s*\\}\\s*self\\.lane\\(layout, guard\\.start\\)\\.filter\\(\\|lane\\| lane\\.guard\\(\\) == guard\\).*?through\\.version\\(\\) >= at \\|\\| lane\\.guard\\(\\)\\.revised_at >= at",
+        "a guarded lane advance ends the exact pending firing in its staged cursor and slot publication (R74)": "(?s)let lane = prior\\.guarded\\(layout, guard\\)\\?;\\s*if !slot\\.is_some_and\\(\\|slot\\| slot\\.is_pending_event\\(firing\\)\\).*?let LaneCommit::Advance \\{ through, \\.\\. \\} = commit else \\{ return Ok\\(None\\); \\};\\s*let progress = prior\\.advance\\(layout, &lane, through, at\\)\\?;\\s*validate_cursor\\(&lane, through\\)\\?;.*?Ok\\(Some\\(Self \\{ progress, successor \\}\\)\\)",
+        "a replacement arms only successors with matching work after their own frontier (R74)": "(?s)let lane = progress\\.lane\\(layout, guard\\.start\\).*?if let Some\\(\\(hash, newest\\)\\) = newest_unconsumed\\(&lane\\)\\?\\s*\\{\\s*if newest\\.version\\(\\) > at \\|\\| !lane\\.owes_receipt\\(hash, newest\\).*?successor\\.observe_reaction\\(newest\\.version\\(\\)\\.0, Uuid::new_v4\\)",
+        "a lane tests a receipt against its own exclusive hash window (R74)": "(?s)pub fn owes_receipt\\(&self, hash: u32, receipt: C\\) -> bool \\{\\s*self\\.windows\\(\\)\\.any\\(\\|\\(range, after\\)\\| range\\.contains\\(hash\\) && receipt > after\\)\\s*\\}",
+        "canonical widths route each hash to exactly one derived lane (R74)": "(?s)const DOMAIN_END: u64 = 1 << 32;.*?fn width\\(self\\) -> u64 \\{ DOMAIN_END / u64::from\\(self\\.get\\(\\)\\) \\}.*?let start = u64::from\\(hash\\) / self\\.width\\(\\) \\* self\\.width\\(\\);\\s*KeyHashRange::new\\(start as u32, start \\+ self\\.width\\(\\)\\).*?count\\.is_power_of_two\\(\\) && count <= 256",
+        "layout views clip every run without replacing its exclusive cursor (R74)": "(?s)let first = self\\.frontiers\\.partition_point\\(\\|\\(window, _\\)\\| window\\.end\\(\\) <= u64::from\\(start\\)\\);\\s*let frontiers = self\\.frontiers\\[first\\.\\.\\]\\.iter\\(\\).*?\\.take_while\\(\\|\\(window, _\\)\\| u64::from\\(window\\.start\\(\\)\\) < range\\.end\\(\\)\\).*?\\.map\\(\\|&\\(window, cursor\\)\\| \\(intersection\\(window, range\\)\\.expect\\(\"the selected run intersects the lane\"\\), cursor\\)\\)",
+        "an advance applies the monotone frontier only inside the lane (R74)": "(?s)let Some\\(inside\\) = intersection\\(window, lane\\.range\\) else \\{\\s*push_run\\(&mut frontiers, window, after\\);\\s*continue;\\s*\\};.*?push_run\\(&mut frontiers, left, after\\);.*?push_run\\(&mut frontiers, inside, after\\.max\\(through\\)\\);.*?push_run\\(&mut frontiers, right, after\\);"
       }
     },
     {
@@ -156,7 +157,7 @@
         "rust/crates/fold-persisted/src/row_deadlines/lanes.rs"
       ],
       "require": {
-        "one reserved deadline checkpoint holds both successor guards and successor dues (R74)": "(?s)let decision = LanePublication::stage\\(&prior, commit, at,.*?rows\\.insert\\(row\\.clone\\(\\), replacement\\.successor\\);.*?let roots = self\\.stage_rows\\(roots, rows\\)\\.await\\?;.*?encode_envelope\\(FORMAT, &decision\\.partition\\)\\?\\)\\),.*?record_reaction_cut\\(RowDeadlineRoots \\{ slots, \\.\\.roots \\}, at\\)\\.await\\?;.*?Ok\\(StagedReactionLanes \\{ roots, armed, ended \\}\\)"
+        "one reserved deadline checkpoint holds both successor guards and successor dues (R74)": "(?s)let Some\\(decision\\) = LanePublication::stage\\(layout, &prior, commit, at, slot,.*?let ended = slot\\.map\\(\\|slot\\| timer\\(target, lane_address\\.row\\(\\), slot\\)\\).*?let roots = self\\.stage_rows\\(roots, BTreeMap::from\\(\\[\\(lane_address\\.row\\(\\)\\.clone\\(\\), decision\\.successor\\)\\]\\)\\)\\.await\\?;\\s*let roots = self\\.write_reaction_progress\\(roots, address, &decision\\.progress\\)\\.await\\?;\\s*let roots = self\\.record_reaction_cut\\(roots, at\\)\\.await\\?;\\s*Ok\\(StagedReactionLanes \\{ roots, armed, ended \\}\\)"
       }
     },
     {
@@ -197,7 +198,7 @@
         "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions.rs"
       ],
       "require": {
-        "signed keyed observations settle at their current lane addresses (R74)": "(?s)for \\(table, route\\) in addresses\\.keyed_rows\\(\\).*?route\\.coordinate\\(keyed\\.key\\(\\)\\)\\.filter\\(\\|hash\\| keyed\\.range\\(\\)\\.contains\\(\\*hash\\)\\).*?observation\\.hashes\\.insert\\(hash\\);.*?index\\.reaction_lanes\\(roots, &place\\.address, place\\.principal, self\\.at\\)\\.await\\?;.*?partition\\.covering\\(hash\\).*?decision\\.observe\\(place\\.address\\.lane\\(lane\\.guard\\(\\)\\.start\\)\\);"
+        "signed keyed observations settle at their current lane addresses (R74)": "(?s)for \\(table, route\\) in addresses\\.keyed_rows\\(\\).*?route\\.coordinate\\(keyed\\.key\\(\\)\\).*?observation\\.hashes\\.insert\\(hash\\);.*?index\\.stage_reaction_observation\\(roots, &place\\.address, place\\.principal, self\\.at\\)\\.await\\?;\\s*roots = next;.*?decision\\.observe\\(place\\.address\\.lane\\(layout\\.generation, layout\\.count\\.covering\\(hash\\)\\.start\\(\\)\\)\\);"
       }
     },
     {
@@ -206,6 +207,105 @@
       ],
       "require": {
         "the selected keyed enrollment supplies same-arm receipt coordinates (R74)": "(?s)let mut keys = set\\.reaction_keys\\(\\)\\.cloned\\(\\)\\.unwrap_or_default\\(\\);.*?let ops = submit\\.selected_ops\\(\\*branch\\)\\.ok_or_else\\(invalid_record\\)\\?;\\s*keys\\.extend\\(ops\\.iter\\(\\)\\.filter_map.*?ReactionMutation::Enroll\\(interest\\)\\) => Some\\(interest\\),.*?Some\\(ReceiptKeys::bind\\(&keys, definitions\\)\\?\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/row_deadlines/enrollments.rs"
+      ],
+      "require": {
+        "repartition guards and replaces only the by-ID layout (R74)": "(?s)pub async fn stage_repartition\\([^\\{]*\\{\\s*let root = self\\.pages\\.root\\(roots\\.slots\\)\\.await\\?;\\s*let mut entry = self\\.enrollment_at\\(root\\.as_ref\\(\\), id\\)\\.await\\?\\.ok_or_else\\(absent\\)\\?;\\s*entry\\.repartition\\(principal, expected, count, at\\)\\?;\\s*self\\.write_reaction_layouts\\(roots, \\[entry\\]\\)\\.await\\s*\\}.*?edits\\.insert\\(id_key\\(entry\\.interest\\.id\\), Some\\(encode_envelope\\(ENROLLMENT_FORMAT, &entry\\)\\?\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
+      ],
+      "require": {
+        "a sealed layout guard compares authenticated predecessor layout and authority (R74)": "(?s)OpenedWitness::ReactionLayout\\(witness\\).*?witness\\.principal != request\\.principal.*?ReaderScope::Unrestricted.*?witness\\.observed > at.*?view\\.meta\\(\\)\\.incarnation_at\\(at\\.0\\) == witness\\.incarnation\\s*&& view\\.reads\\.reaction_layout\\(witness\\.id\\) == Some\\(\\(witness\\.principal, witness\\.layout\\)\\);\\s*WitnessCheck::Checked \\{ first: \\(!unchanged\\)\\.then_some\\(at\\), expiry: None \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/row_deadlines/lanes.rs"
+      ],
+      "require": {
+        "conversion retires only the exact old generation and coalesces current slots (R74)": "(?s)pub async fn stage_reaction_conversion.*?slot\\.schedule\\(\\)\\.event_id == firing\\.event\\(\\).*?firing\\.generation\\(\\) >= layout\\.generation.*?stored_reaction_progress\\(roots, address, at\\).*?\\[\\(old_address\\.row\\(\\)\\.clone\\(\\), Slots::default\\(\\)\\)\\].*?for range in layout\\.count\\.ranges\\(\\).*?newest\\(key, &lane\\)\\?.*?let mut slots = self\\.slots\\(roots, current\\.row\\(\\)\\)\\.await\\?;.*?slots\\.observe_reaction\\(receipt\\.version\\(\\)\\.0, Uuid::new_v4\\).*?self\\.stage_rows\\(roots, rows\\)\\.await\\?;",
+        "fired conversion is supplied by a bounded old-generation durable range (R74)": "(?s)pub async fn superseded_reaction_firings.*?let start = ReactionAddress::lane_prefix\\(entry\\.interest\\.id\\);\\s*let end = ReactionAddress::layout_prefix\\(entry\\.interest\\.id, layout\\.generation\\);.*?self\\.visit_fired\\(roots\\.fired, RowRange \\{ table: Some\\(&table\\), start: &start, end: Some\\(&end\\) \\}, after,.*?found\\.len\\(\\) < limit\\.get\\(\\)",
+        "restore preserves progress and changes the layout generation without reusing its guard (R74)": "(?s)pub\\(super\\) async fn restore_reaction_lanes.*?edits\\.insert\\(row\\.key, Some\\(row\\.value\\)\\);.*?entry\\.reopen\\(marker\\);.*?self\\.write_reaction_layouts\\(RowDeadlineRoots \\{ slots, \\.\\.roots \\}, entries\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/due_runner/row_deadlines.rs"
+      ],
+      "require": {
+        "conversion reserves successors before the head CAS (R74)": "(?s)reader_at_head\\(log\\.clone\\(\\), observed\\.clone\\(\\),.*?state\\.meta\\.newest_reaction_cursor\\(&due\\.table, place, key, lane, at\\).*?for successor in &converted\\.armed \\{\\s*arm\\(registers, pool, db, successor, \"keyed-reaction-conversion\"\\)\\.await\\?;\\s*\\}.*?compare_row_deadline_roots\\(observed, converted\\.roots\\)\\.await.*?Err\\(WriteError::Definite\\(Refusal::HeadMoved \\{ \\.\\. \\}\\)\\) => continue"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/row_deadlines/lanes.rs"
+      ],
+      "require": {
+        "place progress materializes in the posting reservation and keeps its seed (R74)": "(?s)pub async fn stage_reaction_observation.*?stored_reaction_progress\\(roots, address, at\\).*?Some\\(_\\) => roots,\\s*None => self\\.write_reaction_progress\\(roots, address, &self\\.initial_progress\\(roots, &entry\\)\\.await\\?\\)\\.await\\?,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/submit/reaction.rs"
+      ],
+      "require": {
+        "placed and inline admission examine every decoded reaction edit (R74)": "(?s)Self::Repartition \\{ \\.\\. \\} => Err\\(placed_layout_unsupported\\(\\)\\),\\s*Self::Enroll\\(interest\\) => interest\\.require_placed_admission\\(\\).*?pub fn require_admission.*?for op in ops.*?edit\\.check\\(\\)\\?;\\s*if placed \\{\\s*edit\\.require_placed_admission\\(\\)\\?;.*?if !publication && matches!\\(edit, ReactionMutation::Repartition"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history.rs"
+      ],
+      "require": {
+        "conversion seeks from each exclusive window of surviving history (R74)": "(?s)pub fn newest_reaction_cursor.*?let windows = lane\\.windows\\(\\)\\.map\\(\\|\\(range, after\\)\\| \\(range, after\\.unconsumed\\(\\)\\)\\);\\s*self\\.index\\(\\)\\.newest_keyed_lane_row_address\\(table, place, key, windows, at\\).*?self\\.check_not_undone\\(version\\.0\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
+      ],
+      "require": {
+        "first Place checks the count and settles superseded wakes before transferring custody (R74)": "(?s)pub async fn prepare_placed_reaction_layouts.*?index\\.require_placed_reaction_layouts\\(roots, None\\)\\.await\\?;.*?index\\.superseded_reaction_slots\\(roots, &entry, limit\\)\\.await\\?;.*?index\\.stage_reaction_conversion\\(next, &firing, at, DueTarget::Unsharded,.*?reporter\\.arm_row_deadline\\(log\\.database\\(\\), &RowDeadlineDue::from\\(due\\)\\)\\.await\\?;.*?log\\.compare_row_deadline_roots\\(observed\\.head, next\\)\\.await.*?reporter\\.row_deadlines_ended\\(log\\.database\\(\\), &ended\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats/fork.rs"
+      ],
+      "require": {
+        "the Cell publishes the certified fork birth after the selected runtime admits the image (R74)": "(?s)runtime\\.lifecycle\\.fork_image\\(ForkImageRequest::Certified \\{.*?\\}\\)\\.await\\?.*?self\\.publish_staged_fork_birth\\(parent, child, cold\\.with_birth_custody_edep"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/fork/placed.rs"
+      ],
+      "require": {
+        "a filtered placed fork checks selected layouts before registering child custody (R74)": "(?s)async fn filtered_composed.*?self\\.database\\.plane\\(\\)\\.admit_placed_fork_layouts\\(self\\.database, &composed, Some\\(filter\\)\\)\\.await\\?;.*?open_edge\\(",
+        "a shared placed fork checks selected layouts before registering child custody (R74)": "(?s)async fn composed_root.*?self\\.database\\.plane\\(\\)\\.admit_placed_fork_layouts\\(self\\.database, &composed, None\\)\\.await\\?;.*?open_edge\\(.*?reference_owners\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/plane.rs"
+      ],
+      "require": {
+        "placed fork admission asks the shard runtime about the composed fork (R74)": "(?s)async fn admit_placed_fork_layouts.*?require_placed_birth_layouts\\(core, home, composed, filter\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/database_runtime/birth_deadlines.rs"
+      ],
+      "require": {
+        "a placed fork checks the selected deadline checkpoints of its holders and givers (R74)": "(?s)pub\\(crate\\) async fn require_placed_birth_layouts.*?let position = composed\\.cut\\.basis\\.version\\(\\);.*?placed_checkpoint\\(&index, roots, position, filter\\)\\.await\\?.*?for listing in &sources\\.deadlines\\.listings.*?let checkpoint = placed_checkpoint\\(&index, roots, position, filter\\)\\.await\\?;.*?sources\\.recarries\\(listing\\.shard, checkpoint\\)\\?.*?placed_checkpoint\\(&giver, roots, carry\\.at, filter\\)\\.await\\?;.*?async fn placed_checkpoint.*?index\\.reaction_cut\\(roots, at\\)\\.await\\?.*?index\\.require_placed_reaction_layouts\\(selected, filter\\)\\.await\\?;"
       }
     }
   ]

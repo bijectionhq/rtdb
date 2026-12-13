@@ -1563,12 +1563,11 @@ async fn a_keyed_wire_interest_never_admits_an_ordinary_selection() {
 #[tokio::test]
 async fn a_bound_keyed_registration_returns_its_guard_and_complete_constituent_frontier() {
     use proto::{changes_command::Command, changes_reply::Outcome, interest::Target};
-    use rtdb_typed::changes::{WriterChangeCursor, lanes::LanePartition};
+    use rtdb_typed::changes::{WriterChangeCursor, lanes::Lane};
     use rtdb_value::{cell::KeyHashRange, coord::Version};
 
     let range = KeyHashRange::new(17, 100).unwrap();
-    let partition = LanePartition::new(range, WriterChangeCursor::commit(Version(2)), Version(3));
-    let lane = partition.lane(17).unwrap();
+    let lane = Lane::uniform(range, WriterChangeCursor::commit(Version(2)), Version(3));
     let backend = FeedBackend { keyed_lane: Some(lane.clone()), ..FeedBackend::at(4) };
     let open = proto::ChangesOpen { event_pages: Some(proto::ChangePageOptions::default()), ..feed_open(2) };
     let (commands, mut replies) = open_feed(&backend, open, 1 << 20);
@@ -1578,7 +1577,7 @@ async fn a_bound_keyed_registration_returns_its_guard_and_complete_constituent_f
         key: Some(proto::ChangeKeySelector { by: Some(proto::change_key_selector::By::RowId(proto::Empty {})) }),
         lane_range: Some(proto::CoordinateRange { start: 17, end: 100 }),
         reaction: uuid::Uuid::from_u128(1).as_bytes().to_vec().into(),
-        lane: Some(proto::ReactionLaneGuard { start: Some(17), revised_at: Some(3) }),
+        lane: Some(proto::ReactionLaneGuard { start: Some(17), layout_generation: Some(3), revised_at: Some(3) }),
         ..Default::default()
     };
     commands.unbounded_send(Ok(proto::ChangesCommand { command: Some(Command::RegisterInterest(proto::RegisterInterest {
@@ -1587,7 +1586,7 @@ async fn a_bound_keyed_registration_returns_its_guard_and_complete_constituent_f
     let Outcome::Registered(registered) = next_outcome(&mut replies).await else { panic!("expected an admitted lane") };
     assert_eq!(registered.id, 11);
     assert_eq!(registered.after, 2);
-    assert_eq!(registered.lane_cursor, Some(rtdb_adapter_api::typed::changes::keyed::lane_cursor_to_wire(lane, 11)));
+    assert_eq!(registered.lane_cursor, Some(rtdb_adapter_api::typed::changes::keyed::lane_cursor_to_wire(&lane, 11)));
 }
 
 #[tokio::test]

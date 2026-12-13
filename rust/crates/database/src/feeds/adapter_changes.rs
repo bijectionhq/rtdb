@@ -1381,8 +1381,7 @@ mod tests {
     #[tokio::test]
     async fn a_hosted_lane_bounds_pages_by_matching_receipts_and_resumes_after_its_own_cursor() {
         use rtdb_fold_persisted::sections::RowSlot;
-        use rtdb_typed::changes::lanes::{LaneEdit, LanePartition};
-        use rtdb_value::cell::KeyHashRange;
+        use rtdb_typed::changes::lanes::{LaneCount, LaneProgress, Layout};
 
         let database = [1; 16];
         let base = CapturedHead::empty_in_memory(database);
@@ -1392,7 +1391,7 @@ mod tests {
         };
         let place = Iid([5; 16]);
         let mut meta = base.state().meta.as_ref().clone();
-        for (at, row_hash) in [(1, 2), (2, 20), (3, 2)] {
+        for (at, row_hash) in [(1, 2), (2, 1 << 31), (3, 2)] {
             let receipt = [at as u8; 32];
             meta = meta.advance(cut(at)).unwrap();
             let signed = RowAddresses::from_local_slots(database, Version(at), vec![RowSlot {
@@ -1411,18 +1410,19 @@ mod tests {
             table, ranges: Vec::new(), after: 0, after_event: None, scan_events: Some(1),
             through: Some(3), scope: ReaderScope::Unrestricted,
         };
-        let range = KeyHashRange::new(0, 10).unwrap();
-        let lanes = LanePartition::new(range, WriterChangeCursor::commit(Version(0)), Version(0));
-        let lane = lanes.lane(0).unwrap();
+        let layout = Layout { generation: Version(1), count: LaneCount::try_from(2).unwrap() };
+        let progress = LaneProgress::new(WriterChangeCursor::commit(Version(0)));
+        let lane = progress.lane(layout, 0).unwrap();
         let time_at = |at| async move { Ok(cut(at).system_time) };
         let window = || KeyedOwnerWindow { after_time: Timestamp::MIN, through: cut(3), frontier: None };
         let mut budget = storage.read_budget().unwrap();
-        let page = read_keyed_lane_owner_page(&head, &storage, &request, &mut budget, window(), place, &KeySelector::RowId, lane,
+        let page = read_keyed_lane_owner_page(&head, &storage, &request, &mut budget, window(), place, &KeySelector::RowId, &lane,
             |_, _| Ok(Some(Access::default())), &time_at, &head.fold().meta).await.unwrap();
         assert_eq!(page.through, WriterChangeCursor::event(Version(1), [1; 32]));
         assert_eq!(page.markers.iter().map(|marker| marker.position.at).collect::<Vec<_>>(), [Version(1)]);
-        let lanes = lanes.decide(LaneEdit::Advance { lane: lane.guard(), through: page.through }, Version(4)).unwrap();
-        let page = read_keyed_lane_owner_page(&head, &storage, &request, &mut budget, window(), place, &KeySelector::RowId, lanes.lane(0).unwrap(),
+        let progress = progress.advance(layout, &lane, page.through, Version(4)).unwrap();
+        let lane = progress.lane(layout, 0).unwrap();
+        let page = read_keyed_lane_owner_page(&head, &storage, &request, &mut budget, window(), place, &KeySelector::RowId, &lane,
             |_, _| Ok(Some(Access::default())), &time_at, &head.fold().meta).await.unwrap();
         assert_eq!(page.through, WriterChangeCursor::commit(Version(3)));
         assert_eq!(page.markers.iter().map(|marker| marker.position.at).collect::<Vec<_>>(), [Version(3)]);

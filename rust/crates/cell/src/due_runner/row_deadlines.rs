@@ -16,6 +16,17 @@ pub(super) async fn arm(registers: &Registers, pool: &Pool, db: Db, row: &RowDea
     registers.timers().arm_named(&DueMarker::of_row_deadline(pool.clone(), db, row), armed_by, Some(&payload)).await
 }
 
+/// Rebuilds the sweep invitations from the committed layouts and the durable fired index.
+async fn arm_conversion_sweeps(
+    registers: &Registers, pool: &Pool, db: Db, index: &RowDeadlineIndex<'_>, roots: RowDeadlineRoots, armed_by: &str,
+) -> Result<()> {
+    for (enrollment, generation) in index.reaction_conversions_due(roots).await? {
+        let marker = DueMarker::reaction_conversion(pool.clone(), db, enrollment, generation);
+        registers.timers().arm(&marker, armed_by).await?;
+    }
+    Ok(())
+}
+
 /// Brings `db`'s armed row deadlines in step with `armed`. A deadline is one item whatever time the queue now indexes it
 /// under: arming one that a claim or a back-off re-timed finds it there and leaves it, and only a deadline `armed` no
 /// longer names, by its id and the deadline it was armed for, is cleared.
@@ -46,6 +57,7 @@ pub(crate) async fn reconcile_restored(
     let armed = rtdb_fold_persisted::row_deadlines::armed_timers(&slots);
     reconcile_timers(registers, pool, db, &armed, armed_by).await?;
     let pending = rtdb_fold_persisted::row_deadlines::pending_timers(&slots);
+    arm_conversion_sweeps(registers, pool, db, &index, roots, armed_by).await?;
     registers.fired_dues().reconcile(pool, db, &pending).await
 }
 
@@ -75,6 +87,7 @@ pub(crate) async fn stage_move(
         });
         Ok(true)
     }).await?;
+    arm_conversion_sweeps(registers, to, db, &destination, roots, armed_by).await?;
     registers.fired_dues().reconcile(to, db, &pending).await
 }
 
@@ -149,6 +162,14 @@ async fn fire_timer(
             }
             Err(error) => return Err(rtdb_log::log_error(error)),
         };
+        if due.role == rtdb_history::row_deadline::REACTION_PURPOSE
+            && let Some((_, id, generation, _)) = rtdb_typed::submit::reaction::ReactionAddress::lane_parts(&row.row_key)
+            && index.reaction_enrollment(roots, id).await?.and_then(|entry| entry.layout())
+                .is_some_and(|layout| layout.generation > generation)
+        {
+            // Conversion reopens this exact event against the winning layout.
+            return Ok(false);
+        }
         let now = KeeperTime::new(&log).witness().await?.lower().0;
         if now < due.at_micros {
             return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_EARLY, "The witnessed lower bound has not reached the row deadline"));
@@ -179,6 +200,84 @@ async fn fire_timer(
         }
     }
     Err(rtdb_log::log_error(Refusal::Busy))
+}
+
+/// Converts one exact keyed wake at the committed head. True consumes the old invitation.
+pub(crate) async fn convert_reaction_due(
+    registers: &Registers, log: &DatabaseLog, pool: &Pool, db: Db, opener: &rtdb_writer::DatabaseOpener, due: &RowDeadlineTimer,
+) -> Result<bool> {
+    use rtdb_history::row_deadline::REACTION_PURPOSE;
+    use rtdb_typed::submit::reaction::{ReactionAddress, ReactionFiring};
+
+    if due.role != REACTION_PURPOSE || !matches!(due.target, rtdb_fold_persisted::row_deadlines::DueTarget::Unsharded) {
+        return Ok(false);
+    }
+    let Some(firing) = ReactionFiring::new(due.table.clone(), &due.row_key, due.event_id) else { return Ok(false); };
+    let (place, id) = ReactionAddress::parts(&due.row_key).ok_or_else(|| invalid("Invalid keyed reaction address"))?;
+    let memory = &opener.settings().memory;
+    let index = RowDeadlineIndex::new(registers.shared().objects(), memory, pool, db);
+    let buffers = opener.buffers();
+    for _ in 0..8 {
+        let observed = log.head().await.map_err(rtdb_log::log_error)?;
+        if observed.pool != log.db.pool { return Err(rtdb_log::log_error(Refusal::Busy)); }
+        let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.map_err(rtdb_log::log_error)?
+            else { return Ok(false); };
+        let Some(entry) = index.reaction_enrollment(roots, id).await? else { return Ok(false); };
+        let Some(layout) = entry.layout() else { return Ok(false); };
+        if layout.generation <= firing.generation() { return Ok(false); }
+        if index.reaction_firing_slot(roots, &firing).await?.is_none_or(|slot| slot.schedule().event_id != due.event_id) {
+            return Ok(true);
+        }
+        let cursor = opener.reader_at_head(log.clone(), observed.clone(), buffers.object_store().as_ref(), None).await?;
+        let head = rtdb_database::DatabaseHandle::open(std::sync::Arc::new(cursor)).current_head().await?;
+        let state = head.state();
+        let at = state.cut().basis.version();
+        let place = state.snapshot().lineage_keys().change_place(&due.table, place);
+        let Some(converted) = index.stage_reaction_conversion(roots, &firing, at, due.target, |key, lane| {
+            state.meta.newest_reaction_cursor(&due.table, place, key, lane, at)
+        }).await? else { return Ok(true); };
+        // Arm first. A lost CAS can leave an invitation for an absent exact UUID, which is a quiet fire.
+        for successor in &converted.armed {
+            arm(registers, pool, db, successor, "keyed-reaction-conversion").await?;
+        }
+        let cell = Cell::new(log.db.cell.as_str());
+        registers.control_records().suspension_admission(&cell, db).await?.require_unsuspended(&log.db)?;
+        match log.compare_row_deadline_roots(observed, converted.roots).await {
+            Ok(_) => {
+                registers.fired_dues().forget(pool, &FiredDue { db, timer: due.clone() }).await?;
+                return Ok(true);
+            }
+            Err(WriteError::Definite(Refusal::HeadMoved { .. })) => continue,
+            Err(error) => return Err(rtdb_log::write_error(error)),
+        }
+    }
+    Err(rtdb_log::log_error(Refusal::Busy))
+}
+
+pub(crate) async fn convert_reaction_firings(
+    registers: &Registers, log: &DatabaseLog, pool: &Pool, db: Db, opener: &rtdb_writer::DatabaseOpener,
+    enrollment: uuid::Uuid, generation: rtdb_value::coord::Version,
+) -> Result<super::FireOutcome> {
+    let observed = log.head().await.map_err(rtdb_log::log_error)?;
+    if observed.pool != log.db.pool { return Ok(super::FireOutcome::Rerouted); }
+    let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.map_err(rtdb_log::log_error)?
+        else { return Ok(super::FireOutcome::Superseded); };
+    let index = RowDeadlineIndex::new(registers.shared().objects(), &opener.settings().memory, pool, db);
+    let Some(entry) = index.reaction_enrollment(roots, enrollment).await? else { return Ok(super::FireOutcome::Superseded); };
+    if entry.layout().is_none_or(|layout| layout.generation < generation) {
+        return Ok(super::FireOutcome::Superseded);
+    }
+    let limit = std::num::NonZeroUsize::new(32).expect("a reaction page is nonempty");
+    let page = index.superseded_reaction_firings(roots, &entry, None, limit).await?;
+    let mut failure = None;
+    for (_, due) in &page {
+        if let Err(error) = convert_reaction_due(registers, log, pool, db, opener, due).await {
+            failure.get_or_insert(error);
+        }
+    }
+    if let Some(error) = failure { return Err(error); }
+    // A committed conversion removes its exact fired key, so retry and takeover resume at the next outstanding key.
+    Ok(if page.len() == limit.get() { super::FireOutcome::NotYet } else { super::FireOutcome::Done })
 }
 
 /// Whether `holder`'s head holds `due`'s event in its slot, armed or fired and pending (SHARD-v2 R73): which custodian of a

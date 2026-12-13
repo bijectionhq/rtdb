@@ -3644,8 +3644,8 @@ class ShellTests(unittest.TestCase):
             (exact, "encoding().serialize_into(&mut bytes, self)", ("encoding().serialize_into(&mut bytes, &())",)),
             (exact, "authenticated.len() > DerivedReadToken::MAX_BYTES", ("false",)),
             ("the writer opens the same sealed evidence as the live reader",
-             "let opened = tokens::open_derived_witness(database, keys, sealed).await;",
-             ("let opened = rtdb_index::witness::WitnessEvidence::decode(sealed);",)),
+             "let opened = match tokens::open_derived_witness(database, keys, sealed).await {",
+             ("let opened = match rtdb_index::witness::WitnessEvidence::decode(sealed) {",)),
         ):
             self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
 
@@ -6828,11 +6828,11 @@ class ShellTests(unittest.TestCase):
             ("an arm finds its item under any generation's key and never indexes it twice",
              "(untokened && entry.body.deadline == body.deadline)))", "false))"),
             ("an arm finds its item under any generation's key and never indexes it twice",
-             "armed.kind == marker.kind && ((matches!(marker.kind, DueKind::AfterErase | DueKind::ScopeJob | DueKind::Maintenance | DueKind::IndexExpiry) && armed.id == marker.id)\n            || (untokened && entry.body.deadline == body.deadline))", "armed == marker"),
+             "armed.kind == marker.kind && ((matches!(marker.kind, DueKind::AfterErase | DueKind::ScopeJob | DueKind::Maintenance | DueKind::IndexExpiry | DueKind::ReactionConversion) && armed.id == marker.id)\n            || (untokened && entry.body.deadline == body.deadline))", "armed == marker"),
             ("an arm finds its item under any generation's key and never indexes it twice",
              "(untokened && entry.body.deadline == body.deadline)))", "untokened))"),
             ("an arm finds its item under any generation's key and never indexes it twice",
-             "matches!(marker.kind, DueKind::AfterErase | DueKind::ScopeJob | DueKind::Maintenance | DueKind::IndexExpiry) && armed.id == marker.id", "matches!(marker.kind, DueKind::AfterErase | DueKind::ScopeJob | DueKind::Maintenance | DueKind::IndexExpiry)"),
+             "matches!(marker.kind, DueKind::AfterErase | DueKind::ScopeJob | DueKind::Maintenance | DueKind::IndexExpiry | DueKind::ReactionConversion) && armed.id == marker.id", "matches!(marker.kind, DueKind::AfterErase | DueKind::ScopeJob | DueKind::Maintenance | DueKind::IndexExpiry | DueKind::ReactionConversion)"),
             ("an arm finds its item under any generation's key and never indexes it twice",
              "if index.contains_key(item) {", "if false {"),
             ("an arm that meets a claim marks it re-armed in the subject index's CAS, and a settle re-times a re-armed claim instead of retiring it",
@@ -12227,7 +12227,7 @@ class ShellTests(unittest.TestCase):
             ("async { Ok::<Option<GuardedWrite>, Anomaly>(None) }",))
         self.check_rejected_replacements(
             shell, "the decision takes the owners' judgment of a witnessed guard in place of its own head's",
-            "Some(Ok(_)) if request.owner_judgments.contains_key(sealed) =>", ("Some(Ok(_)) if false =>",))
+            "Some(Ok(OpenedWitness::Derived(_))) if request.owner_judgments.contains_key(sealed) =>", ("Some(Ok(_)) if false =>",))
 
     def test_dedicated_turn_codecs_keep_exact_grant_evidence(self):
         shell = "reservation-order"
@@ -16327,7 +16327,7 @@ class ShellTests(unittest.TestCase):
             ("a child born where owners other than home held cells at u composes its deadline state from every listing; N = 1 takes the parent's log alone (SHARD-v2 R60 P1 §4, seam D)",
              'let Some(sources) = sources else { return Ok(None); };', 'let Some(sources) = sources else { return Ok(Some(RowDeadlineRoots::default())); };'),
             ("a fork reads the placement version from the digest-pinned root of roots (SHARD-v2 R60 P1 §4 D-a) (runtime)",
-             'of_fork(home, fork.parent, placement, cut)', 'of_fork(home, fork.parent, Version(fork.at), cut)'),
+             'of_fork(home, parent, placement, cut)', 'of_fork(home, parent, Version(at.0), cut)'),
             ("a fork reads the placement version from the digest-pinned root of roots (SHARD-v2 R60 P1 §4 D-a) (runtime)",
              'BirthPlacementVersion::from_root(home.catalog(), retained)',
              'BirthPlacementVersion::from_root(home.catalog(), other_root)'),
@@ -25696,7 +25696,7 @@ class ShellTests(unittest.TestCase):
             ("self.select_edits(principal, ops, &mut decision)?;", ("",)),
             ("self.after(&decision.enrollments, at)", ("self.after(&[], at)",)),
             ("observe(&registry.as_ref().unwrap_or(self).interests, &mut decision)?;", ("observe(&self.interests, &mut decision)?;",)),
-            ("entries.insert(interest.id, AdmittedInterest { principal: *principal, interest: interest.clone(), enrolled_at: at });", ("",)),
+            ("entries.insert(interest.id, AdmittedInterest::new(*principal, interest.clone(), at));", ("",)),
             ("entries.remove(id);", ("",)),
         ):
             self.check_rejected_replacements("row-deadline-head", law, original, mutants)
@@ -28084,8 +28084,10 @@ class ShellTests(unittest.TestCase):
              "self.pin_cut(&owners, oldest).await", ("self.pin_cut(&owners, at).await",)),
             ("the UUID must occupy exactly one certified custodian's pending slot",
              "if matching.next().is_some()", ("if false",)),
-            ("every owner agrees on the lane and its neighbors and supplies its own work observation",
-             "held.owes_work |= other.owes_work", ("held.owes_work = other.owes_work",)),
+            ("every certified custodian agrees on the full-domain current lane",
+             "if owner.key != answer.key || owner.lane != answer.lane", ("if owner.key != answer.key",)),
+            ("every certified custodian agrees on the full-domain current lane",
+             "lane.guard().layout_generation < marker", ("lane.guard().revised_at < marker",)),
             ("partial handoff carries the logical lane with the deadline roots before publication",
              "index.adopt_reaction_lanes(roots, &lanes, at).await?", ("roots",)),
             ("partial handoff carries the logical lane with the deadline roots before publication",
@@ -28162,7 +28164,7 @@ class ShellTests(unittest.TestCase):
             "ordinary Changes bounds and resumes on physical writer slots (R74)",
             "let slots = commit.local_writer_slots().unwrap_or_default();", ("let slots = commit.local_slots().unwrap_or_default();",))
         enrollment = "a lane edit derives its selector range and initial frontier from the authenticated enrollment (R74)"
-        self.check_rejected_replacements(shell, enrollment, "enrollment.require_principal(principal)?;", ("",))
+        self.check_rejected_replacements(shell, enrollment, "entry.require_principal(principal)?;", ("",))
         self.check_rejected_replacements(shell, enrollment, "enrollment.enrolled_at.0.checked_sub(1)",
             ("enrollment.enrolled_at.0.checked_sub(0)",))
         self.check_rejected_replacements(shell,
@@ -28189,13 +28191,13 @@ class ShellTests(unittest.TestCase):
             "call.require_standalone_key(&keyed.rows, keyed.lane.retained_after().version()).await", ("Ok(())",))
         embedded_decision = "the embedded decision replaces predecessor cursor and dues in one state (R74)"
         self.check_rejected_replacements(shell, embedded_decision,
-            "self.reaction_lanes.insert(address.clone(), staged.partition);", ("drop(staged.partition);",))
+            "self.reaction_progress.insert(address.clone(), staged.progress);", ("drop(staged.progress);",))
         self.check_rejected_replacements(shell, embedded_decision,
-            "self.deadlines.insert(lane.row().clone(), replacement.successor);", ("drop(replacement.successor);",))
+            "self.deadlines.insert(lane_address.row().clone(), staged.successor);", ("drop(staged.successor);",))
         self.check_rejected_replacements(shell, "embedded boundary postings use the shared exclusive lane frontier (R74)",
             "if lane.owes_receipt(hash, cursor)", ("if lane.range().contains(hash)",))
         self.check_rejected_replacements(shell, "embedded registration opens the current lane owned by the enroller (R74)",
-            "lane.guard() == guard && lane.range() == selection.range()", ("lane.range() == selection.range()",))
+            ".guarded(layout, guard)?;", (".lane(layout, guard.start).unwrap();",))
         self.check_rejected_replacements(shell, "owner checkpoints rebuild keyed postings and drop them with their signed receipt (R74)",
             "history.record(addresses);", ("history.commits.insert(version, Arc::new(addresses));",))
         self.check_rejected_replacements(shell, "owner checkpoints rebuild keyed postings and drop them with their signed receipt (R74)",
@@ -28208,20 +28210,52 @@ class ShellTests(unittest.TestCase):
             "            self.keyed_rows.get(receipt).map(|row| (*receipt, row.clone()))\n"
             "        }).collect();",
             ("let keyed_rows = self.keyed_rows.clone();",))
-        self.check_rejected_replacements(shell, "a split keeps the exact consumed prefixes in disjoint successor ranges (R74)",
-            "parent.clipped(right, at)", ("parent.clipped(left, at)", "Lane::new(right, parent.retained_after(), at)"))
-        merge = "a merge guards both lanes and keeps every predecessor frontier (R74)"
-        self.check_rejected_replacements(shell, merge, "let right = self.guarded(right, at)?;",
-            ("let right = self.lane(right.start).unwrap();",))
-        self.check_rejected_replacements(shell, merge, "left.windows().chain(right.windows())",
-            ("left.windows()", "[(range, left.retained_after().max(right.retained_after()))]"))
+        self.check_rejected_replacements(shell, "canonical widths route each hash to exactly one derived lane (R74)",
+            "let start = u64::from(hash) / self.width() * self.width();",
+            ("let start = u64::from(hash) % self.width();",))
+        self.check_rejected_replacements(shell, "layout views clip every run without replacing its exclusive cursor (R74)",
+            'intersection(window, range).expect("the selected run intersects the lane"), cursor',
+            ('intersection(window, range).expect("the selected run intersects the lane"), self.retained_after()',))
+        self.check_rejected_replacements(shell, "an advance applies the monotone frontier only inside the lane (R74)",
+            "push_run(&mut frontiers, inside, after.max(through));", ("push_run(&mut frontiers, inside, through);",))
         self.check_rejected_replacements(shell, "a lane guard compares the exact cursor revision before an ordered edit (R74)",
-            "lane.guard() == guard && lane.revised_at < at", ("lane.revised_at < at",))
+            "if guard.layout_generation != layout.generation", ("if false",))
+        self.check_rejected_replacements(shell, "a lane guard compares the exact cursor revision before an ordered edit (R74)",
+            "through.version() >= at || lane.guard().revised_at >= at", ("through.version() > at",))
         publication = "a guarded lane advance ends the exact pending firing in its staged cursor and slot publication (R74)"
         self.check_rejected_replacements(shell, publication,
-            "ended.is_some_and(|slot| slot.is_pending_event(firing))", ("ended.is_some()",))
+            "slot.is_some_and(|slot| slot.is_pending_event(firing))", ("slot.is_some()",))
         self.check_rejected_replacements(shell, publication,
-            "LaneSlotReplacement { ended, successor }", ("LaneSlotReplacement { ended: None, successor }",))
+            "validate_cursor(&lane, through)?;", ("",))
+        self.check_rejected_replacements(shell, "repartition guards and replaces only the by-ID layout (R74)",
+            "entry.repartition(principal, expected, count, at)?;",
+            ("entry.repartition(principal, expected, count, at)?; self.reaction_slots(roots, &entry).await?;",))
+        self.check_rejected_replacements(shell, "a sealed layout guard compares authenticated predecessor layout and authority (R74)",
+            "view.reads.reaction_layout(witness.id) == Some((witness.principal, witness.layout))",
+            ("true", "view.reads.reaction_layout(witness.id).is_some()"))
+        self.check_rejected_replacements(shell, "placed and inline admission examine every decoded reaction edit (R74)",
+            "edit.require_placed_admission()?;", ("",))
+        self.check_rejected_replacements(shell, "conversion retires only the exact old generation and coalesces current slots (R74)",
+            "let mut slots = self.slots(roots, current.row()).await?;", ("let mut slots = Slots::default();",))
+        self.check_rejected_replacements(shell, "conversion retires only the exact old generation and coalesces current slots (R74)",
+            "slot.schedule().event_id == firing.event()", ("true",))
+        self.check_rejected_replacements(shell, "fired conversion is supplied by a bounded old-generation durable range (R74)",
+            "self.visit_fired(roots.fired", ("self.visit_fired(None",))
+        self.check_rejected_replacements(shell, "conversion seeks from each exclusive window of surviving history (R74)",
+            "(range, after.unconsumed())", ("(lane.range(), lane.retained_after().unconsumed())",))
+        self.check_rejected_replacements(shell, "conversion reserves successors before the head CAS (R74)",
+            'arm(registers, pool, db, successor, "keyed-reaction-conversion").await?;', ("",))
+        self.check_rejected_replacements(shell, "first Place checks the count and settles superseded wakes before transferring custody (R74)",
+            "index.require_placed_reaction_layouts(roots, None).await?;", ("",))
+        self.check_rejected_replacements(shell, "first Place checks the count and settles superseded wakes before transferring custody (R74)",
+            "index.superseded_reaction_slots(roots, &entry, limit).await?", ("Vec::new()",))
+        for birth, filter in (("filtered", "Some(filter)"), ("shared", "None")):
+            self.check_rejected_replacements(shell, f"a {birth} placed fork checks selected layouts before registering child custody (R74)",
+                f"self.database.plane().admit_placed_fork_layouts(self.database, &composed, {filter}).await?;", ("",))
+        self.check_rejected_replacements(shell, "a placed fork checks the selected deadline checkpoints of its holders and givers (R74)",
+            "index.require_placed_reaction_layouts(selected, filter).await?;", ("",))
+        self.check_rejected_replacements(shell, "restore preserves progress and changes the layout generation without reusing its guard (R74)",
+            "entry.reopen(marker);", ("",))
         self.check_rejected_replacements(shell, "exact pending authentication requires a fired slot with the supplied UUID (R74)",
             "matches!(self, Self::FiredPending(fired) if fired.armed.event_id == event_id)",
             ("matches!(self, Self::FiredPending(_))", "self.schedule().event_id == event_id"))
@@ -28249,9 +28283,12 @@ class ShellTests(unittest.TestCase):
             "through = WriterChangeCursor::event(last.position.at, last.position.key);",
             ("through = candidate;",))
         lane_roots = "one reserved deadline checkpoint holds both successor guards and successor dues (R74)"
-        self.check_rejected_replacements(shell, lane_roots, "let roots = self.stage_rows(roots, rows).await?;", ("",))
-        self.check_rejected_replacements(shell, lane_roots, "record_reaction_cut(RowDeadlineRoots { slots, ..roots }, at)",
-            ("record_reaction_cut(roots, at)",))
+        self.check_rejected_replacements(shell, lane_roots,
+            "let roots = self.stage_rows(roots, BTreeMap::from([(lane_address.row().clone(), decision.successor)])).await?;",
+            ("",))
+        self.check_rejected_replacements(shell, lane_roots,
+            "let roots = self.write_reaction_progress(roots, address, &decision.progress).await?;", ("",))
+        self.check_rejected_replacements(shell, lane_roots, "let roots = self.record_reaction_cut(roots, at).await?;", ("",))
         self.check_rejected_replacements(shell, "the append reserves the deadline roots produced by its lane edit (R74)",
             "next = staged.roots;", ("drop(staged.roots);",))
         settlement = "selected Submit lane commands carry their decided receipt index into the reserved append (R74)"
@@ -28268,7 +28305,7 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(shell, live_lane, "if after > lane.retained_after()", ("if false",))
         observed_lane = "signed keyed observations settle at their current lane addresses (R74)"
         self.check_rejected_replacements(shell, observed_lane, "route.coordinate(keyed.key())", ("Some(route.row_hash)",))
-        self.check_rejected_replacements(shell, observed_lane, "place.address.lane(lane.guard().start)", ("place.address.clone()",))
+        self.check_rejected_replacements(shell, observed_lane, "place.address.lane(layout.generation, layout.count.covering(hash).start())", ("place.address.clone()",))
         signed_enrollment = "the selected keyed enrollment supplies same-arm receipt coordinates (R74)"
         self.check_rejected_replacements(shell, signed_enrollment,
             "keys.extend(ops.iter().filter_map", ("keys.extend([].iter().filter_map",))

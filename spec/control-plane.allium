@@ -1479,28 +1479,26 @@ value ReactionSlotTransition {
     -- Before the first lane edit, its cursor covers exactly the commits preceding enrollment, and enrollment is the initial guard revision.
     -- Reads and lane edits derive the key and initial range from that enrollment and open the stored partition at the same deadline root.
     -- A never-placed hosted lane open reads the keeper deadline root under the current writer epoch.
-    -- The open requires the enroller and the exact current revision before returning the selected cursor.
+    -- The open requires the enroller and the exact current layout generation and revision before returning the selected cursor.
     -- Standalone Changes on a declared column requires an active enrollment indexing that key from the request's lower cut.
     -- The hosted subscription lapses if it can no longer certify that same coverage before and after a page.
     -- An ordinary enrollment cannot supply a keyed lane, and its unkeyed advance cannot settle a keyed lane.
-    -- The Data capabilities advertise typed.keyed-reactions for the never-placed serving path with signed receipt history.
+    -- The Data capabilities advertise typed.keyed-reactions-fixed-fanout for the never-placed serving path with signed receipt history.
     -- A keyed interest or lane edit requires certified coverage where a place has held multiple owners.
-    -- A keyed pending due carries the reaction id, lane start and member place under the keyed custody address prefix.
+    -- A keyed pending due carries the reaction id, layout generation, lane start and member place under the keyed custody address prefix.
     -- LookupReactionLane binds the addressed database and finds the current R74 lane using the slot address and exact UUID of a RowDueEvent.
-    -- For a never-placed database one committed deadline root holds the pending firing, the enrollment and lane partition, and the immediate neighbors' slots.
+    -- For a never-placed database one committed deadline root selects the pending firing, the enrollment layout and the member's exclusive hash frontiers.
     -- For a placed database one R79-certified cut fixes every active custodian of the member's cells, including after a merge.
-    -- Each custodian opens its committed deadline root at the same cut and authenticates the same enrollment selector, returned ranges, guards and receipt frontiers.
+    -- Each custodian opens its committed deadline root at the same cut and authenticates the same enrollment selector, full-domain range, guard and receipt frontiers.
     -- Exactly one active custodian must hold the firing UUID in a pending slot.
-    -- A neighbor owes work if any active custodian holds an armed or fired-pending slot for it.
-    -- The stored lane or any neighbor reopened by a restore uses the restore marker or a later revision.
-    -- A placed lookup returns the same lane and neighbor fields as a never-placed lookup.
-    -- The reply carries the enrollment key selector, the lane's exact current range and revision, and all its exclusive receipt-frontier windows.
-    -- Each neighbor in the reply carries its own range, revision, windows, and whether it has an armed or fired-pending slot.
-    -- Bound registration and lane edits recheck the returned revision when it is used.
+    -- A lane reopened by a restore uses the restore marker generation and keeps its receipt frontiers.
+    -- Both lookups return the enrollment key selector, the lane's exact current range and guard, and all its exclusive receipt-frontier windows.
+    -- Bound registration and lane edits recheck the returned generation and revision when they are used.
+    -- LookupReactionLayout binds the addressed database, current incarnation and enroller to the selected layout and seals evidence for an unrestricted reader's ordered Publish guard.
     -- Lookup requires the enroller and unrestricted read authority.
     -- A firing that no longer occupies the pending slot refuses ReactionFiringNotPending.
     -- An advance requires the pending firing of the guarded lane even when an older firing named the same range.
-    -- Lookup and advance both match the event UUID of a fired-pending slot.
+    -- Lookup, CheckFiring and Advance all match the event UUID of a fired-pending slot in the current layout generation.
     -- Only a successor with a matching event beyond its own constituent frontier gets a new due.
     -- A receipt at the frontier of its own hash window is already covered regardless of any other window's frontier.
     -- A never-placed owner matches the signed key coordinate of each written receipt against the active enrollment and its covered lane.

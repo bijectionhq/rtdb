@@ -276,6 +276,10 @@ impl Part {
         self.ops().any(|op| matches!(op, Mutation::Erase(_)))
     }
 
+    pub fn require_reaction_admission(&self, placed: bool) -> rtdb_value::error::Result<()> {
+        rtdb_typed::submit::reaction::require_admission(self.ops(), placed, true)
+    }
+
     pub fn has_reaction_edits(&self) -> bool {
         self.ops().any(|op| matches!(op, Mutation::Reaction(_)))
     }

@@ -50,6 +50,7 @@ pub struct OwnerLaneEdit {
     pub at: Version,
     pub place_digest: Iid,
     pub receipts: Arc<rtdb_fold_persisted::history::IndexHead>,
+    pub predecessor: Arc<rtdb_fold_persisted::history::DbHead>,
 }
 
 impl DeadlineEdits {
@@ -81,7 +82,7 @@ impl DeadlineEdits {
                 let place_digest = owner.head.snapshot().lineage_keys().change_place(&address.row().table, &edit.place);
                 application = Some(Self::with_reaction_lane(application, OwnerLaneEdit {
                     address: address.clone(), principal: *principal, commit: edit.commit, at: decision.version(),
-                    place_digest, receipts: Arc::clone(receipts),
+                    place_digest, receipts: Arc::clone(receipts), predecessor: Arc::clone(&owner.head.meta),
                 }));
             }
             application = Self::with_reactions(application, decision);
@@ -317,6 +318,7 @@ impl OwnerProjection {
                 match edit {
                     EnrollmentEdit::Enroll { interest, .. } => { interests.entry(interest.id).or_insert_with(|| (interest.clone(), None)); }
                     EnrollmentEdit::Withdraw { id: withdrawn, .. } => { interests.remove(withdrawn); }
+                    EnrollmentEdit::Repartition { .. } => return Err(invalid_frame()),
                 }
             }
         }
@@ -406,6 +408,7 @@ fn reaction_edits(
                 }
             }
             ReactionMutation::Lane(_) => return Err(keyed_custody_unavailable()),
+            ReactionMutation::Repartition { .. } => return edit.require_placed_admission(),
         }
     }
     Ok(())
@@ -596,6 +599,20 @@ pub(super) struct OwnerReactions {
 }
 
 impl WriterCore {
+    pub(in crate::pipeline) async fn arm_recovered_reaction_conversions(&self, log: &DatabaseLog) -> Result<()> {
+        let (Some(objects), Some(reporter)) = (&self.options().row_deadline_store, &self.options().due_reporter)
+            else { return Ok(()); };
+        let observed = log.head().await.map_err(rtdb_log::log_error)?;
+        let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.map_err(rtdb_log::log_error)?
+            else { return Ok(()); };
+        let pool = Pool::new(log.db.pool.name.as_str());
+        let index = RowDeadlineIndex::new(objects, &self.options().memory, &pool, Db(log.database()));
+        for (enrollment, generation) in index.reaction_conversions_due(roots).await? {
+            reporter.arm_reaction_conversion(log.database(), enrollment, generation).await?;
+        }
+        Ok(())
+    }
+
     pub(super) async fn open_reaction_lane(
         &self, address: &ReactionAddress, principal: Digest, guard: LaneGuard,
     ) -> Result<(KeySelector, Lane<WriterChangeCursor>)> {
@@ -614,6 +631,74 @@ impl WriterCore {
         let pool = Pool::new(log.db.pool.name.as_str());
         let index = RowDeadlineIndex::new(objects, &self.options().memory, &pool, Db(log.database()));
         index.reaction_lane_for_firing(roots, firing, principal, at).await
+    }
+
+    /// Finish old wake conversion at the seated single writer before first Place assigns slots to other custodians.
+    pub async fn prepare_placed_reaction_layouts(&self) -> Result<()> {
+        let Some(objects) = &self.options().row_deadline_store else { return Ok(()); };
+        let seat = self.segment_log().seat().ok_or_else(rtdb_log::no_writer)?;
+        let log = &seat.log;
+        let authority = self.authority()?;
+        let head = self.head();
+        let at = head.cut().basis.version();
+        let pool = Pool::new(log.db.pool.name.as_str());
+        let index = RowDeadlineIndex::new(objects, &self.options().memory, &pool, Db(log.database()));
+        let limit = std::num::NonZeroUsize::new(32).expect("a reaction page is nonempty");
+        let mut moved = 0;
+        loop {
+            let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
+            if observed.writer_epoch != authority.epoch.0 { return Err(rtdb_log::no_writer()); }
+            let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed.head).await.map_err(rtdb_log::log_error)?
+                else { return Err(rtdb_log::no_writer()); };
+            index.require_placed_reaction_layouts(roots, None).await?;
+            let mut firings = Vec::new();
+            for entry in index.reaction_enrollments(roots).await? {
+                firings = index.superseded_reaction_slots(roots, &entry, limit).await?;
+                if !firings.is_empty() { break; }
+            }
+            if firings.is_empty() { return Ok(()); }
+            let reporter = self.options().due_reporter.as_ref().ok_or_else(timer_unavailable)?;
+            let mut next = roots;
+            let mut ended = Vec::new();
+            for firing in firings {
+                let address = firing.address();
+                let table = &address.row().table;
+                let (place, _) = ReactionAddress::parts(&address.row().row_key).ok_or_else(invalid_frame)?;
+                let place = head.snapshot().lineage_keys().change_place(table, place);
+                let Some(converted) = index.stage_reaction_conversion(next, &firing, at, DueTarget::Unsharded, |key, lane| {
+                    head.meta.newest_reaction_cursor(table, place, key, lane, at)
+                }).await? else { continue; };
+                for due in &converted.armed {
+                    reporter.arm_row_deadline(log.database(), &RowDeadlineDue::from(due)).await?;
+                }
+                ended.extend(converted.ended.iter().map(RowDeadlineDue::from));
+                next = converted.roots;
+            }
+            match log.compare_row_deadline_roots(observed.head, next).await {
+                Ok(_) => {
+                    moved = 0;
+                    reporter.row_deadlines_ended(log.database(), &ended).await?;
+                }
+                Err(WriteError::Definite(Refusal::HeadMoved { .. })) if moved < 7 => moved += 1,
+                Err(error) => return Err(rtdb_log::write_error(error)),
+            }
+        }
+    }
+
+    pub(super) async fn lookup_reaction_layout(&self, id: Uuid, principal: [u8; 32]) -> Result<rtdb_tx::transact::LayoutRead> {
+        let (log, roots, at) = self.keyed_read_head().await?;
+        let objects = self.options().row_deadline_store.as_ref().ok_or_else(timer_unavailable)?;
+        let pool = Pool::new(log.db.pool.name.as_str());
+        let index = RowDeadlineIndex::new(objects, &self.options().memory, &pool, Db(log.database()));
+        let layout = index.reaction_layout(roots, id, principal).await?;
+        if layout.generation > at { return Err(invalid_frame()); }
+        let head = self.head();
+        let cut = head.cut();
+        let incarnation = head.meta.incarnation_at(at.0);
+        let issuer = rtdb_unit_store::crypt::tokens::issuer(log.database(), Arc::clone(&self.tokens)).await?;
+        let read = rtdb_tx::transact::seal_layout_read(&issuer, cut, incarnation, principal, id, layout)?;
+        issuer.check_readable().await?;
+        Ok(read)
     }
 
     pub(super) async fn require_declared_key_history(
@@ -693,10 +778,14 @@ impl OwnerReactions {
         let decision = self.registry.decide(tx.receipt().basis.version(), selected, |interests, decision| {
             reactions::observe(interests, tx, self.head.snapshot().lineage_keys(), decision)
         })?;
-        if decision.enrollments().iter().any(|edit| matches!(edit, EnrollmentEdit::Enroll { interest, .. } if interest.keyed().is_some())) {
+        if decision.enrollments().iter().any(|edit| match edit {
+            EnrollmentEdit::Enroll { interest, .. } => interest.keyed().is_some(),
+            EnrollmentEdit::Repartition { .. } => true,
+            EnrollmentEdit::Withdraw { .. } => false,
+        }) {
             self.require_keyed_custody()?;
         }
-        if !self.can_arm && decision.enrollments().iter().any(|edit| matches!(edit, EnrollmentEdit::Enroll { .. })) {
+        if !self.can_arm && decision.enrollments().iter().any(|edit| matches!(edit, EnrollmentEdit::Enroll { .. } | EnrollmentEdit::Repartition { .. })) {
             return Err(timer_unavailable());
         }
         Ok(decision)
@@ -859,7 +948,15 @@ impl DeadlineWriter {
                 roots = edits.stage(&index, roots, &mut timers, &mut ended).await.map_err(before_append)?;
             }
             if roots == before { return Ok(None); }
-            if self.reporter.is_none() && !timers.is_empty() { return Err(before_append(timer_unavailable())); }
+            let conversions = decisions.clone().filter_map(|edits| edits.reactions.as_ref()).flat_map(|reaction| {
+                reaction.enrollments().iter().filter_map(|edit| match edit {
+                    EnrollmentEdit::Repartition { id, .. } => Some((*id, reaction.version())),
+                    _ => None,
+                })
+            });
+            if self.reporter.is_none() && (!timers.is_empty() || conversions.clone().next().is_some()) {
+                return Err(before_append(timer_unavailable()));
+            }
             let append = bind(roots).ok_or_else(|| before_append(invalid_frame()))?;
             match log.reserve_row_deadline_append(observed, append).await {
                 Ok(observed) => {
@@ -867,6 +964,12 @@ impl DeadlineWriter {
                         log: log.clone(), observed, append, reported: self.reported, ended, reporter: self.reporter.clone(),
                     };
                     if let Some(reporter) = &self.reporter {
+                        for (id, generation) in conversions {
+                            if let Err(error) = reporter.arm_reaction_conversion(self.reported.0, id, generation).await {
+                                reserved.cancel().await?;
+                                return Err(before_append(error));
+                            }
+                        }
                         for timer in timers.values() {
                             if let Err(error) = reporter.arm_row_deadline(self.reported.0, timer).await {
                                 reserved.cancel().await?;
@@ -913,6 +1016,9 @@ impl DeadlineEdits {
                 match edit {
                     EnrollmentEdit::Enroll { principal, interest } => {
                         roots = index.stage_reaction_enroll(roots, *principal, interest.clone(), reactions.version()).await?;
+                    }
+                    EnrollmentEdit::Repartition { principal, id, expected_generation, lane_count } => {
+                        roots = index.stage_repartition(roots, *principal, *id, *expected_generation, *lane_count, reactions.version()).await?;
                     }
                     EnrollmentEdit::Withdraw { principal, id } => {
                         let (next, withdrawn) = index.stage_reaction_withdraw(roots, *principal, *id).await?;
@@ -964,7 +1070,11 @@ impl DeadlineEdits {
             }
         }
         let keyed = match &self.keyed {
-            Some(observations) => Some(observations.decide(index, roots).await?),
+            Some(observations) => {
+                let (next, keyed) = observations.stage(index, roots).await?;
+                roots = next;
+                Some(keyed)
+            }
             None => None,
         };
         for reactions in reactions.into_iter().chain(keyed.as_ref()) {
@@ -1014,7 +1124,20 @@ impl DeadlineEdits {
         let mut next = self.automatic.stage(index, next).await?;
         for lane in &self.lanes {
             let staged = index.stage_reaction_lane(next, &lane.address, lane.principal,
-                lane.commit, lane.at, self.target, |key, successor| {
+                lane.commit, lane.at, self.target, |key, current, through| {
+                    let through_version = through.version();
+                    lane.predecessor.check_not_undone(through_version.0)?;
+                    lane.predecessor.check_retained_version(through_version)?;
+                    if let Some(receipt) = through.receipt()
+                        && !lane.receipts.keyed_row_addresses(
+                            &lane.address.row().table, lane.place_digest, current.range(), key,
+                            std::ops::Bound::Included((through_version, receipt)), through_version,
+                        ).any(|(at, posting)| at == through_version && posting.writer_receipt == receipt)
+                    {
+                        return Err(reaction_edit_refused("The cursor does not name a retained receipt in this reaction lane"));
+                    }
+                    Ok(())
+                }, |key, successor| {
                     let windows = successor.windows().map(|(range, after)| (range, after.unconsumed()));
                     let newest = lane.receipts.newest_keyed_lane_row_address(&lane.address.row().table, lane.place_digest, key, windows, lane.at);
                     newest.map(|(at, posting)| {
@@ -1166,8 +1289,12 @@ impl MemoryReactions {
                         Kind::Forbidden(ForbiddenKind::PermissionDenied).code(), "The authenticated principal does not own the reaction interest")),
                     Some(prior) if prior.interest != *interest => return Err(stale_reaction("The reaction interest id is already bound to another selection")),
                     Some(_) => {}
-                    None => { self.enrollments.insert(interest.id, ReactionEnrollment { principal: *principal, interest: interest.clone(), enrolled_at: reactions.version() }); }
+                    None => { self.enrollments.insert(interest.id, ReactionEnrollment::new(*principal, interest.clone(), reactions.version())); }
                 },
+                EnrollmentEdit::Repartition { principal, id, expected_generation, lane_count } => {
+                    let entry = self.enrollments.get_mut(id).ok_or_else(|| stale_reaction("The reaction enrollment is absent"))?;
+                    entry.repartition(*principal, *expected_generation, *lane_count, reactions.version())?;
+                }
                 EnrollmentEdit::Withdraw { principal, id } => {
                     let Some(prior) = self.enrollments.get(id) else { continue };
                     if prior.principal != *principal {
@@ -1444,7 +1571,7 @@ mod tests {
         let table = rtdb_typed::model::TableName::new("app", "jobs").unwrap();
         let interest = rtdb_typed::submit::reaction::ReactionInterest::new(Uuid::from_u128(73), table.clone(), None, None).unwrap();
         let row = ReactionAddress::new(table.table_ref(), b"p", interest.id).unwrap().row().clone();
-        let enrollment = ReactionEnrollment { principal: [1; 32], interest, enrolled_at: Version(2) };
+        let enrollment = ReactionEnrollment::new([1; 32], interest, Version(2));
         let event = Uuid::from_u128(74);
         let mut woken = Slots::default();
         woken.observe_reaction(3, || event).unwrap();
@@ -1537,9 +1664,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_never_placed_lane_reservation_rejects_a_stale_merge_guard() {
-        use rtdb_typed::{model::TableName, submit::reaction::ReactionInterest};
-        use rtdb_value::cell::KeyHashRange;
+    async fn a_never_placed_lane_reservation_rejects_a_superseded_firing_before_its_revision() {
+        use rtdb_typed::{changes::lanes::LaneCount, model::TableName, submit::reaction::ReactionInterest};
 
         let objects = RegisterStore::in_memory();
         let memory = MemoryBudget::new(1 << 20);
@@ -1548,22 +1674,21 @@ mod tests {
         let table = TableName::new("app", "jobs").unwrap();
         let principal = [3; 32];
         let id = Uuid::from_u128(2);
-        let selected = ReactionInterest::new_keyed(id, table.clone(), None, KeySelector::RowId, KeyHashRange::new(0, 100).unwrap()).unwrap();
+        let selected = ReactionInterest::new_keyed(id, table.clone(), None, KeySelector::RowId, LaneCount::ONE).unwrap();
         let roots = index.stage_reaction_enroll(RowDeadlineRoots::default(), principal, selected, Version(1)).await.unwrap();
+        let roots = index.stage_repartition(roots, principal, id, Version(1), LaneCount::try_from(2).unwrap(), Version(3)).await.unwrap();
         let address = ReactionAddress::new(table.table_ref(), b"place", id).unwrap();
-        let receipts = Arc::clone(rtdb_fold_persisted::history::DbHead::genesis([1; 16]).index());
-        let lane = |commit, at| OwnerLaneEdit {
-            address: address.clone(), principal, commit, at: Version(at), place_digest: Iid([4; 16]), receipts: Arc::clone(&receipts),
-        };
-        let parent = LaneGuard { start: 0, revised_at: Version(1) };
-        let split = DeadlineEdits::with_reaction_lane(None, lane(LaneCommit::Split { lane: parent, at_hash: 40 }, 3));
+        let predecessor = Arc::new(rtdb_fold_persisted::history::DbHead::genesis([1; 16]));
+        let guard = LaneGuard { start: 0, revised_at: Version(1), layout_generation: Version(1) };
+        let lane = DeadlineEdits::with_reaction_lane(None, OwnerLaneEdit {
+            address, principal, at: Version(4), place_digest: Iid([4; 16]),
+            receipts: Arc::clone(predecessor.index()), predecessor,
+            commit: LaneCommit::CheckFiring { lane: guard, firing: Uuid::from_u128(3) },
+        }).unwrap();
         let (mut timers, mut ended) = (Timers::new(), Vec::new());
-        let split_roots = split.stage(&index, roots, &mut timers, &mut ended).await.unwrap();
-        let right = LaneGuard { start: 40, revised_at: Version(3) };
-        let stale = DeadlineEdits::with_reaction_lane(None, lane(LaneCommit::Merge { left: parent, right }, 4));
-        assert!(stale.stage(&index, split_roots, &mut timers, &mut ended).await.is_err());
-        let (_, partition) = index.reaction_lanes(split_roots, &address, principal, Version(4)).await.unwrap();
-        assert_eq!(partition.lane(40).unwrap().guard(), right);
+        let error = lane.stage(&index, roots, &mut timers, &mut ended).await.unwrap_err();
+        assert!(error.is(&Kind::Conflict(ConflictKind::LayoutGenerationStale)));
+        assert!(timers.is_empty() && ended.is_empty());
     }
 
     /// SHARD-v2 R73: a logical cursor spanning two owners advances both custody slots under the one guard. The coordinator's own
@@ -1616,11 +1741,10 @@ mod tests {
         use rtdb_value::place::{Selector, row_key};
         let jobs = rtdb_typed::model::TableName::new("app", "jobs").unwrap();
         let other = rtdb_typed::model::TableName::new("app", "other").unwrap();
-        let enroll = |id: u128, table: &rtdb_typed::model::TableName, members: Option<Selector>, at: u64| ReactionEnrollment {
-            principal: [1; 32],
-            interest: rtdb_typed::submit::reaction::ReactionInterest::new(Uuid::from_u128(id), table.clone(), members, None).unwrap(),
-            enrolled_at: Version(at),
-        };
+        let enroll = |id: u128, table: &rtdb_typed::model::TableName, members: Option<Selector>, at: u64| ReactionEnrollment::new(
+            [1; 32], rtdb_typed::submit::reaction::ReactionInterest::new(Uuid::from_u128(id), table.clone(), members, None).unwrap(),
+            Version(at),
+        );
         let place_a = enroll(1, &jobs, Some(Selector::Family(b"a".to_vec())), 2);
         let place_b = enroll(2, &jobs, Some(Selector::Family(b"b".to_vec())), 2);
         let other_table = enroll(3, &other, None, 2);
@@ -1658,9 +1782,9 @@ mod tests {
         let interest = Uuid::from_u128(3);
         let principal = [7; 32];
         let table = rtdb_typed::model::TableName::new("app", "jobs").unwrap();
-        let entry = ReactionEnrollment {
-            principal, interest: rtdb_typed::submit::reaction::ReactionInterest::new(interest, table, None, None).unwrap(), enrolled_at: Version(1),
-        };
+        let entry = ReactionEnrollment::new(
+            principal, rtdb_typed::submit::reaction::ReactionInterest::new(interest, table, None, None).unwrap(), Version(1),
+        );
         let enrollments = BTreeMap::from([(interest, entry.clone())]);
         let address = cursor_address(std::slice::from_ref(&entry), interest, b"place").unwrap();
         let observe = |at: u64| {

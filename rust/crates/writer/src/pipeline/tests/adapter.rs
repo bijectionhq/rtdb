@@ -4486,10 +4486,10 @@ async fn never_placed_declared_enrollment_indexes_and_wakes_its_own_committing_p
     use rtdb_log::deadline::RowDeadlineHead;
     use rtdb_store::register::{Db, Pool};
     use rtdb_typed::{
-        changes::{KeySelector, lanes::{LaneCommit, LaneGuard}},
-        submit::reaction::{ReactionAddress, ReactionInterest, ReactionLaneMutation, ReactionMutation},
+        changes::{KeySelector, lanes::{LaneCount, LaneGuard}},
+        submit::reaction::{ReactionAddress, ReactionInterest, ReactionMutation},
     };
-    use rtdb_value::cell::KeyHashRange;
+    use rtdb_value::error::IncorrectKind;
 
     struct Timers;
     impl DueReporter for Timers {
@@ -4513,8 +4513,9 @@ async fn never_placed_declared_enrollment_indexes_and_wakes_its_own_committing_p
     let table = adapter_table();
     let id = Uuid::from_u128(74);
     let key = KeySelector::DeclaredColumn("value".into());
-    let range = KeyHashRange::new(0, 1 << 32).unwrap();
-    let interest = ReactionInterest::new_keyed(id, table.clone(), None, key.clone(), range).unwrap();
+    let count = LaneCount::ONE;
+    let range = count.covering(0);
+    let interest = ReactionInterest::new_keyed(id, table.clone(), None, key.clone(), count).unwrap();
     let write = submission(&cell, &writer, 73, vec![], vec![
         put_value(b"a", b"first"), adapter::Mutation::Reaction(ReactionMutation::Enroll(interest)),
     ]);
@@ -4540,35 +4541,18 @@ async fn never_placed_declared_enrollment_indexes_and_wakes_its_own_committing_p
     let observed = log.head().await.unwrap();
     let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.unwrap() else { panic!("expected an open head"); };
     let address = ReactionAddress::new(table, ADAPTER_PLACE, id).unwrap();
-    assert!(matches!(index.slots(roots, address.lane(0).row()).await.unwrap().get(REACTION_PURPOSE), Some(Slot::Armed(_))));
+    assert!(matches!(index.slots(roots, address.lane(committed.basis.version(), 0).row()).await.unwrap().get(REACTION_PURPOSE), Some(Slot::Armed(_))));
     let changed = submission(&cell, &writer, 74, vec![], vec![put_value(b"a", b"second")]);
     let refusal = submit(&mut writer, epoch, changed).await.adapter;
     assert!(matches!(refusal, Some(Evidence::Unrecorded(Refusal::Reaction(error)) | Evidence::Refused(Refusal::Reaction(error)))
-        if error.kind == Kind::Conflict(ConflictKind::KeyConflict)));
+        if error.kind == Kind::Incorrect(IncorrectKind::KeyColumnChanged)));
 
-    let guard = |start, revised_at| LaneGuard { start, revised_at };
-    let edit = |commit| adapter::Mutation::Reaction(ReactionMutation::Lane(ReactionLaneMutation {
-        reaction: id, place: ADAPTER_PLACE.to_vec(), commit,
-    }));
-    let initial = guard(0, committed.basis.version());
-    assert_eq!(index.open_reaction_lane(roots, &address, PRINCIPAL, committed.basis.version(), initial).await.unwrap().0, key);
-    let middle = 1 << 31;
-    let split = submission(&cell, &writer, 75, vec![], vec![edit(LaneCommit::Split { lane: initial, at_hash: middle })]);
-    let split = submit(&mut writer, epoch, split).await;
-    assert!(matches!(split.adapter, Some(Evidence::Applied { .. })));
-    let left = guard(0, split.basis.version());
-    let right = guard(middle, split.basis.version());
-    let merge = submission(&cell, &writer, 76, vec![], vec![edit(LaneCommit::Merge { left, right })]);
-    let merge = submit(&mut writer, epoch, merge).await;
-    assert!(matches!(merge.adapter, Some(Evidence::Applied { .. })));
-    let after = log.head().await.unwrap();
-    let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&after).await.unwrap() else { panic!("expected an open head"); };
-    let pipeline = crate::WriterHandle::new(writer);
-    assert!(pipeline.open_reaction_lane(address.clone(), PRINCIPAL, initial).await.is_err());
-    let (_, merged) = pipeline.open_reaction_lane(address.clone(), PRINCIPAL, guard(0, merge.basis.version())).await.unwrap();
-    assert_eq!(merged.range(), range);
-    assert!(matches!(index.slots(roots, address.lane(0).row()).await.unwrap().get(REACTION_PURPOSE), Some(Slot::Armed(_))));
-    assert!(index.slots(roots, address.lane(middle).row()).await.unwrap().is_empty());
+    let generation = committed.basis.version();
+    let guard = LaneGuard { start: 0, revised_at: generation, layout_generation: generation };
+    let (observed_key, lane) = index.open_reaction_lane(roots, &address, PRINCIPAL, generation, guard).await.unwrap();
+    assert_eq!(observed_key, key);
+    assert_eq!(lane.range(), range);
+    assert_eq!(index.reaction_layout(roots, id, PRINCIPAL).await.unwrap().count, count);
 }
 
 #[tokio::test]

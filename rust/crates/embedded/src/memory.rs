@@ -149,7 +149,7 @@ struct State {
     deadlines: BTreeMap<RowAddress, Slots>,
     reactions: Arc<ReactionRegistry>,
     reaction_lane_origin: rtdb_typed::changes::lanes::LaneOrigin,
-    reaction_lanes: BTreeMap<rtdb_typed::submit::reaction::ReactionAddress, rtdb_typed::changes::lanes::LanePartition<ChangeCursor>>,
+    reaction_progress: BTreeMap<rtdb_typed::submit::reaction::ReactionAddress, rtdb_typed::changes::lanes::LaneProgress<ChangeCursor>>,
     expiries: BTreeSet<(i64, TableName, Vec<u8>)>,
     carries: Arc<CarryBook>,
 }
@@ -516,7 +516,7 @@ impl MemoryDatabase {
         }
         let marker = self.next_cut(time)?;
         let erased = family.closed_units(id);
-        self.restore_deadlines(&mut state, cap, marker, &erased);
+        self.restore_deadlines(&mut state, cap, marker, &erased)?;
         state.time = Some(time);
         state.incarnation = self.state.incarnation.saturating_add(1);
         let changes = self.state.tables.keys().chain(state.tables.keys()).map(|table| (table.clone(), TableChanges {

@@ -274,6 +274,34 @@ mod tests {
     }
 
     #[test]
+    fn retired_keyed_topology_tags_are_refused_in_every_request_envelope() {
+        let field = |tag, bytes: Vec<u8>| {
+            let mut out = Vec::new();
+            encode(tag, &bytes, &mut out);
+            out
+        };
+        for edit in [
+            field(4, field(3, Vec::new())),
+            field(5, field(4, Vec::new())),
+            field(5, field(5, Vec::new())),
+        ] {
+            let mutation = field(12, edit);
+            let alternative = field(3, mutation.clone());
+            assert!(check_request_fields::<data::SubmitRequest>(&field(5, mutation.clone())).is_err());
+            assert!(check_request_fields::<data::SubmitRequest>(&field(6, alternative.clone())).is_err());
+            let part = field(2, mutation);
+            let false_part = field(3, alternative);
+            for part in [part, false_part] {
+                assert!(check_request_fields::<data::AdmitPublicationPartRequest>(&field(5, part.clone())).is_err());
+                assert!(check_request_fields::<data::PublishRequest>(&field(6, part)).is_err());
+            }
+        }
+        for tag in [5, 6] {
+            assert!(check_request_fields::<data::LookupReactionLaneReply>(&field(tag, Vec::new())).is_err());
+        }
+    }
+
+    #[test]
     fn retired_cut_evidence_refuses_even_if_a_later_oneof_arm_replaces_the_page() {
         let mut retired = Vec::new();
         encode(11, &vec![0], &mut retired);

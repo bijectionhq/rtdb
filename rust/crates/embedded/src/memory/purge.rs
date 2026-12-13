@@ -397,7 +397,7 @@ impl MemoryDatabase {
         let mut state = self.state.as_ref().clone();
         if let Some(staged) = deadline_state {
             state.deadlines = staged.deadlines;
-            state.reaction_lanes = staged.reaction_lanes;
+            state.reaction_progress = staged.reaction_progress;
         }
         state.time = Some(observed);
         self.publish(position, state, Effects { changes, feed, ..Effects::default() });

@@ -454,6 +454,12 @@ impl ReadCall {
         }
     }
 
+    pub(crate) async fn lookup_reaction_layout(&self, id: uuid::Uuid) -> Result<rtdb_tx::transact::LayoutRead, Anomaly> {
+        let scope = self.principal.reader_scope(self.database.name());
+        rtdb_typed::submit::reaction::require_read_scope(Some(&scope))?;
+        self.attachment().lookup_reaction_layout(id, submit_principal(&self.principal)).await
+    }
+
     pub(crate) async fn reaction_lane_for_firing(
         &self, firing: rtdb_typed::submit::reaction::ReactionFiring,
     ) -> Result<rtdb_typed::submit::reaction::ReactionLaneLookup<rtdb_typed::changes::WriterChangeCursor>, Anomaly> {

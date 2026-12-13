@@ -852,6 +852,10 @@ impl Submit {
         self.all_ops().any(|op| matches!(op, Mutation::Reaction(_)))
     }
 
+    pub fn require_reaction_admission(&self, placed: bool, publication: bool) -> rtdb_value::error::Result<()> {
+        reaction::require_admission(self.all_ops(), placed, publication)
+    }
+
     /// Every bounded add of either branch and of the condition.
     pub fn all_adds(&self) -> impl Iterator<Item = &BoundedAdd> {
         let condition = match self.alternative.as_ref().map(|alternative| &alternative.condition) {
@@ -894,7 +898,7 @@ impl Submit {
                 Mutation::ExpireIndexStage(expiry) => { tables.insert(expiry.table.clone()); }
                 Mutation::RowDeadline(edit) => tables.extend(edit.address.key.typed_table()),
                 Mutation::Reaction(reaction::ReactionMutation::Enroll(interest)) => { tables.insert(interest.table.clone()); }
-                Mutation::Reaction(reaction::ReactionMutation::Withdraw(_) | reaction::ReactionMutation::Advance { .. } | reaction::ReactionMutation::Lane(_)) => {}
+                Mutation::Reaction(reaction::ReactionMutation::Withdraw(_) | reaction::ReactionMutation::Advance { .. } | reaction::ReactionMutation::Lane(_) | reaction::ReactionMutation::Repartition { .. }) => {}
                 Mutation::RequireUnique(condition) => { tables.insert(condition.table.clone()); }
                 Mutation::MoveBounds(_) => tables.extend([crate::bound::bounds_table().table, crate::bound::bound_blocks_table().table]),
                 Mutation::Add(_) | Mutation::Erase(_) | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) => {}

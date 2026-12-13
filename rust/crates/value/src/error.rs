@@ -155,6 +155,7 @@ pub enum IncorrectKind {
     UnitIdTooShort,
     /// Cell member networking refuses IPv4 and IPv4-mapped IPv6.
     MemberIpv4,
+    KeyColumnChanged,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -291,6 +292,7 @@ pub enum ConflictKind {
     FenceLineageSuperseded,
     GlobalChanged,
     ReactionFiringNotPending,
+    LayoutGenerationStale,
     /// A descendant coordinator’s commit writes a unit protected by a family hold.
     HoldGated,
 }
@@ -538,7 +540,8 @@ impl Kind {
                 | ConflictKind::IncarnationChanged
                 | ConflictKind::FenceLineageSuperseded
                 | ConflictKind::GlobalChanged
-                | ConflictKind::ReactionFiringNotPending,
+                | ConflictKind::ReactionFiringNotPending
+                | ConflictKind::LayoutGenerationStale,
             ) => Retry::Never,
             Self::Busy(BusyKind::Overloaded(_)) => Retry::Now,
             Self::Busy(
@@ -667,6 +670,7 @@ impl Kind {
             Self::Conflict(ConflictKind::SerializationFailure) => "rtdb.error/conflict-serialization-failure",
             Self::Conflict(ConflictKind::AssertFailed) => "rtdb.error/conflict-assert-failed",
             Self::Conflict(ConflictKind::PreparedQueryOutOfDate) => "rtdb.error/conflict-prepared-query-out-of-date",
+            Self::Incorrect(IncorrectKind::KeyColumnChanged) => "rtdb.reaction/key-column-changed",
             Self::Incorrect(IncorrectKind::MemberIpv4) => "rtdb.net/member-ipv4",
             Self::Conflict(ConflictKind::RankedContinuationStale) => "rtdb.error/conflict-ranked-continuation-stale",
             Self::Conflict(ConflictKind::FusionImageConflict) => "rtdb.error/conflict-fusion-image",
@@ -716,6 +720,7 @@ impl Kind {
             Self::Conflict(ConflictKind::ShardLate) => "rtdb.error/conflict-shard-late",
             Self::Conflict(ConflictKind::HoldGated) => "rtdb/hold-gated",
             Self::Conflict(ConflictKind::ShardAnchorElsewhere) => "rtdb.error/conflict-shard-anchor-elsewhere",
+            Self::Conflict(ConflictKind::LayoutGenerationStale) => "rtdb.reaction/layout-generation-stale",
             Self::Conflict(ConflictKind::ReactionFiringNotPending) => "rtdb.error/conflict-reaction-firing-not-pending",
             Self::Conflict(ConflictKind::GlobalChanged) => "rtdb/global-changed",
             Self::Conflict(ConflictKind::ShardMoved) => "rtdb.error/conflict-shard-moved",

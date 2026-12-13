@@ -80,6 +80,7 @@ impl Forks<'_> {
         filter: &ForkFilter, cut: Cut, staging: Option<&rtdb_store::fork_upload::staging::WritingForkStaging>,
     ) -> Result<ColdImage> {
         filter.check()?;
+        self.database.plane().admit_placed_fork_layouts(self.database, &composed, Some(filter)).await?;
         let ComposedChild { at, root, cut: composed_cut, mut head, owners: _ } = composed;
         // The child's rows are written anew at its cut, so no cap of the composed birth, at the parent's root of roots' version
         // frontier (SHARD-v2 R60 P1 §4), outlives them: its line stays at its log positions, the birth address its filter is staged at.
@@ -145,6 +146,7 @@ impl Forks<'_> {
         use rtdb_fold_persisted::catalog::roots::write_root;
         use rtdb_value::coord::Cut as Basis;
 
+        self.database.plane().admit_placed_fork_layouts(self.database, &composed, None).await?;
         let ComposedChild { at, root, cut, head, owners } = composed;
         let store = Arc::clone(&self.database.store);
         let database = self.database.options.database;

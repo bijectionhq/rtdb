@@ -57,6 +57,7 @@
     "typed.held-unit-erasure",
     "typed.indexed-sealed-changes",
     "typed.keyed-reactions",
+    "typed.keyed-reactions-fixed-fanout",
     "typed.reaction-lane-lookup",
     "typed.live-min-witness",
     "typed.live-section-repair",

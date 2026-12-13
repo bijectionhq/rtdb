@@ -329,6 +329,10 @@ entity FeedPin {
     -- A family or unrestricted member selection also holds that implicit start, since further places may enter the selection.
     -- Raising the keeper floor explicitly, projecting its window for collection and publishing the readable root honor that hold.
     -- The hold needs no live subscription or clock renewal.
+    -- Repartition keeps every constituent frontier and every implicit place baseline at the same position.
+    -- Retiring an old wake cannot release this hold before its outstanding receipts are consumed.
+    -- The selected restore checkpoint preserves exact surviving progress and gets the restore marker as its new generation.
+    -- A fork inherits the count at its selected cut and starts its own receipt line at its birth cut.
     -- Withdrawal releases the enrollment's hold.
     -- R60 refuses a historical checkpoint whose reopened cursor precedes the retained floor.
     -- Embedded reclamation advances the same monotone admission boundary and discards snapshots below the lowest of the requested cut, live pins, keyed lane holds and linked fork births.

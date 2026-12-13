@@ -144,7 +144,7 @@ impl AdmittedRoutes for DataService {
                 => Some(Route::Writer),
             data_paths::READ | data_paths::FAMILY_SCAN | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::READ_FENCES
             | data_paths::OWNER_COUNTER_PAGE | data_paths::READ_GLOBAL_GENERATIONS | data_paths::SUBSCRIBE_GLOBAL_CHANGES
-            | data_paths::WATCH_INDEX_COVERAGE | data_paths::LOOKUP_REACTION_LANE => Some(Route::Read),
+            | data_paths::WATCH_INDEX_COVERAGE | data_paths::LOOKUP_REACTION_LANE | data_paths::LOOKUP_REACTION_LAYOUT => Some(Route::Read),
             data_paths::SEALED_READ | data_paths::PENDING_ROW_DUES
             | data_paths::RETAINED_FOOTPRINT | data_paths::RESTORABLE_FLOORS | data_paths::RETAINED_FLOOR | data_paths::LOGICAL_CENSUS
             | data_paths::CAPABILITIES | data_paths::LIST_FENCE_ENROLLMENTS => Some(Route::Ordinary),
@@ -1645,6 +1645,7 @@ impl Service<http::Request<Body>> for DataService {
             data_paths::SEALED_READ => {
                 unary!(service, request, sealed_read, proto::SealedReadRequest, proto::SealedReadReply, ReadCodec::default())
             }
+            data_paths::LOOKUP_REACTION_LAYOUT => unary!(service, request, lookup_reaction_layout, proto::LookupReactionLayoutRequest, proto::LookupReactionLayoutReply),
             data_paths::LOOKUP_REACTION_LANE => unary!(service, request, lookup_reaction_lane, proto::LookupReactionLaneRequest, proto::LookupReactionLaneReply),
             data_paths::PENDING_ROW_DUES => {
                 unary!(service, request, pending_row_dues, proto::PendingRowDuesRequest, proto::PendingRowDuesReply)

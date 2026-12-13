@@ -1,5 +1,5 @@
 use bincode::Options;
-use rtdb_value::error::{Anomaly, ConflictKind, IncorrectKind, Kind, Result};
+use rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result};
 
 use crate::model::{ColumnDef, Row, TableDef, TableName, Value};
 
@@ -41,7 +41,7 @@ impl DeclaredReactionKey {
     }
 
     pub(crate) fn changed(&self) -> Anomaly {
-        Anomaly::from_code(Kind::Conflict(ConflictKind::KeyConflict).code(), "An enrolled reaction key column is immutable")
+        Anomaly::from_code(Kind::Incorrect(IncorrectKind::KeyColumnChanged).code(), "An enrolled reaction key column is immutable")
             .with_context("table", self.table.to_string().into())
             .with_context("column", self.column.name.clone().into())
     }
@@ -85,7 +85,7 @@ mod tests {
         let next = row("east", "new body");
         let other_slice = row("west", "old body");
         assert_eq!(key.guard_put([&prior], &next).unwrap(), key.encode_row(&prior).unwrap());
-        assert_eq!(key.guard_put([&prior, &other_slice], &next).unwrap_err().kind, Kind::Conflict(ConflictKind::KeyConflict));
+        assert_eq!(key.guard_put([&prior, &other_slice], &next).unwrap_err().kind, Kind::Incorrect(IncorrectKind::KeyColumnChanged));
         assert_ne!(key.guard_put([], &other_slice).unwrap(), key.encode_row(&prior).unwrap());
     }
 }

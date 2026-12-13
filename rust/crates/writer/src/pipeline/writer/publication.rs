@@ -235,6 +235,7 @@ impl WriterCore {
     ) -> Result<crate::publication::StagedPart> {
         use rtdb_tx::publication::StageLease;
 
+        part.require_reaction_admission(self.head().meta.placed())?;
         self.begin_publication(admission, id).await?;
         self.require_open_publication(id).await?;
         // SHARD-v2 R73, R37, R57 §7: a database of shards stages a part carrying reaction edits at its owner under the admission
@@ -440,6 +441,9 @@ impl WriterCore {
         if self.is_sharded() {
             if tail.is_some_and(rtdb_tx::publication::Part::has_reaction_edits) {
                 self.require_reaction_index()?;
+            }
+            if let Some(tail) = tail {
+                tail.require_reaction_admission(self.head().meta.placed())?;
             }
             let ground = self.ground_of(pages, self.options.staging_stock_bytes);
             let expiry = match order {

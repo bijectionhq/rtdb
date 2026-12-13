@@ -70,6 +70,7 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
         Kind::Conflict(ConflictKind::PreparedQueryOutOfDate) => {
             ErrorKind::ConflictPreparedQueryOutOfDate
         }
+        Kind::Incorrect(IncorrectKind::KeyColumnChanged) => ErrorKind::IncorrectKeyColumnChanged,
         Kind::Incorrect(IncorrectKind::MemberIpv4) => ErrorKind::IncorrectMemberIpv4,
         Kind::Conflict(ConflictKind::RankedContinuationStale) => ErrorKind::ConflictRankedContinuationStale,
         Kind::Conflict(ConflictKind::FusionImageConflict) => ErrorKind::ConflictFusionImage,
@@ -156,6 +157,7 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
         Kind::Conflict(ConflictKind::ShardLate) => ErrorKind::ConflictShardLate,
         Kind::Conflict(ConflictKind::HoldGated) => ErrorKind::ConflictHoldGated,
         Kind::Conflict(ConflictKind::ShardAnchorElsewhere) => ErrorKind::ConflictShardAnchorElsewhere,
+        Kind::Conflict(ConflictKind::LayoutGenerationStale) => ErrorKind::ConflictLayoutGenerationStale,
         Kind::Conflict(ConflictKind::ReactionFiringNotPending) => ErrorKind::ConflictReactionFiringNotPending,
         Kind::Conflict(ConflictKind::GlobalChanged) => ErrorKind::ConflictGlobalChanged,
         Kind::Conflict(ConflictKind::ShardMoved) => ErrorKind::ConflictShardMoved,
@@ -406,6 +408,7 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
         ErrorKind::ConflictPreparedQueryOutOfDate => {
             Kind::Conflict(ConflictKind::PreparedQueryOutOfDate)
         }
+        ErrorKind::IncorrectKeyColumnChanged => Kind::Incorrect(IncorrectKind::KeyColumnChanged),
         ErrorKind::IncorrectMemberIpv4 => Kind::Incorrect(IncorrectKind::MemberIpv4),
         ErrorKind::ConflictRankedContinuationStale => Kind::Conflict(ConflictKind::RankedContinuationStale),
         ErrorKind::ConflictFusionImage => Kind::Conflict(ConflictKind::FusionImageConflict),
@@ -513,6 +516,7 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
         ErrorKind::ConflictShardLate => Kind::Conflict(ConflictKind::ShardLate),
         ErrorKind::ConflictHoldGated => Kind::Conflict(ConflictKind::HoldGated),
         ErrorKind::ConflictShardAnchorElsewhere => Kind::Conflict(ConflictKind::ShardAnchorElsewhere),
+        ErrorKind::ConflictLayoutGenerationStale => Kind::Conflict(ConflictKind::LayoutGenerationStale),
         ErrorKind::ConflictReactionFiringNotPending => Kind::Conflict(ConflictKind::ReactionFiringNotPending),
         ErrorKind::ConflictGlobalChanged => Kind::Conflict(ConflictKind::GlobalChanged),
         ErrorKind::ConflictShardMoved => Kind::Conflict(ConflictKind::ShardMoved),
@@ -767,6 +771,8 @@ mod tests {
             (Kind::Conflict(ConflictKind::StandingState), ErrorKind::ConflictStandingState),
             (Kind::Conflict(ConflictKind::Expired), ErrorKind::ConflictExpired),
             (Kind::Conflict(ConflictKind::RowAbsent), ErrorKind::ConflictRowAbsent),
+            (Kind::Incorrect(IncorrectKind::KeyColumnChanged), ErrorKind::IncorrectKeyColumnChanged),
+            (Kind::Conflict(ConflictKind::LayoutGenerationStale), ErrorKind::ConflictLayoutGenerationStale),
             (Kind::Incorrect(IncorrectKind::MemberIpv4), ErrorKind::IncorrectMemberIpv4),
             (Kind::Conflict(ConflictKind::RankedContinuationStale), ErrorKind::ConflictRankedContinuationStale),
             (Kind::Conflict(ConflictKind::FusionImageConflict), ErrorKind::ConflictFusionImage),

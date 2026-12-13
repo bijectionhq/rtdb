@@ -12,7 +12,7 @@ use rtdb_value::{
 use uuid::Uuid;
 
 use super::{ReactionAddress, AdmittedInterest, ReactionInterest, ReactionLaneMutation, ReactionMutation, require_stock};
-use crate::submit::Mutation;
+use crate::{changes::lanes::{LaneCount, stale_layout}, submit::Mutation};
 
 /// The bounded enrollment view at the owner predecessor, with its matching index.
 #[derive(Clone, Default)]
@@ -36,6 +36,8 @@ impl ReactionRegistry {
     pub fn is_empty(&self) -> bool { self.entries.is_empty() }
 
     pub fn enrollments(&self) -> impl Iterator<Item = &AdmittedInterest> { self.entries.values() }
+
+    pub fn enrollment(&self, id: Uuid) -> Option<&AdmittedInterest> { self.entries.get(&id) }
 
     /// Judge the selected edits first, then match the owner's resolved changes in the resulting registry.
     pub fn decide(
@@ -62,7 +64,7 @@ impl ReactionRegistry {
         }) {
             edit.check()?;
             let id = edit.id();
-            if matches!(edit, ReactionMutation::Enroll(_) | ReactionMutation::Withdraw(_))
+            if matches!(edit, ReactionMutation::Enroll(_) | ReactionMutation::Withdraw(_) | ReactionMutation::Repartition { .. })
                 && (advances.contains(&id) || !registry_edits.insert(id))
             {
                 return Err(invalid("The submission edits the same reaction enrollment twice"));
@@ -73,6 +75,11 @@ impl ReactionRegistry {
                 }
                 ReactionMutation::Withdraw(id) => {
                     decision.enrollments.push(EnrollmentEdit::Withdraw { principal, id: *id });
+                }
+                ReactionMutation::Repartition { id, expected_generation, lane_count } => {
+                    decision.enrollments.push(EnrollmentEdit::Repartition {
+                        principal, id: *id, expected_generation: *expected_generation, lane_count: *lane_count,
+                    });
                 }
                 ReactionMutation::Advance { interest, place, event, through } => {
                     if registry_edits.contains(interest) {
@@ -103,6 +110,10 @@ impl ReactionRegistry {
                     {
                         return Err(invalid("The lane edit is outside its keyed enrollment"));
                     }
+                    let (guard, _) = edit.commit.firing();
+                    if enrollment.layout().is_none_or(|layout| layout.generation != guard.layout_generation) {
+                        return Err(stale_layout());
+                    }
                     let address = ReactionAddress::new(enrollment.interest.table.table_ref(), &edit.place, id)
                         .ok_or_else(|| invalid("The lane edit names an invalid custody address"))?;
                     decision.lane_edits.push((address, principal, edit.clone()));
@@ -127,8 +138,12 @@ impl ReactionRegistry {
                     }
                     let stock = owner_stock.entry(*principal).or_default();
                     require_stock(*stock, entries.len() as u32)?;
-                    entries.insert(interest.id, AdmittedInterest { principal: *principal, interest: interest.clone(), enrolled_at: at });
+                    entries.insert(interest.id, AdmittedInterest::new(*principal, interest.clone(), at));
                     *stock += 1;
+                }
+                EnrollmentEdit::Repartition { principal, id, expected_generation, lane_count } => {
+                    let entry = entries.get_mut(id).ok_or_else(|| stale("The reaction enrollment is absent"))?;
+                    entry.repartition(*principal, *expected_generation, *lane_count, at)?;
                 }
                 EnrollmentEdit::Withdraw { principal, id } => {
                     if let Some(entry) = entries.get(id) {
@@ -155,6 +170,7 @@ pub struct ReactionDecision {
 pub enum EnrollmentEdit {
     Enroll { principal: Digest, interest: ReactionInterest },
     Withdraw { principal: Digest, id: Uuid },
+    Repartition { principal: Digest, id: Uuid, expected_generation: Version, lane_count: LaneCount },
 }
 
 pub struct ReactionSlotEdit {

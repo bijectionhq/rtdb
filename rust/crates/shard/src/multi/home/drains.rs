@@ -216,10 +216,13 @@ impl PlacementArm {
 
     pub(crate) async fn place(&self, epoch: u64, seat: Option<String>) -> Result<crate::Bound> {
         let home = &self.request.pending.home;
+        home.require_placed_reaction_layouts().await?;
         home.admit_shard_schemas().await?;
-        self.begin(Record::Shard(ShardRecord::Place {
+        let pending = self.begin(Record::Shard(ShardRecord::Place {
             places: self.request.places.clone(), shard: self.request.receiver, epoch, seat,
-        })).await?.commit().await
+        })).await?;
+        home.require_placed_reaction_layouts().await?;
+        pending.commit().await
     }
 
     pub(crate) async fn change_stream(&self, shard: ShardId, database: uuid::Uuid) -> Result<crate::Bound> {

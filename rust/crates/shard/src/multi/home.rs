@@ -1108,9 +1108,17 @@ impl Home {
         self.place_record(places, shard, epoch, Some(seat), true).await
     }
 
+    pub(super) async fn require_placed_reaction_layouts(&self) -> Result<()> {
+        for entry in self.log.reaction_enrollments().await? {
+            entry.interest.require_placed_admission()?;
+        }
+        Ok(())
+    }
+
     async fn place_record(
         self: &Arc<Self>, places: Vec<PlaceRange>, shard: ShardId, epoch: u64, seat: Option<String>, after_slot: bool,
     ) -> Result<Bound> {
+        self.require_placed_reaction_layouts().await?;
         self.admit_shard_schemas().await?;
         let record = Record::Shard(ShardRecord::Place { places, shard, epoch, seat });
         let pending = if after_slot {

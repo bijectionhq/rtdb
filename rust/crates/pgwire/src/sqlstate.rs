@@ -27,6 +27,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | IncorrectKind::InvalidEntityId
             | IncorrectKind::UnknownBasis
             | IncorrectKind::UnitIdTooShort
+            | IncorrectKind::KeyColumnChanged
             | IncorrectKind::MemberIpv4
             | IncorrectKind::InvalidPredicate
             | IncorrectKind::InvalidReadWitness
@@ -93,6 +94,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             ConflictKind::FenceValueChanged | ConflictKind::FencesUnconfirmed
             | ConflictKind::IncarnationChanged | ConflictKind::FenceLineageSuperseded
             | ConflictKind::GlobalChanged
+            | ConflictKind::LayoutGenerationStale
             | ConflictKind::ReactionFiringNotPending => SqlState("55000"),
             ConflictKind::Conflict
             | ConflictKind::Suspended

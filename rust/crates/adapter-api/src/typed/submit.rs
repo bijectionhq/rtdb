@@ -23,7 +23,7 @@ pub fn dedicated_turn_to_wire(ticket: &rtdb_typed::reservation::Ticket) -> proto
 }
 
 fn reaction_to_wire(edit: &ReactionMutation) -> Result<proto::ReactionEdit, Status> {
-    use proto::reaction_edit::{Advance, Edit, Enroll, EnrollKeyed, KeyHashRange, Places, Withdraw, enroll::Members};
+    use proto::reaction_edit::{Advance, Edit, Enroll, EnrollKeyed, KeyHashRange, Places, Repartition, Withdraw, enroll::Members};
 
     edit.check().map_err(|_| invalid("invalid reaction edit"))?;
     let edit = match edit {
@@ -43,7 +43,7 @@ fn reaction_to_wire(edit: &ReactionMutation) -> Result<proto::ReactionEdit, Stat
                 Some(keyed) => {
                     Edit::EnrollKeyed(EnrollKeyed {
                         enrollment: Some(enrollment), key: Some(super::changes::keyed::key_selector_to_wire(keyed.key())),
-                        lane_range: Some(proto::CoordinateRange { start: keyed.range().start(), end: keyed.range().end() }),
+                        lane_count: Some(keyed.lane_count().get()),
                     })
                 }
             }
@@ -52,6 +52,9 @@ fn reaction_to_wire(edit: &ReactionMutation) -> Result<proto::ReactionEdit, Stat
         ReactionMutation::Advance { interest, place, event, through } => Edit::Advance(Advance {
             id: Bytes::copy_from_slice(interest.as_bytes()), place: Bytes::copy_from_slice(place),
             event_id: Bytes::copy_from_slice(event.as_bytes()), through: Some(through.0),
+        }),
+        ReactionMutation::Repartition { id, expected_generation, lane_count } => Edit::Repartition(Repartition {
+            id: Bytes::copy_from_slice(id.as_bytes()), expected_generation: Some(expected_generation.0), lane_count: Some(lane_count.get()),
         }),
         ReactionMutation::Lane(lane) => Edit::Lane(super::changes::keyed::lane_edit_to_wire(lane)),
     };
@@ -89,10 +92,15 @@ pub fn reaction_from_wire(wire: &proto::ReactionEdit) -> Result<ReactionMutation
             let ReactionMutation::Enroll(interest) = reaction_from_wire(&proto::ReactionEdit { edit: Some(Edit::Enroll(ordinary.clone())) })?
                 else { unreachable!("the wire arm encodes an enrollment"); };
             let key = super::changes::keyed::key_selector(enroll.key.as_ref())?;
-            let range = super::changes::keyed::hash_range(enroll.lane_range.as_ref())?;
-            ReactionMutation::Enroll(ReactionInterest::new_keyed(interest.id, interest.table, interest.members, key, range)
+            let count = super::changes::keyed::lane_count(enroll.lane_count)?;
+            ReactionMutation::Enroll(ReactionInterest::new_keyed(interest.id, interest.table, interest.members, key, count)
                 .map_err(|_| invalid("invalid keyed reaction enrollment"))?)
         }
+        Edit::Repartition(repartition) => ReactionMutation::Repartition {
+            id: id(&repartition.id)?,
+            expected_generation: Version(repartition.expected_generation.ok_or_else(|| invalid("missing expected layout generation"))?),
+            lane_count: super::changes::keyed::lane_count(repartition.lane_count)?,
+        },
         Edit::Lane(lane) => ReactionMutation::Lane(super::changes::keyed::lane_edit(lane)?),
     };
     edit.check().map_err(|_| invalid("invalid reaction edit"))?;
@@ -490,17 +498,21 @@ mod tests {
     use rtdb_typed::{changes::KeySelector, submit::PutRow};
 
     #[test]
-    fn keyed_enrollment_is_encoded_with_its_selector_and_half_open_range() {
+    fn keyed_enrollment_is_encoded_with_an_explicit_validated_count() {
         use proto::reaction_edit::Edit;
         let id = uuid::Uuid::from_u128(74);
         let interest = ReactionInterest::new_keyed(id, TableName::new("app", "jobs").unwrap(), None,
-            KeySelector::DeclaredColumn("tenant".into()), KeyHashRange::new(1, 1 << 32).unwrap()).unwrap();
+            KeySelector::DeclaredColumn("tenant".into()), rtdb_typed::changes::lanes::LaneCount::try_from(16).unwrap()).unwrap();
         let expected = ReactionMutation::Enroll(interest);
         let wire = reaction_to_wire(&expected).unwrap();
         assert_eq!(reaction_from_wire(&wire).unwrap(), expected);
         let Some(Edit::EnrollKeyed(keyed)) = wire.edit else { panic!("expected a keyed enrollment"); };
-        assert_eq!(keyed.key.unwrap().by, Some(proto::change_key_selector::By::DeclaredColumn("tenant".into())));
-        assert_eq!(keyed.lane_range.unwrap(), proto::CoordinateRange { start: 1, end: 1 << 32 });
+        assert_eq!(keyed.key.as_ref().unwrap().by, Some(proto::change_key_selector::By::DeclaredColumn("tenant".into())));
+        assert_eq!(keyed.lane_count, Some(16));
+        for count in [None, Some(0), Some(3), Some(512)] {
+            let edit = Edit::EnrollKeyed(proto::reaction_edit::EnrollKeyed { lane_count: count, ..keyed.clone() });
+            assert!(reaction_from_wire(&proto::ReactionEdit { edit: Some(edit) }).is_err());
+        }
         let enrollment = keyed.enrollment.unwrap();
         assert_eq!(enrollment.id.as_ref(), id.as_bytes());
         assert!(enrollment.range.is_none());

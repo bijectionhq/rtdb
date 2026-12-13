@@ -162,6 +162,7 @@ pub struct ReadSet {
     markers: BTreeMap<([u8; 32], rtdb_value::cell::Cell), bool>,
     binding_premises: BTreeMap<(BindingPoint, Cell), Option<BoundUnit>>,
     settled_deadlines: BTreeMap<uuid::Uuid, Option<Armed>>,
+    reaction_layouts: BTreeMap<uuid::Uuid, (rtdb_value::hash::Digest, rtdb_typed::changes::lanes::Layout)>,
     reaction_keys: Option<DeclaredReactionKeys>,
     /// Set when the set reads across shards for a decision at `below + 1` (SHARD-v1 §6.3 step 3): every other shard it
     /// adopted was read complete through `below`, and every cut time on every shard.
@@ -173,7 +174,7 @@ impl ReadSet {
     fn new(cut: Cut) -> Self {
         Self { cut, points: BTreeMap::new(), ranges: BTreeMap::new(), seeks: BTreeMap::new(), counts: BTreeMap::new(), receipts: BTreeMap::new(),
             batch_times: BTreeMap::new(), cut_times: BTreeMap::new(), coverages: BTreeMap::new(), anchors: BTreeMap::new(),
-            markers: BTreeMap::new(), binding_premises: BTreeMap::new(), settled_deadlines: BTreeMap::new(), reaction_keys: None, across: None, bytes: 0,
+            markers: BTreeMap::new(), binding_premises: BTreeMap::new(), settled_deadlines: BTreeMap::new(), reaction_keys: None, reaction_layouts: BTreeMap::new(), across: None, bytes: 0,
             clearance: BTreeMap::new(), clearance_seeds: BTreeMap::new() }
     }
 
@@ -193,9 +194,20 @@ impl ReadSet {
         let index = RowDeadlineIndex::new(objects, &memory, &pool, Db(log.database()));
         let enrollments = index.reaction_enrollments(roots).await?;
         let keys = DeclaredReactionKeys::from_interests(enrollments.iter().map(|entry| &entry.interest));
-        admission.charge(keys.retained_bytes())?;
+        let layouts: BTreeMap<_, _> = enrollments.iter().filter_map(|entry| {
+            entry.layout().map(|layout| (entry.interest.id, (entry.principal, layout)))
+        }).collect();
+        let layout_bytes = (2 * layouts.len() * std::mem::size_of::<
+            (uuid::Uuid, (rtdb_value::hash::Digest, rtdb_typed::changes::lanes::Layout))
+        >()) as u64;
+        admission.charge(keys.retained_bytes().saturating_add(layout_bytes))?;
         self.reaction_keys = Some(keys);
+        self.reaction_layouts = layouts;
         Ok(())
+    }
+
+    pub fn reaction_layout(&self, id: uuid::Uuid) -> Option<(rtdb_value::hash::Digest, rtdb_typed::changes::lanes::Layout)> {
+        self.reaction_layouts.get(&id).copied()
     }
 
     pub fn reaction_keys(&self) -> Option<&DeclaredReactionKeys> { self.reaction_keys.as_ref() }
@@ -715,6 +727,7 @@ impl ReadSet {
         if self.cut != at {
             self.coverages.clear();
             self.reaction_keys = None;
+            self.reaction_layouts.clear();
         }
         self.cut = at;
         self.points.extend(fresh.points);
@@ -2515,18 +2528,22 @@ mod tests {
 
     #[test]
     fn changing_the_read_cut_discards_predecessor_reaction_keys() {
-        use rtdb_typed::{changes::KeySelector, model::TableName, submit::reaction::ReactionInterest};
-        use rtdb_value::{cell::KeyHashRange, coord::Cut as Basis};
+        use rtdb_typed::{changes::{KeySelector, lanes::{LaneCount, Layout}}, model::TableName, submit::reaction::ReactionInterest};
+        use rtdb_value::coord::Cut as Basis;
 
         let cut = |version| Cut { basis: Basis::new([1; 16], version), system_time: Timestamp(version as i64) };
         let enrollment = ReactionInterest::new_keyed(uuid::Uuid::from_u128(74), TableName::new("app", "jobs").unwrap(),
-            None, KeySelector::DeclaredColumn("tenant".into()), KeyHashRange::new(0, 100).unwrap()).unwrap();
+            None, KeySelector::DeclaredColumn("tenant".into()), LaneCount::ONE).unwrap();
         let mut reads = ReadSet::new(cut(1));
         reads.reaction_keys = Some(DeclaredReactionKeys::from_interests([&enrollment]));
+        let layout = Layout { generation: Version(1), count: LaneCount::ONE };
+        reads.reaction_layouts.insert(enrollment.id, ([7; 32], layout));
         let same = reads.rebase(cut(1), ReadSet::new(cut(1))).unwrap();
         assert!(same.reaction_keys().is_some());
+        assert_eq!(same.reaction_layout(enrollment.id), Some(([7; 32], layout)));
         let newer = same.rebase(cut(2), ReadSet::new(cut(2))).unwrap();
         assert!(newer.reaction_keys().is_none());
+        assert_eq!(newer.reaction_layout(enrollment.id), None);
     }
 
     fn put(iid: u8, system_from: i64, valid: (i64, i64), cells: StructFields<Value>) -> StoredEvent {

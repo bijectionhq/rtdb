@@ -297,13 +297,27 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             }
             if let adapter::Guard::Witnessed { sealed } = guard {
                 if self.witnesses.contains_key(sealed) { continue; }
+                use super::super::OpenedWitness;
                 let result = match request.witnesses.get(sealed) {
+                    Some(Ok(OpenedWitness::ReactionLayout(witness))) => {
+                        let at = view.cut.basis.version();
+                        if view.meta().placed() || witness.principal != request.principal
+                            || *request.visibility.read_scope() != rtdb_value::labels::ReaderScope::Unrestricted
+                            || witness.observed > at
+                        {
+                            WitnessCheck::Invalid
+                        } else {
+                            let unchanged = view.meta().incarnation_at(at.0) == witness.incarnation
+                                && view.reads.reaction_layout(witness.id) == Some((witness.principal, witness.layout));
+                            WitnessCheck::Checked { first: (!unchanged).then_some(at), expiry: None }
+                        }
+                    }
                     // Judged over every owner's part at the ordered predecessor, as a placed database's writer collected them (SHARD-v2 R43).
-                    Some(Ok(_)) if request.owner_judgments.contains_key(sealed) => match request.owner_judgments[sealed] {
+                    Some(Ok(OpenedWitness::Derived(_))) if request.owner_judgments.contains_key(sealed) => match request.owner_judgments[sealed] {
                         super::super::OwnerJudgment::Invalid => WitnessCheck::Invalid,
                         super::super::OwnerJudgment::Checked { first, expiry } => WitnessCheck::Checked { first, expiry },
                     },
-                    Some(Ok(witness)) => witnessed_changes(view, &self.definitions, witness, request.visibility.read_scope(), false)?,
+                    Some(Ok(OpenedWitness::Derived(witness))) => witnessed_changes(view, &self.definitions, witness, request.visibility.read_scope(), false)?,
                     Some(Err(error)) if !error.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness)) =>
                         return Err(error.clone()),
                     _ => WitnessCheck::Invalid,

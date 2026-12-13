@@ -908,6 +908,26 @@ impl HostRegisters {
 /// The full folded head generation of a database (Pass B §3.4, TB-30).
 pub type DbHead = Head<HostRegisters>;
 
+impl DbHead {
+    /// A signed receipt still owed by a lane in this captured, restored history.
+    pub fn newest_reaction_cursor(
+        &self, table: &rtdb_value::id::TableRef, place: rtdb_value::id::Iid,
+        key: &rtdb_typed::changes::KeySelector,
+        lane: &rtdb_typed::changes::lanes::Lane<rtdb_typed::changes::WriterChangeCursor>, at: Version,
+    ) -> Result<Option<(u32, rtdb_typed::changes::WriterChangeCursor)>> {
+        use rtdb_typed::changes::WriterChangeCursor;
+        use rtdb_value::error::{IncorrectKind, Kind};
+
+        let windows = lane.windows().map(|(range, after)| (range, after.unconsumed()));
+        self.index().newest_keyed_lane_row_address(table, place, key, windows, at).map(|(version, posting)| {
+            self.check_not_undone(version.0)?;
+            let hash = posting.coordinate(key).ok_or_else(|| Anomaly::from_code(Kind::Incorrect(IncorrectKind::UnindexedTx).code(),
+                "A keyed posting lacks its enrolled coordinate"))?;
+            Ok((hash, WriterChangeCursor::event(version, posting.writer_receipt)))
+        }).transpose()
+    }
+}
+
 impl Head<HostRegisters> {
     /// The common register sections of a root at this head.
     pub fn base_checkpoint_sections(&self) -> Result<Vec<Section>> {

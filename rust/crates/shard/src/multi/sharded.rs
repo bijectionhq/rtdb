@@ -777,6 +777,7 @@ impl Sharded {
     /// Starts or joins the registration scan. The at-rest Prepare enables registration for new writes.
     /// The scan holds the published catalog in home's collection register and orders its batches through the running lanes.
     pub(crate) async fn first_split_scan(&mut self, giver: ShardId, receiver: ShardId, places: &[PlaceRange]) -> Result<Option<ScanWait>> {
+        self.home.require_placed_reaction_layouts().await?;
         let placement = self.home.placement();
         if giver != ShardId::HOME && placement.scopes_erasure() {
             return Ok(None);
@@ -2273,6 +2274,7 @@ impl ShardedCore for WriterCore {
 pub(crate) async fn prepare_first_split(
     core: &mut WriterCore, config: &crate::ShardPlane, capacity: std::num::NonZeroU32, receiver: ShardId, places: &[PlaceRange],
 ) -> Result<()> {
+    core.prepare_placed_reaction_layouts().await?;
     core.state().transactions.head().meta.shard_placement().first_split_unscanned(places)?;
     let slot = rtdb_unit_store::crypt::lineage::hold_fence::SlotRecord::current(core.unit_store(), core.family_lineage()).await?;
     if slot.instances.iter().any(|instance| instance.identity.issuer == core.options().database) {

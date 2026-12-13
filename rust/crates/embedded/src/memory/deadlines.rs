@@ -15,7 +15,7 @@ use rtdb_value::{
 use uuid::Uuid;
 
 use rtdb_typed::{
-    changes::{ChangeAction, ChangeCursor, KeySelector, KeyedSelection, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneGuard, LaneOrigin, LanePartition, LanePublication}},
+    changes::{ChangeAction, ChangeCursor, KeySelector, KeyedSelection, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneGuard, LaneOrigin, LaneProgress, LanePublication}},
     model::TableName,
     submit::{Mutation, Write, reaction::{AdmittedInterest, EnrollmentEdit, ReactionAddress, ReactionDecision, ReactionFiring, ReactionLaneLookup, ReactionRegistry}},
 };
@@ -38,13 +38,14 @@ impl MemoryDatabase {
             return Err(stale_lane());
         }
         let address = ReactionAddress::new(selection.rows().table.table_ref(), selection.place(), reaction).ok_or_else(stale_lane)?;
-        let lane = self.state.reaction_partition(&address, enrollment)?.lane(guard.start)
-            .filter(|lane| lane.guard() == guard && lane.range() == selection.range()).cloned().ok_or_else(stale_lane)?;
+        let layout = enrollment.layout().ok_or_else(stale_lane)?;
+        let lane = self.state.reaction_progress(&address, enrollment).guarded(layout, guard)?;
+        if lane.range() != selection.range() { return Err(stale_lane()); }
         self.retained(lane.retained_after().version().0)?;
         Ok(lane)
     }
 
-    /// Reads the lane neighborhood of a pending firing from this database's current snapshot.
+    /// Reads the current lane of a pending firing from this database's current snapshot.
     pub fn reaction_lane_for_firing(
         &self, firing: &ReactionFiring, principal: Digest, scope: &rtdb_value::labels::ReaderScope,
     ) -> Result<ReactionLaneLookup<ChangeCursor>> {
@@ -60,10 +61,11 @@ impl MemoryDatabase {
             .ok_or_else(stale_lane)?;
         enrollment.require_principal(principal)?;
         let key = enrollment.interest.keyed().ok_or_else(stale_lane)?.key().clone();
-        let partition = self.state.reaction_partition(address, enrollment)?;
-        let neighborhood = firing.neighborhood(&partition)?;
-        let slots = neighborhood.neighbor_starts().map(|start| start.and_then(|start| slot_at(&address.lane(start))));
-        Ok(neighborhood.with_slots(key, slots))
+        let layout = enrollment.layout().ok_or_else(stale_lane)?;
+        let progress = self.state.reaction_progress.get(address).ok_or_else(stale_lane)?;
+        let lane = firing.current_lane(layout, progress)?;
+        self.retained(lane.retained_after().version().0)?;
+        Ok(ReactionLaneLookup { key, lane })
     }
 
     /// The ordered Submit encoding of a cursor delivered by embedded Changes.
@@ -89,6 +91,22 @@ impl MemoryDatabase {
         let position = ChangeCursor::Event { version: cursor.version(), ordinal };
         if self.writer_change_cursor(position)? != cursor { return Err(stale_lane()); }
         Ok(position)
+    }
+
+    fn require_lane_cursor(
+        &self, address: &ReactionAddress, key: &KeySelector, lane: &Lane<ChangeCursor>, through: ChangeCursor,
+    ) -> Result<()> {
+        self.retained(through.version().0)?;
+        let Some(ordinal) = through.ordinal() else { return Ok(()); };
+        let index = usize::try_from(ordinal.get() - 1).map_err(|_| stale_lane())?;
+        let event = self.history[&through.version().0].feed.get(index).ok_or_else(stale_lane)?;
+        let (place, _) = ReactionAddress::parts(&address.row().row_key).ok_or_else(stale_lane)?;
+        if event.change.table.table_ref() != address.row().table || event.change.place != place
+            || !event.coordinates(&self.row_iids).any(|(selector, hash)| selector == *key && lane.range().contains(hash))
+        {
+            return Err(stale_lane());
+        }
+        Ok(())
     }
 
     fn newest_lane_receipt(
@@ -172,17 +190,28 @@ impl MemoryDatabase {
         Ok(fired)
     }
 
-    pub(super) fn restore_deadlines(&mut self, state: &mut State, cap: u64, marker: u64, erased: &BTreeSet<UnitDigest>) {
+    pub(super) fn restore_deadlines(
+        &mut self, state: &mut State, cap: u64, marker: u64, erased: &BTreeSet<UnitDigest>,
+    ) -> Result<()> {
         self.masked_armings.extend(self.state.erased_armings(erased));
         let cap_time = self.timed_cut(cap, state).system_time;
         let revision = Version(marker);
-        state.reaction_lane_origin = self.state.reaction_lane_origin.restored(revision);
-        for partition in state.reaction_lanes.values_mut() {
-            partition.reopen(revision);
+        let mut reactions = BTreeMap::new();
+        for (row, slots) in &state.deadlines {
+            let Some((place, id)) = ReactionAddress::parts(&row.row_key) else { continue; };
+            let reconciled = slots.rewind_reaction(self.state.deadlines.get(row), cap_time, marker, cap);
+            let restored = match ReactionAddress::lane_parts(&row.row_key) {
+                Some((_, _, _, start)) => ReactionAddress::new(row.table.clone(), place, id).ok_or_else(stale_lane)?
+                    .lane(revision, start).row().clone(),
+                None => row.clone(),
+            };
+            reactions.insert(restored, reconciled);
         }
-        let reactions: BTreeMap<_, _> = state.deadlines.iter().filter(|(row, _)| ReactionAddress::parts(&row.row_key).is_some())
-            .map(|(row, slots)| (row.clone(), slots.rewind_reaction(self.state.deadlines.get(row), cap_time, marker, cap)))
-            .collect();
+        let reopened = state.reactions.enrollments().cloned().map(|mut entry| {
+            entry.reopen(revision);
+            entry
+        });
+        state.reactions = Arc::new(ReactionRegistry::from_enrollments(reopened)?);
         let folded = state.deadlines.iter().filter(|(row, _)| ReactionAddress::parts(&row.row_key).is_none() && !state.deadline_row_erased(row, erased))
             .map(|(row, slots)| {
                 let armings = slots.folded_armings().filter(|(_, armed)| !self.masked_armings.contains(&armed.event_id))
@@ -193,6 +222,7 @@ impl MemoryDatabase {
             folded, &self.state.deadlines, cap_time, marker, cap, self.retention.witnessed_time(),
         );
         state.deadlines.extend(reactions);
+        Ok(())
     }
 }
 
@@ -206,7 +236,7 @@ impl State {
             match &enrollment.interest.members {
                 Some(Selector::Places(places)) => places.iter().map(|place| {
                     let address = ReactionAddress::new(enrollment.interest.table.table_ref(), place, enrollment.interest.id);
-                    address.and_then(|address| self.reaction_lanes.get(&address))
+                    address.and_then(|address| self.reaction_progress.get(&address))
                         .map_or(initial, |partition| partition.retained_after().version())
                 }).min(),
                 Some(Selector::Family(_)) | None => Some(initial),
@@ -214,15 +244,11 @@ impl State {
         }).min()
     }
 
-    fn reaction_partition(
-        &self, address: &ReactionAddress, enrollment: &AdmittedInterest,
-    ) -> Result<LanePartition<ChangeCursor>> {
-        let keyed = enrollment.interest.keyed().ok_or_else(stale_lane)?;
-        Ok(self.reaction_lanes.get(address).cloned().unwrap_or_else(|| {
+    fn reaction_progress(&self, address: &ReactionAddress, enrollment: &AdmittedInterest) -> LaneProgress<ChangeCursor> {
+        self.reaction_progress.get(address).cloned().unwrap_or_else(|| {
             let first = self.reaction_lane_origin.initial_after(Version(enrollment.enrolled_at.0.saturating_sub(1)));
-            let revision = self.reaction_lane_origin.initial_revision(enrollment.enrolled_at);
-            LanePartition::new(keyed.range(), ChangeCursor::Commit(first), revision)
-        }))
+            LaneProgress::new(ChangeCursor::Commit(first))
+        })
     }
 
     pub(super) fn apply_reactions(
@@ -236,18 +262,18 @@ impl State {
             interests.observe(decision, rows.iter().map(|(table, key)| (table, key.as_slice())),
                 |table, key| keys.row_coordinate(table, key))
         })?;
-        let registry = decision.registry().unwrap_or(self.reactions.as_ref());
-        KeyedHistory::capture(feed, &db.state, self, registry, keys, erased)?;
+        let registry = decision.registry().cloned().map(Arc::new).unwrap_or_else(|| Arc::clone(&self.reactions));
+        KeyedHistory::capture(feed, &db.state, self, &registry, keys, erased)?;
         if !decision.lane_edits().is_empty() { sort_feed(feed); }
         let mut keyed = ReactionDecision::new(at);
-        self.observe_keyed(registry, feed, db, &mut keyed)?;
+        self.observe_keyed(&registry, feed, db, &mut keyed)?;
         let withdrawn: BTreeSet<_> = decision.enrollments().iter().filter_map(|edit| match edit {
             EnrollmentEdit::Withdraw { id, .. } => Some(*id),
-            EnrollmentEdit::Enroll { .. } => None,
+            EnrollmentEdit::Enroll { .. } | EnrollmentEdit::Repartition { .. } => None,
         }).collect();
         if !withdrawn.is_empty() {
             self.deadlines.retain(|row, _| ReactionAddress::parts(&row.row_key).is_none_or(|(_, id)| !withdrawn.contains(&id)));
-            self.reaction_lanes.retain(|address, _| ReactionAddress::parts(&address.row().row_key).is_none_or(|(_, id)| !withdrawn.contains(&id)));
+            self.reaction_progress.retain(|address, _| ReactionAddress::parts(&address.row().row_key).is_none_or(|(_, id)| !withdrawn.contains(&id)));
         }
         for observed in [&decision, &keyed] {
             for (address, edit) in observed.slots() {
@@ -260,24 +286,28 @@ impl State {
         for (address, _, edit) in decision.lane_edits() {
             let enrollment = registry.enrollments().find(|entry| entry.interest.id == edit.reaction).ok_or_else(stale_lane)?;
             let key = enrollment.interest.keyed().ok_or_else(stale_lane)?.key();
-            let partition = self.reaction_partition(address, enrollment)?;
+            let layout = enrollment.layout().ok_or_else(stale_lane)?;
+            let progress = self.reaction_progress(address, enrollment);
+            let (guard, firing) = edit.commit.firing();
+            let lane_address = address.lane(layout.generation, guard.start);
+            let slot = self.deadlines.get(lane_address.row()).and_then(|slots| slots.get(REACTION_PURPOSE));
+            // Authenticate generation before decoding any retained cursor from the caller.
+            progress.guarded(layout, guard)?;
             let commit = match edit.commit {
-                LaneCommit::Advance { lane, firing, through } => LaneCommit::Advance { lane, firing, through: db.embedded_cursor(through)? },
-                LaneCommit::Split { lane, at_hash } => LaneCommit::Split { lane, at_hash },
-                LaneCommit::Merge { left, right } => LaneCommit::Merge { left, right },
+                LaneCommit::Advance { through, .. } => LaneCommit::Advance { lane: guard, firing, through: db.embedded_cursor(through)? },
+                LaneCommit::CheckFiring { .. } => LaneCommit::CheckFiring { lane: guard, firing },
             };
-            let staged = LanePublication::stage(&partition, commit, at, |start| {
-                self.deadlines.get(address.lane(start).row()).and_then(|slots| slots.get(REACTION_PURPOSE))
-            }, |lane| db.newest_lane_receipt(address, key, lane, at, feed))?;
-            for (start, replacement) in staged.slots {
-                let lane = address.lane(start);
-                if replacement.successor.is_empty() {
-                    self.deadlines.remove(lane.row());
+            let staged = LanePublication::stage(layout, &progress, commit, at, slot,
+                |lane, through| db.require_lane_cursor(address, key, lane, through),
+                |lane| db.newest_lane_receipt(address, key, lane, at, feed))?;
+            if let Some(staged) = staged {
+                if staged.successor.is_empty() {
+                    self.deadlines.remove(lane_address.row());
                 } else {
-                    self.deadlines.insert(lane.row().clone(), replacement.successor);
+                    self.deadlines.insert(lane_address.row().clone(), staged.successor);
                 }
+                self.reaction_progress.insert(address.clone(), staged.progress);
             }
-            self.reaction_lanes.insert(address.clone(), staged.partition);
         }
         if let Some(registry) = decision.into_registry() {
             self.reactions = Arc::new(registry);
@@ -286,44 +316,40 @@ impl State {
     }
 
     fn observe_keyed(
-        &self, registry: &ReactionRegistry, feed: &[StoredChange], db: &MemoryDatabase, decision: &mut ReactionDecision,
+        &mut self, registry: &ReactionRegistry, feed: &[StoredChange], db: &MemoryDatabase, decision: &mut ReactionDecision,
     ) -> Result<()> {
-        let mut partitions = BTreeMap::new();
         for entry in registry.enrollments() {
             let Some(keyed) = entry.interest.keyed() else { continue; };
+            let layout = entry.layout().expect("authenticated keyed enrollment");
             for event in feed.iter().filter(|event| event.change.table == entry.interest.table && !matches!(event.change.action, ChangeAction::Schema)) {
                 let place = event.change.place.as_slice();
                 if entry.interest.members.as_ref().is_some_and(|members| !members.admits(place)) { continue; }
                 let Some(hash) = event.coordinates(&db.row_iids).find_map(|(selector, hash)| {
-                    (selector == *keyed.key() && keyed.range().contains(hash)).then_some(hash)
+                    (selector == *keyed.key()).then_some(hash)
                 }) else { continue; };
                 let address = ReactionAddress::new(entry.interest.table.table_ref(), place, entry.interest.id).ok_or_else(stale_lane)?;
-                let partition = match partitions.entry(address.clone()) {
-                    std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
-                    std::collections::btree_map::Entry::Vacant(slot) => slot.insert(self.reaction_partition(&address, entry)?),
-                };
-                if let Some(lane) = partition.covering(hash) {
-                    decision.observe(address.lane(lane.guard().start));
+                if !self.reaction_progress.contains_key(&address) {
+                    let progress = self.reaction_progress(&address, entry);
+                    self.reaction_progress.insert(address.clone(), progress);
                 }
+                decision.observe(address.lane(layout.generation, layout.count.covering(hash).start()));
             }
         }
         Ok(())
     }
 
     pub(super) fn inherit_reactions(&mut self, filter: Option<&ForkFilter>, birth: [u8; 32], at: Version) -> Result<()> {
-        if let Some(filter) = filter {
-            let selected = self.reactions.enrollments().filter(|entry| entry.interest.intersects(filter)).cloned();
-            self.reactions = Arc::new(ReactionRegistry::from_enrollments(selected)?);
-        }
+        let selected = self.reactions.enrollments()
+            .filter(|entry| filter.is_none_or(|filter| entry.interest.intersects(filter)))
+            .cloned().map(|mut entry| {
+                entry.reopen(at);
+                entry
+            });
+        self.reactions = Arc::new(ReactionRegistry::from_enrollments(selected)?);
         self.reaction_lane_origin = LaneOrigin::at_birth(at);
-        self.reaction_lanes.retain(|address, partition| {
-            let row = address.row();
-            let Some((place, _)) = ReactionAddress::parts(&row.row_key) else { return false; };
-            if !filter.is_none_or(|filter| ReactionAddress::place_selected(filter, &row.table, place)) { return false; }
-            *partition = partition.at_birth(ChangeCursor::Commit(at), at);
-            true
-        });
+        self.reaction_progress.clear();
         self.deadlines.retain(|row, slots| {
+            if ReactionAddress::lane_parts(&row.row_key).is_some() { return false; }
             let Some((place, _)) = ReactionAddress::parts(&row.row_key) else { return true; };
             if !filter.is_none_or(|filter| ReactionAddress::place_selected(filter, &row.table, place)) { return false; }
             *slots = slots.fork_reaction(birth);

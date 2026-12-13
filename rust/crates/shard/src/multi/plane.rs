@@ -556,6 +556,14 @@ impl Plane for ShardPlane {
         core.shard_fork_birth(child, from).await
     }
 
+    async fn admit_placed_fork_layouts(
+        &self, core: &WriterCore, composed: &rtdb_writer::ComposedChild,
+        filter: Option<&rtdb_history::fork_filter::ForkFilter>,
+    ) -> Result<()> {
+        let home = self.home_head(core).unwrap_or_else(|| core.durable_transactions().head().clone());
+        crate::database_runtime::require_placed_birth_layouts(core, home, composed, filter).await
+    }
+
     async fn fork_point(
         &self, core: &mut WriterCore, from: rtdb_fold_persisted::persisted::history::ForkFrom,
     ) -> Result<rtdb_writer::ShardedPoint> {

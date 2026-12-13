@@ -934,6 +934,17 @@ rule RefuseIncompatibleDefinition {
 -- The enrollment receipt names the inclusive start version for matching changes, including changes in the enrollment commit.
 -- The owner applies the selected branch's enrollments and withdrawals before matching its resolved row changes.
 -- The cursor's event and consumed version settle with the handler's guarded writes.
+-- R74: Repartition is available only in the selected Publish or PublishPages arm and is that arm's sole reaction edit for its enrollment.
+-- The assembled manifest and terminal intent bind the command, expected generation, desired count and witnessed guard.
+-- A prospective disposition does not move the layout while a part is staged or a branch is refused.
+-- Both input arms refuse placed multi-lane enrollment or repartition before staging or ordinary judgment.
+-- Place and placed fork refuse inherited counts above one without publishing the placement or birth.
+-- The common witnessed guard compares the observed layout to the ordered predecessor even when the publication keeps the same count.
+-- A stale layout witness refuses AssertFailed with its common-guard ordinal.
+-- A changed declared reaction key is Incorrect(KeyColumnChanged), before effects or postings, including changes to untouched predecessor slices.
+-- CheckFiring uses the same generation, revision and pending-event guard as Advance and leaves both progress and the slot intact.
+-- A superseded generation refuses Conflict(LayoutGenerationStale) before checking the revision or pending event.
+
 
 -- R87 R94: an optional common guard names a definition version or a named global's Home generation.
 -- The deciding writer resolves the guard at the ordered predecessor of its own decision.

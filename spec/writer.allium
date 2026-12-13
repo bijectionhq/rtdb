@@ -487,3 +487,18 @@ invariant SpeculativeReadObservesDecided {
     for r in SpeculativeReadAfterDecided:
         r.answer_generation == r.decided_generation implies r.answer_position.value >= r.decided_position.value
 }
+
+
+-- R74 fixed fan-out uses the writer that owns the existing ordered transaction and reserved deadline root.
+-- The accepted Repartition, its Program head put, the reaction checkpoint and its receipt publish together at v.
+-- The logical repartition write changes only the by-ID layout and visits no place progress or deadline slot.
+-- Matching postings at v use generation v, materializing the selected place's progress and its wake on first observation.
+-- The exact frontier at each hash is conserved and its carried cursor remains an order position.
+-- Each pre-boundary advance records a cursor strictly below its committing version, so its frontier is at most Complete(v-2).
+-- A fork birth seed immediately before v can equal Complete(v-1), below every eligible child receipt.
+-- An advance changes its lane by the pointwise maximum of its windows and its certified cursor.
+-- The consumed cursor precedes the settling frame and exceeds the lane's oldest frontier.
+-- The writer validates an event cursor against a retained matching receipt and a complete cursor against the surviving retained cut.
+-- A displaced root reservation discards the uninstalled plan and a retry judges the winning predecessor.
+-- An ambiguous success resolves through the retained receipt and preserves the exact event identities in its committed root.
+-- The due runner converts only the exact old slot and recomputes when a competing append or due wins the root CAS.

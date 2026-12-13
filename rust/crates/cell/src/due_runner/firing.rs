@@ -248,6 +248,12 @@ impl DueRunner {
                 }
                 DuePurpose::ScopeJob { due, at_micros }
             }
+            DueKind::ReactionConversion => {
+                let (db, enrollment, generation) = marker.reaction_conversion_subject()
+                    .ok_or_else(|| malformed("reaction conversion"))?;
+                let _permit = self.wake_permits.acquire().await.expect("semaphore open");
+                return self.executor.convert_reaction_firings(db, enrollment, generation).await;
+            }
             DueKind::IndexExpiry => {
                 let db = db()?;
                 let Some(payload) = timers.marker_name(claimed).await? else { return Ok(FireOutcome::Superseded); };

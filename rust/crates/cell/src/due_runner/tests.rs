@@ -73,6 +73,11 @@ impl DueExecutor for MockExecutor {
         self.purposes.lock().push(db);
         Ok(self.outcome.lock().clone())
     }
+    async fn convert_reaction_firings(
+        &self, _: Db, _: Uuid, _: rtdb_value::coord::Version,
+    ) -> Result<FireOutcome> {
+        panic!("this executor fixture does not install keyed reaction custody")
+    }
     async fn fire_row_deadline(&self, _db: Db, row: &RowDeadlineDue) -> Result<()> {
         self.row_fires.lock().push(row.event_id);
         Ok(())

@@ -666,9 +666,9 @@ async fn a_publish_whose_terminal_advances_a_cursor_guards_it_and_covers_it_as_i
     let keys = two.head().snapshot().lineage_keys().clone();
     let (far, near) = (name_in(&keys, 0x80), name_in(&keys, 0xC0));
     let interest = uuid::Uuid::from_u128(REACTING);
-    let enrollment = ReactionEnrollment {
-        principal: id.principal, interest: ReactionInterest::new(interest, placed(), None, None).unwrap(), enrolled_at: Version(0),
-    };
+    let enrollment = ReactionEnrollment::new(
+        id.principal, ReactionInterest::new(interest, placed(), None, None).unwrap(), Version(0),
+    );
     database.log.adopt_reaction_enrollments(vec![enrollment.clone()]).await.unwrap();
     database.own_port(ShardId(2)).await.adopt_reaction_enrollments(vec![enrollment]).await.unwrap();
     let wrote = super::expiring::typed(&home, 2, Vec::new(), vec![put(&near, b"r2")]);

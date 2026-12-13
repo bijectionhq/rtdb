@@ -2647,15 +2647,15 @@ fn memory_fired_deadlines_keep_their_id_until_acknowledged_and_rekey_on_restore(
 
 #[test]
 fn an_embedded_declared_reaction_key_comes_from_the_ordered_enrollment() {
-    use rtdb_typed::{changes::KeySelector, submit::reaction::{AdmittedInterest, ReactionInterest, ReactionMutation}};
-    use rtdb_value::{cell::KeyHashRange, error::ConflictKind};
+    use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, submit::reaction::{AdmittedInterest, ReactionInterest, ReactionMutation}};
+    use rtdb_value::error::IncorrectKind;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition(), put(1, "east", b"fixture/u")]);
     let id = uuid::Uuid::from_u128(74);
     let interest = ReactionInterest::new_keyed(id, table(), None, KeySelector::DeclaredColumn("body".into()),
-        KeyHashRange::new(0, 1 << 32).unwrap()).unwrap();
-    let admitted = AdmittedInterest { principal: [4; 32], interest, enrolled_at: Version(1) };
+        LaneCount::ONE).unwrap();
+    let admitted = AdmittedInterest::new([4; 32], interest, Version(1));
     let registry = ReactionRegistry::from_enrollments([admitted]).unwrap();
     Arc::make_mut(&mut db.state).reactions = Arc::new(registry);
 
@@ -2666,7 +2666,7 @@ fn an_embedded_declared_reaction_key_comes_from_the_ordered_enrollment() {
         guards: Vec::new(), alternative: None, within: None, ops: vec![put(1, "west", b"fixture/u")],
     };
     assert!(matches!(db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(3)),
-        Err(Refusal::Reaction(error)) if error.is(&Kind::Conflict(ConflictKind::KeyConflict))));
+        Err(Refusal::Reaction(error)) if error.is(&Kind::Incorrect(IncorrectKind::KeyColumnChanged))));
     assert_eq!(db.cut(), before);
 
     apply(&mut db, 3, vec![Mutation::Reaction(ReactionMutation::Withdraw(id))]);
@@ -2878,7 +2878,7 @@ fn memory_changes_deliver_before_and_after_rows_in_commit_order() {
 
 #[test]
 fn memory_delete_before_images_use_the_same_receipt_after_family_mask_and_purge() {
-    use rtdb_typed::changes::lanes::LanePartition;
+    use rtdb_typed::changes::lanes::Lane;
     use rtdb_value::{cell::KeyHashRange, labels::LabelScope};
 
     let mut root = MemoryDatabase::create([1; 16], [9; 32]);
@@ -2893,7 +2893,7 @@ fn memory_delete_before_images_use_the_same_receipt_after_family_mask_and_purge(
     let range = KeyHashRange::new(coordinate, u64::from(coordinate) + 1).unwrap();
     let keyed = KeyedSelection::row_id(table(), b"one".to_vec(), range, false).unwrap();
     let start = ChangeCursor::Commit(Version(3));
-    let lanes = LanePartition::new(range, start, Version(3));
+    let lane = Lane::uniform(range, start, Version(3));
     let ordinary = Selection { table: table(), places: BTreeSet::from([b"one".to_vec()]), families: BTreeSet::new(), filter: None, ids_only: false };
     let scoped = ReaderScope::scoped(LabelScope { read: BTreeSet::from([b"one".to_vec()]), ..LabelScope::default() });
     let read = |db: &MemoryDatabase, scope: &ReaderScope| {
@@ -2901,7 +2901,7 @@ fn memory_delete_before_images_use_the_same_receipt_after_family_mask_and_purge(
         let through = Some(4);
         let plain = db.changes(start, through, limits, &ordinary, scope).unwrap();
         let point = db.keyed_changes(start, through, limits, &keyed, scope).unwrap();
-        let lane = db.keyed_lane_changes(lanes.lane(coordinate).unwrap(), through, limits, &keyed, scope).unwrap();
+        let lane = db.keyed_lane_changes(&lane, through, limits, &keyed, scope).unwrap();
         let groups = |page| match page {
             Changes::Page { cursor, groups, .. } => {
                 assert_eq!(cursor, ChangeCursor::Commit(Version(4)));
@@ -2940,110 +2940,92 @@ fn memory_delete_before_images_use_the_same_receipt_after_family_mask_and_purge(
 }
 
 #[test]
-fn embedded_keyed_submit_settles_receipts_and_wakes_across_lane_edits() {
+fn embedded_fixed_fanout_checks_exact_firings_and_reopens_the_restored_generation() {
     use rtdb_history::row_deadline::{REACTION_PURPOSE, RowRange};
     use rtdb_typed::{
-        changes::lanes::{LaneCommit, LaneGuard},
+        changes::lanes::{LaneCommit, LaneCount, LaneGuard},
         submit::reaction::{ReactionFiring, ReactionInterest, ReactionLaneMutation, ReactionMutation},
     };
-    use rtdb_value::{cell::KeyHashRange, error::{ConflictKind, ForbiddenKind, Kind}};
+    use rtdb_value::error::{ConflictKind, ForbiddenKind, IncorrectKind, Kind};
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
     let reaction = uuid::Uuid::from_u128(74);
     let key = KeySelector::DeclaredColumn("body".into());
-    let range = KeyHashRange::new(0, 1 << 32).unwrap();
-    let enrolled = ReactionInterest::new_keyed(reaction, table(), None, key.clone(), range).unwrap();
+    let count = LaneCount::try_from(2).unwrap();
+    let enrolled = ReactionInterest::new_keyed(reaction, table(), None, key.clone(), count).unwrap();
     assert!(matches!(apply(&mut db, 2, vec![
         put(1, "same", b"fixture/a"), Mutation::Reaction(ReactionMutation::Enroll(enrolled)),
     ]), Evidence::Applied { .. }));
-    let selection = |range| KeyedSelection::new(table(), b"one".to_vec(), range, key.clone(), false).unwrap();
-    let guard = |start, revised_at| LaneGuard { start, revised_at: Version(revised_at) };
-    let open = |db: &MemoryDatabase, range, guard| db.open_reaction_lane([4; 32], reaction, &selection(range), guard).unwrap();
+    let scope = ReaderScope::Unrestricted;
     let edit = |commit| Mutation::Reaction(ReactionMutation::Lane(ReactionLaneMutation { reaction, place: b"one".to_vec(), commit }));
-    let feed = |db: &MemoryDatabase, range, guard| {
-        db.keyed_lane_changes(&open(db, range, guard), None, ChangeLimits::default(), &selection(range), &ReaderScope::Unrestricted).unwrap()
-    };
-    let Changes::Page { groups, .. } = feed(&db, range, guard(0, 2)) else { panic!("expected the first lane page"); };
-    assert_eq!(groups[0].events.len(), 1);
-    let through = db.writer_change_cursor(groups[0].events[0].receipt.cursor()).unwrap();
+    let dues = |db: &MemoryDatabase| db.fired_deadlines(RowRange { table: None, start: &[], end: None }, None, 2).unwrap();
     db.fire_due_deadlines(Timestamp(2)).unwrap();
-    let fired = db.fired_deadlines(RowRange { table: None, start: &[], end: None }, None, 2).unwrap();
+    let fired = dues(&db);
     assert_eq!(fired.len(), 1);
     assert_eq!(fired[0].role, REACTION_PURPOSE);
-    let firing = ReactionFiring::new(fired[0].row.table.clone(), &fired[0].row.row_key, fired[0].slot.armed.event_id).unwrap();
-    let scope = ReaderScope::Unrestricted;
+    let event = fired[0].slot.armed.event_id;
+    let firing = ReactionFiring::new(fired[0].row.table.clone(), &fired[0].row.row_key, event).unwrap();
     let lookup = db.reaction_lane_for_firing(&firing, [4; 32], &scope).unwrap();
-    assert_eq!(lookup.lane.guard(), guard(0, 2));
-    assert_eq!(lookup.lane.range(), range);
-    assert_eq!(lookup.lane.windows().collect::<Vec<_>>(), [(range, ChangeCursor::Commit(Version(1)))]);
-    assert_eq!(lookup.key, key);
+    let guard = lookup.lane.guard();
+    assert_eq!(guard.layout_generation, Version(2));
+    assert_eq!(lookup.lane.range(), count.range(guard.start).unwrap());
     assert_eq!(db.reaction_lane_for_firing(&firing, [5; 32], &scope).unwrap_err().kind,
         Kind::Forbidden(ForbiddenKind::PermissionDenied));
-    assert!(matches!(apply(&mut db, 3, vec![edit(LaneCommit::Advance {
-        lane: lookup.lane.guard(), firing: fired[0].slot.armed.event_id, through,
-    })]), Evidence::Applied { .. }));
+    let selection = KeyedSelection::new(table(), b"one".to_vec(), lookup.lane.range(), key, false).unwrap();
+    let Changes::Page { groups, .. } = db.keyed_lane_changes(
+        &lookup.lane, None, ChangeLimits::default(), &selection, &scope,
+    ).unwrap() else { panic!("expected a lane page"); };
+    let through = db.writer_change_cursor(groups[0].events[0].receipt.cursor()).unwrap();
+
+    assert!(matches!(apply(&mut db, 3, vec![edit(LaneCommit::CheckFiring { lane: guard, firing: event })]), Evidence::Applied { .. }));
+    assert_eq!(dues(&db)[0].slot.armed.event_id, event);
+    assert_eq!(db.open_reaction_lane([4; 32], reaction, &selection, guard).unwrap(), lookup.lane);
+    assert!(matches!(apply(&mut db, 4, vec![edit(LaneCommit::Advance { lane: guard, firing: event, through })]), Evidence::Applied { .. }));
     assert_eq!(db.reaction_lane_for_firing(&firing, [4; 32], &scope).unwrap_err().kind,
         Kind::Conflict(ConflictKind::ReactionFiringNotPending));
-    assert!(db.fired_deadlines(RowRange { table: None, start: &[], end: None }, None, 2).unwrap().is_empty());
-    assert!(matches!(apply(&mut db, 4, vec![put(2, "same", b"fixture/b"), edit(LaneCommit::Split {
-        lane: guard(0, 3), at_hash: 1 << 31,
-    })]), Evidence::Applied { .. }));
-    db.fire_due_deadlines(Timestamp(4)).unwrap();
-    let split_fired = db.fired_deadlines(RowRange { table: None, start: &[], end: None }, None, 2).unwrap();
-    assert_eq!(split_fired.len(), 1);
-    assert_ne!(split_fired[0].slot.armed.event_id, fired[0].slot.armed.event_id);
-    let due = &split_fired[0];
-    let firing = ReactionFiring::new(due.row.table.clone(), &due.row.row_key, due.slot.armed.event_id).unwrap();
-    let lookup = db.reaction_lane_for_firing(&firing, [4; 32], &scope).unwrap();
-    let recovered = KeyedSelection::new(table(), b"one".to_vec(), lookup.lane.range(), lookup.key, false).unwrap();
-    assert_eq!(db.open_reaction_lane([4; 32], reaction, &recovered, lookup.lane.guard()).unwrap(), lookup.lane);
-    let neighbor = lookup.previous.or(lookup.next).unwrap();
-    assert!(!neighbor.owes_work);
-    let mut guards = [lookup.lane.guard(), neighbor.lane.guard()];
-    guards.sort_unstable_by_key(|guard| guard.start);
-    let [left, right] = guards;
-    assert!(matches!(apply(&mut db, 5, vec![edit(LaneCommit::Merge {
-        left, right,
-    })]), Evidence::Applied { .. }));
-    assert!(db.open_reaction_lane([4; 32], reaction, &selection(range), guard(0, 3)).is_err());
-    let Changes::Page { groups, .. } = feed(&db, range, guard(0, 5)) else { panic!("expected merged lane progress"); };
-    let ids = groups.iter().flat_map(|group| &group.events).map(|event| event.change.id.as_slice()).collect::<Vec<_>>();
-    assert_eq!(ids, [b"\x02".as_slice()]);
+    assert!(dues(&db).is_empty());
 
-    let child = db.fork([2; 16], 4, [8; 32], None).unwrap();
-    let left = KeyHashRange::new(0, 1 << 31).unwrap();
-    let right = KeyHashRange::new(1 << 31, 1 << 32).unwrap();
-    for child_range in [left, right] {
-        assert_eq!(
-            open(&child, child_range, guard(child_range.start(), 4)).retained_after(),
-            ChangeCursor::Commit(Version(4)),
-        );
-    }
+    let child = db.fork([2; 16], 3, [8; 32], None).unwrap();
+    let child_guard = LaneGuard { layout_generation: Version(3), revised_at: Version(3), ..guard };
+    assert_eq!(child.open_reaction_lane([4; 32], reaction, &selection, child_guard).unwrap().retained_after(),
+        ChangeCursor::Commit(Version(3)));
+    assert!(dues(&child).is_empty());
 
-    let cap_frontier = db.history[&4].state.reaction_lanes.values().next().unwrap().lane(0).unwrap().retained_after();
-    assert_eq!(db.restore(4, Timestamp(6)).unwrap().basis.version(), Version(6));
-    assert!(db.open_reaction_lane([4; 32], reaction, &selection(left), guard(0, 4)).is_err());
-    assert_eq!(open(&db, left, guard(0, 6)).retained_after(), cap_frontier);
-    assert_eq!(open(&db, right, guard(1 << 31, 6)).range(), right);
+    let restored = db.restore(3, Timestamp(5)).unwrap().basis.version();
+    let reopened = LaneGuard { layout_generation: restored, revised_at: restored, ..guard };
+    assert_eq!(db.open_reaction_lane([4; 32], reaction, &selection, reopened).unwrap().windows().collect::<Vec<_>>(),
+        lookup.lane.windows().collect::<Vec<_>>());
+    assert!(db.reaction_lane_for_firing(&firing, [4; 32], &scope).is_err());
+    let request = |op| Submit {
+        database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![6; 16],
+        guards: Vec::new(), alternative: None, within: None, ops: vec![op],
+    };
+    let stale = request(edit(LaneCommit::CheckFiring { lane: guard, firing: event }));
+    let repartition = request(Mutation::Reaction(ReactionMutation::Repartition {
+        id: reaction, expected_generation: restored, lane_count: LaneCount::ONE,
+    }));
+    assert!(matches!(db.submit(&stale, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(6)),
+        Err(Refusal::Reaction(error)) if error.is(&Kind::Conflict(ConflictKind::LayoutGenerationStale))));
+    assert!(matches!(db.submit(&repartition, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(6)),
+        Err(Refusal::Reaction(error)) if error.is(&Kind::Incorrect(IncorrectKind::Invalid))));
 }
 
 #[test]
 fn keyed_reaction_frontier_holds_reclaim_until_advance_or_withdrawal() {
     use rtdb_history::row_deadline::RowRange;
     use rtdb_typed::{
-        changes::{WriterChangeCursor, lanes::{LaneCommit, LaneGuard}},
+        changes::{WriterChangeCursor, lanes::{LaneCommit, LaneCount, LaneGuard}},
         submit::reaction::{ReactionInterest, ReactionLaneMutation, ReactionMutation},
     };
-    use rtdb_value::{cell::KeyHashRange, error::{Kind, NotFoundKind}, place::Selector};
+    use rtdb_value::{error::{Kind, NotFoundKind}, place::Selector};
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
     let reaction = uuid::Uuid::from_u128(75);
     let place = b"one".to_vec();
     let members = Some(Selector::Places(BTreeSet::from([place.clone()])));
-    let range = KeyHashRange::new(0, 1 << 32).unwrap();
-    let enrollment = ReactionInterest::new_keyed(reaction, table(), members, KeySelector::RowId, range).unwrap();
+    let enrollment = ReactionInterest::new_keyed(reaction, table(), members, KeySelector::RowId, LaneCount::ONE).unwrap();
     apply(&mut db, 2, vec![
         put(1, "same", b"fixture/a"), Mutation::Reaction(ReactionMutation::Enroll(enrollment)),
     ]);
@@ -3052,7 +3034,7 @@ fn keyed_reaction_frontier_holds_reclaim_until_advance_or_withdrawal() {
     db.fire_due_deadlines(Timestamp(2)).unwrap();
     let due = db.fired_deadlines(RowRange { table: None, start: &[], end: None }, None, 1).unwrap();
     let advance = LaneCommit::Advance {
-        lane: LaneGuard { start: 0, revised_at: Version(2) },
+        lane: LaneGuard { start: 0, layout_generation: Version(2), revised_at: Version(2) },
         firing: due[0].slot.armed.event_id,
         through: WriterChangeCursor::commit(Version(2)),
     };
@@ -3123,43 +3105,41 @@ fn keyed_changes_keep_original_receipts_and_page_only_matching_ids() {
 }
 
 #[test]
-fn keyed_lane_pages_deliver_each_event_once_across_split_and_uneven_merge() {
-    use rtdb_typed::changes::lanes::{LaneEdit, LanePartition};
-    use rtdb_value::cell::{KeyHashRange, PLACE_CELLS};
+fn keyed_lane_pages_preserve_unequal_frontiers_after_repartition() {
+    use rtdb_typed::changes::lanes::{Lane, LaneCount, LaneProgress, Layout};
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
     let hash = |id| db.row_iids.row_coordinate(&table().table_ref(), &rtdb_value::place::row_key(b"one", &[id]));
-    let (first, second) = (hash(1), hash(2));
-    assert_ne!(first, second);
-    let (left_id, right_id, pivot) = if first < second { (1, 2, second) } else { (2, 1, first) };
+    let pivot = 1 << 31;
+    let left_id = (1..=255).find(|&id| hash(id) < pivot).unwrap();
+    let right_id = (1..=255).find(|&id| hash(id) >= pivot).unwrap();
     for (at, id) in [(2, left_id), (3, right_id), (4, left_id), (5, right_id), (6, left_id)] {
         apply(&mut db, at, vec![put(id, &format!("change {at}"), b"fixture/a")]);
     }
-    let full = KeyHashRange::new(0, PLACE_CELLS).unwrap();
-    let selection = KeyedSelection::row_id(table(), b"one".to_vec(), full, false).unwrap();
-    let read = |partition: &LanePartition<ChangeCursor>, start, through| {
+    let one = Layout { generation: Version(1), count: LaneCount::ONE };
+    let two = Layout { generation: Version(8), count: LaneCount::try_from(2).unwrap() };
+    let next = Layout { generation: Version(10), count: LaneCount::ONE };
+    let read = |lane: &Lane<ChangeCursor>, through| {
+        let selection = KeyedSelection::row_id(table(), b"one".to_vec(), lane.range(), false).unwrap();
         let Changes::Page { groups, cursor, .. } = db.keyed_lane_changes(
-            partition.lane(start).unwrap(), Some(through), ChangeLimits::default(), &selection, &ReaderScope::Unrestricted,
+            lane, Some(through), ChangeLimits::default(), &selection, &ReaderScope::Unrestricted,
         ).unwrap() else { panic!("a retained lane page") };
         (groups.into_iter().flat_map(|group| group.events)
             .map(|event| (event.receipt.commit.version().0, event.change.id[0])).collect::<Vec<_>>(), cursor)
     };
-    let partition = LanePartition::new(full, ChangeCursor::Commit(Version(1)), Version(1));
-    let (mut delivered, cursor) = read(&partition, 0, 2);
-    let partition = partition.decide(LaneEdit::Advance { lane: partition.lane(0).unwrap().guard(), through: cursor }, Version(7)).unwrap();
-    let partition = partition.decide(LaneEdit::Split { lane: partition.lane(0).unwrap().guard(), at_hash: pivot }, Version(8)).unwrap();
-    let (left, cursor) = read(&partition, 0, 4);
+    let progress = LaneProgress::new(ChangeCursor::Commit(Version(1)));
+    let lane = progress.lane(one, 0).unwrap();
+    let (mut delivered, cursor) = read(&lane, 2);
+    let progress = progress.advance(one, &lane, cursor, Version(7)).unwrap();
+    let lane = progress.lane(two, 0).unwrap();
+    let (left, cursor) = read(&lane, 4);
     assert_eq!(left, [(4, left_id)]);
     delivered.extend(left);
-    let partition = partition.decide(LaneEdit::Advance { lane: partition.lane(0).unwrap().guard(), through: cursor }, Version(9)).unwrap();
-    let partition = partition.decide(LaneEdit::Merge {
-        left: partition.lane(0).unwrap().guard(), right: partition.lane(pivot).unwrap().guard(),
-    }, Version(10)).unwrap();
-    let (remaining, _) = read(&partition, 0, 6);
+    let progress = progress.advance(two, &lane, cursor, Version(9)).unwrap();
+    let (remaining, _) = read(&progress.lane(next, 0).unwrap(), 6);
     assert_eq!(remaining, [(3, right_id), (5, right_id), (6, left_id)]);
     delivered.extend(remaining);
-    assert_eq!(delivered.iter().filter(|(_, id)| *id == left_id).map(|(at, _)| *at).collect::<Vec<_>>(), [2, 4, 6]);
     delivered.sort_unstable();
     assert_eq!(delivered, [(2, left_id), (3, right_id), (4, left_id), (5, right_id), (6, left_id)]);
 }
@@ -3365,7 +3345,7 @@ fn memory_cursor_pin_warns_while_retained_and_advances_only_on_acknowledgement()
 
 #[test]
 fn a_merged_lane_pin_covers_its_oldest_constituent_frontier() {
-    use rtdb_typed::changes::lanes::{LaneEdit, LanePartition};
+    use rtdb_typed::changes::lanes::{LaneCount, LaneProgress, Layout};
     use rtdb_value::cell::{KeyHashRange, PLACE_CELLS};
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
@@ -3374,20 +3354,17 @@ fn a_merged_lane_pin_covers_its_oldest_constituent_frontier() {
     let initial = ChangeCursor::Commit(Version(1));
     let later = ChangeCursor::Commit(Version(2));
     let full = KeyHashRange::new(0, PLACE_CELLS).unwrap();
-    let pivot = 1 << 31;
-    let partition = LanePartition::new(full, initial, Version(1));
-    let partition = partition.decide(LaneEdit::Split { lane: partition.lane(0).unwrap().guard(), at_hash: pivot }, Version(2)).unwrap();
-    let partition = partition.decide(LaneEdit::Advance { lane: partition.lane(0).unwrap().guard(), through: later }, Version(3)).unwrap();
-    let partition = partition.decide(LaneEdit::Merge {
-        left: partition.lane(0).unwrap().guard(), right: partition.lane(pivot).unwrap().guard(),
-    }, Version(4)).unwrap();
-    let lane = partition.lane(0).unwrap();
+    let two = Layout { generation: Version(2), count: LaneCount::try_from(2).unwrap() };
+    let joined = Layout { generation: Version(4), count: LaneCount::ONE };
+    let progress = LaneProgress::new(initial);
+    let progress = progress.advance(two, &progress.lane(two, 0).unwrap(), later, Version(3)).unwrap();
+    let lane = progress.lane(joined, 0).unwrap();
     let selection = KeyedSelection::row_id(table(), b"one".to_vec(), full, false).unwrap();
     let pin = db.enroll_cursor(lane.retained_after(), 1, b"reader", Timestamp(3)).unwrap();
     let ahead_pin = db.enroll_cursor(later, 2, b"reader", Timestamp(4)).unwrap();
     assert_eq!(db.reclaim(db.cut().basis.version()).unwrap().basis.version(), Version(1));
     let read = |db: &MemoryDatabase, pin| db.keyed_lane_changes_held(
-        pin, lane, Some(2), ChangeLimits::default(), &selection, &ReaderScope::Unrestricted,
+        pin, &lane, Some(2), ChangeLimits::default(), &selection, &ReaderScope::Unrestricted,
     );
     assert!(read(&db, &pin).is_ok());
     assert!(read(&db, &ahead_pin).is_err());

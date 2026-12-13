@@ -76,6 +76,13 @@ pub trait PoolDueWork: Send + Sync {
     /// The arming target is a hint, including a due armed when home held every place. A split, merge or seat
     /// transfer can change where that due's slot lives while the invitation remains home's.
     async fn deadline_holder(&self, home: Db, row: &RowDeadlineDue) -> Result<DeadlineHolder>;
+    /// Converts the exact superseded event if this keyed wake belongs to an older layout.
+    async fn convert_reaction_due(&self, db: Db, due: &RowDeadlineDue) -> Result<bool>;
+    /// Visits one bounded page of superseded, fired-pending invitations from durable custody.
+    async fn convert_reaction_firings(
+        &self, db: Db, enrollment: Uuid, generation: rtdb_value::coord::Version,
+    ) -> Result<FireOutcome>;
+
     /// Whether the follow-up `after` of an erase of `issuer` is still owed by its owner, read from the erase's ledger
     /// entry and progress records alone, waking no database (SHARD-v2 R52, R53): `false` once the owner's witness is
     /// recorded, so a due fired again does nothing. Refused retryably while the erase has not reached what it waits on.
@@ -364,6 +371,21 @@ fn router_retirement_pending() -> Anomaly {
 
 #[async_trait]
 impl PoolDueWork for NodePoolDueWork {
+    async fn convert_reaction_due(&self, db: Db, due: &RowDeadlineDue) -> Result<bool> {
+        row_deadlines::convert_reaction_due(
+            &self.registers, &self.log.database(db.0), &self.pool, db,
+            self.databases.opener(), &rtdb_fold_persisted::row_deadlines::RowDeadlineTimer::from(due),
+        ).await
+    }
+
+    async fn convert_reaction_firings(
+        &self, db: Db, enrollment: Uuid, generation: rtdb_value::coord::Version,
+    ) -> Result<FireOutcome> {
+        row_deadlines::convert_reaction_firings(
+            &self.registers, &self.log.database(db.0), &self.pool, db, self.databases.opener(), enrollment, generation,
+        ).await
+    }
+
     async fn maintain(&self, db: Db, work: &MaintenanceWork) -> Result<FireOutcome> {
         let peers = self.family_peers.as_ref().ok_or_else(|| {
             Anomaly::from_code(crate::errors::DUE_EXECUTOR, "The maintenance claim has no writer route")
@@ -1037,8 +1059,12 @@ impl DueExecutor for NodeDueExecutor {
     }
 
     async fn fire_row_deadline(&self, db: Db, row: &RowDeadlineDue) -> Result<()> {
+        if self.work.convert_reaction_due(db, row).await? { return Ok(()); }
         let holder = self.work.deadline_holder(db, row).await?;
-        let _ = row_deadlines::fire_due(&self.registers, &self.log, &self.pool, db, holder, row).await?;
+        let fired = row_deadlines::fire_due(&self.registers, &self.log, &self.pool, db, holder, row).await?;
+        if !fired && !self.work.convert_reaction_due(db, row).await? {
+            return Err(log_error(Refusal::Busy));
+        }
         // A giver can still hold an old copy. The invitation must retry if the fire raced a change of holder.
         if self.work.deadline_holder(db, row).await?.database != holder.database {
             return Err(Anomaly::from_code(
@@ -1047,6 +1073,17 @@ impl DueExecutor for NodeDueExecutor {
             ));
         }
         Ok(())
+    }
+
+    async fn convert_reaction_firings(
+        &self, db: Db, enrollment: Uuid, generation: rtdb_value::coord::Version,
+    ) -> Result<FireOutcome> {
+        match self.classify_head(db).await? {
+            HeadFireState::Hot | HeadFireState::Cold => self.work.convert_reaction_firings(db, enrollment, generation).await,
+            HeadFireState::Suspended => Ok(FireOutcome::Deferred),
+            HeadFireState::EndMoved => Ok(FireOutcome::Rerouted),
+            HeadFireState::EndDropped | HeadFireState::OtherEnd => Ok(FireOutcome::Superseded),
+        }
     }
 
     async fn run_purpose(&self, db: Db, purpose: &DuePurpose) -> Result<FireOutcome> {

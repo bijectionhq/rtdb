@@ -236,23 +236,19 @@ pub(super) fn owner_at(trail: &[(Version, Vec<PlacementLeaf>)], cell: Cell, at: 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed::changes::lanes::{LaneEdit, LanePartition};
-    use rtdb_value::cell::KeyHashRange;
+    use rtdb_typed::changes::lanes::{LaneCount, LaneProgress, Layout};
 
     #[test]
-    fn keyed_history_rejects_a_pin_at_the_newer_merge_frontier() {
+    fn keyed_history_rejects_a_pin_at_the_newer_constituent_frontier() {
         let at = |version| WriterChangeCursor::commit(Version(version));
-        let initial = LanePartition::new(KeyHashRange::new(0, 100).unwrap(), at(10), Version(11));
-        let root = initial.lane(0).unwrap().guard();
-        let split = initial.decide(LaneEdit::Split { lane: root, at_hash: 50 }, Version(12)).unwrap();
-        let left = split.lane(0).unwrap().guard();
-        let edited = split.decide(LaneEdit::Advance { lane: left, through: at(14) }, Version(15)).unwrap();
-        let left = edited.lane(0).unwrap().guard();
-        let right = edited.lane(50).unwrap().guard();
-        let merge = edited.decide(LaneEdit::Merge { left, right }, Version(16)).unwrap();
-        let lane = merge.lane(0).unwrap();
+        let split = Layout { generation: Version(12), count: LaneCount::try_from(2).unwrap() };
+        let merged = Layout { generation: Version(16), count: LaneCount::ONE };
+        let progress = LaneProgress::new(at(10));
+        let left = progress.lane(split, 0).unwrap();
+        let progress = progress.advance(split, &left, at(14), Version(15)).unwrap();
+        let lane = progress.lane(merged, 0).unwrap();
         let hold = |from| PlaceCensusHold { name: "reaction".into(), opened: Version(17), from: Version(from) };
-        assert_eq!(cursor_cut(&hold(10), lane), Some(Version(10)));
-        assert_eq!(cursor_cut(&hold(14), lane), None);
+        assert_eq!(cursor_cut(&hold(10), &lane), Some(Version(10)));
+        assert_eq!(cursor_cut(&hold(14), &lane), None);
     }
 }

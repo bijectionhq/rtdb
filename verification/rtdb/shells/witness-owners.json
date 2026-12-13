@@ -55,7 +55,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
       ],
       "require": {
-        "the decision takes the owners' judgment of a witnessed guard in place of its own head's": "Some\\(Ok\\(_\\)\\) if request\\.owner_judgments\\.contains_key\\(sealed\\) =>"
+        "the decision takes the owners' judgment of a witnessed guard in place of its own head's": "Some\\(Ok\\(OpenedWitness::Derived\\(_\\)\\)\\) if request\\.owner_judgments\\.contains_key\\(sealed\\) =>"
       }
     }
   ]

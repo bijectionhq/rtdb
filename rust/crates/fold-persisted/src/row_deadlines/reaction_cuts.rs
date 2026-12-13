@@ -80,8 +80,6 @@ impl RowDeadlineIndex<'_> {
         let child = self.stage_fork_reactions_into(
             RowDeadlineRoots::default(), parent, roots, position, birth, filter, &super::RowSelector::All,
         ).await?;
-        let historical = parent.reaction_cut(roots, position).await?.map(|(_, roots)| roots).unwrap_or_default();
-        let child = self.fork_reaction_lanes(child, parent, historical, position, filter).await?;
         self.finish_fork_reactions(child, position).await
     }
 
@@ -102,10 +100,15 @@ impl RowDeadlineIndex<'_> {
         let Some((_, source)) = parent.reaction_cut(roots, position).await? else { return Ok(acc); };
         let mut child = acc;
         let mut slots = BTreeMap::new();
-        for entry in parent.reaction_enrollments(source).await? {
+        for mut entry in parent.reaction_enrollments(source).await? {
             let table = entry.interest.table.table_ref();
             let intersects = filter.is_none_or(|filter| entry.interest.intersects(filter));
             if !intersects { continue; }
+            let keyed = entry.layout().is_some();
+            entry.reopen(position);
+            child = self.stage_admitted_reaction(child, entry.clone()).await?;
+            // No parent receipt can be delivered on the child's keyed receipt line.
+            if keyed { continue; }
             for (row, archived) in parent.reaction_slots(source, &entry).await? {
                 let (place, _) = ReactionAddress::parts(&row.row_key).ok_or_else(|| invalid("Invalid fork reaction address"))?;
                 if filter.is_none_or(|filter| ReactionAddress::place_selected(filter, &table, place)) && selector.selects(&row) {
@@ -117,7 +120,6 @@ impl RowDeadlineIndex<'_> {
                     slots.insert(row, joined);
                 }
             }
-            child = self.stage_reaction_enroll(child, entry.principal, entry.interest, entry.enrolled_at).await?;
         }
         if child.slots.is_none() { return Ok(child); }
         self.stage_rows(child, slots).await
@@ -127,6 +129,7 @@ impl RowDeadlineIndex<'_> {
     /// checkpoint a later exact restore of the child selects. Nothing where no listing gave the child any reaction state.
     pub async fn finish_fork_reactions(&self, child: RowDeadlineRoots, position: Version) -> Result<RowDeadlineRoots> {
         if child.slots.is_none() { return Ok(child); }
+        let child = self.fork_reaction_origin(child, position).await?;
         self.record_reaction_cut(child, position).await
     }
 
@@ -166,10 +169,19 @@ impl RowDeadlineIndex<'_> {
             for (row, archived) in self.reaction_slots(historical, &entry).await? {
                 let current = self.slots(roots, &row).await?;
                 let state = archived.rewind_reaction(Some(&current), cap, marker.0, at.0);
-                if current != state {
-                    rearmed.insert(row.clone(), state.clone());
+                let mut reopened = row.clone();
+                if let Some(layout) = entry.layout()
+                    && let Some((place, id, generation, start)) = ReactionAddress::lane_parts(&row.row_key)
+                    && generation == layout.generation
+                    && layout.count.range(start).is_some()
+                {
+                    reopened = ReactionAddress::new(row.table.clone(), place, id)
+                        .ok_or_else(|| invalid("Invalid checkpointed reaction place"))?.lane(marker, start).row().clone();
                 }
-                changes.insert(row, state);
+                if current != state || reopened != row {
+                    rearmed.insert(reopened.clone(), state.clone());
+                }
+                changes.insert(reopened, state);
             }
         }
         let restored = self.stage_reaction_registry(roots, historical).await?;

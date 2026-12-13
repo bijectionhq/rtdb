@@ -656,7 +656,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_keyed_feed_delivers_its_signed_marker_without_opening_the_ordinary_scan() {
-        use rtdb_typed::changes::{KeySelector, WriterChangeCursor, lanes::LanePartition};
+        use rtdb_typed::changes::{KeySelector, WriterChangeCursor, lanes::Lane};
         use rtdb_value::cell::KeyHashRange;
 
         struct KeyedMarkers(Recording);
@@ -676,14 +676,14 @@ mod tests {
         }
 
         let range = KeyHashRange::new(0, 100).unwrap();
-        let partition = LanePartition::new(range, WriterChangeCursor::commit(Version(0)), Version(1));
+        let lane = Lane::uniform(range, WriterChangeCursor::commit(Version(0)), Version(1));
         let mut interests = InterestIndex::default();
         assert!(interests.register_authority(21, Admission::request(ReaderScope::Unrestricted), None));
         interests.register_target(21, Target::Keyed(KeyedInterest {
             rows: typed_wire::changes::keyed::KeyedRows {
                 selection: selection("items", &[b"home"]), lane_range: range, key: KeySelector::RowId, binding: None,
             },
-            lane: partition.lane(0).unwrap().clone(),
+            lane,
         }), 21, None).unwrap();
         let receipt = [7; 32];
         let marker = rtdb_shard::Marker {

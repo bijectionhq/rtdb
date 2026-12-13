@@ -827,6 +827,7 @@ impl Forks<'_> {
             let fired: Vec<crate::due::RowDeadlineDue> = pending_timers(&reconciled).iter().map(crate::due::RowDeadlineDue::from).collect();
             reporter.reconcile_row_deadlines(self.database.options.database, &armed, &fired).await?;
         }
+        self.database.arm_recovered_reaction_conversions(log).await?;
         Ok(())
     }
 

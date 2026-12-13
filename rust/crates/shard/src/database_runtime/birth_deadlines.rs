@@ -4,16 +4,81 @@ use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::{
     durable_roots::{ColdRoot, ForkCut, ForkRoot, retained::RegisteredRetainedRoot},
     head::HeadState,
+    row_deadlines::RowDeadlineIndex,
 };
-use rtdb_log::{PoolLog, deadline::RowDeadlineRoots, log_error};
+use rtdb_history::fork_filter::ForkFilter;
+use rtdb_log::{DatabaseLog, PoolLog, deadline::RowDeadlineRoots, log_error};
 use rtdb_store::register::{Db, Pool};
-use rtdb_value::error::Result;
+use rtdb_value::{coord::{TimedCut, Version}, error::Result};
 use rtdb_writer::{
-    DatabaseOpener,
+    ComposedChild, DatabaseOpener, WriterCore,
     runtime::{ForkDeadlineOrigin, ForkDeadlineRequest},
 };
 
-use crate::{BirthDeadlineSources, BirthPlacementVersion};
+use crate::{BirthDeadlineSources, BirthPlacementVersion, LogShardDatabases};
+
+async fn fork_sources(
+    store: &rtdb_unit_store::unit_store::UnitStore, home: HeadState, parent: uuid::Uuid,
+    at: Lsn, root: [u8; 32], cut: TimedCut,
+) -> Result<Option<BirthDeadlineSources>> {
+    let retained = RegisteredRetainedRoot::require(store, parent, at, root).await?;
+    let placement = BirthPlacementVersion::from_root(home.catalog(), retained).await?;
+    BirthDeadlineSources::of_fork(home, parent, placement, cut).await
+}
+
+/// Admits the selected layouts before the child writes an edge, references owners or publishes a root.
+pub(crate) async fn require_placed_birth_layouts(
+    core: &WriterCore, home: HeadState, composed: &ComposedChild, filter: Option<&ForkFilter>,
+) -> Result<()> {
+    let Some(objects) = &core.options().row_deadline_store else { return Ok(()); };
+    let position = composed.cut.basis.version();
+    let placed_from = home.meta.shard_placement().mark_fold_state().placed_from();
+    if placed_from == 0 || position.0 < placed_from {
+        return Ok(());
+    }
+    let parent = core.options().database;
+    let home_log = match core.segment_log().seat() {
+        Some(seat) => seat.log.clone(),
+        None => core.owner_pool_resolver().ok_or_else(rtdb_log::no_writer)?.seat_pool().database(parent),
+    };
+    let memory = &core.options().memory;
+    let sources = fork_sources(core.unit_store().as_ref(), home, parent, Lsn(composed.at.0), composed.root, composed.cut).await?;
+    let Some(sources) = sources else {
+        let (pool, roots) = listing_roots(home_log).await?;
+        let index = RowDeadlineIndex::new(objects, memory, &pool, Db(parent));
+        placed_checkpoint(&index, roots, position, filter).await?;
+        return Ok(());
+    };
+    let logs = LogShardDatabases::over_reader(core, home_log.clone())?;
+    for listing in &sources.deadlines.listings {
+        let log = if listing.database == parent { home_log.clone() } else { logs.log_of(listing.database).await? };
+        let (pool, roots) = listing_roots(log).await?;
+        let index = RowDeadlineIndex::new(objects, memory, &pool, Db(listing.database));
+        let checkpoint = placed_checkpoint(&index, roots, position, filter).await?;
+        for carry in sources.recarries(listing.shard, checkpoint)? {
+            let log = if carry.giver == parent { home_log.clone() } else { logs.log_of(carry.giver).await? };
+            let (pool, roots) = listing_roots(log).await?;
+            let giver = RowDeadlineIndex::new(objects, memory, &pool, Db(carry.giver));
+            placed_checkpoint(&giver, roots, carry.at, filter).await?;
+        }
+    }
+    Ok(())
+}
+
+async fn placed_checkpoint(
+    index: &RowDeadlineIndex<'_>, roots: RowDeadlineRoots, at: Version, filter: Option<&ForkFilter>,
+) -> Result<Option<Version>> {
+    let Some((at, selected)) = index.reaction_cut(roots, at).await? else { return Ok(None); };
+    index.require_placed_reaction_layouts(selected, filter).await?;
+    Ok(Some(at))
+}
+
+/// The deadline roots of the database `database` as its log holds them now, and the pool they lie in.
+async fn listing_roots(log: DatabaseLog) -> Result<(Pool, RowDeadlineRoots)> {
+    let observed = log.head().await.map_err(log_error)?;
+    let roots = RowDeadlineRoots { slots: log.retained_deadline_slots(&observed).await.map_err(log_error)?, fired: None };
+    Ok((Pool::new(log.db.pool.name.as_str()), roots))
+}
 
 pub(super) async fn compose(
     home: HeadState, request: ForkDeadlineRequest<'_>,
@@ -22,14 +87,9 @@ pub(super) async fn compose(
     let child = Db(birth.database());
     let fork = birth.fork();
     let sources = match origin {
-        ForkDeadlineOrigin::Fork(cut) => {
-            let buffers = storage.buffers();
-            let retained = RegisteredRetainedRoot::require(
-                buffers.object_store().as_ref(), fork.parent, Lsn(fork.at), fork.root,
-            ).await?;
-            let placement = BirthPlacementVersion::from_root(home.catalog(), retained).await?;
-            BirthDeadlineSources::of_fork(home, fork.parent, placement, cut).await?
-        }
+        ForkDeadlineOrigin::Fork(cut) => fork_sources(
+            storage.buffers().object_store().as_ref(), home, fork.parent, Lsn(fork.at), fork.root, cut,
+        ).await?,
         ForkDeadlineOrigin::Loss { lost, successor } => {
             let sources = successor?;
             BirthDeadlineSources::of_successor(home, lost, sources.cut, &sources.owners).await?
@@ -94,7 +154,7 @@ impl Composition<'_> {
     async fn compose_birth_deadlines(
         &self, child: Db, root: &[u8], sources: &BirthDeadlineSources,
     ) -> Result<RowDeadlineRoots> {
-        use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex, RowSelector};
+        use rtdb_fold_persisted::row_deadlines::RowSelector;
         use rtdb_history::row_deadline::RowAddress;
 
         let storage = self.storage;
@@ -124,7 +184,7 @@ impl Composition<'_> {
         let birth = logkeeper_contract::root_digest(root);
         let mut acc = RowDeadlineRoots::default();
         for listing in &sources.deadlines.listings {
-            let (pool, roots) = self.listing_roots(listing.database).await?;
+            let (pool, roots) = listing_roots(self.logs.database(listing.database)).await?;
             let source = RowDeadlineIndex::new(objects, memory, &pool, Db(listing.database));
             let cells = RowSelector::Cells { ranges: &listing.share, home: listing.home, cell_of: &*cell_of };
             let rows = |row: &RowAddress| cells.selects(row) && selected(row);
@@ -141,7 +201,7 @@ impl Composition<'_> {
                 None => None,
             };
             for carry in sources.recarries(listing.shard, checkpoint)? {
-                let (giver_pool, giver_roots) = self.listing_roots(carry.giver).await?;
+                let (giver_pool, giver_roots) = listing_roots(self.logs.database(carry.giver)).await?;
                 let giver = RowDeadlineIndex::new(objects, memory, &giver_pool, Db(carry.giver));
                 acc = target.stage_fork_reactions_into(acc, &giver, giver_roots, carry.at, birth, filter, &RowSelector::Rows(&holds)).await?;
             }
@@ -151,13 +211,5 @@ impl Composition<'_> {
             acc = target.stage_fork_reactions_into(acc, &source, roots, position, birth, filter, &RowSelector::Rows(&holds)).await?;
         }
         target.finish_fork_reactions(acc, position).await
-    }
-
-    /// The deadline roots of the database `database` as its log holds them now, and the pool they lie in.
-    async fn listing_roots(&self, database: uuid::Uuid) -> Result<(Pool, RowDeadlineRoots)> {
-        let log = self.logs.database(database);
-        let observed = log.head().await.map_err(log_error)?;
-        let roots = RowDeadlineRoots { slots: log.retained_deadline_slots(&observed).await.map_err(log_error)?, fired: None };
-        Ok((Pool::new(log.db.pool.name.as_str()), roots))
     }
 }

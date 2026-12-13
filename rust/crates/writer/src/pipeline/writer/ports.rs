@@ -91,6 +91,7 @@ pub(super) enum WriterControl {
         address: ReactionAddress, principal: rtdb_value::hash::Digest, guard: LaneGuard,
         reply: Reply<(KeySelector, Lane<WriterChangeCursor>)>,
     },
+    LookupReactionLayout { id: uuid::Uuid, principal: [u8; 32], reply: Reply<rtdb_tx::transact::LayoutRead> },
     ReactionLaneForFiring {
         firing: ReactionFiring,
         principal: rtdb_value::hash::Digest,
@@ -407,6 +408,9 @@ impl WriterControl {
             Self::OpenReactionLane { address, principal, guard, reply } => {
                 let result = db.open_reaction_lane(&address, principal, guard).await;
                 let _ = reply.send(result);
+            }
+            Self::LookupReactionLayout { id, principal, reply } => {
+                let _ = reply.send(db.lookup_reaction_layout(id, principal).await);
             }
             Self::ReactionLaneForFiring { firing, principal, reply } => {
                 let result = db.reaction_lane_for_firing(&firing, principal).await;
@@ -984,7 +988,11 @@ impl WriterHandle {
         self.call_control(|reply| WriterControl::OpenReactionLane { address, principal, guard, reply }).await
     }
 
-    /// Reads the current lane neighborhood from an exact, pending firing of this database.
+    pub async fn lookup_reaction_layout(&self, id: uuid::Uuid, principal: [u8; 32]) -> Result<rtdb_tx::transact::LayoutRead> {
+        self.call_control(|reply| WriterControl::LookupReactionLayout { id, principal, reply }).await
+    }
+
+    /// Reads the current lane from an exact, pending firing of this database.
     pub async fn reaction_lane_for_firing(
         &self, firing: ReactionFiring, principal: rtdb_value::hash::Digest,
     ) -> Result<ReactionLaneLookup<WriterChangeCursor>> {

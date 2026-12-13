@@ -607,6 +607,39 @@ entity EmbeddedKeyedFeedPage {
     page: EmbeddedTypedFeedPage
 }
 
+entity KeyedReactionLayout {
+    -- R74. One keyed enrollment owns one authenticated layout and charges one stock entry.
+    -- The count is a power of two from one through 256.
+    -- A lane owns one half-open range of width 2^32 divided by the count.
+    -- The unsigned hash divided by that width selects exactly one lane, with boundary hashes going right.
+    -- The initial layout generation is the enrollment decision and the initial frontier is its predecessor.
+    -- Place progress stores a contiguous layout-independent map of exclusive cursors on the finest grid.
+    -- Adjacent equal runs coalesce and the clipped layout has at most 256 windows.
+    -- Each lane's revision starts at the generation and changes only at an advance.
+    -- LookupReactionLayout requires the enroller and unrestricted read authority and opens the by-ID layout even before any matching posting.
+    -- Its sealed witness binds the database, incarnation, principal, unrestricted scope, enrollment, cut and layout.
+    -- A placed database admits only count one and has no layout witness or repartition.
+    generation: Integer
+    count: Integer
+}
+
+entity KeyedReactionFiring {
+    -- A keyed address binds table, enrollment, generation, canonical lane start and exact place within its database.
+    -- Exact lookup authenticates one pending UUID and the current layout and progress at the same deadline root.
+    -- Every certified placed custodian agrees on the full-domain lane, and exactly one holds its pending UUID.
+    -- An old address cannot open a current firing even while the old event remains physically pending.
+    -- One old wake converts at its exact place against the latest committed layout.
+    -- Each current lane seeks the newest posting after each window's own frontier, then takes the newest qualifying posting for that lane.
+    -- Conversion retires exactly that old slot and installs every necessary successor wake under the same CAS.
+    -- A current armed or fired-pending slot keeps its UUID when old debt coalesces into it.
+    -- An old firing stays discoverable from the durable fired index after notification until its exact slot retires.
+    -- Armed timers and bounded fired-index scans resume conversion without application writes or polling.
+    -- Every owed receipt has a current wake or a durable older wake that owes conversion at its place.
+    layout: KeyedReactionLayout
+    start_hash: Integer
+    revised_at: Integer
+}
+
 entity TypedFeedPage {
     -- R123 uses the page's delivered through cut after group and event bounds.
     -- A named place's receiving owner contributes its register once the delivered window reaches that tenure.

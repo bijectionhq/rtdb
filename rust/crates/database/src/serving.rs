@@ -1026,7 +1026,11 @@ impl HostedDatabase {
         self.serve(self.handle.writes.open_reaction_lane(address, principal, guard)).await
     }
 
-    /// Reads the lane neighborhood of a pending keyed reaction firing from the attached writer.
+    pub async fn lookup_reaction_layout(&self, id: uuid::Uuid, principal: [u8; 32]) -> Result<rtdb_tx::transact::LayoutRead> {
+        self.serve(self.handle.writes.lookup_reaction_layout(id, principal)).await
+    }
+
+    /// Reads the current lane of a pending keyed reaction firing from the attached writer.
     pub async fn reaction_lane_for_firing(
         &self, firing: rtdb_typed::submit::reaction::ReactionFiring, principal: rtdb_value::hash::Digest,
     ) -> Result<rtdb_typed::submit::reaction::ReactionLaneLookup<rtdb_typed::changes::WriterChangeCursor>> {

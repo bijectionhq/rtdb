@@ -85,7 +85,7 @@ impl KeyedObservations {
             for entry in selected.iter().filter(|entry| entry.interest.table.table_ref() == *table) {
                 let keyed = entry.interest.keyed().expect("selected keyed enrollments");
                 if entry.interest.members.as_ref().is_some_and(|members| !members.admits(place)) { continue; }
-                let Some(hash) = route.coordinate(keyed.key()).filter(|hash| keyed.range().contains(*hash)) else { continue; };
+                let Some(hash) = route.coordinate(keyed.key()) else { continue; };
                 let Some(address) = ReactionAddress::new(table.clone(), place, entry.interest.id) else { continue; };
                 let observation = observations.entry(address.clone()).or_insert_with(|| KeyedPlace {
                     address, principal: entry.principal, hashes: BTreeSet::new(),
@@ -96,17 +96,18 @@ impl KeyedObservations {
         (!observations.is_empty()).then(|| Self { at, places: observations.into_values().collect() })
     }
 
-    pub(super) async fn decide(&self, index: &RowDeadlineIndex<'_>, roots: RowDeadlineRoots) -> Result<ReactionDecision> {
+    pub(super) async fn stage(
+        &self, index: &RowDeadlineIndex<'_>, mut roots: RowDeadlineRoots,
+    ) -> Result<(RowDeadlineRoots, ReactionDecision)> {
         let mut decision = ReactionDecision::new(self.at);
         for place in &self.places {
-            let (_, partition) = index.reaction_lanes(roots, &place.address, place.principal, self.at).await?;
+            let (next, layout) = index.stage_reaction_observation(roots, &place.address, place.principal, self.at).await?;
+            roots = next;
             for &hash in &place.hashes {
-                if let Some(lane) = partition.covering(hash) {
-                    decision.observe(place.address.lane(lane.guard().start));
-                }
+                decision.observe(place.address.lane(layout.generation, layout.count.covering(hash).start()));
             }
         }
-        Ok(decision)
+        Ok((roots, decision))
     }
 }
 
@@ -134,10 +135,10 @@ mod tests {
     use rtdb_value::{cell::KeyHashRange, coord::Version, place::{Selector, row_key}, time::Interval};
 
     #[tokio::test]
-    async fn signed_hashes_coalesce_at_the_current_lane_addresses() {
+    async fn signed_hashes_materialize_first_progress_using_the_boundary_layout() {
         use rtdb_budget::memory::MemoryBudget;
         use rtdb_store::register::{Db, Pool, RegisterStore};
-        use rtdb_typed::changes::{KeySelector, lanes::{LaneCommit, LaneGuard}};
+        use rtdb_typed::changes::{KeySelector, lanes::LaneCount};
 
         let store = RegisterStore::in_memory();
         let memory = MemoryBudget::new(1 << 22);
@@ -145,20 +146,22 @@ mod tests {
         let index = RowDeadlineIndex::new(&store, &memory, &pool, Db(Uuid::from_u128(1)));
         let table = TableName::new("app", "jobs").unwrap();
         let id = Uuid::from_u128(2);
-        let parent = ReactionAddress::new(table.table_ref(), b"queue", id).unwrap();
+        let place = ReactionAddress::new(table.table_ref(), b"queue", id).unwrap();
         let principal = [3; 32];
-        let enrollment = ReactionInterest::new_keyed(id, table, None, KeySelector::RowId, KeyHashRange::new(0, 100).unwrap()).unwrap();
+        let count = LaneCount::try_from(2).unwrap();
+        let enrollment = ReactionInterest::new_keyed(id, table, None, KeySelector::RowId, LaneCount::ONE).unwrap();
         let roots = index.stage_reaction_enroll(RowDeadlineRoots::default(), principal, enrollment, Version(1)).await.unwrap();
-        let split = index.stage_reaction_lane(
-            roots, &parent, principal, LaneCommit::Split { lane: LaneGuard { start: 0, revised_at: Version(1) }, at_hash: 40 },
-            Version(3), crate::due::DueTarget::Unsharded, |_, _| Ok(None),
-        ).await.unwrap();
+        let boundary = Version(3);
+        let roots = index.stage_repartition(roots, principal, id, Version(1), count, boundary).await.unwrap();
+        let pivot = 1 << 31;
         let observations = KeyedObservations {
-            at: Version(4),
-            places: vec![KeyedPlace { address: parent.clone(), principal, hashes: [2, 3, 40, 90].into() }],
+            at: boundary,
+            places: vec![KeyedPlace { address: place.clone(), principal, hashes: [0, pivot - 1, pivot, u32::MAX].into() }],
         };
-        let decided = observations.decide(&index, split.roots).await.unwrap();
-        assert_eq!(decided.slots().keys().cloned().collect::<BTreeSet<_>>(), BTreeSet::from([parent.lane(0), parent.lane(40)]));
+        let (progress, decided) = observations.stage(&index, roots).await.unwrap();
+        assert_ne!(progress, roots);
+        assert_eq!(decided.slots().keys().cloned().collect::<BTreeSet<_>>(),
+            BTreeSet::from([place.lane(boundary, 0), place.lane(boundary, pivot)]));
     }
 
     #[test]

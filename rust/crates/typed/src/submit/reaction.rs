@@ -5,7 +5,7 @@ use rtdb_value::{
     cell::KeyHashRange,
     coord::Version,
     id::TableRef,
-    error::{Anomaly, BusyKind, ConflictKind, ForbiddenKind, IncorrectKind, Kind, Result},
+    error::{Anomaly, BusyKind, ConflictKind, ForbiddenKind, IncorrectKind, Kind, Result, UnsupportedKind},
     hash::Digest,
     labels::ReaderScope,
     place::Selector,
@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
-    changes::{DeclaredReactionKey, KeySelector, WriterChangeCursor, lanes::{Lane, LaneCommit, LanePartition}},
+    changes::{DeclaredReactionKey, KeySelector, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneCount, LaneProgress, Layout, stale_layout}},
     model::{MAX_KEY_BYTES, TableDef, TableName, declared_identifier},
 };
 
@@ -40,14 +40,61 @@ pub fn require_read_scope(scope: Option<&ReaderScope>) -> Result<()> {
 }
 
 /// The charged principal and the first version the interest can observe.
-#[derive(Clone)]
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 pub struct AdmittedInterest {
     pub principal: Digest,
     pub interest: ReactionInterest,
     pub enrolled_at: Version,
+    layout_generation: Option<Version>,
 }
 
 impl AdmittedInterest {
+    pub fn new(principal: Digest, interest: ReactionInterest, enrolled_at: Version) -> Self {
+        let layout_generation = interest.keyed().map(|_| enrolled_at);
+        Self { principal, interest, enrolled_at, layout_generation }
+    }
+
+    pub fn layout(&self) -> Option<Layout> {
+        self.interest.keyed().zip(self.layout_generation).map(|(keyed, generation)| {
+            Layout { generation, count: keyed.lane_count() }
+        })
+    }
+
+    pub fn check(&self) -> Result<()> {
+        self.interest.check()?;
+        if self.interest.keyed().is_some() != self.layout_generation.is_some()
+            || self.layout_generation.is_some_and(|generation| generation < self.enrolled_at || generation == Version(0))
+        {
+            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
+                "The enrollment does not have a valid keyed layout generation"));
+        }
+        Ok(())
+    }
+
+    pub fn reopen(&mut self, generation: Version) {
+        if let Some(current) = &mut self.layout_generation {
+            *current = generation;
+        }
+    }
+
+    pub fn repartition(&mut self, principal: Digest, expected: Version, count: LaneCount, at: Version) -> Result<()> {
+        self.require_principal(principal)?;
+        let Some(keyed) = &mut self.interest.keyed else {
+            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
+                "Repartition requires a keyed enrollment"));
+        };
+        if self.layout_generation != Some(expected) {
+            return Err(stale_layout());
+        }
+        if count == keyed.count || at <= expected {
+            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
+                "Repartition must change the lane count at a later ordered version"));
+        }
+        keyed.count = count;
+        self.layout_generation = Some(at);
+        Ok(())
+    }
+
     pub fn require_principal(&self, principal: Digest) -> Result<()> {
         require_enroller(self.principal, principal)
     }
@@ -55,6 +102,13 @@ impl AdmittedInterest {
     pub fn check_retry(&self, principal: Digest, interest: &ReactionInterest) -> Result<()> {
         self.require_principal(principal)?;
         if self.interest != *interest {
+            if let (Some(prior), Some(requested)) = (self.interest.keyed(), interest.keyed())
+                && prior.key == requested.key && self.interest.table == interest.table
+                && self.interest.members == interest.members
+            {
+                return Err(Anomaly::from_code(Kind::Conflict(ConflictKind::Conflict).code(),
+                    "Use Repartition to change a keyed reaction's lane count"));
+            }
             return Err(interest_conflict());
         }
         Ok(())
@@ -87,13 +141,13 @@ pub struct ReactionInterest {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct KeyedReaction {
     key: KeySelector,
-    range: KeyHashRange,
+    count: LaneCount,
 }
 
 impl KeyedReaction {
     pub fn key(&self) -> &KeySelector { &self.key }
 
-    pub fn range(&self) -> KeyHashRange { self.range }
+    pub fn lane_count(&self) -> LaneCount { self.count }
 }
 
 /// Distinct column names protected by the enrollments at an ordered predecessor.
@@ -141,13 +195,20 @@ impl ReactionInterest {
         Ok(interest)
     }
 
-    pub fn new_keyed(id: Uuid, table: TableName, members: Option<Selector>, key: KeySelector, range: KeyHashRange) -> Result<Self> {
-        let interest = Self { id, table, members, range: None, keyed: Some(KeyedReaction { key, range }) };
+    pub fn new_keyed(id: Uuid, table: TableName, members: Option<Selector>, key: KeySelector, count: LaneCount) -> Result<Self> {
+        let interest = Self { id, table, members, range: None, keyed: Some(KeyedReaction { key, count }) };
         interest.check()?;
         Ok(interest)
     }
 
     pub fn keyed(&self) -> Option<&KeyedReaction> { self.keyed.as_ref() }
+
+    pub fn require_placed_admission(&self) -> Result<()> {
+        if self.keyed().is_some_and(|keyed| keyed.lane_count() != LaneCount::ONE) {
+            return Err(placed_layout_unsupported());
+        }
+        Ok(())
+    }
 
     /// Ordered enrollment is admitted only by a writer that can also publish the keyed dues.
     pub fn require_ordinary_custody(&self) -> Result<()> {
@@ -174,7 +235,7 @@ impl ReactionInterest {
         }
         if let Some(keyed) = &self.keyed {
             if self.range.is_some() {
-                return Err(invalid("An enrollment cannot have both an ordered reaction range and a keyed lane range"));
+                return Err(invalid("An enrollment cannot have both an ordered reaction range and a keyed layout"));
             }
             if let KeySelector::DeclaredColumn(column) = &keyed.key
                 && !declared_identifier(column)
@@ -203,7 +264,7 @@ pub struct ReactionAddress(RowAddress);
 
 impl ReactionAddress {
     const PREFIX: [u8; 2] = u16::MAX.to_be_bytes();
-    const LANE_PREFIX: [u8; 2] = (u16::MAX - 1).to_be_bytes();
+    const LANE_PREFIX: [u8; 2] = 0xfffdu16.to_be_bytes();
 
     pub fn new(table: TableRef, place: &[u8], interest: Uuid) -> Option<Self> {
         if place.is_empty() || place.len() > MAX_KEY_BYTES || interest.is_nil() { return None; }
@@ -224,30 +285,38 @@ impl ReactionAddress {
         key
     }
 
-    pub fn lane(&self, start: u32) -> Self {
+    pub fn layout_prefix(interest: Uuid, generation: Version) -> Vec<u8> {
+        let mut key = Self::lane_prefix(interest);
+        key.extend_from_slice(&generation.0.to_be_bytes());
+        key
+    }
+
+    pub fn lane(&self, generation: Version, start: u32) -> Self {
         let (place, interest) = Self::parts(&self.0.row_key).expect("a reaction address has a place and interest");
-        let mut row_key = Self::lane_prefix(interest);
+        let mut row_key = Self::layout_prefix(interest, generation);
         row_key.extend_from_slice(&start.to_be_bytes());
         row_key.extend_from_slice(place);
         Self(RowAddress { table: self.0.table.clone(), row_key })
     }
 
-    pub fn lane_start(row_key: &[u8]) -> Option<u32> {
-        let (_, tail) = row_key.strip_prefix(Self::LANE_PREFIX.as_slice())?.split_at_checked(16)?;
-        let (start, _) = tail.split_at_checked(4)?;
-        Self::parts(row_key)?;
-        Some(u32::from_be_bytes(start.try_into().ok()?))
+    pub fn lane_parts(row_key: &[u8]) -> Option<(&[u8], Uuid, Version, u32)> {
+        let (id, tail) = row_key.strip_prefix(Self::LANE_PREFIX.as_slice())?.split_at_checked(16)?;
+        let (generation, tail) = tail.split_at_checked(8)?;
+        let (start, place) = tail.split_at_checked(4)?;
+        let generation = Version(u64::from_be_bytes(generation.try_into().ok()?));
+        let start = u32::from_be_bytes(start.try_into().ok()?);
+        let id = reaction_id(id)?;
+        (generation != Version(0) && !place.is_empty() && place.len() <= MAX_KEY_BYTES)
+            .then_some((place, id, generation, start))
     }
 
     pub fn parts(row_key: &[u8]) -> Option<(&[u8], Uuid)> {
-        let (id, place) = if let Some(key) = row_key.strip_prefix(Self::PREFIX.as_slice()) {
-            key.split_at_checked(16)?
-        } else {
-            let (id, lane) = row_key.strip_prefix(Self::LANE_PREFIX.as_slice())?.split_at_checked(16)?;
-            (id, lane.get(4..)?)
-        };
-        let interest = reaction_id(id)?;
-        (!place.is_empty() && place.len() <= MAX_KEY_BYTES).then_some((place, interest))
+        if let Some(key) = row_key.strip_prefix(Self::PREFIX.as_slice()) {
+            let (id, place) = key.split_at_checked(16)?;
+            let id = reaction_id(id)?;
+            return (!place.is_empty() && place.len() <= MAX_KEY_BYTES).then_some((place, id));
+        }
+        Self::lane_parts(row_key).map(|(place, id, _, _)| (place, id))
     }
 
     pub fn row(&self) -> &RowAddress { &self.0 }
@@ -260,62 +329,31 @@ impl ReactionAddress {
 /// A keyed slot address and the particular firing that must still occupy it.
 pub struct ReactionFiring {
     address: ReactionAddress,
+    generation: Version,
     start: u32,
     event: Uuid,
 }
 
-/// One pending lane and its immediate neighbors, read together with their deadline slots.
 #[derive(Debug)]
 pub struct ReactionLaneLookup<C> {
     pub key: KeySelector,
     pub lane: Lane<C>,
-    pub previous: Option<ReactionLaneNeighbor<C>>,
-    pub next: Option<ReactionLaneNeighbor<C>>,
-}
-
-#[derive(Debug)]
-pub struct ReactionLaneNeighbor<C> {
-    pub lane: Lane<C>,
-    pub owes_work: bool,
-}
-
-/// The partition view used to read the neighboring slots from the same root.
-pub struct ReactionLaneNeighborhood<'a, C> {
-    lane: &'a Lane<C>,
-    neighbors: [Option<&'a Lane<C>>; 2],
-}
-
-impl<C: Copy + Ord> ReactionLaneNeighborhood<'_, C> {
-    pub fn neighbor_starts(&self) -> [Option<u32>; 2] {
-        self.neighbors.map(|lane| lane.map(|lane| lane.range().start()))
-    }
-
-    pub fn with_slots(self, key: KeySelector, slots: [Option<Slot>; 2]) -> ReactionLaneLookup<C> {
-        let neighbor = |lane: Option<&Lane<C>>, slot: Option<Slot>| {
-            lane.map(|lane| ReactionLaneNeighbor { lane: lane.clone(), owes_work: slot.is_some() })
-        };
-        let [previous, next] = self.neighbors;
-        let [previous_slot, next_slot] = slots;
-        ReactionLaneLookup {
-            key,
-            lane: self.lane.clone(),
-            previous: neighbor(previous, previous_slot),
-            next: neighbor(next, next_slot),
-        }
-    }
 }
 
 impl ReactionFiring {
     pub fn new(table: TableRef, row_key: &[u8], event: Uuid) -> Option<Self> {
         if event.is_nil() { return None; }
-        let start = ReactionAddress::lane_start(row_key)?;
-        let (place, reaction) = ReactionAddress::parts(row_key)?;
-        Some(Self { address: ReactionAddress::new(table, place, reaction)?, start, event })
+        let (place, reaction, generation, start) = ReactionAddress::lane_parts(row_key)?;
+        Some(Self { address: ReactionAddress::new(table, place, reaction)?, generation, start, event })
     }
 
     pub fn address(&self) -> &ReactionAddress { &self.address }
 
-    pub fn lane_address(&self) -> ReactionAddress { self.address.lane(self.start) }
+    pub fn generation(&self) -> Version { self.generation }
+
+    pub fn event(&self) -> Uuid { self.event }
+
+    pub fn lane_address(&self) -> ReactionAddress { self.address.lane(self.generation, self.start) }
 
     pub fn is_pending(&self, slot: Option<Slot>) -> bool {
         slot.is_some_and(|slot| slot.is_pending_event(self.event))
@@ -325,11 +363,9 @@ impl ReactionFiring {
         self.is_pending(slot).then_some(()).ok_or_else(firing_not_pending)
     }
 
-    pub fn neighborhood<'a, C: Copy + Ord>(
-        &self, partition: &'a LanePartition<C>,
-    ) -> Result<ReactionLaneNeighborhood<'a, C>> {
-        let lane = partition.lane(self.start).ok_or_else(firing_not_pending)?;
-        Ok(ReactionLaneNeighborhood { lane, neighbors: partition.neighbors(self.start) })
+    pub fn current_lane<C: Copy + Ord>(&self, layout: Layout, progress: &LaneProgress<C>) -> Result<Lane<C>> {
+        (layout.generation == self.generation).then(|| progress.lane(layout, self.start)).flatten()
+            .ok_or_else(firing_not_pending)
     }
 }
 
@@ -345,6 +381,7 @@ pub enum ReactionMutation {
     Withdraw(Uuid),
     Advance { interest: Uuid, place: Vec<u8>, event: Uuid, through: Version },
     Lane(ReactionLaneMutation),
+    Repartition { id: Uuid, expected_generation: Version, lane_count: LaneCount },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -358,8 +395,16 @@ impl ReactionMutation {
     pub fn id(&self) -> Uuid {
         match self {
             Self::Enroll(interest) => interest.id,
-            Self::Withdraw(id) | Self::Advance { interest: id, .. } => *id,
+            Self::Withdraw(id) | Self::Advance { interest: id, .. } | Self::Repartition { id, .. } => *id,
             Self::Lane(lane) => lane.reaction,
+        }
+    }
+
+    pub fn require_placed_admission(&self) -> Result<()> {
+        match self {
+            Self::Repartition { .. } => Err(placed_layout_unsupported()),
+            Self::Enroll(interest) => interest.require_placed_admission(),
+            Self::Withdraw(_) | Self::Advance { .. } | Self::Lane(_) => Ok(()),
         }
     }
 
@@ -367,18 +412,18 @@ impl ReactionMutation {
         let valid = match self {
             Self::Enroll(interest) => return interest.check(),
             Self::Withdraw(id) => !id.is_nil(),
+            Self::Repartition { id, expected_generation, .. } => !id.is_nil() && *expected_generation != Version(0),
             Self::Advance { interest, place, event, .. } =>
                 !interest.is_nil() && !event.is_nil() && !place.is_empty() && place.len() <= MAX_KEY_BYTES,
             Self::Lane(edit) => {
-                let guarded = match edit.commit {
-                    LaneCommit::Advance { lane, firing, through } =>
-                        lane.revised_at != Version(0) && !firing.is_nil()
-                            && (through.version() != Version(0) || through.receipt().is_none()),
-                    LaneCommit::Split { lane, at_hash } => lane.revised_at != Version(0) && lane.start < at_hash,
-                    LaneCommit::Merge { left, right } =>
-                        left.start < right.start && left.revised_at != Version(0) && right.revised_at != Version(0),
+                let (lane, firing) = edit.commit.firing();
+                let cursor_valid = match edit.commit {
+                    LaneCommit::Advance { through, .. } => through.version() != Version(0) || through.receipt().is_none(),
+                    LaneCommit::CheckFiring { .. } => true,
                 };
-                !edit.reaction.is_nil() && !edit.place.is_empty() && edit.place.len() <= MAX_KEY_BYTES && guarded
+                !edit.reaction.is_nil() && !edit.place.is_empty() && edit.place.len() <= MAX_KEY_BYTES
+                    && lane.layout_generation != Version(0) && lane.revised_at >= lane.layout_generation
+                    && !firing.is_nil() && cursor_valid
             }
         };
         if !valid {
@@ -386,4 +431,25 @@ impl ReactionMutation {
         }
         Ok(())
     }
+}
+
+fn placed_layout_unsupported() -> Anomaly {
+    Anomaly::from_code(Kind::Unsupported(UnsupportedKind::Unsupported).code(),
+        "Placed databases require a single keyed reaction lane and do not support Repartition")
+}
+
+/// Check both request arms before ordering or storing any mutation.
+pub fn require_admission<'a>(ops: impl IntoIterator<Item = &'a super::Mutation>, placed: bool, publication: bool) -> Result<()> {
+    for op in ops {
+        let super::Mutation::Reaction(edit) = op else { continue; };
+        edit.check()?;
+        if placed {
+            edit.require_placed_admission()?;
+        }
+        if !publication && matches!(edit, ReactionMutation::Repartition { .. }) {
+            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
+                "Repartition requires a selected Publish or PublishPages arm"));
+        }
+    }
+    Ok(())
 }

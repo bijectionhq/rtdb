@@ -100,6 +100,7 @@ pub enum DueKind {
     PinExpiry,
     RegisterDisposal,
     RowDeadline,
+    ReactionConversion,
     /// `row_expiry/<db>` wakes a parked database for its writer's expiry sweep.
     RowExpiry,
     /// `after_erase/<issuer>.<follow-up>`: a follow-up an erase of the issuer owes, router retirement or kept-total
@@ -112,10 +113,10 @@ pub enum DueKind {
 }
 
 impl DueKind {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::Orphan, Self::Awake, Self::Unbound, Self::Fork, Self::ForkStaging, Self::ForkEdge, Self::Dispose, Self::Fence, Self::Erasure,
         Self::Collect, Self::Maintenance, Self::Sweep, Self::PinExpiry, Self::RegisterDisposal, Self::RowDeadline,
-        Self::RowExpiry, Self::AfterErase, Self::ScopeJob, Self::IndexExpiry,
+        Self::RowExpiry, Self::AfterErase, Self::ScopeJob, Self::IndexExpiry, Self::ReactionConversion,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -136,6 +137,7 @@ impl DueKind {
             Self::PinExpiry => "pin_expiry",
             Self::RegisterDisposal => "register_disposal",
             Self::RowDeadline => "row_deadline",
+            Self::ReactionConversion => "reaction_conversion",
             Self::RowExpiry => "row_expiry",
             Self::AfterErase => "after_erase",
             Self::ScopeJob => "scope_job",
@@ -152,7 +154,7 @@ impl DueKind {
     fn follows_database(self) -> bool {
         match self {
             Self::Erasure | Self::Collect | Self::Maintenance | Self::Sweep | Self::PinExpiry
-            | Self::RowDeadline | Self::RowExpiry | Self::AfterErase | Self::ScopeJob | Self::IndexExpiry => true,
+            | Self::RowDeadline | Self::ReactionConversion | Self::RowExpiry | Self::AfterErase | Self::ScopeJob | Self::IndexExpiry => true,
             Self::Orphan | Self::Fence | Self::Awake | Self::Unbound | Self::Fork | Self::ForkStaging
             | Self::ForkEdge | Self::Dispose | Self::RegisterDisposal => false,
         }
@@ -160,7 +162,7 @@ impl DueKind {
 
     /// For these invitations the subject's token is part of the obligation's identity.
     fn keeps_id_when_retimed(self) -> bool {
-        matches!(self, Self::RegisterDisposal | Self::RowDeadline
+        matches!(self, Self::RegisterDisposal | Self::RowDeadline | Self::ReactionConversion
             | Self::AfterErase | Self::ScopeJob | Self::Maintenance | Self::IndexExpiry)
     }
 }
@@ -260,6 +262,21 @@ impl DueMarker {
         Self { pool, at, kind, id: format!("{segment:032x}") }
     }
 
+    pub(crate) fn reaction_conversion(pool: Pool, db: Db, enrollment: uuid::Uuid, generation: rtdb_value::coord::Version) -> Self {
+        Self { pool, at: 0, kind: DueKind::ReactionConversion, id: format!("{db}.{}-{:016x}", enrollment.simple(), generation.0) }
+    }
+
+    pub(crate) fn reaction_conversion_subject(&self) -> Option<(Db, uuid::Uuid, rtdb_value::coord::Version)> {
+        if self.kind != DueKind::ReactionConversion { return None; }
+        let (_, token) = self.id.split_once('.')?;
+        let (enrollment, generation) = token.split_once('-')?;
+        if !hex_token(enrollment, 32) || !hex_token(generation, 16) { return None; }
+        let enrollment = uuid::Uuid::try_parse(enrollment).ok()?;
+        let generation = u64::from_str_radix(generation, 16).ok()?;
+        (!enrollment.is_nil() && generation != 0)
+            .then_some((self.db()?, enrollment, rtdb_value::coord::Version(generation)))
+    }
+
     pub fn of_row_deadline(pool: Pool, db: Db, row: &rtdb_fold_persisted::row_deadlines::RowDeadlineTimer) -> Self {
         Self { pool, at: pacing_millis(row.at_micros), kind: DueKind::RowDeadline, id: format!("{db}-{}", row.event_id.simple()) }
     }
@@ -324,6 +341,7 @@ impl DueMarker {
         let kind = DueKind::parse(kind)?;
         let marker = Self { pool: pool.clone(), at: at.parse().ok()?, kind, id };
         if marker.kind == DueKind::RowDeadline { marker.row_deadline_subject()?; }
+        if marker.kind == DueKind::ReactionConversion { marker.reaction_conversion_subject()?; }
         if marker.kind == DueKind::AfterErase && !marker.is_after_erase() { return None; }
         if marker.kind == DueKind::ScopeJob && !marker.is_scope_job() { return None; }
         if marker.kind == DueKind::IndexExpiry && !token.is_some_and(|token|
@@ -653,7 +671,7 @@ fn armed_occurrence(index: &MarkerIndex, marker: &DueMarker, item: &str, body: &
     let untokened = marker.id == marker.subject();
     index.iter()
         .filter_map(|(key, entry)| Some((key, entry, DueMarker::from_index(&marker.pool, marker.subject(), key)?)))
-        .find(|(_, entry, armed)| armed.kind == marker.kind && ((matches!(marker.kind, DueKind::AfterErase | DueKind::ScopeJob | DueKind::Maintenance | DueKind::IndexExpiry) && armed.id == marker.id)
+        .find(|(_, entry, armed)| armed.kind == marker.kind && ((matches!(marker.kind, DueKind::AfterErase | DueKind::ScopeJob | DueKind::Maintenance | DueKind::IndexExpiry | DueKind::ReactionConversion) && armed.id == marker.id)
             || (untokened && entry.body.deadline == body.deadline)))
         .map(|(key, _, armed)| (key.clone(), armed))
 }

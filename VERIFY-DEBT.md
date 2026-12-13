@@ -6068,3 +6068,25 @@ Rust regressions are written and remain unrun under resume item 31.
 ## Head register H10 staging reach and erasure catalog reads
 
 - Run `cargo test --locked -p rtdb-fold-persisted --lib staging_reach_opens_the_directory_without_opening_other_registers`, `cargo test --locked -p rtdb-erasure --lib collection`, and the retained-root and shared-reach shell mutants.
+## impl-kf — fixed keyed-reaction fan-out
+
+Implementation only under owner items 31 and 33. The following commands and recaptures are unrun.
+
+- `cargo test --locked -p rtdb-typed changes::lanes`
+- `cargo test --locked -p rtdb-tx reaction_mutations_round_trip_in_the_canonical_request`
+- `cargo test --locked -p rtdb-tx a_declared_reaction_key_refuses`
+- `cargo test --locked -p rtdb-fold-persisted row_deadlines::lanes::tests`
+- `cargo test --locked -p rtdb-fold-persisted never_placed_open_admits_the_pinned_schema_identities`
+- `cargo test --locked -p rtdb-embedded embedded_fixed_fanout`
+- `cargo test --locked -p rtdb-embedded keyed_lane_pages_preserve_unequal_frontiers_after_repartition`
+- `cargo test --locked -p rtdb-writer never_placed_declared_enrollment_indexes_and_wakes_its_own_committing_put`
+- `cargo test --locked -p rtdb-writer a_never_placed_lane_reservation_rejects_a_superseded_firing_before_its_revision`
+- `cargo test --locked -p rtdb-shard placed_lane_lookup_joins_the_exact_firing_and_agreed_full_domain_progress`
+- `cargo test --locked -p rtdb-adapter-api typed::changes::keyed`
+- `cargo test --locked -p rtdb-adapter-api retired_wire`
+- `cargo test --locked -p rtdb-wire error_codec`
+- Run the R74 targeted source mutation selftests, and the Lean, Verus and ConcurrentServing controls in the owner qualification phase.
+- Recapture staged bytes and manifest digests, retry and canonical request goldens, root/checkpoint bytes, and never-placed frame and receipt goldens from the coordinated TxBatch baseline.
+- `cargo test --locked -p rtdb-host --features hosted --test flight both_publication_verbs_commit_keyed_layout_and_program_head_at_one_cut`
+- `cargo test --locked -p rtdb-shard first_place_refuses_multiple_keyed_lanes_without_changing_custody`
+- The fold-persisted lane group includes the placed birth cut, filtered inheritance, exact sweep rediscovery and bounded pre-Place wake selection.

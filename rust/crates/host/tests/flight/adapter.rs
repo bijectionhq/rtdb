@@ -2343,6 +2343,134 @@ use rtdb_adapter_server::data::service::DataRoutes;
     }
 
     #[tokio::test]
+    async fn both_publication_verbs_commit_keyed_layout_and_program_head_at_one_cut() {
+        use std::sync::atomic::{AtomicI64, Ordering};
+        use proto::reaction_edit::{Edit, Enroll, EnrollKeyed, Repartition};
+        use rtdb_cell::due_runner::CellDueReporter;
+        use rtdb_store::register::Pool;
+
+        let running = start().await;
+        let time = Arc::new(AtomicI64::new(100));
+        let cell = HostedCell::new(Arc::new({
+            let time = Arc::clone(&time);
+            move || Timestamp(time.fetch_add(20, Ordering::SeqCst))
+        }));
+        cell.create(DATABASE).await;
+        let registers = crate::fixtures::cell::registers();
+        let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
+            ports.row_deadline_store = Some(registers.shared().objects().clone());
+            ports.due_reporter = Some(CellDueReporter::new(registers.clone(), Pool::new("pool"), "reaction-test"));
+        }));
+        let seat = Seat::new(logs.writer(DATABASE, 1).await.unwrap());
+        let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))));
+        let epoch = serving.placed().adapter_writer(&tokio_util::sync::CancellationToken::new()).await.unwrap().epoch;
+        let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();
+        running.node.attach_hosted(
+            "tenant".into(), serving, AttachmentAt { database: DATABASE, version: 1, segment: 1 }, permit,
+        ).await.unwrap();
+
+        let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
+        let database_id: Bytes = DATABASE.as_bytes().to_vec().into();
+        let id: Bytes = Uuid::from_u128(74).as_bytes().to_vec().into();
+        let reaction = |edit| proto::mutation::Op::Reaction(proto::ReactionEdit { edit: Some(edit) });
+        let define = proto::mutation::Op::Define(rtdb_adapter_api::typed::definition_to_wire(&definition(), None));
+        let enroll = reaction(Edit::EnrollKeyed(EnrollKeyed {
+            enrollment: Some(Enroll { id: id.clone(), table: Some(table()), members: None, range: None }),
+            key: Some(proto::ChangeKeySelector { by: Some(proto::change_key_selector::By::RowId(proto::Empty {})) }),
+            lane_count: Some(1),
+        }));
+        assert!(matches!(send(&mut client, submit(1, vec![define, enroll], vec![])).await, submit_reply::Outcome::Applied(_)));
+
+        let lookup = || proto::LookupReactionLayoutRequest {
+            database: "tenant".into(), database_id: database_id.clone(), id: id.clone(), writer_epoch: Some(epoch),
+        };
+        let request = client.request(lookup());
+        let initial = client.client.lookup_reaction_layout(request).await.unwrap().into_inner();
+        assert_eq!(initial.lane_count, Some(1));
+        assert_eq!(initial.layout_generation, initial.cut.as_ref().map(|cut| cut.position));
+        assert_eq!(count(&mut client, None).await, 0);
+
+        let target = |retry| proto::PublicationTarget {
+            database: "tenant".into(), database_id: database_id.clone(), writer_epoch: Some(epoch),
+            publication_key: vec![retry; 16].into(), expected_incarnation: None,
+        };
+        let stage = |retry, part| proto::AdmitPublicationPartRequest {
+            target: Some(target(retry)), part_name: Bytes::from_static(b"program"),
+            cell: Some(proto::PublicationCell { location: Some(proto::publication_cell::Location::Home(proto::Empty {})) }),
+            part: Some(part), ..Default::default()
+        };
+        let program = |retry, name, witness| {
+            let new = Row { units: Default::default(), ..row(name, b"") };
+            let write = puts(retry, &[new]);
+            proto::PublicationPart {
+                guards: vec![proto::Guard { guard: Some(proto::guard::Guard::Witnessed(witness)), ..Default::default() }],
+                mutations: write.mutations, rows: write.rows, ..Default::default()
+            }
+        };
+        let repartition = |expected_generation, lane_count| proto::Mutation {
+            op: Some(reaction(Edit::Repartition(Repartition { id: id.clone(), expected_generation, lane_count: Some(lane_count) }))),
+            bound_debits: Vec::new(),
+        };
+
+        let request = client.request(stage(2, program(2, b"stale-program", initial.witness.clone())));
+        let stale = client.client.admit_publication_part(request).await.unwrap().into_inner();
+        let mut first = program(3, b"unary-program", initial.witness.clone());
+        first.mutations.push(repartition(initial.layout_generation, 2));
+        let request = client.request(stage(3, first));
+        let first = client.client.admit_publication_part(request).await.unwrap().into_inner();
+        let request = client.request(lookup());
+        let before = client.client.lookup_reaction_layout(request).await.unwrap().into_inner();
+        assert_eq!(before.layout_generation, initial.layout_generation);
+        assert_eq!(count(&mut client, None).await, 0);
+        let publish = proto::PublishRequest { target: Some(target(3)), manifest: first.manifest, ..Default::default() };
+        let request = client.request(publish.clone());
+        let Some(submit_reply::Outcome::Applied(applied)) = client.client.publish(request).await.unwrap().into_inner().outcome else {
+            panic!("expected an applied unary publication");
+        };
+        let unary_cut = applied.cut.unwrap();
+        let request = client.request(publish);
+        assert!(matches!(client.client.publish(request).await.unwrap().into_inner().outcome,
+            Some(submit_reply::Outcome::Applied(applied)) if applied.cut.as_ref() == Some(&unary_cut)));
+        let request = client.request(lookup());
+        let second = client.client.lookup_reaction_layout(request).await.unwrap().into_inner();
+        assert_eq!(second.layout_generation, Some(unary_cut.position));
+        assert_eq!(second.lane_count, Some(2));
+        assert_eq!(count(&mut client, Some(unary_cut.position)).await, 1);
+
+        let request = client.request(proto::PublishRequest { target: Some(target(2)), manifest: stale.manifest, ..Default::default() });
+        let reply = client.client.publish(request).await.unwrap().into_inner();
+        assert!(matches!(reply.outcome, Some(submit_reply::Outcome::Refusal(refused))
+            if matches!(refused.reason, Some(Reason::AssertFailed(failed)) if failed.guard_index == Some(0))));
+        assert_eq!(count(&mut client, None).await, 1);
+
+        let request = client.request(stage(4, program(4, b"paged-program", second.witness)));
+        let staged = client.client.admit_publication_part(request).await.unwrap().into_inner();
+        let request = client.request(lookup());
+        let before = client.client.lookup_reaction_layout(request).await.unwrap().into_inner();
+        assert_eq!(before.layout_generation, second.layout_generation);
+        assert_eq!(count(&mut client, None).await, 1);
+        let publish = proto::PublishRequest {
+            target: Some(target(4)), manifest: staged.manifest,
+            terminal: Some(proto::PublicationPart { mutations: vec![repartition(second.layout_generation, 4)], ..Default::default() }),
+            ..Default::default()
+        };
+        let request = client.request(publish.clone());
+        let mut pages = client.client.publish_pages(request).await.unwrap().into_inner();
+        let reply = pages.message().await.unwrap().unwrap();
+        let commitment = reply.commitment.unwrap();
+        rtdb_adapter_api::evidence::publication::check_request(&commitment, &publish).unwrap();
+        let decoded = rtdb_adapter_api::evidence::publication::open(&commitment, reply.payload, None).unwrap();
+        let Some(submit_reply::Outcome::Applied(applied)) = decoded.outcome else { panic!("expected an applied paged publication"); };
+        let paged_cut = applied.cut.unwrap();
+        let request = client.request(lookup());
+        let current = client.client.lookup_reaction_layout(request).await.unwrap().into_inner();
+        assert_eq!(current.layout_generation, Some(paged_cut.position));
+        assert_eq!(current.lane_count, Some(4));
+        assert_eq!(count(&mut client, Some(paged_cut.position)).await, 2);
+        running.stop().await;
+    }
+
+    #[tokio::test]
     async fn staged_publication_stays_invisible_and_retries_publish_and_abandon_over_grpc() {
         use std::{num::{NonZeroU32, NonZeroU64}, sync::atomic::{AtomicI64, Ordering}};
         use rtdb_typed::reservation::{ChargingLimits, StockLimit};

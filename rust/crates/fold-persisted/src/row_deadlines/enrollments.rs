@@ -4,13 +4,12 @@ use rtdb_format::cow_page::RootRef;
 use rtdb_history::row_deadline::{RowAddress, RowRange, Slots, table_prefix};
 use rtdb_log::deadline::RowDeadlineRoots;
 use rtdb_store::register::{decode_envelope, encode_envelope};
-use rtdb_typed::{changes::KeySelector, submit::reaction::{MAX_DATABASE_INTERESTS, ReactionAddress, ReactionInterest, require_stock}};
+use rtdb_typed::{changes::{KeySelector, lanes::{LaneCount, Layout}}, submit::reaction::{MAX_DATABASE_INTERESTS, ReactionAddress, ReactionInterest, require_stock}};
 use rtdb_value::{
     coord::Version,
-    error::Result,
+    error::{Anomaly, ConflictKind, Kind, Result},
     id::TableRef,
 };
-use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{RowDeadlineIndex, cow_tree, invalid, prefix_keys, strictly_after};
@@ -19,44 +18,33 @@ const BY_ID: u8 = 5;
 const BY_TABLE: u8 = 6;
 const OWNER_STOCK: u8 = 7;
 const DATABASE_STOCK: u8 = 8;
-const FORMAT: u32 = 7;
+const STOCK_FORMAT: u32 = 7;
+const ENROLLMENT_FORMAT: u32 = 9;
 
-/// The principal and enrollment version persisted in a deadline root.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub struct ReactionEnrollment {
-    pub principal: [u8; 32],
-    pub interest: ReactionInterest,
-    pub enrolled_at: Version,
-}
-
-impl From<ReactionEnrollment> for rtdb_typed::submit::reaction::AdmittedInterest {
-    fn from(entry: ReactionEnrollment) -> Self {
-        Self { principal: entry.principal, interest: entry.interest, enrolled_at: entry.enrolled_at }
-    }
-}
-
-impl ReactionEnrollment {
-    pub fn require_principal(&self, principal: [u8; 32]) -> Result<()> {
-        rtdb_typed::submit::reaction::require_enroller(self.principal, principal)
-    }
-}
+pub use rtdb_typed::submit::reaction::AdmittedInterest as ReactionEnrollment;
 
 impl RowDeadlineIndex<'_> {
     /// Reads the enrollments of one table without visiting other tables or any duty slots.
     pub async fn reaction_interests(&self, roots: RowDeadlineRoots, table: &TableRef) -> Result<Vec<ReactionEnrollment>> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(Vec::new()); };
-        let mut enrollments = Vec::new();
+        let mut selected = Vec::new();
         cow_tree::visit(&self.pages, &root, prefix_keys(table_key(table)), &|_| true, self.memory, |row| {
-            let enrollment: ReactionEnrollment = decode_envelope(FORMAT, &row.value)?;
-            if enrollment.interest.table.table_ref() != *table
-                || row.key != selection_key(table, enrollment.interest.id)
-            {
-                return Err(invalid("The reaction enrollment differs from its selector key"));
+            let id: Uuid = decode_envelope(ENROLLMENT_FORMAT, &row.value)?;
+            if row.key != selection_key(table, id) {
+                return Err(invalid("The reaction selection differs from its address"));
             }
-            enrollment.interest.check()?;
-            enrollments.push(enrollment);
+            selected.push(id);
             Ok(true)
         }).await?;
+        let mut enrollments = Vec::with_capacity(selected.len());
+        for id in selected {
+            let enrollment = self.enrollment_at(Some(&root), id).await?
+                .ok_or_else(|| invalid("The selected reaction enrollment is absent"))?;
+            if enrollment.interest.table.table_ref() != *table {
+                return Err(invalid("The reaction enrollment differs from its selected table"));
+            }
+            enrollments.push(enrollment);
+        }
         Ok(enrollments)
     }
 
@@ -75,11 +63,11 @@ impl RowDeadlineIndex<'_> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(Vec::new()); };
         let mut enrollments = Vec::new();
         cow_tree::visit(&self.pages, &root, prefix_keys(vec![BY_ID]), &|_| true, self.memory, |row| {
-            let enrollment: ReactionEnrollment = decode_envelope(FORMAT, &row.value)?;
+            let enrollment: ReactionEnrollment = decode_envelope(ENROLLMENT_FORMAT, &row.value)?;
             if row.key != id_key(enrollment.interest.id) || enrollments.len() >= MAX_DATABASE_INTERESTS as usize {
                 return Err(invalid("The reaction registry differs from its admitted stock"));
             }
-            enrollment.interest.check()?;
+            enrollment.check()?;
             enrollments.push(enrollment);
             Ok(true)
         }).await?;
@@ -96,20 +84,66 @@ impl RowDeadlineIndex<'_> {
     pub async fn stage_reaction_enroll(
         &self, roots: RowDeadlineRoots, principal: [u8; 32], interest: ReactionInterest, at: Version,
     ) -> Result<RowDeadlineRoots> {
-        interest.check()?;
+        self.stage_admitted_reaction(roots, ReactionEnrollment::new(principal, interest, at)).await
+    }
+
+    pub(super) async fn stage_admitted_reaction(
+        &self, roots: RowDeadlineRoots, enrollment: ReactionEnrollment,
+    ) -> Result<RowDeadlineRoots> {
+        enrollment.check()?;
         let root = self.pages.root(roots.slots).await?;
-        if let Some(prior) = self.enrollment_at(root.as_ref(), interest.id).await? {
-            prior.require_principal(principal)?;
-            if prior.interest != interest { return Err(rtdb_typed::submit::reaction::interest_conflict()); }
+        if let Some(prior) = self.enrollment_at(root.as_ref(), enrollment.interest.id).await? {
+            prior.check_retry(enrollment.principal, &enrollment.interest)?;
             return Ok(roots);
         }
-        let stock = self.reaction_stock(root.as_ref(), principal).await?;
+        let stock = self.reaction_stock(root.as_ref(), enrollment.principal).await?;
         require_stock(stock.owner, stock.database)?;
-        let enrollment = ReactionEnrollment { principal, interest, enrolled_at: at };
-        self.stage_enrollment(roots, root.as_ref(), &enrollment, Some(&enrollment), Stock {
+        self.stage_enrollment(roots, root.as_ref(), &enrollment, true, Stock {
             owner: stock.owner + 1,
             database: stock.database + 1,
         }).await
+    }
+
+    /// Layout authority is the by-ID enrollment at this root, even before a place has posted.
+    pub async fn reaction_layout(&self, roots: RowDeadlineRoots, id: Uuid, principal: [u8; 32]) -> Result<Layout> {
+        let entry = self.reaction_enrollment(roots, id).await?.ok_or_else(absent)?;
+        entry.require_principal(principal)?;
+        entry.layout().ok_or_else(absent)
+    }
+
+    pub async fn require_placed_reaction_layouts(
+        &self, roots: RowDeadlineRoots, filter: Option<&rtdb_history::fork_filter::ForkFilter>,
+    ) -> Result<()> {
+        for entry in self.reaction_enrollments(roots).await? {
+            if filter.is_none_or(|filter| entry.interest.intersects(filter)) {
+                entry.interest.require_placed_admission()?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Replace the by-ID layout without opening any place progress or deadline slot.
+    pub async fn stage_repartition(
+        &self, roots: RowDeadlineRoots, principal: [u8; 32], id: Uuid, expected: Version, count: LaneCount, at: Version,
+    ) -> Result<RowDeadlineRoots> {
+        let root = self.pages.root(roots.slots).await?;
+        let mut entry = self.enrollment_at(root.as_ref(), id).await?.ok_or_else(absent)?;
+        entry.repartition(principal, expected, count, at)?;
+        self.write_reaction_layouts(roots, [entry]).await
+    }
+
+    pub(super) async fn write_reaction_layouts(
+        &self, roots: RowDeadlineRoots, entries: impl IntoIterator<Item = ReactionEnrollment>,
+    ) -> Result<RowDeadlineRoots> {
+        let mut edits = BTreeMap::new();
+        for entry in entries {
+            entry.check()?;
+            edits.insert(id_key(entry.interest.id), Some(encode_envelope(ENROLLMENT_FORMAT, &entry)?));
+        }
+        if edits.is_empty() { return Ok(roots); }
+        let base = self.pages.root(roots.slots).await?;
+        let slots = self.apply(roots.slots, base.as_ref(), edits).await?;
+        Ok(RowDeadlineRoots { slots, ..roots })
     }
 
     /// Returns the enrollment whose custody slots must end in the caller's same append.
@@ -123,7 +157,7 @@ impl RowDeadlineIndex<'_> {
         if stock.owner == 0 || stock.database == 0 {
             return Err(invalid("A reaction enrollment was absent from its quota stock"));
         }
-        let next = self.stage_enrollment(roots, root.as_ref(), &enrollment, None, Stock {
+        let next = self.stage_enrollment(roots, root.as_ref(), &enrollment, false, Stock {
             owner: stock.owner - 1,
             database: stock.database - 1,
         }).await?;
@@ -174,37 +208,38 @@ impl RowDeadlineIndex<'_> {
     }
 
     async fn enrollment_at(&self, root: Option<&RootRef>, id: Uuid) -> Result<Option<ReactionEnrollment>> {
-        let enrollment: Option<ReactionEnrollment> = self.reaction_value(root, id_key(id)).await?;
+        let enrollment: Option<ReactionEnrollment> = self.reaction_value(root, id_key(id), ENROLLMENT_FORMAT).await?;
         if enrollment.as_ref().is_some_and(|entry| entry.interest.id != id) {
             return Err(invalid("The reaction enrollment differs from its id key"));
         }
-        if let Some(entry) = &enrollment { entry.interest.check()?; }
+        if let Some(entry) = &enrollment { entry.check()?; }
         Ok(enrollment)
     }
 
-    async fn reaction_value<T: serde::de::DeserializeOwned>(&self, root: Option<&RootRef>, key: Vec<u8>) -> Result<Option<T>> {
+    async fn reaction_value<T: serde::de::DeserializeOwned>(&self, root: Option<&RootRef>, key: Vec<u8>, format: u32) -> Result<Option<T>> {
         let Some(root) = root else { return Ok(None); };
         let rows = cow_tree::scan(&self.pages, root, key.clone()..strictly_after(key), self.memory).await?;
-        rows.first().map(|row| decode_envelope(FORMAT, &row.value)).transpose()
+        rows.first().map(|row| decode_envelope(format, &row.value)).transpose()
     }
 
     async fn reaction_stock(&self, root: Option<&RootRef>, principal: [u8; 32]) -> Result<Stock> {
         Ok(Stock {
-            owner: self.reaction_value(root, owner_key(principal)).await?.unwrap_or(0),
-            database: self.reaction_value(root, vec![DATABASE_STOCK]).await?.unwrap_or(0),
+            owner: self.reaction_value(root, owner_key(principal), STOCK_FORMAT).await?.unwrap_or(0),
+            database: self.reaction_value(root, vec![DATABASE_STOCK], STOCK_FORMAT).await?.unwrap_or(0),
         })
     }
 
     async fn stage_enrollment(
         &self, roots: RowDeadlineRoots, root: Option<&RootRef>, old_or_new: &ReactionEnrollment,
-        next: Option<&ReactionEnrollment>, stock: Stock,
+        admit: bool, stock: Stock,
     ) -> Result<RowDeadlineRoots> {
         let table = old_or_new.interest.table.table_ref();
         let id = old_or_new.interest.id;
-        let value = next.map(|entry| encode_envelope(FORMAT, entry)).transpose()?;
+        let value = admit.then(|| encode_envelope(ENROLLMENT_FORMAT, old_or_new)).transpose()?;
+        let selected = admit.then(|| encode_envelope(ENROLLMENT_FORMAT, &id)).transpose()?;
         let edits = BTreeMap::from([
-            (id_key(id), value.clone()),
-            (selection_key(&table, id), value),
+            (id_key(id), value),
+            (selection_key(&table, id), selected),
             (owner_key(old_or_new.principal), stock_value(stock.owner)?),
             (vec![DATABASE_STOCK], stock_value(stock.database)?),
         ]);
@@ -213,13 +248,17 @@ impl RowDeadlineIndex<'_> {
     }
 }
 
+fn absent() -> Anomaly {
+    Anomaly::from_code(Kind::Conflict(ConflictKind::Conflict).code(), "The keyed reaction enrollment is absent")
+}
+
 struct Stock {
     owner: u32,
     database: u32,
 }
 
 fn stock_value(count: u32) -> Result<Option<Vec<u8>>> {
-    (count != 0).then(|| encode_envelope(FORMAT, &count)).transpose()
+    (count != 0).then(|| encode_envelope(STOCK_FORMAT, &count)).transpose()
 }
 
 fn id_key(id: Uuid) -> Vec<u8> {

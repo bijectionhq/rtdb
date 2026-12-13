@@ -6,8 +6,8 @@
       ],
       "require": {
         "a fire records its fired index entry before the head CAS that publishes it": "registers\\.fired_dues\\(\\)\\.record\\(pool, &FiredDue \\{ db, timer: due\\.clone\\(\\) \\}\\)\\.await\\?;\\s+match log\\.publish_row_deadline_fire\\(observed, next\\)\\.await",
-        "a pool move indexes the destination's pending fires before it adopts the head": "destination\\.visit_fired\\(roots\\.fired, RowRange \\{ table: None, start: b\\\"\\\", end: None \\}, None, \\|fired\\| \\{[\\s\\S]*?\\}\\)\\.await\\?;\\s+registers\\.fired_dues\\(\\)\\.reconcile\\(to, db, &pending\\)\\.await\\n\\}",
-        "a parked restore re-indexes the restored pending fires": "let pending = rtdb_fold_persisted::row_deadlines::pending_timers\\(&slots\\);\\s+registers\\.fired_dues\\(\\)\\.reconcile\\(pool, db, &pending\\)\\.await"
+        "a pool move indexes the destination's pending fires before it adopts the head": "destination\\.visit_fired\\(roots\\.fired, RowRange \\{ table: None, start: b\\\"\\\", end: None \\}, None, \\|fired\\| \\{[\\s\\S]*?\\}\\)\\.await\\?;\\s+arm_conversion_sweeps\\(registers, to, db, &destination, roots, armed_by\\)\\.await\\?;\\s+registers\\.fired_dues\\(\\)\\.reconcile\\(to, db, &pending\\)\\.await\\n\\}",
+        "a parked restore re-indexes the restored pending fires": "let pending = rtdb_fold_persisted::row_deadlines::pending_timers\\(&slots\\);\\s+arm_conversion_sweeps\\(registers, pool, db, &index, roots, armed_by\\)\\.await\\?;\\s+registers\\.fired_dues\\(\\)\\.reconcile\\(pool, db, &pending\\)\\.await"
       }
     },
     {

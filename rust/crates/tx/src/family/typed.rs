@@ -810,7 +810,7 @@ pub(super) fn stage_lease_of(lease: Option<proto::TypedStageLease>) -> Result<St
 }
 
 fn reaction(edit: &rtdb_typed::submit::reaction::ReactionMutation) -> proto::ReactionEdit {
-    use proto::reaction_edit::{Advance, Edit, Enroll, EnrollKeyed, KeyHashRange, Places, Withdraw, enroll::Members, enroll_keyed::By};
+    use proto::reaction_edit::{Advance, Edit, Enroll, EnrollKeyed, KeyHashRange, Places, Repartition, Withdraw, enroll::Members, enroll_keyed::By};
     use rtdb_typed::{changes::KeySelector, submit::reaction::ReactionMutation};
     use rtdb_value::place::Selector;
 
@@ -828,7 +828,7 @@ fn reaction(edit: &rtdb_typed::submit::reaction::ReactionMutation) -> proto::Rea
             match interest.keyed() {
                 None => Edit::Enroll(enrollment),
                 Some(keyed) => Edit::EnrollKeyed(EnrollKeyed {
-                    enrollment: Some(enrollment), lane_range: Some(range(keyed.range())),
+                    enrollment: Some(enrollment), lane_count: Some(keyed.lane_count().get()),
                     by: Some(match keyed.key() {
                         KeySelector::RowId => By::RowId(proto::Empty {}),
                         KeySelector::DeclaredColumn(column) => By::DeclaredColumn(column.clone()),
@@ -841,6 +841,9 @@ fn reaction(edit: &rtdb_typed::submit::reaction::ReactionMutation) -> proto::Rea
             id: Some(interest.as_bytes().to_vec()), place: Some(place.clone()),
             event_id: Some(event.as_bytes().to_vec()), through: Some(through.0),
         }),
+        ReactionMutation::Repartition { id, expected_generation, lane_count } => Edit::Repartition(Repartition {
+            id: Some(id.as_bytes().to_vec()), expected_generation: Some(expected_generation.0), lane_count: Some(lane_count.get()),
+        }),
         ReactionMutation::Lane(edit) => Edit::Lane(reaction_lane(edit)),
     };
     proto::ReactionEdit { edit: Some(edit) }
@@ -849,7 +852,7 @@ fn reaction(edit: &rtdb_typed::submit::reaction::ReactionMutation) -> proto::Rea
 fn reaction_of(wire: proto::ReactionEdit) -> Result<rtdb_typed::submit::reaction::ReactionMutation> {
     use proto::reaction_edit::{Edit, Enroll, enroll::Members, enroll_keyed::By};
     use rtdb_value::cell::KeyHashRange;
-    use rtdb_typed::{changes::KeySelector, submit::reaction::{ReactionInterest, ReactionMutation}};
+    use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, submit::reaction::{ReactionInterest, ReactionMutation}};
     use rtdb_value::{coord::Version, place::Selector};
 
     let id = |bytes| Ok::<_, rtdb_value::error::Anomaly>(uuid::Uuid::from_bytes(array(required(bytes, "reaction id")?, "reaction id")?));
@@ -875,12 +878,17 @@ fn reaction_of(wire: proto::ReactionEdit) -> Result<rtdb_typed::submit::reaction
                 By::DeclaredColumn(column) => KeySelector::DeclaredColumn(column),
             };
             ReactionMutation::Enroll(ReactionInterest::new_keyed(id(interest)?, table_name_of(table)?, members(places)?,
-                key, range(required(enroll.lane_range, "a keyed reaction range")?)?)?)
+                key, LaneCount::try_from(required(enroll.lane_count, "a keyed reaction lane count")?)?)?)
         }
         Edit::Withdraw(withdraw) => ReactionMutation::Withdraw(id(withdraw.id)?),
         Edit::Advance(advance) => ReactionMutation::Advance {
             interest: id(advance.id)?, place: required(advance.place, "a reaction member place")?,
             event: id(advance.event_id)?, through: Version(required(advance.through, "a reaction cursor position")?),
+        },
+        Edit::Repartition(repartition) => ReactionMutation::Repartition {
+            id: id(repartition.id)?,
+            expected_generation: Version(required(repartition.expected_generation, "the expected layout generation")?),
+            lane_count: LaneCount::try_from(required(repartition.lane_count, "a keyed reaction lane count")?)?,
         },
         Edit::Lane(lane) => ReactionMutation::Lane(reaction_lane_of(lane)?),
     };
@@ -889,18 +897,21 @@ fn reaction_of(wire: proto::ReactionEdit) -> Result<rtdb_typed::submit::reaction
 }
 
 fn reaction_lane(edit: &rtdb_typed::submit::reaction::ReactionLaneMutation) -> proto::reaction_edit::Lane {
-    use proto::reaction_edit::{Lane, lane::{Advance, Cursor, Edit, Guard, Merge, Split}};
+    use proto::reaction_edit::{Lane, lane::{Advance, CheckFiring, Cursor, Edit, Guard}};
     use rtdb_typed::changes::lanes::{LaneCommit, LaneGuard};
 
-    let guard = |lane: LaneGuard| Some(Guard { start: Some(lane.start), revised_at: Some(lane.revised_at.0) });
+    let guard = |lane: LaneGuard| Some(Guard {
+        start: Some(lane.start), revised_at: Some(lane.revised_at.0), layout_generation: Some(lane.layout_generation.0),
+    });
     let encoded = match edit.commit {
         LaneCommit::Advance { lane, firing, through } => Edit::Advance(Advance {
             lane: guard(lane), event_id: Some(firing.as_bytes().to_vec()), through: Some(Cursor {
                 version: Some(through.version().0), receipt: through.receipt().map(|receipt| receipt.to_vec()),
             }),
         }),
-        LaneCommit::Split { lane, at_hash } => Edit::Split(Split { lane: guard(lane), at_hash: Some(at_hash) }),
-        LaneCommit::Merge { left, right } => Edit::Merge(Merge { left: guard(left), right: guard(right) }),
+        LaneCommit::CheckFiring { lane, firing } => Edit::CheckFiring(CheckFiring {
+            lane: guard(lane), event_id: Some(firing.as_bytes().to_vec()),
+        }),
     };
     Lane { reaction: Some(edit.reaction.as_bytes().to_vec()), place: Some(edit.place.clone()), edit: Some(encoded) }
 }
@@ -913,7 +924,11 @@ fn reaction_lane_of(wire: proto::reaction_edit::Lane) -> Result<rtdb_typed::subm
     let id = |bytes| Ok::<_, rtdb_value::error::Anomaly>(uuid::Uuid::from_bytes(array(required(bytes, "reaction id")?, "reaction id")?));
     let guard = |wire: Option<Guard>| -> Result<LaneGuard> {
         let wire = required(wire, "lane guard")?;
-        Ok(LaneGuard { start: required(wire.start, "lane start")?, revised_at: Version(required(wire.revised_at, "lane revision")?) })
+        Ok(LaneGuard {
+            start: required(wire.start, "lane start")?,
+            layout_generation: Version(required(wire.layout_generation, "layout generation")?),
+            revised_at: Version(required(wire.revised_at, "lane revision")?),
+        })
     };
     let commit = match required(wire.edit, "lane edit")? {
         Edit::Advance(advance) => {
@@ -925,8 +940,7 @@ fn reaction_lane_of(wire: proto::reaction_edit::Lane) -> Result<rtdb_typed::subm
             };
             LaneCommit::Advance { lane: guard(advance.lane)?, firing: id(advance.event_id)?, through }
         }
-        Edit::Split(split) => LaneCommit::Split { lane: guard(split.lane)?, at_hash: required(split.at_hash, "lane split coordinate")? },
-        Edit::Merge(merge) => LaneCommit::Merge { left: guard(merge.left)?, right: guard(merge.right)? },
+        Edit::CheckFiring(check) => LaneCommit::CheckFiring { lane: guard(check.lane)?, firing: id(check.event_id)? },
     };
     Ok(ReactionLaneMutation { reaction: id(wire.reaction)?, place: required(wire.place, "lane member place")?, commit })
 }
@@ -944,7 +958,7 @@ fn canonical_lane_advance_keeps_the_guard_firing_and_receipt() {
         reaction: uuid::Uuid::from_u128(1),
         place: b"queue".to_vec(),
         commit: LaneCommit::Advance {
-            lane: LaneGuard { start: 17, revised_at: Version(2) },
+            lane: LaneGuard { start: 17, layout_generation: Version(1), revised_at: Version(2) },
             firing: uuid::Uuid::from_u128(3),
             through: WriterChangeCursor::event(Version(4), [5; 32]),
         },
@@ -2005,7 +2019,7 @@ mod tests {
     #[test]
     fn reaction_mutations_round_trip_in_the_canonical_request() {
         use rtdb_value::cell::KeyHashRange;
-        use rtdb_typed::{changes::KeySelector, submit::reaction::{ReactionInterest, ReactionMutation}};
+        use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, submit::reaction::{ReactionInterest, ReactionMutation}};
         use rtdb_value::{coord::Version, place::Selector};
         let id = uuid::Uuid::from_u128(73);
         let edits = [
@@ -2013,7 +2027,8 @@ mod tests {
                 Some(Selector::Family(b"orders".to_vec())), KeyHashRange::new(1, 1 << 32)).unwrap()),
             ReactionMutation::Enroll(ReactionInterest::new_keyed(id, TableName::new("app", "jobs").unwrap(),
                 Some(Selector::Family(b"orders".to_vec())), KeySelector::DeclaredColumn("tenant".into()),
-                KeyHashRange::new(5, 1 << 32).unwrap()).unwrap()),
+                LaneCount::try_from(16).unwrap()).unwrap()),
+            ReactionMutation::Repartition { id, expected_generation: Version(3), lane_count: LaneCount::ONE },
             ReactionMutation::Withdraw(id),
             ReactionMutation::Advance { interest: id, place: b"one".to_vec(), event: uuid::Uuid::from_u128(2), through: Version(8) },
         ];

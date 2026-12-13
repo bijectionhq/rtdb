@@ -15,6 +15,9 @@ use {
     rtdb_value::claim::ClaimRegion,
     rtdb_format::SystemColumn,
 };
+mod reaction_layout;
+pub use reaction_layout::{LayoutRead, seal_layout_read};
+
 mod valid_time;
 pub use valid_time::{ValidTime, ValidTimeBound};
 use prost::Message as _;
@@ -124,6 +127,12 @@ impl std::fmt::Debug for GuardOpening {
     }
 }
 
+#[derive(Clone, Debug)]
+pub(crate) enum OpenedWitness {
+    Derived(rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>),
+    ReactionLayout(reaction_layout::LayoutWitness),
+}
+
 /// An `rtdb.data.v1` typed-table submission carried as its own typed arm on [`GuardedWrite`],
 /// separate from ordinary row/catalog operations.
 #[derive(Clone, Debug)]
@@ -160,7 +169,7 @@ pub struct AdapterSubmission {
     /// Opened by the writer's token key port. Canonical request bytes contain
     /// the received seals and exclude this request-local evidence.
     pub(crate) guard_opening: Option<GuardOpening>,
-    pub(crate) witnesses: std::collections::BTreeMap<Vec<u8>, Result<rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>>>,
+    pub(crate) witnesses: std::collections::BTreeMap<Vec<u8>, Result<OpenedWitness>>,
     pub(crate) answers: std::collections::BTreeMap<(Vec<u8>, [u8; 32]), Result<rtdb_typed::recorded_answer::RecordedAnswer>>,
     /// Witnessed guards already judged over every owner's part at the ordered predecessor (SHARD-v2 R43), which the
     /// decision takes in place of evaluating the witness at its own head. Request-local, excluded from canonical bytes.
@@ -414,7 +423,12 @@ async fn open_adapter_guards(
     for guard in guards {
         match guard {
             Guard::Witnessed { sealed } if !adapter.witnesses.contains_key(sealed) => {
-                let opened = tokens::open_derived_witness(database, keys, sealed).await;
+                let opened = match tokens::open_derived_witness(database, keys, sealed).await {
+                    Ok(witness) => Ok(OpenedWitness::Derived(witness)),
+                    Err(error) if error.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness)) =>
+                        reaction_layout::LayoutWitness::open(database, keys, sealed).await.map(OpenedWitness::ReactionLayout),
+                    Err(error) => Err(error),
+                };
                 if let Some(work) = &adapter.work { work.witness_checked(); }
                 adapter.witnesses.insert(sealed.clone(), opened);
             }
@@ -432,6 +446,13 @@ async fn open_adapter_guards(
 }
 
 impl GuardedWrite {
+    pub fn require_reaction_admission(&self, placed: bool) -> Result<()> {
+        if let Some(adapter) = &self.adapter {
+            adapter.submit.require_reaction_admission(placed, adapter.publication_manifest.is_some())?;
+        }
+        Ok(())
+    }
+
     /// Bind an admitted structured stamp to a typed decision and its canonical retries.
     pub fn with_custody_edep(mut self, cover: Option<u64>) -> Result<Self> {
         self.adapter.as_mut().ok_or_else(invalid_record)?.custody_edep = cover;
@@ -730,7 +751,10 @@ impl GuardedWrite {
 
     /// The authenticated witness for this seal, if it opened.
     pub fn opened_witness(&self, sealed: &[u8]) -> Option<&rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>> {
-        self.adapter.as_ref()?.witnesses.get(sealed)?.as_ref().ok()
+        match self.adapter.as_ref()?.witnesses.get(sealed)?.as_ref().ok()? {
+            OpenedWitness::Derived(witness) => Some(witness),
+            OpenedWitness::ReactionLayout(_) => None,
+        }
     }
 
     /// Records the owners' selection of the indexed guard `predicate` at basis `since`, which the decision takes in place of

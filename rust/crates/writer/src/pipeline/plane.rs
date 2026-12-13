@@ -428,6 +428,12 @@ pub trait Plane: Send + Sync + 'static {
         Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "The shard plane does not serve certified fork composition"))
     }
 
+    /// Admits the selected placed fork's inherited keyed layouts before registering child custody.
+    async fn admit_placed_fork_layouts(
+        &self, core: &WriterCore, composed: &crate::ComposedChild,
+        filter: Option<&rtdb_history::fork_filter::ForkFilter>,
+    ) -> Result<()>;
+
     /// The fork point of a database of more than one shard at `from` (SHARD-v2 R60 S1, P1 §4): every owner flushed to its root at or
     /// above the cut on the version line and its last adopted `Place`, and home's root of roots published listing them, its root
     /// object written on its checkpoint. What a retained root, a fork point and a fork root read at N > 1, where home's writer is the
@@ -609,6 +615,10 @@ impl Plane for NoPlane {
     async fn compose_fork(
         &self, _: &mut WriterCore, _: Uuid, _: rtdb_fold_persisted::persisted::history::ForkFrom,
     ) -> Result<crate::pipeline::fork::placed::ComposedChild> { Err(unsupported()) }
+
+    async fn admit_placed_fork_layouts(
+        &self, _: &WriterCore, _: &crate::ComposedChild, _: Option<&rtdb_history::fork_filter::ForkFilter>,
+    ) -> Result<()> { Err(unsupported()) }
     async fn fork_point(
         &self, _: &mut WriterCore, _: rtdb_fold_persisted::persisted::history::ForkFrom,
     ) -> Result<crate::pipeline::fork::placed::ShardedPoint> { Err(unsupported()) }

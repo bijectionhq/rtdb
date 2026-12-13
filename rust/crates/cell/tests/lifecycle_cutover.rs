@@ -885,6 +885,15 @@ struct RecordingPoolWork {
 
 #[async_trait]
 impl rtdb_cell::due_runner::PoolDueWork for RecordingPoolWork {
+    async fn convert_reaction_due(&self, _: Db, _: &rtdb_cell::due::RowDeadlineDue) -> Result<bool> {
+        panic!("this fixture does not install keyed reaction custody")
+    }
+    async fn convert_reaction_firings(
+        &self, _: Db, _: Uuid, _: rtdb_value::coord::Version,
+    ) -> Result<rtdb_cell::due_runner::FireOutcome> {
+        panic!("this fixture does not install keyed reaction custody")
+    }
+
     async fn maintain(&self, db: Db, _work: &rtdb_cell::due_runner::MaintenanceWork) -> Result<rtdb_cell::due_runner::FireOutcome> {
         self.ops.lock().push(format!("maintain:{db}"));
         Ok(rtdb_cell::due_runner::FireOutcome::Done)

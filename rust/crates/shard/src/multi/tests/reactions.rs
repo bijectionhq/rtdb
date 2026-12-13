@@ -21,11 +21,7 @@ fn interest() -> uuid::Uuid { uuid::Uuid::from_u128(INTEREST) }
 
 /// The enrollment of every row of `lasting`, by `PRINCIPAL`, enrolled at `at`.
 fn enrollment(at: u64) -> ReactionEnrollment {
-    ReactionEnrollment {
-        principal: PRINCIPAL,
-        interest: ReactionInterest::new(interest(), lasting(), None, None).unwrap(),
-        enrolled_at: Version(at),
-    }
+    ReactionEnrollment::new(PRINCIPAL, ReactionInterest::new(interest(), lasting(), None, None).unwrap(), Version(at))
 }
 
 /// A database whose home writer holds `lasting` defined, its custody root holding the enrollment of every `lasting` row.
@@ -568,4 +564,26 @@ async fn rows_an_erase_ends_without_a_row_effect_wake_the_owner_s_custody_before
     home.note_erased(Version(6), Vec::new());
     home.publish_folded_expiries().await.unwrap();
     assert_eq!(database.log.reaction_slots(), slots, "an erase that ended no row here observes nothing");
+}
+
+#[tokio::test]
+async fn first_place_refuses_multiple_keyed_lanes_without_changing_custody() {
+    use rtdb_typed::changes::{KeySelector, lanes::LaneCount};
+    use rtdb_value::error::{Kind, UnsupportedKind};
+
+    let database = Database::new();
+    let enrollment = ReactionEnrollment::new(
+        PRINCIPAL,
+        ReactionInterest::new_keyed(interest(), lasting(), None, KeySelector::RowId, LaneCount::try_from(2).unwrap()).unwrap(),
+        Version(1),
+    );
+    database.log.adopt_reaction_enrollments(vec![enrollment.clone()]).await.unwrap();
+    let before = database.home.placement();
+    let error = database.home.place(vec![
+        rtdb_format::log_record::shard::PlaceRange::of_cells(1 << 62, 1 << 63),
+    ], ShardId(1), 1).await.unwrap_err();
+    assert!(error.is(&Kind::Unsupported(UnsupportedKind::Unsupported)));
+    assert_eq!(database.home.placement().version(), before.version());
+    assert_eq!(database.home.placement().ranges_of(ShardId(1)), before.ranges_of(ShardId(1)));
+    assert_eq!(database.log.reaction_enrollments().await.unwrap(), [enrollment]);
 }

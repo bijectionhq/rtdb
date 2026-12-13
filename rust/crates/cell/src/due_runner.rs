@@ -295,6 +295,10 @@ pub trait DueExecutor: Send + Sync {
     async fn reseat(&self, db: Db) -> Result<()>;
     async fn maintain(&self, db: Db, work: &MaintenanceWork) -> Result<FireOutcome>;
     async fn fire_row_deadline(&self, db: Db, row: &RowDeadlineDue) -> Result<()>;
+    async fn convert_reaction_firings(
+        &self, db: Db, enrollment: Uuid, generation: rtdb_value::coord::Version,
+    ) -> Result<FireOutcome>;
+
     /// Runs any generic pool-level or wake-based purpose (`Erase`, `Collect`, `App`, `Dispose`, ...).
     async fn run_purpose(&self, db: Db, purpose: &DuePurpose) -> Result<FireOutcome>;
     /// Retires a disposed database's cell registers, named by the `register_disposal` invitation this node's claim
@@ -694,6 +698,15 @@ impl std::fmt::Debug for CellDueReporter {
 }
 
 impl DueReporter for CellDueReporter {
+    fn arm_reaction_conversion(
+        &self, database: Uuid, enrollment: Uuid, generation: rtdb_value::coord::Version,
+    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+        Box::pin(async move {
+            let marker = DueMarker::reaction_conversion(self.pool.clone(), Db(database), enrollment, generation);
+            self.registers.timers().arm(&marker, &self.armed_by).await
+        })
+    }
+
     fn arm_index_stage_expiry(
         &self, database: Uuid, expiry: rtdb_typed::model::IndexStageExpiry,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {

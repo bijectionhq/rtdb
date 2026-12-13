@@ -1405,7 +1405,12 @@ entity DPrimeCopyAppend {
 -- Without a live receiver, a listing attests adoption only when its frontier is above the Place that gave the receiver custody.
 -- It verifies the owner tiling, physical database identities and completed adoptions at that cut under the current incarnation.
 -- Every sampled head must retain its register version through certification and retained-history admission, including changes to firing slots without a data version.
--- The lookup holds the oldest constituent frontier of its lane and neighbors over every owner of the authenticated placement trail or its adopted carrier.
+-- The lookup holds the oldest constituent frontier of the one full-domain lane over every owner of the authenticated placement trail or its adopted carrier.
+-- It authenticates an exact pending firing in a single active custodian and confirms the same enrolled layout and lane in every active custodian.
+-- Before first Place publishes placement, the selected enrollment registry has at most one lane per keyed interest.
+-- Before assigning other custodians, the seated single writer reconciles superseded keyed wake slots against the selected count-one layout.
+-- A placed child's authenticated birth cut checks the layouts selected from the holders and givers before registering the child's custody or publishing the birth.
+-- An inherited count above one refuses Unsupported with the layout intact.
 -- Before the first Place, Home alone holds that prefix of the receipt line.
 -- A receiver of any cell of a member carries the complete logical lane partition before Adopted, alongside the slot changes its custody handoff requires.
 -- A restore recarry publishes that partition under the restore's marker with the recovered custody slots.

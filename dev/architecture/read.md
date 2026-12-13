@@ -529,7 +529,17 @@ The owner's radix postings map each disjoint hash prefix to original feed positi
 The read uses the ordinary feed's image masking, authorization, page limits, and restore markers.
 Collection removes a posting with its history entry.
 Keyed pages carry their exclusive cursor as progress and make no whole-place coverage claim.
-A lane with unequal constituent frontiers after a merge seeks each hash range at its own cursor before merging the receipts.
+Fixed fan-out derives one to 256 equal half-open lanes over the unsigned 32-bit hash domain from the authenticated enrollment.
+Every place stores one canonical map of exclusive receipt frontiers, and each lane clips that map to its derived range.
+Repartition changes the layout generation and count in the same Publish decision as the Program head while preserving the map byte for byte.
+A lane with unequal constituent frontiers seeks each hash window at its own cursor before merging the receipts.
+LookupReactionLayout returns the enroller's layout and a witnessed guard from one committed root, including before the first posting.
+LookupReactionLane joins the exact pending UUID with the current generation, lane start, revision and frontiers.
+A sealed layout witness also guards an unchanged-count deployment.
+A stale old-generation firing is converted on demand at its exact place, including through the durable fired-index sweep.
+Conversion seeks each new window independently and coalesces into any current wake, preserving its event UUID.
+Restore preserves the selected count and exact surviving frontiers under the marker generation, and fork seeds the selected count at the child birth cut.
+Placed admission limits keyed custody to one full-domain lane.
 Its history pin covers the least advanced frontier, and the same expiry and warning behavior applies as on ordinary Changes.
 Each hosted typed row event carries a writer receipt with its commit cut and an opaque event key.
 The hosted owner point reader seeks a keyed lane's constituent windows in the owner postings and merges them in original receipt order.

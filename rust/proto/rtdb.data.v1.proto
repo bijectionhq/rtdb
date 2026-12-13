@@ -715,22 +715,31 @@ message LookupReactionLaneRequest {
 }
 
 message LookupReactionLaneReply {
-  message Neighbor {
-    ReactionLaneCursor cursor = 1;
-    // The neighbor has an armed or fired-pending reaction slot.
-    bool owes_work = 2;
-  }
-  // The pending slot, lane cursors and neighboring slots come from the same committed deadline root.
+  reserved 5, 6;
+  reserved "previous", "next";
+  // The pending slot and current lane come from the same committed deadline root.
   // Use this guard in a lane edit, which checks its revision again at ordering.
   ReactionLaneGuard guard = 1;
   CoordinateRange lane_range = 2;
   // Ordered, disjoint ranges tiling lane_range, each with its own exclusive cursor.
-  // Event positions here and in the neighboring cursors have interest 0.
+  // Event positions have interest 0.
   repeated ReactionLaneCursor.Window windows = 3;
   ChangeKeySelector key = 4;
-  // Immediate neighbors in the same reaction place, absent at the ends of the partition.
-  Neighbor previous = 5;
-  Neighbor next = 6;
+}
+
+// Returns one never-placed keyed enrollment's layout and its common-guard witness.
+message LookupReactionLayoutRequest {
+  string database = 1;
+  bytes database_id = 2;
+  optional uint64 writer_epoch = 3;
+  bytes id = 4;
+}
+
+message LookupReactionLayoutReply {
+  Cut cut = 1;
+  optional uint64 layout_generation = 2;
+  optional uint32 lane_count = 3;
+  bytes witness = 4;
 }
 
 // PendingRowDues is a unary Exact read with no Arrow rows. Its dues come in row order (table, then row key), each
@@ -910,7 +919,15 @@ message ReactionEdit {
   message EnrollKeyed {
     Enroll enrollment = 1;
     ChangeKeySelector key = 2;
-    CoordinateRange lane_range = 3;
+    reserved 3;
+    reserved "lane_range";
+    optional uint32 lane_count = 4;
+  }
+  // Select in Publish or PublishPages. This is the only reaction edit for its ID in that arm.
+  message Repartition {
+    bytes id = 1;
+    optional uint64 expected_generation = 2;
+    optional uint32 lane_count = 3;
   }
   oneof edit {
     Enroll enroll = 1;
@@ -918,6 +935,7 @@ message ReactionEdit {
     Advance advance = 3;
     EnrollKeyed enroll_keyed = 4;
     ReactionLaneEdit lane = 5;
+    Repartition repartition = 6;
   }
 }
 
@@ -935,6 +953,7 @@ message ReactionLaneGuard {
   // On restore this is the R60 marker's version, even when the start hash is unchanged.
   // On a fork the inherited lane opens under the child's birth version.
   optional uint64 revised_at = 2;
+  optional uint64 layout_generation = 3;
 }
 
 message ReactionLaneCursor {
@@ -959,20 +978,17 @@ message ReactionLaneEdit {
     bytes event_id = 2;
     ChangeCursor through = 3;
   }
-  message Split {
+  message CheckFiring {
     ReactionLaneGuard lane = 1;
-    optional uint32 at_hash = 2;
+    bytes event_id = 2;
   }
-  message Merge {
-    ReactionLaneGuard left = 1;
-    ReactionLaneGuard right = 2;
-  }
+  reserved 4, 5;
+  reserved "split", "merge";
   bytes reaction = 1;
   bytes place = 2;
   oneof edit {
     Advance advance = 3;
-    Split split = 4;
-    Merge merge = 5;
+    CheckFiring check_firing = 6;
   }
 }
 
@@ -4677,6 +4693,8 @@ message Refusal {
     // NOT_APPLIED: an endpoint admitted to Cell member networking must use native IPv6.
     Empty member_ipv4 = 137;
     Empty fusion_image_conflict = 138;
+    Empty key_column_changed = 142;
+    Empty layout_generation_stale = 143;
   }
   reserved 139;
   reserved "edep_floor_unwitnessed";
@@ -4744,6 +4762,7 @@ service Data {
   rpc SealedChanges(SealedChangesRequest) returns (SealedChangesReply);
   rpc SealedRead(SealedReadRequest) returns (SealedReadReply);
   rpc LookupReactionLane(LookupReactionLaneRequest) returns (LookupReactionLaneReply);
+  rpc LookupReactionLayout(LookupReactionLayoutRequest) returns (LookupReactionLayoutReply);
   rpc PendingRowDues(PendingRowDuesRequest) returns (PendingRowDuesReply);
   rpc PinFeed(PinFeedRequest) returns (PinFeedReply);
   rpc ReleaseFeedPin(ReleaseFeedPinRequest) returns (ReleaseFeedPinReply);
