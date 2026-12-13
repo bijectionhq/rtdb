@@ -27,7 +27,7 @@ pub(in crate::pipeline) struct Append {
 
 pub(in crate::pipeline) struct Authority {
     pub(super) db_log: SegmentLog,
-    pub(super) continuing_appender: Option<&'static dyn crate::plane::ContinuingAppender>,
+    pub(super) continuing_appender: Option<&'static dyn crate::runtime::ContinuingAppender>,
     pub(super) hold_gate: Option<Arc<HoldGate>>,
     pub(super) row_deadline_store: Option<RegisterStore>,
     pub(super) reaction_head: Option<rtdb_tx::transact::HeadState>,

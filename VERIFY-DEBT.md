@@ -6147,3 +6147,7 @@ Implementation only under owner items 31 and 33. The following commands and reca
 ## S2 anchored status
 
 - Run `cargo test --locked -p rtdb-shard --lib the_selected_writer_reads_receipts_from_their_current_anchor_owner` and the anchored receipt and owner handoff regressions.
+
+## S2 runtime carriers
+
+- Run the existing shard writer cursor-hold, continued Home appender, and registered loss-successor regressions against the relocated carrier types.

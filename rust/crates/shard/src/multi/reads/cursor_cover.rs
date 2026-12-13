@@ -17,9 +17,11 @@
 
 use rtdb_fold_persisted::persisted::history::basis_retired;
 use rtdb_value::{coord::Version, error::Result};
-use rtdb_writer::plane::CursorCover;
+use rtdb_writer::runtime::{CursorCover, CursorRetention};
 
 use crate::{Home, ShardReads, owner::reads::index_read::SectionSource, multi::sharded::Sharded};
+
+impl CursorRetention for crate::PinnedCut {}
 
 impl Sharded {
     /// [`ShardReads::cover_cursor`] over this runtime's own readers and home.

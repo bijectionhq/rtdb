@@ -29,126 +29,16 @@ use uuid::Uuid;
 
 use super::{WriterCore, writer::{Origin, SealJob}};
 use super::turns::TurnAuthority;
-use crate::reclaim::{ShardEvidence, WriterReclaim};
+use crate::{
+    reclaim::{ShardEvidence, WriterReclaim},
+    runtime::{ComposedSuccessor, ContinuingAppender, CursorCover, CursorPinOrder, HoldBound, LostHome},
+};
 
 /// A request of the shard runtime's own handle, carried to the writer's actor task and interpreted by [`Plane::call`].
 pub type PlaneRequest = Box<dyn Any + Send>;
 
 /// The answer to a [`PlaneRequest`].
 pub type PlaneAnswer = Box<dyn Any + Send>;
-
-/// What the writer's ordered record of a change-feed cursor pin admitted (SHARD-v2 R62), for the shard runtime to hold on every owner.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CursorPinOrder {
-    /// An enrollment recorded at `enrollment`, holding history from `after` until `window` ends. One recorded under a name whose
-    /// earlier enrollment is still live supersedes it ([`Plane::cursor_pin`]).
-    Enroll { enrollment: Version, after: Version, window: rtdb_history::history_pin::CursorPinWindow },
-    /// An acknowledgement of the enrollment recorded at `enrollment`, moving its hold up to `after`.
-    Acknowledge { enrollment: Version, after: Version },
-}
-
-/// What the shard runtime vouches for before the writer orders a change-feed cursor pin at `after` (SHARD-v2 R62): the cut across every
-/// owner, resolved where the writer's own head cannot answer, and the hold that keeps every owner's retention at that cut until the
-/// ordered pin is installed on all of them. The writer drops it after [`Plane::cursor_pin`], never before.
-pub struct CursorCover {
-    /// The system time of the version line at `after`, from home's ledger or the owners' durable streams. `None` where the writer's own
-    /// head answers it (a database of one shard).
-    pub time: Option<Timestamp>,
-    /// The newest version the retained certified cut covers: a position above it is no version every owner can vouch for. `None` where
-    /// the writer's own head bounds it (a database of one shard).
-    pub certified: Option<Version>,
-    _held: Option<Box<dyn Any + Send>>,
-}
-
-impl CursorCover {
-    /// The cover of a database of one shard: the writer's own head and batch table answer, and nothing else is held (N = 1).
-    pub fn local() -> Self { Self { time: None, certified: None, _held: None } }
-
-    /// A cover of every owner at `after`: `held` keeps their retention and is released when the cover drops.
-    pub fn across_owners(time: Timestamp, certified: Version, held: impl Any + Send) -> Self {
-        Self { time: Some(time), certified: Some(certified), _held: Some(Box::new(held)) }
-    }
-}
-
-/// What the shard runtime vouches for before the writer orders a named history hold at `after` (R76): the version line's bounds, and no
-/// read cover. A hold is admitted by every owner's durable floor ([`Plane::named_floors`]), which an owner refuses `CUT_RETIRED` where
-/// it already retired the hold's history, so no owner needs a reader here, a seated one included.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct HoldBound {
-    /// The newest version the retained certified cut covers: a position above it is no version every owner can vouch for. `None` where
-    /// the writer's own head bounds it (a database of one shard).
-    pub certified: Option<Version>,
-    /// The system time of the version line at `after`, from home's ledger. `None` where the writer's own batch table answers it.
-    pub time: Option<Timestamp>,
-}
-
-impl HoldBound {
-    /// The bound of a database of one shard: the writer's own head and batch table answer (N = 1).
-    pub fn local() -> Self { Self { certified: None, time: None } }
-}
-
-/// A declared loss of the home of a database of shards, as the shard runtime composes its successor `D′` (SHARD-v2 R60 §2 H1–H5, §6
-/// RV2, seam S5): the lost database's log, whose sibling owner databases the procedure seats, its newest durable checkpoint, the
-/// root of roots that checkpoint names, installed in the reader core the hook is asked on, at log position `at` with top-page digest
-/// `root` and version frontier `frontier` (`f_H`), and `child`, the successor's database.
-#[derive(Clone)]
-pub struct LostHome {
-    pub log: rtdb_log::DatabaseLog,
-    pub durable: logkeeper_contract::Checkpoint,
-    pub at: u64,
-    pub root: [u8; 32],
-    pub frontier: Version,
-    pub child: Uuid,
-}
-
-/// `D′`'s birth as the shard runtime composed it (SHARD-v2 R60 §2 H2–H5, R60 P1 §4, u = C), which [`crate::Forks::fork_lost`] writes
-/// as `D′`'s own root, cut `DeclaredLoss`:
-///
-/// - `composed`: the root of roots `D′` is born on (the lost checkpoint's), the cut `C` and its time, the head composed from home's
-///   durable image and every owner's root at `C` with no shard root, its line starting at `first` and the lost database's cursor
-///   holds at or below `C` carried, and every owner database it references before its catalog is durable (§6);
-/// - `first`: `F′` (RV2), above the lost head's version ceiling and every version a surviving stream holds;
-/// - `retired`: every database a `Prepare` of the lost database created (H5), recorded for disposal once `D′` materialized its
-///   ancestry and every carried hold passed `C` or lapsed;
-/// - `predecessors`: the databases whose roots `D′`'s files are inherited from, home's and each listing's, each of whose K11
-///   completions `D′`'s re-purge reads before it serves (RE5(b)).
-pub struct ComposedSuccessor {
-    pub composed: super::fork::placed::ComposedChild,
-    pub first: Version,
-    pub retired: BTreeSet<Uuid>,
-    pub predecessors: BTreeSet<Uuid>,
-    pub sources: SuccessorSources,
-}
-
-/// What `D′`'s deadline state at birth is composed from (SHARD-v2 R60 P1 §4, seam D, `u = C`): the cut `C` on the lost line with its
-/// time, and every owner's root at or above `C` with the database it lies in, the survivors' as their transient seats flushed them
-/// and the lost owners' as home's checkpoint lists them. The cell reads each listing's deadline state from them: home's checkpoint
-/// alone lists no survivor root at `C`.
-#[derive(Clone, Debug)]
-pub struct SuccessorSources {
-    pub cut: rtdb_value::coord::TimedCut,
-    /// The lost Home's certificate of `C`, carried opaque to the successor's birth.
-    pub certificate: Option<rtdb_history::evidence::PlacedEvidence>,
-    pub owners: Vec<SuccessorOwner>,
-}
-
-/// An owner catalog already opened through the successor's registered source and replayed to the cut.
-#[derive(Clone, Debug)]
-pub struct SuccessorOwner {
-    pub database: Uuid,
-    pub root: rtdb_fold_persisted::catalog::ShardRoot,
-    pub head: HeadState,
-}
-
-/// Seals a continuing Home frame using the appender selected by its authenticated prefix.
-#[async_trait]
-pub trait ContinuingAppender: Send + Sync {
-    async fn append(
-        &self, log: &rtdb_log::segment_log::SegmentLog, segment: logkeeper_contract::SegmentId, at: logkeeper_contract::Lsn,
-        stream: rtdb_history::frame_header::FrameCoordinates,
-        entry: &mut rtdb_log::segment_log::Entry<rtdb_format::log_record::ContinuingRecord>,
-    ) -> Result<rtdb_log::segment_log::PreparedFrame>;
-}
 
 /// What a writer's pipeline asks of the shard runtime. The runtime's state lives in the writer core
 /// ([`WriterCore::plane_state`]) from [`Plane::start`] until a park; every method but [`Plane::start`], [`Plane::call`],

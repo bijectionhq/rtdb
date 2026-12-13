@@ -114,6 +114,14 @@
       "require": {
         "the plane covers a cursor pin's owners through the sharded runtime, and a database of one shard holds nothing more": "let Some\\(sharded\\) = core\\.sharded\\(\\) else \\{ return Ok\\(CursorCover::local\\(\\)\\) \\};\\s*let source = SectionSource::new\\(core\\.buffers\\(\\), Arc::clone\\(&core\\.options\\(\\)\\.memory\\)\\);\\s*sharded\\.cover_cursor\\(&source, after\\)\\.await"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/runtime/cursors.rs"
+      ],
+      "require": {
+        "the cursor cover owns its retention until the ordered hold is installed": "_held: Option<Box<dyn CursorRetention>>,[\\s\\S]*?pub fn across_owners\\(time: Timestamp, certified: Version, held: impl CursorRetention \\+ 'static\\) -> Self \\{\\s*Self \\{ time: Some\\(time\\), certified: Some\\(certified\\), _held: Some\\(Box::new\\(held\\)\\) \\}"
+      }
     }
   ]
 }

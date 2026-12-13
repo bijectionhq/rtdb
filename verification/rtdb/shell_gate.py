@@ -13421,7 +13421,7 @@ class ShellTests(unittest.TestCase):
              ("if let Err(refused) = Ok::<(), Anomaly>(()) {",)),
             ("a named hold is bounded by the certified cut with no read cover, and answers only once every owner took it as its floor (R76)",
              "let bound = self.database.plane().hold_bound(self.database, rtdb_value::coord::Version(after)).await?;",
-             ("let bound = super::plane::HoldBound::local();",)),
+             ("let bound = crate::runtime::HoldBound::local();",)),
             ("a new hold an owner refuses as retired is released, so no record outlives a refused admission (R76)",
              "let _ = self.release_pin(name).await;",
              ("let _ = name;",)),
@@ -21474,6 +21474,16 @@ class ShellTests(unittest.TestCase):
              "self.binding.upgrade().is_some()"),
         ):
             self.check_rejected_replacements("database-runtime", law, original, (replacement,))
+
+    def test_cursor_cover_retains_its_typed_hold(self):
+        self.check_rejected_replacements(
+            "cursor-hold", "the cursor cover owns its retention until the ordered hold is installed",
+            "_held: Some(Box::new(held))", ("_held: None",),
+        )
+        self.check_forbidden_replacements(
+            "database-runtime", "exported runtime capabilities do not expose type erasure or writer state",
+            "pub trait CursorRetention: Send {}", ("pub trait CursorRetention: std::any::Any + Send {}",),
+        )
 
     def test_selected_follower_uses_one_replica_prefix(self):
         for law, original, replacement in (

@@ -45,7 +45,7 @@
         "rust/crates/shard/src/multi/replay.rs"
       ],
       "require": {
-        "a writer whose replay folded a Place seals every later home frame PLACED (R79 \u00a73.1)": "fn appender\\(&self, head: &rtdb_fold_persisted::history::DbHead\\) -> Option<&\\x27static dyn rtdb_writer::plane::ContinuingAppender> \\{\\s*crate::placed_from\\(head\\)\\.is_some\\(\\)\\.then_some\\(&crate::write::appender::PlacedAppender\\)\\s*\\}"
+        "a writer whose replay folded a Place seals every later home frame PLACED (R79 \u00a73.1)": "fn appender\\(&self, head: &rtdb_fold_persisted::history::DbHead\\) -> Option<&\\x27static dyn rtdb_writer::runtime::ContinuingAppender> \\{\\s*crate::placed_from\\(head\\)\\.is_some\\(\\)\\.then_some\\(&crate::write::appender::PlacedAppender\\)\\s*\\}"
       }
     },
     {

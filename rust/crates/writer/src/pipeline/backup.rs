@@ -16,7 +16,8 @@ use rtdb_value::{
 
 use rtdb_fold_persisted::persisted::history::basis_retired;
 
-use super::{fork::{ForkHistory, Forks}, plane::CursorPinOrder};
+use super::fork::{ForkHistory, Forks};
+use crate::runtime::CursorPinOrder;
 
 impl Forks<'_> {
     /// Admits or advances a cursor pin on the writer's ordered cut line, and has the shard runtime hold it on every owner

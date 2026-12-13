@@ -1389,7 +1389,7 @@ impl Seats {
     /// every owner's root the composition flushed or listed, which home's checkpoint alone does not list.
     async fn loss_successor_root(
         &self, lost: Db, successor: Db, custody_edep: Option<u64>,
-    ) -> Result<(Bytes, RootBasis, Option<rtdb_writer::plane::SuccessorSources>)> {
+    ) -> Result<(Bytes, RootBasis, Option<rtdb_writer::runtime::SuccessorSources>)> {
         let (durable, _) = self.durable(lost).await?
             .ok_or_else(|| Anomaly::from_code(crate::errors::LOSS_DURABLE_PENDING, format!("{lost} has no durable point a successor can continue; retry")))?;
         let lost_log = self.own.database(lost.0);

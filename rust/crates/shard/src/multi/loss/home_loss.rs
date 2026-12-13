@@ -136,7 +136,7 @@ impl HomeLossPlan {
 /// through `home`, and its cells at `cut` as its share. Refused `rtdb.shard/fork-unflushed` where such an owner lists no root at or
 /// above `cut`: H2 flushes every survivor to `C`, and a lost owner's `f_s` is at or above it.
 pub fn successor_listings(
-    roots: &[rtdb_writer::plane::SuccessorOwner], placement: &ShardPlacement, cut: Version,
+    roots: &[rtdb_writer::runtime::SuccessorOwner], placement: &ShardPlacement, cut: Version,
 ) -> Result<Vec<crate::OwnerListing>> {
     // `u = C`: each owner's share is the cells it held at the birth's one version.
     let u = cut;

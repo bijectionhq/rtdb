@@ -46,7 +46,7 @@ use rtdb_history::{admission::SchemaAdmitted, frame_header::{FrameCoordinates, F
 use rtdb_tx::transact::TransactState;
 use rtdb_typed::fence::FenceRegister;
 use rtdb_value::{coord::{Lsn as RootLsn, TimedCut, Version, WriterEpoch}, error::{Anomaly, Result}, schema::Schema, timestamp::Timestamp};
-use rtdb_writer::{WriterCore, plane::{ComposedSuccessor, LostHome, SuccessorOwner}};
+use rtdb_writer::{WriterCore, runtime::{ComposedSuccessor, LostHome, SuccessorOwner}};
 use uuid::Uuid;
 
 use crate::{
@@ -290,7 +290,7 @@ pub(crate) async fn compose(core: &mut WriterCore, lost: LostHome) -> Result<Opt
     let evidence = LossCertificateFrames { databases: &databases, home_through };
     let certificate = crate::authenticate_retained_cut(&evidence, lost_database, judged.shard_placement(), cut).await?
         .map(|certificate| certificate.evidence().map_err(rtdb_history::certificate::Invalid::anomaly)).transpose()?;
-    let sources = rtdb_writer::plane::SuccessorSources { cut: birth_cut, owners: roots, certificate };
+    let sources = rtdb_writer::runtime::SuccessorSources { cut: birth_cut, owners: roots, certificate };
     Ok(Some(ComposedSuccessor { composed, first, retired: plan.retired, predecessors, sources }))
 }
 

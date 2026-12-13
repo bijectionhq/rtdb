@@ -33,7 +33,13 @@ use uuid::Uuid;
 use crate::{Parked, Restored, WriterHandle, adapter_submit::SpeculativeSubmit, turns::TurnAuthority};
 
 mod codecs;
-pub use codecs::RuntimeCodecs;
+pub use codecs::{ContinuingAppender, RuntimeCodecs};
+
+mod cursors;
+pub use cursors::{CursorCover, CursorPinOrder, CursorRetention, HoldBound};
+
+mod loss;
+pub use loss::{ComposedSuccessor, LostHome, SuccessorOwner, SuccessorSources};
 
 mod stream;
 pub use stream::{SeatedPrefix, SeatedStream};
@@ -267,7 +273,7 @@ pub enum ForkImageRequest {
 /// The cut selected by the birth, with the loss procedure's contemporaneous owner roots.
 pub enum ForkDeadlineOrigin<'a> {
     Fork(rtdb_value::coord::TimedCut),
-    Loss { lost: Uuid, successor: Result<&'a crate::plane::SuccessorSources> },
+    Loss { lost: Uuid, successor: Result<&'a crate::runtime::SuccessorSources> },
 }
 
 pub struct ForkDeadlineRequest<'a> {

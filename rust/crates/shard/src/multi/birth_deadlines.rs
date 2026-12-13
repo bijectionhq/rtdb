@@ -260,7 +260,7 @@ impl BirthDeadlineSources {
 
     /// The already-opened sources of D′, at its one selected cut.
     pub async fn of_successor(
-        home: HeadState, lost: Uuid, cut: TimedCut, sources: &[rtdb_writer::plane::SuccessorOwner],
+        home: HeadState, lost: Uuid, cut: TimedCut, sources: &[rtdb_writer::runtime::SuccessorOwner],
     ) -> Result<Option<Self>> {
         let u = cut.basis.version();
         let placement = home.meta.shard_placement().clone();

@@ -216,12 +216,12 @@ impl Forks<'_> {
     ///    listings, and each predecessor's completions are judged against it. While a re-purge fails, `D′`'s birth is refused.
     pub(super) async fn successor_birth(
         &mut self, lost: &rtdb_log::DatabaseLog, durable: &Checkpoint, child: Uuid, point: PinnedRoot,
-        successor: crate::plane::ComposedSuccessor, birth_time: Timestamp, custody_edep: Option<u64>,
-    ) -> Result<(ColdImage, RootBasis, Option<crate::plane::SuccessorSources>)> {
+        successor: crate::runtime::ComposedSuccessor, birth_time: Timestamp, custody_edep: Option<u64>,
+    ) -> Result<(ColdImage, RootBasis, Option<crate::runtime::SuccessorSources>)> {
         use rtdb_fold_persisted::catalog::roots::write_root;
         use rtdb_value::coord::Cut as Basis;
 
-        let crate::plane::ComposedSuccessor { composed, first: _, retired, predecessors, sources } = successor;
+        let crate::runtime::ComposedSuccessor { composed, first: _, retired, predecessors, sources } = successor;
         let ComposedChild { at, root, cut, head, owners } = composed;
         if (at, root) != (RootLsn(point.at), point.root) {
             return Err(Anomaly::from_code(crate::errors::FORK_PARENT, "A lost home's successor is born on the root of roots its edge names"));

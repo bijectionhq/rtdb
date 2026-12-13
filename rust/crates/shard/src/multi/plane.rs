@@ -24,7 +24,8 @@ use uuid::Uuid;
 
 use rtdb_writer::{
     DatabaseOpener, WriterCore, WriterHandle,
-    plane::{CursorCover, CursorPinOrder, HoldBound, Plane, PlaneAnswer, PlaneRequest},
+    plane::{Plane, PlaneAnswer, PlaneRequest},
+    runtime::{CursorCover, CursorPinOrder, HoldBound},
     reclaim::{ShardEvidence, WriterReclaim},
     turns::TurnAuthority,
     writer::{Origin, Reply, SealJob},
@@ -150,7 +151,7 @@ impl Plane for ShardPlane {
         super::ShardRuntimeCodecs.placed_from(head)
     }
 
-    fn continuing_appender(&self, head: &rtdb_fold_persisted::history::DbHead) -> Option<&'static dyn rtdb_writer::plane::ContinuingAppender> {
+    fn continuing_appender(&self, head: &rtdb_fold_persisted::history::DbHead) -> Option<&'static dyn rtdb_writer::runtime::ContinuingAppender> {
         use rtdb_writer::runtime::RuntimeCodecs as _;
         if head.placed() { super::ShardRuntimeCodecs.appender(head) } else { None }
     }
@@ -578,8 +579,8 @@ impl Plane for ShardPlane {
     }
 
     async fn compose_successor(
-        &self, core: &mut WriterCore, lost: rtdb_writer::plane::LostHome,
-    ) -> Result<Option<rtdb_writer::plane::ComposedSuccessor>> {
+        &self, core: &mut WriterCore, lost: rtdb_writer::runtime::LostHome,
+    ) -> Result<Option<rtdb_writer::runtime::ComposedSuccessor>> {
         crate::multi::loss::home_loss::compose_successor(core, lost).await
     }
 

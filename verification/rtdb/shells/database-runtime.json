@@ -207,6 +207,14 @@
       "require": {
         "a live capture checks binding identity as well as lifetime": "self\\.binding\\.ptr_eq\\(&self\\.access\\.binding\\(\\)\\) && self\\.binding\\.upgrade\\(\\)\\.is_some\\(\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/runtime/*.rs"
+      ],
+      "forbid": {
+        "exported runtime capabilities do not expose type erasure or writer state": "\\b(?:Any|WriterCore|Plane|WriterShards)\\b"
+      }
     }
   ]
 }

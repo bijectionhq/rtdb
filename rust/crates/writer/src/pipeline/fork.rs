@@ -613,7 +613,7 @@ impl Forks<'_> {
     /// [`RESTORE_AWAKE`](crate::errors::RESTORE_AWAKE) before any read.
     pub async fn fork_lost(
         &mut self, lost: &rtdb_log::DatabaseLog, durable: &Checkpoint, child: Uuid, birth_time: Timestamp, custody_edep: Option<u64>,
-    ) -> Result<(ColdImage, RootBasis, Option<super::plane::SuccessorSources>)> {
+    ) -> Result<(ColdImage, RootBasis, Option<crate::runtime::SuccessorSources>)> {
         Box::pin(async move {
             if self.database.is_sharded() {
                 return Err(Anomaly::from_code(crate::errors::RESTORE_AWAKE,
@@ -633,7 +633,7 @@ impl Forks<'_> {
             // SHARD-v2 R60 §2 H1–H5, S5: the lost database's placement decides which successor it has. The edge is open and the root
             // read: a refusal closes the edge, as `fork_over`'s own does.
             let plane = self.database.plane();
-            let ask = super::plane::LostHome { log: lost.clone(), durable: durable.clone(), at, root: digest, frontier, child };
+            let ask = crate::runtime::LostHome { log: lost.clone(), durable: durable.clone(), at, root: digest, frontier, child };
             let composed = match plane.compose_successor(self.database, ask).await {
                 Ok(composed) => composed,
                 Err(refused) => {

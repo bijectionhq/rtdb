@@ -37,7 +37,7 @@ impl rtdb_writer::runtime::RuntimeCodecs for ShardRuntimeCodecs {
         &crate::write::agreement::PlacedAgreement
     }
 
-    fn appender(&self, head: &rtdb_fold_persisted::history::DbHead) -> Option<&'static dyn rtdb_writer::plane::ContinuingAppender> {
+    fn appender(&self, head: &rtdb_fold_persisted::history::DbHead) -> Option<&'static dyn rtdb_writer::runtime::ContinuingAppender> {
         crate::placed_from(head).is_some().then_some(&crate::write::appender::PlacedAppender)
     }
 

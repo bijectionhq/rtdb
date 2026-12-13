@@ -40,7 +40,7 @@ pub(crate) async fn append_frame(
 pub(crate) struct PlacedAppender;
 
 #[async_trait::async_trait]
-impl rtdb_writer::plane::ContinuingAppender for PlacedAppender {
+impl rtdb_writer::runtime::ContinuingAppender for PlacedAppender {
     async fn append(
         &self, log: &SegmentLog, segment: SegmentId, at: Lsn, stream: FrameCoordinates, entry: &mut Entry<ContinuingRecord>,
     ) -> Result<PreparedFrame> {
