@@ -1,13 +1,32 @@
 //! The receipt extension and adapter replay route of a placed database.
 
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_fold_persisted::head::HeadState;
+use rtdb_fold_persisted::{catalog::Admission, head::HeadState};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_shard_proof::XactOpening;
-use rtdb_tx::transact::{AlignedReceiptReplay, Receipt, ReceiptReplay, ReceiptRoute, TransactState};
-use rtdb_value::{error::Result, id::Place};
+use rtdb_tx::transact::{AlignedReceiptReplay, Receipt, ReceiptReplay, ReceiptRoute, TransactState, read_until};
+use rtdb_unit_store::cache::BufferPool;
+use rtdb_value::{error::{Anomaly, Result}, id::Place};
+use rtdb_writer::runtime::AnchoredReceipt;
+
+pub(crate) async fn owner_receipt(
+    shard: ShardId, reader: Option<&crate::ShardReader>, query: AnchoredReceipt<'_>,
+    buffers: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, retention: Duration,
+) -> Result<Receipt> {
+    let AnchoredReceipt { key, namespace, anchor, wanted } = query;
+    let first = BTreeSet::from([TransactState::anchored_receipt_read_key(key, namespace, anchor)]);
+    let not_serving = || Anomaly::from_code(rtdb_writer::errors::INCOMPLETE,
+        "No writer of the shard owning the receipt's anchor place serves here").with_context("shard", shard.0.into());
+    let reader = reader.ok_or_else(not_serving)?;
+    reader.fresh(None).await?;
+    let head = reader.head().ok_or_else(not_serving)?;
+    let mut admission = Admission::read(memory)?;
+    let state = placed_state(head, memory.clone()).with_adapter_receipt_retention(retention);
+    read_until(state.head(), buffers, &mut admission, first,
+        |set| state.anchored_tx_status(set, key, namespace, anchor, wanted)).await.map(|(receipt, _)| receipt)
+}
 
 pub(crate) struct PlacedReceiptReplay;
 

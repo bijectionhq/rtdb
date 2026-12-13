@@ -6,7 +6,7 @@ use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU32, sync::Arc};
 use async_trait::async_trait;
 use logkeeper_contract::Lsn;
 use rtdb_fold_core::erasure::{LedgerMark, LineageErasures};
-use rtdb_fold_persisted::{catalog::Admission, head::HeadState};
+use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::sections::HistoryFloorRaised;
 use rtdb_format::log_record::shard::{PlaceRange, ShardId};
 use rtdb_shard_proof::record::{PlacedRecord as Record, LossRefutation, ShardRecord};
@@ -14,7 +14,7 @@ use rtdb_log::{no_writer, restorable_floor::RestorableFloor};
 use rtdb_tx::{
     floor::{FloorClamp, FloorHolder, FloorRaise},
     request::FamilyResolution,
-    transact::{GuardedWrite, Receipt, TransactState, read_until},
+    transact::{GuardedWrite, Receipt},
     typed::routers::RouterCommit,
 };
 use rtdb_index::{generation::RouterRetirement, kept_total::KeptTotalIdentity};
@@ -361,18 +361,9 @@ impl Plane for ShardPlane {
             .map(|reads| (reads.placement.owner(anchor.anchor_cell()).shard, reads))
             .filter(|(shard, _)| *shard != ShardId::HOME);
         let Some((shard, reads)) = owner else { return Ok(None) };
-        let first = BTreeSet::from([TransactState::anchored_receipt_read_key(key, namespace, anchor)]);
-        let not_serving = || Anomaly::from_code(rtdb_writer::errors::INCOMPLETE,
-            "No writer of the shard owning the receipt's anchor place serves here").with_context("shard", shard.0.into());
-        let reader = reads.readers.get(&shard).ok_or_else(not_serving)?;
-        reader.fresh(None).await?;
-        let head = reader.head().ok_or_else(not_serving)?;
-        let memory = Arc::clone(&core.options().memory);
-        let mut admission = Admission::read(&memory)?;
-        let state = crate::write::receipt::placed_state(head, memory).with_adapter_receipt_retention(core.options().adapter_receipt_retention);
-        let receipt = read_until(state.head(), &core.buffers(), &mut admission, first,
-            |set| state.anchored_tx_status(set, key, namespace, anchor, wanted)).await?.0;
-        Ok(Some(receipt))
+        let query = rtdb_writer::runtime::AnchoredReceipt { key, namespace, anchor, wanted };
+        crate::write::receipt::owner_receipt(shard, reads.readers.get(&shard), query,
+            &core.buffers(), &core.options().memory, core.options().adapter_receipt_retention).await.map(Some)
     }
 
     async fn shard_heads_through(&self, core: &WriterCore, home: &HeadState, end: Lsn, through: Version) -> Result<Vec<HeadState>> {

@@ -177,7 +177,23 @@
         "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
-        "recovery propagates the fingerprint to the owner or durable Home lookup": "(?s)async fn anchored_receipt\\(.*?anchor\\.is_home\\(\\) && matches!\\(wanted, rtdb_tx::transact::ReceiptMatch::Key\\).*?plane\\.tx_status_at\\(self\\.database, key, namespace, anchor, wanted\\)\\.await\\?.*?self\\.database\\.refresh\\(\\)\\.await\\?;.*?\\.durable_lookup\\(first, \\|state, set\\| state\\.anchored_tx_status\\(set, key, namespace, anchor, wanted\\)\\)"
+        "recovery propagates the fingerprint to the owner or durable Home lookup": "(?s)async fn anchored_receipt\\(.*?plane\\.tx_status_at\\(self\\.database, key, namespace, anchor, wanted\\)\\.await\\?.*?self\\.base_anchored_receipt\\(crate::runtime::AnchoredReceipt \\{ key, namespace, anchor, wanted \\}\\)\\.await.*?async fn base_anchored_receipt\\(.*?anchor\\.is_home\\(\\) && matches!\\(wanted, rtdb_tx::transact::ReceiptMatch::Key\\).*?self\\.database\\.refresh\\(\\)\\.await\\?;.*?\\.durable_lookup\\(first, \\|state, set\\| state\\.anchored_tx_status\\(set, key, namespace, anchor, wanted\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/write/receipt.rs"
+      ],
+      "require": {
+        "recovery checks the same exact receipt on the fresh placed owner": "(?s)async fn owner_receipt\\(.*?reader\\.fresh\\(None\\)\\.await\\?;.*?\\.with_adapter_receipt_retention\\(retention\\).*?state\\.anchored_tx_status\\(set, key, namespace, anchor, wanted\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/database_runtime/seated_reads.rs"
+      ],
+      "require": {
+        "selected receipt status reads the current anchor with its namespace and fingerprint and rechecks placement": "let owner = placement\\.owner\\(cell\\);\\s*let result = if owner\\.shard == ShardId::HOME \\{\\s*home\\.await\\s*\\} else \\{[\\s\\S]*?owner_receipt\\(owner\\.shard, reader\\.as_ref\\(\\), query,[\\s\\S]*?if current\\.owner\\(cell\\) != owner \\|\\| current\\.version\\(\\) != placement\\.version\\(\\) \\{"
       }
     },
     {
@@ -185,7 +201,7 @@
         "rust/crates/shard/src/multi/plane.rs"
       ],
       "require": {
-        "recovery checks the same exact receipt on the fresh placed owner": "(?s)async fn tx_status_at\\(.*?reads\\.placement\\.owner\\(anchor\\.anchor_cell\\(\\)\\).*?reader\\.fresh\\(None\\)\\.await\\?;.*?\\.with_adapter_receipt_retention\\(core\\.options\\(\\)\\.adapter_receipt_retention\\).*?state\\.anchored_tx_status\\(set, key, namespace, anchor, wanted\\)"
+        "the legacy owner and selected reader use the same anchored receipt lookup": "let query = rtdb_writer::runtime::AnchoredReceipt \\{ key, namespace, anchor, wanted \\};\\s*crate::write::receipt::owner_receipt\\(shard, reads\\.readers\\.get\\(&shard\\), query,"
       }
     }
   ]

@@ -62,6 +62,9 @@ pub(super) enum WriterControl {
     TxStatusAt {
         key: Vec<u8>, namespace: Option<[u8; 32]>, anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch, reply: Reply<Receipt>,
     },
+    BaseReceiptAt {
+        key: Vec<u8>, namespace: Option<[u8; 32]>, anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch, reply: Reply<Receipt>,
+    },
     SettleShardErase { receipt: Receipt, reply: Reply<Receipt> },
     TxStatusScoped { key: Vec<u8>, labels: LabelScope, receipt_namespace: [u8; 32], reply: Reply<Receipt> },
     AppliedHead(Reply<HeadState>),
@@ -288,6 +291,11 @@ impl WriterControl {
             }
             Self::TxStatusAt { key, namespace, anchor, wanted, reply } => {
                 let result = db.writes().anchored_receipt(&key, namespace, anchor, wanted).await;
+                finish(db, status, reply, result);
+            }
+            Self::BaseReceiptAt { key, namespace, anchor, wanted, reply } => {
+                let query = crate::runtime::AnchoredReceipt { key: &key, namespace, anchor, wanted };
+                let result = db.writes().base_anchored_receipt(query).await;
                 finish(db, status, reply, result);
             }
             Self::SettleShardErase { receipt, reply } => {
@@ -882,6 +890,12 @@ impl WriterHandle {
     ) -> Result<Receipt> {
         let key = key.to_vec();
         self.call_control(|reply| WriterControl::TxStatusAt { key, namespace, anchor, wanted, reply }).await
+    }
+
+    pub(crate) async fn base_anchored_receipt(&self, query: crate::runtime::AnchoredReceipt<'_>) -> Result<Receipt> {
+        let crate::runtime::AnchoredReceipt { key, namespace, anchor, wanted } = query;
+        let key = key.to_vec();
+        self.call_control(|reply| WriterControl::BaseReceiptAt { key, namespace, anchor, wanted, reply }).await
     }
 
     /// Completes home's erase settlement before returning a seated shard's receipt.

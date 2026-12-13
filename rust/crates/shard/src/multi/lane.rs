@@ -124,7 +124,7 @@ impl Routes {
         self.remote.get_or_init(|| RemotePeers::new(self.home.home_epoch(), self.home.clone(), Arc::new(heads)));
     }
 
-    fn local_peer(&self, shard: ShardId) -> Option<ShardReader> {
+    pub(crate) fn local_peer(&self, shard: ShardId) -> Option<ShardReader> {
         self.readers.lock().unwrap_or_else(|error| error.into_inner()).get(&shard).cloned()
     }
 

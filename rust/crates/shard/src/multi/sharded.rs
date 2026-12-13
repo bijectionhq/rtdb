@@ -1984,11 +1984,15 @@ impl ShardedCore for WriterCore {
         }
         let reader = sharded.writers[&ShardId::HOME].reader();
         let turns = Arc::new(crate::HomeTurns::new(Arc::clone(&home)));
-        sharded._seated_binding = Some(self.bind_seated_runtime(Arc::new(crate::database_runtime::LiveForkRead {
+        sharded._seated_binding = Some(self.bind_seated_runtime(Arc::new(crate::database_runtime::SeatedHomeRead {
             database: sharded.database,
             home,
             reader,
             logs: Arc::clone(&sharded.own),
+            routes: Arc::clone(&sharded.routes),
+            memory: Arc::clone(&sharded.memory),
+            buffers: self.buffers(),
+            receipt_retention: self.options().adapter_receipt_retention,
         }), turns));
         sharded.flush_due().notify_one();
         self.install_plane(Box::new(sharded));

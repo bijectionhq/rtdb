@@ -1046,6 +1046,29 @@ async fn registered_roots_cold_fork_refuses_a_checkpoint_removed_from_inventory(
 }
 
 #[tokio::test]
+async fn the_selected_writer_reads_receipts_from_their_current_anchor_owner() {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_tx::transact::ReceiptMatch;
+    use rtdb_value::id::Place;
+    use rtdb_writer::runtime::AnchoredReceipt;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut core = cell.writer(DATABASE, 1).await;
+    ShardPlane::default().start_fixture(&mut core, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    core.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();
+    let anchor = Place::At([0x50, 0, 0, 0]);
+    let placed = core.shard_transact(&placed_put(1, 1, "owner receipt", anchor)).await.unwrap();
+    let homed = core.shard_transact(&placed_put(2, 2, "Home receipt", Place::Home)).await.unwrap();
+    let runtime = cell.storage.runtime(Arc::new(WriterHandle::fixture(core))).await.unwrap();
+    let placed_query = AnchoredReceipt { key: &placed.key, namespace: None, anchor, wanted: ReceiptMatch::Key };
+    let home_query = AnchoredReceipt { key: &homed.key, anchor: Place::Home, ..placed_query };
+    assert_eq!(runtime.write.anchored_receipt(placed_query).await.unwrap().unwrap().basis, placed.basis);
+    assert_eq!(runtime.write.anchored_receipt(home_query).await.unwrap().unwrap().basis, homed.basis);
+    assert!(runtime.write.anchored_receipt(AnchoredReceipt { key: &homed.key, ..placed_query }).await.unwrap().is_none());
+}
+
+#[tokio::test]
 async fn a_database_of_two_shards_routes_writes_flushes_parks_and_wakes_at_one_shard() {
     use rtdb_format::log_record::shard::ShardId;
     use rtdb_tx::replay::Committed;

@@ -197,7 +197,7 @@
         "rust/crates/shard/src/database_runtime.rs"
       ],
       "require": {
-        "the seated owner feed checks its binding after a lease or Mark": "let lease = capture\\.reader\\(\\)\\.register\\(\\)\\.await\\?;\\s*capture\\.is_current\\(\\)\\.then_some\\(lease\\)\\.ok_or_else\\(feed_withdrawn\\)[\\s\\S]*?let marked = capture\\.reader\\(\\)\\.request_mark\\(through, principal\\)\\.await\\?;\\s*capture\\.is_current\\(\\)\\.then_some\\(marked\\)\\.ok_or_else\\(feed_withdrawn\\)"
+        "the seated owner feed checks its binding after a lease or Mark": "let lease = capture\\.reader\\(\\)\\.register\\(\\)\\.await\\?;\\s*capture\\.is_current\\(\\)\\.then_some\\(lease\\)\\.ok_or_else\\(seat_withdrawn\\)[\\s\\S]*?let marked = capture\\.reader\\(\\)\\.request_mark\\(through, principal\\)\\.await\\?;\\s*capture\\.is_current\\(\\)\\.then_some\\(marked\\)\\.ok_or_else\\(seat_withdrawn\\)"
       }
     },
     {

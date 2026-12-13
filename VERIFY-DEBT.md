@@ -6143,3 +6143,7 @@ Implementation only under owner items 31 and 33. The following commands and reca
 ## S2 seated owner feed
 
 - Run the shard writer regressions that call `exercise_unsized_birth`, the hosted backstop lease regressions, and `cargo test --locked -p rtdb-writer the_bundle_reads_the_reservation_authority_of_the_current_owner`.
+
+## S2 anchored status
+
+- Run `cargo test --locked -p rtdb-shard --lib the_selected_writer_reads_receipts_from_their_current_anchor_owner` and the anchored receipt and owner handoff regressions.

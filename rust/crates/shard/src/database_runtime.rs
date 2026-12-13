@@ -11,8 +11,8 @@ use rtdb_writer::{
     Parked, Restored,
     turns::TurnAuthority,
     runtime::{
-        AdmittedWrite, AppliedWrite, BaseCapabilities, FloorFrameRead, FollowedOwners, ForkComposition, ForkDeadlineRequest,
-        ForkImageRequest, ForkRequest, LifecyclePipeline,
+        AdmittedWrite, AnchoredReceipt, AppliedWrite, BaseCapabilities, FloorFrameRead, FollowedOwners, ForkComposition, ForkDeadlineRequest,
+        ForkImageRequest, ForkRequest, HomeReceipt, LifecyclePipeline,
         LiveForkCertificate, OwnerFeed, OwnerFeedLease, ReadPipeline, RegisteredForkFloor, RetainedForkCertificate, RuntimeBundle,
         RuntimeFactory, SeatedAccess, WritePipeline,
     },
@@ -24,8 +24,9 @@ use logkeeper_contract::Lsn;
 mod birth_deadlines;
 mod followed;
 mod fork_certificate;
+mod seated_reads;
 pub(crate) use followed::OwnerHistory;
-pub(crate) use fork_certificate::LiveForkRead;
+pub(crate) use seated_reads::SeatedHomeRead;
 
 pub(crate) use birth_deadlines::require_placed_birth_layouts;
 
@@ -77,6 +78,19 @@ impl WritePipeline for ShardWrite {
     async fn submit(&self, write: AdmittedWrite) -> Result<AppliedWrite> { self.base.submit(write).await }
 
     async fn receipt(&self, key: &[u8]) -> Result<Option<rtdb_tx::transact::Receipt>> { self.base.receipt(key).await }
+
+    async fn anchored_receipt(&self, query: AnchoredReceipt<'_>) -> Result<Option<rtdb_tx::transact::Receipt>> {
+        let (capture, home): (_, HomeReceipt<'_>) = match self.seated.capture() {
+            Some(capture) => (capture, Box::pin(self.base.anchored_receipt(query))),
+            None => {
+                let aligned = self.base.anchored_receipt(query).await;
+                let Some(capture) = self.seated.capture() else { return aligned; };
+                (capture, Box::pin(async move { aligned }))
+            }
+        };
+        let receipt = capture.reader().anchored_receipt(query, home).await;
+        if capture.is_current() { receipt } else { Err(seat_withdrawn()) }
+    }
 
     fn progress(&self) -> rtdb_log::AppliedWatch { self.base.progress() }
 
@@ -130,9 +144,9 @@ enum OwnerFeedRoute {
     Seated(SeatedAccess),
 }
 
-fn feed_withdrawn() -> rtdb_value::error::Anomaly {
+fn seat_withdrawn() -> rtdb_value::error::Anomaly {
     use rtdb_value::error::{Anomaly, ConflictKind, Kind};
-    Anomaly::from_code(Kind::Conflict(ConflictKind::GenerationEnded).code(), "The owner feed's seat ended")
+    Anomaly::from_code(Kind::Conflict(ConflictKind::GenerationEnded).code(), "The selected runtime's seat ended")
 }
 
 #[async_trait]
@@ -141,9 +155,9 @@ impl OwnerFeed for OwnerFeedRoute {
         match self {
             Self::Addressed(feed) => feed.register().await,
             Self::Seated(seat) => {
-                let capture = seat.capture().ok_or_else(feed_withdrawn)?;
+                let capture = seat.capture().ok_or_else(seat_withdrawn)?;
                 let lease = capture.reader().register().await?;
-                capture.is_current().then_some(lease).ok_or_else(feed_withdrawn)
+                capture.is_current().then_some(lease).ok_or_else(seat_withdrawn)
             }
         }
     }
@@ -152,9 +166,9 @@ impl OwnerFeed for OwnerFeedRoute {
         match self {
             Self::Addressed(feed) => feed.request_mark(through, principal).await,
             Self::Seated(seat) => {
-                let capture = seat.capture().ok_or_else(feed_withdrawn)?;
+                let capture = seat.capture().ok_or_else(seat_withdrawn)?;
                 let marked = capture.reader().request_mark(through, principal).await?;
-                capture.is_current().then_some(marked).ok_or_else(feed_withdrawn)
+                capture.is_current().then_some(marked).ok_or_else(seat_withdrawn)
             }
         }
     }

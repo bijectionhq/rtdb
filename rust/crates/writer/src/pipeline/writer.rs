@@ -1956,25 +1956,24 @@ impl Writes<'_> {
     pub(super) async fn anchored_receipt(
         &mut self, key: &[u8], namespace: Option<[u8; 32]>, anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch,
     ) -> Result<Receipt> {
+        if self.database.is_sharded() && !anchor.is_home() {
+            let plane = self.database.plane();
+            if let Some(receipt) = plane.tx_status_at(self.database, key, namespace, anchor, wanted).await? {
+                return Ok(receipt);
+            }
+        }
+        self.base_anchored_receipt(crate::runtime::AnchoredReceipt { key, namespace, anchor, wanted }).await
+    }
+
+    async fn base_anchored_receipt(&mut self, query: crate::runtime::AnchoredReceipt<'_>) -> Result<Receipt> {
+        let crate::runtime::AnchoredReceipt { key, namespace, anchor, wanted } = query;
         if anchor.is_home() && matches!(wanted, rtdb_tx::transact::ReceiptMatch::Key) {
             return self.tx_status_in(key, namespace.map(WriteAuthority::all_labels)).await;
         }
-        let owned = if self.database.is_sharded() && !anchor.is_home() {
-            let plane = self.database.plane();
-            plane.tx_status_at(self.database, key, namespace, anchor, wanted).await?
-        } else {
-            None
-        };
-        let receipt = match owned {
-            Some(receipt) => receipt,
-            None => {
-                let first = BTreeSet::from([TransactState::anchored_receipt_read_key(key, namespace, anchor)]);
-                self.database.refresh().await?;
-                self.database.write_view()
-                    .durable_lookup(first, |state, set| state.anchored_tx_status(set, key, namespace, anchor, wanted)).await?.0
-            }
-        };
-        Ok(receipt)
+        let first = BTreeSet::from([TransactState::anchored_receipt_read_key(key, namespace, anchor)]);
+        self.database.refresh().await?;
+        self.database.write_view()
+            .durable_lookup(first, |state, set| state.anchored_tx_status(set, key, namespace, anchor, wanted)).await.map(|(receipt, _)| receipt)
     }
 
     pub async fn tx_status_scoped(

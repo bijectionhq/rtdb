@@ -19404,6 +19404,12 @@ class ShellTests(unittest.TestCase):
             ("recovery checks the same exact receipt on the fresh placed owner",
              "state.anchored_tx_status(set, key, namespace, anchor, wanted)",
              ("state.anchored_tx_status(set, key, namespace, anchor, rtdb_tx::transact::ReceiptMatch::Key)",)),
+            ("selected receipt status reads the current anchor with its namespace and fingerprint and rechecks placement",
+             "if current.owner(cell) != owner || current.version() != placement.version() {",
+             ("if false {",)),
+            ("selected receipt status reads the current anchor with its namespace and fingerprint and rechecks placement",
+             "owner_receipt(owner.shard, reader.as_ref(), query,",
+             ("owner_receipt(owner.shard, reader.as_ref(), query.without_fingerprint(),",)),
             ("anchored status carries the recorded coordinator opening into and out of the database port",
              "Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, extension, cancelled_deadlines, not_after }",
              ("Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, extension: None, cancelled_deadlines, not_after }",)),
@@ -21460,7 +21466,7 @@ class ShellTests(unittest.TestCase):
     def test_seated_owner_feed_obeys_the_binding(self):
         for law, original, replacement in (
             ("the seated owner feed checks its binding after a lease or Mark",
-             "capture.is_current().then_some(lease).ok_or_else(feed_withdrawn)", "Ok(lease)"),
+             "capture.is_current().then_some(lease).ok_or_else(seat_withdrawn)", "Ok(lease)"),
             ("the seated owner feed checks its binding after a lease or Mark",
              "capture.reader().request_mark(through, principal)", "capture.reader().request_mark(through, None)"),
             ("a live capture checks binding identity as well as lifetime",

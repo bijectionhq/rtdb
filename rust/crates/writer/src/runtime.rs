@@ -14,7 +14,7 @@ use rtdb_history::{
 };
 use rtdb_log::{AppliedWatch, DatabaseLog, log_error, scoped_head::HeadObservation, sealed_frame::SealedFrame};
 use rtdb_store::fork_upload::staging::WritingForkStaging;
-use rtdb_tx::{floor::FloorRaise, transact::{FencePremises, GuardedWrite, Receipt}};
+use rtdb_tx::{floor::FloorRaise, transact::{FencePremises, GuardedWrite, Receipt, ReceiptMatch}};
 use rtdb_typed::{
     erase::binding::DescendantBindingReader,
     reservation::Turn,
@@ -24,6 +24,7 @@ use rtdb_unit_store::{seal_archive::Archive, unit_store::UnitStore};
 use rtdb_value::{
     coord::Version,
     error::{Anomaly, Result},
+    id::Place,
     labels::{DecisionVisibility, LabelScope},
     timestamp::Timestamp,
 };
@@ -38,7 +39,7 @@ mod stream;
 pub use stream::{SeatedPrefix, SeatedStream};
 
 mod seated_access;
-pub use seated_access::{SeatedRead, SeatedBinding, SeatedCapture, SeatedAccess};
+pub use seated_access::{HomeReceipt, SeatedRead, SeatedBinding, SeatedCapture, SeatedAccess};
 
 mod followed;
 pub use followed::{CertificateFrames, FollowedOwners, FollowedPrefix, FollowedServices, FollowedStream};
@@ -212,10 +213,19 @@ pub struct AppliedWrite {
     pub frame: Option<SealedFrame>,
 }
 
+#[derive(Clone, Copy)]
+pub struct AnchoredReceipt<'a> {
+    pub key: &'a [u8],
+    pub namespace: Option<[u8; 32]>,
+    pub anchor: Place,
+    pub wanted: ReceiptMatch,
+}
+
 #[async_trait]
 pub trait WritePipeline: Send + Sync {
     async fn submit(&self, write: AdmittedWrite) -> Result<AppliedWrite>;
     async fn receipt(&self, key: &[u8]) -> Result<Option<Receipt>>;
+    async fn anchored_receipt(&self, query: AnchoredReceipt<'_>) -> Result<Option<Receipt>>;
     fn progress(&self) -> AppliedWatch;
     async fn turns(&self) -> Result<Arc<dyn TurnAuthority>>;
 }
@@ -369,6 +379,13 @@ impl WritePipeline for BasePipeline {
 
     async fn receipt(&self, key: &[u8]) -> Result<Option<Receipt>> {
         match self.0.tx_status(key).await {
+            Err(error) if error.code == rtdb_tx::errors::UNKNOWN_TRANSACTION => Ok(None),
+            result => result.map(Some),
+        }
+    }
+
+    async fn anchored_receipt(&self, query: AnchoredReceipt<'_>) -> Result<Option<Receipt>> {
+        match self.0.base_anchored_receipt(query).await {
             Err(error) if error.code == rtdb_tx::errors::UNKNOWN_TRANSACTION => Ok(None),
             result => result.map(Some),
         }

@@ -7,11 +7,14 @@ use rtdb_history::evidence::PlacedEvidence;
 use rtdb_value::{coord::Version, error::Result};
 
 use crate::turns::TurnAuthority;
-use super::OwnerFeed;
+use super::{AnchoredReceipt, OwnerFeed};
+
+pub type HomeReceipt<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Result<Option<rtdb_tx::transact::Receipt>>> + Send + 'a>>;
 
 #[async_trait]
 pub trait SeatedRead: OwnerFeed {
     async fn fork_certificate(&self, cut: Version) -> Result<Option<PlacedEvidence>>;
+    async fn anchored_receipt(&self, query: AnchoredReceipt<'_>, home: HomeReceipt<'_>) -> Result<Option<rtdb_tx::transact::Receipt>>;
 }
 
 /// Held by the stream owner for its tenure.
@@ -89,6 +92,10 @@ mod tests {
             self.entered.notify_one();
             self.release.notified().await;
             Ok(None)
+        }
+
+        async fn anchored_receipt(&self, _: AnchoredReceipt<'_>, home: HomeReceipt<'_>) -> Result<Option<rtdb_tx::transact::Receipt>> {
+            home.await
         }
     }
 

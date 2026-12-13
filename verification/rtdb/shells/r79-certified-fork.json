@@ -57,8 +57,15 @@
         "rust/crates/shard/src/database_runtime/fork_certificate.rs"
       ],
       "require": {
-        "the live fork returns no certificate before Place and checks the owner roster again after Mark": "if from == 0 \\|\\| cut\\.0 < from \\{\\s*return Ok\\(None\\);\\s*\\}[\\s\\S]*?self\\.home\\.mark\\(cut, None\\)\\.await\\?;\\s*\\}\\s*let after = self\\.home\\.placement\\(\\);[\\s\\S]*?build\\(&logs, self\\.database, placement, head\\.as_ref\\(\\), cut, &selection, &ReadKind::Coverage, incarnation\\)\\.await\\?",
         "the retained fork opens sealed evidence with the retained catalog's roster": "let placement = head\\.meta\\.shard_placement\\(\\);[\\s\\S]*?let database = log\\.database\\(\\);\\s*let logs = crate::shard_databases\\(storage, database, log\\)\\.await\\?;\\s*crate::authenticate_retained_evidence\\(logs\\.as_ref\\(\\), database, placement, cut\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/database_runtime/seated_reads.rs"
+      ],
+      "require": {
+        "the live fork returns no certificate before Place and checks the owner roster again after Mark": "if from == 0 \\|\\| cut\\.0 < from \\{\\s*return Ok\\(None\\);\\s*\\}[\\s\\S]*?self\\.home\\.mark\\(cut, None\\)\\.await\\?;\\s*\\}\\s*let after = self\\.home\\.placement\\(\\);[\\s\\S]*?build\\(&logs, self\\.database, placement, head\\.as_ref\\(\\), cut, &selection, &ReadKind::Coverage, incarnation\\)\\.await\\?"
       },
       "forbid": {
         "the live fork uses the seated Home and the owner logs directly": "\\b(?:WriterShards|Plane|shard_reads|plane_call)\\b"
