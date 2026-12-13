@@ -37,6 +37,9 @@ pub trait HeadExtension: Send + Sync {
         Ok(head)
     }
 
+    /// Prunes extension state after the common history floor advances.
+    fn prune_below(&self, head: DbHead, _floor: Version, _history_floor: Version) -> DbHead { head }
+
     fn merge_finished(&self, _head: &DbHead, _place: Version) -> bool { false }
 
     fn referenced_roots(&self, _head: &DbHead) -> Result<Vec<ObjectRef>> {

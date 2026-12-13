@@ -171,7 +171,7 @@ async fn fold_global(state: &mut TransactState, buffers: &Arc<BufferPool>, globa
             }
             // SHARD-v2 A13: a history floor raise folds at home's version, as the live shard folds it.
             <rtdb_fold_persisted::sections::HistoryFloorRaised as Schema>::NAME => {
-                state.fold_control(|meta| meta.fold_control(section, global.version.0))?;
+                state.fold_control(|meta| meta.fold_control_with(section, global.version.0, &crate::PlacedHead))?;
             }
             // R60 P1 carry settlement and R84 fence enrollment fold at home's version.
             <rtdb_fold_persisted::history::FencesEnrolled as Schema>::NAME

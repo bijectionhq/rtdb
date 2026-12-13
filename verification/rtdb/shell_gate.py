@@ -10850,7 +10850,7 @@ class ShellTests(unittest.TestCase):
             ("HistoryFloorRaised as Schema>::NAME).is_none() {",))
         self.check_rejected_replacements(
             shell, "a shard folds a history floor raise at home's version, before any later version (SHARD-v2 A13)",
-            "meta.fold_control(section, global.version.0))?;",
+            "meta.fold_control_with(section, global.version.0, &crate::PlacedHead))?;",
             ("meta.fold_control(section, 0))?;",))
         self.check_rejected_replacements(
             shell, "a shard acknowledges the globals it folded to home through its next forwarded call (SHARD-v2 A13)",
@@ -10862,7 +10862,7 @@ class ShellTests(unittest.TestCase):
             ("self.append_control_frame(Record::Beacon, sections, false).await?;",))
         self.check_rejected_replacements(
             shell, "an exact read's fold of home's globals folds a history floor raise at home's version (SHARD-v2 A13)",
-            "state.fold_control(|meta| meta.fold_control(section, global.version.0))?;",
+            "state.fold_control(|meta| meta.fold_control_with(section, global.version.0, &crate::PlacedHead))?;",
             ("state.fold_control(|meta| meta.fold_control(section, 0))?;",))
         self.check_rejected_replacements(
             shell, "home takes a shard's forwarded call as its acknowledgement of the globals through globals_after, never the reader's none (SHARD-v2 A13)",
@@ -22467,7 +22467,7 @@ class ShellTests(unittest.TestCase):
             ("a database never placed folds no placed tables (R79 CR8)",
              "    if placement.mark_fold_state().placed_from() == 0 {\n        return head;", ("    if false {\n        return head;",)),
             ("a raised history floor prunes the Mark fold in the fold of home's own record, so every replay prunes alike (R79 §3.1, CR6)",
-             "next.rest.1 = next.rest.1.prune_mark_fold(floor).trim_hold_trail(floor, history_floor);", ("let _ = floor;",)),
+             "return Ok(extension.prune_below(next, Version(floor), Version(history_floor)));", ("return Ok(next);",)),
             ("the N = 1 structural law refuses a PLACED or HEADER_CONTROL header written through today's writer (R79 CR8)",
              "        if header.requires_extension() {\n            broken.push(", ("        if false {\n            broken.push(",)),
         ):
@@ -31870,7 +31870,7 @@ class ShellTests(unittest.TestCase):
              "state.read_leases.take(shards, at, raised_floor, retained_floor, now())",
              ("state.read_leases.take(shards, at, None, retained_floor, now())",)),
             ("home folds the committed history floor into lease admission metadata (SHARD-v2 R1, A13)",
-             "*meta = meta.fold_control(section, version.0)?;",
+             "*meta = meta.fold_control_with(section, version.0, &crate::PlacedHead)?;",
              ("let _ = (meta, section, version);",)),
             ("home replay folds the history floor before serving leases (SHARD-v2 R1, A13)",
              "                    fold_history_floor(&mut meta, version, &frame.sections)?;\n",

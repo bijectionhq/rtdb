@@ -50,6 +50,11 @@ impl HeadExtension for PlacedHead {
         head.open_checkpoint_anchors(anchors)
     }
 
+    fn prune_below(&self, head: DbHead, floor: Version, history_floor: Version) -> DbHead {
+        let placement = head.shard_placement().prune_history(floor, history_floor);
+        head.with_shard_placement(placement)
+    }
+
     fn merge_finished(&self, head: &DbHead, place: Version) -> bool {
         head.shard_placement().merge_finished(place.0)
     }

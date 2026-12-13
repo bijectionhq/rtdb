@@ -55,7 +55,7 @@ fn a_raised_floor_prunes_the_mark_fold_trail_and_keeps_its_root() {
         .fold_shard_record(&place(6, 2), 30).unwrap();
     let before = placed.shard_placement();
     assert_eq!(before.mark_fold_state().trail().len(), 3);
-    let pruned = placed.fold_control(&raise(25, 50), 31).unwrap();
+    let pruned = placed.fold_control_with(&raise(25, 50), 31, &rtdb_shard::PlacedHead).unwrap();
     let after = pruned.shard_placement();
     assert_eq!(after.mark_fold_state().trail().keys().copied().collect::<Vec<_>>(), [1, 2], "the leaf in force at the floor stays");
     assert_eq!(after.trail_root(), before.trail_root(), "pruning drops leaves, never hashes");
@@ -76,7 +76,7 @@ fn a_checked_placement_retires_cuts_before_the_marker_during_floor_publication()
     assert!(checked.check_retained_version(Version(3)).is_ok());
 
     let raise = Framed::encode(&HistoryFloorRaised { position: Version(4), time: 30 }).unwrap().into_untyped();
-    let checked = checked.fold_control(&raise, 5).unwrap();
+    let checked = checked.fold_control_with(&raise, 5, &rtdb_shard::PlacedHead).unwrap();
     assert_eq!(checked.check_retained_version(Version(3)).unwrap_err().code, rtdb_fold_persisted::errors::CUT_RETIRED);
     assert!(checked.check_retained_version(Version(4)).is_ok());
 }

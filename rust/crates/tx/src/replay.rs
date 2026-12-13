@@ -1123,7 +1123,8 @@ impl Committed {
                 }
                 family if rtdb_fold_persisted::history::IndexHead::is_control(family) => {
                     if !self.rooted(frame_version) {
-                        self.transactions.fold_control(|meta| meta.fold_control(section, frame_version.0))?;
+                        let extension = self.head_extension.unwrap_or(&rtdb_fold_persisted::BaseHead);
+                        self.transactions.fold_control(|meta| meta.fold_control_with(section, frame_version.0, extension))?;
                     }
                 }
                 <rtdb_fold_persisted::sections::Punctured as rtdb_value::schema::Schema>::NAME => {

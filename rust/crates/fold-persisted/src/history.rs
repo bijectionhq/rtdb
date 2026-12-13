@@ -724,7 +724,7 @@ impl IndexHead {
         Ok(sections)
     }
 
-    fn restore_snapshots(snapshots: &Entry, inventory: &SchemaInventory, owner_frontier: Version) -> Result<Self> {
+    fn restore_snapshots(snapshots: &Entry, inventory: &SchemaInventory) -> Result<Self> {
         let name = <AdmittedSchemas as Register<SchemaInventory>>::SNAPSHOT;
         let admitted_snapshot = snapshots.section(name).ok_or_else(|| invalid("The admitted-schema snapshot is absent"))?;
         // The admitted schemas first: a head admitting a schema this build cannot read is refused as behind it, before
@@ -743,16 +743,11 @@ impl IndexHead {
             None => StagingRoot::EMPTY,
         };
         let retention: Retention = snapshot(snapshots)?;
-        let placement_version = Version(snapshots.decode_section::<PlacementSnapshot>()?
-            .and_then(|placement| placement.0.version).unwrap_or(0));
-        let row_addresses = match snapshots.decode_section::<RowAddressHistory>()? {
-            Some(addresses) => {
-                let floor = retention.raised.map_or(0, |raised| raised.position);
-                addresses.validate(cut.basis, Version(floor), placement_version)?;
-                addresses
-            }
-            None => RowAddressHistory::default(),
-        };
+        let row_addresses: Option<RowAddressHistory> = snapshots.decode_section()?;
+        if row_addresses.as_ref().is_some_and(RowAddressHistory::is_empty) {
+            return Err(invalid("The row address checkpoint lies outside its retained version line"));
+        }
+        let row_addresses = row_addresses.unwrap_or_default();
         let grouped_expiry_carries = match snapshots.decode_section::<GroupedExpiryCarries>()? {
             Some(carries) => {
                 carries.validate(cut)?;
@@ -786,8 +781,6 @@ impl IndexHead {
         if !custody_edep.is_empty() {
             require_admitted_family::<CustodyEdepHistory>(&admitted)?;
             require_admitted_family::<CustodyEdep>(&admitted)?;
-            let inherited = lineage.ancestors().first().map_or(Version(0), |parent| Version(parent.forked_at));
-            custody_edep.require_through(cut.basis.version().max(placement_version).max(owner_frontier).max(inherited))?;
         }
         let definitions: Definitions = snapshot(snapshots)?;
         let owner_counters: OwnerCounterSnapshot = snapshots.decode_section()?.unwrap_or_default();
@@ -822,6 +815,20 @@ impl IndexHead {
             limits: crate::meta::HeadLimits::default(),
         })
     }
+
+    fn validate_checkpoint_history(&self, owner_frontier: Version, placement_epoch: Option<u64>) -> Result<()> {
+        let placement = Version(placement_epoch.unwrap_or(0));
+        if !self.row_addresses.is_empty() {
+            let floor = self.retention.raised.map_or(0, |raised| raised.position);
+            self.row_addresses.validate(self.cut.basis, Version(floor), placement)?;
+        }
+        if !self.custody_edep.is_empty() {
+            let inherited = self.lineage.ancestors().first().map_or(Version(0), |parent| Version(parent.forked_at));
+            self.custody_edep.require_through(self.cut.basis.version().max(placement).max(owner_frontier).max(inherited))?;
+        }
+        Ok(())
+    }
+
 }
 
 /// `record` as the section a log entry carries it in, for tests that fold control sections.
@@ -910,8 +917,24 @@ impl Head<HostRegisters> {
         snapshots: &Entry, inventory: &SchemaInventory, frontier: Version,
         placement: impl FnOnce(&Entry, u64) -> Result<ShardPlacement>,
     ) -> Result<Self> {
-        Self::restore_with(snapshots, inventory, frontier, |snapshots, index| HostRegisters::open(snapshots, index, placement))
+        Self::restore_with(snapshots, inventory, frontier, |snapshots, index| {
+            let rest = HostRegisters::open(snapshots, index, placement)?;
+            let epoch = rest.1.placement_epoch();
+            Ok((rest, epoch))
+        })
     }
+
+    /// The head whose cut and registers these checkpoint sections record.
+    pub fn restore(snapshots: &Entry, inventory: &SchemaInventory) -> Result<Self> {
+        Self::restore_through(snapshots, inventory, Version(0))
+    }
+
+    pub(crate) fn restore_through(snapshots: &Entry, inventory: &SchemaInventory, frontier: Version) -> Result<Self> {
+        Self::open_checkpoint_with(snapshots, inventory, frontier, ShardPlacement::open_checkpoint)
+    }
+
+    /// The epoch at which an owner-dependent register was folded.
+    pub fn placement_epoch(&self) -> Option<u64> { self.rest.1.placement_epoch() }
 
     pub fn checkpoint_anchors(&self) -> Result<crate::catalog::AnchorTable> {
         crate::catalog::AnchorTable::new(self.rest.1.unit_scopes().anchors().clone())
@@ -1145,6 +1168,12 @@ impl Head<HostRegisters> {
     /// advances the head (spec/history.allium `ControlEntryFoldsAtTheHead`). A refusal, a register cap exceeded
     /// included, leaves this head standing.
     pub fn fold_control(&self, section: &Section, version: u64) -> Result<Self> {
+        self.fold_control_with(section, version, &crate::BaseHead)
+    }
+
+    pub fn fold_control_with(
+        &self, section: &Section, version: u64, extension: &dyn crate::HeadExtension,
+    ) -> Result<Self> {
         if !IndexHead::is_control(section.family()) {
             return Err(invalid(format!("Section family {} is not a control section", section.family())));
         }
@@ -1164,7 +1193,7 @@ impl Head<HostRegisters> {
         // replay of that log prunes alike (CR6). A database never placed holds no fold, and keeps its bytes.
         if let Some(floor) = floor {
             let history_floor = index.retention.raised.map_or(0, |raised| raised.position);
-            next.rest.1 = next.rest.1.prune_mark_fold(floor).trim_hold_trail(floor, history_floor);
+            return Ok(extension.prune_below(next, Version(floor), Version(history_floor)));
         }
         Ok(next)
     }
@@ -1251,18 +1280,14 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
         Entry::new(sections)
     }
 
-    /// The head whose cut and registers `snapshots` record.
-    pub fn restore(snapshots: &Entry, inventory: &SchemaInventory) -> Result<Self> {
-        Self::restore_through(snapshots, inventory, Version(0))
-    }
-
-    pub(crate) fn restore_through(snapshots: &Entry, inventory: &SchemaInventory, owner_frontier: Version) -> Result<Self> {
-        Self::restore_with(snapshots, inventory, owner_frontier, R::restore)
+    #[cfg(test)]
+    fn restore_base(snapshots: &Entry, inventory: &SchemaInventory) -> Result<Self> {
+        Self::restore_with(snapshots, inventory, Version(0), |snapshots, index| Ok((R::restore(snapshots, index)?, None)))
     }
 
     fn restore_with(
         snapshots: &Entry, inventory: &SchemaInventory, owner_frontier: Version,
-        restore: impl FnOnce(&Entry, &IndexHead) -> Result<R>,
+        restore: impl FnOnce(&Entry, &IndexHead) -> Result<(R, Option<u64>)>,
     ) -> Result<Self> {
         Self::validate_claims()?;
         let rest_families = R::snapshot_families()?;
@@ -1272,9 +1297,10 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
                 return Err(invalid(format!("Unclaimed register snapshot {}", section.family())));
             }
         }
-        let index = Arc::new(IndexHead::restore_snapshots(snapshots, inventory, owner_frontier)?);
-        let rest = restore(snapshots, &index)?;
-        Ok(Self { index, rest })
+        let index = IndexHead::restore_snapshots(snapshots, inventory)?;
+        let (rest, epoch) = restore(snapshots, &index)?;
+        index.validate_checkpoint_history(owner_frontier, epoch)?;
+        Ok(Self { index: Arc::new(index), rest })
     }
 
     fn validate_claims() -> Result<()> {
@@ -1439,7 +1465,7 @@ mod tests {
         assert_eq!(folded.rest(), &(SeesAdmission(true),));
         assert_eq!(head.rest(), &(SeesAdmission(false),));
         let snapshots = folded.snapshots().unwrap();
-        let restored = Head::<(SeesAdmission,)>::restore(&snapshots, &inventory).unwrap();
+        let restored = Head::<(SeesAdmission,)>::restore_base(&snapshots, &inventory).unwrap();
         assert_eq!(restored.rest(), folded.rest());
     }
 
@@ -1586,7 +1612,7 @@ mod tests {
         assert_eq!(folded.index().witnessed_lo(), Some(Timestamp(800)));
 
         let snapshots = folded.snapshots().unwrap();
-        let restored_head = Head::<()>::restore(&snapshots, &inventory).unwrap();
+        let restored_head = Head::<()>::restore_base(&snapshots, &inventory).unwrap();
         assert_eq!(restored_head.index().fork_caps(), folded.index().fork_caps());
         assert_eq!(restored_head.index().restores(), folded.index().restores());
         assert_eq!(restored_head.index().witnessed_lo(), Some(Timestamp(800)));
@@ -1635,17 +1661,17 @@ mod tests {
         let snapshots = head.snapshots().unwrap();
         let without_lineage = Entry::new(snapshots.sections().iter()
             .filter(|section| section.family() != Lineage::NAME).cloned().collect()).unwrap();
-        assert_eq!(Head::<()>::restore(&without_lineage, &inventory).unwrap_err().code.name, "rtdb.history/invalid-fold");
+        assert_eq!(Head::<()>::restore_base(&without_lineage, &inventory).unwrap_err().code.name, "rtdb.history/invalid-fold");
         let without_cut = Entry::new(snapshots.sections().iter()
             .filter(|section| section.family() != HeadCut::NAME).cloned().collect()).unwrap();
-        assert_eq!(Head::<()>::restore(&without_cut, &inventory).unwrap_err().code.name, "rtdb.history/invalid-fold");
+        assert_eq!(Head::<()>::restore_base(&without_cut, &inventory).unwrap_err().code.name, "rtdb.history/invalid-fold");
     }
 
     #[test]
     fn a_restored_head_stands_at_the_cut_its_snapshots_record() {
         let inventory = crate::catalog::roots::host_inventory();
         let head = initial(()).fold(Cut::new([1; 16], 9), Some(Timestamp(900)), None, &Entry::default(), &inventory).unwrap();
-        let restored = Head::<()>::restore(&head.snapshots().unwrap(), &inventory).unwrap();
+        let restored = Head::<()>::restore_base(&head.snapshots().unwrap(), &inventory).unwrap();
         assert_eq!(restored.index().cut(), TimedCut { basis: Cut::new([1; 16], 9), system_time: Timestamp(900) });
     }
 
@@ -1728,6 +1754,28 @@ mod tests {
     }
 
     #[test]
+    fn a_checkpoint_keeps_routed_receipts_below_the_placements_epoch() {
+        use crate::sections::RowAddress;
+        use rtdb_format::log_record::shard::ShardId;
+        use rtdb_value::cell::Cell;
+
+        let mut head = DbHead::genesis([1; 16]);
+        let mut placement = ShardPlacement::default();
+        placement.place(&[PlacedRange::Prefixes { start: 1, end: Some(2) }], ShardId(2), 1, 5).unwrap();
+        let address = RowAddress {
+            table: TableRef::new("public", "notes"), cell: Cell::At(9), owner: 2, governed: true,
+        };
+        let carried = RowAddresses::from_writer([1; 16], Version(3), vec![(address, [7; 32])]).unwrap();
+        head.index_mut().row_addresses.record(carried.clone());
+        let inventory = crate::catalog::roots::host_inventory();
+        assert!(DbHead::restore(&head.snapshots().unwrap(), &inventory).is_err());
+        let placed = head.with_shard_placement(placement);
+        let reopened = DbHead::restore(&placed.snapshots().unwrap(), &inventory).unwrap();
+        assert_eq!(reopened.placement_epoch(), Some(5));
+        assert_eq!(reopened.index().row_addresses(Version(3)..=Version(3)).next(), Some(&carried));
+    }
+
+    #[test]
     fn signed_row_addresses_survive_checkpoint_without_the_entry_and_trim_below_the_floor() {
         use crate::sections::RowAddress;
         use rtdb_value::{cell::Cell, coord::Version};
@@ -1746,13 +1794,13 @@ mod tests {
         let head = fold(&head, 3, &record(3, 5)).unwrap();
         let head = fold(&head, 4, &record(4, 9)).unwrap();
         let snapshots = head.snapshots().unwrap();
-        let checkpoint = Head::<()>::restore(&snapshots, &inventory).unwrap();
+        let checkpoint = Head::<()>::restore_base(&snapshots, &inventory).unwrap();
         assert_eq!(checkpoint.index().row_addresses(Version(1)..=Version(4)).cloned().collect::<Vec<_>>(),
             vec![record(3, 5), record(4, 9)]);
 
         let raise = Entry::single(&HistoryFloorRaised { position: Version(4), time: 20 }).unwrap();
         let head = checkpoint.fold(Cut::new([1; 16], 5), None, None, &raise, &inventory).unwrap();
-        let checkpoint = Head::<()>::restore(&head.snapshots().unwrap(), &inventory).unwrap();
+        let checkpoint = Head::<()>::restore_base(&head.snapshots().unwrap(), &inventory).unwrap();
         assert_eq!(checkpoint.index().row_addresses(Version(1)..=Version(5)).cloned().collect::<Vec<_>>(), vec![record(4, 9)]);
     }
 
@@ -1769,7 +1817,7 @@ mod tests {
         ];
         let record = RowAddresses::from_local_slots([1; 16], Version(3), slots.clone()).unwrap();
         let head = initial(()).fold(Cut::new([1; 16], 3), Some(Timestamp(20)), None, &Entry::single(&record).unwrap(), &inventory).unwrap();
-        let restored = Head::<()>::restore(&head.snapshots().unwrap(), &inventory).unwrap();
+        let restored = Head::<()>::restore_base(&head.snapshots().unwrap(), &inventory).unwrap();
         let retained = restored.index().row_addresses(Version(3)..=Version(3)).next().unwrap();
         assert_eq!(retained.local_slots(), Some(slots.as_slice()));
         assert!(retained.rows().is_empty());

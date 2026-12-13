@@ -1024,7 +1024,7 @@ impl ShardWriter {
             if section.family() == <rtdb_fold_persisted::sections::HistoryFloorRaised as Schema>::NAME
                 || section.family() == <rtdb_fold_persisted::history::CarriesFolded as Schema>::NAME
             {
-                self.pipeline.fold_control(|meta| meta.fold_control(section, version.0))?;
+                self.pipeline.fold_control(|meta| meta.fold_control_with(section, version.0, &crate::PlacedHead))?;
             }
         }
         self.globals_through = self.globals_through.max(version);
@@ -1535,7 +1535,7 @@ impl ShardWriter {
                 // SHARD-v2 A13, A21: a history floor raise folds at home's version `vg`, raising this shard's read floor
                 // before any later version; the shard acknowledges it through its next `forwarded` call.
                 <rtdb_fold_persisted::sections::HistoryFloorRaised as Schema>::NAME => {
-                    self.pipeline.fold_control(|meta| meta.fold_control(section, global.version.0))?;
+                    self.pipeline.fold_control(|meta| meta.fold_control_with(section, global.version.0, &crate::PlacedHead))?;
                 }
                 // These controls fold at home's version: R60 P1 settles the carries and R84 installs enrollment.
                 <rtdb_fold_persisted::history::FencesEnrolled as Schema>::NAME

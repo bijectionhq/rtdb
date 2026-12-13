@@ -618,7 +618,7 @@ pub(crate) fn floor_raised(sections: &rtdb_history::Entry) -> bool {
 
 fn fold_history_floor(meta: &mut DbHead, version: Version, sections: &rtdb_history::Entry) -> Result<()> {
     if let Some(section) = sections.section(<HistoryFloorRaised as rtdb_value::schema::Schema>::NAME) {
-        *meta = meta.fold_control(section, version.0)?;
+        *meta = meta.fold_control_with(section, version.0, &crate::PlacedHead)?;
     }
     Ok(())
 }

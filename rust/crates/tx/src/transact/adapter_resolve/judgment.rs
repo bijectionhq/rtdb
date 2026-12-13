@@ -98,7 +98,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
             Refusal::ExternalEscrow(rtdb_typed::escrow::Refusal::Unauthorized),
         ))));
     }
-    if view.meta().shard_placement().version() != 0
+    if view.meta().placement_epoch().is_some()
         && submit.external_escrow().is_some_and(|order| matches!(order.movement().request.action,
             rtdb_typed::escrow::Action::Issue { .. } | rtdb_typed::escrow::Action::Redeem { .. }))
     {

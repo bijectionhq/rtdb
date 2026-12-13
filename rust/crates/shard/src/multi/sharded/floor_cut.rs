@@ -460,7 +460,7 @@ mod tests {
         let buffers = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
         let head = owner(&[(7, 21), (12, 40)]);
         let section = Framed::encode(&HistoryFloorRaised { position: Version(7), time: 21 }).unwrap().into_untyped();
-        let home = head.meta.fold_control(&section, 12).unwrap();
+        let home = head.meta.fold_control_with(&section, 12, &crate::PlacedHead).unwrap();
         let (advance, clamp) = select_raise(&home, &[], &buffers, Version(9), None, Some((Version(8), ShardId(1))))
             .await.unwrap();
         assert_eq!(advance, FloorAdvance::Unchanged(Version(7)));

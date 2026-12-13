@@ -6061,3 +6061,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: an installed placed runtime derives stream admission from the opening checkpoint and refuses an early Control or Held before the witness and applied position advance.
 - maps-to: SHARD-v2 §2 and §4 X11, R87 HC2, and seam decisions 5 and 10
 - mutation-controls: treat an admitted family as a Prepare and omit the Control predecessor check
+
+## Head register H5 restore and floor
+
+- status: todo
+- files: rust/crates/fold-persisted/src/history.rs, rust/crates/shard/src/head_extension.rs
+- obligation: restoring a carried row address or custody dependency uses the epoch of the placed fold at the open cut, and a durable floor raise prunes the Mark and hold trails together.
+- maps-to: SHARD-v2 A13, HT, R61, R79 §3.1 CR6 and seam decision 17 G3 and G8
+- mutation-controls: skip pruning after scalar floor fold and validate carried addresses at an aligned epoch

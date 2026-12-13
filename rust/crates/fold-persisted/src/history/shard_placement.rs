@@ -885,6 +885,8 @@ impl ShardPlacement {
     /// The version of the last `Place` folded: the map's version, which a `Moved` refusal names.
     pub fn version(&self) -> u64 { self.version }
 
+    pub fn placement_epoch(&self) -> Option<u64> { (self.version != 0).then_some(self.version) }
+
     /// The oldest cut the map answers, including after a checkpoint restore.
     /// A cell with no retained change was already owned at this cut (SHARD-v2 R60 P1 §4).
     pub fn trail_floor(&self) -> u64 { self.trail.0.first().map_or(self.version, |step| step.version) }
@@ -895,6 +897,10 @@ impl ShardPlacement {
             return Err(broken_trail("The placement trail does not cover the history floor"));
         }
         Ok(())
+    }
+
+    pub fn prune_history(&self, floor: Version, history_floor: Version) -> Self {
+        self.prune_mark_fold(floor.0).trim_hold_trail(floor.0, history_floor.0)
     }
 
     pub(super) fn trim_hold_trail(&self, requested: u64, history_floor: u64) -> Self {

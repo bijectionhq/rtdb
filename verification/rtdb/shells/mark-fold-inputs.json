@@ -30,7 +30,7 @@
         "rust/crates/fold-persisted/src/history.rs"
       ],
       "require": {
-        "a raised history floor prunes the Mark fold in the fold of home's own record, so every replay prunes alike (R79 §3.1, CR6)": "IndexFamily::HistoryFloorRaised\\(raise\\)\\s+=>\\s+Some\\(raise\\.position\\.0\\),[\\s\\S]*?if\\s+let\\s+Some\\(floor\\)\\s+=\\s+floor\\s+\\{\\s*let history_floor = index\\.retention\\.raised\\.map_or\\(0, \\|raised\\| raised.position\\);\\s*next\\.rest\\.1\\s*=\\s*next\\.rest\\.1\\.prune_mark_fold\\(floor\\)\\.trim_hold_trail\\(floor, history_floor\\);"
+        "a raised history floor prunes the Mark fold in the fold of home's own record, so every replay prunes alike (R79 §3.1, CR6)": "IndexFamily::HistoryFloorRaised\\(raise\\)\\s+=>\\s+Some\\(raise\\.position\\.0\\),[\\s\\S]*?if\\s+let\\s+Some\\(floor\\)\\s+=\\s+floor\\s+\\{\\s*let history_floor = index\\.retention\\.raised\\.map_or\\(0, \\|raised\\| raised.position\\);\\s*return Ok\\(extension\\.prune_below\\(next, Version\\(floor\\), Version\\(history_floor\\)\\)\\);"
       }
     },
     {

@@ -5865,3 +5865,6 @@ Rust regressions are written and remain unrun under resume item 31.
 - `refactor(control): retire escrow issuer rotation` (escrow-delete). Run `cargo test --locked -p rtdb-cell retired_issuer_rotation_requests_do_not_decode` and the existing Control terminal principal revocation regression in `rtdb-host`. Rust unrun in the implementation lane.
 
 - `refactor(control): retire the Create issuer designation` (escrow-delete). Run `cargo test --locked -p rtdb-adapter-server retired_create_field_does_not_change_the_placed_birth` and `cargo test --locked -p rtdb-adapter-server create_decodes_placement_and_preserves_wire_and_verb_refusals`. Rust unrun in the implementation lane.
+## Head register H5 restore
+
+- Run `cargo test --locked -p rtdb-fold-persisted --lib a_checkpoint_keeps_routed_receipts_below_the_placements_epoch`, `cargo test --locked -p rtdb-fold-persisted --lib custody_edep`, `cargo test --locked -p rtdb-shard --test placed_head a_raised_floor_prunes_the_mark_fold_trail_and_keeps_its_root`, and the named history-floor and Mark fold shell mutants.

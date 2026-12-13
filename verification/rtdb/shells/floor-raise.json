@@ -49,7 +49,7 @@
         "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
-        "a shard folds a history floor raise at home's version, before any later version (SHARD-v2 A13)": "HistoryFloorRaised\\s+as\\s+Schema>::NAME\\s+=>\\s+\\{\\s+self\\.pipeline\\.fold_control\\(\\|meta\\|\\s+meta\\.fold_control\\(section,\\s+global\\.version\\.0\\)\\)\\?;\\s+\\}",
+        "a shard folds a history floor raise at home's version, before any later version (SHARD-v2 A13)": "HistoryFloorRaised\\s+as\\s+Schema>::NAME\\s+=>\\s+\\{\\s+self\\.pipeline\\.fold_control\\(\\|meta\\|\\s+meta\\.fold_control_with\\(section,\\s+global\\.version\\.0, &crate::PlacedHead\\)\\)\\?;\\s+\\}",
         "a shard acknowledges the globals it folded to home through its next forwarded call (SHARD-v2 A13)": "if\\s+applied_globals\\s+&&\\s+self\\.shard\\s+!=\\s+ShardId::HOME\\s+\\{\\s+self\\.port\\.forwarded\\(self\\.shard,\\s+self\\.stream_applied\\(\\),\\s+self\\.globals_through\\)\\.await\\?;\\s+\\}",
         "home's own writer appends a raise as a global ask, which gates": "append_control_frame\\(Record::Beacon,\\s+sections,\\s+true\\)"
       }
@@ -59,7 +59,7 @@
         "rust/crates/shard/src/owner/reads/exact.rs"
       ],
       "require": {
-        "an exact read's fold of home's globals folds a history floor raise at home's version (SHARD-v2 A13)": "HistoryFloorRaised\\s+as\\s+Schema>::NAME\\s+=>\\s+\\{\\s+state\\.fold_control\\(\\|meta\\|\\s+meta\\.fold_control\\(section,\\s+global\\.version\\.0\\)\\)\\?;\\s+\\}"
+        "an exact read's fold of home's globals folds a history floor raise at home's version (SHARD-v2 A13)": "HistoryFloorRaised\\s+as\\s+Schema>::NAME\\s+=>\\s+\\{\\s+state\\.fold_control\\(\\|meta\\|\\s+meta\\.fold_control_with\\(section,\\s+global\\.version\\.0, &crate::PlacedHead\\)\\)\\?;\\s+\\}"
       }
     },
     {

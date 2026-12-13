@@ -1119,7 +1119,7 @@ fn stage_over(
     }
     sections.text_erase = evidence.cloned();
     let write = write.with_index(index);
-    if let Some(frame) = frame.as_ref().filter(|_| before.shard_placement().version() != 0) {
+    if let Some(frame) = frame.as_ref().filter(|_| before.placement_epoch().is_some()) {
         qualify_escrow_expiry(base, effects, request, frame, &mut automatic_expiries)?;
     }
     Ok(Staged { write: Arc::new(write.with_automatic_expiries(automatic_expiries)), meta: Arc::new(meta), sections })

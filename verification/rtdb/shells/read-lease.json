@@ -19,7 +19,7 @@
       ],
       "require": {
         "home checks the committed floor and installs the lease under one lock (SHARD-v2 R1, A13)": "pub\\(crate\\) async fn take_read_lease_at\\([\\s\\S]*?let mut state = self\\.lock\\(\\);\\s*let raised_floor = state\\.meta\\.raised_floor\\(\\);[\\s\\S]*?return state\\.read_leases\\.take\\(shards, at, raised_floor, retained_floor, now\\(\\)\\);",
-        "home folds the committed history floor into lease admission metadata (SHARD-v2 R1, A13)": "if let Err\\(error\\) = fold_history_floor\\(&mut self\\.meta, version, sections\\)[\\s\\S]*?fn fold_history_floor\\([^\\n]*\\n\\s*if let Some\\(section\\) = sections\\.section\\(<HistoryFloorRaised as rtdb_value::schema::Schema>::NAME\\) \\{\\s*\\*meta = meta\\.fold_control\\(section, version\\.0\\)\\?;",
+        "home folds the committed history floor into lease admission metadata (SHARD-v2 R1, A13)": "if let Err\\(error\\) = fold_history_floor\\(&mut self\\.meta, version, sections\\)[\\s\\S]*?fn fold_history_floor\\([^\\n]*\\n\\s*if let Some\\(section\\) = sections\\.section\\(<HistoryFloorRaised as rtdb_value::schema::Schema>::NAME\\) \\{\\s*\\*meta = meta\\.fold_control_with\\(section, version\\.0, &crate::PlacedHead\\)\\?;",
         "home answers a shard's read floor from the live read leases (and, lower, from the cursor holds of SHARD-v2 R62)": "pub fn read_floor\\(&self, shard: ShardId\\) -> Option<Version> \\{\\s*let lo = self\\.log\\.witnessed_lower\\(\\);\\s*let state = self\\.lock\\(\\);\\s*\\[state\\.read_leases\\.floor\\(shard, std::time::Instant::now\\(\\)\\), state\\.cursors\\.floor\\(lo\\)\\]",
         "a renewal is home's, and refused when lapsed": "self\\.lock\\(\\)\\.read_leases\\.renew\\(id, std::time::Instant::now\\(\\)\\)"
       }
