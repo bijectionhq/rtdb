@@ -596,11 +596,13 @@ impl SegmentCompactor {
         if inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::event::ENTITY_KEY_FIELD).is_ok()) {
             return Err(crate::invalid("Compaction input carries the retired owned event layout"));
         }
-        let mut layouts = inputs.iter().map(InputSegment::position_layout);
-        let positions = match layouts.next() {
-            Some(first) if layouts.all(|layout| layout == first) => first,
-            Some(_) => EventPositionLayout::Mixed,
-            None => EventPositionLayout::Unpositioned,
+        let positions = {
+            let mut layouts = inputs.iter().map(InputSegment::position_layout);
+            match layouts.next() {
+                Some(first) if layouts.all(|layout| layout == first) => first,
+                Some(_) => EventPositionLayout::Mixed,
+                None => EventPositionLayout::Unpositioned,
+            }
         };
         let tasks = planner::plan(&metadata, &job.part)?;
         drop(metadata);
