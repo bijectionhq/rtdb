@@ -410,7 +410,7 @@ mod tests {
         log.seal_terminal_at(head.version, Next::End(Ending::Split {
             successors: vec![(logs.database(Uuid::from_u128(10)).db, [4; 32]), (logs.database(Uuid::from_u128(11)).db, [5; 32])],
             expected_end: Lsn(0),
-        })).await.unwrap();
+        }), Bytes::from_static(b"selected split")).await.unwrap();
         let sealed = log.head().await.unwrap();
         assert!(fire(&registers, &logs, &other_marker).await.unwrap());
         assert_eq!(log.head().await.unwrap(), sealed);

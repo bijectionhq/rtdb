@@ -410,7 +410,7 @@ fn a_split_freezes_the_fired_root_and_fences_an_inflight_row_deadline_publicatio
     });
     assert!(matches!(log.seal(before_split.version, split.clone()).await, Err(WriteError::Unknown(_))));
     assert_eq!(log.head().await.unwrap(), before_split);
-    log.seal_terminal_at(before_split.version, split).await.unwrap();
+    log.seal_terminal_at(before_split.version, split, Bytes::from_static(b"selected split")).await.unwrap();
     let late = RowDeadlineRoots { slots: None, fired: Some([3; 32]) };
     assert!(matches!(log.compare_row_deadline_roots(before_split, late).await,
         Err(WriteError::Definite(Refusal::Ended { .. } | Refusal::HeadMoved { .. }))));
@@ -461,7 +461,7 @@ fn the_version_ceiling_rises_monotonically_by_cas_and_is_final_on_an_ended_head(
     log.seal_terminal_at(open.version, Next::End(Ending::Split {
         successors: vec![(logs.database(uuid::Uuid::from_u128(8)).db, [4; 32]), (logs.database(uuid::Uuid::from_u128(9)).db, [5; 32])],
         expected_end: Lsn(0),
-    })).await.unwrap();
+    }), Bytes::from_static(b"selected split")).await.unwrap();
     let ended = log.head().await.unwrap();
     assert_eq!(ended_version_ceiling(&ended), Ok(Some(second)), "the ended head carries the ceiling to a successor");
     assert!(matches!(log.raise_version_ceiling(Version(3 * VERSION_CEILING_STRIDE)).await, Err(WriteError::Definite(Refusal::Ended { .. }))));

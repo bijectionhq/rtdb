@@ -65,6 +65,12 @@ struct ParkBinding {
     control: Option<ControlDigest>,
 }
 
+#[derive(Clone, Copy)]
+struct PreparedTerminal {
+    predecessor: HeadVersion,
+    control: ControlDigest,
+}
+
 enum ScopeKind {
     Restore,
     Roll,
@@ -418,7 +424,7 @@ impl ScopedHeadRegisters {
 
     /// Plans the End under Logkeeper's law and writes it once at the prepared Cold predecessor.
     pub(crate) async fn seal_terminal_at(
-        &self, db: &DbRef, predecessor: HeadVersion, next: Next, verifier: &dyn IdentityVerifier,
+        &self, db: &DbRef, predecessor: HeadVersion, next: Next, envelope: Bytes, verifier: &dyn IdentityVerifier,
     ) -> WriteResult<Sealed> {
         let unknown = || WriteError::unknown(UnknownCause::Register);
         let bound = self.source.get().ok_or_else(unknown)?;
@@ -442,8 +448,10 @@ impl ScopedHeadRegisters {
         record.version = HeadVersion(predecessor.0.checked_add(1).ok_or(Refusal::Exhausted)?);
         record.nonce = Uuid::new_v4().as_u128();
         record.head = ended;
+        let control = self.prepare_control(db, crate::head_annex::ControlKind::Terminal, envelope).await.map_err(read_error)?;
+        let prepared = PreparedTerminal { predecessor, control };
         match self.put_head(
-            &register.key, record.bytes().into(), Condition::Matches(register.tag.clone()), Some(predecessor),
+            &register.key, record.bytes().into(), Condition::Matches(register.tag.clone()), Some(prepared),
         ).await {
             Ok(_) => Ok(Sealed::Settled(record.into())),
             Err(RegisterError::Lost) => {
@@ -1283,7 +1291,7 @@ impl Objects for ScopedHeadRegisters {
 
 impl ScopedHeadRegisters {
     fn put_head<'a>(
-        &'a self, key: &'a str, bytes: Bytes, condition: Condition, terminal_predecessor: Option<HeadVersion>,
+        &'a self, key: &'a str, bytes: Bytes, condition: Condition, terminal: Option<PreparedTerminal>,
     ) -> BoxFuture<'a, Result<Tag, RegisterError>> {
         Box::pin(async move {
             let mut next = match HeadSlot::decode(&bytes).ok_or_else(malformed)? {
@@ -1297,7 +1305,7 @@ impl ScopedHeadRegisters {
             let prepared_end = matches!(&next.head, Head::End { cause: EndCause::Terminal { memo, .. }, .. } if !memo.is_empty())
                 || matches!(&next.head, Head::End { cause: EndCause::Split { .. }, .. });
             if prepared_end {
-                let predecessor = terminal_predecessor.ok_or(RegisterError::Ambiguous)?;
+                let PreparedTerminal { predecessor, .. } = terminal.ok_or(RegisterError::Ambiguous)?;
                 if predecessor.0.checked_add(1) != Some(next.version.0) {
                     return Err(RegisterError::Lost);
                 }
@@ -1333,7 +1341,7 @@ impl ScopedHeadRegisters {
                 }
                 Ok((head, epoch, cut, last_seal))
             }).transpose()?;
-            if let Some(predecessor) = terminal_predecessor {
+            if let Some(PreparedTerminal { predecessor, .. }) = terminal {
                 if !prepared_end { return Err(malformed()); }
                 if prior.as_deref().is_some_and(|bytes| bytes.starts_with(RESTORE_TAG))
                     || !before.as_ref().is_some_and(|(current, ..)| {
@@ -1376,6 +1384,12 @@ impl ScopedHeadRegisters {
                 annex.control = Bytes::new();
                 next.annex = self.encode_annex(&next.db, &mut annex).await?;
                 controlled_park = true;
+            }
+            if let Some(prepared) = terminal {
+                let mut annex = self.open_annex(&next.db, &next.annex).await?;
+                annex.control_digest = Some(prepared.control);
+                annex.control = Bytes::new();
+                next.annex = self.encode_annex(&next.db, &mut annex).await?;
             }
             let fork_evidence = match &next.head {
                 Head::Cold(image) if condition == Condition::Absent
@@ -1512,13 +1526,19 @@ mod tests {
             },
             ..current
         };
+        let envelope = Bytes::from_static(b"the selected ending");
+        let control = registers.prepare_control(&db, crate::head_annex::ControlKind::Terminal, envelope.clone()).await.unwrap();
         let refused = registers.put_head(
-            &key, end.bytes().into(), Condition::Matches(tag.clone()), Some(predecessor),
+            &key, end.bytes().into(), Condition::Matches(tag.clone()), Some(PreparedTerminal { predecessor, control }),
         ).await;
         assert_eq!(refused, Err(RegisterError::Lost));
         registers.put_head(
-            &key, end.bytes().into(), Condition::Matches(tag), Some(HeadVersion(2)),
+            &key, end.bytes().into(), Condition::Matches(tag), Some(PreparedTerminal { predecessor: HeadVersion(2), control }),
         ).await.unwrap();
+        let ended = registers.read(&db, None).await.unwrap();
+        let selected = registers.read_control_record(&db, &ended.head.annex, crate::head_annex::ControlKind::Terminal).await.unwrap();
+        assert_eq!(selected, envelope);
+
     }
 
     #[tokio::test]

@@ -136,6 +136,17 @@ fn not_parked(db: Db) -> Anomaly {
     Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, format!("{db} is not parked; its writer parks it before it ends"))
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PreparedTerminal {
+    predecessor: u64,
+    evidence: crate::records::TerminalSealEvidenceRecord,
+}
+
+fn terminal_unsettled() -> Anomaly {
+    Anomaly::from_code(crate::errors::TERMINAL_EVIDENCE_UNSETTLED, "The keeper head's selected terminal envelope is unavailable")
+}
+
 /// Result of retiring a reserved fork child: either the keepers fenced it unborn with a receipt,
 /// or a head already exists for it (so its discard verifies the birth and ends it by drop).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -191,7 +202,13 @@ impl PoolHeads {
         if !needs_evidence {
             return Ok(None);
         }
-        let evidence = self.records.read_terminal_evidence(&self.cell, db, head.version.0).await?;
+        let log = self.log(db);
+        let registers = log.scoped_heads.as_ref().ok_or_else(terminal_unsettled)?;
+        let envelope = registers.read_control_record(&log.db, &head.annex, rtdb_log::head_annex::ControlKind::Terminal)
+            .await.map_err(|_| terminal_unsettled())?;
+        let prepared: PreparedTerminal = serde_json::from_slice(&envelope).map_err(|_| terminal_unsettled())?;
+        if prepared.predecessor.checked_add(1) != Some(head.version.0) { return Err(terminal_unsettled()); }
+        let evidence = prepared.evidence;
         let cause = if evidence.is_split() {
             TerminalCause::Split { children: evidence.split_children.clone(), source: evidence.split_source }
         } else {
@@ -276,8 +293,21 @@ impl PoolHeads {
             return Err(not_parked(db));
         }
         let next = self.ending_for_decision(db, decision, committed.head.value.recorded()).await?;
-        let exact = matches!(decision, TerminalDecision::Sealed { .. } | TerminalDecision::Split { .. });
-        let ended = self.seal(db, committed.head.version, next, exact).await?;
+        let envelope = match decision {
+            TerminalDecision::Sealed { evidence_digest, .. } | TerminalDecision::Split { evidence_digest, .. } => {
+                let predecessor = committed.version();
+                let key = self.records.terminal_evidence_key(&self.cell, db, predecessor)?;
+                let evidence = self.records.terminal_evidence().read(&key).await?.map(|record| record.value)
+                    .filter(|record| record.database == db && record.digest() == *evidence_digest)
+                    .ok_or_else(terminal_unsettled)?;
+                let envelope = serde_json::to_vec(&PreparedTerminal { predecessor, evidence })
+                    .map_err(|error| Anomaly::from_code(rtdb_store::errors::CODEC, error.to_string()))?;
+                Some(Bytes::from(envelope))
+            }
+            TerminalDecision::Dropped { .. } => None,
+            TerminalDecision::Moved { .. } | TerminalDecision::Lost { .. } => return Err(log_error(Refusal::InvalidBasis)),
+        };
+        let ended = self.seal(db, committed.head.version, next, envelope).await?;
         Ok(SealOutcome::Sealed { version: ended.version.0, lsn: ended.value.recorded().0, writer_epoch: committed.writer_epoch })
     }
 
@@ -308,13 +338,13 @@ impl PoolHeads {
     /// Seals `db` from `expected` to `next`. A seal Logkeeper could not settle is never answered as a
     /// refusal (API-v1 §5.3): the head is read again; a head still at `expected` is sealed again, an
     /// ending the head records is the seal landed, and any other move answers `HeadMoved`.
-    async fn seal(&self, db: Db, expected: HeadVersion, next: Next, exact: bool) -> Result<Versioned<Head>> {
+    async fn seal(&self, db: Db, expected: HeadVersion, next: Next, envelope: Option<Bytes>) -> Result<Versioned<Head>> {
         let log = self.log(db);
+        let exact = envelope.is_some();
         for _ in 0..SEAL_ATTEMPTS {
-            let result = if exact {
-                log.seal_terminal_at(expected, next.clone()).await
-            } else {
-                log.seal(expected, next.clone()).await
+            let result = match &envelope {
+                Some(envelope) => log.seal_terminal_at(expected, next.clone(), envelope.clone()).await,
+                None => log.seal(expected, next.clone()).await,
             };
             match result {
                 Ok(Sealed::Settled(head)) => return Ok(head),
@@ -334,8 +364,13 @@ impl PoolHeads {
                             tracing::debug!(target: "rtdb_multi::cell", %db, cause = ?unknown.cause,
                                 "A seal's outcome was unknown and the head did not move; sealing again");
                         }
-                        AfterUnknown::Landed if !exact || expected.0.checked_add(1) == Some(observed.head.version.0) => {
-                            return Ok(observed.head);
+                        AfterUnknown::Landed if !exact => return Ok(observed.head),
+                        AfterUnknown::Landed if expected.0.checked_add(1) == Some(observed.head.version.0) => {
+                            let scope = log.scoped_heads.as_ref().ok_or_else(terminal_unsettled)?;
+                            let selected = scope.read_control_record(&log.db, &observed.head.annex, rtdb_log::head_annex::ControlKind::Terminal)
+                                .await.map_err(|_| terminal_unsettled())?;
+                            if envelope.as_ref() == Some(&selected) { return Ok(observed.head); }
+                            return Err(head_moved(db, "another terminal envelope won"));
                         }
                         AfterUnknown::Landed | AfterUnknown::Moved => return Err(head_moved(db, "another seal won")),
                     }

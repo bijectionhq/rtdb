@@ -1823,7 +1823,7 @@ async fn heads_refuses_a_retired_head_without_refusing_other_databases() {
     let cold = fixture.log.head(&address(ended)).await.unwrap().unwrap();
     let terminal = Ending::Terminal { expected_end: Lsn(0), memo: Bytes::from_static(b"memo") };
     fixture.logs.of(&Pool::new("pool")).await.unwrap().database(ended.0)
-        .seal_terminal_at(cold.version, Next::End(terminal)).await.unwrap();
+        .seal_terminal_at(cold.version, Next::End(terminal), Bytes::from_static(b"selected ending")).await.unwrap();
     let hidden = fixture.create("hidden", 4).await;
     let unknown = Db(Uuid::from_u128(5));
 

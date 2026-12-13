@@ -108,7 +108,7 @@
         "rust/crates/cell/src/lifecycle/pool_heads.rs"
       ],
       "require": {
-        "the terminal ending passes the requested position to the versioned seal": "(?s)pub fn ending_for\\([^\\n]*\\{\\s*if decision_end\\(decision\\) != through\\.0 \\{[\\s\\S]*?Ok\\(Next::End\\(match decision \\{[\\s\\S]*?TerminalDecision::Sealed \\{ successor, capture_digest, \\.\\. \\} => Ending::Terminal \\{\\s*expected_end: through,\\s*memo: TerminalMemo \\{ successor: \\*successor, capture_digest: \\*capture_digest \\}\\.encode\\(\\)\\.into_bytes\\(\\),\\s*\\},[\\s\\S]*?let next = self\\.ending_for_decision\\(db, decision, committed\\.head\\.value\\.recorded\\(\\)\\)\\.await\\?;\\s*let exact = matches!\\(decision, TerminalDecision::Sealed \\{ \\.\\. \\} \\| TerminalDecision::Split \\{ \\.\\. \\}\\);\\s*let ended = self\\.seal\\(db, committed\\.head\\.version, next, exact\\)\\.await\\?;"
+        "the terminal ending passes the requested position to the versioned seal": "(?s)pub fn ending_for\\([^\\n]*\\{\\s*if decision_end\\(decision\\) != through\\.0 \\{[\\s\\S]*?Ok\\(Next::End\\(match decision \\{[\\s\\S]*?TerminalDecision::Sealed \\{ successor, capture_digest, \\.\\. \\} => Ending::Terminal \\{\\s*expected_end: through,\\s*memo: TerminalMemo \\{ successor: \\*successor, capture_digest: \\*capture_digest \\}\\.encode\\(\\)\\.into_bytes\\(\\),\\s*\\},[\\s\\S]*?let next = self\\.ending_for_decision\\(db, decision, committed\\.head\\.value\\.recorded\\(\\)\\)\\.await\\?;\\s*let envelope = match decision[\\s\\S]*?record\\.digest\\(\\) == \\*evidence_digest[\\s\\S]*?serde_json::to_vec\\(&PreparedTerminal \\{ predecessor, evidence \\}\\)[\\s\\S]*?self\\.seal\\(db, committed\\.head\\.version, next, envelope\\)\\.await\\?;"
       }
     },
     {

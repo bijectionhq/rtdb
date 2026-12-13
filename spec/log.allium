@@ -378,3 +378,7 @@ invariant DeclaredLossCoversSuffix {
 -- An observation opens any named standing or neutral record by digest and verifies its kind before using it.
 -- The digest-bearing annex preserves the floor, deadline roots and collection coordinates in at most 238 bytes.
 -- Pending deadline groups and ordered lineage namespaces are in the immutable neutral record.
+
+-- A successor or split End selects its prepared immutable envelope in the same exact-predecessor CAS as the terminal head.
+-- An unpublished envelope supplies no End verdict.
+-- An ambiguous result is reopened only from the expected successor revision and the matching envelope bytes.

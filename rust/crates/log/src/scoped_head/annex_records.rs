@@ -53,7 +53,9 @@ impl ScopedHeadRegisters {
 
     pub async fn read_control_record(&self, db: &DbRef, annex: &[u8], kind: ControlKind) -> ReadResult<Bytes> {
         let annex = HeadAnnex::decode(annex).ok_or(Refusal::Corrupted)?;
-        let Some(control) = annex.control_digest else { return Ok(annex.control); };
+        let Some(control) = annex.control_digest else {
+            return if kind == ControlKind::Standing { Ok(annex.control) } else { Err(Refusal::InvalidBasis) };
+        };
         if control.kind != kind { return Err(Refusal::InvalidBasis); }
         self.open_control(db, control).await.map_err(read_error)
     }

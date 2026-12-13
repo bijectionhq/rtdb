@@ -461,8 +461,12 @@ impl KeeperAdvanceSource for LogkeeperLogs {
                 .flatten()
                 .and_then(|b| b.encode().ok())
                 .map(bytes::Bytes::from);
-            let standing_bytes = scoped_heads.read_control_record(&db, &observed.head.annex, ControlKind::Standing)
-                .await.map_err(ReadRangeError::KeeperRefused)?;
+            let standing_bytes = if matches!(&observed.head.value, logkeeper_contract::Head::End { .. }) {
+                bytes::Bytes::new()
+            } else {
+                scoped_heads.read_control_record(&db, &observed.head.annex, ControlKind::Standing)
+                    .await.map_err(ReadRangeError::KeeperRefused)?
+            };
             entries.push(KeeperAdvance {
                 db,
                 standing_bytes,
@@ -622,8 +626,12 @@ impl KeeperAdvanceSource for LogkeeperLogs {
                 .flatten()
                 .and_then(|b| b.encode().ok())
                 .map(bytes::Bytes::from);
-            let standing_bytes = scoped_heads.read_control_record(&db, &observed.head.annex, ControlKind::Standing)
-                .await.map_err(ReadRangeError::KeeperRefused)?;
+            let standing_bytes = if matches!(&observed.head.value, logkeeper_contract::Head::End { .. }) {
+                bytes::Bytes::new()
+            } else {
+                scoped_heads.read_control_record(&db, &observed.head.annex, ControlKind::Standing)
+                    .await.map_err(ReadRangeError::KeeperRefused)?
+            };
             entries.push(KeeperAdvance {
                 db,
                 standing_bytes,

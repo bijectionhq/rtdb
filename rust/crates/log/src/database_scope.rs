@@ -363,10 +363,10 @@ impl DatabaseLog {
     }
 
     /// Writes the terminal or split End at the exact prepared keeper predecessor.
-    pub async fn seal_terminal_at(&self, version: HeadVersion, next: Next) -> WriteResult<Sealed> {
+    pub async fn seal_terminal_at(&self, version: HeadVersion, next: Next, envelope: Bytes) -> WriteResult<Sealed> {
         let registers = self.scoped_heads.as_ref()
             .ok_or_else(|| WriteError::unknown(logkeeper_contract::UnknownCause::Register))?;
-        let sealed = registers.seal_terminal_at(&self.db, version, next, self.verifier.as_ref()).await?;
+        let sealed = registers.seal_terminal_at(&self.db, version, next, envelope, self.verifier.as_ref()).await?;
         self.confirm_terminal_head(sealed).await
     }
 

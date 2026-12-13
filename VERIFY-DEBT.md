@@ -6854,3 +6854,9 @@ Rust regressions and the new static mutation control are written and remain unru
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib restore_and_prepare_fork_reuse_the_durable_plan_after_an_unsettled_dispatch`.
 - Updated and unrun: `cargo test --locked -p rtdb-cell --test lifecycle_cutover an_applied_restore_replays_its_unfinished_receipt_after_suspension` and `cargo test --locked -p rtdb-cell --test lifecycle_cutover two_phase_fork_prepares_without_name_and_attach_binds_and_records_disposition`.
 - Source obligations retain the original authorized kept child and fork expiry, and require Restore replay to use its original marker LSN independently of the current head.
+
+## PC-D18 Wave 3 · terminal envelope selection
+
+- Updated and unrun: `cargo test --locked -p rtdb-log --lib a_terminal_end_rejects_a_keeper_retry_over_a_newer_annex`, `cargo test --locked -p rtdb-log --lib a_split_freezes_the_fired_root_and_fences_an_inflight_row_deadline_publication`, and `cargo test --locked -p rtdb-adapter-server heads_refuses_a_retired_head_without_refusing_other_databases`.
+- The scoped-register regression opens the selected envelope after the successor CAS and verifies a newer annex invalidates the first predecessor.
+- The End's bounded annex names the original envelope. Existing receipt and retention custody still hold the versioned evidence projection.
