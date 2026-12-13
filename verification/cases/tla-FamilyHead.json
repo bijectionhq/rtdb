@@ -298,6 +298,104 @@
       },
       "check_only": "NoRewalkAndExactSettlement",
       "violation": "NoRewalkAndExactSettlement"
+    },
+    {
+      "name": "tlc-family-head-binding",
+      "order": 1470,
+      "mutation": {
+        "find": "Scenario = \"journal\"",
+        "replace": "Scenario = \"binding\""
+      }
+    },
+    {
+      "name": "tlc-family-head-target-scope-only",
+      "order": 1471,
+      "mutation": {
+        "find": "Scenario = \"journal\"\n  Mutation = \"none\"",
+        "replace": "Scenario = \"binding\"\n  Mutation = \"target_scope_only\""
+      },
+      "check_only": "GuardedBindingAdmission",
+      "violation": "GuardedBindingAdmission"
+    },
+    {
+      "name": "tlc-family-head-stale-binding-witness",
+      "order": 1472,
+      "mutation": {
+        "find": "Scenario = \"journal\"\n  Mutation = \"none\"",
+        "replace": "Scenario = \"binding\"\n  Mutation = \"stale_binding_witness\""
+      },
+      "check_only": "GuardedBindingAdmission",
+      "violation": "GuardedBindingAdmission"
+    },
+    {
+      "name": "tlc-family-head-ignore-retired-through",
+      "order": 1473,
+      "mutation": {
+        "find": "Scenario = \"journal\"\n  Mutation = \"none\"",
+        "replace": "Scenario = \"binding\"\n  Mutation = \"ignore_retired_through\""
+      },
+      "check_only": "GuardedBindingAdmission",
+      "violation": "GuardedBindingAdmission"
+    },
+    {
+      "name": "tlc-family-head-resigned-expiry",
+      "order": 1474,
+      "mutation": {
+        "find": "Scenario = \"journal\"\n  Mutation = \"none\"",
+        "replace": "Scenario = \"binding\"\n  Mutation = \"resigned_expiry\""
+      },
+      "check_only": "GuardedBindingAdmission",
+      "violation": "GuardedBindingAdmission"
+    },
+    {
+      "name": "tlc-family-head-expiry-equality",
+      "order": 1475,
+      "mutation": {
+        "find": "Scenario = \"journal\"\n  Mutation = \"none\"",
+        "replace": "Scenario = \"binding\"\n  Mutation = \"expiry_equality\""
+      },
+      "check_only": "GuardedBindingAdmission",
+      "violation": "GuardedBindingAdmission"
+    },
+    {
+      "name": "tlc-family-head-skip-source-cut",
+      "order": 1476,
+      "mutation": {
+        "find": "Scenario = \"journal\"\n  Mutation = \"none\"",
+        "replace": "Scenario = \"binding\"\n  Mutation = \"skip_source_cut\""
+      },
+      "check_only": "GuardedBindingAdmission",
+      "violation": "GuardedBindingAdmission"
+    },
+    {
+      "name": "tlc-family-head-register-off-head",
+      "order": 1477,
+      "mutation": {
+        "find": "Scenario = \"journal\"\n  Mutation = \"none\"",
+        "replace": "Scenario = \"binding\"\n  Mutation = \"register_off_head\""
+      },
+      "check_only": "SourceUseRecorded",
+      "violation": "SourceUseRecorded"
+    },
+    {
+      "name": "tlc-family-head-open-live-source",
+      "order": 1478,
+      "mutation": {
+        "find": "Scenario = \"journal\"\n  Mutation = \"none\"",
+        "replace": "Scenario = \"binding\"\n  Mutation = \"open_live_source\""
+      },
+      "check_only": "HistoricalProofSurvives",
+      "violation": "HistoricalProofSurvives"
+    },
+    {
+      "name": "tlc-family-head-binding-witness",
+      "order": 1479,
+      "mutation": {
+        "find": "Scenario = \"journal\"\n  Mutation = \"none\"",
+        "replace": "Scenario = \"binding\"\n  Mutation = \"none\""
+      },
+      "check_only": "NoHistoricalBindingAfterSourceLoss",
+      "violation": "NoHistoricalBindingAfterSourceLoss"
     }
   ]
 }

@@ -152,3 +152,8 @@ The planned family head orders closure, pins, destructive authorization, shippin
 The finite model has independent regional preparations and reads based on the witness journal.
 It exercises exact retry after competition, post-expiry tenure fencing, restore invalidation and terminal recovery evidence.
 The model is awaiting verification and the later E2 and E4 runtime integration.
+
+The PC-D10 scenario shares the witness with source registration and closure retirement.
+Fresh admission checks both the source and target scopes and retains the original mint expiry across a bound raise.
+Historical verification can read the carried issuance proof after loss of the source suffix.
+This scenario prepares the E4 proof and keeps the E1 dated-work activation separate.

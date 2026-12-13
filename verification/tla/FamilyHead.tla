@@ -20,6 +20,8 @@ Protocol ==
                                   "authorize", "settle"}
       [] Scenario = "publication" -> {"prepare-catalog", "publish-root", "release-root",
                                        "close-range", "authorize", "settle"}
+      [] Scenario = "binding" -> Closures \union {"register-source", "release-source",
+                                                 "certify-binding", "retire-binding", "raise-bound"}
       [] OTHER -> {}
 
 NoAttempt == [op |-> "", revision |-> 0]
@@ -54,7 +56,10 @@ Init ==
         rewalked |-> FALSE, coveringGrant |-> FALSE, grantAboveFloor |-> FALSE,
         writerFenced |-> FALSE, createPending |-> TRUE,
         retirementFloor |-> 0, replacementAllocated |-> FALSE,
-        destroyedGeneration |-> 0
+        destroyedGeneration |-> 0,
+        claim |-> "", keeperLower |-> 0, bindingWitnessNext |-> 0, retiredThrough |-> 0,
+        guardedBinding |-> FALSE, memberOutcome |-> "pending", sourceSuffix |-> TRUE,
+        historicalOpened |-> FALSE, historicalVerified |-> FALSE
     ]
 
 DirtyRestore == "restore" \in Ops /\ "rewalk" \notin Ops
@@ -80,6 +85,32 @@ ProofReusable ==
     /\ \A i \in DOMAIN state.journal :
            i >= state.walkNext => state.journal[i].op \notin {"prepare-catalog", "publish-root"}
 
+BindingClaims == {"valid", "resigned", "short_request", "unauthorized", "unproved",
+                  "at_birth", "at_ceiling", "above_ceiling"}
+RecordedExpiry == 3
+ApprovedExpiry == IF state.claim \in {"resigned", "unauthorized"} THEN 5 ELSE RecordedExpiry
+RequestExpiry == IF state.claim = "short_request" THEN 2 ELSE 5
+FreshBindingWitness == state.keeperLower > 0 /\ state.bindingWitnessNext = Len(state.journal) + 1
+BindingSourceClosed == "close-y" \in Ops /\ "retire-binding" \notin Ops
+EffectiveLower(useFloor) ==
+    IF useFloor /\ state.retiredThrough > state.keeperLower THEN state.retiredThrough
+    ELSE state.keeperLower
+BindingVerdict(mutant) ==
+    LET changedExpiry == mutant = "resigned_expiry" /\ "raise-bound" \in Ops
+        usableWitness == FreshBindingWitness \/ mutant = "stale_binding_witness"
+        lower == EffectiveLower(mutant # "ignore_retired_through")
+        identityExpiry == IF changedExpiry THEN ApprovedExpiry ELSE RecordedExpiry
+        expires(at) == IF mutant = "expiry_equality" THEN at < lower ELSE at <= lower
+        sourceInCut == state.claim \notin {"at_birth", "above_ceiling"} \/ mutant = "skip_source_cut"
+    IN CASE state.claim = "unauthorized" -> "Unauthorized"
+         [] ApprovedExpiry # RecordedExpiry /\ ~changedExpiry -> "Malformed"
+         [] usableWitness /\ (expires(identityExpiry) \/ expires(RequestExpiry)) -> "Expired"
+         [] ~usableWitness -> "AuthorityUnavailable"
+         [] Closed \/ (BindingSourceClosed /\ mutant # "target_scope_only") -> "Closed"
+         [] state.claim = "unproved" \/ ~state.sourceSuffix \/ ~sourceInCut -> "SourceUnproven"
+         [] state.claim = "" -> "SourceUnproven"
+         [] OTHER -> "Admit"
+
 Enabled(op) ==
     /\ op \notin Ops
     /\ CASE op \in Closures -> TRUE
@@ -91,10 +122,18 @@ Enabled(op) ==
          [] op = "rewalk" -> DirtyRestore
          [] op = "fork" -> ~Authorized /\ state.source
          [] op = "loss" -> "fork" \in Ops /\ ~Authorized /\ state.replacement
-         [] op = "register-source" -> ~Closed /\ ~Authorized /\ state.source
+         [] op = "register-source" ->
+               IF Scenario = "binding" THEN BindingVerdict(Mutation) = "Admit" /\ state.source
+               ELSE ~Closed /\ ~Authorized /\ state.source
          [] op = "release-source" -> (Scenario = "source" /\ HolderReach)
+                                  \/ (Scenario = "binding" /\ HolderReach /\ state.memberOutcome # "pending")
                                   \/ (Scenario = "custody" /\ state.source /\
                                       (state.replacement \/ Mutation = "release_first"))
+         [] op = "raise-bound" -> TRUE
+         [] op = "certify-binding" -> BindingSourceClosed /\ FreshBindingWitness /\
+                                     state.keeperLower > RecordedExpiry /\ ~HolderReach
+         [] op = "retire-binding" -> "certify-binding" \in Ops /\ FreshBindingWitness /\
+                                    state.keeperLower > RecordedExpiry
          [] op = "prepare-catalog" ->
                state.stagedCatalog \in {"verified", "omitted"} /\ ~Authorized
          [] op = "publish-root" -> CatalogPrepared /\ ~CatalogReleased /\ ~Authorized
@@ -153,7 +192,11 @@ Advance(a) ==
                    !.rootExposed = (@ \/ a.op = "publish-root") /\ a.op # "release-root",
                    !.coveringGrant = @ \/ (a.op = "authorize" /\ ProofReusable /\
                                           ~CatalogProtects),
-                   !.grantAboveFloor = @ \/ (a.op = "authorize" /\ CheckedFloor)]
+                   !.grantAboveFloor = @ \/ (a.op = "authorize" /\ CheckedFloor),
+                   !.guardedBinding = @ \/ (a.op = "register-source" /\
+                                            BindingVerdict("none") = "Admit"),
+                   !.retiredThrough =
+                       IF a.op = "retire-binding" THEN EffectiveLower(TRUE) ELSE @]
 
 Recover(a) ==
     /\ Quorum /\ (Won(a) \/ Lost(a))
@@ -233,6 +276,28 @@ ExecuteSegmentEffect ==
     /\ state' = [state EXCEPT !.destroyed = TRUE,
                    !.destroyedGeneration =
                        IF state.replacementAllocated /\ Mutation = "reuse_locator" THEN 2 ELSE 1]
+
+ChooseClaim(claim) ==
+    /\ state.claim = ""
+    /\ state' = [state EXCEPT !.claim = claim]
+ReadBindingTime(lower) ==
+    /\ Quorum /\ state.bindingWitnessNext # Len(state.journal) + 1
+    /\ state' = [state EXCEPT !.keeperLower = lower, !.bindingWitnessNext = Len(state.journal) + 1]
+SealOffHead ==
+    /\ Mutation = "register_off_head" /\ ~HolderReach /\ state.memberOutcome = "pending"
+    /\ BindingVerdict("none") = "Admit"
+    /\ state' = [state EXCEPT !.memberOutcome = "accepted"]
+SettleMemberAppend(outcome) ==
+    /\ HolderReach /\ state.memberOutcome = "pending"
+    /\ state' = [state EXCEPT !.memberOutcome = outcome]
+LoseSourceSuffix ==
+    /\ state.sourceSuffix /\ state.memberOutcome = "accepted"
+    /\ state' = [state EXCEPT !.sourceSuffix = FALSE]
+OpenHistoricalBinding ==
+    /\ state.memberOutcome = "accepted" /\ ~state.historicalOpened
+    /\ state' = [state EXCEPT !.historicalOpened = TRUE,
+                   !.historicalVerified = "register-source" \in Ops /\
+                      (Mutation # "open_live_source" \/ state.sourceSuffix)]
 RefuseDirtyRestore ==
     /\ Mutation = "refuse_dirty_restore" /\ Frozen /\ ~Purged /\ ~state.refusedEligibleRestore
     /\ state' = [state EXCEPT !.refusedEligibleRestore = TRUE]
@@ -262,6 +327,11 @@ Next ==
          (StageCatalog \/ ExposeEarly \/ Walk \/ FenceAllocator \/ ResolveCreate \/
           AllocateReplacement \/ ExecuteSegmentEffect \/
           (\E floor \in {4, 5} : AdvanceFloor(floor)))
+    \/ Scenario = "binding" /\
+         (SealOffHead \/ LoseSourceSuffix \/ OpenHistoricalBinding \/
+          (\E claim \in BindingClaims : ChooseClaim(claim)) \/
+          (\E lower \in {2, 3, 4} : ReadBindingTime(lower)) \/
+          (\E outcome \in {"accepted", "fenced"} : SettleMemberAppend(outcome)))
     \/ Scenario = "shipping" /\
          (Copy \/ EndShipment \/ (\E evidence \in BucketEvidence : SettleBucket(evidence)))
 
@@ -295,6 +365,9 @@ GrantAfterWatermark == Scenario = "publication" /\ Authorized =>
 SegmentEffectsRequireFamilyGrant == Scenario = "publication" /\ state.destroyed => Authorized
 GrantBelowFloor == Scenario = "publication" /\ Authorized => state.grantAboveFloor
 ExactPhysicalPredecessor == state.destroyedGeneration \in {0, 1}
+GuardedBindingAdmission == Scenario = "binding" /\ "register-source" \in Ops => state.guardedBinding
+SourceUseRecorded == state.memberOutcome = "accepted" => "register-source" \in Ops
+HistoricalProofSurvives == state.historicalOpened => state.historicalVerified
 
 (* A lost or ambiguous reply converges once a successor is journaled and quorum remains. *)
 RecoverOutcomes == \E a \in state.candidates : Recover(a)
@@ -311,5 +384,7 @@ NoDirtyRestoreCompletion == ~(Purged /\ "rewalk" \in Ops /\ state.accepted /\ st
 NoLateShipmentCompletion == ~(Purged /\ state.lateCopy /\ "ship" \in Ops)
 NoRewalkAndExactSettlement ==
     ~("settle" \in Ops /\ state.replacementAllocated /\ state.rewalked /\ state.coveringGrant)
+NoHistoricalBindingAfterSourceLoss ==
+    ~(state.historicalOpened /\ state.historicalVerified /\ ~state.sourceSuffix /\ "release-source" \in Ops)
 
 =============================================================================

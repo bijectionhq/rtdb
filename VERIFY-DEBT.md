@@ -5956,3 +5956,7 @@ Rust regressions are written and remain unrun under resume item 31.
 ## Seam R A0 catalog graph
 
 - Run `cargo test --locked -p rtdb-fold-persisted --lib catalog_delta_life_edges`, `cargo test --locked -p rtdb-fold-persisted --lib catalog_install_and_walk_refuse_a_verified_top_from_another_space`, `cargo test --locked -p rtdb-fold-persisted --lib reachable_pages_name_every_page_of_a_root_and_none_of_a_superseded_top`, and `cargo test --locked -p rtdb-fold-persisted --lib the_root_of_roots_lists_each_shard_s_root_and_reaches_its_pages`.
+
+- PC-D10 shared family-head model.
+  Use the owner-phase `verification/run.py` command above and check the binding scenario and its nine controls in `verification/cases/tla-FamilyHead.json`.
+  Exercise the concrete mint and request expiry boundaries and active Submit, Stage, Publish, historical restore and source registration callers after the E1 and E4 mounts.
