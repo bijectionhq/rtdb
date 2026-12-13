@@ -21454,6 +21454,18 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("database-runtime", law, original, mutants)
 
+    def test_seated_owner_feed_obeys_the_binding(self):
+        for law, original, replacement in (
+            ("the seated owner feed checks its binding after a lease or Mark",
+             "capture.is_current().then_some(lease).ok_or_else(feed_withdrawn)", "Ok(lease)"),
+            ("the seated owner feed checks its binding after a lease or Mark",
+             "capture.reader().request_mark(through, principal)", "capture.reader().request_mark(through, None)"),
+            ("a live capture checks binding identity as well as lifetime",
+             "self.binding.ptr_eq(&self.access.binding()) && self.binding.upgrade().is_some()",
+             "self.binding.upgrade().is_some()"),
+        ):
+            self.check_rejected_replacements("database-runtime", law, original, (replacement,))
+
     def test_selected_follower_uses_one_replica_prefix(self):
         for law, original, replacement in (
             ("the followed bundle captures the checked prefix on the original replica task",

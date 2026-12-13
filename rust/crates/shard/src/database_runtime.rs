@@ -55,10 +55,13 @@ impl RuntimeFactory for ShardRuntimeFactory {
         let seated = base.seated_access();
         let mut bundle = base.open();
         bundle.write = Arc::new(ShardWrite { base: bundle.write, seated: seated.clone() });
-        bundle.lifecycle = Arc::new(ShardLifecycle { base: bundle.lifecycle, read: bundle.read.clone(), database, seated });
-        let feed = self.owner_feeds.as_ref().map(|ports| AddressedOwnerFeed {
-            base: bundle.read.clone(), database, ports: ports.clone(), port: OnceLock::new(),
-        });
+        bundle.lifecycle = Arc::new(ShardLifecycle { base: bundle.lifecycle, read: bundle.read.clone(), database, seated: seated.clone() });
+        let feed = match self.owner_feeds.as_ref() {
+            Some(ports) => OwnerFeedRoute::Addressed(AddressedOwnerFeed {
+                base: bundle.read.clone(), database, ports: ports.clone(), port: OnceLock::new(),
+            }),
+            None => OwnerFeedRoute::Seated(seated),
+        };
         bundle.read = Arc::new(PlacedRead { base: bundle.read, feed });
         Ok(bundle)
     }
@@ -88,7 +91,7 @@ impl WritePipeline for ShardWrite {
 
 struct PlacedRead {
     base: Arc<dyn ReadPipeline>,
-    feed: Option<AddressedOwnerFeed>,
+    feed: OwnerFeedRoute,
 }
 
 #[async_trait]
@@ -114,7 +117,47 @@ impl ReadPipeline for PlacedRead {
         Ok(owners)
     }
 
-    fn owner_feed(&self) -> Option<&dyn OwnerFeed> { self.feed.as_ref().map(|feed| feed as &dyn OwnerFeed) }
+    fn owner_feed(&self) -> Option<&dyn OwnerFeed> {
+        match &self.feed {
+            OwnerFeedRoute::Addressed(_) => Some(&self.feed),
+            OwnerFeedRoute::Seated(seat) => seat.capture().map(|_| &self.feed as &dyn OwnerFeed),
+        }
+    }
+}
+
+enum OwnerFeedRoute {
+    Addressed(AddressedOwnerFeed),
+    Seated(SeatedAccess),
+}
+
+fn feed_withdrawn() -> rtdb_value::error::Anomaly {
+    use rtdb_value::error::{Anomaly, ConflictKind, Kind};
+    Anomaly::from_code(Kind::Conflict(ConflictKind::GenerationEnded).code(), "The owner feed's seat ended")
+}
+
+#[async_trait]
+impl OwnerFeed for OwnerFeedRoute {
+    async fn register(&self) -> Result<Box<dyn OwnerFeedLease>> {
+        match self {
+            Self::Addressed(feed) => feed.register().await,
+            Self::Seated(seat) => {
+                let capture = seat.capture().ok_or_else(feed_withdrawn)?;
+                let lease = capture.reader().register().await?;
+                capture.is_current().then_some(lease).ok_or_else(feed_withdrawn)
+            }
+        }
+    }
+
+    async fn request_mark(&self, through: Version, principal: Option<[u8; 32]>) -> Result<Version> {
+        match self {
+            Self::Addressed(feed) => feed.request_mark(through, principal).await,
+            Self::Seated(seat) => {
+                let capture = seat.capture().ok_or_else(feed_withdrawn)?;
+                let marked = capture.reader().request_mark(through, principal).await?;
+                capture.is_current().then_some(marked).ok_or_else(feed_withdrawn)
+            }
+        }
+    }
 }
 
 struct AddressedOwnerFeed {

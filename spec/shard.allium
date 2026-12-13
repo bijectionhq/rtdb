@@ -2473,6 +2473,7 @@ entity PendingOwnerHistoryHold {
 -- The handoff authenticates the admitted family from the replay prefix and retries the extension at that recorded position.
 -- The receipt interpreter remains aligned until the catalog admission folds.
 -- The placed read bundle holds one lazy route to Home per database.
+-- A bundle with a seated Home route exposes the existing Home registration and Mark operations for the lifetime of that seat.
 -- Owner feed registration retains the backstop lease, and a Mark request carries the admitted principal.
 -- A reader checks its installation generation before and after registration and Mark requests.
 -- Before the child head is adopted, the parent's selected lifecycle composes birth deadlines from the owner listings at the registered fork cut.

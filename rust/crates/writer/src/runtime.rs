@@ -171,8 +171,6 @@ impl BaseCapabilities {
 
     pub fn opening(&self) -> &AuthenticatedOpening { &self.opening }
 
-    pub fn stream(&self) -> &Arc<WriterHandle> { &self.stream }
-
     pub fn seated_access(&self) -> SeatedAccess { self.stream.seated_access.clone() }
 
     pub fn open(self) -> RuntimeBundle {

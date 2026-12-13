@@ -6134,3 +6134,7 @@ Implementation only under owner items 31 and 33. The following commands and reca
 ## S2 followed owner history
 
 - Run `cargo test --locked -p rtdb-host --features shard --test sharded a_follower_handle_opened_at_one_shard_gains_its_port_after_a_split_exactly_once` and the retained follower read, lease, and exact-owner certificate regressions.
+
+## S2 seated owner feed
+
+- Run the shard writer regressions that call `exercise_unsized_birth`, the hosted backstop lease regressions, and `cargo test --locked -p rtdb-writer the_bundle_reads_the_reservation_authority_of_the_current_owner`.

@@ -7,9 +7,10 @@ use rtdb_history::evidence::PlacedEvidence;
 use rtdb_value::{coord::Version, error::Result};
 
 use crate::turns::TurnAuthority;
+use super::OwnerFeed;
 
 #[async_trait]
-pub trait SeatedRead: Send + Sync {
+pub trait SeatedRead: OwnerFeed {
     async fn fork_certificate(&self, cut: Version) -> Result<Option<PlacedEvidence>>;
 }
 
@@ -33,7 +34,7 @@ impl SeatedAccess {
     pub fn capture(&self) -> Option<SeatedCapture> {
         let binding = self.binding();
         let reader = binding.upgrade().map(|bound| Arc::clone(&bound.reader))?;
-        Some(SeatedCapture { binding, reader })
+        Some(SeatedCapture { access: self.clone(), binding, reader })
     }
 
     pub fn turns(&self) -> Option<Arc<dyn TurnAuthority>> {
@@ -46,6 +47,7 @@ impl SeatedAccess {
 }
 
 pub struct SeatedCapture {
+    access: SeatedAccess,
     binding: Weak<SeatedBinding>,
     reader: Arc<dyn SeatedRead>,
 }
@@ -53,7 +55,9 @@ pub struct SeatedCapture {
 impl SeatedCapture {
     pub fn reader(&self) -> &dyn SeatedRead { self.reader.as_ref() }
 
-    pub fn is_current(&self) -> bool { self.binding.upgrade().is_some() }
+    pub fn is_current(&self) -> bool {
+        self.binding.ptr_eq(&self.access.binding()) && self.binding.upgrade().is_some()
+    }
 }
 
 #[cfg(test)]
@@ -70,6 +74,13 @@ mod tests {
     struct WaitingRead {
         entered: Notify,
         release: Notify,
+    }
+
+    #[async_trait]
+    impl OwnerFeed for WaitingRead {
+        async fn register(&self) -> Result<Box<dyn crate::runtime::OwnerFeedLease>> { unreachable!() }
+
+        async fn request_mark(&self, through: Version, _: Option<[u8; 32]>) -> Result<Version> { Ok(through) }
     }
 
     #[async_trait]
@@ -106,10 +117,13 @@ mod tests {
         let first = turns();
         let binding = seated.bind(reader.clone(), first.clone());
         assert!(Arc::ptr_eq(&first, &seated.turns().unwrap()));
-        drop(binding);
-        assert!(seated.turns().is_none());
+        let captured = seated.capture().unwrap();
         let renewed = turns();
-        let _binding = seated.bind(reader, renewed.clone());
+        let next = seated.bind(reader, renewed.clone());
+        assert!(!captured.is_current());
+        drop(binding);
         assert!(Arc::ptr_eq(&renewed, &seated.turns().unwrap()));
+        drop(next);
+        assert!(seated.turns().is_none());
     }
 }

@@ -40,6 +40,7 @@ pub(crate) async fn exercise_unsized_birth(cell: &Cell, database: Uuid) {
     let writer = Arc::new(WriterHandle::fixture(core));
     let runtime = cell.storage.runtime(writer.clone()).await.unwrap();
     assert!(!writer.is_sharded());
+    assert!(runtime.read.owner_feed().is_none());
 
     cell.at(10_000_000);
     let labels = LabelScope { read: BTreeSet::new(), write: BTreeSet::new() };
@@ -63,6 +64,10 @@ pub(crate) async fn exercise_unsized_birth(cell: &Cell, database: Uuid) {
     writer.split_shard_to(ShardId::HOME, ShardId(1), places, None, capacity).await.unwrap();
     let reads = writer.shard_reads().await.unwrap().unwrap();
     assert_eq!(reads.placement.capacity(), Some(capacity));
+    let first = rtdb_value::coord::Version(reads.placement.mark_fold_state().placed_from());
+    let feed = runtime.read.owner_feed().unwrap();
+    let _hold = feed.register().await.unwrap();
+    assert!(feed.request_mark(first, None).await.unwrap() >= first);
     let grow = NonZeroU32::new(capacity.get() + 1).unwrap();
     assert_eq!(writer.start_shards_with(grow).await.unwrap_err().code, crate::errors::RUNTIME_RUNNING);
 }

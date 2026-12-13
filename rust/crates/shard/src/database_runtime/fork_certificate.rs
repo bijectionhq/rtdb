@@ -5,7 +5,7 @@ use std::sync::Arc;
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_history::{certificate::{ReadKind, Selection}, evidence::PlacedEvidence};
 use rtdb_value::{cell::CellRange, coord::Version, error::Result};
-use rtdb_writer::runtime::{RetainedForkCertificate, SeatedRead};
+use rtdb_writer::runtime::{OwnerFeed, OwnerFeedLease, RetainedForkCertificate, SeatedRead};
 use uuid::Uuid;
 
 use crate::{Home, ShardDatabases, ShardPort, ShardReader, multi::reads::certificate::{LogCertificateFrames, build}};
@@ -15,6 +15,17 @@ pub(crate) struct LiveForkRead {
     pub(crate) home: Arc<Home>,
     pub(crate) reader: ShardReader,
     pub(crate) logs: Arc<dyn ShardDatabases>,
+}
+
+#[async_trait::async_trait]
+impl OwnerFeed for LiveForkRead {
+    async fn register(&self) -> Result<Box<dyn OwnerFeedLease>> {
+        crate::HomeRegistration::open(self.home.clone()).await.map(|hold| Box::new(hold) as Box<dyn OwnerFeedLease>)
+    }
+
+    async fn request_mark(&self, through: Version, principal: Option<[u8; 32]>) -> Result<Version> {
+        self.home.mark(through, principal).await
+    }
 }
 
 #[async_trait::async_trait]
