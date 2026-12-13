@@ -2330,8 +2330,6 @@ use rtdb_adapter_server::data::service::DataRoutes;
             cell: Some(proto::PublicationCell { location: Some(proto::publication_cell::Location::Home(proto::Empty {})) }),
             part_name: Bytes::from_static(name),
             expected_part: None,
-            reader_scope_token: None,
-            standing: Vec::new(),
             lease_until_micros: None,
             part: Some(proto::PublicationPart {
                 mutations: vec![proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::Put(proto::Put {
