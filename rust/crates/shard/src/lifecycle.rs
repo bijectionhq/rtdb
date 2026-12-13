@@ -93,5 +93,7 @@ mod tests {
             SchemaAdmitted::from_single(PlacementSnapshot::NAME, PlacementSnapshot::ID), &host_inventory(),
         ).unwrap();
         assert!(placed.placed());
+        assert!(placed.placed_decide().uses_aligned_effects());
+        assert_eq!(placed.placed_decide().range_holders(), [rtdb_format::log_record::shard::ShardId::HOME].into());
     }
 }

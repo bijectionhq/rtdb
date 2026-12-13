@@ -5,7 +5,7 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "placed exact erasure routes carry the row cell, owner and marker admission at the erase version": "(?s)if address_admitted \\{\\s*for \\(table, key, mut routes\\) in keyed_exact_erase_addresses\\(keys, effects\\)\\?.*?let cell = kept_event_cell\\(base, table, route\\.iid\\);\\s*let address = ChangeAddress \\{\\s*table: table\\.clone\\(\\),\\s*cell,\\s*owner: before\\.shard_placement\\(\\)\\.owner\\(cell\\)\\.shard\\.0,\\s*governed: meta\\.visibility\\(table\\)\\.is_some\\(\\),\\s*\\};\\s*row_addresses\\.push\\(\\(address, route\\.writer_receipt\\)\\);.*?row_addresses\\.sort_unstable_by_key\\(\\|\\(_, receipt\\)\\| \\*receipt\\).*?cut\\.basis\\.database_id\\(\\), rtdb_value::coord::Version\\(cut\\.basis\\.position\\(\\)\\), row_addresses"
+        "placed exact erasure routes carry the row cell, owner and marker admission at the erase version": "(?s)if address_admitted \\{\\s*for \\(table, key, mut routes\\) in keyed_exact_erase_addresses\\(keys, effects\\)\\?.*?let cell = kept_event_cell\\(base, table, route\\.iid\\);\\s*let address = ChangeAddress \\{\\s*table: table\\.clone\\(\\),\\s*cell,\\s*owner: before\\.placed_decide\\(\\)\\.owner_shard\\(cell\\)\\.0,\\s*governed: meta\\.visibility\\(table\\)\\.is_some\\(\\),\\s*\\};\\s*row_addresses\\.push\\(\\(address, route\\.writer_receipt\\)\\);.*?row_addresses\\.sort_unstable_by_key\\(\\|\\(_, receipt\\)\\| \\*receipt\\).*?cut\\.basis\\.database_id\\(\\), rtdb_value::coord::Version\\(cut\\.basis\\.position\\(\\)\\), row_addresses"
       }
     },
     {

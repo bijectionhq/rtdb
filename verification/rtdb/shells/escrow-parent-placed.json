@@ -3,7 +3,7 @@
     {
       "paths": ["rust/crates/tx/src/typed/bound_places.rs"],
       "require": {
-        "a parent's owner is the owner of its key cell (R87 §2.7.1)": "Some\\(super::placer::declared_cell\\(head, table, key\\)\\)[\\s\\S]*?None => parent_cell\\(head, effect\\)\\.map\\(\\|cell\\| placement\\.owner\\(cell\\)\\.shard\\)"
+        "a parent's owner is the owner of its key cell (R87 §2.7.1)": "Some\\(super::placer::declared_cell\\(head, table, key\\)\\)[\\s\\S]*?None => parent_cell\\(head, effect\\)\\.map\\(\\|cell\\| placement\\.owner_shard\\(cell\\)\\)"
       }
     },
     {

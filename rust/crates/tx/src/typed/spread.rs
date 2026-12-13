@@ -18,7 +18,7 @@
 use std::collections::BTreeSet;
 
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_fold_persisted::{history::ShardPlacement, snapshot::Snapshot};
+use rtdb_fold_persisted::{history::PlacedDecide, snapshot::Snapshot};
 use rtdb_typed::{model::TableName, submit::{Guard, Mutation, Submit}};
 use rtdb_value::{cell::Cell, id::{KEY_PLACE_COLUMN, Place, PlacementClass}};
 
@@ -63,16 +63,16 @@ impl Reach {
 
     /// Whether it writes a global record that gates every shard (V6') under `placement`: a definition, a stage or a drop, and
     /// an erase by unit where the database does not scope its erases (SHARD-v2 §5.1 K1).
-    pub fn is_gating(&self, placement: &ShardPlacement) -> bool { self.gating || (self.erasing && !placement.scopes_erasure()) }
+    pub fn is_gating(&self, placement: &dyn PlacedDecide) -> bool { self.gating || (self.erasing && !placement.scopes_erasure()) }
 
     /// The owners of the places its guards and conditions read (SHARD-v2 §5.1 K5): every owner of each place they name, and
     /// every owner that holds a range, home included, where its guards read places they cannot name. A plain cross-shard
     /// transaction never holds them (R56: each is read at `v − 1` on its durable prefix); a scoped erase does (K5, R71). An
     /// erase's own reach is its family, which the scoped erase reads at its anchors, never this.
-    pub fn read_owners(&self, placement: &ShardPlacement) -> BTreeSet<ShardId> {
+    pub fn read_owners(&self, placement: &dyn PlacedDecide) -> BTreeSet<ShardId> {
         let mut owners: BTreeSet<ShardId> = self.reads.iter().flat_map(|place| placement.owner_shards(*place)).collect();
         if self.guards_open {
-            owners.extend(placement.shards().chain([ShardId::HOME]).filter(|shard| *shard == ShardId::HOME || !placement.ranges_of(*shard).is_empty()));
+            owners.extend(placement.range_holders());
         }
         owners
     }
@@ -83,7 +83,7 @@ impl Reach {
     ///
     /// R114 definitions, drops and named globals keep Home as coordinator with remote writes.
     /// Other globals still require their writes to lie at Home.
-    pub fn anchor(&self, placement: &ShardPlacement) -> Option<Place> {
+    pub fn anchor(&self, placement: &dyn PlacedDecide) -> Option<Place> {
         if self.mixed_global && !self.erasing {
             return Some(Place::Home);
         }
@@ -94,20 +94,18 @@ impl Reach {
     }
 
     /// The shards that own the cells it writes, and its anchor's first cell: its coordinator and its participants.
-    pub fn owners(&self, placement: &ShardPlacement) -> BTreeSet<ShardId> {
-        let mut owners: BTreeSet<ShardId> = self.cells.iter().map(|cell| placement.owner(*cell).shard).collect();
-        owners.extend(self.anchor(placement).map(|anchor| placement.owner(anchor.anchor_cell()).shard));
+    pub fn owners(&self, placement: &dyn PlacedDecide) -> BTreeSet<ShardId> {
+        let mut owners: BTreeSet<ShardId> = self.cells.iter().map(|cell| placement.owner_shard(*cell)).collect();
+        owners.extend(self.anchor(placement).map(|anchor| placement.owner_shard(anchor.anchor_cell())));
         owners
     }
 
     /// Whether deciding it reads or writes anything a shard other than `own` holds, which a writer with no peers cannot do:
     /// a place it names that another shard owns, or any place at all where it is open and another shard holds one.
-    pub fn reaches_beyond(&self, placement: &ShardPlacement, own: ShardId) -> bool {
+    pub fn reaches_beyond(&self, placement: &dyn PlacedDecide, own: ShardId) -> bool {
         let other = |place: &Place| placement.owner_shards(*place).iter().any(|shard| *shard != own);
-        self.cells.iter().any(|cell| placement.owner(*cell).shard != own) || self.reads.iter().any(other)
-            || (self.open && placement.shards().chain([ShardId::HOME]).any(|shard| {
-                shard != own && (shard == ShardId::HOME || !placement.ranges_of(shard).is_empty())
-            }))
+        self.cells.iter().any(|cell| placement.owner_shard(*cell) != own) || self.reads.iter().any(other)
+            || (self.open && placement.range_holders().into_iter().any(|shard| shard != own))
     }
 }
 
@@ -233,8 +231,8 @@ pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
 mod tests {
     use std::sync::Arc;
 
-    use rtdb_format::log_record::shard::{PlaceRange};
-    use rtdb_fold_persisted::history::DbHead;
+    use rtdb_format::log_record::shard::PlaceRange;
+    use rtdb_fold_persisted::history::{DbHead, ShardPlacement};
     use rtdb_typed::submit::{Key, RowDeadlineAddress, RowDeadlineEdit};
     use rtdb_history::row_deadline::Edit;
     use rtdb_value::place::row_key;

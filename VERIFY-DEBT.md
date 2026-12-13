@@ -5857,3 +5857,8 @@ Rust regressions are written and remain unrun under resume item 31.
 - `refactor(adapter): retire holder receipt recovery` (escrow-delete). Run `cargo test --locked -p rtdb-adapter-server retired_escrow_reads_have_no_data_route` and `cargo test --locked -p rtdb-adapter-server a_count_of_places_across_two_owners_is_certified_with_its_contributor_digest`. Rust unrun in the implementation lane.
 
 - `refactor(log): retire the P9 head-annex marker` (escrow-delete). Run `cargo test --locked -p rtdb-log retired_v8_prefix_is_refused_over_a_valid_annex`, `cargo test --locked -p rtdb-log a_cold_head_with_a_retired_annex_refuses_the_private_restore_claim` and `cargo test --locked -p rtdb-log seal_hot_verifies_declared_loss_against_predecessor_end_before_becoming_hot`. Rust unrun in the implementation lane.
+
+## Head register H2 decision reads
+
+- Run `cargo test --locked -p rtdb-tx --lib typed::bound_places`, `cargo test --locked -p rtdb-tx --lib typed::hold_places`, `cargo test --locked -p rtdb-tx --lib typed::spread`, and the bound, binding and HoldGrant shell mutants.
+- head-reg judgement: The admitted bit selects runtime and escrow due admission. Aligned row-slot and text authoring remain aligned before durable Prepare under decisions 9 and 10, including on an unsized catalog-selected runtime. Those writes continue to use the captured fold's phase.

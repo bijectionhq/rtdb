@@ -29,6 +29,8 @@ mod pins;
 mod principal_revocations;
 pub use principal_revocations::{PrincipalRevocationCheckpoint, TrustRevocations};
 mod purge;
+mod placed_decide;
+pub use placed_decide::PlacedDecide;
 mod reservation;
 mod restore;
 mod retention;
@@ -999,6 +1001,9 @@ impl Head<HostRegisters> {
     /// The durable journal of reservation turns, redemptions and restore fences.
     pub fn reservation_register(&self) -> &ReservationRegister { &self.rest.2 }
 
+    /// The decisions shared by the aligned and placed transaction folds.
+    pub fn placed_decide(&self) -> &dyn PlacedDecide { &self.rest.1 }
+
     /// The SHARD-v1 placement map, absent in a database of one shard.
     pub fn shard_placement(&self) -> &ShardPlacement { &self.rest.1 }
 
@@ -1093,6 +1098,14 @@ impl Head<HostRegisters> {
         let mut next = self.clone();
         next.rest.1 = self.rest.1.fold_anchor(unit, change)?;
         Ok(next)
+    }
+
+    /// Keeps the verified unit binding at the writing carrier.
+    pub fn fold_binding_premise(
+        &self, point: rtdb_typed::erase::binding::BindingPoint, unit: rtdb_typed::erase::binding::BoundUnit,
+        carrier: rtdb_value::id::Place,
+    ) -> Result<Self> {
+        Ok(self.with_shard_placement(self.rest.1.fold_binding_premise(point, unit, carrier)?))
     }
 
     /// This head holding `rows` as its anchor table (SHARD-v2 §5.1 §2): the rows of the anchor-table page a root names, which

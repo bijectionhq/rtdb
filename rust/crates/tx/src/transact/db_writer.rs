@@ -546,7 +546,7 @@ pub(crate) fn authenticate_kept_event(
     base: &HeadState, meta: &DbHead, cut: Cut, erased: &ErasedRow<'_>, count: &KeptCount, event: &rtdb_index::kept_total::KeptEvent,
 ) -> Result<()> {
     let generation = meta.table(erased.table).map(|definition| definition.generation);
-    let owner = base.meta.shard_placement().owner(kept_event_cell(base, erased.table, erased.iid)).shard;
+    let owner = base.meta.placed_decide().owner_shard(kept_event_cell(base, erased.table, erased.iid));
     let ended = rtdb_fold_core::erasure::EraseMark { time: Timestamp(event.version.0), version: event.version.1, ordinal: event.version.2 };
     if event.database != cut.basis.database_id() || event.ended_at != cut.basis.position() {
         return Err(kept_event_forged("A kept event names another ending record"));
@@ -876,8 +876,8 @@ fn stage_over(
             Effect::Anchor { unit, change } => meta = meta.fold_anchor(unit, change)?,
             Effect::Marker { unit, cell } => meta = meta.fold_marker(unit, rtdb_fold_persisted::history::registered_place(*cell)),
             Effect::BindingPremise { carrier, point, decision, adopted_from } => {
-                if meta.shard_placement().registers_units() {
-                    meta = meta.with_shard_placement(meta.shard_placement().fold_binding_premise(*point, decision.unit(), carrier.place())?);
+                if meta.placed_decide().registers_units() {
+                    meta = meta.fold_binding_premise(*point, decision.unit(), carrier.place())?;
                 } else if adopted_from.is_none() {
                     return Err(super::invalid_record());
                 }
@@ -899,7 +899,7 @@ fn stage_over(
                     {
                         return Err(kept_event_forged("An expiry fold names a different place, row, or expiry than its ending permits"));
                     }
-                    let owner = before.shard_placement().owner(kept_event_cell(base, &table, iid)).shard;
+                    let owner = before.placed_decide().owner_shard(kept_event_cell(base, &table, iid));
                     if owner == kept_owner {
                         let identity = rtdb_index::kept_total::KeptEvent {
                             database: cut.basis.database_id(), ended_at: cut.basis.position(), owner: owner.0,
@@ -947,7 +947,7 @@ fn stage_over(
                 }
                 keyed_rows.push(address);
             }
-            if before.shard_placement().is_absent() {
+            if before.placed_decide().uses_aligned_effects() {
                 row_slots.push(RowSlot { table: table.clone(), writer_receipt: receipt });
             } else {
                 let address = routed_row_address(before, &meta, &buffer, effect, table, header, held_cell(effect));
@@ -1026,7 +1026,7 @@ fn stage_over(
     let mut authored = TextWriteProjections::new();
     let mut sql = SqlTextWriteProjections::new();
     let mut retiring = TextEraseSources::new();
-    let authors_local_writes = before.shard_placement().is_absent() && before.admitted_schemas().schemas()
+    let authors_local_writes = before.placed_decide().uses_aligned_effects() && before.admitted_schemas().schemas()
         .any(|(family, id)| family == TextWriteUpdates::NAME && id == TextWriteUpdates::ID);
     let admits_corrections = admits_text_erase(before);
     let publication = match text_writes {
@@ -1062,14 +1062,14 @@ fn stage_over(
                 }
             }
             for route in routes {
-                if before.shard_placement().is_absent() {
+                if before.placed_decide().uses_aligned_effects() {
                     row_slots.push(RowSlot { table: table.clone(), writer_receipt: route.writer_receipt });
                 } else {
                     let cell = kept_event_cell(base, table, route.iid);
                     let address = ChangeAddress {
                         table: table.clone(),
                         cell,
-                        owner: before.shard_placement().owner(cell).shard.0,
+                        owner: before.placed_decide().owner_shard(cell).0,
                         governed: meta.visibility(table).is_some(),
                     };
                     row_addresses.push((address, route.writer_receipt));
@@ -1108,7 +1108,7 @@ fn stage_over(
         }
         // A database of shards applies an owner's corrections once per (decision, owner) (SHARD-v2 R51), the owner being the
         // shard this staging applies for; at N = 1 they apply as before.
-        meta = if before.shard_placement().is_absent() {
+        meta = if before.placed_decide().uses_aligned_effects() {
             meta.with_text_erase_corrections(evidence.clone())?
         } else {
             meta.settle_owner_corrections(kept_owner.0, evidence.clone(), floor)?
@@ -1283,7 +1283,7 @@ fn routed_row_address<S: TransactionBase>(
         super::RowCell::Home
     };
     ChangeAddress {
-        table: table.clone(), cell, owner: before.shard_placement().owner(cell).shard.0,
+        table: table.clone(), cell, owner: before.placed_decide().owner_shard(cell).0,
         governed: meta.visibility(table).is_some(),
     }
 }

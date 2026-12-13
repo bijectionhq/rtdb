@@ -7,7 +7,7 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-use rtdb_fold_persisted::{head::HeadState, history::ShardPlacement};
+use rtdb_fold_persisted::head::HeadState;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_typed::{bound::{BOUND_PLACE, block_owner_of_key, bound_blocks_table, bounds_table, read_parent, read_parent_key}, model::{Defined, ID, Row, TableDef}};
@@ -83,24 +83,6 @@ pub fn block_shard(effect: &Effect) -> Option<ShardId> {
     Some(ShardId(u32::try_from(block_owner_of_key(&key)?).ok()?))
 }
 
-/// A pending merge of an owner that gave every range to home. This is derived from the durable placement (R87 §2.7.3).
-pub fn merging_giver(placement: &ShardPlacement, owner: ShardId) -> bool {
-    placement.stream_of(owner).and_then(|stream| placement.merged_stream(stream.database()))
-        .is_some_and(|merge| merge.ended().is_none())
-}
-
-/// A bound that still lists a giver cannot lend or reclaim while the giver's block is being carried or folded.
-pub(crate) fn folding_owner(placement: &ShardPlacement, owner: ShardId) -> bool {
-    merging_giver(placement, owner) || (placement.epoch(owner).is_none()
-        && placement.merged_streams().any(|(_, merge)| merge.shard() == owner && merge.ended().is_some()))
-}
-
-/// The shard responsible for the block rows `owner`'s key names. A merge carries these rows to home before they can be used there.
-/// A fork or restore can also inherit blocks of owners its placement no longer names (SHARD-v2 R59, R87 §2.7.3–§2.7.4).
-pub fn block_holder(placement: &ShardPlacement, owner: ShardId) -> ShardId {
-    if placement.epoch(owner).is_some() && !merging_giver(placement, owner) { owner } else { ShardId::HOME }
-}
-
 /// Whether `effect` writes a bound's parent row.
 pub fn writes_parent(effect: &Effect) -> bool {
     match effect {
@@ -124,10 +106,10 @@ fn parent_cell(head: &HeadState, effect: &Effect) -> Option<Cell> {
 }
 
 pub(crate) fn effect_owner(head: &HeadState, effect: &Effect) -> Option<ShardId> {
-    let placement = head.meta.shard_placement();
+    let placement = head.meta.placed_decide();
     match block_shard(effect) {
-        Some(owner) => Some(block_holder(placement, owner)),
-        None => parent_cell(head, effect).map(|cell| placement.owner(cell).shard),
+        Some(owner) => Some(placement.block_holder(owner)),
+        None => parent_cell(head, effect).map(|cell| placement.owner_shard(cell)),
     }
 }
 
@@ -183,6 +165,7 @@ pub fn absent_owners(parents: &[Row], live: impl Fn(u64) -> bool) -> BTreeMap<u6
 
 #[cfg(test)]
 mod tests {
+    use rtdb_fold_persisted::history::{PlacedDecide, ShardPlacement};
     use rtdb_typed::{bound::BoundKey, model::TableName};
     use rtdb_value::{ordered::StructFields, time::Interval, value::Value};
 
@@ -241,11 +224,11 @@ mod tests {
     #[test]
     fn a_block_of_an_owner_the_placement_does_not_name_lies_at_home() {
         let unplaced = ShardPlacement::default();
-        assert_eq!(block_holder(&unplaced, ShardId(7)), ShardId::HOME, "a fork's child inherits blocks of owners that do not exist there");
+        assert_eq!(unplaced.block_holder(ShardId(7)), ShardId::HOME, "a fork's child inherits blocks of owners that do not exist there");
         let inherited = put(&bound_blocks_table(), key().block_key(7));
         assert!(bound_shards(&[inherited, put(&bounds_table(), key().parent_key())], &head(unplaced), ShardId::HOME).is_empty(),
             "home folds an absent owner's block by its own write");
-        assert_eq!(block_holder(&placed(), ShardId(5)), ShardId(5));
+        assert_eq!(placed().block_holder(ShardId(5)), ShardId(5));
     }
 
     #[test]

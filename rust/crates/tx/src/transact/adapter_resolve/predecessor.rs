@@ -168,13 +168,7 @@ pub(super) struct ViewPredecessor<'view, 'reads> {
     has_open_ancestor: bool,
     /// Where a row's spend of an escrowed bound is charged (SHARD-v2 R59): `None` while no shard owns a placed range, when every
     /// row spends `Home`'s block.
-    bound_owners: Option<BoundOwners>,
-}
-
-/// The owner of a typed row's cell at the head: the shard whose block of a bound the row spends.
-struct BoundOwners {
-    locator: crate::typed::placer::Locator,
-    placement: rtdb_fold_persisted::history::ShardPlacement,
+    bound_locator: Option<crate::typed::placer::Locator>,
 }
 
 impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
@@ -203,10 +197,8 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             hold_family: request.hold_family.clone(),
             coverage: BTreeMap::new(), deadlines: BTreeMap::new(),
             has_open_ancestor: !view.meta().ancestors().is_empty() && !request.closed_ancestors,
-            bound_owners: view.meta().shard_placement().has_placed_owners().then(|| BoundOwners {
-                locator: crate::typed::placer::Locator::new(view.head, typed_places),
-                placement: view.meta().shard_placement().clone(),
-            }),
+            bound_locator: view.meta().placed_decide().has_placed_owners()
+                .then(|| crate::typed::placer::Locator::new(view.head, typed_places)),
         };
         if rtdb_typed::bound::require_fit_authority(submit, request.visibility.bound_authority()).is_err() {
             return Ok(predecessor);
@@ -397,12 +389,12 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         proposed: rtdb_typed::erase::binding::BoundUnit, before: u64,
         coordinator: rtdb_format::log_record::shard::ShardId,
     ) -> Result<bool> {
-        let placement = self.view.meta().shard_placement();
+        let placement = self.view.meta().placed_decide();
         if self.view.head.snapshot().lineage_erasures().closes(&proposed.anchor().digest().0) {
             return Ok(false);
         }
-        let premise = if placement.owner_at(carrier, before)?.shard == coordinator {
-            placement.unit_scopes().binding_at(&point, carrier.place())
+        let premise = if placement.owner_shard_at(carrier, before)? == coordinator {
+            placement.binding_at(&point, carrier.place())
         } else {
             self.view.reads.binding_premise(point, carrier)?
         };
@@ -418,7 +410,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         use rtdb_typed::erase::binding;
         use rtdb_value::cell::Cell;
 
-        let placement = self.view.meta().shard_placement();
+        let placement = self.view.meta().placed_decide();
         let table = binding::table().table_ref();
         let mut roles = BTreeSet::new();
         for op in ops {
@@ -433,12 +425,12 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
                 if unit.anchor().cell_number() == cell
                     && (needs_attachment || !self.steady_binding(point, carrier, unit, before, coordinator)?)
                 {
-                    roles.insert(placement.owner_at(carrier, before)?.shard);
-                    roles.insert(placement.owner_at(Cell::At(cell), before)?.shard);
-                    roles.insert(placement.unit_anchor_owner_at(unit.anchor(), before)?.shard);
+                    roles.insert(placement.owner_shard_at(carrier, before)?);
+                    roles.insert(placement.owner_shard_at(Cell::At(cell), before)?);
+                    roles.insert(placement.unit_anchor_shard_at(unit.anchor(), before)?);
                     if needs_attachment {
                         let cell = locator.cell(&attachment, &binding.attachment_key());
-                        roles.insert(placement.owner_at(cell, before)?.shard);
+                        roles.insert(placement.owner_shard_at(cell, before)?);
                     }
                 }
             }
@@ -460,7 +452,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         let table_ref = table.table_ref();
         let key = binding.key();
         let Cell::At(cell) = locator.cell(&table_ref, &key) else { return Err(invalid_record()); };
-        let placement = self.view.meta().shard_placement();
+        let placement = self.view.meta().placed_decide();
         let point = binding.point(cell);
         let proposed = binding.intent.unit();
         let carrier_cell = locator.cell(&carrier.table, &carrier.bytes);
@@ -478,7 +470,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             && placement.registers_units() && self.view.meta().table(&carrier.table).is_some()
             && self.steady_binding(point, carrier_cell, proposed, before, coordinator)?
         {
-            let evidence = if placement.unit_anchor_owner_at(proposed.anchor(), before)?.shard == coordinator {
+            let evidence = if placement.unit_anchor_shard_at(proposed.anchor(), before)? == coordinator {
                 match binding_unit_state(self.view, proposed)? {
                     BindingUnitStatus::Open => BindingEvidence::Live { point, unit: proposed },
                     BindingUnitStatus::Freezing => BindingEvidence::Freezing,
@@ -492,12 +484,12 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             return Ok(());
         }
 
-        let owner = placement.owner_at(Cell::At(cell), before)?.shard;
-        let anchor = placement.unit_anchor_owner_at(proposed.anchor(), before)?.shard;
-        let carrier_owner = placement.owner_at(carrier_cell, before)?.shard;
+        let owner = placement.owner_shard_at(Cell::At(cell), before)?;
+        let anchor = placement.unit_anchor_shard_at(proposed.anchor(), before)?;
+        let carrier_owner = placement.owner_shard_at(carrier_cell, before)?;
         let attachment_owner = attachment.as_ref().map(|(_, key)| {
             let cell = locator.cell(&attachment_table.table_ref(), key);
-            placement.owner_at(cell, before).map(|owner| owner.shard)
+            placement.owner_shard_at(cell, before)
         }).transpose()?;
         if [owner, anchor, carrier_owner].into_iter().chain(attachment_owner).any(|shard| {
             shard != coordinator && xact.is_none_or(|xact| !xact.participants.contains(&shard))
@@ -561,7 +553,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             if !folding && table == bound::bounds_table().table
                 && rows.iter().filter_map(bound::read_parent).any(|parent| {
                     parent.owners().filter_map(|owner| u32::try_from(owner).ok()).any(|owner| {
-                        crate::typed::bound_places::folding_owner(view.meta().shard_placement(), ShardId(owner))
+                        view.meta().placed_decide().folding_owner(ShardId(owner))
                     })
                 })
             {
@@ -584,7 +576,7 @@ impl rtdb_typed::erase::ErasedUnits for ViewPredecessor<'_, '_> {
 /// ledger holds it, or its marker row holds a version.
 pub(in crate::transact) fn erased_unit(view: &View<'_>, unit: &[u8]) -> Result<bool> {
     let digest = rtdb_value::unit_digest::UnitDigest::of(unit).0;
-    if view.head.snapshot().lineage_erasures().closes(&digest) || view.meta().shard_placement().is_unit_erased(&digest) {
+    if view.head.snapshot().lineage_erasures().closes(&digest) || view.meta().placed_decide().is_unit_erased(&digest) {
         return Ok(true);
     }
     Ok(view.reads.history(&erased_units::marker_table(), &erased_units::marker_id(unit))?.iter().any(|version| version.cells.is_some()))
@@ -620,7 +612,7 @@ impl Predecessor for ViewPredecessor<'_, '_> {
         self.revocations.get(principal)
     }
 
-    fn admits_escrow_due(&self) -> bool { !self.view.meta().shard_placement().is_absent() }
+    fn admits_escrow_due(&self) -> bool { self.view.meta().placed() }
 
     fn generation_floor(&self, protection: &[u8; 32]) -> rtdb_typed::generation_floor::GenerationFloor {
         self.generation_floors.get(protection).including_purge(self.family_erasures.purged_generation(protection))
@@ -756,9 +748,10 @@ impl Predecessor for ViewPredecessor<'_, '_> {
     }
 
     fn bound_owner(&self, table: &TableName, key: &[u8]) -> u64 {
-        self.bound_owners.as_ref().map_or(u64::from(rtdb_format::log_record::shard::ShardId::HOME.0), |owners| {
-            u64::from(owners.placement.owner(owners.locator.cell(&table.table_ref(), key)).shard.0)
-        })
+        let owner = self.bound_locator.as_ref().map_or(rtdb_format::log_record::shard::ShardId::HOME, |locator| {
+            self.view.meta().placed_decide().owner_shard(locator.cell(&table.table_ref(), key))
+        });
+        u64::from(owner.0)
     }
 }
 

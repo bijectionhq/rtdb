@@ -1728,7 +1728,7 @@ class ShellTests(unittest.TestCase):
              'let mut parties = self.work_owners(work, &scope, held).await;',
              ('let mut parties = self.work_owners(work, &scope, None).await;',)),
             ('hold-copy-owner-in-p', "H.15.0 a copy's owner is its source row's cell's owner, never C (§2.10-H.15.0, R33)",
-             '        .map(|copy| Ok(placement.owner_at(places.cell(&copy.source.table.table_ref(), &copy.source.row.key()), at.0)?.shard))',
+             '        .map(|copy| placement.owner_shard_at(places.cell(&copy.source.table.table_ref(), &copy.source.row.key()), at.0))',
              ('        .map(|_| Ok(ShardId::HOME))',)),
             ('hold-copy-owner-in-p', "H.15.0 the copy owners are taken with the capture, under the instance, at the snapshot's map (§2.10-H.15.0)",
              'Ok(copies) => self.hold_copy_owners(&copies, &issuer).map(|copy_owners| (copies, copy_owners)),',
@@ -8526,7 +8526,7 @@ class ShellTests(unittest.TestCase):
             ("a bound put neither creates twice in its overlay nor attaches a unit the same arm closes",
              "if closing.contains(&bytes) { return Err(closed()); }", ""),
             ("the binding cell's owner is checked at the ordered predecessor before resolving a point",
-             "let owner = placement.owner_at(Cell::At(cell), before)?.shard",
+             "let owner = placement.owner_shard_at(Cell::At(cell), before)?",
              "let owner = placement.owner_at(Cell::At(cell).place().anchor_cell(), before)?.shard"),
         ):
             self.check_rejected_replacements("erased-units", law, original, (mutant,))
@@ -8577,7 +8577,7 @@ class ShellTests(unittest.TestCase):
         shell = "erased-units"
         for law, original, mutant in (
             ("steady binding reads the carrier's fold before the binding-owner path",
-             "placement.unit_scopes().binding_at(&point, carrier.place())",
+             "placement.binding_at(&point, carrier.place())",
              "read_binding_owner(&point)"),
             ("steady binding reads the carrier's fold before the binding-owner path",
              "Ok(premise == Some(proposed))", "Ok(premise.is_some())"),
@@ -8592,10 +8592,10 @@ class ShellTests(unittest.TestCase):
     def test_binding_decodes_its_anchor_before_judging_at_the_carrier_owner(self):
         for law, original, mutant in (
             ("a carrier-local binding consults an anchor only when its decoded owner is local",
-             "let evidence = if placement.unit_anchor_owner_at(proposed.anchor(), before)?.shard == coordinator",
-             "let evidence = if placement.owner_at(Cell::At(cell), before)?.shard == coordinator"),
+             "let evidence = if placement.unit_anchor_shard_at(proposed.anchor(), before)? == coordinator",
+             "let evidence = if placement.owner_shard_at(Cell::At(cell), before)? == coordinator"),
             ("a binding at the numeric Home prefix needs Home anchor evidence for first attachment",
-             "let anchor = placement.unit_anchor_owner_at(proposed.anchor(), before)?.shard;", "let anchor = owner;"),
+             "let anchor = placement.unit_anchor_shard_at(proposed.anchor(), before)?;", "let anchor = owner;"),
         ):
             self.check_rejected_replacements("erased-units", law, original, (mutant,))
 
@@ -8737,7 +8737,7 @@ class ShellTests(unittest.TestCase):
              "if self.meta.shard_placement().is_unit_erased(&digest) {",
              "if self.meta.shard_placement().is_unit_erased(&[0; 32]) {"),
             ("a typed submit's judge reads a unit closed by the shard's ledger as closed (SHARD-v2 A13)",
-             " || view.meta().shard_placement().is_unit_erased(&digest)", ""),
+             " || view.meta().placed_decide().is_unit_erased(&digest)", ""),
             ("a typed submit's judge reads a unit its fork family's erase ledgers name as closed (R5b)",
              "if view.head.snapshot().lineage_erasures().closes(&digest) || ", "if "),
             ("a fork-family member closes a unit its chain's erase ledgers name, whenever it was forked or restored (R5b)",
@@ -11456,7 +11456,7 @@ class ShellTests(unittest.TestCase):
              "tx.retaining_places_and_routers(&head, &owns, self.typed_places)?",
              ("tx.retaining_places(&head, &owns)?",)),
             ("a hold is decided by the owner of its source row's cell at the grant (SHARD-v2 R33, R57 \u00a76)",
-             "placement.owner_at(places.cell(&table, &key), grant.0)?.shard",
+             "placement.owner_shard_at(places.cell(&table, &key), grant.0)",
              ("placement.require_sole_owner_at(places.place(&table, &key), grant.0)?.shard",
               "placement.owner_at(places.cell(&table, &key), 0)?.shard".replace("owner_at(", "sole_owner_at(").replace("0)?", "0)?.unwrap().shard;//"))),
             ("a claim over a placed table reads every owner of a split place: its owners are the claim's participants (SHARD-v2 R57 \u00a75)",
@@ -12991,7 +12991,7 @@ class ShellTests(unittest.TestCase):
              "if address_admitted && let Some((table, header)) = addressed_event(&buffer, effect)?",
              ("if let Some((table, header)) = addressed_event(&buffer, effect)?",)),
             ("address authoring requires admission and only a database of shards authors routing evidence (SHARD-v2 R61)",
-             "if before.shard_placement().is_absent() {\n                row_slots.push", ("if false {\n                row_slots.push",)),
+             "if before.placed_decide().uses_aligned_effects() {\n                row_slots.push", ("if false {\n                row_slots.push",)),
             ("a local slot carries only its table and receipt",
              "optional bytes writer_receipt = 3;", ("optional bytes writer_receipt = 3;\n  optional uint64 cell = 4;",)),
             ("the checkpoint folds local slots as well as positioned routes",
@@ -13001,10 +13001,10 @@ class ShellTests(unittest.TestCase):
             ("the checkpoint folds local slots as well as positioned routes",
              "history.record(addresses);", ("if addresses.local_slots().is_some() { history.record(addresses); }",)),
             ("an address names the owner of its cell by the placement at the cut",
-             "table: table.clone(), cell, owner: before.shard_placement().owner(cell).shard.0",
+             "table: table.clone(), cell, owner: before.placed_decide().owner_shard(cell).0",
              ("table: table.clone(), cell, owner: 0",)),
             ("an exact erase receipt routes by its kept event cell and its original writer receipt",
-             "                        owner: before.shard_placement().owner(cell).shard.0,",
+             "                        owner: before.placed_decide().owner_shard(cell).0,",
              ("                        owner: 0,",)),
             ("an exact erase receipt routes by its kept event cell and its original writer receipt",
              "row_addresses.push((address, route.writer_receipt));",
@@ -14516,8 +14516,8 @@ class ShellTests(unittest.TestCase):
              "row_cells(&ready.transact, self.head()).into_iter()",
              "row_cells(&ready.transact, self.head()).into_iter().chain([rtdb_value::cell::Cell::Home])"),
             ("a typed submission's owners are those of the cells it writes and its anchor's, never of the places its guards read",
-             "self.cells.iter().map(|cell| placement.owner(*cell).shard).collect();",
-             "self.cells.iter().chain(&self.reads).map(|cell| placement.owner(*cell).shard).collect();"),
+             "self.cells.iter().map(|cell| placement.owner_shard(*cell)).collect();",
+             "self.cells.iter().chain(&self.reads).map(|cell| placement.owner_shard(*cell)).collect();"),
             (readers, "if end == XactEnd::Commit {\n            open.writes", "if end != XactEnd::Void {\n            open.writes"),
             (readers, "*shard != coordinator && !open.timed.contains_key(shard)", "!open.timed.contains_key(shard)"),
             (readers, "*shard != coordinator && !open.timed.contains_key(shard)", "*shard != coordinator"),
@@ -18090,7 +18090,7 @@ class ShellTests(unittest.TestCase):
     def test_a_hold_is_ordered_by_the_owner_of_its_source_place_and_never_mixed_into_a_global_record_of_another(self):
         shell = "shard-holder-reads"
         check = ("crate::typed::hold_places::require_owned_holds(\n"
-                 "                &decided.effects, view.meta().shard_placement(), Version(position),\n"
+                 "                &decided.effects, view.meta().placed_decide(), Version(position),\n"
                  "                &crate::typed::placer::Locator::new(view.head, typed_places), rtdb_format::log_record::shard::ShardId::HOME,\n"
                  "            )?;")
         for law, original, mutants in (
@@ -18102,7 +18102,7 @@ class ShellTests(unittest.TestCase):
              ("if false {", "if hold_owners(effects, placement, grant, places)?.iter().any(|owner| *owner == deciding) {",
               "if hold_owners(effects, placement, grant, places)?.is_empty() {")),
             ("the owners of the held copies are the owners of their source rows' cells at the grant (SHARD-v2 R33, R57 §6)",
-             "placement.owner_at(places.cell(&table, &key), grant.0)?.shard",
+             "placement.owner_shard_at(places.cell(&table, &key), grant.0)",
              ("placement.owner(places.cell(&table, &key))?.shard", "placement.owner_at(places.cell(&table, &key), 0)?.shard",
               "placement.owner_at(Cell::Home, grant.0)?.shard", "placement.require_sole_owner_at(places.place(&table, &key), grant.0)?.shard")),
         ):
@@ -18702,7 +18702,7 @@ class ShellTests(unittest.TestCase):
              "self.gating || (self.erasing && !placement.scopes_erasure())",
              ("self.gating || self.erasing", "self.gating || (self.erasing && placement.scopes_erasure())", "self.gating && (self.erasing || !placement.scopes_erasure())")),
             ("a submission reaches beyond a shard by any read of an owner it does not name while another shard holds a range (SHARD-v2 §4)",
-             "|| (self.open && placement.shards()", ("|| (false && placement.shards()",)),
+             "|| (self.open && placement.range_holders()", ("|| (false && placement.range_holders()",)),
             ("a typed submission uses its anchor owner after scope-first and R114 reach classification (SHARD-v2 §4, §5.1 and R114 §4.2)",
              "if owner != self.shard {\n                    return Err(misrouted(Version(placement.version()), owner));", ("if false {\n                    return Err(misrouted(Version(placement.version()), owner));",)),
             ("a typed submission uses its anchor owner after scope-first and R114 reach classification (SHARD-v2 §4, §5.1 and R114 §4.2)",
@@ -18974,7 +18974,7 @@ class ShellTests(unittest.TestCase):
              "match writer.sweep_row_expiry_page().await {", "match Ok::<bool, Anomaly>(false) {"),
             ("every owner derives the automatic-expiry delta of the rows it stages, one shard or many (SHARD-v2 R69)",
              "publication, Some(&mut automatic_expiries))?;",
-             "publication, before.shard_placement().is_absent().then_some(&mut automatic_expiries))?;"),
+             "publication, before.placed_decide().uses_aligned_effects().then_some(&mut automatic_expiries))?;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         deleted = "no owner walks a head's expiry index to serve: the shard page planner and its scanner are deleted (SHARD-v2 R69)"
@@ -29207,7 +29207,7 @@ class ShellTests(unittest.TestCase):
             ("merge composition admits every giver block file alongside the existing block files (R87 §2.7.3)",
              "&CellMask::default(), &CellMask::all(), giver)", ("&CellMask::all(), &CellMask::all(), giver)", "&CellMask::default(), &CellMask::default(), giver)")),
             ("a borrow reaching a bound still listing a merging giver is refused Busy from durable state (R87 §2.7.3–§2.7.4)",
-             "crate::typed::bound_places::folding_owner(view.meta().shard_placement(), ShardId(owner))", ("false",)),
+             "view.meta().placed_decide().folding_owner(ShardId(owner))", ("false",)),
             ("a giver owning no places cannot borrow quota for another write (R87 §2.7.3)",
              "if self.shard != ShardId::HOME && self.places().is_empty() {", ("if false {",)),
         ):

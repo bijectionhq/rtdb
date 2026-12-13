@@ -36,7 +36,7 @@
         "rust/crates/tx/src/typed/hold_places.rs"
       ],
       "require": {
-        "a hold is decided by the owner of its source row's cell at the grant (SHARD-v2 R33, R57 §6)": "placement\\.owner_at\\(places\\.cell\\(&table, &key\\), grant\\.0\\)\\?\\.shard",
+        "a hold is decided by the owner of its source row's cell at the grant (SHARD-v2 R33, R57 §6)": "placement\\.owner_shard_at\\(places\\.cell\\(&table, &key\\), grant\\.0\\)",
         "the source row's key is the source place and the source id the copy already carries: no column is added": "rtdb_value::place::row_key\\(place, id\\)"
       },
       "forbid": {

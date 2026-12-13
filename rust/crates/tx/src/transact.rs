@@ -1354,19 +1354,19 @@ pub trait Owns {
 
 /// The cells `shard` owns by `placement` at its version.
 pub struct OwnedBy<'a> {
-    pub placement: &'a rtdb_fold_persisted::history::ShardPlacement,
+    pub placement: &'a dyn rtdb_fold_persisted::history::PlacedDecide,
     pub shard: rtdb_format::log_record::shard::ShardId,
 }
 
 impl Owns for OwnedBy<'_> {
-    fn cell(&self, cell: RowCell) -> bool { self.placement.owner(cell).shard == self.shard }
+    fn cell(&self, cell: RowCell) -> bool { self.placement.owner_shard(cell) == self.shard }
 
     fn copy(&self, place: Place) -> bool { self.placement.owner_shards(place).contains(&self.shard) }
 
     fn partial_place(&self, place: Place) -> bool { self.copy(place) }
 
     fn shard_local(&self, shard: rtdb_format::log_record::shard::ShardId) -> bool {
-        crate::typed::bound_places::block_holder(self.placement, shard) == self.shard
+        self.placement.block_holder(shard) == self.shard
     }
 }
 
@@ -1392,7 +1392,7 @@ impl<F: Fn(Place) -> bool> Owns for ByPlace<F> {
 /// whole evidence where one shard owns the place, and, where several do, the records of the rows at its own cells, which fold
 /// into its own partial.
 fn keep_text_evidence(
-    placement: &rtdb_fold_persisted::history::ShardPlacement, owns: &impl Owns, place: Place,
+    placement: &dyn rtdb_fold_persisted::history::PlacedDecide, owns: &impl Owns, place: Place,
 ) -> rtdb_fold_persisted::sections::TextEvidenceShare {
     use rtdb_fold_persisted::sections::TextEvidenceShare;
     if !owns.partial_place(place) { return TextEvidenceShare::Nothing; }
@@ -1608,7 +1608,7 @@ impl ResolvedTransact {
                 declared.insert(table.clone(), placement.clone());
             }
         }
-        let placement = head.meta.shard_placement();
+        let placement = head.meta.placed_decide();
         let keep_text_place = |key: &rtdb_index::section::SectionKey, place: &[u8]| {
             let place = crate::typed::placer::place_in(keys, &class_of(&declared, head, &key.table), place);
             Ok(keep_text_evidence(placement, owns, place))

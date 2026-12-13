@@ -27,7 +27,7 @@ impl ReceiptReplay for PlacedReceiptReplay {
     }
 
     fn block_holder(&self, head: &HeadState, holder: ShardId) -> ShardId {
-        rtdb_tx::typed::bound_places::block_holder(head.meta.shard_placement(), holder)
+        head.meta.placed_decide().block_holder(holder)
     }
 
     fn prepared(&self, head: &HeadState) -> bool {

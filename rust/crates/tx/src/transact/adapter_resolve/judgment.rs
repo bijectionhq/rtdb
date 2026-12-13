@@ -347,7 +347,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
             // A hold is ordered by the decision of the owner of its source place at the grant (SHARD-v2 R33). An erase is a
             // global record, which only home decides (V6'), so it holds exactly the copies lying at home's own places.
             crate::typed::hold_places::require_owned_holds(
-                &decided.effects, view.meta().shard_placement(), Version(position),
+                &decided.effects, view.meta().placed_decide(), Version(position),
                 &crate::typed::placer::Locator::new(view.head, typed_places), rtdb_format::log_record::shard::ShardId::HOME,
             )?;
             let selected = submit.selected_ops(*branch).ok_or_else(invalid_record)?;

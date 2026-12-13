@@ -14,6 +14,8 @@
 -- A base-only head codec refuses a placed checkpoint as an unreadable schema.
 -- Home replay uses retained placement to select multiplexed coordinates and admit Control.
 -- Catalog admission alone does not permit Control or Held before the durable Prepare.
+-- Ordered transaction checks use the owners and unit scopes at their captured predecessor.
+-- An owner that is giving its escrow block back cannot lend or reclaim while the block is being carried or folded.
 -- Existing proofs of the shard laws live under the Lean namespace RTDB.Multi until they are renamed to RTDB.Shard.
 
 use "./history.allium" as history

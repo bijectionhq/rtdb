@@ -13,7 +13,7 @@
         "rust/crates/tx/src/typed/spread.rs"
       ],
       "require": {
-        "a typed submission's owners are those of the cells it writes and its anchor's, never of the places its guards read": "let\\s+mut\\s+owners:\\s+BTreeSet<ShardId>\\s+=\\s+self\\.cells\\.iter\\(\\)\\.map\\(\\|cell\\|\\s+placement\\.owner\\(\\*cell\\)\\.shard\\)\\.collect\\(\\);"
+        "a typed submission's owners are those of the cells it writes and its anchor's, never of the places its guards read": "let\\s+mut\\s+owners:\\s+BTreeSet<ShardId>\\s+=\\s+self\\.cells\\.iter\\(\\)\\.map\\(\\|cell\\|\\s+placement\\.owner_shard\\(\\*cell\\)\\)\\.collect\\(\\);"
       }
     },
     {
