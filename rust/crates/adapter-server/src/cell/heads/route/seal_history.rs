@@ -55,7 +55,7 @@ impl BoundHeads {
                     cap: Some(proto::Cut { database_id, position: mark.position, time_micros }),
                 })
             }
-            HistoryError::Moved { pool, route_generation } => crate::cell::heads::name_gone(NameGone::Moved { pool, route_generation }),
+            HistoryError::Moved { pool, route_generation } => crate::cell::heads::moved(pool, route_generation),
             HistoryError::Unsealable => Reason::CutUnsealable(proto::refusal::CutUnsealable {
                 cut: Some(proto::Cut { database_id, position: through.position, time_micros: through.time_micros }),
             }),
@@ -90,10 +90,10 @@ impl BoundHeads {
             rtdb_cell::seal_history::ChainEnd::More(next) => proto::restore_chain_page::End::NextMarker(next.0),
             rtdb_cell::seal_history::ChainEnd::Birth => proto::restore_chain_page::End::Birth(Empty {}),
             rtdb_cell::seal_history::ChainEnd::Floor(floor) => proto::restore_chain_page::End::Floor(
-                crate::cell::heads::floor_evidence(&database_id, floor).map_err(|_| Reason::Unavailable(Empty {}))?,
+                crate::cell::heads::floor_evidence(&database_id, floor, self.cut_verifier()).map_err(|_| Reason::Unavailable(Empty {}))?,
             ),
             rtdb_cell::seal_history::ChainEnd::Succession(birth) => proto::restore_chain_page::End::Succession(
-                crate::protocol::seal_evidence::fork_birth(&birth).map_err(|error| refusal(&error))?,
+                crate::protocol::seal_evidence::fork_birth(&birth, self.cut_verifier()).map_err(|error| refusal(&error))?,
             ),
         };
         Ok(proto::RestoreChainPage { entries, end: Some(end) })
@@ -103,7 +103,7 @@ impl BoundHeads {
 /// The refusal a restore chain read meets, `from_marker` the marker it read back from (the newest when absent).
 pub(super) fn chain_refusal(database_id: &bytes::Bytes, from_marker: Option<u64>, error: HistoryError) -> Reason {
     match error {
-        HistoryError::Moved { pool, route_generation } => crate::cell::heads::name_gone(NameGone::Moved { pool, route_generation }),
+        HistoryError::Moved { pool, route_generation } => crate::cell::heads::moved(pool, route_generation),
         HistoryError::Retired(position) => Reason::CutRetired(proto::refusal::CutRetired {
             cut: Some(proto::Cut { database_id: database_id.clone(), position, time_micros: None }),
         }),

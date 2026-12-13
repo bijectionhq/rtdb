@@ -168,21 +168,27 @@ pub fn created_birth(birth: &rtdb_log::sealed_frame::SealedBirth) -> rtdb_value:
     })
 }
 
-pub fn fork_birth(birth: &rtdb_log::sealed_frame::SealedBirth) -> rtdb_value::error::Result<proto::ForkBirthEvidence> {
+/// A fork birth's evidence. Its parent certificate, when carried, is encoded by the installed verifier and refused typed
+/// without one.
+pub fn fork_birth(
+    birth: &rtdb_log::sealed_frame::SealedBirth, verifier: Option<&'static dyn CutVerifier>,
+) -> rtdb_value::error::Result<proto::ForkBirthEvidence> {
     if !birth.is_forked() { return Err(rtdb_log::seal_pack::malformed()); }
     Ok(proto::ForkBirthEvidence {
         sealed: Some(seal_evidence(&birth.witness.genesis, birth.witness.seal.as_ref(), proto::SealKind::Exact)),
         frame: Some(frame_evidence(&birth.frame)?),
         parent_certificate: birth.parent_certificate.as_ref()
-            .map(rtdb_adapter_api::evidence::certificate::encode_evidence).transpose()?,
+            .map(|certificate| rtdb_adapter_api::evidence::certificate::encode_evidence(certificate, verifier)).transpose()?,
     })
 }
 
-pub fn birth_evidence(birth: &rtdb_log::sealed_frame::SealedBirth) -> rtdb_value::error::Result<proto::BirthEvidence> {
+pub fn birth_evidence(
+    birth: &rtdb_log::sealed_frame::SealedBirth, verifier: Option<&'static dyn CutVerifier>,
+) -> rtdb_value::error::Result<proto::BirthEvidence> {
     use proto::birth_evidence::Birth as WireBirth;
     let birth = match birth.birth().ok_or_else(rtdb_log::seal_pack::malformed)? {
         Birth::Created { .. } => WireBirth::Created(created_birth(birth)?),
-        Birth::Forked(_) => WireBirth::Forked(fork_birth(birth)?),
+        Birth::Forked(_) => WireBirth::Forked(fork_birth(birth, verifier)?),
     };
     Ok(proto::BirthEvidence { birth: Some(birth) })
 }

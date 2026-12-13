@@ -253,7 +253,7 @@ pub(crate) fn birth_evidence(
     let root = logkeeper_contract::plain_root(Lsn(1), [opening.commitment().unwrap()].into_iter()).unwrap();
     let seal = BatchSeal::sign_batch(&signer, genesis.id(), Lsn(1), Lsn(0), chain_base(genesis.id()), [8; 32], root, Lsn(1));
     let witness = WriterSeal { genesis, seal: Some(seal) };
-    fork_birth(&SealedBirth::from_batch(SealedFrames::open(witness, vec![opening]).unwrap()).unwrap()).unwrap()
+    fork_birth(&SealedBirth::from_batch(SealedFrames::open(witness, vec![opening]).unwrap()).unwrap(), None).unwrap()
 }
 
 #[test]
@@ -362,7 +362,7 @@ fn succession_birth_evidence(child: [u8; 16], first: u64) -> proto::ForkBirthEvi
     let root = logkeeper_contract::plain_root(Lsn(1), [opening.commitment().unwrap()].into_iter()).unwrap();
     let seal = BatchSeal::sign_batch(&signer, genesis.id(), Lsn(1), Lsn(0), chain_base(genesis.id()), [8; 32], root, Lsn(1));
     let witness = WriterSeal { genesis, seal: Some(seal) };
-    fork_birth(&SealedBirth::from_batch(SealedFrames::open(witness, vec![opening]).unwrap()).unwrap()).unwrap()
+    fork_birth(&SealedBirth::from_batch(SealedFrames::open(witness, vec![opening]).unwrap()).unwrap(), None).unwrap()
 }
 
 #[test]
@@ -743,5 +743,6 @@ pub(crate) fn placed_cut_certificate(
         }).collect(),
         undone,
     };
-    rtdb_adapter_api::evidence::certificate::encode(&certificate).unwrap()
+    use rtdb_adapter_api::evidence::certificate::CutVerifier as _;
+    rtdb_shard_proof::PlacedCutVerifier.encode(&certificate.evidence().unwrap()).unwrap()
 }

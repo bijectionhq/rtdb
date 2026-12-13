@@ -2,12 +2,16 @@
 //! adapter-api keeps only the neutral wire primitives (required fields, leaf runs, range proofs, sealed frames) and reaches
 //! this decoder through the installed [`crate::PlacedCutVerifier`].
 
-use rtdb_adapter_api::data::v1 as proto;
-use rtdb_adapter_api::evidence::certificate::{decode_table_classes, leaves, placed_opening, range, required, sealed_frame};
-use rtdb_history::certificate::{
-    Certificate, ClientState as HistoryState, HomeProof, Invalid, OwnerEvidence, OwnerProof, PlacementProof, ProvenRow, ReadKind, RowAtU,
-    SealedOwner, SegmentProof, TenureProof, TimeWitness, TrailProof,
+use bytes::Bytes;
+use rtdb_adapter_api::data::v1::{self as proto, cut_certificate::Opening};
+use rtdb_adapter_api::evidence::certificate::{
+    decode_table_classes, encode_frame, encode_home_proof, encode_range, leaves, placed_opening, range, required, sealed_frame,
 };
+use rtdb_history::certificate::{
+    AckRoster, Certificate, ClientState as HistoryState, HomeProof, Invalid, OwnerEvidence, OwnerProof, PlacementProof, ProvenRow, ReadKind,
+    RowAtU, SealedFrame, SealedOwner, SegmentProof, TenureProof, TimeWitness, TrailProof,
+};
+use rtdb_history::evidence::PlacedEvidence;
 use rtdb_history::mark_fold::{FoldLeaf, MarkFold, UndoneLeaf};
 use rtdb_history::merkle::RangeProof;
 use rtdb_value::error::Result;
@@ -137,10 +141,98 @@ pub(crate) fn decode_time_witness(wire: &proto::TimeWitness) -> Result<TimeWitne
     }
 }
 
+/// The wire form of a carried certificate, opened here (a malformed carrier is refused typed).
+pub(crate) fn encode_evidence(evidence: &PlacedEvidence) -> Result<proto::CutCertificate> {
+    encode(&Certificate::open(evidence).map_err(Invalid::anomaly)?)
+}
+
+/// Projects a writer's certificate to the authenticated wire fields.
+pub(crate) fn encode(certificate: &Certificate) -> Result<proto::CutCertificate> {
+    use proto::owner_frame::Evidence;
+    let judge = encode_home_proof(&certificate.judge)?;
+    let rows = certificate.owners.iter().map(|owner| proto::OwnerRow {
+        at_version: Some(encode_range(&[owner.at_v.row], &owner.at_v.proof)),
+        at_judge: Some(encode_range(&[owner.at_j.row], &owner.at_j.proof)),
+    }).collect();
+    let owners = certificate.owners.iter().map(|owner| {
+        let evidence = match &owner.evidence {
+            OwnerEvidence::Fenced => Evidence::Fenced(proto::Empty {}),
+            OwnerEvidence::Sealed(owner) => {
+                Evidence::Sealed(encode_sealed_owner(owner)?)
+            }
+        };
+        Ok(proto::OwnerFrame { shard: owner.at_v.row.shard, evidence: Some(evidence) })
+    }).collect::<Result<_>>()?;
+    let tables = proto::TableProof {
+        classes: certificate.tables.iter().map(|class| proto::table_proof::Class {
+            oid: class.oid, run: class.proof.as_ref().map(|proof| encode_range(&class.run, proof)),
+        }).collect(),
+        undone: certificate.undone.iter().map(|leaf| Bytes::from(leaf.encode())).collect(),
+    };
+    Ok(proto::CutCertificate {
+        version: certificate.version,
+
+        opening: Some(Opening::CriticalPlaced(proto::PlacedCutCertificate {
+            judge: Some(judge), at_version: Some(encode_trail(&certificate.at_version)), rows, owners,
+            placement: certificate.placement.as_ref().map(|at| encode_range(&at.leaves, &at.proof)), tables: Some(tables),
+            ..Default::default()
+        })),
+        ..Default::default()
+    })
+}
+
+/// The sealed owner frame at the carried certificate's own version, if one owner is sealed exactly there.
+pub(crate) fn exact_owner(evidence: &PlacedEvidence) -> Result<Option<SealedFrame>> {
+    let certificate = Certificate::open(evidence).map_err(Invalid::anomaly)?;
+    Ok(certificate.owners.into_iter().find_map(|owner| match owner.evidence {
+        OwnerEvidence::Sealed(opened) if opened.frame.open().is_ok_and(|frame| frame.version == certificate.version) =>
+            Some(opened.frame),
+        _ => None,
+    }))
+}
+
+fn encode_trail(trail: &TrailProof) -> proto::TrailProof {
+    proto::TrailProof { run: Some(encode_range(&trail.leaves, &trail.proof)) }
+}
+
+fn encode_sealed_owner(owner: &SealedOwner) -> Result<proto::owner_frame::Sealed> {
+    let (sealed, frame) = encode_frame(&owner.frame)?;
+    Ok(proto::owner_frame::Sealed {
+        sealed: Some(sealed), frame: Some(frame),
+        row_at_frame: owner.row_at_u.as_ref().map(|at| proto::owner_frame::HistoricalRow {
+            trail: Some(encode_trail(&at.trail)), row: Some(encode_range(&[at.row.row], &at.row.proof)),
+        }),
+        segment: owner.segment.as_ref().map(|segment| encode_range(&segment.entries, &segment.proof)),
+        tenure: owner.tenure.as_ref().map(|tenure| encode_range(&[tenure.row], &tenure.proof)),
+    })
+}
+
+/// The three-valued time proof attached to a certified owner page.
+pub(crate) fn encode_time_witness(witness: &TimeWitness) -> Result<proto::TimeWitness> {
+    use proto::time_witness::Source;
+    let source = match witness {
+        TimeWitness::Judge => Source::Judge(proto::Empty {}),
+        TimeWitness::OwnerFrame(owner) => Source::OwnerFrame(encode_sealed_owner(owner)?),
+    };
+    Ok(proto::TimeWitness { source: Some(source) })
+}
+
+/// The wire form of a carried acknowledgement roster, opened here.
+pub(crate) fn encode_roster(roster: &PlacedEvidence) -> Result<proto::AckRoster> {
+    fn encoded<L: FoldLeaf>(leaves: &[L]) -> Vec<Bytes> { leaves.iter().map(|leaf| Bytes::from(leaf.encode())).collect() }
+    let roster = AckRoster::open(roster).map_err(Invalid::anomaly)?;
+    Ok(proto::AckRoster {
+        owners: encoded(&roster.owners), segments: encoded(&roster.segments), tenures: encoded(&roster.tenures),
+        trail: Some(encode_range(&roster.trail.leaves, &roster.trail.proof)),
+        historical: roster.historical.iter().map(|rows| proto::ack_roster::OwnerRows { rows: encoded(rows) }).collect(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use bytes::Bytes;
-    use rtdb_adapter_api::evidence::certificate::{CERTIFICATE_INVALID, encode_range};
+    use rtdb_adapter_api::evidence::certificate::{CERTIFICATE_INVALID, UNSUPPORTED_CUT_EXTENSION, encode_evidence as encode_installed};
+    use rtdb_history::evidence::EvidenceTag;
     use rtdb_history::mark_fold::TableLeaf;
 
     use super::*;
@@ -153,5 +245,24 @@ mod tests {
         assert_eq!(singleton::<TableLeaf>(&message).unwrap(), (table, proof));
         message.right[0] = Bytes::from_static(&[2; 31]);
         assert_eq!(singleton::<TableLeaf>(&message).unwrap_err().code, CERTIFICATE_INVALID);
+    }
+
+    #[test]
+    fn placed_judge_witness_keeps_the_aligned_wire_arm() {
+        use rtdb_adapter_api::evidence::certificate::encode_single_log_time_witness;
+        use rtdb_history::certificate::SingleLogTimeWitness;
+        use prost::Message as _;
+        let aligned = encode_single_log_time_witness(&SingleLogTimeWitness::Judge).unwrap();
+        let placed = encode_time_witness(&TimeWitness::Judge).unwrap();
+        assert_eq!(aligned.encode_to_vec(), placed.encode_to_vec());
+        assert_eq!(decode_time_witness(&placed).unwrap(), TimeWitness::Judge);
+    }
+
+    #[test]
+    fn a_carried_certificate_is_encoded_only_by_the_installed_verifier() {
+        let roster = PlacedEvidence::framed(EvidenceTag::ACK_ROSTER, b"{}".to_vec());
+        assert_eq!(encode_installed(&roster, None).unwrap_err().code, UNSUPPORTED_CUT_EXTENSION);
+        assert_eq!(encode_installed(&roster, Some(&crate::PlacedCutVerifier)).unwrap_err().code, CERTIFICATE_INVALID);
+        assert_eq!(encode_roster(&PlacedEvidence::framed(EvidenceTag::CUT_CERTIFICATE, b"{}".to_vec())).unwrap_err().code, CERTIFICATE_INVALID);
     }
 }

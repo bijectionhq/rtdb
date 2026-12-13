@@ -93,7 +93,7 @@ impl BoundHeads {
             Err(PendingRowDuesError::Read(SealedChangesError::HoldExpired | SealedChangesError::Disposed | SealedChangesError::NotSealed)) => {
                 return Err(gone(GoneCause::Ended));
             }
-            Err(PendingRowDuesError::Read(error)) => return Err(sealed_changes::sealed_error(error)),
+            Err(PendingRowDuesError::Read(error)) => return Err(sealed_changes::sealed_error(self.cut_verifier())(error)),
         };
         let through = proto::Cut { database_id, position: page.cut, time_micros: page.time_micros };
         let sealed = if page.cut == 0 { None } else { Some(sealed_exactly(page.seal, &through)?) };
@@ -104,7 +104,7 @@ impl BoundHeads {
         if page.terminal {
             self.heads.access.confirm_sealed_hold(reader, &pool, database).await.map_err(|error| match error {
                 SealedChangesError::HoldExpired | SealedChangesError::Disposed | SealedChangesError::NotSealed => gone(GoneCause::Ended),
-                error => sealed_changes::sealed_error(error),
+                error => sealed_changes::sealed_error(self.cut_verifier())(error),
             })?;
         }
         if self.sealed_changes_pool(database).await? != pool { return Err(Reason::Unavailable(Empty {})); }

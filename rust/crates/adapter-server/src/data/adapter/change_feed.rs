@@ -280,6 +280,7 @@ impl ChangeFeedPort for FeedPort {
         let principal = self.interest_principal(&authority.capability_chain).await?;
         let call = Call::unbound(
             Arc::clone(&opened.monotonic), Arc::clone(&opened.wall), principal, opened.cancellation.clone(), authority.writer_epoch,
+            self.cut_verifier(),
         ).bind(opened.database.clone(), Right::Read).map_err(|error| refusal_of(&error))?;
         call.interest_scope().await?;
         let scope = call.principal.reader_scope(call.database.name());

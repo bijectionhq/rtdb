@@ -24,7 +24,7 @@ impl NodeHeads {
         self.access
             .open_owner_archive(reader, pool, database)
             .await
-            .map_err(sealed_changes::sealed_error)
+            .map_err(sealed_changes::sealed_error(self.cut_verifier))
     }
 }
 

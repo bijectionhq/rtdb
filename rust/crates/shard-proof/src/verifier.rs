@@ -4,9 +4,12 @@
 
 use rtdb_adapter_api::data::v1 as proto;
 use rtdb_adapter_api::evidence::certificate::CutVerifier;
-use rtdb_history::certificate::{Certificate, ClientState as HistoryState, HomeProof, ReadKind, TimeWitness};
+use rtdb_history::certificate::{Certificate, ClientState as HistoryState, HomeProof, ReadKind, SealedFrame, TimeWitness};
+use rtdb_history::evidence::PlacedEvidence;
 
-use crate::codec::{decode_home_proof, decode_page, decode_placed, decode_time_witness};
+use crate::codec::{
+    decode_home_proof, decode_page, decode_placed, decode_time_witness, encode_evidence, encode_roster, encode_time_witness, exact_owner,
+};
 use rtdb_value::error::Result;
 
 /// The R79 placed cut verifier.
@@ -29,6 +32,22 @@ impl CutVerifier for PlacedCutVerifier {
 
     fn decode_time_witness(&self, wire: &proto::TimeWitness) -> Result<TimeWitness> {
         decode_time_witness(wire)
+    }
+
+    fn encode(&self, evidence: &PlacedEvidence) -> Result<proto::CutCertificate> {
+        encode_evidence(evidence)
+    }
+
+    fn exact_owner(&self, evidence: &PlacedEvidence) -> Result<Option<SealedFrame>> {
+        exact_owner(evidence)
+    }
+
+    fn encode_roster(&self, roster: &PlacedEvidence) -> Result<proto::AckRoster> {
+        encode_roster(roster)
+    }
+
+    fn encode_time_witness(&self, witness: &TimeWitness) -> Result<proto::TimeWitness> {
+        encode_time_witness(witness)
     }
 }
 

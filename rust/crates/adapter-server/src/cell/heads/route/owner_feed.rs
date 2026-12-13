@@ -133,7 +133,7 @@ impl OwnerSnapshot {
     ) -> Reply<Self> {
         let reader = heads.sealed_changes_reader.get().ok_or(Reason::Unavailable(Empty {}))?;
         let archive = heads.access.open_owner_feed_archive(reader, &authority.binding.pool, authority.binding.database)
-            .await.map_err(sealed_error)?;
+            .await.map_err(sealed_error(heads.cut_verifier()))?;
         let floor = archive.floor();
         if after < floor.position {
             return Err(cursor_expired(proto::Cut {
@@ -215,7 +215,7 @@ impl OwnerFeedPort {
         let page = render_owner_page(&snapshot.archive, certificate, request.database, &port.scope, TypedChangesRead {
             interests: &interests, after: request.after, through: request.through, limit_groups: request.limit_groups,
             after_event: None, event_pages: None,
-        }, Some((&snapshot.seat, &snapshot.head))).await?;
+        }, Some((&snapshot.seat, &snapshot.head)), port.heads.cut_verifier()).await?;
         port.check_interest(&opener).await?;
         snapshot.archive.check_family_closure().await.map_err(|error| refusal(&error))?;
         port.check_snapshot(request.after, &snapshot.seat).await?;
@@ -303,7 +303,7 @@ impl OwnerFeedPort {
         render_owner_page(&snapshot.archive, certificate, self.authority.database(), &self.scope, TypedChangesRead {
             interests: read.interests, after: read.after, through: read.open.through, limit_groups: read.open.limit_groups,
             after_event: read.after_event, event_pages: read.open.event_limits,
-        }, Some((&snapshot.seat, &snapshot.head))).await
+        }, Some((&snapshot.seat, &snapshot.head)), self.heads.cut_verifier()).await
             .map(|page| FeedPage::Read(page, WitnessAdvances::default()))
     }
 }

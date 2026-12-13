@@ -216,6 +216,9 @@ pub(crate) struct Call<D> {
     /// The writer epoch the call is bound to; `None` for a call under the database's own authority.
     pub(crate) writer_epoch: Option<u64>,
     pub(super) descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
+    /// The composition's installed placed cut verifier, which encodes a carried certificate for the wire; without one a
+    /// placed cut is refused typed.
+    pub(crate) cut_verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
     /// Test only: where a race test holds a change poll between its captured page and its final scope check. Only
     /// [`Call::paused_after_capture`], itself test only, sets it.
     #[cfg(test)]
@@ -247,10 +250,10 @@ impl Call<()> {
     /// A call not yet bound to a database.
     pub(crate) fn unbound(
         monotonic: Arc<dyn rtdb_effects::Monotonic>, wall: Arc<dyn WallClock>, principal: Arc<Principal>,
-        cancellation: CancellationToken, writer_epoch: Option<u64>,
+        cancellation: CancellationToken, writer_epoch: Option<u64>, cut_verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
     ) -> Self {
         Self {
-            monotonic, wall, database: (), principal, cancellation, writer_epoch, descendant_reader: None,
+            monotonic, wall, database: (), principal, cancellation, writer_epoch, descendant_reader: None, cut_verifier,
             #[cfg(test)]
             captured: None,
         }
@@ -264,7 +267,7 @@ impl Call<()> {
 
     pub(crate) fn bind<D: Serves>(self, database: D, needed: Right) -> rtdb_value::error::Result<Call<D>> {
         let Self {
-            monotonic, wall, database: (), principal, cancellation, writer_epoch, descendant_reader,
+            monotonic, wall, database: (), principal, cancellation, writer_epoch, descendant_reader, cut_verifier,
             #[cfg(test)]
             captured,
         } = self;
@@ -288,7 +291,7 @@ impl Call<()> {
             }
         }
         Ok(Call {
-            monotonic, wall, database, principal, cancellation, writer_epoch, descendant_reader,
+            monotonic, wall, database, principal, cancellation, writer_epoch, descendant_reader, cut_verifier,
             #[cfg(test)]
             captured,
         })
@@ -471,7 +474,7 @@ impl ReadCall {
             .await.map_err(|error| read_cut_refusal(database, at, &error))?;
         let cut = read_cut(database, &read);
         let evidence = if let Some(certificate) = &read.certificate {
-            certified_cut_evidence(certificate, at.is_some()).map_err(|error| read_cut_refusal(database, Some(cut.position), &error))?
+            certified_cut_evidence(certificate, at.is_some(), self.cut_verifier).map_err(|error| read_cut_refusal(database, Some(cut.position), &error))?
         } else {
             let sealed = if cut.position == 0 { None } else { Some(sealed_exactly(read.exact_seal.clone(), &cut)?) };
             let frame = read.frame.as_ref().map(crate::protocol::seal_evidence::frame_evidence).transpose()
@@ -592,7 +595,7 @@ impl ReadCall {
         let page = async {
             let cut = read_cut(database, &read);
             let (mut evidence, scan_opening) = if let Some(scan) = &read.scan {
-                let (evidence, opening) = crate::protocol::pages::strict_scan_evidence(&read, scan)
+                let (evidence, opening) = crate::protocol::pages::strict_scan_evidence(&read, scan, self.cut_verifier)
                     .map_err(|error| read_cut_refusal(database, Some(cut.position), &error))?;
                 (Some(evidence), opening)
             } else {
@@ -601,7 +604,7 @@ impl ReadCall {
                     (asked, Some(certificate)) => {
                         let exact = asked == AdapterReadEvidence::Exact && at.exact().is_some()
                             && !rtdb_typed::read::ReadBinding::all_cell_bound(&read.read_bindings);
-                        Some(certified_cut_evidence(certificate, exact)
+                        Some(certified_cut_evidence(certificate, exact, self.cut_verifier)
                             .map_err(|error| read_cut_refusal(database, Some(cut.position), &error))?)
                     }
                     (asked, None) => {
@@ -693,7 +696,7 @@ impl ReadCall {
             }) {
                 return Err(Reason::Unsupported(proto::refusal::Unsupported { feature: "typed.speculative-retained-cursor".into() }));
             }
-            let mut page = typed_read_page(cut, &read, evidence, &witnesses, &tokens).await?;
+            let mut page = typed_read_page(cut, &read, evidence, &witnesses, &tokens, self.cut_verifier).await?;
             if speculative.is_none() {
                 for (index, wire) in page.answers.iter_mut().enumerate() {
                     let Some(queries) = fuse_queries.get(&index) else { continue };
@@ -860,7 +863,7 @@ impl ReadCall {
                 };
                 let certificate = self.attachment().adapter_evidence(through.position, selection, &kind, self.mark_principal()).await
                     .map_err(|error| read_cut_refusal(database, Some(through.position), &error))?;
-                page.certificate = Some(rtdb_adapter_api::evidence::certificate::encode_evidence(&certificate)
+                page.certificate = Some(rtdb_adapter_api::evidence::certificate::encode_evidence(&certificate, self.cut_verifier)
                     .map_err(|error| read_cut_refusal(database, Some(through.position), &error))?);
             } else if through.position > 0 {
                 let exact = self.attachment().adapter_cut_frame(through.position).await
@@ -1640,7 +1643,7 @@ mod tests {
         ).await.unwrap();
         Call::unbound(
             rtdb_effects::system::monotonic(), rtdb_effects::system::wall(), auth.authenticate_trusted("client").unwrap(),
-            CancellationToken::new(), writer_epoch,
+            CancellationToken::new(), writer_epoch, None,
         )
     }
 
@@ -2843,7 +2846,7 @@ mod tests {
                     AccountIdentity::Local(UserName::new("reader").unwrap()),
                     AccessPolicy::new(RightSet::NONE, [("orders".to_owned(), rights)].into()), &cell.memory,
                 ).unwrap();
-                Call::unbound(rtdb_effects::system::monotonic(), rtdb_effects::system::wall(), principal, cancellation.clone(), None)
+                Call::unbound(rtdb_effects::system::monotonic(), rtdb_effects::system::wall(), principal, cancellation.clone(), None, None)
             };
             let read = RightSet::only(Right::Read);
             let mut interests = InterestIndex::default();

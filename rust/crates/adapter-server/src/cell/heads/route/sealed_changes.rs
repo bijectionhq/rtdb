@@ -42,7 +42,7 @@ impl BoundHeads {
             let binding = self.heads.access.sealed_binding(id, self.principal.user_id(), |name| {
                 name.is_some_and(|name| self.principal.authorize_right(name, Right::Read).is_ok())
             }).await.map_err(|error| refusal(&error))?.map_err(|failure| match failure {
-                BindingRefusal::Gone(gone) => crate::cell::heads::name_gone(gone),
+                BindingRefusal::Gone(gone) => crate::cell::heads::name_gone(gone, self.cut_verifier()),
                 BindingRefusal::Unauthorized => Reason::Unauthorized(Default::default()),
             })?;
             let name = binding.name.ok_or_else(|| Reason::Unauthorized(Default::default()))?;
@@ -74,7 +74,7 @@ impl BoundHeads {
             let page = self.sealed_owner_changes(reader, request, &pool, &scope, &interests, owner).await?;
             return Ok((SealedChangeResponse::Rows(page), interests));
         }
-        let sealed = self.heads.access.open_sealed_changes(reader, &pool, id).await.map_err(sealed_error)?;
+        let sealed = self.heads.access.open_sealed_changes(reader, &pool, id).await.map_err(sealed_error(self.cut_verifier()))?;
         let pin = self.archive_pin(request, &pool, sealed.head()).await?;
         let terminal = sealed.terminal();
         if request.after > terminal {
@@ -155,7 +155,7 @@ impl BoundHeads {
             RowChangeResponse::Page(mut page) => {
                 let cut = page.through.clone().ok_or(Reason::IncompleteHistory(Empty {}))?;
                 if placed_from != 0 && cut.position >= placed_from {
-                    let archive = self.heads.access.open_owner_archive(reader, &pool, id).await.map_err(sealed_error)?;
+                    let archive = self.heads.access.open_owner_archive(reader, &pool, id).await.map_err(sealed_error(self.cut_verifier()))?;
                     let selection = feed_certificate_selection(sealed.head(), &interests)?;
                     page.placement_boundary = boundary == Some(cut.position) && request.after.checked_add(1) == Some(cut.position);
                     let kind = if page.placement_boundary {
@@ -164,7 +164,7 @@ impl BoundHeads {
                         ReadKind::Feed { after: request.after }
                     };
                     let certificate = archive.certify_feed(Version(cut.position), &selection, &kind).await.map_err(archive_refusal)?;
-                    page.certificate = Some(rtdb_adapter_api::evidence::certificate::encode_evidence(&certificate).map_err(archive_refusal)?);
+                    page.certificate = Some(rtdb_adapter_api::evidence::certificate::encode_evidence(&certificate, self.cut_verifier()).map_err(archive_refusal)?);
                 } else if placed_from != 0 && cut.position > 0 {
                     let exact = sealed.exact_cut_frame(cut.position).await.map_err(archive_refusal)?;
                     let (seal, frame) = frame_sealed_exactly(exact, &cut)?;
@@ -193,7 +193,7 @@ impl BoundHeads {
             restored @ RowChangeResponse::Restored { .. } => SealedChangeResponse::Rows(restored),
         };
         sealed.check_family_closure(None).await.map_err(|error| refusal(&error))?;
-        self.heads.access.confirm_sealed_hold(reader, &pool, id).await.map_err(sealed_error)?;
+        self.heads.access.confirm_sealed_hold(reader, &pool, id).await.map_err(sealed_error(self.cut_verifier()))?;
         let (current_pool, current_scope) = self.sealed_read_scope(id).await?;
         if current_pool != pool || current_scope != scope {
             return Err(Reason::Unavailable(Empty {}));
@@ -214,7 +214,7 @@ impl BoundHeads {
             return Err(Reason::InvalidRequest(Empty {}));
         }
         let id = uuid::Uuid::from_bytes(request.database.0);
-        let mut archive = self.heads.access.open_owner_archive(reader, pool, id).await.map_err(sealed_error)?;
+        let mut archive = self.heads.access.open_owner_archive(reader, pool, id).await.map_err(sealed_error(self.cut_verifier()))?;
         let home = archive.home();
         let pin = self.archive_pin(request, pool, home).await?;
         let floor = archive.floor();
@@ -232,22 +232,22 @@ impl BoundHeads {
         if owner.hint.is_none_or(|hint| hint == ShardId::HOME)
             && self.heads.access.advance_idle_owner_time(pool, &archive, after, target).await.map_err(archive_refusal)?
         {
-            archive = self.heads.access.open_owner_archive(reader, pool, id).await.map_err(sealed_error)?;
+            archive = self.heads.access.open_owner_archive(reader, pool, id).await.map_err(sealed_error(self.cut_verifier()))?;
         }
         let certificate = archive.certify(after, target, &selection, owner.hint, false).await.map_err(archive_refusal)?;
         let response = render_owner_page(&archive, certificate, request.database, &owner, TypedChangesRead {
             interests, after: after.0, through: request.through, limit_groups: request.limit_groups,
             after_event: None, event_pages: None,
-        }, None).await?;
+        }, None, self.cut_verifier()).await?;
         archive.check_family_closure().await.map_err(|error| refusal(&error))?;
         if archive.terminal() {
-            self.heads.access.confirm_sealed_hold(reader, pool, id).await.map_err(sealed_error)?;
+            self.heads.access.confirm_sealed_hold(reader, pool, id).await.map_err(sealed_error(self.cut_verifier()))?;
         }
         if self.sealed_read_scope(id).await? != (pool.to_owned(), scope.clone()) {
             return Err(Reason::Unavailable(Empty {}));
         }
         if let Some(expected) = pin {
-            let current = self.heads.access.open_owner_archive(reader, pool, id).await.map_err(sealed_error)?;
+            let current = self.heads.access.open_owner_archive(reader, pool, id).await.map_err(sealed_error(self.cut_verifier()))?;
             if self.archive_pin(request, pool, current.home()).await?.as_ref() != Some(&expected) {
                 return Err(feed_pin_replaced(request.database, expected.from.0));
             }
@@ -260,18 +260,17 @@ impl BoundHeads {
 pub(super) async fn render_owner_page<A: Sync>(
     archive: &OwnerArchive, certificate: ArchiveOwnerCut, database: DatabaseId,
     owner: &crate::data::decode::DecodedOwnerScope, read: TypedChangesRead<'_, A>,
-    live: Option<(&rtdb_cell::head_access::LiveOwner, &CapturedHead)>,
+    live: Option<(&rtdb_cell::head_access::LiveOwner, &CapturedHead)>, verifier: Option<&'static dyn CutVerifier>,
 ) -> Reply<RowChangeResponse> {
     let boundary_page = |evidence: rtdb_history::evidence::PlacedEvidence| -> Reply<RowChangeResponse> {
-        // The boundary's cut is rendered from the certificate's own version, opened here at the transport edge.
-        let certificate = rtdb_history::certificate::Certificate::open(&evidence)
-            .map_err(|invalid| archive_refusal(invalid.anomaly()))?;
+        // The boundary's cut is rendered from the certificate's own version, which the installed verifier encodes.
+        let certificate = rtdb_adapter_api::evidence::certificate::encode_evidence(&evidence, verifier).map_err(archive_refusal)?;
         Ok(RowChangeResponse::Page(proto::RowChangePage {
             after: read.after,
             through: Some(proto::Cut { database_id: Bytes::copy_from_slice(&database.0), position: certificate.version, time_micros: None }),
             placement_boundary: true,
             edep_cover: None,
-            certificate: Some(rtdb_adapter_api::evidence::certificate::encode(&certificate).map_err(archive_refusal)?),
+            certificate: Some(certificate),
             ..Default::default()
         }))
     };
@@ -313,8 +312,8 @@ pub(super) async fn render_owner_page<A: Sync>(
                             witness.map(wire::encode_single_log_time_witness).transpose(),
                         ),
                         ArchiveOwnerProof::Placed { certificate, witness } => (
-                            wire::encode_evidence(&certificate),
-                            witness.map(wire::encode_time_witness).transpose(),
+                            wire::encode_evidence(&certificate, verifier),
+                            witness.map(|witness| wire::encode_time_witness(witness, verifier)).transpose(),
                         ),
                     };
                     page.owner_complete_through = Some(proto::OwnerCompleteThrough {
@@ -416,7 +415,12 @@ fn unsealable(database: DatabaseId, position: u64) -> Reason {
     })
 }
 
-pub(super) fn sealed_error(error: SealedChangesError) -> Reason {
+/// The refusal of a sealed read's error. A lost database's successor certificate is encoded by the installed verifier.
+pub(super) fn sealed_error(verifier: Option<&'static dyn CutVerifier>) -> impl Fn(SealedChangesError) -> Reason {
+    move |error| sealed_refusal(error, verifier)
+}
+
+fn sealed_refusal(error: SealedChangesError, verifier: Option<&'static dyn CutVerifier>) -> Reason {
     use proto::refusal::{BasisRetired, RetiredCause};
     match error {
         SealedChangesError::HoldExpired => Reason::BasisRetired(BasisRetired {
@@ -430,7 +434,7 @@ pub(super) fn sealed_error(error: SealedChangesError) -> Reason {
             guard_index: None,
         }),
         SealedChangesError::NotSealed => Reason::NoDecision(Empty {}),
-        SealedChangesError::Gone(gone) => crate::cell::heads::name_gone(gone),
+        SealedChangesError::Gone(gone) => crate::cell::heads::name_gone(gone, verifier),
         SealedChangesError::Read(error) => refusal(&error),
     }
 }

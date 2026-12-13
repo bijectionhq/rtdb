@@ -399,7 +399,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
         log: log.clone(), writer: writer.unwrap(), version: head.version, root, tail: Vec::new(),
     }).await.unwrap();
     let signed = log.scoped_heads.as_ref().unwrap().fork_birth(&log.db).await.unwrap().unwrap();
-    let birth = crate::protocol::seal_evidence::fork_birth(&signed).unwrap();
+    let birth = crate::protocol::seal_evidence::fork_birth(&signed, None).unwrap();
     let backend = BoundHeads { heads: fixture.heads, principal: reader(&["child"]).await, writer_epoch: None };
     let child_id = DatabaseId(child.into_bytes());
     let opening = backend.fork_filter_opening(child_id).await.unwrap();

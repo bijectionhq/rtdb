@@ -2,7 +2,7 @@ use rtdb_effects::WallClock;
 use rtdb_trust::trust_roots::AdmittedCapability;
 use rtdb_cell::{head_access::{
     Census, CensusAt, CensusContents, FootprintBound, FootprintInventory, FootprintUnknown, Incarnation, IncarnationFloors,
-}, head_evidence::NameGone};
+}};
 use rtdb_trust::{capability::{AccessTarget, LabelCoverage}, rights::Right};
 
 use super::*;
@@ -101,16 +101,14 @@ impl BoundHeads {
                 Ok(binding) => {
                     let key = rtdb_log::feed_key::at_birth(&binding.feed_key, database);
                     admit(&key)?;
-                    return Err(crate::cell::heads::name_gone(NameGone::Moved {
-                        pool: binding.pool, route_generation: binding.route_generation,
-                    }));
+                    return Err(crate::cell::heads::moved(binding.pool, binding.route_generation));
                 }
                 Err(_) => {
                     let Some((key, route)) = node.access.moved_from(grant.pool, database).await.map_err(|error| refusal(&error))? else {
                         return Err(unauthorized());
                     };
                     admit(&key)?;
-                    return Err(crate::cell::heads::name_gone(NameGone::Moved { pool: route.pool, route_generation: route.generation }));
+                    return Err(crate::cell::heads::moved(route.pool, route.generation));
                 }
             }
         } else {

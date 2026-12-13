@@ -295,7 +295,7 @@ async fn a_rewind_across_the_first_place_certifies_its_pre_place_cut_with_homes_
         cut: Some(proto::Cut { database_id: bytes::Bytes::copy_from_slice(&database), position: cut.0, time_micros: None }),
         undone: Some(cell_proto::RestoreUndone { after: after.0, through: through.0, owners: Vec::new() }),
         marker_home_lsn: restored.marker.map(|marker| marker.0),
-        certificate: Some(certificate::encode_opening(cut.0, opening).unwrap()),
+        certificate: Some(certificate::encode_opening(cut.0, opening, Some(&rtdb_shard_proof::PlacedCutVerifier)).unwrap()),
         ..Default::default()
     };
     let knows_place = |first: u64| {

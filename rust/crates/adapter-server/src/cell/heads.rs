@@ -6,7 +6,10 @@ use rtdb_cell::head_evidence::{ConfirmedHead, ConfirmedKind, FloorEvidence, Name
 use crate::protocol::{Outcome, gone, proto::{self, head_evidence::Head as Kind, refusal::{Gone, GoneCause, Moved, Reason, Rescope}}};
 use crate::protocol::seal_evidence::{birth_evidence, fence_backed, fork_birth, frame_evidence, last_restore_evidence, seal_evidence};
 
-pub fn confirmed(database_id: Bytes, pool: &str, cell: &str, head: ConfirmedHead) -> Outcome<proto::HeadEvidence> {
+/// A confirmed head's evidence. A carried placed certificate (a fork birth's parent cut) is encoded by the installed verifier.
+pub fn confirmed(
+    database_id: Bytes, pool: &str, cell: &str, head: ConfirmedHead, verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
+) -> Outcome<proto::HeadEvidence> {
     let cut = proto::Cut { database_id: database_id.clone(), position: head.position, time_micros: head.time_micros };
     let (kind, floor) = match head.kind {
         ConfirmedKind::Awake { genesis, restorable_floor } => (Kind::Awake(proto::AwakeHead {
@@ -22,14 +25,14 @@ pub fn confirmed(database_id: Bytes, pool: &str, cell: &str, head: ConfirmedHead
                 }),
             }), restorable_floor)
         }
-        ConfirmedKind::Moved { pool, route_generation } => return Err(name_gone(NameGone::Moved { pool, route_generation })),
+        ConfirmedKind::Moved { pool, route_generation } => return Err(moved(pool, route_generation)),
         ConfirmedKind::Retired => return Err(Reason::CutRetired(proto::refusal::CutRetired { cut: Some(cut) })),
     };
     let scope = proto::ServingScope::placed(
         proto::ScopeRef { database_id: database_id.clone(), writer_epoch: head.writer_epoch }, pool, cell,
     );
-    let floor = floor_evidence(&database_id, floor).map_err(|_| Reason::Unavailable(proto::Empty {}))?;
-    let birth = head.birth.as_ref().map(birth_evidence).transpose().map_err(|_| Reason::Unavailable(proto::Empty {}))?;
+    let floor = floor_evidence(&database_id, floor, verifier).map_err(|_| Reason::Unavailable(proto::Empty {}))?;
+    let birth = head.birth.as_ref().map(|birth| birth_evidence(birth, verifier)).transpose().map_err(|_| Reason::Unavailable(proto::Empty {}))?;
     let last_restore = head.last_restore.as_ref()
         .map(|restore| last_restore_evidence(&database_id, restore))
         .transpose()
@@ -47,7 +50,9 @@ pub fn confirmed(database_id: Bytes, pool: &str, cell: &str, head: ConfirmedHead
     })
 }
 
-pub(crate) fn floor_evidence(database_id: &Bytes, floor: FloorEvidence) -> rtdb_value::error::Result<proto::RestorableFloor> {
+pub(crate) fn floor_evidence(
+    database_id: &Bytes, floor: FloorEvidence, verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
+) -> rtdb_value::error::Result<proto::RestorableFloor> {
     use proto::restorable_floor::Evidence;
     let (position, time_micros, evidence, exact_frame) = match floor {
         FloorEvidence::Exact { floor, frame } => (
@@ -68,7 +73,7 @@ pub(crate) fn floor_evidence(database_id: &Bytes, floor: FloorEvidence) -> rtdb_
                 .ok_or_else(rtdb_log::seal_pack::malformed)?
                 .point()
                 .map_or((0, None), |cut| (cut.cut.basis.version.0, cut.time_micros()));
-            (position, time_micros, Evidence::ForkBirth(fork_birth(&birth)?), None)
+            (position, time_micros, Evidence::ForkBirth(fork_birth(&birth, verifier)?), None)
         }
     };
     Ok(proto::RestorableFloor { cut: Some(proto::Cut { database_id: database_id.clone(), position, time_micros }), evidence: Some(evidence), exact_frame })
@@ -80,16 +85,21 @@ pub fn basis_bytes(basis: &logkeeper_contract::RootBasis) -> Bytes {
     Bytes::from(out)
 }
 
-pub fn name_gone(state: NameGone) -> Reason {
+/// A database that moved to another pool, at that pool's route generation.
+pub fn moved(pool: rtdb_store::register::Pool, route_generation: rtdb_cell::records::RouteGeneration) -> Reason {
+    Reason::Moved(Moved { pool: pool.to_string(), route_generation: route_generation.0 })
+}
+
+/// A name that no longer serves its database. A lost database's successor certificate, when carried, is encoded by the
+/// installed verifier and refused typed without one.
+pub fn name_gone(state: NameGone, verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>) -> Reason {
     let (cause, database_id, surviving_prefix, certificate) = match state {
         NameGone::Unknown => return gone(GoneCause::Unspecified),
         NameGone::Dropped => return gone(GoneCause::Dropped),
-        NameGone::Moved { pool, route_generation } => {
-            return Reason::Moved(Moved { pool: pool.to_string(), route_generation: route_generation.0 });
-        }
+        NameGone::Moved { pool, route_generation } => return moved(pool, route_generation),
         NameGone::Rebound(db) => (GoneCause::Rebound, Some(Bytes::copy_from_slice(&db)), None, None),
         NameGone::Lost { predecessor, successor, position, time_micros, certificate } => {
-            let certificate = match certificate.as_ref().map(rtdb_adapter_api::evidence::certificate::encode_evidence).transpose() {
+            let certificate = match certificate.as_ref().map(|certificate| rtdb_adapter_api::evidence::certificate::encode_evidence(certificate, verifier)).transpose() {
                 Ok(certificate) => certificate,
                 Err(error) => return crate::cell::lifecycle::refusal(&error),
             };
@@ -109,17 +119,17 @@ mod tests {
 
     #[test]
     fn a_moved_database_is_refused_moved_with_its_pool_and_route_generation() {
-        let moved = name_gone(NameGone::Moved {
+        let refused = name_gone(NameGone::Moved {
             pool: rtdb_store::register::Pool::new("p3"), route_generation: rtdb_cell::records::RouteGeneration(4),
-        });
-        assert_eq!(moved, Reason::Moved(Moved { pool: "p3".into(), route_generation: 4 }));
+        }, None);
+        assert_eq!(refused, Reason::Moved(Moved { pool: "p3".into(), route_generation: 4 }));
     }
 
     #[test]
     fn lost_head_reply_carries_the_predecessors_surviving_prefix() {
         let Reason::Gone(gone) = name_gone(NameGone::Lost {
             predecessor: [1; 16], successor: [2; 16], position: 7, time_micros: Some(70), certificate: None,
-        }) else { panic!("expected a Gone reply") };
+        }, None) else { panic!("expected a Gone reply") };
         assert_eq!(gone.cause, GoneCause::Lost as i32);
         let rescope = gone.rescope.unwrap();
         assert_eq!(rescope.database_id, Some(Bytes::from_static(&[2; 16])));

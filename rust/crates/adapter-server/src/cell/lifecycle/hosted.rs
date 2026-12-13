@@ -222,7 +222,7 @@ impl LifecycleApi {
                     return match self.desk.read(caller, read_req).await {
                         Ok(LifecycleReadAnswer::ForkBirth(Some(bytes))) => {
                             let birth = SealedBirth::decode(&bytes).map_err(|e| refusal(&e))?;
-                            let birth = crate::protocol::seal_evidence::fork_birth(&birth).map_err(|e| refusal(&e))?;
+                            let birth = crate::protocol::seal_evidence::fork_birth(&birth, self.cut_verifier).map_err(|e| refusal(&e))?;
                             let scope = ServingScope {
                                 r#ref: ScopeRef { database_id: child, writer_epoch: 1 },
                                 pool: self.pool.clone(),
@@ -433,7 +433,7 @@ impl LifecycleApi {
                     None
                 } else {
                     let sealed = SealedBirth::decode(birth_bytes)?;
-                    Some(crate::protocol::seal_evidence::birth_evidence(&sealed)?)
+                    Some(crate::protocol::seal_evidence::birth_evidence(&sealed, self.cut_verifier)?)
                 };
                 Done::Created(proto::Created {
                     database_id: wire(*database),
@@ -448,7 +448,7 @@ impl LifecycleApi {
                     cell: cell.clone(),
                 };
                 let sealed_birth = SealedBirth::decode(birth_bytes)?;
-                let birth = crate::protocol::seal_evidence::fork_birth(&sealed_birth)?;
+                let birth = crate::protocol::seal_evidence::fork_birth(&sealed_birth, self.cut_verifier)?;
                 Done::Forked(ForkedChild { child: *child, scope: scope_proto(&scope), birth })
             }
             LifecycleOutcome::Dropped { database, .. } => {
@@ -487,7 +487,7 @@ impl LifecycleApi {
                                 }),
                                 source_through: cut.source_through.0,
                                 source_root: Bytes::copy_from_slice(&cut.source_root),
-                                proof: Some(restore_cut_proof(&cut.proof)?),
+                                proof: Some(restore_cut_proof(&cut.proof, self.cut_verifier)?),
                                 exact_frame: match &cut.proof {
                                     rtdb_history::lineage::restore::RestoreCutProof::Exact(exact) => {
                                         let frame = rtdb_log::sealed_frame::FrameProof::decode(&exact.frame)?;
@@ -523,7 +523,7 @@ impl LifecycleApi {
                 });
                 let cause = receipt.cause.iter().map(restore_cause).collect();
                 let certificate = match (&receipt.certificate, &cut) {
-                    (Some(opening), Some(cut)) => Some(rtdb_adapter_api::evidence::certificate::encode_opening(cut.position, opening)?),
+                    (Some(opening), Some(cut)) => Some(rtdb_adapter_api::evidence::certificate::encode_opening(cut.position, opening, self.cut_verifier)?),
                     (None, _) => None,
                     (Some(_), None) => return Err(Anomaly::from_code(crate::errors::RESTORE_RECEIPT, "A restore receipt certifies no cut")),
                 };
@@ -595,7 +595,7 @@ impl LifecycleApi {
                 let birth = match birth {
                     DiscardedBirth::Sealed(bytes) => {
                         let birth = SealedBirth::decode(&bytes)?;
-                        Birth::Sealed(crate::protocol::seal_evidence::fork_birth(&birth)?)
+                        Birth::Sealed(crate::protocol::seal_evidence::fork_birth(&birth, self.cut_verifier)?)
                     }
                     DiscardedBirth::EndedBeforeSeal => Birth::EndedBeforeBirthSeal(Empty {}),
                 };
@@ -788,7 +788,10 @@ fn restore_cause(cause: &rtdb_history::lineage::Cause) -> proto::RestoreCause {
     proto::RestoreCause { cause: Some(cause) }
 }
 
-fn restore_cut_proof(proof: &rtdb_history::lineage::restore::RestoreCutProof) -> Result<proto::restore_cut_evidence::Proof> {
+fn restore_cut_proof(
+    proof: &rtdb_history::lineage::restore::RestoreCutProof,
+    verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
+) -> Result<proto::restore_cut_evidence::Proof> {
     use proto::restore_cut_evidence::Proof;
     use rtdb_history::lineage::restore::RestoreCutProof;
     Ok(match proof {
@@ -800,7 +803,7 @@ fn restore_cut_proof(proof: &rtdb_history::lineage::restore::RestoreCutProof) ->
         }),
         RestoreCutProof::Exact(exact) => Proof::Exact(restore_cut_anchor(&exact.seal)?),
         RestoreCutProof::ForkBirth(bytes) => {
-            Proof::ForkBirth(crate::protocol::seal_evidence::fork_birth(&SealedBirth::decode(bytes)?)?)
+            Proof::ForkBirth(crate::protocol::seal_evidence::fork_birth(&SealedBirth::decode(bytes)?, verifier)?)
         }
         RestoreCutProof::DeclaredLoss => Proof::DeclaredLossBirth(Empty {}),
     })

@@ -18889,7 +18889,7 @@ class ShellTests(unittest.TestCase):
         shell = "cut-certificate"
         for law, original, mutants in (
             ("a placed read reply that asked for evidence encodes its authenticated certificate (R79 §3.5)",
-             "certified_cut_evidence(certificate, exact)", ("todo!()",)),
+             "certified_cut_evidence(certificate, exact, self.cut_verifier)", ("todo!()",)),
             ("a placed feed caps each page before the next trail leaf or serves that leaf on a single-version boundary page (R79 §3.3)",
              "interests: request.interests, after: request.after, through: cap,", ("interests: request.interests, after: request.after, through: None,",)),
             ("a feed boundary proof covers one version and the trail leaf at that version (R79 §3.3)",
@@ -21664,6 +21664,12 @@ class ShellTests(unittest.TestCase):
              "let verifier = state.require_verifier()?;\n            let witness", ("let verifier = unchecked;\n            let witness",)),
             ("a certified version cut, a delivered feed certificate and a placed owner page witness are decoded only by the installed verifier (SHARD-v2 seam F1)",
              "let certificate = require(self.verifier)?.decode(wire)?;", ("let certificate = unchecked(wire)?;",)),
+            ("a carried placed certificate, roster and owner page witness reach the wire only through the installed verifier (SHARD-v2 seam F1)",
+             "require(verifier)?.encode(evidence)", ("unchecked(evidence)",)),
+            ("a carried placed certificate, roster and owner page witness reach the wire only through the installed verifier (SHARD-v2 seam F1)",
+             "require(verifier)?.encode_roster(roster)", ("unchecked(roster)",)),
+            ("a carried placed certificate, roster and owner page witness reach the wire only through the installed verifier (SHARD-v2 seam F1)",
+             "require(verifier)?.encode_time_witness(witness)", ("unchecked(witness)",)),
         ):
             self.check_rejected_replacements("cut-verifier", law, original, mutants)
 
@@ -24596,7 +24602,7 @@ class ShellTests(unittest.TestCase):
              "if matches!(change, AdapterChange::Put { .. } | AdapterChange::Delete)",
              "if !matches!(change, AdapterChange::Erase { .. })"),
             ("sealed changes read refuses above terminal, enforces the pinned floor, attaches Exact seals, and re-confirms hold and auth before replying",
-             "self.heads.access.confirm_sealed_hold(reader, &pool, id).await.map_err(sealed_error)?;",
+             "self.heads.access.confirm_sealed_hold(reader, &pool, id).await.map_err(sealed_error(self.cut_verifier()))?;",
              "let _ = (reader, &pool, id);"),
             ("sealed changes read refuses above terminal, enforces the pinned floor, attaches Exact seals, and re-confirms hold and auth before replying",
              "&request, self.sealed.pinned_floor().position)",

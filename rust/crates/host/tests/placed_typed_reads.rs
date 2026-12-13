@@ -778,7 +778,10 @@ async fn exact_point_footprint_can_certify_a_version_committed_by_the_other_half
         assert!(resume.is_none());
         let core = &rtdb_history::certificate::Certificate::open(read.certificate.as_ref().unwrap()).unwrap();
         assert_eq!(core.owners.iter().map(|proof| proof.at_v.row.shard).collect::<Vec<_>>(), [0, 2]);
-        let mut wire = certificate::encode(core).unwrap();
+        let mut wire = {
+            use rtdb_adapter_api::evidence::certificate::CutVerifier as _;
+            rtdb_shard_proof::PlacedCutVerifier.encode(read.certificate.as_ref().unwrap()).unwrap()
+        };
         let cut = proto::Cut { database_id: database.to_vec().into(), position: at, time_micros: Some(read.cut.system_time.0) };
         let request = std::slice::from_ref(&wire_query);
         read_selection::seal(&cut, &mut wire, read_selection::query_digest(request), &read.read_bindings,

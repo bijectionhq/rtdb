@@ -572,7 +572,17 @@ impl DataService {
             Arc::clone(admitted.principal()),
             admitted.cancellation().clone(),
             writer_epoch,
+            self.cut_verifier(),
         )
+    }
+
+    /// The installed placed cut verifier, through the pool heads it is installed in; a catalog-only listener has none, as its
+    /// change feed port.
+    fn cut_verifier(&self) -> Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier> {
+        match &self.0.routes {
+            DataRoutes::Pool(pool) => pool.heads.cut_verifier(),
+            DataRoutes::Catalog => None,
+        }
     }
 
     /// Admits a database-routed call needing `needed` on the database named `name`: a capability must grant the right,

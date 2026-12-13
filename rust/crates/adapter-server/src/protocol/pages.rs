@@ -423,7 +423,7 @@ pub fn read_cut(database: DatabaseId, read: &AdapterRows) -> proto::Cut {
 /// name, the cut's evidence and any requested logical work. Live and sealed reads use the same projection.
 pub async fn typed_read_page(
     cut: proto::Cut, read: &AdapterRows, evidence: Option<proto::ReadCutEvidence>,
-    witnesses: &[Option<Vec<u8>>], tokens: &rtdb_database::read_tokens::ReadTokens,
+    witnesses: &[Option<Vec<u8>>], tokens: &rtdb_database::read_tokens::ReadTokens, verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
 ) -> Outcome<proto::ReadPage> {
     use rtdb_typed::query::Answer;
     let mut answers = Vec::with_capacity(read.answers.len());
@@ -456,7 +456,8 @@ pub async fn typed_read_page(
         definitions,
         speculative: None,
         placed_from: read.placed_from,
-        ack_roster: read.ack_roster.as_ref().map(rtdb_adapter_api::evidence::certificate::encode_roster_evidence).transpose()
+        ack_roster: read.ack_roster.as_ref()
+            .map(|roster| rtdb_adapter_api::evidence::certificate::encode_roster_evidence(roster, verifier)).transpose()
             .map_err(|error| crate::cell::lifecycle::refusal(&error))?,
         edep_cover: read.edep_cover.as_ref().map(rtdb_adapter_api::evidence::edep::encode),
     })
@@ -529,13 +530,13 @@ pub fn cut_evidence(frame_digest: Option<[u8; 32]>, sealed: Option<proto::SealEv
 
 /// Encodes both strict scan evidence forms without an independent cut anchor.
 pub(crate) fn strict_scan_evidence(
-    read: &AdapterRows, scan: &rtdb_database::feeds::ScanPage,
+    read: &AdapterRows, scan: &rtdb_database::feeds::ScanPage, verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
 ) -> rtdb_value::error::Result<(proto::ReadCutEvidence, Option<rtdb_typed::query::ScanCertificateOpening>)> {
     use rtdb_adapter_api::evidence::certificate;
     use rtdb_history::certificate::{Invalid, SealedFrame};
     let position = read.cut.basis.position();
     let mut certificate = match &read.certificate {
-        Some(placed) => certificate::encode_evidence(placed)?,
+        Some(placed) => certificate::encode_evidence(placed, verifier)?,
         None => {
             let frame = read.frame.as_ref().ok_or_else(|| Invalid::SingleLog.anomaly())?;
             let witness = read.exact_seal.as_ref().ok_or_else(|| Invalid::SingleLog.anomaly())?;
@@ -549,20 +550,14 @@ pub(crate) fn strict_scan_evidence(
     Ok((proto::ReadCutEvidence { certificate: Some(certificate), ..Default::default() }, opening))
 }
 
-/// Encodes the authenticated certificate and, for an Exact named cut, its owner frame when supplied. The carried certificate
-/// is opened here, where the Exact owner is chosen from its fields.
+/// Encodes the authenticated certificate and, for an Exact named cut, its owner frame when supplied. The installed verifier
+/// encodes the carried certificate and chooses the Exact owner from its fields; without one it is refused typed.
 pub fn certified_cut_evidence(
-    evidence: &rtdb_history::evidence::PlacedEvidence, exact: bool,
+    evidence: &rtdb_history::evidence::PlacedEvidence, exact: bool, verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
 ) -> rtdb_value::error::Result<proto::ReadCutEvidence> {
-    use rtdb_history::certificate::{Certificate, Invalid, OwnerEvidence};
-    let certificate = &Certificate::open(evidence).map_err(Invalid::anomaly)?;
-    let message = rtdb_adapter_api::evidence::certificate::encode(certificate)?;
-    let owner = exact.then(|| certificate.owners.iter().find_map(|owner| match &owner.evidence {
-        OwnerEvidence::Sealed(opened) if opened.frame.open().is_ok_and(|frame| frame.version == certificate.version) =>
-            Some(&opened.frame),
-        _ => None,
-    })).flatten();
-    let mut evidence = if let Some(owner) = owner {
+    let message = rtdb_adapter_api::evidence::certificate::encode_evidence(evidence, verifier)?;
+    let owner = if exact { rtdb_adapter_api::evidence::certificate::exact_owner(evidence, verifier)? } else { None };
+    let mut evidence = if let Some(owner) = &owner {
         let (sealed, frame) = rtdb_adapter_api::evidence::certificate::encode_frame(owner)?;
         proto::ReadCutEvidence { frame: Some(frame), ..cut_evidence(Some(owner.opening.header.digest()), Some(sealed)) }
     } else {

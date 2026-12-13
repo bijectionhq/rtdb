@@ -13,7 +13,7 @@ use crate::protocol::{Outcome as Reply, gone, seal_evidence::seal_evidence};
 use rtdb_adapter_api::evidence::certificate::CutVerifier;
 use rtdb_auth::{AccessTarget, LabelCoverage, Principal, Right, TrustRootLookup};
 use rtdb_cell::head_access::{Binding, ForkFilterReader, HeadAccess, SealedChangesReader, ServingEpoch};
-use rtdb_cell::{head_evidence::{BindingRefusal, NameGone}, records::Pool};
+use rtdb_cell::{head_evidence::BindingRefusal, records::Pool};
 use crate::cell::decode::{DecodedArmedDeadlines, DecodedFeedPosition, DecodedFiredDeadlines, DecodedPoolHeadReplay, DecodedPoolWatch, DecodedRestoreChain, DecodedSealsAfter, HeadQuery};
 use crate::data::decode::{CensusQuery, DecodedPendingRowDues, DecodedSealedChanges, DecodedSealedRead, FootprintQuery};
 use rtdb_value::coord::DatabaseId;
@@ -133,25 +133,25 @@ impl NodeHeads {
             principal.authorize_right(name, Right::Read).map_err(|error| refusal(&error))?;
             self.access.binding(db, principal.user_id(), |birth_name| birth_name.is_none_or(|birth| birth == name))
                 .await.map_err(|error| refusal(&error))?.map_err(|reason| match reason {
-                    BindingRefusal::Gone(gone) => super::name_gone(gone),
+                    BindingRefusal::Gone(gone) => super::name_gone(gone, self.cut_verifier()),
                     BindingRefusal::Unauthorized => Reason::Unauthorized(Default::default()),
                 })?
         } else {
             self.resolve_database(principal, db, None).await.map_err(|error| refusal(&error))??
         };
         let Binding { database: db, pool, .. } = binding;
-        let gone = || super::name_gone(rtdb_cell::head_evidence::NameGone::Dropped);
+        let dropped = || gone(GoneCause::Dropped);
         let birth = match name {
             Some(name) => Some(self.access.name_birth_generation(name, &pool, db).await
-                .map_err(|error| refusal(&error))?.ok_or_else(gone)?),
+                .map_err(|error| refusal(&error))?.ok_or_else(dropped)?),
             None => None,
         };
         let confirmed = self.access.read(&pool, db, writer_epoch, self.seal_history.get())
             .await.map_err(|error| refusal(&error))?;
-        let mut reply = super::confirmed(database_id, &pool, self.access.cell(), confirmed)?;
+        let mut reply = super::confirmed(database_id, &pool, self.access.cell(), confirmed, self.cut_verifier)?;
         if let Some((name, birth)) = name.zip(birth) {
             if self.access.name_birth_generation(name, &pool, db).await.map_err(|error| refusal(&error))? != Some(birth) {
-                return Err(gone());
+                return Err(dropped());
             }
             let marker = reply.last_restore.as_ref().and_then(|restore| restore.marker.as_ref()).map_or(0, |marker| marker.position);
             let generation = (u128::from(birth.get()) << 64) | u128::from(marker);
@@ -165,7 +165,7 @@ impl NodeHeads {
             Some(expected) => name == Some(expected),
             None => name.is_some_and(|name| principal.authorize_right(name, Right::Read).is_ok()),
         }).await?.map_err(|failure| match failure {
-            BindingRefusal::Gone(gone) => super::name_gone(gone),
+            BindingRefusal::Gone(gone) => super::name_gone(gone, self.cut_verifier()),
             BindingRefusal::Unauthorized => Reason::Unauthorized(Default::default()),
         }))
     }
@@ -191,7 +191,7 @@ impl BoundHeads {
             name.is_some_and(|name| self.principal.authorize_right(name, Right::Write).is_ok())
         }).await.map_err(|error| refusal(&error))?
             .map_err(|error| match error {
-                BindingRefusal::Gone(gone) => super::name_gone(gone),
+                BindingRefusal::Gone(gone) => super::name_gone(gone, self.cut_verifier()),
                 BindingRefusal::Unauthorized => Reason::Unauthorized(Default::default()),
             })?.name.ok_or(Reason::Forbidden(Empty {}))
     }
@@ -363,7 +363,7 @@ impl BoundHeads {
                 .await.map_err(|error| refusal(&error))?
             {
                 Ok((_, route)) => route,
-                Err(BindingRefusal::Gone(gone)) => return Err(super::name_gone(gone)),
+                Err(BindingRefusal::Gone(gone)) => return Err(super::name_gone(gone, self.cut_verifier())),
                 Err(BindingRefusal::Unauthorized) => return Err(Reason::Unauthorized(Default::default())),
             }
         };
@@ -383,7 +383,7 @@ impl BoundHeads {
             } else if let Some((birth_key, route)) = self.heads.access.moved_from(capability.pool().as_str(), db).await.map_err(|error| refusal(&error))? {
                 let target = AccessTarget::Database { id: *db.as_bytes(), birth_key: &birth_key, labels: &LabelCoverage::All };
                 if capability.rights_on(target, watch.wall.now()).map_err(|error| refusal(&error))?.contains(Right::Read) {
-                    return Err(super::name_gone(NameGone::Moved { pool: route.pool, route_generation: route.generation }));
+                    return Err(super::moved(route.pool, route.generation));
                 }
                 return Err(Reason::Unauthorized(Default::default()));
             } else {
@@ -395,7 +395,7 @@ impl BoundHeads {
         };
         let epoch = match self.heads.access.serving_epoch(&pool, db).await.map_err(|error| refusal(&error))? {
             ServingEpoch::Current(epoch) => epoch,
-            ServingEpoch::Moved { pool, route_generation } => return Err(super::name_gone(NameGone::Moved { pool, route_generation })),
+            ServingEpoch::Moved { pool, route_generation } => return Err(super::moved(pool, route_generation)),
             ServingEpoch::Ended => return Err(gone(GoneCause::Ended)),
             ServingEpoch::Absent | ServingEpoch::Retired => return Err(gone(GoneCause::Unspecified)),
         };

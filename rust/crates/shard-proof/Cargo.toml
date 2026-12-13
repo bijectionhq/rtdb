@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+bytes.workspace = true
 logkeeper-contract.workspace = true
 rtdb-adapter-api.workspace = true
 rtdb-history.workspace = true
@@ -15,7 +16,6 @@ rtdb-log.workspace = true
 rtdb-value.workspace = true
 
 [dev-dependencies]
-bytes.workspace = true
 prost.workspace = true
 
 [lints]

@@ -38,6 +38,14 @@ pub trait CutVerifier: Send + Sync {
     ) -> Result<Certificate>;
     /// The time witness of a placed owner page.
     fn decode_time_witness(&self, wire: &proto::TimeWitness) -> Result<core::TimeWitness>;
+    /// The server side of [`Self::decode`]: a carried certificate's authenticated wire fields.
+    fn encode(&self, evidence: &PlacedEvidence) -> Result<proto::CutCertificate>;
+    /// The sealed owner frame at a carried certificate's own version, which an Exact named cut ships beside it.
+    fn exact_owner(&self, evidence: &PlacedEvidence) -> Result<Option<SealedFrame>>;
+    /// A carried acknowledgement roster's wire form.
+    fn encode_roster(&self, roster: &PlacedEvidence) -> Result<proto::AckRoster>;
+    /// The server side of [`Self::decode_time_witness`].
+    fn encode_time_witness(&self, witness: &core::TimeWitness) -> Result<proto::TimeWitness>;
 }
 
 /// The installed verifier, or the typed refusal of a composition that installs none.
@@ -164,18 +172,9 @@ pub fn verify_ack_refresh(
     roster.verify(&certificate, database, cut.position, &mut state.history).map_err(Invalid::anomaly)
 }
 
-/// Encodes a carried roster for the wire, opening it at this transport edge.
-pub fn encode_roster_evidence(roster: &PlacedEvidence) -> Result<proto::AckRoster> {
-    Ok(encode_ack_roster(&core::AckRoster::open(roster).map_err(Invalid::anomaly)?))
-}
-
-pub fn encode_ack_roster(roster: &core::AckRoster) -> proto::AckRoster {
-    fn encoded<L: FoldLeaf>(leaves: &[L]) -> Vec<Bytes> { leaves.iter().map(|leaf| Bytes::from(leaf.encode())).collect() }
-    proto::AckRoster {
-        owners: encoded(&roster.owners), segments: encoded(&roster.segments), tenures: encoded(&roster.tenures),
-        trail: Some(encode_range(&roster.trail.leaves, &roster.trail.proof)),
-        historical: roster.historical.iter().map(|rows| proto::ack_roster::OwnerRows { rows: encoded(rows) }).collect(),
-    }
+/// Encodes a carried roster for the wire through the installed verifier, refused typed without one.
+pub fn encode_roster_evidence(roster: &PlacedEvidence, verifier: Option<&'static dyn CutVerifier>) -> Result<proto::AckRoster> {
+    require(verifier)?.encode_roster(roster)
 }
 
 /// The frame `frame` opens under `sealed`, which must be an Exact seal with its segment's genesis inlined (a certificate
@@ -630,14 +629,9 @@ pub fn verify_change_page(
     judge(&evidence, database, cut.position, selection, &kind, &mut state.history).map(Some)
 }
 
-/// Encodes the three-valued time proof attached to a certified owner page.
-pub fn encode_time_witness(witness: &core::TimeWitness) -> Result<proto::TimeWitness> {
-    use proto::time_witness::Source;
-    let source = match witness {
-        core::TimeWitness::Judge => Source::Judge(proto::Empty {}),
-        core::TimeWitness::OwnerFrame(owner) => Source::OwnerFrame(encode_sealed_owner(owner)?),
-    };
-    Ok(proto::TimeWitness { source: Some(source) })
+/// Encodes the time proof attached to a placed owner page through the installed verifier, refused typed without one.
+pub fn encode_time_witness(witness: &core::TimeWitness, verifier: Option<&'static dyn CutVerifier>) -> Result<proto::TimeWitness> {
+    require(verifier)?.encode_time_witness(witness)
 }
 
 /// Encodes an aligned time witness in the existing owner-page wire envelope.
@@ -723,10 +717,6 @@ pub fn encode_range<L: FoldLeaf>(leaves: &[L], proof: &RangeProof) -> proto::Ran
     }
 }
 
-fn encode_trail(trail: &TrailProof) -> proto::TrailProof {
-    proto::TrailProof { run: Some(encode_range(&trail.leaves, &trail.proof)) }
-}
-
 /// Encodes the original Exact seal and the opening of its frame.
 pub fn encode_frame(frame: &SealedFrame) -> Result<(proto::SealEvidence, proto::FrameEvidence)> {
     let mut seal = Vec::new();
@@ -744,18 +734,6 @@ pub fn encode_frame(frame: &SealedFrame) -> Result<(proto::SealEvidence, proto::
         siblings: frame.path.siblings.iter().map(|hash| Bytes::copy_from_slice(hash)).collect(),
     };
     Ok((sealed, opened))
-}
-
-fn encode_sealed_owner(owner: &core::SealedOwner) -> Result<proto::owner_frame::Sealed> {
-    let (sealed, frame) = encode_frame(&owner.frame)?;
-    Ok(proto::owner_frame::Sealed {
-        sealed: Some(sealed), frame: Some(frame),
-        row_at_frame: owner.row_at_u.as_ref().map(|at| proto::owner_frame::HistoricalRow {
-            trail: Some(encode_trail(&at.trail)), row: Some(encode_range(&[at.row.row], &at.row.proof)),
-        }),
-        segment: owner.segment.as_ref().map(|segment| encode_range(&segment.entries, &segment.proof)),
-        tenure: owner.tenure.as_ref().map(|tenure| encode_range(&[tenure.row], &tenure.proof)),
-    })
 }
 
 fn decode_single_log(
@@ -794,57 +772,30 @@ pub fn encode_single_log(version: u64, frame: &SealedFrame) -> Result<proto::Cut
     })
 }
 
-/// Encodes a lifecycle receipt's opening of its cut at `version` (SHARD decision 11.1).
-pub fn encode_opening(version: u64, opening: &core::CutOpening) -> Result<proto::CutCertificate> {
+/// Encodes a lifecycle receipt's opening of its cut at `version` (SHARD decision 11.1). The placed arm is encoded by the
+/// installed verifier and refused typed without one.
+pub fn encode_opening(
+    version: u64, opening: &core::CutOpening, verifier: Option<&'static dyn CutVerifier>,
+) -> Result<proto::CutCertificate> {
     match opening {
         core::CutOpening::SingleLog(frame) => encode_single_log(version, frame),
         core::CutOpening::CriticalPlaced(evidence) => {
-            let certificate = Certificate::open(evidence).map_err(Invalid::anomaly)?;
-            if certificate.version != version { return Err(Invalid::Malformed.anomaly()); }
-            encode(&certificate)
+            let wire = encode_evidence(evidence, verifier)?;
+            if wire.version != version { return Err(Invalid::Malformed.anomaly()); }
+            Ok(wire)
         }
     }
 }
 
-/// Encodes a carried certificate for the wire, opening it at this transport edge (the one place a base carrier's certificate
-/// is read back; a malformed one is refused typed).
-pub fn encode_evidence(evidence: &PlacedEvidence) -> Result<proto::CutCertificate> {
-    encode(&Certificate::open(evidence).map_err(Invalid::anomaly)?)
+/// The sealed owner frame at a carried certificate's own version, chosen by the installed verifier and refused typed without one.
+pub fn exact_owner(evidence: &PlacedEvidence, verifier: Option<&'static dyn CutVerifier>) -> Result<Option<SealedFrame>> {
+    require(verifier)?.exact_owner(evidence)
 }
 
-/// Projects a writer's certificate to the authenticated wire fields.
-pub fn encode(certificate: &Certificate) -> Result<proto::CutCertificate> {
-    use proto::owner_frame::Evidence;
-    let judge = encode_home_proof(&certificate.judge)?;
-    let rows = certificate.owners.iter().map(|owner| proto::OwnerRow {
-        at_version: Some(encode_range(&[owner.at_v.row], &owner.at_v.proof)),
-        at_judge: Some(encode_range(&[owner.at_j.row], &owner.at_j.proof)),
-    }).collect();
-    let owners = certificate.owners.iter().map(|owner| {
-        let evidence = match &owner.evidence {
-            OwnerEvidence::Fenced => Evidence::Fenced(proto::Empty {}),
-            OwnerEvidence::Sealed(owner) => {
-                Evidence::Sealed(encode_sealed_owner(owner)?)
-            }
-        };
-        Ok(proto::OwnerFrame { shard: owner.at_v.row.shard, evidence: Some(evidence) })
-    }).collect::<Result<_>>()?;
-    let tables = proto::TableProof {
-        classes: certificate.tables.iter().map(|class| proto::table_proof::Class {
-            oid: class.oid, run: class.proof.as_ref().map(|proof| encode_range(&class.run, proof)),
-        }).collect(),
-        undone: certificate.undone.iter().map(|leaf| Bytes::from(leaf.encode())).collect(),
-    };
-    Ok(proto::CutCertificate {
-        version: certificate.version,
-
-        opening: Some(Opening::CriticalPlaced(proto::PlacedCutCertificate {
-            judge: Some(judge), at_version: Some(encode_trail(&certificate.at_version)), rows, owners,
-            placement: certificate.placement.as_ref().map(|at| encode_range(&at.leaves, &at.proof)), tables: Some(tables),
-            ..Default::default()
-        })),
-        ..Default::default()
-    })
+/// Encodes a carried certificate for the wire through the installed verifier (the one place a base carrier's certificate is
+/// read back), refused typed without one; a malformed one is refused typed by the verifier.
+pub fn encode_evidence(evidence: &PlacedEvidence, verifier: Option<&'static dyn CutVerifier>) -> Result<proto::CutCertificate> {
+    require(verifier)?.encode(evidence)
 }
 
 /// Writes the page window and omits shared openings that the authenticated scan cursor has already delivered.
@@ -901,16 +852,6 @@ impl PageCertificates {
     /// A stream of the composition's installed verifier, which alone decodes a delivered placed certificate.
     pub fn new(verifier: Option<&'static dyn CutVerifier>) -> Self {
         Self { verifier, prior: None }
-    }
-
-    /// A scan includes its completed window. A feed supplies the previous inclusive version as `after`.
-    pub fn encode_next(
-        &mut self, certificate: Certificate, window: Option<CellRange>, after: Option<u64>,
-    ) -> Result<proto::CutCertificate> {
-        let mut wire = encode(&certificate)?;
-        wire.scan_window = window.map(|window| proto::CellWindow { start: window.start, end: window.end });
-        self.reduce(&mut wire, certificate, window, after);
-        Ok(wire)
     }
 
     /// Shortens an already verified full feed certificate at the delivery point.
@@ -994,11 +935,10 @@ mod tests {
     }
 
     #[test]
-    fn aligned_and_placed_judges_keep_the_same_time_witness_wire_arm() {
+    fn aligned_judge_witness_round_trips_and_a_placed_one_requires_the_installed_verifier() {
         let aligned = encode_single_log_time_witness(&core::SingleLogTimeWitness::Judge).unwrap();
-        let placed = encode_time_witness(&core::TimeWitness::Judge).unwrap();
-        assert_eq!(aligned.encode_to_vec(), placed.encode_to_vec());
         assert_eq!(decode_single_log_time_witness(&aligned, &AlignedFrames).unwrap(), core::SingleLogTimeWitness::Judge);
+        assert_eq!(encode_time_witness(&core::TimeWitness::Judge, None).unwrap_err().code, UNSUPPORTED_CUT_EXTENSION);
     }
 
     #[test]
