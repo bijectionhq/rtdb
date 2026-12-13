@@ -357,6 +357,7 @@ async fn a_fork_at_a_past_cut_equals_its_parent_there_and_never_sees_its_later_w
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
     let parent = node.create("parent").await.unwrap();
+    let session = node.session(parent).await.unwrap();
     let (before, before_micros) = node.put_recorded(parent, &[(1, "before")]).await.unwrap();
     let at = cut().await;
     node.put(parent, &[(2, "after the cut")]).await.unwrap();
@@ -366,7 +367,6 @@ async fn a_fork_at_a_past_cut_equals_its_parent_there_and_never_sees_its_later_w
     assert_eq!(node.seats().cut_time(parent, rtdb_value::coord::Version(before)).await.unwrap(), Some(before_micros), "a fork at a position answers the parent's recorded time there");
     node.put(parent, &[(3, "after the fork")]).await.unwrap();
 
-    let session = node.session(parent).await.unwrap();
     let forked = node.session(child).await.unwrap();
     let at_the_cut = session.docs(Some(at)).await.unwrap();
     assert_eq!(at_the_cut, docs(&[(1, "before")]));
