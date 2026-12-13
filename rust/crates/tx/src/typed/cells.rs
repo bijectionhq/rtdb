@@ -42,7 +42,10 @@ fn micros(stored: &Stored) -> Option<i64> {
 }
 
 pub(crate) fn expiry(cells: &StructFields<Stored>) -> Result<Option<i64>> {
-    cells.get(EXPIRES).map(|cell| micros(cell).ok_or_else(|| invalid("A stored expiry is not a timestamp"))).transpose()
+    match cells.get(EXPIRES) {
+        None | Some(Stored::Null | Stored::Undefined) => Ok(None),
+        Some(cell) => micros(cell).map(Some).ok_or_else(|| invalid("A stored expiry is not a timestamp")),
+    }
 }
 
 /// The stored cell of a non-null value.
@@ -269,6 +272,16 @@ mod tests {
         let valid = interval(&def(), row.valid).unwrap();
         let key = rtdb_value::place::row_key(&row.place, &row.id);
         assert_eq!(self::row(&Defined::fresh(def()), &key, valid, &stored).unwrap(), row);
+    }
+
+    #[test]
+    fn a_missing_expiry_in_a_durable_batch_reads_as_no_deadline() {
+        let mut stored = StructFields::from([(EXPIRES.to_owned(), Stored::Null)]);
+        assert_eq!(expiry(&stored).unwrap(), None);
+        stored.insert(EXPIRES.to_owned(), Stored::Undefined);
+        assert_eq!(expiry(&stored).unwrap(), None);
+        stored.insert(EXPIRES.to_owned(), Stored::I64(99));
+        assert_eq!(expiry(&stored).unwrap_err().code, crate::errors::STORED_ROW);
     }
 
     /// `def()` with a nullable `count` column backfilled with 7, added by the define at position 5.
