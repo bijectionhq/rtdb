@@ -1015,25 +1015,29 @@ mod tests {
 
 
 
-    /// SHARD-v2 R61 (unrun; fixture guessed): an owner's share carries the row addresses of its events, each with the writer receipt
-    /// its coordinator signed over the whole decision, in the encoded record, additively: a share without them decodes with none.
-    /// The `Xact` and the participant's `Copy` carry the one payload, so both present the original receipts.
     #[test]
-    fn an_owner_share_carries_its_row_addresses_and_their_original_receipts_through_the_encoding() {
+    fn an_encoded_owner_share_with_retired_routed_receipts_refuses_before_replay() {
         use rtdb_fold_persisted::sections::{RowAddress, RowAddresses};
-        let mut share = record(Vec::new(), Metadata::default());
-        let TransactionRecord::Tx(plain) = TransactionRecord::decode(&TransactionRecord::Tx(share.clone()).encode().unwrap(), &rtdb_format::log_record::AlignedRecordFacts).unwrap();
-        assert!(plain.row_addresses().is_none(), "a share without addresses decodes with none");
+        use rtdb_value::schema::Schema;
+
+        let mut payload = TransactionRecord::Tx(record(Vec::new(), Metadata::default())).carried_payload().unwrap();
+        let facts = &rtdb_format::log_record::AlignedRecordFacts;
+        let TransactionRecord::Tx(plain) = crate::log_entry::share_transaction(payload.as_ref(), facts).unwrap();
+        assert!(plain.row_addresses().is_none());
 
         let address = |cell| RowAddress { table: rtdb_value::id::TableRef::new("public", "docs"), cell, owner: 1, governed: false };
         let addresses = RowAddresses::from_writer([7; 16], rtdb_value::coord::Version(3), vec![
             (address(rtdb_value::cell::Cell::At(1)), [1; 32]), (address(rtdb_value::cell::Cell::At(2)), [2; 32]),
         ]).unwrap();
-        share.appended = Some(crate::transact::MetadataSections::routed(None, None, Some(addresses.clone())));
-        let carried = TransactionRecord::Tx(share).carried_payload().unwrap();
-        let TransactionRecord::Tx(decoded) = crate::log_entry::share_transaction(carried.as_ref(), &rtdb_format::log_record::AlignedRecordFacts).unwrap();
-        assert_eq!(decoded.row_addresses(), Some(&addresses), "the signed receipts survive the encoding and the copy");
-        assert!(decoded.text_erase().is_none());
+        let mut record = proto::TransactionRecord::decode(payload.payload.as_slice()).unwrap();
+        record.row_addresses = Some(proto::OwnerSection {
+            family: Some(RowAddresses::NAME.to_owned()),
+            schema: Some(RowAddresses::ID.0.to_vec()),
+            body: Some(addresses.encode().unwrap()),
+        });
+        payload.payload = record.encode_to_vec();
+        let refused = crate::log_entry::share_transaction(payload.as_ref(), facts).err().unwrap();
+        assert_eq!(refused.code, rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED);
     }
 }
 
