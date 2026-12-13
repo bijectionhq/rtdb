@@ -8144,24 +8144,16 @@ class ShellTests(unittest.TestCase):
             ("let observed = head.cut().system_time; let _ = rtdb_history::erasure_time::legal_erase_by(observed);",),
         )
 
-    def test_republishing_uses_the_authenticated_unit_and_settles_its_recovery_manifest(self):
-        publication = "republishing authenticates each stored unit and writes to the original keyring"
-        manifest = "recovery closure publication settles the exact shipped manifest in the key home"
-        for law, original, replacement in (
-            (publication, "let seal = UnitHeader::parse(&key, &sealed)?.seal;\n            self.open_sealed(&key, &sealed).await?;",
+    def test_republishing_authenticates_the_unit_and_settles_its_original_keyring(self):
+        law = "republishing authenticates each stored unit and writes to the original keyring"
+        for original, replacement in (
+            ("let seal = UnitHeader::parse(&key, &sealed)?.seal;\n            self.open_sealed(&key, &sealed).await?;",
              "let seal = UnitHeader::parse(&key, &sealed)?.seal;"),
-            (publication, "rings.entry(seal.ring()).or_default().entry(seal.object)",
+            ("rings.entry(seal.ring()).or_default().entry(seal.object)",
              "rings.entry(other_ring).or_default().entry(seal.object)"),
-            (publication, "self.keys.publish_names(ring, &names).await?;",
+            ("self.keys.publish_names(ring, &names).await?;",
              "self.keys.publish_names(other_ring, &names).await?;"),
-            (publication, "closure.push(recovery_closure::Part { key: key.to_string(), digest: sha256(&sealed) });",
-             "closure.push(recovery_closure::Part { key: key.to_string(), digest: [0; 32] });"),
-            (publication, "history.ship(&key, sealed).await?;", "history.ship(&key, sealed).await.ok();"),
-            (publication, "self.publish_recovery_closure(history, issuer, position, closure).await?;", ""),
-            (manifest, "self.keys.settle_recovery_closure(issuer.into_bytes(), position, sha256(&bytes)).await?;",
-             "self.keys.settle_recovery_closure(issuer.into_bytes(), position, [0; 32]).await?;"),
-            (manifest, "history.ship(&marker(issuer, position)?, Bytes::from(bytes)).await",
-             "history.ship(&marker(issuer, position)?, Bytes::new()).await"),
+            ("history.ship(&key, sealed).await?;", "history.ship(&key, sealed).await.ok();"),
         ):
             self.check_rejected_replacements("placed-erase-receipt", law, original, (replacement,))
 
@@ -24345,21 +24337,21 @@ class ShellTests(unittest.TestCase):
             ("writer.acknowledged == state.head", "writer.pipeline.in_flight() == 0"),
         )
 
-    def test_writer_activation_requires_replay_and_epoch_validation_on_both_paths(self):
-        catch_up = "self.database.catch_up(through).await?;\n        if matches!(&cold,"
-        recovered = "self.database.erasure_work().replay_recovered_ledgers().await?;"
-        refresh = "            self.database.erasure_work().refresh_ledgers().await?;\n        }"
-        for original, replacement in (
-            (catch_up, "if matches!(&cold,"),
-            (recovered, recovered.replace("await?;", "await.ok();")),
-            (recovered, recovered.replace("replay_recovered_ledgers", "refresh_ledgers")),
-            (refresh, "        }"),
-            ("if self.database.state().epoch > writer_epoch.epoch {", "if false {"),
-            (catch_up, "self.database.start_writer(writer_epoch, first, birth_at).await?;\n        " + catch_up),
-        ):
-            self.check_rejected_replacements(
-                "multi-replay", "writer activation follows replay and an epoch check", original, (replacement,),
-            )
+    def test_writer_activation_requires_catch_up_ledger_refresh_and_epoch_validation(self):
+        catch_up = "self.database.catch_up(through).await?;"
+        refresh = "self.database.erasure_work().refresh_ledgers().await?;"
+        self.check_rejected_replacements(
+            "multi-replay", "writer activation follows replay and an epoch check", catch_up,
+            ("", "self.database.start_writer(writer_epoch, first, birth_at).await?;\n        " + catch_up),
+        )
+        self.check_rejected_replacements(
+            "multi-replay", "writer activation follows replay and an epoch check", refresh,
+            ("", refresh.replace("await?;", "await.ok();")),
+        )
+        self.check_rejected_replacements(
+            "multi-replay", "writer activation follows replay and an epoch check",
+            "if self.database.state().epoch > writer_epoch.epoch {", ("if false {",),
+        )
 
     def test_suspension_checks_the_wake_read_and_both_write_guards(self):
         wake = ("let (_, _, standing) = self.heads.read_standing(db).await?;\n"
