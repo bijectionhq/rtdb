@@ -5690,3 +5690,6 @@ Runtime, placement, admission, loss and replay regressions listed in the design 
 
 - Run `cargo test --locked -p rtdb-shard --lib a_first_split_checks_unmoved_obligations_and_a_later_split_checks_moved_tombstones`.
 - Exercise local and remote split refusal with an enrolled zero-remaining block, and verify that neither a native headroom fold nor a new seating intent lands on refusal.
+
+- P9 refund accounting and terminal horizons (p9-refund).
+  Run `cargo test --locked -p rtdb-budget escrow::tenure::tests`.

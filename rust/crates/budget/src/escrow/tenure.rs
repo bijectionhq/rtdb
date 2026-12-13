@@ -164,15 +164,18 @@ impl Accounts {
         })
     }
 
-    /// The caller supplies permanent retirement evidence, including the linked-row restore horizon.
-    pub fn retire_terminal(&mut self, now: i64, retry_floor: i64, permanently_retired: impl Fn(&BlockKey) -> bool) {
+    /// Retire only past the retry floor and, for linked charges, past every cut that could revive the row.
+    pub fn retire_terminal(
+        &mut self, witnessed_now: i64, retry_floor: i64, restore_floor: i64,
+        permanently_retired: impl Fn(&BlockKey) -> bool,
+    ) {
         self.charges.retain(|(key, _), charge| {
             let at = match charge.state {
                 ChargeState::Held => return true,
                 ChargeState::Released { at } | ChargeState::Abandoned { at } => at,
             };
             at >= retry_floor || !permanently_retired(key)
-                || charge.reservation.is_some_and(|binding| now < binding.deadline)
+                || charge.reservation.is_some_and(|binding| witnessed_now < binding.deadline || at >= restore_floor)
         });
     }
 }
@@ -265,6 +268,9 @@ impl BoundRow {
     ) -> Result<Receipt, Refusal> {
         let charge = self.external.charges.get_mut(&(key.clone(), reservation)).ok_or(Refusal::Fenced)?;
         if charge.reservation.is_some() || charge.state != ChargeState::Held { return Err(Refusal::Invalid); }
+        if self.blocks.get(&home).copied().unwrap_or(0) != home_block.granted() {
+            return Err(Refusal::Invalid);
+        }
         let units = charge.units;
         let spent = home_block.spent.checked_add(units).ok_or(Refusal::Invalid)?;
         let granted = spent.checked_add(home_block.headroom).ok_or(Refusal::Invalid)?;
@@ -361,5 +367,51 @@ mod tests {
         assert_eq!(parent.release_external(&key, reservation, 2, ReservationEffect::Standalone,
             ReleaseAuthority::CurrentIssuer), Err(Refusal::Invalid));
         assert_eq!(parent.abandon_external(&key, reservation, 0, &mut home, 2), Err(Refusal::Invalid));
+
+        parent.external.retire_terminal(4, 3, 0, |_| true);
+        assert!(parent.external.charge(&key, reservation).is_none());
+        let reopened = Accounts::decode(&parent.external.encode()).unwrap();
+        assert_eq!(reopened.abandoned_spent(), home.spent);
+        assert_eq!(reopened.spent(), Some(0));
+        assert!(parent.accounts().unwrap().conserved());
+    }
+
+    #[test]
+    fn a_linked_tombstone_survives_each_live_retry_deadline_and_restore_horizon() {
+        let key = key();
+        let holder = [5; 32];
+        let reservation = Reservation { address: [6; 32], created_at: 1, deadline: 9, installation_bound: [7; 32] };
+        let mut parent = BoundRow::new(10);
+        parent.issue_external(key.clone(), holder, 10).unwrap();
+        parent.redeem_external(&key, holder, reservation.address, 4, 1, ReservationEffect::Create(reservation)).unwrap();
+        let effect = ReservationEffect::End { address: reservation.address, stored: Some(reservation) };
+        parent.release_external(&key, reservation.address, 3, effect, ReleaseAuthority::CurrentIssuer).unwrap();
+
+        for (now, retry_floor, restore_floor, permanent) in [(12, 3, 12, true), (8, 4, 12, true), (12, 4, 3, true), (12, 4, 12, false)] {
+            parent.external.retire_terminal(now, retry_floor, restore_floor, |_| permanent);
+            assert!(parent.external.charge(&key, reservation.address).is_some());
+        }
+        parent.external.retire_terminal(12, 4, 4, |block| block == &key);
+        assert!(parent.external.charge(&key, reservation.address).is_none());
+    }
+
+    #[test]
+    fn end_and_release_pay_debt_before_reopening_lending() {
+        let key = key();
+        let holder = [5; 32];
+        let reservation = [6; 32];
+        let mut parent = BoundRow::new(16);
+        parent.issue_external(key.clone(), holder, 16).unwrap();
+        parent.redeem_external(&key, holder, reservation, 12, 1, ReservationEffect::Standalone).unwrap();
+        parent.set_max(10);
+        parent.enter_exact(&mut BTreeMap::new()).unwrap();
+
+        assert_eq!(parent.end_external_blocks([&key, &key]), Ok(4));
+        assert_eq!((parent.free, parent.debt, parent.mode), (0, 2, Mode::Exact));
+        assert_eq!(parent.end_external_blocks([&key]), Ok(0));
+        assert_eq!(parent.release_external(&key, reservation, 2, ReservationEffect::Standalone,
+            ReleaseAuthority::CurrentIssuer), Ok(Receipt::Released { reservation, returned: 12 }));
+        assert_eq!((parent.free, parent.debt, parent.mode), (10, 0, Mode::Lending));
+        assert!(parent.accounts().unwrap().conserved());
     }
 }

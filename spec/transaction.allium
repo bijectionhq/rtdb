@@ -312,6 +312,9 @@ rule CommitTransaction {
 -- A linked charge can refund only with removal of the same original reservation or with an absent reservation at or past its exclusive expiry.
 -- A different version at the same address supplies no evidence for a refund.
 -- Released and Abandoned charge records preserve exact prior settlements.
+-- Retiring a terminal charge requires permanent retirement of its exact block key and an elapsed retry horizon.
+-- A linked charge also requires its elapsed reservation deadline and a restore floor later than the settlement.
+-- Retirement of an Abandoned tombstone preserves its units in the native spent account.
 -- Native Exact settlement leaves external blocks and Held charges encumbered.
 -- SettleCapacity reads positive actual demand at one ordered predecessor under the current issuer's database Write right.
 -- Its recorded fit bit agrees with the settled parent and preserves every charge already spent.
