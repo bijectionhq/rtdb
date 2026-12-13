@@ -108,7 +108,10 @@ impl HeadAuthority for NodeHeads {
                 if !matches!(decision, TerminalDecision::Lost { .. }) {
                     self.seats.require_hold_drained(db).await?;
                 }
-                let version = self.parked_version(db, expected_version).await?;
+                let version = match &decision {
+                    TerminalDecision::Sealed { .. } | TerminalDecision::Split { .. } => expected_version,
+                    _ => self.parked_version(db, expected_version).await?,
+                };
                 // A held head parks first: the end seals at the position the park recorded.
                 let decision = if version == expected_version {
                     decision
@@ -226,8 +229,14 @@ impl HeadAuthority for NodeHeads {
         self.seats.install_quarantine_successor(db, evidence, seal, verified_through).await
     }
 
-    async fn verify_terminal_children(&self, db: Db, evidence: &TerminalSealEvidenceRecord) -> Result<()> {
-        self.seats.verify_terminal_children(db, evidence, self.pools.as_ref()).await
+    async fn prepare_terminal_seal(&self, db: Db, expected_version: u64, evidence: &TerminalSealEvidenceRecord) -> Result<u64> {
+        self.seats.require_hold_drained(db).await?;
+        self.seats.verify_terminal_children(db, expected_version, evidence, self.pools.as_ref()).await?;
+        let version = self.parked_version(db, expected_version).await?;
+        if version != expected_version {
+            self.seats.verify_terminal_children(db, version, evidence, self.pools.as_ref()).await?;
+        }
+        Ok(version)
     }
 
     async fn recorded_restore(&self, db: Db, retry_digest: [u8; 32]) -> Result<Option<(Option<Db>, RestoreReceipt)>> {

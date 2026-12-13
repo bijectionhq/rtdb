@@ -47,21 +47,31 @@ fn terminal_unsettled(db: Db) -> Anomaly {
     Anomaly::from_code(rtdb_log::errors::LOG_UNKNOWN, format!("{db}: no terminal seal is recorded; retry"))
 }
 
-fn terminal_outcome(db: Db, decision: &TerminalDecision) -> Result<(u64, LifecycleOutcome)> {
+fn terminal_outcome(db: Db, end_version: u64, decision: &TerminalDecision) -> Result<(u64, LifecycleOutcome)> {
     match decision {
         TerminalDecision::Sealed { successor, end_position, .. } => Ok((*end_position, LifecycleOutcome::TerminalSealed {
             database: db,
             successor: *successor,
             end_position: *end_position,
+            end_version,
         })),
         TerminalDecision::Split { children, end_position, .. } => Ok((*end_position, LifecycleOutcome::TerminalSplit {
             database: db,
             children: children.iter().map(|(id, digest)| (Db(*id), *digest)).collect(),
             end_position: *end_position,
+            end_version,
         })),
         TerminalDecision::Dropped { .. } | TerminalDecision::Lost { .. } => Err(ended(db)),
         TerminalDecision::Moved { .. } => Err(terminal_unsettled(db)),
     }
+}
+
+fn require_terminal_standing(db: Db, standing: &Standing, decision: &TerminalDecision) -> Result<()> {
+    standing.step(StandingEvent::End(decision.clone())).map_err(|refusal| refusal.into_anomaly())?;
+    if matches!(standing, Standing::Live { service: Service::Suspending { .. } | Service::Suspended { .. }, .. }) {
+        return Err(Anomaly::from_code(rtdb_writer::errors::SUSPENDED, format!("{db} is suspended; a terminal seal requires an unsuspended database")));
+    }
+    Ok(())
 }
 
 fn discard_fence_bytes(fence: &ForkDiscardFence) -> Result<Vec<u8>> {
@@ -591,9 +601,7 @@ impl LifecycleActs {
         }
     }
 
-    /// Terminal seal (single successor or multi-child split): writes the create-only terminal-seal
-    /// evidence BEFORE the `End{Terminal}` / `End{Split}` seal that references its digest; refused
-    /// while quarantined or suspended, and verifies successor/split children before sealing.
+    /// Verifies the terminal seal and stages its evidence at the exact head version its End compares.
     pub async fn seal_terminal(&self, db: Db, mut evidence: TerminalSealEvidenceRecord) -> Result<LifecycleOutcome> {
         let (version, lsn, current) = self.heads.read_standing(db).await?;
         let evidence_digest = evidence.digest();
@@ -615,14 +623,22 @@ impl LifecycleActs {
                 evidence_digest,
             }
         };
-        current.step(StandingEvent::End(decision.clone())).map_err(|refusal| refusal.into_anomaly())?;
-        if matches!(current, Standing::Live { service: Service::Suspending { .. } | Service::Suspended { .. }, .. }) {
-            return Err(Anomaly::from_code(rtdb_writer::errors::SUSPENDED, format!("{db} is suspended; a terminal seal requires an unsuspended database")));
-        }
+        require_terminal_standing(db, &current, &decision)?;
         if lsn != evidence.cut_position {
             return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!("{db} is at {lsn}, not expected cut {}", evidence.cut_position)));
         }
-        self.heads.verify_terminal_children(db, &evidence).await?;
+        let predecessor = {
+            let tenancy = self.residency.tenancy(db);
+            let _turn = tenancy.lock_turn().await;
+            self.heads.prepare_terminal_seal(db, version, &evidence).await?
+        };
+        if predecessor != version {
+            let (parked_version, _, parked_standing) = self.heads.read_standing(db).await?;
+            if parked_version != predecessor {
+                return self.settle_terminal_seal(db, evidence_digest).await;
+            }
+            require_terminal_standing(db, &parked_standing, &decision)?;
+        }
         if evidence.retain_for > 0 && evidence.retain_until_micros.is_none() {
             let (_, upper) = self.heads.fork_time().await?;
             let duration = i64::try_from(Duration::from_secs(evidence.retain_for).as_micros()).map_err(|_| {
@@ -633,7 +649,7 @@ impl LifecycleActs {
             })?;
             evidence.retain_until_micros = Some(until);
         }
-        let key = ControlFamily::TerminalSealEvidence.key(self.cell.as_str(), &[&db.to_string()])?;
+        let key = self.records.terminal_evidence_key(&self.cell, db, predecessor)?;
         if let CasOutcome::Conflict = self.records.terminal_evidence().create(&key, &evidence).await? {
             let recorded = self.records.terminal_evidence().read(&key).await?.map(|tagged| tagged.value);
             if recorded.as_ref().is_none_or(|recorded| recorded.digest() != evidence_digest) {
@@ -642,15 +658,14 @@ impl LifecycleActs {
         }
         let standing = self.heads.derive(db, self.standing_disposition(db)).await?;
         let after = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
-        let (_, outcome) = terminal_outcome(db, &decision)?;
         let plan = SealPlan::bracketed(
             &standing,
             after,
-            SealOp::End { expected_version: version, decision },
-            version + 1,
+            SealOp::End { expected_version: predecessor, decision: decision.clone() },
+            predecessor + 1,
         );
         match self.execute_seal_plan(db, plan, Vec::new()).await {
-            Ok(SealOutcome::Sealed { .. }) => Ok(outcome),
+            Ok(SealOutcome::Sealed { version, .. }) => terminal_outcome(db, version, &decision).map(|(_, outcome)| outcome),
             Ok(SealOutcome::Equivocated(_)) => Err(quarantined_during("terminal seal")),
             Err(error) if error.is_gone() || [rtdb_log::errors::HEAD_MOVED, rtdb_log::errors::LOG_UNKNOWN, crate::errors::STANDING_STATE].contains(&error.code) => {
                 self.settle_terminal_seal(db, evidence_digest).await
@@ -673,7 +688,7 @@ impl LifecycleActs {
         {
             return Err(ended(db));
         }
-        let (end_position, outcome) = terminal_outcome(db, decision)?;
+        let (end_position, outcome) = terminal_outcome(db, version, decision)?;
         let after = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
         self.finish_standing_seal(db, version, end_position, &after, Vec::new()).await?;
         Ok(outcome)

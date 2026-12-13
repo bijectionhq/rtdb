@@ -332,6 +332,19 @@ impl DatabaseLog {
         self.seal_with_cut(version, next, None, None).await
     }
 
+    /// Seals a successor or split End at the predecessor that holds its prepared evidence.
+    pub async fn seal_terminal_at(&self, version: HeadVersion, next: Next) -> WriteResult<Sealed> {
+        let terminal = matches!(&next, Next::End(Ending::Terminal { memo, .. }) if !memo.is_empty())
+            || matches!(&next, Next::End(Ending::Split { .. }));
+        if !terminal || self.scoped_heads.is_none() {
+            return Err(Refusal::InvalidBasis.into());
+        }
+        let sealed = crate::scoped_head::TERMINAL_PREDECESSOR.scope(
+            (self.db.clone(), version), self.heads.seal(&self.db, version, next),
+        ).await?;
+        self.confirm_terminal_head(sealed).await
+    }
+
     /// Retry a seal across floor raises. Each attempt uses the current
     /// register version so the seal's CAS carries the latest annex forward.
     async fn seal_with_cut(
@@ -368,17 +381,23 @@ impl DatabaseLog {
                     }
                     observed = moved;
                 }
-                Ok(Sealed::Settled(head)) if crate::deadline::terminal_end(&head.value).is_some() && self.scoped_heads.is_some() => {
-                    let stored = self.head().await.map_err(|_| WriteError::unknown(logkeeper_contract::UnknownCause::Register))?;
-                    if stored.version != head.version || stored.value != head.value {
-                        return Err(WriteError::unknown(logkeeper_contract::UnknownCause::Register));
-                    }
-                    return Ok(Sealed::Settled(stored));
-                }
+                Ok(sealed) => return self.confirm_terminal_head(sealed).await,
                 result => return result,
             }
         }
         Err(Refusal::Busy.into())
+    }
+
+    async fn confirm_terminal_head(&self, sealed: Sealed) -> WriteResult<Sealed> {
+        let Sealed::Settled(head) = &sealed else { return Ok(sealed) };
+        if crate::deadline::terminal_end(&head.value).is_none() || self.scoped_heads.is_none() {
+            return Ok(sealed);
+        }
+        let stored = self.head().await.map_err(|_| WriteError::unknown(logkeeper_contract::UnknownCause::Register))?;
+        if stored.version != head.version || stored.value != head.value {
+            return Err(WriteError::unknown(logkeeper_contract::UnknownCause::Register));
+        }
+        Ok(Sealed::Settled(stored))
     }
 
     /// Reads the opaque control-plane section carried by `observed`'s head annex.

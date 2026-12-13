@@ -112,7 +112,7 @@ pub enum ControlFamily {
     NameBinding,
     /// Pool-scoped create-only drop evidence (its existence replaces `Sealed -> Dropped`).
     DropEvidence,
-    /// Cell-scoped create-only terminal-seal evidence written before the `End` seal.
+    /// Cell-scoped create-only terminal-seal evidence keyed by database and predecessor head version.
     TerminalSealEvidence,
     /// Cell-scoped create-only quarantine evidence referenced by `Standing`.
     QuarantineEvidence,
@@ -263,7 +263,7 @@ impl ControlFamily {
             Self::Name => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "name", 2),
             Self::NameBinding => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "name-binding", 9),
             Self::DropEvidence => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "dropped", 1),
-            Self::TerminalSealEvidence => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "terminal-seal", 1),
+            Self::TerminalSealEvidence => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "terminal-seal", 2),
             Self::QuarantineEvidence => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "quarantine-evidence", 1),
             Self::Member => RegisterFamily::new(ScopeKind::Pool, GrantClass::SelfOwned, WriteDiscipline::CasThenDelete, OWNER, "member", 3),
             Self::ControlMembers => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "control-members", 1),
@@ -622,7 +622,7 @@ impl TerminalSealEvidenceRecord {
         Ok(())
     }
 
-    /// Content digest the `End{Terminal}` or `End{Split}` seal's `evidence_digest` references.
+    /// Content digest of the evidence selected by a committed terminal End.
     pub fn digest(&self) -> [u8; 32] {
         let mut hasher = Sha256::new();
         hasher.update(b"rtdb/terminal-seal-evidence/v1\0");
@@ -785,6 +785,20 @@ impl ControlRecords {
     pub fn names(&self) -> Register<NameRecord> { self.store.family(ControlFamily::Name.declaration()) }
     pub fn name_bindings(&self) -> Register<NamedRecord> { self.store.family(ControlFamily::NameBinding.declaration()) }
     pub fn terminal_evidence(&self) -> Register<TerminalSealEvidenceRecord> { self.store.family(ControlFamily::TerminalSealEvidence.declaration()) }
+    pub fn terminal_evidence_key(&self, cell: &Cell, db: Db, predecessor: u64) -> Result<RegisterKey> {
+        ControlFamily::TerminalSealEvidence.key(cell.as_str(), &[&db.to_string(), &predecessor.to_string()])
+    }
+
+    /// Reads the evidence staged at the exact predecessor of a committed terminal End.
+    pub async fn read_terminal_evidence(&self, cell: &Cell, db: Db, end_version: u64) -> Result<TerminalSealEvidenceRecord> {
+        let predecessor = end_version.checked_sub(1).ok_or_else(|| {
+            Anomaly::from_code(crate::errors::TERMINAL_SEAL, "The terminal End has no predecessor version")
+        })?;
+        let key = self.terminal_evidence_key(cell, db, predecessor)?;
+        self.terminal_evidence().read(&key).await?.map(|tagged| tagged.value).ok_or_else(|| {
+            Anomaly::from_code(crate::errors::TERMINAL_EVIDENCE_UNSETTLED, "The terminal decision's evidence is not readable yet; retry")
+        })
+    }
     pub fn members(&self) -> Register<MemberRecord> { self.store.family(ControlFamily::Member.declaration()) }
     pub fn membership_log(&self) -> Register<MembershipDelta> { self.store.family(ControlFamily::MembershipLog.declaration()) }
     pub fn membership_views(&self) -> Register<MembershipViewBucket> { self.store.family(ControlFamily::MembershipView.declaration()) }

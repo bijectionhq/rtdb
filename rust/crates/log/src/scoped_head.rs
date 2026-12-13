@@ -26,6 +26,10 @@ const HEADER_SIZE: usize = 16;
 /// Maximum CAS attempts for a single head register update before returning `Refusal::Busy` (I04-46).
 const MAX_HEAD_CAS_ATTEMPTS: usize = 16;
 
+tokio::task_local! {
+    pub(crate) static TERMINAL_PREDECESSOR: (DbRef, HeadVersion);
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RestoreTurn {
     pub db: DbRef,
@@ -1264,6 +1268,13 @@ impl Objects for ScopedHeadRegisters {
                 }
             };
             if key != head_key(&next.db) { return Err(malformed()); }
+            // Logkeeper can retry a seal over a newer annex. Terminal evidence is bound to
+            // the predecessor supplied by this call, so the register must refuse that retry.
+            if TERMINAL_PREDECESSOR.try_with(|(db, version)| {
+                next.db.same_database(db) && version.0.checked_add(1) != Some(next.version.0)
+            }).unwrap_or(false) {
+                return Err(RegisterError::Lost);
+            }
             if condition == Condition::Absent && next.version != HeadVersion(1) { return Err(malformed()); }
             let turn = self.restore_turn(&next.db);
             let roll = match &next.head {
@@ -1419,6 +1430,44 @@ mod tests {
             let registers = ScopedHeadRegisters::new(Arc::new(UnacknowledgedHead { observed }));
             assert_eq!(registers.write_head("head", next.clone(), Condition::Absent).await, expected);
         }
+    }
+
+    #[tokio::test]
+    async fn a_terminal_end_rejects_a_keeper_retry_over_a_newer_annex() {
+        let registers = ScopedHeadRegisters::new(Arc::new(MemoryRegisters::new()));
+        let db = DbRef { cell: CellId::new("c").unwrap(), pool: logkeeper_testkit::test_pool("p"), db: DbId(1) };
+        let key = head_key(&db);
+        let mut current = HeadRecord {
+            db: db.clone(),
+            feed_key: logkeeper_contract::FeedKey::for_database(db.db),
+            version: HeadVersion(1),
+            nonce: 1,
+            annex: HeadAnnex::default().encode(),
+            head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
+        };
+        let tag = registers.put_if(&key, current.bytes().into(), Condition::Absent).await.unwrap();
+        let predecessor = current.version;
+        current.version = HeadVersion(2);
+        current.annex = HeadAnnex { control: Bytes::from_static(b"control"), ..HeadAnnex::default() }.encode();
+        let tag = registers.put_if(&key, current.bytes().into(), Condition::Matches(tag)).await.unwrap();
+
+        let end = HeadRecord {
+            version: HeadVersion(3),
+            nonce: 2,
+            head: Head::End {
+                end: Lsn(0), root: None, chain: EMPTY_CHAIN, basis: RootBasis::Empty,
+                cause: EndCause::Terminal { last: None, memo: Bytes::from_static(b"memo") },
+                last_masking: Lsn(0),
+            },
+            ..current
+        };
+        let refused = TERMINAL_PREDECESSOR.scope(
+            (db.clone(), predecessor), registers.put_if(&key, end.bytes().into(), Condition::Matches(tag.clone())),
+        ).await;
+        assert_eq!(refused, Err(RegisterError::Lost));
+        TERMINAL_PREDECESSOR.scope(
+            (db, HeadVersion(2)), registers.put_if(&key, end.bytes().into(), Condition::Matches(tag)),
+        ).await.unwrap();
     }
 
     #[tokio::test]

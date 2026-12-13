@@ -258,8 +258,8 @@ impl HeadAuthority for FakeHeads {
     async fn install_quarantine_successor(&self, _db: Db, _evidence: &QuarantineEvidenceRecord, _seal: &[u8], _v: u64) -> Result<()> {
         Ok(())
     }
-    async fn verify_terminal_children(&self, _db: Db, _evidence: &TerminalSealEvidenceRecord) -> Result<()> {
-        Ok(())
+    async fn prepare_terminal_seal(&self, _db: Db, expected_version: u64, _evidence: &TerminalSealEvidenceRecord) -> Result<u64> {
+        Ok(expected_version)
     }
 
     async fn recorded_restore(&self, db: Db, retry_digest: [u8; 32]) -> Result<Option<(Option<Db>, RestoreReceipt)>> {
@@ -620,6 +620,7 @@ async fn split_terminal_seals_ordered_children_and_replay_terminal_reads_standin
             database: parent,
             children: vec![(child_a, [1; 32]), (child_b, [2; 32])],
             end_position: 42,
+            end_version: 6,
         }
     );
 

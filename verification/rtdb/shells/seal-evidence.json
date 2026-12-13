@@ -2,6 +2,66 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/log/src/scoped_head.rs"
+      ],
+      "require": {
+        "the terminal End CAS refuses a keeper retry at a later predecessor": "fn put_if[\\s\\S]*?TERMINAL_PREDECESSOR\\.try_with\\(\\|\\(db, version\\)\\| \\{\\s*next\\.db\\.same_database\\(db\\) && version\\.0\\.checked_add\\(1\\) != Some\\(next\\.version\\.0\\)\\s*\\}\\)\\.unwrap_or\\(false\\) \\{\\s*return Err\\(RegisterError::Lost\\);\\s*\\}[\\s\\S]*?self\\.write_head\\(key, encode_with_birth\\(epoch, cut, &bytes, birth, next\\.version\\), condition\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
+      ],
+      "require": {
+        "a hosted terminal receipt renders the admitted evidence from its End version": "async fn render_terminal_outcome\\([\\s\\S]*?let end_version = match outcome \\{\\s*LifecycleOutcome::TerminalSealed \\{ end_version, \\.\\. \\} \\| LifecycleOutcome::TerminalSplit \\{ end_version, \\.\\. \\} => \\{\\s*\\*end_version\\s*\\}[\\s\\S]*?self\\.desk\\.records\\(\\)\\.read_terminal_evidence\\(self\\.desk\\.cell\\(\\), db, end_version\\)\\.await\\?;\\s*if evidence\\.digest\\(\\) != requested_digest \\{[\\s\\S]*?\\}\\s*render_terminal_sealed\\(db, &evidence\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/pool_heads.rs"
+      ],
+      "require": {
+        "terminal standing reads evidence selected by the committed End head": "standing_of\\(&observed\\.head, self\\.sealed_evidence\\(db, &observed\\.head\\)\\.await\\?\\)\\?[\\s\\S]*?async fn sealed_evidence\\(&self, db: Db, head: &Versioned<Head>\\)[\\s\\S]*?self\\.records\\.read_terminal_evidence\\(&self\\.cell, db, head\\.version\\.0\\)\\.await\\?;\\s*Ok\\(Some\\(evidence\\.digest\\(\\)\\)\\)",
+        "an unknown exact End only replays its own successor version": "let attempted = if !exact && observed\\.last_seal <= expected \\{ observed\\.head\\.version \\} else \\{ expected \\};\\s*match after_unknown_seal\\(&next, attempted, &observed\\.head\\)[\\s\\S]*?AfterUnknown::Landed if !exact \\|\\| expected\\.0\\.checked_add\\(1\\) == Some\\(observed\\.head\\.version\\.0\\) => \\{\\s*return Ok\\(observed\\.head\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/database_scope.rs"
+      ],
+      "require": {
+        "a successor or split End never rebases the exact evidence predecessor": "pub async fn seal_terminal_at\\([\\s\\S]*?let terminal = matches!\\(&next, Next::End\\(Ending::Terminal \\{ memo, \\.\\. \\}\\) if !memo\\.is_empty\\(\\)\\)\\s*\\|\\| matches!\\(&next, Next::End\\(Ending::Split \\{ \\.\\. \\}\\)\\);\\s*if !terminal \\|\\| self\\.scoped_heads\\.is_none\\(\\) \\{[\\s\\S]*?\\}\\s*let sealed = crate::scoped_head::TERMINAL_PREDECESSOR\\.scope\\(\\s*\\(self\\.db\\.clone\\(\\), version\\), self\\.heads\\.seal\\(&self\\.db, version, next\\),\\s*\\)\\.await\\?;\\s*self\\.confirm_terminal_head\\(sealed\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/records.rs"
+      ],
+      "require": {
+        "terminal evidence is written at the predecessor head version and read from the committed End": "pub fn terminal_evidence_key\\([\\s\\S]*?ControlFamily::TerminalSealEvidence\\.key\\(cell\\.as_str\\(\\), &\\[&db\\.to_string\\(\\), &predecessor\\.to_string\\(\\)\\]\\)\\s*\\}[\\s\\S]*?pub async fn read_terminal_evidence\\([\\s\\S]*?end_version\\.checked_sub\\(1\\)[\\s\\S]*?let key = self\\.terminal_evidence_key\\(cell, db, predecessor\\)\\?;\\s*self\\.terminal_evidence\\(\\)\\.read\\(&key\\)\\.await\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/node_heads.rs"
+      ],
+      "require": {
+        "terminal preparation verifies the head that a held writer parks and the head End will compare": "async fn prepare_terminal_seal\\([\\s\\S]*?self\\.seats\\.require_hold_drained\\(db\\)\\.await\\?;\\s*self\\.seats\\.verify_terminal_children\\(db, expected_version, evidence, self\\.pools\\.as_ref\\(\\)\\)\\.await\\?;\\s*let version = self\\.parked_version\\(db, expected_version\\)\\.await\\?;\\s*if version != expected_version \\{\\s*self\\.seats\\.verify_terminal_children\\(db, version, evidence, self\\.pools\\.as_ref\\(\\)\\)\\.await\\?;\\s*\\}\\s*Ok\\(version\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/acts/verbs.rs"
+      ],
+      "require": {
+        "a live head leaves a contended terminal seal indeterminate": "async fn settle_terminal_seal\\([\\s\\S]*?let \\(version, _, standing\\) = self\\.heads\\.read_standing\\(db\\)\\.await\\?;\\s*match standing \\{\\s*Standing::Ended\\(decision\\) => self\\.finish_terminal_winner\\(db, version, &decision, evidence_digest\\)\\.await,\\s*Standing::Live \\{ \\.\\. \\} => Err\\(terminal_unsettled\\(db\\)\\),",
+        "a conflicting terminal evidence record reopens the head": "if let CasOutcome::Conflict = self\\.records\\.terminal_evidence\\(\\)\\.create\\(&key, &evidence\\)\\.await\\? \\{\\s*let recorded = self\\.records\\.terminal_evidence\\(\\)\\.read\\(&key\\)\\.await\\?\\.map\\(\\|tagged\\| tagged\\.value\\);\\s*if recorded\\.as_ref\\(\\)\\.is_none_or\\(\\|recorded\\| recorded\\.digest\\(\\) != evidence_digest\\) \\{\\s*return self\\.settle_terminal_seal\\(db, evidence_digest\\)\\.await;",
+        "a moved projection leaves a terminal seal indeterminate": "fn terminal_outcome\\([\\s\\S]*?TerminalDecision::Dropped \\{ \\.\\. \\} \\| TerminalDecision::Lost \\{ \\.\\. \\} => Err\\(ended\\(db\\)\\),\\s*TerminalDecision::Moved \\{ \\.\\. \\} => Err\\(terminal_unsettled\\(db\\)\\),",
+        "terminal admission checks the observed standing before preparation and rechecks after park": "let \\(version, lsn, current\\) = self\\.heads\\.read_standing\\(db\\)\\.await\\?;[\\s\\S]*?require_terminal_standing\\(db, &current, &decision\\)\\?;[\\s\\S]*?self\\.heads\\.prepare_terminal_seal\\(db, version, &evidence\\)\\.await\\?[\\s\\S]*?if predecessor != version \\{\\s*let \\(parked_version, _, parked_standing\\) = self\\.heads\\.read_standing\\(db\\)\\.await\\?;\\s*if parked_version != predecessor \\{[\\s\\S]*?\\}\\s*require_terminal_standing\\(db, &parked_standing, &decision\\)\\?;"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/log/src/sealed_frame.rs"
       ],
       "require": {
@@ -170,7 +230,7 @@
         "rust/crates/cell/src/lifecycle/acts/verbs.rs"
       ],
       "require": {
-        "the terminal seal writes create-only evidence before the End head seal": "self\\.heads\\.verify_terminal_children\\(db,\\s*&evidence\\)\\.await\\?;[\\s\\S]*?let\\s+key\\s*=\\s*ControlFamily::TerminalSealEvidence\\.key\\(self\\.cell\\.as_str\\(\\),\\s*&\\[&db\\.to_string\\(\\)\\]\\)\\?;\\s*if\\s+let\\s+CasOutcome::Conflict\\s*=\\s*self\\.records\\.terminal_evidence\\(\\)\\.create\\(&key,\\s*&evidence\\)\\.await\\?[\\s\\S]*?SealOp::End\\s*\\{\\s*expected_version:\\s*version,\\s*decision\\s*\\}"
+        "the terminal seal writes create-only evidence before the End head seal": "let predecessor = \\{[\\s\\S]*?self\\.heads\\.prepare_terminal_seal\\(db, version, &evidence\\)\\.await\\?[\\s\\S]*?let key = self\\.records\\.terminal_evidence_key\\(&self\\.cell, db, predecessor\\)\\?;\\s*if let CasOutcome::Conflict = self\\.records\\.terminal_evidence\\(\\)\\.create\\(&key, &evidence\\)\\.await\\?[\\s\\S]*?SealOp::End \\{ expected_version: predecessor, decision: decision\\.clone\\(\\) \\}"
       }
     },
     {
@@ -263,8 +323,8 @@
         "rust/crates/cell/src/lifecycle/acts/reads.rs"
       ],
       "require": {
-        "the terminal receipt returns the verified evidence from its create-only register": "async\\s+fn\\s+read_verified_terminal_evidence\\([\\s\\S]*?self\\s*\\.records\\s*\\.terminal_evidence\\(\\)\\s*\\.read\\(&key\\)\\s*\\.await\\?[\\s\\S]*?if\\s+evidence\\.digest\\(\\)\\s*!=\\s*expected_digest\\s*\\{",
-        "terminal replay returns only a standing ended decision with verified evidence": "async\\s+fn\\s+replay_terminal\\(&self,\\s*db:\\s*Db\\)\\s*->\\s*Result<TerminalReplay>\\s*\\{[\\s\\S]*?Standing::Live\\s*\\{\\s*\\.\\.\\s*\\}\\s*=>\\s*Ok\\(TerminalReplay::NoDecision\\),\\s*Standing::Ended\\(decision\\s*@\\s*TerminalDecision::Sealed\\s*\\{\\s*evidence_digest,\\s*\\.\\.\\s*\\}\\)\\s*=>\\s*\\{\\s*let\\s+evidence\\s*=\\s*self\\.read_verified_terminal_evidence\\(db,\\s*evidence_digest\\)\\.await\\?;\\s*Ok\\(TerminalReplay::Sealed\\s*\\{\\s*decision,\\s*evidence\\s*\\}\\)\\s*\\}"
+        "the terminal receipt returns the verified evidence from its create-only register": "async fn read_verified_terminal_evidence\\([\\s\\S]*?self\\.records\\.read_terminal_evidence\\(&self\\.cell, db, end_version\\)\\.await\\?;\\s*if evidence\\.digest\\(\\) != expected_digest \\{",
+        "terminal replay returns only a standing ended decision with verified evidence": "async\\s+fn\\s+replay_terminal\\(&self,\\s*db:\\s*Db\\)\\s*->\\s*Result<TerminalReplay>\\s*\\{[\\s\\S]*?Standing::Live\\s*\\{\\s*\\.\\.\\s*\\}\\s*=>\\s*Ok\\(TerminalReplay::NoDecision\\),\\s*Standing::Ended\\(decision\\s*@\\s*TerminalDecision::Sealed\\s*\\{\\s*evidence_digest,\\s*\\.\\.\\s*\\}\\)\\s*=>\\s*\\{\\s*let\\s+evidence\\s*=\\s*self\\.read_verified_terminal_evidence\\(db,\\s*view\\.version,\\s*evidence_digest\\)\\.await\\?;\\s*Ok\\(TerminalReplay::Sealed\\s*\\{\\s*decision,\\s*evidence\\s*\\}\\)\\s*\\}"
       }
     },
     {

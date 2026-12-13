@@ -51,11 +51,13 @@ pub enum LifecycleOutcome {
         database: Db,
         successor: Uuid,
         end_position: u64,
+        end_version: u64,
     },
     TerminalSplit {
         database: Db,
         children: Vec<(Db, [u8; 32])>,
         end_position: u64,
+        end_version: u64,
     },
     /// A pool move's act on one pool: the source's `End{Moved}` at `end_position`, adopted by `to_pool`.
     Moved {

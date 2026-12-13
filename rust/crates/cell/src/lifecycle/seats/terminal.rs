@@ -39,10 +39,14 @@ impl Seats {
     pub async fn verify_terminal_children(
         &self,
         db: Db,
+        expected_version: u64,
         evidence: &TerminalSealEvidenceRecord,
         pools: &dyn crate::PoolLogs,
     ) -> Result<()> {
         let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        if observed.head.version.0 != expected_version {
+            return Err(head_moved(db, "the terminal seal's expected head moved"));
+        }
         let requested_lsn = Lsn(evidence.cut_position);
         let recorded_cut = terminal_cut_at(&observed, requested_lsn)
             .ok_or_else(|| head_moved(db, "the terminal seal's recorded cut changed"))?;

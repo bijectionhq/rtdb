@@ -20804,6 +20804,25 @@ class ShellTests(unittest.TestCase):
         for law, original, replacement in checks:
             self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
 
+    def test_terminal_contention_keeps_live_and_moved_heads_indeterminate(self):
+        conflict = (
+            "if recorded.as_ref().is_none_or(|recorded| recorded.digest() != evidence_digest) {\n"
+            "                return self.settle_terminal_seal(db, evidence_digest).await;"
+        )
+        for law, original, mutant in (
+            ("a live head leaves a contended terminal seal indeterminate",
+             "Standing::Live { .. } => Err(terminal_unsettled(db)),",
+             "Standing::Live { .. } => Err(ended(db)),"),
+            ("a conflicting terminal evidence record reopens the head",
+             conflict, conflict.replace("self.settle_terminal_seal(db, evidence_digest).await", "Err(ended(db))")),
+            ("a moved projection leaves a terminal seal indeterminate",
+             "TerminalDecision::Moved { .. } => Err(terminal_unsettled(db)),",
+             "TerminalDecision::Moved { .. } => Err(ended(db)),"),
+            ("the terminal End CAS refuses a keeper retry at a later predecessor",
+             "version.0.checked_add(1) != Some(next.version.0)", "next.version.0 < version.0"),
+        ):
+            self.check_rejected_replacements("seal-evidence", law, original, (mutant,))
+
     def test_terminal_fence_is_kept_from_the_parked_register(self):
         self.check_rejected_replacements(
             "seal-evidence", "fence-backed evidence verifies the bound checkpoint under trusted keeper identities",
@@ -21268,8 +21287,8 @@ class ShellTests(unittest.TestCase):
              "Ok(self.seats.park(db).await?.version.0)",
              ("Ok(version)",)),
             ("a local writer is parked before routing and an ended local head uses recovery",
-             "                let version = self.parked_version(db, expected_version).await?;\n                // A held head parks first",
-             ("                let version = expected_version;\n                // A held head parks first",)),
+             "                    _ => self.parked_version(db, expected_version).await?,",
+             ("                    _ => expected_version,",)),
             ("only an absent or refused register begins a new decision",
              "Some(TerminalRecord::Deciding(_)) => Begin::Busy,",
              ("Some(TerminalRecord::Deciding(_)) => Begin::Decide,",)),
@@ -25099,8 +25118,8 @@ class ShellTests(unittest.TestCase):
              "ReceiptAdmissionStep::Replay(outcome) => return Ok(outcome),",
              "ReceiptAdmissionStep::Replay(_) => {},"),
             ("a terminal seal checks admission after rereading the head",
-             "current.step(StandingEvent::End(decision.clone())).map_err(|refusal| refusal.into_anomaly())?;\n        if matches!(current, Standing::Live { service: Service::Suspending { .. } | Service::Suspended { .. }, .. }) {",
-             "current.step(StandingEvent::End(decision.clone())).map_err(|refusal| refusal.into_anomaly())?;\n        if false {"),
+             "if matches!(standing, Standing::Live { service: Service::Suspending { .. } | Service::Suspended { .. }, .. }) {",
+             "if false {"),
             ("resume clears at the verified park before waking",
              "let successor_epoch = retired_through + 1;",
              "let successor_epoch = retired_through;"),
@@ -25711,7 +25730,7 @@ class ShellTests(unittest.TestCase):
         for law, original, mutants in (
             ("a terminal seal certifies merged home history at the parked version it seals",
              "self.seats.require_parked_home_history(db, version).await?;",
-             ("let _ = version;", "self.seats.require_parked_home_history(db, expected_version).await?;")),
+             ("let _ = version;", "self.seats.require_parked_home_history(db, version + 1).await?;")),
             ("terminal certification checks the exact Cold head and refuses any outside history",
              "if head.version.0 != version || !matches!(&head.value, Head::Cold(_)) {",
              ("if head.version.0 != version {", "if !matches!(&head.value, Head::Cold(_)) {")),

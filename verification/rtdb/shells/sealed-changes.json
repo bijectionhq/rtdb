@@ -11,7 +11,7 @@
         "rust/crates/cell/src/lifecycle/node_heads.rs"
       ],
       "require": {
-        "a terminal seal certifies merged home history at the parked version it seals": "let version = self\\.parked_version\\(db, expected_version\\)\\.await\\?;[\\s\\S]*?if matches!\\(&decision, TerminalDecision::Sealed \\{ \\.\\. \\} \\| TerminalDecision::Split \\{ \\.\\. \\}\\) \\{\\s*self\\.seats\\.require_parked_home_history\\(db, version\\)\\.await\\?;\\s*\\}[\\s\\S]*?self\\.heads\\.end_parked\\(db, version, &decision\\)\\.await"
+        "a terminal seal certifies merged home history at the parked version it seals": "let\\s+version\\s*=\\s*match\\s+&decision\\s*\\{\\s*TerminalDecision::Sealed\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*TerminalDecision::Split\\s*\\{\\s*\\.\\.\\s*\\}\\s*=>\\s*expected_version,\\s*_\\s*=>\\s*self\\.parked_version\\(db,\\s*expected_version\\)\\.await\\?,\\s*\\};[\\s\\S]*?if matches!\\(&decision, TerminalDecision::Sealed \\{ \\.\\. \\} \\| TerminalDecision::Split \\{ \\.\\. \\}\\) \\{\\s*self\\.seats\\.require_parked_home_history\\(db, version\\)\\.await\\?;\\s*\\}[\\s\\S]*?self\\.heads\\.end_parked\\(db, version, &decision\\)\\.await"
       }
     },
     {

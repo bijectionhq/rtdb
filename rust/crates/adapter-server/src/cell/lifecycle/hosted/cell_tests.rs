@@ -9,8 +9,8 @@ use rtdb_cell::lifecycle::desk::{
     ActDispatcher, AllowAuthorized, CallerScope, HeadView, LifecycleAct, LifecycleDesk,
     LifecycleRead, LifecycleReadAnswer, TerminalReplay,
 };
-use rtdb_cell::records::{ControlRecords, HistoryPolicy, LifecycleOutcome, TerminalSealEvidenceRecord};
-use rtdb_cell::standing::{Standing, TerminalDecision};
+use rtdb_cell::records::{ControlRecords, HistoryPolicy, LifecycleOutcome};
+use rtdb_cell::standing::Standing;
 use rtdb_store::register::{Cell, Db, Pool, RegisterStore};
 use rtdb_value::error::Result;
 use uuid::Uuid;
@@ -42,12 +42,14 @@ impl ActDispatcher for RecordingDispatcher {
                     database: db,
                     children: evidence.split_children,
                     end_position: evidence.cut_position,
+                    end_version: 6,
                 })
             }
             LifecycleAct::SealTerminal { db, evidence, .. } => Ok(LifecycleOutcome::TerminalSealed {
                 database: db,
                 successor: evidence.successor,
                 end_position: evidence.cut_position,
+                end_version: 6,
             }),
             LifecycleAct::Suspend { identity, .. } => Ok(LifecycleOutcome::Suspended {
                 identity,
@@ -167,7 +169,7 @@ async fn drop_returns_the_recorded_erasure_deadline_and_caller_label() {
 
 #[tokio::test]
 async fn seal_terminal_split_preserves_ordered_child_digests_and_retain_for() {
-    let (api, _, _) = api_harness();
+    let (api, _, records) = api_harness();
     let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("pool-1") };
     let parent = Uuid::from_u128(10);
     let c1 = Uuid::from_u128(11);
@@ -192,27 +194,23 @@ async fn seal_terminal_split_preserves_ordered_child_digests_and_retain_for() {
         })),
     };
     let decoded = DecodedSealTerminal::try_from(&req).unwrap();
+    let db = Db(parent);
+    let cell = Cell::new("cell-1");
+    let orphan_key = records.terminal_evidence_key(&cell, db, 4).unwrap();
+    let mut orphan = decoded.evidence().clone();
+    orphan.capture_digest = [0; 32];
+    records.terminal_evidence().create(&orphan_key, &orphan).await.unwrap();
+    let winner_key = records.terminal_evidence_key(&cell, db, 5).unwrap();
+    records.terminal_evidence().create(&winner_key, decoded.evidence()).await.unwrap();
     let Done::TerminalSealed(sealed) = api.dispatch(&caller, Request::SealTerminal(decoded)).await.unwrap() else {
         panic!("expected TerminalSealed");
     };
     assert_eq!(sealed.retain_for, Some(3_600));
+    assert_eq!(sealed.capture_digest.as_ref(), &[3; 32]);
     let Some(proto::terminal_sealed::Cause::Split(split)) = sealed.cause else {
         panic!("expected Split cause");
     };
     assert_eq!(split.children.len(), 2);
     assert_eq!(split.children[0].filter_digest.as_ref(), &[1; 32]);
     assert_eq!(split.children[1].filter_digest.as_ref(), &[2; 32]);
-    let _ = TerminalSealEvidenceRecord {
-        database: Db(parent),
-        successor: Uuid::nil(),
-        cut_position: 4,
-        cut_time_micros: Some(400),
-        capture_digest: [3; 32],
-        sealed_batch: None,
-        split_children: vec![(Db(c1), [1; 32]), (Db(c2), [2; 32])],
-        split_source: None,
-        retain_for: 3_600,
-        retain_until_micros: None,
-    };
-    let _ = TerminalDecision::Dropped { end_position: 0 };
 }

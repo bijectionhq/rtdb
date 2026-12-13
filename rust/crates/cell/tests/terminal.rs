@@ -108,7 +108,7 @@ impl HeadAuthority for StubHeads {
     async fn resolve_restore_time(&self, _: Db, _: i64) -> Result<(u64, TerminalCut)> { unreachable!() }
     async fn verify_quarantine_bound(&self, _: Db, _: &QuarantineEvidenceRecord, _: &[u8]) -> Result<u64> { Ok(0) }
     async fn install_quarantine_successor(&self, _: Db, _: &QuarantineEvidenceRecord, _: &[u8], _: u64) -> Result<()> { Ok(()) }
-    async fn verify_terminal_children(&self, _: Db, _: &TerminalSealEvidenceRecord) -> Result<()> { Ok(()) }
+    async fn prepare_terminal_seal(&self, _: Db, expected_version: u64, _: &TerminalSealEvidenceRecord) -> Result<u64> { Ok(expected_version) }
     async fn recorded_restore(&self, _: Db, _: [u8; 32]) -> Result<Option<(Option<Db>, RestoreReceipt)>> { Ok(None) }
     async fn verify_discard_birth(&self, _: Db, _: &ForkDiscardTarget) -> Result<VerifiedDiscardBirth> {
         Err(Anomaly::from_code(NOT_FOUND, "missing"))
@@ -197,8 +197,8 @@ async fn terminal_retention_cannot_exceed_the_policy_cap() {
         .await
         .unwrap_err();
     assert_eq!(err.code.name, "rtdb.multi/terminal-retention");
-    let ev_key = ControlFamily::TerminalSealEvidence.key("c", &[&db.to_string()]).unwrap();
-    assert!(records.terminal_evidence().read(&ev_key).await.unwrap().is_none());
+    let prefix = ControlFamily::TerminalSealEvidence.prefix("c", &[&db.to_string()]).unwrap();
+    assert!(records.terminal_evidence().scan_page(&prefix, None, 1).await.unwrap().0.is_empty());
 }
 
 #[tokio::test]
@@ -257,6 +257,6 @@ async fn a_plain_drop_refuses_a_terminal_seal_without_creating_evidence() {
         .await
         .unwrap_err();
     assert_eq!(err.code.name, "rtdb.multi/standing-state");
-    let ev_key = ControlFamily::TerminalSealEvidence.key("c", &[&db.to_string()]).unwrap();
-    assert!(records.terminal_evidence().read(&ev_key).await.unwrap().is_none());
+    let prefix = ControlFamily::TerminalSealEvidence.prefix("c", &[&db.to_string()]).unwrap();
+    assert!(records.terminal_evidence().scan_page(&prefix, None, 1).await.unwrap().0.is_empty());
 }

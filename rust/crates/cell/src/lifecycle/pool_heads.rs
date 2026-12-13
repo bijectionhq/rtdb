@@ -29,7 +29,7 @@ use rtdb_value::error::{Anomaly, HEAD_MOVED, Result};
 use super::acts::SealOutcome;
 use crate::PoolLogs;
 use crate::decide::{AfterUnknown, QuietWindow, after_unknown_seal};
-use crate::records::{ControlFamily, ControlRecords, ForkDiscard};
+use crate::records::{ControlRecords, ForkDiscard};
 use crate::standing::{Standing, TerminalDecision};
 
 /// How many times a seal whose outcome is unknown is sent again from a head that did not move.
@@ -176,21 +176,21 @@ impl PoolHeads {
                 end_position: observed.head.value.recorded().0,
             })
         } else {
-            standing_of(&observed.head, self.sealed_evidence(db, &observed.head.value).await?)?
+            standing_of(&observed.head, self.sealed_evidence(db, &observed.head).await?)?
         };
         Ok(Some(Committed { head: observed.head, writer_epoch: observed.writer_epoch, standing }))
     }
 
-    async fn sealed_evidence(&self, db: Db, head: &Head) -> Result<Option<[u8; 32]>> {
+    async fn sealed_evidence(&self, db: Db, head: &Versioned<Head>) -> Result<Option<[u8; 32]>> {
         let needs_evidence = matches!(
-            head,
+            &head.value,
             Head::End { cause: EndCause::Terminal { memo, .. }, .. } if !memo.is_empty()
-        ) || matches!(head, Head::End { cause: EndCause::Split { .. }, .. });
+        ) || matches!(&head.value, Head::End { cause: EndCause::Split { .. }, .. });
         if !needs_evidence {
             return Ok(None);
         }
-        let key = ControlFamily::TerminalSealEvidence.key(self.cell.as_str(), &[&db.to_string()])?;
-        Ok(self.records.terminal_evidence().read(&key).await?.map(|tagged| tagged.value.digest()))
+        let evidence = self.records.read_terminal_evidence(&self.cell, db, head.version.0).await?;
+        Ok(Some(evidence.digest()))
     }
 
     /// `(version, position, standing)` of `db`'s committed head; an unborn database answers the
@@ -259,7 +259,8 @@ impl PoolHeads {
             return Err(not_parked(db));
         }
         let next = self.ending_for_decision(db, decision, committed.head.value.recorded()).await?;
-        let ended = self.seal(db, committed.head.version, next).await?;
+        let exact = matches!(decision, TerminalDecision::Sealed { .. } | TerminalDecision::Split { .. });
+        let ended = self.seal(db, committed.head.version, next, exact).await?;
         Ok(SealOutcome::Sealed { version: ended.version.0, lsn: ended.value.recorded().0, writer_epoch: committed.writer_epoch })
     }
 
@@ -290,10 +291,15 @@ impl PoolHeads {
     /// Seals `db` from `expected` to `next`. A seal Logkeeper could not settle is never answered as a
     /// refusal (API-v1 §5.3): the head is read again; a head still at `expected` is sealed again, an
     /// ending the head records is the seal landed, and any other move answers `HeadMoved`.
-    async fn seal(&self, db: Db, expected: HeadVersion, next: Next) -> Result<Versioned<Head>> {
+    async fn seal(&self, db: Db, expected: HeadVersion, next: Next, exact: bool) -> Result<Versioned<Head>> {
         let log = self.log(db);
         for _ in 0..SEAL_ATTEMPTS {
-            match log.seal(expected, next.clone()).await {
+            let result = if exact {
+                log.seal_terminal_at(expected, next.clone()).await
+            } else {
+                log.seal(expected, next.clone()).await
+            };
+            match result {
                 Ok(Sealed::Settled(head)) => return Ok(head),
                 Ok(Sealed::Hot { .. }) => {
                     return Err(Anomaly::from_code(crate::errors::SEAL, "An End seal installed a Hot head"));
@@ -302,14 +308,16 @@ impl PoolHeads {
                 Err(WriteError::Unknown(unknown)) => {
                     let observed = log.observe_head().await.map_err(log_error)?;
                     rtdb_log::checked_head(&log, &observed.head.value)?;
-                    let attempted = if observed.last_seal <= expected { observed.head.version } else { expected };
+                    let attempted = if !exact && observed.last_seal <= expected { observed.head.version } else { expected };
                     match after_unknown_seal(&next, attempted, &observed.head) {
                         AfterUnknown::Retry => {
                             tracing::debug!(target: "rtdb_multi::cell", %db, cause = ?unknown.cause,
                                 "A seal's outcome was unknown and the head did not move; sealing again");
                         }
-                        AfterUnknown::Landed => return Ok(observed.head),
-                        AfterUnknown::Moved => return Err(head_moved(db, "another seal won")),
+                        AfterUnknown::Landed if !exact || expected.0.checked_add(1) == Some(observed.head.version.0) => {
+                            return Ok(observed.head);
+                        }
+                        AfterUnknown::Landed | AfterUnknown::Moved => return Err(head_moved(db, "another seal won")),
                     }
                 }
             }

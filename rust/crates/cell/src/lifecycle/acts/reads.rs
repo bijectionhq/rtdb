@@ -6,7 +6,6 @@ use rtdb_value::error::{Anomaly, Result};
 
 use super::LifecycleActs;
 use crate::lifecycle::desk::{LifecycleRead, LifecycleReadAnswer, TerminalReplay};
-use crate::records::ControlFamily;
 use crate::standing::{Service, Standing, TerminalDecision};
 
 impl LifecycleActs {
@@ -42,11 +41,11 @@ impl LifecycleActs {
         match view.standing {
             Standing::Live { .. } => Ok(TerminalReplay::NoDecision),
             Standing::Ended(decision @ TerminalDecision::Sealed { evidence_digest, .. }) => {
-                let evidence = self.read_verified_terminal_evidence(db, evidence_digest).await?;
+                let evidence = self.read_verified_terminal_evidence(db, view.version, evidence_digest).await?;
                 Ok(TerminalReplay::Sealed { decision, evidence })
             }
             Standing::Ended(decision @ TerminalDecision::Split { evidence_digest, .. }) => {
-                let evidence = self.read_verified_terminal_evidence(db, evidence_digest).await?;
+                let evidence = self.read_verified_terminal_evidence(db, view.version, evidence_digest).await?;
                 Ok(TerminalReplay::Split { decision, evidence })
             }
             Standing::Ended(decision) => Ok(TerminalReplay::Ended(decision)),
@@ -56,18 +55,10 @@ impl LifecycleActs {
     async fn read_verified_terminal_evidence(
         &self,
         db: Db,
+        end_version: u64,
         expected_digest: [u8; 32],
     ) -> Result<crate::records::TerminalSealEvidenceRecord> {
-        let key = ControlFamily::TerminalSealEvidence.key(self.cell.as_str(), &[&db.to_string()])?;
-        let evidence = self
-            .records
-            .terminal_evidence()
-            .read(&key)
-            .await?
-            .map(|tagged| tagged.value)
-            .ok_or_else(|| {
-                Anomaly::from_code(crate::errors::TERMINAL_EVIDENCE_UNSETTLED, "The terminal decision's evidence is not readable yet; retry")
-            })?;
+        let evidence = self.records.read_terminal_evidence(&self.cell, db, end_version).await?;
         if evidence.digest() != expected_digest {
             return Err(Anomaly::from_code(crate::errors::TERMINAL_SEAL, "The terminal decision's kept evidence does not match the head's digest"));
         }

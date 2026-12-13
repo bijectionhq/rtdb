@@ -12,7 +12,7 @@ use rtdb_cell::lifecycle::desk::{
 };
 use rtdb_cell::name::DatabaseName;
 use rtdb_cell::records::{
-    Cell, ControlFamily, DatabaseClass, Db, DiscardedBirth, DropOrigin, DropRecord, ForkDiscard,
+    Cell, DatabaseClass, Db, DiscardedBirth, DropOrigin, DropRecord, ForkDiscard,
     ForkDiscardFence, ForkDiscardTarget, LifecycleOutcome, NameRecord, Pool, ReceiptKey, ScopeRef,
     ServingScope, TerminalSealEvidenceRecord,
 };
@@ -333,16 +333,16 @@ impl LifecycleApi {
                         Err(error) => Err(refusal(&error)),
                     };
                 }
-                let evidence = req.evidence;
+                let requested_digest = req.evidence.digest();
                 let (now, key) = self.receipt_key(caller, &req.retry_key);
                 let cell_req = LifecycleRequest::SealTerminal {
                     name,
                     pool: self.pool.clone(),
                     db,
-                    evidence: evidence.clone(),
+                    evidence: req.evidence,
                 };
                 match self.desk.admit(caller, &key, now, cell_req).await {
-                    Ok(outcome) => self.render_terminal_outcome(db, &outcome, &evidence).await.unwrap_or_else(|e| Err(refusal(&e))),
+                    Ok(outcome) => self.render_terminal_outcome(db, &outcome, requested_digest).await.unwrap_or_else(|e| Err(refusal(&e))),
                     Err(error) => Err(refusal(&error)),
                 }
             }
@@ -626,17 +626,19 @@ impl LifecycleApi {
         &self,
         db: Db,
         outcome: &LifecycleOutcome,
-        submitted: &TerminalSealEvidenceRecord,
+        requested_digest: [u8; 32],
     ) -> Result<Reply<Done>> {
-        let key = ControlFamily::TerminalSealEvidence.key(self.desk.cell().as_str(), &[&db.to_string()])?;
-        let stored = self.desk.records().terminal_evidence().read(&key).await?.map(|t| t.value);
-        let evidence = stored.as_ref().unwrap_or(submitted);
-        match outcome {
-            LifecycleOutcome::TerminalSealed { .. } | LifecycleOutcome::TerminalSplit { .. } => {
-                render_terminal_sealed(db, evidence).map(|reply| reply.map(Done::TerminalSealed))
+        let end_version = match outcome {
+            LifecycleOutcome::TerminalSealed { end_version, .. } | LifecycleOutcome::TerminalSplit { end_version, .. } => {
+                *end_version
             }
-            _ => Ok(Err(unavailable())),
+            _ => return Ok(Err(unavailable())),
+        };
+        let evidence = self.desk.records().read_terminal_evidence(self.desk.cell(), db, end_version).await?;
+        if evidence.digest() != requested_digest {
+            return Err(Anomaly::from_code(rtdb_cell::errors::TERMINAL_SEAL, "The terminal receipt's evidence does not match the admitted request"));
         }
+        render_terminal_sealed(db, &evidence).map(|reply| reply.map(Done::TerminalSealed))
     }
 }
 

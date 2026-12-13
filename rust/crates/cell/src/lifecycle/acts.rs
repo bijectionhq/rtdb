@@ -188,7 +188,6 @@ pub enum VerifiedDiscardBirth {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PostSealRecord {
     DropEvidence(DropRecord),
-    TerminalSealEvidence(TerminalSealEvidenceRecord),
     QuarantineEvidence(QuarantineEvidenceRecord),
     /// What the seal makes of the pool name: written after the seal, so a name never binds a database before its
     /// birth or past its `End`.
@@ -273,9 +272,9 @@ pub trait HeadAuthority: Send + Sync {
         seal: &[u8],
         verified_through: u64,
     ) -> Result<()>;
-    /// Verifies that the successor or ordered filtered split children named in `evidence` were
-    /// directly forked from `db` (or `evidence.split_source`) at the exact cut and filter digests.
-    async fn verify_terminal_children(&self, db: Db, evidence: &TerminalSealEvidenceRecord) -> Result<()>;
+    /// Verifies terminal evidence and returns the exact Cold head version it is prepared against,
+    /// parking a held writer first if necessary.
+    async fn prepare_terminal_seal(&self, db: Db, expected_version: u64, evidence: &TerminalSealEvidenceRecord) -> Result<u64>;
     /// Reads the recorded restore receipt (including its cut proof and marker seal) for `retry_digest`,
     /// if storage already recorded that restore for `db`.
     async fn recorded_restore(&self, db: Db, retry_digest: [u8; 32]) -> Result<Option<(Option<Db>, RestoreReceipt)>>;
@@ -443,10 +442,6 @@ impl LifecycleActs {
                 PostSealRecord::DropEvidence(ev) => {
                     let key = ControlFamily::DropEvidence.key(self.pool.as_str(), &[&db.to_string()])?;
                     let _ = self.records.drops().create(&key, &ev).await?;
-                }
-                PostSealRecord::TerminalSealEvidence(ev) => {
-                    let key = ControlFamily::TerminalSealEvidence.key(self.cell.as_str(), &[&db.to_string()])?;
-                    let _ = self.records.terminal_evidence().create(&key, &ev).await?;
                 }
                 PostSealRecord::QuarantineEvidence(ev) => {
                     let key = ControlFamily::QuarantineEvidence.key(self.cell.as_str(), &[&db.to_string()])?;
@@ -865,8 +860,8 @@ mod tests {
             Ok((*self.writer_epoch_seen.lock(), TerminalCut { position: 7, time_micros: Some(as_of_micros) }))
         }
 
-        async fn verify_terminal_children(&self, _db: Db, _evidence: &TerminalSealEvidenceRecord) -> Result<()> {
-            Ok(())
+        async fn prepare_terminal_seal(&self, _db: Db, expected_version: u64, _evidence: &TerminalSealEvidenceRecord) -> Result<u64> {
+            Ok(expected_version)
         }
 
         async fn recorded_restore(&self, _db: Db, _retry_digest: [u8; 32]) -> Result<Option<(Option<Db>, RestoreReceipt)>> {
@@ -1438,43 +1433,31 @@ mod tests {
         let quarantine = quarantine_evidence(db);
         let (trace, acts, records) = quarantined_harness(&quarantine).await;
         *trace.verified_bound.lock() = Some(10);
-        let evidence = TerminalSealEvidenceRecord {
-            database: db,
-            successor: Uuid::from_u128(51),
-            cut_position: 10,
-            cut_time_micros: None,
-            capture_digest: [7; 32],
-            sealed_batch: None,
-            split_children: Vec::new(),
-            split_source: None,
-            retain_for: 0,
-            retain_until_micros: None,
-        };
-        let key = ControlFamily::TerminalSealEvidence.key("c1", &[&db.to_string()]).unwrap();
+        let evidence = terminal_evidence(db);
+        let cell = Cell::new("c1");
+        let prefix = ControlFamily::TerminalSealEvidence.prefix(cell.as_str(), &[&db.to_string()]).unwrap();
 
         let refused = acts.act(LifecycleAct::SealTerminal { name: name("orders"), db, evidence: evidence.clone() }).await.unwrap_err();
         assert_eq!(refused.code, crate::standing::StandingRefusal::Quarantined.into_anomaly().code);
-        assert!(records.terminal_evidence().read(&key).await.unwrap().is_none(), "a refused plan writes no evidence");
+        assert!(records.terminal_evidence().scan_page(&prefix, None, 1).await.unwrap().0.is_empty());
         assert!(trace.events.lock().is_empty());
 
         acts.act(LifecycleAct::ClearQuarantine { name: name("orders"), db, seal: quarantine.held.clone().unwrap() }).await.unwrap();
         trace.events.lock().clear();
+        let predecessor = trace.standing.lock().0;
         let sealed = acts.act(LifecycleAct::SealTerminal { name: name("orders"), db, evidence: evidence.clone() }).await.unwrap();
-        assert_eq!(sealed, LifecycleOutcome::TerminalSealed { database: db, successor: evidence.successor, end_position: 10 });
-        assert_eq!(records.terminal_evidence().read(&key).await.unwrap().unwrap().value, evidence);
+        assert_eq!(sealed, LifecycleOutcome::TerminalSealed {
+            database: db, successor: evidence.successor, end_position: 10, end_version: predecessor + 1,
+        });
+        assert_eq!(records.read_terminal_evidence(&cell, db, predecessor + 1).await.unwrap(), evidence);
         let Standing::Ended(TerminalDecision::Sealed { evidence_digest, .. }) = trace.standing.lock().2.clone() else {
             panic!("the End carries the terminal decision");
         };
         assert_eq!(evidence_digest, evidence.digest());
     }
 
-    #[tokio::test]
-    async fn racing_terminal_seals_are_indeterminate_when_the_head_stays_live() {
-        let (trace, acts, records, _) = harness((4, 10, Standing::default()));
-        let gate = Arc::new(TerminalCasGate::default());
-        *trace.terminal_cas_gate.lock() = Some(Arc::clone(&gate));
-        let db = Db(Uuid::from_u128(50));
-        let first = TerminalSealEvidenceRecord {
+    fn terminal_evidence(db: Db) -> TerminalSealEvidenceRecord {
+        TerminalSealEvidenceRecord {
             database: db,
             successor: Uuid::from_u128(51),
             cut_position: 10,
@@ -1485,22 +1468,67 @@ mod tests {
             split_source: None,
             retain_for: 0,
             retain_until_micros: None,
-        };
-        let second = TerminalSealEvidenceRecord { cut_position: 11, successor: Uuid::from_u128(52), ..first.clone() };
+        }
+    }
 
-        let (first_result, second_result) = tokio::join!(acts.seal_terminal(db, first.clone()), async {
+    #[tokio::test]
+    async fn a_lost_terminal_end_does_not_block_a_seal_at_a_later_head() {
+        let (trace, acts, records, _) = harness((4, 10, Standing::default()));
+        let gate = Arc::new(TerminalCasGate::default());
+        *trace.terminal_cas_gate.lock() = Some(Arc::clone(&gate));
+        let db = Db(Uuid::from_u128(50));
+        let first = terminal_evidence(db);
+        let second = TerminalSealEvidenceRecord { cut_position: 11, successor: Uuid::from_u128(52), ..first.clone() };
+        let cell = Cell::new("c1");
+        let first_key = records.terminal_evidence_key(&cell, db, 4).unwrap();
+
+        let (first_result, ()) = tokio::join!(acts.seal_terminal(db, first.clone()), async {
             gate.reached.notified().await;
+            assert_eq!(records.terminal_evidence().read(&first_key).await.unwrap().unwrap().value, first);
             *trace.standing.lock() = (5, 11, Standing::default());
-            let result = acts.seal_terminal(db, second).await;
             gate.proceed.notify_one();
-            result
         });
 
         assert_eq!(first_result.unwrap_err().code, rtdb_log::errors::LOG_UNKNOWN);
-        assert_eq!(second_result.unwrap_err().code, rtdb_log::errors::LOG_UNKNOWN);
         assert_eq!(*trace.standing.lock(), (5, 11, Standing::default()));
-        let key = ControlFamily::TerminalSealEvidence.key("c1", &[&db.to_string()]).unwrap();
-        assert_eq!(records.terminal_evidence().read(&key).await.unwrap().unwrap().value, first);
+        let sealed = acts.seal_terminal(db, second.clone()).await.unwrap();
+        assert_eq!(sealed, LifecycleOutcome::TerminalSealed {
+            database: db, successor: second.successor, end_position: 11, end_version: 6,
+        });
+        assert_eq!(acts.seal_terminal(db, second.clone()).await.unwrap(), sealed);
+        assert_eq!(records.terminal_evidence().read(&first_key).await.unwrap().unwrap().value, first);
+        let replayed = acts.read(crate::lifecycle::desk::LifecycleRead::ReplayTerminal { db }).await.unwrap();
+        assert_eq!(replayed, crate::lifecycle::desk::LifecycleReadAnswer::Terminal(
+            crate::lifecycle::desk::TerminalReplay::Sealed {
+                decision: TerminalDecision::Sealed {
+                    successor: second.successor, capture_digest: second.capture_digest,
+                    end_position: 11, evidence_digest: second.digest(),
+                },
+                evidence: second,
+            },
+        ));
+    }
+
+    #[tokio::test]
+    async fn competing_evidence_at_a_live_head_is_indeterminate() {
+        let (trace, acts, records, _) = harness((4, 10, Standing::default()));
+        let db = Db(Uuid::from_u128(50));
+        let first = terminal_evidence(db);
+        let key = records.terminal_evidence_key(&Cell::new("c1"), db, 4).unwrap();
+        records.terminal_evidence().create(&key, &first).await.unwrap();
+        let competitor = TerminalSealEvidenceRecord { successor: Uuid::from_u128(52), ..first };
+
+        assert_eq!(acts.seal_terminal(db, competitor).await.unwrap_err().code, rtdb_log::errors::LOG_UNKNOWN);
+        assert_eq!(*trace.standing.lock(), (4, 10, Standing::default()));
+    }
+
+    #[tokio::test]
+    async fn a_moved_projection_is_indeterminate_for_terminal_seal() {
+        let moved = Standing::Ended(TerminalDecision::Moved { to_pool: "p2".into(), end_position: 10 });
+        let (_, acts, _, _) = harness((4, 10, moved));
+        let db = Db(Uuid::from_u128(50));
+
+        assert_eq!(acts.seal_terminal(db, terminal_evidence(db)).await.unwrap_err().code, rtdb_log::errors::LOG_UNKNOWN);
     }
 
     #[tokio::test]

@@ -106,7 +106,7 @@
         "rust/crates/cell/src/lifecycle/acts/reads.rs"
       ],
       "require": {
-        "replay reads the recorded decision": "async\\s+fn\\s+replay_terminal\\(&self,\\s+db:\\s+Db\\)\\s+->\\s+Result<TerminalReplay>\\s+\\{[\\s\\S]*?Standing::Live\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+Ok\\(TerminalReplay::NoDecision\\),[\\s\\S]*?self\\.read_verified_terminal_evidence\\(db,\\s+evidence_digest\\)\\.await\\?"
+        "replay reads the recorded decision": "async\\s+fn\\s+replay_terminal\\(&self,\\s+db:\\s+Db\\)\\s+->\\s+Result<TerminalReplay>\\s+\\{[\\s\\S]*?Standing::Live\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+Ok\\(TerminalReplay::NoDecision\\),[\\s\\S]*?self\\.read_verified_terminal_evidence\\(db,\\s+view\\.version,\\s+evidence_digest\\)\\.await\\?"
       }
     },
     {

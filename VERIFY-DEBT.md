@@ -6276,7 +6276,12 @@ Implementation only under owner items 31 and 33. The following commands and reca
   Check an interrupted floor raise, a pending placement that refuses park, a remote merge and Home's handback, and restoration across an earlier restore or birth marker.
 ## Live D18 lifecycle settlement
 
-- R3. Run `cargo test --locked -p rtdb-cell --lib racing_terminal_seals_are_indeterminate_when_the_head_stays_live` and `cargo test --locked -p rtdb-cell --lib terminal_seal_writes_its_evidence_before_the_end_it_references_and_is_refused_while_quarantined` from `rust/` during final qualification.
+- R3. Run `cargo test --locked -p rtdb-cell --lib a_lost_terminal_end_does_not_block_a_seal_at_a_later_head`, `cargo test --locked -p rtdb-cell --lib competing_evidence_at_a_live_head_is_indeterminate`, `cargo test --locked -p rtdb-cell --lib a_moved_projection_is_indeterminate_for_terminal_seal`, and `cargo test --locked -p rtdb-cell --lib terminal_seal_writes_its_evidence_before_the_end_it_references_and_is_refused_while_quarantined` during final qualification.
+  Run `cargo test --locked -p rtdb-cell --test terminal`, `cargo test --locked -p rtdb-cell --test lifecycle_cutover terminal`, `cargo test --locked -p rtdb-host --features hosted --test cell a_terminal_seal`, and `cargo test --locked -p rtdb-adapter-server --lib seal_terminal_split_preserves_ordered_child_digests_and_retain_for`.
+  Run `cargo test --locked -p rtdb-log --lib a_terminal_end_rejects_a_keeper_retry_over_a_newer_annex`.
+  The private cutover requires an inventory of legacy database-only evidence and replayable terminal receipts before activation.
+  For any retained winner, its verified committed End identifies the predecessor key and the receipt's End version.
+  A legacy staged record alone provides no evidence of a committed End.
 - R5. Run `cargo test --locked -p rtdb-cell --test lifecycle_cutover an_applied_restore_replays_its_unfinished_receipt_after_suspension` and `cargo test --locked -p rtdb-cell --test lifecycle_cutover restore_returns_cut_proof_receipt_handles_at_head_and_refuses_while_suspended` from `rust/` during final qualification.
   Run `cargo test --locked -p rtdb-host --features hosted --test cell a_suspended_parent_replays_a_prepared_fork_and_refuses_a_fresh_fork` for both new-fork entry points and the prepared-fork replay.
 ### Revision R A1 catalog format 29

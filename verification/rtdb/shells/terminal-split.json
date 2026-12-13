@@ -22,7 +22,7 @@
         "rust/crates/cell/src/lifecycle/acts/reads.rs"
       ],
       "require": {
-        "replay addresses the decision register by database id": "async\\s+fn\\s+replay_terminal\\(&self,\\s+db:\\s+Db\\)\\s+->\\s+Result<TerminalReplay>\\s+\\{[\\s\\S]*?Standing::Ended\\(decision\\s+@\\s+TerminalDecision::Split\\s+\\{\\s+evidence_digest,\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+\\{\\s*let\\s+evidence\\s+=\\s+self\\.read_verified_terminal_evidence\\(db,\\s+evidence_digest\\)\\.await\\?;\\s*Ok\\(TerminalReplay::Split\\s+\\{\\s+decision,\\s+evidence\\s+\\}\\)[\\s\\S]*?ControlFamily::TerminalSealEvidence\\.key\\(self\\.cell\\.as_str\\(\\),\\s+&\\[&db\\.to_string\\(\\)\\]\\)\\?"
+        "split replay addresses the evidence by database and committed head version": "async\\s+fn\\s+replay_terminal\\(&self,\\s+db:\\s+Db\\)\\s+->\\s+Result<TerminalReplay>\\s+\\{[\\s\\S]*?Standing::Ended\\(decision\\s+@\\s+TerminalDecision::Split\\s+\\{\\s+evidence_digest,\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+\\{\\s*let\\s+evidence\\s+=\\s+self\\.read_verified_terminal_evidence\\(db,\\s+view\\.version,\\s+evidence_digest\\)\\.await\\?;\\s*Ok\\(TerminalReplay::Split\\s+\\{\\s+decision,\\s+evidence\\s+\\}\\)"
       }
     },
     {
