@@ -9463,7 +9463,7 @@ class ShellTests(unittest.TestCase):
              "Ok(()) if request.hold_units().is_some() =>\n                    shard_ordinary(database, ShardRequest::Granted { transact: request, expiry }, reply).await,",
              "Ok(()) if request.hold_units().is_some() => drop(reply),"),
             ("a serving grant names home's writer epoch, is admitted by the register, and is refused once the witnessed upper bound reaches its expiry",
-             "if core.keeper_time().await?.upper() >= expiry {", "if core.keeper_time().await?.lower() >= expiry {"),
+             "?.upper() >= expiry {", "?.lower() >= expiry {"),
             ("an ungranted adapter submission must name home's writer epoch", "if epoch != home_epoch {", "if false {"),
             ("a write whose not_before the window instant has not reached is not yet, with no decision",
              "crate::decide::check_not_before(not_before, now)\n    {", "crate::decide::check_not_before(not_before, Timestamp::MAX)\n    {"),
@@ -14285,17 +14285,17 @@ class ShellTests(unittest.TestCase):
 
     def test_no_shard_decision_reads_a_wall_clock(self):
         shell = "shard-clock"
-        witnessed = "if core.keeper_time().await?.upper() >= expiry {"
+        witnessed = "if core.keeper_time().await.map_err(Anomaly::with_prior_use_unknown)?.upper() >= expiry {"
         self.check_forbidden_replacements(
             shell, "no shard decision reads a wall clock", witnessed,
             ("if Timestamp(self.options.wall.now().as_micros()) >= expiry {",
-             "if self.options.wall.now() >= std::time::SystemTime::UNIX_EPOCH && core.keeper_time().await?.upper() >= expiry {"),
+             "if self.options.wall.now() >= std::time::SystemTime::UNIX_EPOCH && " + witnessed.removeprefix("if ")),
         )
         self.check_rejected_replacements(
             shell, "a shard grant is refused once the keepers' witnessed upper bound reaches its expiry", witnessed,
             ("if Timestamp(self.options.wall.now().as_micros()) >= expiry {",
              "if core.keeper_time().await?.lower() >= expiry {",
-             "if core.keeper_time().await?.upper() > expiry {"),
+             witnessed.replace(">=", ">")),
         )
 
     def test_the_shard_v2_model_laws_bind_to_their_checkers(self):
@@ -16789,6 +16789,37 @@ class ShellTests(unittest.TestCase):
              ("StoredReceipt::decode(&row.encoded, Place::Home, reads.record_facts())",)),
         ):
             self.check_rejected_replacements("anchored-receipts", law, original, mutants)
+
+    def test_placed_write_refusals_preserve_prior_use(self):
+        lookup = "    if let Some(receipt) = retained_adapter_receipt(core, &transact).await? {"
+        self.check_rejected_replacements(
+            "anchored-receipts", "typed retries answer retained receipts before fresh placement (receipt anchor ruling)", lookup,
+            ("    if grant.is_none() && epoch != core.home_writer_epoch()? {\n"
+             "        return Err(rtdb_writer::adapter_submit::fenced(None));\n    }\n" + lookup,),
+        )
+        grant_law = "a serving grant names home's writer epoch, is admitted by the register, and is refused once the witnessed upper bound reaches its expiry"
+        scope = "core.require_scope_admitting(epoch, None, kind).await"
+        expiry = '"The workload grant expired before the writer decision")'
+        fenced = "rtdb_writer::adapter_submit::fenced(Some(home_epoch))"
+        seat = "require_epoch(writer.epoch(), seat)"
+        moved = '        .with_context("shard", owner.0.into())'
+        terminal = "AnchoredRequest::InternalTransact { .. } => error"
+        unrouted = 'format!("Shard {} owns the request\'s place, and no writer of it runs here", shard.0))'
+        for shell, law, original, mutant in (
+            ("write-kinds", grant_law, scope + ".map_err(Anomaly::with_prior_use_unknown)?;", scope + "?;"),
+            ("write-kinds", grant_law, expiry + ".with_prior_use_unknown());", expiry + ");"),
+            ("write-kinds", "an ungranted adapter submission must name home's writer epoch",
+             fenced + ".with_prior_use_unknown()", fenced),
+            ("write-kinds", "a grant that expires before owner lookup leaves prior use unknown (F1)",
+             expiry + ".with_prior_use_unknown()),", expiry + "),"),
+            ("write-kinds", "a moved owner leaves prior use unknown (F1)", moved + "\n        .with_prior_use_unknown()", moved),
+            ("shard-lanes", "an unrouted write leaves prior use unknown (F1)", unrouted + ".with_prior_use_unknown()", unrouted),
+            ("shard-remote-run", "a stale forwarded write seat leaves prior use unknown (F1)",
+             seat + ".map_err(Anomaly::with_prior_use_unknown)?;", seat + "?;"),
+            ("shard-remote-run", "a final moved reply leaves prior use unknown for seated writes (F1)",
+             terminal + ".with_prior_use_unknown(),", terminal + ","),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
 
     def test_anchored_receipts_are_read_where_they_are_written(self):
         shell = "anchored-receipts"

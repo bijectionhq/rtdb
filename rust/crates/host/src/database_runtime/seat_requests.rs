@@ -37,7 +37,13 @@ impl AnchorRouter for SeatRequests {
         }).await?;
         match reply {
             SeatReply::Answered(receipt) => Ok(receipt),
-            SeatReply::Moved { .. } => Err(Anomaly::from_code(moved_kind().code(), "The shard seat changed while routing the request")),
+            SeatReply::Moved { .. } => {
+                let error = Anomaly::from_code(moved_kind().code(), "The shard seat changed while routing the request");
+                Err(match request {
+                    AnchoredRequest::Status { .. } => error,
+                    AnchoredRequest::Transact { .. } | AnchoredRequest::InternalTransact { .. } => error.with_prior_use_unknown(),
+                })
+            }
         }
     }
 }

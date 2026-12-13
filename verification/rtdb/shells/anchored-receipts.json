@@ -136,7 +136,7 @@
         "rust/crates/shard/src/multi/sharded/submission.rs"
       ],
       "require": {
-        "typed retries answer retained receipts before fresh placement (receipt anchor ruling)": "if let Some\\(receipt\\) = retained_adapter_receipt\\(core, &transact\\)\\.await\\? \\{\\s*return Ok\\(AdapterOrder::Retained\\(receipt\\)\\);\\s*\\}\\s*let transact = anchor_typed\\(core, transact\\)\\?;",
+        "typed retries answer retained receipts before fresh placement (receipt anchor ruling)": "fn shard_adapter\\([^)]*\\)\\s*->\\s*Result<AdapterOrder>\\s*\\{\\s*if let Some\\(receipt\\) = retained_adapter_receipt\\(core, &transact\\)\\.await\\? \\{\\s*return Ok\\(AdapterOrder::Retained\\(receipt\\)\\);\\s*\\}\\s*match &grant \\{[\\s\\S]*?let transact = anchor_typed\\(core, transact\\)\\?;",
         "pre-Place decisions keep their Home receipt and placed retries search stored identities (receipt anchor ruling)": "if let Some\\(receipt\\) = receipt_at\\(core, &owner\\.head, request, Place::Home\\)\\.await\\? \\{\\s*return Ok\\(Some\\(receipt\\)\\);\\s*\\}[\\s\\S]*?let anchors = stored_receipt_anchors\\(&owner\\.head, &buffers, namespace, &request\\.key, owner\\.head\\.cut\\(\\), &mut admission\\)\\.await\\?;[\\s\\S]*?receipt_at\\(core, &owner\\.head, request, anchor\\)"
       }
     },

@@ -83,8 +83,20 @@
         "rust/crates/shard/src/multi/sharded/submission.rs"
       ],
       "require": {
-        "a serving grant names home's writer epoch, is admitted by the register, and is refused once the witnessed upper bound reaches its expiry": "async\\s+fn\\s+shard_granted\\([^)]*\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*core\\.home_writer_epoch\\(\\)\\?;\\s*core\\.require_scope_admitting\\(epoch,\\s*None,\\s*kind\\)\\.await\\?;\\s*if\\s+core\\.keeper_time\\(\\)\\.await\\?\\.upper\\(\\)\\s*>=\\s*expiry\\s*\\{",
-        "an ungranted adapter submission must name home's writer epoch": "let\\s+home_epoch\\s*=\\s*core\\.home_writer_epoch\\(\\)\\?;\\s*if\\s+epoch\\s*!=\\s*home_epoch\\s*\\{\\s*return\\s+Err\\(rtdb_writer::adapter_submit::fenced\\(Some\\(home_epoch\\)\\)\\);"
+        "a serving grant names home's writer epoch, is admitted by the register, and is refused once the witnessed upper bound reaches its expiry": "async\\s+fn\\s+shard_granted\\([^)]*\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*core\\.home_writer_epoch\\(\\)\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*core\\.require_scope_admitting\\(epoch,\\s*None,\\s*kind\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*if\\s+core\\.keeper_time\\(\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?\\.upper\\(\\)\\s*>=\\s*expiry\\s*\\{\\s*return Err\\(Anomaly::from_code\\(rtdb_writer::errors::WORKLOAD_GRANT,\\s*\"[^\"]*\"\\)\\.with_prior_use_unknown\\(\\)\\);",
+        "an ungranted adapter submission must name home's writer epoch": "let\\s+home_epoch\\s*=\\s*core\\.home_writer_epoch\\(\\)\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*if\\s+epoch\\s*!=\\s*home_epoch\\s*\\{\\s*return\\s+Err\\(rtdb_writer::adapter_submit::fenced\\(Some\\(home_epoch\\)\\)\\.with_prior_use_unknown\\(\\)\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/shard/src/owner/writer/entry.rs"],
+      "require": {
+        "a grant that expires before owner lookup leaves prior use unknown (F1)": "Self::Granted \\{ expiry \\} if now >= \\*expiry => Err\\(Anomaly::from_code\\(rtdb_writer::errors::WORKLOAD_GRANT,\\s*\"[^\"]*\"\\)\\.with_prior_use_unknown\\(\\)\\),"
+      }
+    },
+    {
+      "paths": ["rust/crates/shard/src/owner/port.rs"],
+      "require": {
+        "a moved owner leaves prior use unknown (F1)": "fn moved\\(placement: Version, owner: ShardId\\) -> Anomaly \\{\\s*Anomaly::from_code\\(crate::errors::SHARD_MOVED, [^\n]*\\)\\s*\\.with_context\\(\"placement\", placement\\.0\\.into\\(\\)\\)\\s*\\.with_context\\(\"shard\", owner\\.0\\.into\\(\\)\\)\\s*\\.with_prior_use_unknown\\(\\)"
       }
     },
     {

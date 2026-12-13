@@ -2438,6 +2438,11 @@ entity PendingOwnerHistoryHold {
 
 -- The shard runtime routes a session's bound read places and the first place of a write from the same captured placement.
 
+-- pc-d2 F1 (SHARD-v2 §1 and §7): a placed typed retry compares the retained receipt at its recorded anchor before admitting a fresh epoch or grant.
+-- Fresh work requires the current Home epoch and any supplied workload grant must outlive the decision.
+-- An epoch, grant scope, or grant expiry refusal before fresh ordering leaves prior use of the key unknown.
+-- A write turned away by an owner or a forwarded seat during movement likewise leaves prior use unknown, including when a redirect cannot reach the owner.
+
 -- The installed shard runtime supplies the independent owner databases an erase reaches and the placement of its follow-up dues.
 -- Collection requires current epoch evidence for every known owner and every owner listed by the checkpoint.
 -- The installed shard codec supplies those epochs and the erase family's independent stream identities.

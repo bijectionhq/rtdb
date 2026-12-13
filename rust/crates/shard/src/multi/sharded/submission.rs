@@ -82,11 +82,11 @@ pub(super) async fn shard_seal(core: &mut WriterCore, receipt: Receipt) -> Resul
 pub(super) async fn shard_granted(
     core: &WriterCore, epoch: u64, expiry: rtdb_value::timestamp::Timestamp, kind: rtdb_tx::request::RequestKind,
 ) -> Result<()> {
-    core.home_writer_epoch()?;
-    core.require_scope_admitting(epoch, None, kind).await?;
-    if core.keeper_time().await?.upper() >= expiry {
+    core.home_writer_epoch().map_err(Anomaly::with_prior_use_unknown)?;
+    core.require_scope_admitting(epoch, None, kind).await.map_err(Anomaly::with_prior_use_unknown)?;
+    if core.keeper_time().await.map_err(Anomaly::with_prior_use_unknown)?.upper() >= expiry {
         return Err(Anomaly::from_code(rtdb_writer::errors::WORKLOAD_GRANT,
-            "The workload grant expired before the writer decision"));
+            "The workload grant expired before the writer decision").with_prior_use_unknown());
     }
     Ok(())
 }
@@ -100,22 +100,22 @@ pub(in crate::multi) enum AdapterOrder {
 pub(in crate::multi) async fn shard_adapter(
     core: &WriterCore, epoch: u64, transact: GuardedWrite, grant: Option<rtdb_typed::submit::SubmitGrant>,
 ) -> Result<AdapterOrder> {
-    let transact = core.erasure().admit_erase_ancestry(&transact).await?;
+    if let Some(receipt) = retained_adapter_receipt(core, &transact).await? {
+        return Ok(AdapterOrder::Retained(receipt));
+    }
     match &grant {
         Some(grant) => {
             let kind = rtdb_writer::writer::granted_kind(&transact, grant.erases);
             shard_granted(core, epoch, grant.expiry, kind).await?;
         }
         None => {
-            let home_epoch = core.home_writer_epoch()?;
+            let home_epoch = core.home_writer_epoch().map_err(Anomaly::with_prior_use_unknown)?;
             if epoch != home_epoch {
-                return Err(rtdb_writer::adapter_submit::fenced(Some(home_epoch)));
+                return Err(rtdb_writer::adapter_submit::fenced(Some(home_epoch)).with_prior_use_unknown());
             }
         }
     }
-    if let Some(receipt) = retained_adapter_receipt(core, &transact).await? {
-        return Ok(AdapterOrder::Retained(receipt));
-    }
+    let transact = core.erasure().admit_erase_ancestry(&transact).await?;
     let transact = anchor_typed(core, transact)?;
     let transact = if transact.adapter_submit().is_some_and(|(_, submit)| submit.has_issued_fence_writes()) {
         let home = core.sharded().and_then(Sharded::home_head)

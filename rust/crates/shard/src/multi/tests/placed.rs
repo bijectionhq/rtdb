@@ -192,6 +192,7 @@ async fn a_stale_route_of_a_placed_typed_submission_answers_moved() {
     let error = home.run(std::slice::from_ref(&request)).await.remove(0).unwrap_err();
     assert!(is_moved(&error), "{error:?}");
     assert!(error.is(&Kind::Conflict(ConflictKind::ShardMoved)));
+    assert_eq!(error.effect(), rtdb_value::error::OutcomeEffect::MayHaveApplied);
 }
 
 #[tokio::test]

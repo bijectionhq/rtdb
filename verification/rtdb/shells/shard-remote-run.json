@@ -164,7 +164,8 @@
         "rust/crates/cell/src/shard_node/forwarded.rs"
       ],
       "require": {
-        "the forwarded operation must pass seated admission before obtaining its writer": "match self\\.admit_forwarded\\(database, seat, place\\)\\.await\\?\\s*\\{\\s*SeatReply::Moved \\{ placement \\} => return Ok\\(SeatReply::Moved \\{ placement \\}\\),\\s*SeatReply::Answered\\(\\(\\)\\) => \\{\\}\\s*\\}\\s*let Some\\(writer\\) = self\\.shards\\.handle"
+        "the forwarded operation must pass seated admission before obtaining its writer": "match self\\.admit_forwarded\\(database, seat, place\\)\\.await\\?\\s*\\{\\s*SeatReply::Moved \\{ placement \\} => return Ok\\(SeatReply::Moved \\{ placement \\}\\),\\s*SeatReply::Answered\\(\\(\\)\\) => \\{\\}\\s*\\}\\s*let Some\\(writer\\) = self\\.shards\\.handle",
+        "a stale forwarded write seat leaves prior use unknown (F1)": "require_epoch\\(writer\\.epoch\\(\\), seat\\)\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*writer\\.run\\(\\&\\[request\\]\\)"
       }
     },
     {
@@ -172,7 +173,8 @@
         "rust/crates/host/src/database_runtime/seat_requests.rs"
       ],
       "require": {
-        "request-aware ingress uses the seat router and the authenticated dial": "self\\.ingress\\.forward_by_hint\\(pool, database, place\\.anchor_cell\\(\\),[\\s\\S]*?self\\.dialer\\.forward_seat\\(&route\\.pool, &member, database, seat, place, request,"
+        "request-aware ingress uses the seat router and the authenticated dial": "self\\.ingress\\.forward_by_hint\\(pool, database, place\\.anchor_cell\\(\\),[\\s\\S]*?self\\.dialer\\.forward_seat\\(&route\\.pool, &member, database, seat, place, request,",
+        "a final moved reply leaves prior use unknown for seated writes (F1)": "SeatReply::Moved \\{ \\.\\. \\} => \\{\\s*let error = Anomaly::from_code\\(moved_kind\\(\\)\\.code\\(\\), [^\n]*\\);\\s*Err\\(match request \\{\\s*AnchoredRequest::Status \\{ \\.\\. \\} => error,\\s*AnchoredRequest::Transact \\{ \\.\\. \\} \\| AnchoredRequest::InternalTransact \\{ \\.\\. \\} => error\\.with_prior_use_unknown\\(\\),"
       }
     }
   ]

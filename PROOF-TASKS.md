@@ -6143,3 +6143,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Preserve the Place boundary and bind the carried birth certificate to the parent's cut and incarnation when issuer selection uses the authenticated runtime.
 - maps-to: SHARD-v2 R79 §3.3 and §6, SHARD decisions 3 and 12.
 - mutation-controls: Bypass the selected lifecycle, reuse a roster taken before Mark, or take an independently supplied retained roster.
+
+## pc-d2 F1 placed write admission
+
+- status: todo
+- files: `rust/crates/shard/src/multi/sharded/submission.rs`, `rust/crates/shard/src/owner/{port.rs,writer/entry.rs}`, `rust/crates/cell/src/shard_node/forwarded.rs`, `rust/crates/host/src/database_runtime/seat_requests.rs`, `verification/rtdb/RTDB/Multi/WriteKinds.lean`.
+- obligation: Replay a matching retained placed Submit before Home epoch or grant admission, and preserve uncertainty about prior use when an admission or seat check turns a keyed write away before the owner's decision.
+- maps-to: `spec/shard.allium`, pc-d2 F1 and SHARD-v2 §1 and §7.
+- mutation-controls: Move epoch admission before receipt lookup or remove the prior-use marker from the stale epoch, expired grant or moved-seat refusal.

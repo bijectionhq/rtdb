@@ -189,7 +189,7 @@ impl Routes {
         };
         if let Some(job) = unrouted {
             job.reply.send(Err(Anomaly::from_code(crate::errors::SHARD_MOVED_UNROUTED,
-                format!("Shard {} owns the request's place, and no writer of it runs here", shard.0))));
+                format!("Shard {} owns the request's place, and no writer of it runs here", shard.0)).with_prior_use_unknown()));
         }
     }
 

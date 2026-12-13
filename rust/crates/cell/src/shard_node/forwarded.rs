@@ -135,7 +135,7 @@ impl NodeShards {
         };
         let transact = async |writer: ShardHandle, request| {
             writer.with_writer(move |writer| Box::pin(async move {
-                require_epoch(writer.epoch(), seat)?;
+                require_epoch(writer.epoch(), seat).map_err(Anomaly::with_prior_use_unknown)?;
                 writer.run(&[request]).await.pop().ok_or_else(writer_unavailable)?
             })).await?
         };

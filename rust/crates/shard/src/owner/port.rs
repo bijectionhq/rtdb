@@ -111,6 +111,7 @@ pub(crate) fn moved(placement: Version, owner: ShardId) -> Anomaly {
     Anomaly::from_code(crate::errors::SHARD_MOVED, "The place belongs to another shard")
         .with_context("placement", placement.0.into())
         .with_context("shard", owner.0.into())
+        .with_prior_use_unknown()
 }
 
 pub(crate) fn misrouted(placement: Version, owner: ShardId) -> Anomaly {

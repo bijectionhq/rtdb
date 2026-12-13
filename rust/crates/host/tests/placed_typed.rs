@@ -127,6 +127,65 @@ async fn a_placed_typed_table_is_read_by_point_scan_and_rank_across_its_owners()
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_placed_submit_replays_after_home_handoff_and_fences_only_a_miss() {
+    use rtdb_value::{coord::{DatabaseId, LogId}, error::OutcomeEffect, place::row_key};
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = HostedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let id = Uuid::from_u128(0x504c_4143_4544_0005);
+    cell.create(id).await;
+    let writer = cell.writer(id, 1).await;
+    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), vec![
+        PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) },
+    ]).await.unwrap();
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let database_id = LogId::of(DatabaseId(writer.database_id())).bytes();
+    let submit = |key, ops| adapter::Submit {
+        database_id, retry_key: vec![key; 16], guards: vec![], ops, alternative: None, within: None,
+    };
+    let (principal, seal, visibility) = ([4; 32], adapter::SubmitSeal::ReceiptOnly, DecisionVisibility::unrestricted());
+    writer.adapter_submit(epoch, principal, submit(1, vec![definition()]), seal, None, visibility.clone()).await.unwrap();
+    let head = writer.confirmed_head().await.unwrap();
+    let reads = writer.shard_reads().await.unwrap().unwrap();
+    let table = placed().table_ref();
+    let (place, anchor) = (0..256).map(|i| format!("place-{i}").into_bytes()).find_map(|place| {
+        let row = rtdb_tx::typed::placer::declared_cell(&head, &table, &row_key(&place, b"r"));
+        let anchor = row.place().anchor_cell();
+        (reads.placement.owner(row).shard == ShardId(1) && reads.placement.owner(anchor).shard == ShardId(1))
+            .then_some((place, anchor))
+    }).unwrap();
+
+    clock.fetch_add(10, Ordering::SeqCst);
+    let request = submit(2, vec![put(&place, "once")]);
+    let (original, _) = writer.adapter_submit(epoch, principal, request.clone(), seal, None, visibility.clone()).await.unwrap();
+    assert!(matches!(original.adapter, Some(adapter::Evidence::Applied { .. })));
+    assert!(!original.replayed);
+    writer.flush().await.unwrap();
+    writer.shutdown().await.unwrap();
+
+    clock.fetch_add(10, Ordering::SeqCst);
+    let successor = cell.writer(id, 2).await;
+    let successor_epoch = successor.adapter_writer().await.unwrap().epoch;
+    assert_ne!(successor_epoch, epoch);
+    let reads = successor.shard_reads().await.unwrap().unwrap();
+    assert_eq!(reads.placement.owner(anchor).shard, ShardId(1));
+    let (replay, _) = successor.adapter_submit(epoch, principal, request.clone(), seal, None, visibility.clone()).await.unwrap();
+    assert!(replay.replayed);
+    assert_eq!(replay.basis, original.basis);
+
+    let vacant = adapter::Submit { retry_key: vec![3; 16], ..request };
+    let fenced = successor.adapter_submit(epoch, principal, vacant.clone(), seal, None, visibility.clone()).await.unwrap_err();
+    assert_eq!((&fenced.code, fenced.effect()), (&rtdb_writer::errors::FENCED, OutcomeEffect::MayHaveApplied));
+    let grant = adapter::SubmitGrant { expiry: Timestamp(100), erases: false };
+    let expired = successor.adapter_submit(successor_epoch, principal, vacant, seal, Some(grant), visibility).await.unwrap_err();
+    assert_eq!((&expired.code, expired.effect()), (&rtdb_writer::errors::WORKLOAD_GRANT, OutcomeEffect::MayHaveApplied));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn commit_relative_deadlines_share_the_cross_owner_grant() {
     use rtdb_fold_persisted::row_deadlines::RowDeadlineIndex;
     use rtdb_history::row_deadline::{Edit, RowAddress, Slot};

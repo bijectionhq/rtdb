@@ -8,6 +8,7 @@
         "a lane checks its stop first, at the top of each iteration, between two batches": "let\\s*first\\s*=\\s*tokio::select!\\s*\\{\\s*biased;\\s*\\(\\)\\s*=\\s*stop\\.take\\.cancelled\\(\\)\\s*=>\\s*break,\\s*\\(\\) = stop\\.intake\\.cancelled\\(\\), if accepting =>",
         "a lane rests by asking its task to stop and awaiting it, which hands back the writer and the queue": "pub\\(crate\\)\\s*async\\s*fn\\s*rest\\(mut self\\)\\s*->\\s*Result<\\(ShardWriter,\\s*Queue\\)>\\s*\\{\\s*self\\.quiesce\\(\\)\\.await;\\s*self\\.take\\.cancel\\(\\);\\s*self\\.task\\.await",
         "dispatch never waits: an unbounded send, a request no queue takes answered Moved": "Some\\(sender\\)\\s*=>\\s*sender\\.send\\(job\\)\\.err\\(\\)\\.map\\(\\|mpsc::error::SendError\\(job\\)\\|\\s*job\\),\\s*None\\s*=>\\s*Some\\(job\\),",
+        "an unrouted write leaves prior use unknown (F1)": "if let Some\\(job\\) = unrouted \\{\\s*job\\.reply\\.send\\(Err\\(Anomaly::from_code\\(crate::errors::SHARD_MOVED_UNROUTED,\\s*format!\\([^\n]*\\)\\)\\.with_prior_use_unknown\\(\\)\\)\\);",
         "each shard's queue is unbounded": "let\\s*\\(sender,\\s*queue\\)\\s*=\\s*mpsc::unbounded_channel\\(\\);",
         "every request of a batch gets its writer's answer or is routed again": "for\\s*\\(\\(request,\\s*\\(hops,\\s*reply\\)\\),\\s*result\\)\\s*in\\s*requests\\.into_iter\\(\\)\\.zip\\(waiting\\)\\.zip\\(replies\\)\\s*\\{"
       }

@@ -80,7 +80,7 @@ impl Kind {
     pub(super) fn check_grant(&self, now: Timestamp) -> Result<()> {
         match self {
             Self::Granted { expiry } if now >= *expiry => Err(Anomaly::from_code(rtdb_writer::errors::WORKLOAD_GRANT,
-                "The workload grant expired before the writer decision")),
+                "The workload grant expired before the writer decision").with_prior_use_unknown()),
             _ => Ok(()),
         }
     }
