@@ -380,10 +380,8 @@ impl SeatLifecycle<'_> {
 
     async fn finish_checked_read(&mut self, log: &DatabaseLog) -> Result<()> {
         let database = &mut *self.database;
-        if database.durable_transactions().head().meta.shard_placement().xact_cutover().is_some() {
-            let floor = database.plane().checked_read_floor(database, log).await?;
-            database.seat.checked_read_floor = floor;
-        }
+        let floor = database.plane().checked_read_floor(database, log).await?;
+        database.seat.checked_read_floor = floor;
         Ok(())
     }
 

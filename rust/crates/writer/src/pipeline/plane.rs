@@ -182,10 +182,8 @@ pub trait Plane: Send + Sync + 'static {
         Ok(())
     }
 
-    /// Effective admission floor of a read-only placed open with a checked cutover marker.
-    async fn checked_read_floor(&self, _: &WriterCore, _: &rtdb_log::DatabaseLog) -> Result<Option<Version>> {
-        Err(unsupported())
-    }
+    /// Extra admission floor of a read-only open, if the selected runtime has a checked cutover.
+    async fn checked_read_floor(&self, core: &WriterCore, log: &rtdb_log::DatabaseLog) -> Result<Option<Version>>;
 
     /// Home's head, `None` while the runtime has no home writer.
     fn home_head(&self, core: &WriterCore) -> Option<HeadState>;
@@ -463,6 +461,13 @@ fn unsupported() -> Anomaly {
 
 #[async_trait]
 impl Plane for NoPlane {
+    async fn checked_read_floor(&self, core: &WriterCore, _: &rtdb_log::DatabaseLog) -> Result<Option<Version>> {
+        if core.durable_transactions().head().meta.placed() {
+            return Err(unsupported());
+        }
+        Ok(None)
+    }
+
     async fn start(&self, _: &mut WriterCore, _: NonZeroU32) -> Result<()> { Err(unsupported()) }
     fn home_head(&self, _: &WriterCore) -> Option<HeadState> { None }
     fn home_epoch(&self, _: &WriterCore) -> Option<u64> { None }

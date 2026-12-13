@@ -2073,6 +2073,7 @@ entity PlacedHistoryFloorCandidate {
 -- Home keeps the client grant pause until those roots and any pending floor raise are published.
 -- MOVED (shard-remote-run): the peer front opens before checked cutover completion and before the client runtime is installed.
 -- An interrupted read-only or sealed open serves at or above the cutover floor.
+-- The selected runtime supplies the checked floor once the opener has folded the authenticated head.
 -- Until the fixed floor folds, a read-only open computes the last version of the marker's time group from the persisted batch rows of Home and its owners.
 -- A sealed or live read takes the greater of that version and the applicable durable floor without publishing a raise.
 -- A D′ birth refuses if a required owner root predates the marker.

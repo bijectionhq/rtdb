@@ -5584,3 +5584,5 @@ The revocation test module includes deterministic provider delays across both sc
 - Unrun: `cargo test --locked -p rtdb-fold-persisted each_placed_lazy_family_selects_the_runtime_before_place`, `cargo test --locked -p rtdb-shard a_never_placed_database_with_reservations_stays_base`, `cargo test --locked -p rtdb-shard base_replay_hands_its_authenticated_prefix_to_home_at_the_first_extension`, and `python3 -B verification/rtdb/shell_gate.py --selftest`.
 
 - H7 fork-owner dispatch, unrun: `cargo test --locked -p rtdb-writer base_fork_decisions_refuse_a_catalog_that_requires_the_placed_runtime`, `cargo test --locked -p rtdb-writer a_fork_child_writes_from_the_pinned_parent_root_and_the_parent_is_unaffected`, `cargo test --locked -p rtdb-host --features shard --test shard_birth_deadlines row_deadlines_armed_on_each_share_survive_a_fork_each_from_its_own_listing_once`, and `python3 -B verification/rtdb/shell_gate.py --selftest`.
+
+- H5 read-only cutover floor dispatch, unrun: `cargo test --locked -p rtdb-shard checked_open_publishes_a_folded_cutover_floor_to_replica_admission`.
