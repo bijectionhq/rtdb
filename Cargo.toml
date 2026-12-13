@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["rust/crates/*"]
-exclude = ["rust/vendor/arrow-data", "rust/vendor/arrow-ipc", "rust/vendor/rustls"]
+exclude = ["rust/vendor/arrow-data", "rust/vendor/arrow-ipc", "rust/vendor/fancy-regex", "rust/vendor/rustls"]
 
 [patch.crates-io]
 arrow-data = { path = "rust/vendor/arrow-data" }
@@ -121,6 +121,8 @@ num-bigint = "0.4.8"
 num-rational = "0.4.2"
 num-traits = "0.2.19"
 regex = "1"
+fancy-regex = { path = "rust/vendor/fancy-regex", version = "=0.16.2" }
+regex-syntax = "0.8"
 unicode-normalization = { version = "=0.1.26", default-features = false }
 unicode-segmentation = "=1.12.0"
 rust-stemmers = "=1.2.0"

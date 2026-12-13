@@ -672,7 +672,7 @@ impl<'a> ProgramRun<'a> {
         mask: &RowMask,
         ctx: &EvalContext<'_>,
     ) -> Result<Vec<Value>> {
-        use rtdb_lang::{errors, regex::RegexProgram};
+        use rtdb_lang::{errors, regex::{QueryPattern, query_pattern}};
 
         let [text, pattern, flag] = args else {
             return Err(Anomaly::from_code(errors::FUNCTION_TYPE_MISMATCH, "LIKE_REGEX requires text, pattern and flags"));
@@ -692,7 +692,7 @@ impl<'a> ProgramRun<'a> {
             .collect();
         let wanted = RowMask::Indices(rows.iter().map(|&(_, row)| row).collect());
         let patterns = self.eval_node_masked(pattern, batch, &wanted, ctx)?;
-        let mut compiled = std::collections::HashMap::<&str, RegexProgram>::new();
+        let mut compiled = std::collections::HashMap::<&str, std::sync::Arc<QueryPattern>>::new();
         let mut matched = Vec::new();
         for ((position, row), pattern) in rows.into_iter().zip(&patterns) {
             let Value::Utf8(pattern) = pattern else {
@@ -702,13 +702,7 @@ impl<'a> ProgramRun<'a> {
             let program = match compiled.entry(pattern.as_str()) {
                 std::collections::hash_map::Entry::Occupied(entry) => entry.get().clone(),
                 std::collections::hash_map::Entry::Vacant(entry) => {
-                    let program = RegexProgram::compile(pattern, flags, Some(ctx.allocation)).map_err(|error| {
-                        if error.code == errors::INVALID_PATTERN {
-                            Anomaly::from_code(errors::ILLEGAL_ARGUMENT_EXCEPTION, error.to_string())
-                        } else {
-                            error
-                        }
-                    })?;
+                    let program = std::sync::Arc::new(query_pattern(pattern, flags, ctx.allocation)?);
                     entry.insert(program).clone()
                 },
             };

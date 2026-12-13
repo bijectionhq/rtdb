@@ -79,6 +79,14 @@ impl RegexFlags {
     }
 }
 
+pub use crate::java_regex::Pattern as QueryPattern;
+
+/// Compiles a Java-compatible query pattern under the query's allocation budget.
+pub fn query_pattern(pattern: &str, flags: &str, allocation: &AllocationScope) -> Result<QueryPattern> {
+    RegexFlags::parse(flags)?;
+    crate::java_regex::compile(pattern, flags, Some(allocation))
+}
+
 /// A compiled regular expression in RTDB's linear-time dialect.
 #[derive(Clone, Debug)]
 pub struct RegexProgram {
@@ -273,21 +281,15 @@ impl CompiledReplacement {
     /// Compiles a replacement after admitting the optional call arguments.
     pub fn for_call(
         pattern: &str, replacement: &str, tail: &[&rtdb_value::value::Value], allocation: &AllocationScope,
-    ) -> Result<Self> {
+    ) -> Result<crate::java_regex::CompiledReplacement> {
         let flags = match tail {
             [] => "",
             [rtdb_value::value::Value::Utf8(flags)] => flags,
             _ => return Err(Anomaly::from_code(crate::errors::UNSUPPORTED_CALL_OPTION,
                 "REGEXP_REPLACE does not support a start position or occurrence")),
         };
-        Self::compile(pattern, replacement, flags, Some(allocation)).map_err(|error| {
-            if error.code == crate::errors::INVALID_PATTERN {
-                Anomaly::from_code(crate::errors::ILLEGAL_ARGUMENT_EXCEPTION,
-                    error.message.as_deref().unwrap_or("Invalid REGEXP_REPLACE pattern"))
-            } else {
-                error
-            }
-        })
+        RegexFlags::parse(flags)?;
+        crate::java_regex::compile_replacement(pattern, replacement, flags, Some(allocation))
     }
 
     pub fn replace(&self, text: &str, allocation: Option<&AllocationScope>) -> Result<String> {
