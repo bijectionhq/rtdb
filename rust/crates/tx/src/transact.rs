@@ -1320,7 +1320,7 @@ pub trait Owns {
 
 /// The cells `shard` owns by `placement` at its version.
 pub struct OwnedBy<'a> {
-    pub placement: &'a dyn rtdb_fold_persisted::history::PlacedDecide,
+    pub placement: &'a dyn rtdb_fold_persisted::history::HeadDecisions,
     pub shard: rtdb_format::log_record::shard::ShardId,
 }
 
@@ -1358,7 +1358,7 @@ impl<F: Fn(Place) -> bool> Owns for ByPlace<F> {
 /// whole evidence where one shard owns the place, and, where several do, the records of the rows at its own cells, which fold
 /// into its own partial.
 fn keep_text_evidence(
-    placement: &dyn rtdb_fold_persisted::history::PlacedDecide, owns: &impl Owns, place: Place,
+    placement: &dyn rtdb_fold_persisted::history::HeadDecisions, owns: &impl Owns, place: Place,
 ) -> rtdb_fold_persisted::sections::TextEvidenceShare {
     use rtdb_fold_persisted::sections::TextEvidenceShare;
     if !owns.partial_place(place) { return TextEvidenceShare::Nothing; }

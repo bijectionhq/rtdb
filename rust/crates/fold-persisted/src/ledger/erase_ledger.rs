@@ -810,7 +810,7 @@ impl EraseLedger {
 
     /// Reads the anchor on the issuer's placement at the read mark before opening its historical partition.
     pub async fn scoped_unit_closed<F, Fut>(
-        &self, mark: &LedgerMark, trail: &dyn crate::history::PlacedDecide, at: u64,
+        &self, mark: &LedgerMark, trail: &dyn crate::history::HeadDecisions, at: u64,
         anchor: rtdb_value::unit_digest::UnitAnchorKey, read_anchor: F,
     ) -> Result<bool>
     where
@@ -1471,7 +1471,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_closed_anchor_reads_its_historical_partition_at_the_captured_mark() {
-        use crate::history::{PlaceOwner, PlacedDecide, UnitAnchor, test_head::TestRouting};
+        use crate::history::{PlaceOwner, HeadDecisions, UnitAnchor, test_head::TestRouting};
         use rtdb_format::log_record::shard::{PlaceRange, ShardId};
         use rtdb_value::unit_digest::{UnitAnchorKey, UnitDigest};
 

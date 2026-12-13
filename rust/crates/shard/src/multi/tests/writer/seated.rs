@@ -2154,7 +2154,7 @@ async fn each_shard_reports_its_collected_prefix_at_its_placement_epoch_once_a_f
     let sharded = writer.sharded().unwrap();
     let evidence = sharded.collection_evidence().await;
     let epoch = sharded.home().placement().epoch(ShardId(1)).unwrap();
-    assert_eq!(evidence.iter().map(|proof| (proof.shard, proof.placement_epoch)).collect::<Vec<_>>(), vec![(ShardId(1), epoch)]);
+    assert_eq!(evidence.iter().map(|proof| (proof.shard, proof.routing_generation)).collect::<Vec<_>>(), vec![(ShardId(1), epoch)]);
     assert!(evidence[0].collected_before.0 < raised.raised_to, "its own database certified nothing yet: the receipt stays pending");
 }
 

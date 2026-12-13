@@ -24,7 +24,7 @@ use rtdb_value::{
 use super::partition_share::PartitionShare;
 use super::{Read, check_single_log_floor, within_floor};
 use crate::HeadState;
-use crate::history::{DbHead, PlacedDecide};
+use crate::history::{DbHead, HeadDecisions};
 use crate::snapshot::Snapshot;
 
 /// A non-empty sequence of items (`head` followed by `tail`), making empty-partition captures unrepresentable.
@@ -567,7 +567,7 @@ impl DatabaseCapture {
         cut: Cut,
         basis: TemporalBasis,
         cap: Option<Timestamp>,
-        placement: &dyn PlacedDecide,
+        placement: &dyn HeadDecisions,
         reads: Vec<(ShardId, Read)>,
         storage: Arc<BufferPool>,
         pins: Option<&CapturePins>,

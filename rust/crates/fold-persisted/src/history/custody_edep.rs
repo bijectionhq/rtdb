@@ -282,9 +282,9 @@ impl DbHead {
 
     /// Copies the giver's as-of-Place register to a newly split owner.
     pub fn with_split_custody_edep(
-        &self, giver: &IndexHead, place: Version, placement_epoch: Option<u64>,
+        &self, giver: &IndexHead, place: Version, routing_generation: Option<u64>,
     ) -> Result<Self> {
-        if place.0 == 0 || placement_epoch.is_none_or(|epoch| place.0 > epoch) {
+        if place.0 == 0 || routing_generation.is_none_or(|epoch| place.0 > epoch) {
             return Err(invalid("An erasure dependency carry requires a folded Place"));
         }
         let Some(carried) = giver.edep_at(place) else { return Ok(self.clone()); };

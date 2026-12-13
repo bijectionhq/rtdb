@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use crate::{proto, schemas::{
     PLACEMENT_TRAIL_ID, PLACEMENT_TRAIL_NAME, PLACED_HEAD_SNAPSHOT_ID, PLACED_HEAD_SNAPSHOT_NAME,
 }};
-use rtdb_fold_persisted::history::{DbHead, HeadArm, OwnerDatabases, PlaceOwner as Owner, PlacedArm, PlacedDecide, PlacedRange};
+use rtdb_fold_persisted::history::{DbHead, HeadArm, OwnerDatabases, PlaceOwner as Owner, PlacedArm, HeadDecisions, PlacedRange};
 use rtdb_fold_persisted::history::{AnchorChange, BindingPremises, CarriedScopes, Registration, ScopedGrantEntry, UnitAnchor, UnitScopes};
 use rtdb_typed::erase::binding::{BindingPoint, BoundUnit};
 
@@ -296,7 +296,7 @@ pub struct VersionLease {
 impl HeadArm for PlacementView {
     fn schema(&self) -> (&'static str, SchemaId) { (PlacementSnapshot::NAME, PlacementSnapshot::ID) }
 
-    fn decisions(&self) -> &dyn PlacedDecide { &self.0 }
+    fn codec(&self) -> &'static dyn rtdb_fold_persisted::HeadExtension { &crate::PlacedHead }
 
     fn fold_anchor(&self, unit: &UnitAnchorKey, change: &AnchorChange) -> Result<PlacedArm> {
         Ok(self.0.fold_anchor(unit, change)?.into_head_arm())
@@ -323,8 +323,6 @@ impl HeadArm for PlacementView {
         }
         Some(self.0.with_placed_tables(tables, at.0).into_head_arm())
     }
-
-    fn placement_epoch(&self) -> Option<u64> { self.0.placement_epoch() }
 
     fn checkpoint_sections(&self, history_floor: u64) -> Result<Vec<Section>> { self.0.checkpoint_sections(history_floor) }
 
@@ -826,7 +824,7 @@ impl ShardPlacement {
     /// The version of the last `Place` folded: the map's version, which a `Moved` refusal names.
     pub fn version(&self) -> u64 { self.version }
 
-    pub fn placement_epoch(&self) -> Option<u64> { (self.version != 0).then_some(self.version) }
+    pub fn routing_generation(&self) -> Option<u64> { (self.version != 0).then_some(self.version) }
 
     /// The oldest cut the map answers, including after a checkpoint restore.
     /// A cell with no retained change was already owned at this cut (SHARD-v2 R60 P1 §4).
@@ -3435,7 +3433,7 @@ impl HeadPlacement for DbHead {
     }
 }
 
-impl PlacedDecide for ShardPlacement {
+impl HeadDecisions for ShardPlacement {
     fn owner_shard(&self, cell: Cell) -> ShardId { self.owner(cell).shard }
 
     fn owner_shard_at(&self, cell: Cell, at: u64) -> Result<ShardId> {
@@ -3510,9 +3508,6 @@ impl PlacedDecide for ShardPlacement {
         Ok(Box::new(self.cell_ranges_at(at)?))
     }
 
-    fn close_units(&self, head: DbHead, digests: &[[u8; 32]], at: Version) -> DbHead {
-        head.with_shard_placement(self.close_units(digests, at.0))
-    }
 }
 
 /// A pending merge of an owner that gave every range to Home (R87 §2.7.3).
@@ -3600,7 +3595,7 @@ impl PlacementView {
 
     pub fn placed_table_owners(&self, own: ShardId) -> BTreeSet<ShardId> { self.0.placed_table_owners(own) }
 
-    pub fn decisions(&self) -> &dyn PlacedDecide { &self.0 }
+    pub fn decisions(&self) -> &dyn HeadDecisions { &self.0 }
 }
 
 impl ShardPlacement {

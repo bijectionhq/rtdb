@@ -1,0 +1,17 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/fold-persisted/src/history/placed_decide.rs"],
+      "require": {
+        "an aligned head always names Home as owner": "fn owner_shard\\(&self, _cell: Cell\\) -> ShardId \\{ ShardId::HOME \\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/history.rs"],
+      "require": {
+        "checkpoint validation receives the ownership generation from its installed codec": "let epoch = rest\\.1\\.codec\\(\\)\\.routing_generation\\(&rest\\.1\\);",
+        "the deciding head asks its installed codec for ownership facts": "self\\.head_codec\\(\\)\\.decisions\\(self\\.placed_arm\\(\\)\\)"
+      }
+    }
+  ]
+}

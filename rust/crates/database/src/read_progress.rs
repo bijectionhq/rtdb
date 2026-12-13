@@ -167,7 +167,7 @@ fn activity_uncertain(head: &HeadState, after: u64) -> bool {
 
     // Erasure, placement or retained-history boundaries require the ordinary witness judgment.
     !head.erases_above(after).is_empty()
-        || head.meta.placement_epoch().unwrap_or_default() > after
+        || head.meta.routing_generation().unwrap_or_default() > after
         || head.meta.restores().last().is_some_and(|restore| restore.at > after)
         || head.meta.raised_floor().is_some_and(|floor| floor.position > after)
         || !head.meta.admitted_schemas().schemas()

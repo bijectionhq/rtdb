@@ -15,11 +15,11 @@ pub struct WriteRoute {
 
 /// Routes places against the database's captured placement.
 pub struct Placement<'a> {
-    ranges: &'a dyn rtdb_fold_persisted::history::PlacedDecide,
+    ranges: &'a dyn rtdb_fold_persisted::history::HeadDecisions,
 }
 
 impl<'a> Placement<'a> {
-    pub fn new(ranges: &'a dyn rtdb_fold_persisted::history::PlacedDecide) -> Self {
+    pub fn new(ranges: &'a dyn rtdb_fold_persisted::history::HeadDecisions) -> Self {
         Self { ranges }
     }
 

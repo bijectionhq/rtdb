@@ -7,7 +7,7 @@ use rtdb_history::{Entry, Section, admission::SchemaAdmitted, lineage::RestoreCa
 use rtdb_typed::erase::binding::{BindingPoint, BoundUnit};
 use rtdb_value::{cell::Cell, coord::Version, error::Result, id::Place, schema::Schema, unit_digest::UnitAnchorKey};
 
-use super::{AnchorChange, DbHead, HeadArm, PlaceOwner, PlacedArm, PlacedDecide, PlacedRange, Registration, UnitAnchor, UnitScopes};
+use super::{AnchorChange, DbHead, HeadArm, PlaceOwner, PlacedArm, HeadDecisions, PlacedRange, Registration, UnitAnchor, UnitScopes};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TestRouting {
@@ -55,7 +55,7 @@ pub fn admit_for_routing(head: &DbHead) -> Result<DbHead> {
     head.admit_schemas(SchemaAdmitted::from_single(RestoreCause::NAME, RestoreCause::ID), &inventory)
 }
 
-impl PlacedDecide for TestRouting {
+impl HeadDecisions for TestRouting {
     fn owner_shard(&self, cell: Cell) -> ShardId { self.owner_at(cell, u64::MAX).shard }
 
     fn owner_shard_at(&self, cell: Cell, at: u64) -> Result<ShardId> { Ok(self.owner_at(cell, at).shard) }
@@ -112,9 +112,7 @@ impl PlacedDecide for TestRouting {
 impl HeadArm for TestRouting {
     fn schema(&self) -> (&'static str, rtdb_value::schema::SchemaId) { (RestoreCause::NAME, RestoreCause::ID) }
 
-    fn decisions(&self) -> &dyn PlacedDecide { self }
-
-    fn placement_epoch(&self) -> Option<u64> { self.transfers.last().map(|(_, _, version)| *version) }
+    fn codec(&self) -> &'static dyn crate::HeadExtension { &TestRoutingCodec }
 
     fn checkpoint_sections(&self, _floor: u64) -> Result<Vec<Section>> { Ok(Vec::new()) }
 
@@ -144,6 +142,14 @@ impl HeadArm for TestRouting {
 pub struct TestRoutingCodec;
 
 impl crate::HeadExtension for TestRoutingCodec {
+    fn decisions<'a>(&self, arm: &'a PlacedArm) -> &'a dyn HeadDecisions {
+        arm.downcast_ref::<TestRouting>().map_or(&crate::BaseHead as &dyn HeadDecisions, |routing| routing)
+    }
+
+    fn routing_generation(&self, arm: &PlacedArm) -> Option<u64> {
+        arm.downcast_ref::<TestRouting>()?.transfers.last().map(|(_, _, version)| *version)
+    }
+
     fn register_schemas(&self, inventory: &mut rtdb_history::admission::SchemaInventory) -> Result<()> {
         inventory.add_lazy::<RestoreCause>()
     }

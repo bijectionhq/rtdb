@@ -29,7 +29,7 @@ mod principal_revocations;
 pub use principal_revocations::{PrincipalRevocationCheckpoint, TrustRevocations};
 mod purge;
 mod placed_decide;
-pub use placed_decide::PlacedDecide;
+pub use placed_decide::HeadDecisions;
 mod reservation;
 mod restore;
 mod retention;
@@ -804,8 +804,8 @@ impl IndexHead {
         })
     }
 
-    fn validate_checkpoint_history(&self, owner_frontier: Version, placement_epoch: Option<u64>) -> Result<()> {
-        let placement = Version(placement_epoch.unwrap_or(0));
+    fn validate_checkpoint_history(&self, owner_frontier: Version, routing_generation: Option<u64>) -> Result<()> {
+        let placement = Version(routing_generation.unwrap_or(0));
         if !self.row_addresses.is_empty() {
             let floor = self.retention.raised.map_or(0, |raised| raised.position);
             self.row_addresses.validate(self.cut.basis, Version(floor), placement)?;
@@ -935,7 +935,7 @@ impl Head<HostRegisters> {
     ) -> Result<Self> {
         Self::restore_with(snapshots, inventory, frontier, claims_extension, |snapshots, index| {
             let rest = HostRegisters::open(snapshots, index, placement)?;
-            let epoch = rest.1.placement_epoch();
+            let epoch = rest.1.codec().routing_generation(&rest.1);
             Ok((rest, epoch))
         })
     }
@@ -950,7 +950,7 @@ impl Head<HostRegisters> {
     }
 
     /// The epoch at which an owner-dependent register was folded.
-    pub fn placement_epoch(&self) -> Option<u64> { self.rest.1.placement_epoch() }
+    pub fn routing_generation(&self) -> Option<u64> { self.head_codec().routing_generation(self.placed_arm()) }
 
     /// Repeats the lazy families the birth root carries in the new log's genesis.
     pub fn inherited_birth_admission(&self, extension: &dyn crate::HeadExtension) -> Result<Option<SchemaAdmitted>> {
@@ -1017,7 +1017,9 @@ impl Head<HostRegisters> {
     pub fn reservation_register(&self) -> &ReservationRegister { &self.rest.2 }
 
     /// The decisions shared by the aligned and placed transaction folds.
-    pub fn placed_decide(&self) -> &dyn PlacedDecide { self.rest.1.decisions() }
+    pub fn placed_decide(&self) -> &dyn HeadDecisions { self.head_codec().decisions(self.placed_arm()) }
+
+    pub fn head_codec(&self) -> &'static dyn crate::HeadExtension { self.placed_arm().codec() }
 
     pub fn placed_arm(&self) -> &PlacedArm { &self.rest.1 }
 
@@ -1723,7 +1725,7 @@ mod tests {
         assert!(DbHead::restore(&head.snapshots().unwrap(), &inventory).is_err());
         let reopened = DbHead::open_checkpoint_with(&head.snapshots().unwrap(), &inventory, Version(0),
             |_| false, |_, _| Ok(PlacedArm::new(placement))).unwrap();
-        assert_eq!(reopened.placement_epoch(), Some(5));
+        assert_eq!(reopened.routing_generation(), Some(5));
         assert_eq!(reopened.index().row_addresses(Version(3)..=Version(3)).next(), Some(&carried));
     }
 

@@ -10,7 +10,7 @@ use super::DbHead;
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct TotalClearance {
-    placement_epoch: Option<u64>,
+    routing_generation: Option<u64>,
     index: ClearanceIndex,
     admitted: Option<Admitted>,
     /// SHARD-v2 R85: the exact contributions a `Place` moved off this owner, by the `Place`'s version, kept for the receiver's
@@ -34,21 +34,21 @@ impl DbHead {
     /// The owner image a reader may judge: recorded at the current placement, with no received contribution still owed.
     pub fn total_clearance(&self) -> &ClearanceIndex {
         let held = &self.index.total_clearance;
-        if held.placement_epoch == self.placement_epoch() && held.receiving.is_empty() { &held.index } else { EMPTY.get_or_init(Default::default) }
+        if held.routing_generation == self.routing_generation() && held.receiving.is_empty() { &held.index } else { EMPTY.get_or_init(Default::default) }
     }
 
     /// The owner image a commit maintains: recorded at the current placement, received contributions owed or not, so the
     /// edits between a receiving `Place` and its carry are not lost (SHARD-v2 R85). Never a reader's answer.
     pub fn maintained_total_clearance(&self) -> &ClearanceIndex {
         let held = &self.index.total_clearance;
-        if held.placement_epoch == self.placement_epoch() { &held.index } else { EMPTY.get_or_init(Default::default) }
+        if held.routing_generation == self.routing_generation() { &held.index } else { EMPTY.get_or_init(Default::default) }
     }
 
     pub(super) fn total_clearance_mut(&mut self) -> &mut ClearanceIndex {
-        let placement_epoch = self.placement_epoch();
+        let routing_generation = self.routing_generation();
         let held = &mut self.index_mut().total_clearance;
-        if held.placement_epoch != placement_epoch {
-            *held = TotalClearance { placement_epoch, ..TotalClearance::default() };
+        if held.routing_generation != routing_generation {
+            *held = TotalClearance { routing_generation, ..TotalClearance::default() };
         }
         held.admitted = None;
         &mut held.index
@@ -58,11 +58,11 @@ impl DbHead {
     pub fn record_total_clearance(
         &mut self, index: ClearanceIndex, admitted: Option<(Arc<LineageErasures>, ClearanceIndex)>,
     ) {
-        let placement_epoch = self.placement_epoch();
+        let routing_generation = self.routing_generation();
         let held = &mut self.index_mut().total_clearance;
         let (handed, receiving) = (std::mem::take(&mut held.handed), std::mem::take(&mut held.receiving));
         *held = TotalClearance {
-            placement_epoch, index, admitted: admitted.map(|(mask, index)| Admitted { mask, index }), handed, receiving,
+            routing_generation, index, admitted: admitted.map(|(mask, index)| Admitted { mask, index }), handed, receiving,
         };
     }
 
@@ -76,12 +76,12 @@ impl DbHead {
     pub fn hand_total_clearance(
         &mut self, before: u64, place: u64, receives: bool, fresh: bool, moved: impl Fn(&SectionKey, [u8; 16]) -> bool,
     ) -> Result<()> {
-        let placement_epoch = self.placement_epoch();
-        if placement_epoch == before {
+        let routing_generation = self.routing_generation();
+        if routing_generation == before {
             return Ok(());
         }
         let held = &mut self.index_mut().total_clearance;
-        if held.placement_epoch != before {
+        if held.routing_generation != before {
             if !fresh {
                 if receives {
                     held.receiving.insert(place, false);
@@ -89,10 +89,10 @@ impl DbHead {
                 return Ok(());
             }
             let (handed, receiving) = (std::mem::take(&mut held.handed), std::mem::take(&mut held.receiving));
-            *held = TotalClearance { placement_epoch: before, handed, receiving, ..TotalClearance::default() };
+            *held = TotalClearance { routing_generation: before, handed, receiving, ..TotalClearance::default() };
         }
         let given = held.index.split_off(moved)?;
-        held.placement_epoch = placement_epoch;
+        held.routing_generation = routing_generation;
         held.admitted = None;
         held.handed.insert(place, given);
         if receives {
@@ -133,9 +133,9 @@ impl DbHead {
     pub fn receive_total_clearance(
         &mut self, place: u64, given: Option<&ClearanceIndex>, owned: impl Fn(&SectionKey, [u8; 16]) -> bool,
     ) -> Result<bool> {
-        let placement_epoch = self.placement_epoch();
+        let routing_generation = self.routing_generation();
         let held = &self.index.total_clearance;
-        let Some(&fresh) = held.receiving.get(&place).filter(|_| held.placement_epoch == placement_epoch) else { return Ok(false) };
+        let Some(&fresh) = held.receiving.get(&place).filter(|_| held.routing_generation == routing_generation) else { return Ok(false) };
         let Some(given) = given else { return Ok(false) };
         let mut taken = given.clone();
         let received = taken.split_off(owned)?;
@@ -149,7 +149,7 @@ impl DbHead {
     /// Apply exact and whole-entity versions and unit attachments through their update indexes.
     pub(crate) fn mask_total_clearance(&self, erasures: &Arc<LineageErasures>) -> Result<ClearanceIndex> {
         let held = &self.index.total_clearance;
-        if held.placement_epoch == self.placement_epoch() && held.receiving.is_empty()
+        if held.routing_generation == self.routing_generation() && held.receiving.is_empty()
             && let Some(admitted) = &held.admitted
             && Arc::ptr_eq(&admitted.mask, erasures)
         {

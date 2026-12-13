@@ -8,18 +8,17 @@ use std::collections::BTreeSet;
 use rtdb_typed::erase::binding::{BindingPoint, BoundUnit};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::Place, unit_digest::UnitAnchorKey};
 
-use super::{AnchorChange, PlacedDecide};
+use super::AnchorChange;
 
 pub trait HeadArm: Any + Debug + Send + Sync {
     fn schema(&self) -> (&'static str, rtdb_value::schema::SchemaId);
-    fn decisions(&self) -> &dyn PlacedDecide;
+    fn codec(&self) -> &'static dyn crate::HeadExtension;
     fn fold_anchor(&self, unit: &UnitAnchorKey, change: &AnchorChange) -> Result<PlacedArm>;
     fn fold_marker(&self, unit: &[u8; 32], place: Place) -> PlacedArm;
     fn fold_binding_premise(&self, point: BindingPoint, unit: BoundUnit, carrier: Place) -> Result<PlacedArm>;
     fn discard_binding_premises(&self, digests: &mut dyn Iterator<Item = [u8; 32]>) -> PlacedArm;
     fn fold_table_oids(&self, tables: BTreeSet<u32>, at: Version) -> Option<PlacedArm>;
 
-    fn placement_epoch(&self) -> Option<u64>;
     fn checkpoint_sections(&self, history_floor: u64) -> Result<Vec<Section>>;
     fn same_encoding(&self, other: &dyn HeadArm) -> bool;
 }
@@ -40,8 +39,8 @@ impl PlacedArm {
         self.0.as_deref().map(HeadArm::schema)
     }
 
-    pub(crate) fn decisions(&self) -> &dyn PlacedDecide {
-        self.0.as_deref().map_or(&crate::BaseHead as &dyn PlacedDecide, HeadArm::decisions)
+    pub(crate) fn codec(&self) -> &'static dyn crate::HeadExtension {
+        self.0.as_deref().map_or(&crate::BaseHead as &dyn crate::HeadExtension, HeadArm::codec)
     }
 
     pub(crate) fn fold_anchor(&self, unit: &UnitAnchorKey, change: &AnchorChange) -> Result<Self> {
@@ -69,10 +68,6 @@ impl PlacedArm {
     fn require_extension(&self) -> Result<&dyn HeadArm> {
         self.0.as_deref().ok_or_else(|| Anomaly::from_code(crate::errors::FOLD_MISMATCH,
             "The head has no installed register for this owner effect"))
-    }
-
-    pub(crate) fn placement_epoch(&self) -> Option<u64> {
-        self.0.as_deref().and_then(HeadArm::placement_epoch)
     }
 
     pub(crate) fn checkpoint_sections(&self, history_floor: u64) -> Result<Vec<Section>> {

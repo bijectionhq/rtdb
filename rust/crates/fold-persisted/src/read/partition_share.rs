@@ -1,7 +1,7 @@
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{error::Result, id::{Iid, PlacementClass}};
 
-use crate::history::PlacedDecide;
+use crate::history::HeadDecisions;
 
 /// The top of the 64-bit cell space, the exclusive end of a range that reaches it.
 const TOP: u128 = 1 << 64;
@@ -31,7 +31,7 @@ impl PartitionShare {
     /// for the tables placed at `Home`. Home owns every cell no other shard's range covers, the gaps between them (a
     /// gap that ends inside a place is a slice of it, SHARD-v2 R57 §4); while no other shard owns one, home's state is read
     /// whole.
-    pub fn shares_at(shard: ShardId, placement: &dyn PlacedDecide, cut: u64) -> Result<Vec<Self>> {
+    pub fn shares_at(shard: ShardId, placement: &dyn HeadDecisions, cut: u64) -> Result<Vec<Self>> {
         let mut ranges = placement.cell_ranges_at(cut)?.peekable();
         if shard != ShardId::HOME {
             return Ok(ranges.filter(|(_, _, owner)| *owner == shard)

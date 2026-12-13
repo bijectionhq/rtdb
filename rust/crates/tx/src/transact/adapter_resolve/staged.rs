@@ -85,7 +85,7 @@ impl TransactState {
 
 /// Before the first Place, Home holds every anchor. Placed Stage checks its anchors on the ordered attach path.
 fn local_staged_binding_proposals<'a>(
-    placement: &dyn rtdb_fold_persisted::history::PlacedDecide, units: &'a crate::publication::StageUnits,
+    placement: &dyn rtdb_fold_persisted::history::HeadDecisions, units: &'a crate::publication::StageUnits,
 ) -> impl Iterator<Item = rtdb_typed::erase::binding::BoundUnit> + 'a {
     let local = placement.registers_units() && placement.first_place().is_none();
     units.binding_proposals.iter().copied().filter(move |_| local)

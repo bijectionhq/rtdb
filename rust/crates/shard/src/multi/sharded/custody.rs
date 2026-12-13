@@ -123,12 +123,12 @@ impl Sharded {
         let placement = self.home.placement();
         let mut evidence = Vec::new();
         for shard in placement.shards() {
-            let Some(placement_epoch) = placement.epoch(shard) else { continue };
+            let Some(owner_epoch) = placement.epoch(shard) else { continue };
             let view = self.storage_view(&placement, shard).await;
             if let Some(collected_before) = crate::multi::collection_evidence::home_line(&view, raised) {
                 // A live cursor hold keeps history at and above its cut on every owner (SHARD-v2 R62): nothing is certified collected past it.
                 let collected_before = self.home.cursor_floor().map_or(collected_before, |cursor| collected_before.min(cursor));
-                evidence.push(shard_evidence_at_home_version(shard, placement_epoch, collected_before));
+                evidence.push(shard_evidence_at_home_version(shard, owner_epoch, collected_before));
             }
         }
         evidence
@@ -164,8 +164,8 @@ impl Sharded {
 }
 
 /// The writer collection port represents its Home version with an LSN-shaped field.
-fn shard_evidence_at_home_version(shard: ShardId, placement_epoch: u64, collected_before: Version) -> rtdb_writer::reclaim::ShardEvidence {
-    rtdb_writer::reclaim::ShardEvidence { shard, placement_epoch, collected_before }
+fn shard_evidence_at_home_version(shard: ShardId, owner_epoch: u64, collected_before: Version) -> rtdb_writer::reclaim::ShardEvidence {
+    rtdb_writer::reclaim::ShardEvidence { shard, owner_epoch, collected_before }
 }
 
 pub(super) async fn resolve_sharded_family(core: &mut WriterCore, resolution: &rtdb_tx::request::FamilyResolution) -> Result<Receipt> {

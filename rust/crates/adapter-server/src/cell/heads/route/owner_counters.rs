@@ -62,7 +62,7 @@ impl BoundHeads {
         let archive = self.heads.counter_archive(&pool, id).await?;
         let meta = &archive.home().state().meta;
         let incarnation = meta.fence_incarnation().bytes();
-        let placement_version = meta.placement_epoch().unwrap_or_default();
+        let placement_version = meta.routing_generation().unwrap_or_default();
         let tokens = archive.read_tokens();
         let after = if request.continuation.is_empty() {
             None

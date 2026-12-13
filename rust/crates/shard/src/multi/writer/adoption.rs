@@ -343,8 +343,8 @@ impl ShardWriter {
             return Ok(false);
         }
         let head = self.head().clone();
-        let placement_epoch = head.meta.placement_epoch();
-        let carried = head.meta.with_split_custody_edep(giver.meta.index(), place, placement_epoch)?;
+        let routing_generation = head.meta.routing_generation();
+        let carried = head.meta.with_split_custody_edep(giver.meta.index(), place, routing_generation)?;
         self.rebase(head.with_meta(Arc::new(carried)))?;
         Ok(true)
     }

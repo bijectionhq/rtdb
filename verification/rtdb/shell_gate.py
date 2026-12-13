@@ -2042,7 +2042,7 @@ class ShellTests(unittest.TestCase):
              'self.close_shares(shares, participants, &scoped.scope.digests().collect::<Vec<_>>(), &roles).map(|shares| Decided::Writes { shares, receipt })',
              ('Ok::<_, Anomaly>(shares).map(|shares| Decided::Writes { shares, receipt })',)),
             ("a participant folds a scoped erase's closure at the Xact's version, with its writes (SHARD-v2 §5.1 K6, X11)",
-             'meta = meta.placed_decide().close_units(base, units, cut.basis.version());',
+             'meta = meta.head_codec().close_units(base, units, cut.basis.version());',
              ('Effect::Closure { .. } => {}',)),
             ("a scoped erase's share owes no entry of its own: home writes the one entry (SHARD-v2 §5.1 K7, X18)",
              'owed.filter(|_| !scoped)',
@@ -8794,7 +8794,7 @@ class ShellTests(unittest.TestCase):
             ("a shard applies an erase global to its ledger before any later version, in the durable head and every staged decision's metadata",
              "            self.close_units(&closed, global.version)?;\n", ""),
             ("a shard's ledger folds through the pipeline's control fold, which updates the durable head and the staged metadata",
-             "Ok(meta.placed_decide().close_units(base, digests, at))", "self.pipeline.durable_mut().fold_control_none(digests, at.0)"),
+             "Ok(meta.head_codec().close_units(base, digests, at))", "self.pipeline.durable_mut().fold_control_none(digests, at.0)"),
             ("a unit closed keeps its first version, so a record folded twice changes nothing",
              "Arc::make_mut(&mut next.erased_units).entry(*digest).or_insert(at);", "Arc::make_mut(&mut next.erased_units).insert(*digest, at);"),
             ("the erased-unit ledger rests in the placement snapshot a root persists",
@@ -11096,9 +11096,9 @@ class ShellTests(unittest.TestCase):
             ("",))
         self.check_rejected_replacements(
             shell, "the cell hands each shard's evidence, epoch and position as they are, to collection (SHARD-v2 R1)",
-            "shard: proof.shard, placement_epoch: proof.placement_epoch, collected_before: proof.collected_before,",
-            ("shard: proof.shard, placement_epoch: 0, collected_before: proof.collected_before,",
-             "shard: proof.shard, placement_epoch: proof.placement_epoch, collected_before: rtdb_value::coord::Lsn(u64::MAX),",))
+            "shard: proof.shard, owner_epoch: proof.owner_epoch, collected_before: proof.collected_before,",
+            ("shard: proof.shard, owner_epoch: 0, collected_before: proof.collected_before,",
+             "shard: proof.shard, owner_epoch: proof.owner_epoch, collected_before: rtdb_value::coord::Lsn(u64::MAX),",))
         self.check_rejected_replacements(
             shell, "collection passes the shards' evidence to the confirmed pass (SHARD-v2 R1)",
             ".collect_confirmed_with_shard_evidence(log, head, evidence).await.map(drop)",
@@ -16797,6 +16797,20 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "shard-records", "replay refuses a shard record one stream never appends before its witness folds", guard,
             ("        self.witnessed = entry.witnessed.last().map(|folded| folded.witness.clone());\n" + guard,))
+
+    def test_head_decisions_are_supplied_by_the_installed_codec(self):
+        for law, original, mutant in (
+            ("an aligned head always names Home as owner",
+             "fn owner_shard(&self, _cell: Cell) -> ShardId { ShardId::HOME }",
+             "fn owner_shard(&self, _cell: Cell) -> ShardId { ShardId(1) }"),
+            ("checkpoint validation receives the ownership generation from its installed codec",
+             "let epoch = rest.1.codec().routing_generation(&rest.1);",
+             "let epoch = rest.1.routing_generation();"),
+            ("the deciding head asks its installed codec for ownership facts",
+             "self.head_codec().decisions(self.placed_arm())",
+             "self.placed_arm().decisions()"),
+        ):
+            self.check_rejected_replacements("head-decisions", law, original, (mutant,))
 
     def test_adapter_retries_use_the_recorded_receipt_anchor(self):
         for law, original, mutants in (
@@ -22668,7 +22682,7 @@ class ShellTests(unittest.TestCase):
             ("collection demands an epoch for every known or listed owner (SHARD-v2 R1)",
              "Some((shard, placement.epoch(shard)?))", "Some((shard, 0))"),
             ("collection certifies only with current epoch evidence for every required owner (SHARD-v2 R1)",
-             "proof.shard == shard && proof.placement_epoch == epoch", "proof.shard == shard"),
+             "proof.shard == shard && proof.owner_epoch == epoch", "proof.shard == shard"),
             ("collection certifies only with current epoch evidence for every required owner (SHARD-v2 R1)",
              "candidate = candidate.min(evidence.collected_before);", "candidate = candidate.max(evidence.collected_before);"),
         ):

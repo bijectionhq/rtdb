@@ -6,10 +6,10 @@ use rtdb_format::log_record::shard::ShardId;
 use rtdb_typed::erase::binding::{BindingPoint, BoundUnit};
 use rtdb_value::{cell::Cell, coord::Version, error::Result, id::Place, timestamp::Timestamp, unit_digest::UnitAnchorKey};
 
-use super::{DbHead, PlaceOwner, UnitAnchor};
+use super::{PlaceOwner, UnitAnchor};
 
 /// Placement-dependent decisions at a captured head.
-pub trait PlacedDecide: Send + Sync {
+pub trait HeadDecisions: Send + Sync {
     fn owner_shard(&self, _cell: Cell) -> ShardId { ShardId::HOME }
     fn owner_shard_at(&self, cell: Cell, _at: u64) -> Result<ShardId> { Ok(self.owner_shard(cell)) }
     fn unit_anchor_shard_at(&self, unit: UnitAnchorKey, at: u64) -> Result<ShardId> { self.owner_shard_at(unit.cell(), at) }
@@ -40,8 +40,6 @@ pub trait PlacedDecide: Send + Sync {
     fn cell_ranges_at(&self, _at: u64) -> Result<Box<dyn Iterator<Item = (u64, u128, ShardId)> + '_>> {
         Ok(Box::new(std::iter::empty()))
     }
-
-    fn close_units(&self, head: DbHead, _digests: &[[u8; 32]], _at: Version) -> DbHead { head }
 }
 
-impl PlacedDecide for crate::BaseHead {}
+impl HeadDecisions for crate::BaseHead {}

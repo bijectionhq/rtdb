@@ -15,7 +15,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_fold_persisted::history::PlacedDecide;
+use rtdb_fold_persisted::history::HeadDecisions;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_typed::model::{TableName, legal_hold_definition};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, value::Value};
@@ -80,7 +80,7 @@ pub fn hold_source_cells(cells: &rtdb_value::ordered::StructFields<Value>) -> Op
 /// The shard that owns the source row of each held copy `effects` write at `grant`, `places` locating a row under its source
 /// table (SHARD-v2 R33, R57 §6): the owners whose serial decisions order the copies, as the owner of any row is. A copy lies
 /// at its source row's cell, so a place several shards own gives each copy to the owner of that row's cell.
-pub fn hold_owners(effects: &[Effect], placement: &dyn PlacedDecide, grant: Version, places: &Locator) -> Result<BTreeSet<ShardId>> {
+pub fn hold_owners(effects: &[Effect], placement: &dyn HeadDecisions, grant: Version, places: &Locator) -> Result<BTreeSet<ShardId>> {
     let held = HeldSources::of(effects);
     effects.iter().filter_map(|effect| held.source(effect))
         .map(|(table, key)| placement.owner_shard_at(places.cell(&table, &key), grant.0))
@@ -91,7 +91,7 @@ pub fn hold_owners(effects: &[Effect], placement: &dyn PlacedDecide, grant: Vers
 /// before their decision. A copy lies at its source row's cell, located under the source table by `places`, as the decision's
 /// `sys.held` put of it is; a system table's version is never copied. These owners join the exact P of the hold's `Xact`.
 pub fn copy_owners(
-    copies: &[rtdb_typed::submit::FamilyHoldVersion], placement: &dyn PlacedDecide, at: Version, places: &Locator,
+    copies: &[rtdb_typed::submit::FamilyHoldVersion], placement: &dyn HeadDecisions, at: Version, places: &Locator,
 ) -> Result<BTreeSet<ShardId>> {
     copies.iter()
         .filter(|copy| !rtdb_typed::erase::binding::is_system_table(&copy.source.table))
@@ -106,7 +106,7 @@ pub fn copy_owners(
 /// definitely: nothing was appended, and the erase retries over the units each owner holds. At N = 1 the placement map
 /// answers home at every cut and the check always passes.
 pub fn require_owned_holds(
-    effects: &[Effect], placement: &dyn PlacedDecide, grant: Version, places: &Locator, deciding: ShardId,
+    effects: &[Effect], placement: &dyn HeadDecisions, grant: Version, places: &Locator, deciding: ShardId,
 ) -> Result<()> {
     if hold_owners(effects, placement, grant, places)?.iter().any(|owner| *owner != deciding) {
         return Err(Anomaly::from_code(

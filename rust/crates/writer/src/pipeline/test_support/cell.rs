@@ -418,7 +418,7 @@ impl ParkedFloorReader for WriterParkedFloor {
 /// `objects`.
 fn erasure_evidence(evidence: &[crate::reclaim::ShardEvidence]) -> Vec<rtdb_erasure::ShardCollectionEvidence> {
     evidence.iter().map(|proof| rtdb_erasure::ShardCollectionEvidence {
-        shard: proof.shard, placement_epoch: proof.placement_epoch, collected_before: proof.collected_before,
+        shard: proof.shard, owner_epoch: proof.owner_epoch, collected_before: proof.collected_before,
     }).collect()
 }
 

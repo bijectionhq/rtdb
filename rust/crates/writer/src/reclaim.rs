@@ -8,12 +8,12 @@ use uuid::Uuid;
 
 /// What one shard of a database of more than one shard has collected, on Home's version line (SHARD-v2 R1, A21): every
 /// copy of the shard's stream strictly below `collected_before` is dropped and settled, in every storage incarnation of
-/// the shard through `placement_epoch`. Collection joins them with its own bound for a history floor receipt; a shard
+/// the shard through `owner_epoch`. Collection joins them with its own bound for a history floor receipt; a shard
 /// without one, or one at another epoch, leaves the receipt pending.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShardEvidence {
     pub shard: ShardId,
-    pub placement_epoch: u64,
+    pub owner_epoch: u64,
     pub collected_before: Version,
 }
 

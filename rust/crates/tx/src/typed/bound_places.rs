@@ -165,7 +165,7 @@ pub fn absent_owners(parents: &[Row], live: impl Fn(u64) -> bool) -> BTreeMap<u6
 
 #[cfg(test)]
 mod tests {
-    use rtdb_fold_persisted::history::{PlacedDecide, test_head::TestRouting};
+    use rtdb_fold_persisted::history::{HeadDecisions, test_head::TestRouting};
     use rtdb_typed::{bound::BoundKey, model::TableName};
     use rtdb_value::{ordered::StructFields, time::Interval, value::Value};
 

@@ -213,6 +213,9 @@ entity HistoryFold {
 -- The owner stores the first observation and later strict increases.
 -- A cap selects the retained prefix and a trim keeps the predecessor at its floor.
 -- A checkpoint authenticates admission and validates strict increases on reopen.
+-- The installed head codec supplies ownership facts and an optional routing generation to the common fold.
+-- The aligned codec supplies Home ownership and an absent routing generation.
+-- Scoped closure folds the common index and its installed extension at the same decision.
 -- A database that never enrolls uses the same transaction, admission and checkpoint bytes (PO-1).
 entity CustodyEdepHistory {
     increases: Map<Version, Integer>

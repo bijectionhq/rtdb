@@ -1,10 +1,10 @@
 //! Checkpoint interpretation installed by the shard runtime.
 
-use crate::shard_placement::{HeadPlacement, PlacementSnapshot, PlacementTrailSnapshot, ShardPlacement};
+use crate::shard_placement::{HeadPlacement, PlacementSnapshot, PlacementTrailSnapshot, PlacementView, ShardPlacement};
 use rtdb_fold_persisted::{
     ErasureCatalogRoot, HeadExtension, HeadRestore,
     catalog::{AnchorTable, BoundedCatalog},
-    history::{AnchorAttempts, DbHead, OwnerDatabases},
+    history::{AnchorAttempts, DbHead, HeadDecisions, OwnerDatabases, PlacedArm},
 };
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_history::{Entry, admission::SchemaInventory};
@@ -39,6 +39,19 @@ impl PlacedHead {
 }
 
 impl HeadExtension for PlacedHead {
+    fn decisions<'a>(&self, arm: &'a PlacedArm) -> &'a dyn HeadDecisions {
+        arm.downcast_ref::<PlacementView>()
+            .map_or(&rtdb_fold_persisted::BaseHead as &dyn HeadDecisions, PlacementView::decisions)
+    }
+
+    fn routing_generation(&self, arm: &PlacedArm) -> Option<u64> {
+        arm.downcast_ref::<PlacementView>()?.0.routing_generation()
+    }
+
+    fn close_units(&self, head: DbHead, digests: &[[u8; 32]], at: Version) -> DbHead {
+        head.with_shard_placement(head.shard_placement().close_units(digests, at.0))
+    }
+
     fn restored(&self, head: DbHead, restore: HeadRestore) -> DbHead {
         fold_restored(head, restore)
     }

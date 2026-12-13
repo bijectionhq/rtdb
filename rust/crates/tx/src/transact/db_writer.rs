@@ -852,7 +852,7 @@ fn stage_over(
             // A scoped erase's closure at this participant, at the `Xact`'s version (SHARD-v2 §5.1 K6).
             Effect::Closure { units } => {
                 let base = meta.close_units_base(units);
-                meta = meta.placed_decide().close_units(base, units, cut.basis.version());
+                meta = meta.head_codec().close_units(base, units, cut.basis.version());
             }
             Effect::FoldExpired { table, place, projection, events } => {
                 let table = table.table_ref();

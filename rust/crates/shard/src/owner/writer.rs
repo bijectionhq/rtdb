@@ -1611,7 +1611,7 @@ impl ShardWriter {
         }
         self.pipeline.fold_control(|meta| {
             let base = meta.close_units_base(digests);
-            Ok(meta.placed_decide().close_units(base, digests, at))
+            Ok(meta.head_codec().close_units(base, digests, at))
         })
     }
 

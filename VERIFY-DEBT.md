@@ -6195,3 +6195,7 @@ Implementation only under owner items 31 and 33. The following commands and reca
 - head-rec judgement. The placed receipt identity uses the complete existing Home digest followed by its anchor.
   Home identities and persisted encoding are unchanged.
   The placed row encoding cuts over once, with the receipt row supplying the anchor.
+
+## Head and record post-review installed head decisions
+
+- HR-2. Run `cargo test --locked -p rtdb-fold-persisted --lib head_decisions_and_generation_come_from_the_installed_codec`, `cargo test --locked -p rtdb-fold-persisted --lib a_checkpoint_keeps_routed_receipts_below_the_placements_epoch`, and the Total clearance and placed closure regressions.

@@ -12,7 +12,7 @@ use super::*;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShardCollectionEvidence {
     pub shard: ShardId,
-    pub placement_epoch: u64,
+    pub owner_epoch: u64,
     pub collected_before: Version,
 }
 
@@ -119,7 +119,7 @@ impl Reclamation<'_> {
             return Ok(true);
         };
         for (shard, epoch) in epochs {
-            let Some(evidence) = shards.iter().find(|proof| proof.shard == shard && proof.placement_epoch == epoch) else {
+            let Some(evidence) = shards.iter().find(|proof| proof.shard == shard && proof.owner_epoch == epoch) else {
                 return Ok(true);
             };
             candidate = candidate.min(evidence.collected_before);
