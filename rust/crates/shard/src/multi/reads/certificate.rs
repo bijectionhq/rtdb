@@ -434,13 +434,13 @@ impl crate::LogShardDatabases {
         let at_j = judge_row(judge, owner.0).ok_or_else(missing)?;
         let owner_database = if owner == ShardId::HOME { database } else { Uuid::from_bytes(at_v.row.database) };
         let newest = self.latest_owner_certificate_frame(owner_database, owner, top, None, &[], None).await?.ok_or_else(missing)?;
-        let sealed = Version(newest.open().map_err(certificate::Invalid::anomaly)?.version);
+        let sealed = rtdb_shard_proof::admit_for_decision(&newest)?.version();
         let idle = at_j.row.last_grant <= sealed.0;
         let cut = if idle { limit } else { limit.min(sealed) };
         if cut < after { return Err(missing()); }
         let no_time = ReadKind::PlacedOwnerPage { after: after.0, owner: owner.0, witness: None, tenancy };
         let proof = build(self, database, placement, Some(home), cut, selection, &no_time, incarnation).await?;
-        let witness = if cut == top && idle && proof.judge.frame.opening.header.system_time().is_some() {
+        let witness = if cut == top && idle && rtdb_shard_proof::admit_for_decision(&proof.judge.frame)?.time().is_some() {
             Some(certificate::TimeWitness::Judge)
         } else if cut == after && !partial {
             return Err(missing());

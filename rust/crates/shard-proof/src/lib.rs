@@ -1,5 +1,9 @@
 //! Signed evidence for databases that use the shard runtime.
 
+mod frame;
+
+pub use frame::{AdmittedFrame, admit_for_decision};
+
 use logkeeper_contract::Lsn;
 use rtdb_history::frame_header::{ControlKind, FrameHeader, FrameStream};
 use rtdb_log::sealed_frame::SealedFrame;

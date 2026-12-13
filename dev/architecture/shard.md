@@ -18,7 +18,7 @@ It owns:
 `rtdb-shard-api` serves and calls the internal `rtdb.shard.v1.ShardPort` protocol between home and remote shard writers or followers (SHARD-v2 R4).
 It depends on `rtdb-shard` for the port's request and reply types, where it used to depend on `rtdb-writer`.
 
-`rtdb-shard-proof` searches the selected stream for signed frames within the requested version bounds.
+`rtdb-shard-proof` searches the selected stream for signed frames within the requested version bounds. `admit_for_decision` authenticates a placed frame under its Exact seal before a shard decision reads its version or time.
 It matches a Mark by the digest of its fold, including when several Control frames share a version.
 
 A database of one shard is the single writer's database: it records no placement snapshot and no shard protocol (A18), so the single-log writer stays exactly what [writer.md](writer.md) describes.

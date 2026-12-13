@@ -5395,3 +5395,4 @@ Each row names a commit whose `Verify:` trailer cites removed crates or tests; t
 - Run `cargo test --locked -p rtdb-writer --lib n1_frames_keyring_names_and_units_equal_the_pre_shard_build` for the four never-placed workloads.
 - Verify the Beacon's size with hosted certificate chains in addition to the test-certificate size assertions.
 - Run `dev/lint-vocabulary.sh` during the build pass because it invokes Cargo.
+- seam-f1c placed frame admission (unrun): `cargo check --locked --workspace --all-targets`; `cargo test --locked -p rtdb-shard-proof --lib frame` (fixture guessed from the history certificate tests); `cargo test --locked -p rtdb-shard owner_page`; `python3 verification/rtdb/shell_gate.py` and `--selftest` for the `owner-page-time-three-valued` and `owner-idle-time-floor` rebinds and the new sealed-version mutant.

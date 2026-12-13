@@ -31392,8 +31392,12 @@ class ShellTests(unittest.TestCase):
              "if cut < after { return Err(missing()); }",
              ("if false { return Err(missing()); }",)),
             ("owner-page-time-three-valued", "OP4 passive archive time comes from the idle sealed Mark or a retained timed frame at the cut",
-             "if cut == top && idle && proof.judge.frame.opening.header.system_time().is_some() {",
-             ("if cut == top && proof.judge.frame.opening.header.system_time().is_some() {",)),
+             "if cut == top && idle && rtdb_shard_proof::admit_for_decision(&proof.judge.frame)?.time().is_some() {",
+             ("if cut == top && rtdb_shard_proof::admit_for_decision(&proof.judge.frame)?.time().is_some() {",
+              "if cut == top && idle && proof.judge.frame.opening.header.system_time().is_some() {")),
+            ("owner-page-time-three-valued", "OP4 the owner's sealed version is admitted under its Exact seal before the idle decision",
+             "let sealed = rtdb_shard_proof::admit_for_decision(&newest)?.version();",
+             ("let sealed = Version(newest.frame.opening.header.coordinates().version(Lsn(0))?.0);",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
