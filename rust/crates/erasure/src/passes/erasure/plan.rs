@@ -385,16 +385,17 @@ impl<'a> ErasePlan<'a> {
         let store = self.storage.store();
         let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
         let mut members: Vec<Member> = Vec::new();
-        for (shard, database) in self.storage.head_codec().erasure_streams(&head) {
-            let Some(listed) = home.catalog.shard_roots().iter().find(|listed| listed.shard == shard) else { continue };
+        for rtdb_fold_persisted::ErasureCatalogRoot { database, root, through } in
+            self.storage.head_codec().erasure_roots(&head, &home.catalog)
+        {
             if seen.contains(&database) || members.iter().any(|member| member.database == database) { continue; }
             // The shard's catalog is published under home's keys and read through home's successors, as home's flush
             // wrote it; its chain is home's, then home's own, so the erase of any database of home's family reaches it.
-            let catalog = BoundedCatalog::install(listed.root.clone(), store.clone(), self.storage.object_names(home.database).await?, Arc::clone(&cache)).await?;
+            let catalog = BoundedCatalog::install(root, store.clone(), self.storage.object_names(home.database).await?, Arc::clone(&cache)).await?;
             let chain: Vec<Uuid> = std::iter::once(home.database).chain(home.chain.iter().copied()).collect();
             let successors = LineageSuccessors::resolved(Arc::clone(store), self.storage.units().clone(), home.database, &home.chain);
             let catalog = catalog.with_successors(Arc::new(successors));
-            members.push(Member { database, keys: home.database, root: listed.root.clone(), catalog: Arc::new(catalog), through: listed.through, chain });
+            members.push(Member { database, keys: home.database, root, catalog: Arc::new(catalog), through, chain });
         }
         Ok(members)
     }
@@ -527,9 +528,9 @@ async fn include_listed_shards(mut catalogs: Vec<Arc<BoundedCatalog>>) -> Result
     let mut seen = BTreeSet::new();
     let mut shards = Vec::new();
     for home in &catalogs {
-        for listed in home.shard_roots() {
-            if seen.insert((listed.root.name, listed.root.digest)) {
-                shards.push(Arc::new(home.install_listed(listed.root).await?));
+        for root in home.listed_roots() {
+            if seen.insert((root.name, root.digest)) {
+                shards.push(Arc::new(home.install_listed(root).await?));
             }
         }
     }

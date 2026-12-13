@@ -423,6 +423,11 @@ impl TableTries {
 }
 
 impl BoundedCatalog {
+    /// Direct catalog-root references, in the authenticated listing order.
+    pub fn listed_roots(&self) -> impl ExactSizeIterator<Item = ObjectRef> + '_ {
+        self.root.shards.iter().map(|listing| listing.root)
+    }
+
     /// `names` keys the names of the top pages this catalog writes: its lineage's [`ObjectNameKey`].
     pub fn empty(database_id: SpaceId, schema: TableCatalog, store: Arc<UnitStore>, names: ObjectNameKey, cache: Arc<PageCache>) -> Self {
         // A seeded schema's page is named by the first step or fold metadata, so a delta from this image writes it.

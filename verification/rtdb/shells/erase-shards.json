@@ -6,13 +6,21 @@
       ],
       "require": {
         "the purge plans objects through every retained home root and its listed shards": "let published = self\\.retained_roots\\(member\\.database\\)\\.await\\?;\\s*for root in birth\\.iter\\(\\)\\.map\\(\\|birth\\| birth\\.fork\\(\\)\\.catalog_root\\(\\)\\)\\.chain\\(published\\) \\{[\\s\\S]*?catalogs\\.push\\(Arc::new\\(installed\\.with_successors\\(successors\\)\\)\\);\\s*\\}\\s*include_listed_shards\\(catalogs\\)\\.await",
-        "retained shard roots are deduplicated by physical reference and opened through their home": "for home in &catalogs \\{\\s*for listed in home\\.shard_roots\\(\\) \\{\\s*if seen\\.insert\\(\\(listed\\.root\\.name, listed\\.root\\.digest\\)\\) \\{\\s*shards\\.push\\(Arc::new\\(home\\.install_listed\\(listed\\.root\\)\\.await\\?\\)\\);[\\s\\S]*?catalogs\\.extend\\(shards\\);",
+        "retained shard roots are deduplicated by physical reference and opened through their home": "for home in &catalogs \\{\\s*for root in home\\.listed_roots\\(\\) \\{\\s*if seen\\.insert\\(\\(root\\.name, root\\.digest\\)\\) \\{\\s*shards\\.push\\(Arc::new\\(home\\.install_listed\\(root\\)\\.await\\?\\)\\);[\\s\\S]*?catalogs\\.extend\\(shards\\);",
         "outside reach also protects shard files named by another reader's retained roots": "for catalog in self\\.retained_catalogs\\(&member\\)\\.await\\? \\{\\s*reach_tables\\(&catalog, tables, &mut reached\\)\\.await\\?;\\s*\\}",
         "the erase job's plan lists, after each database it reaches, the shard stream databases that database seats and whose roots it lists (SHARD-v2 R5c)": "let\\s+shards\\s*=\\s*self\\.shard_members\\(&member,\\s*&seen_shards\\)\\.await\\?;[\\s\\S]*?members\\.push\\(member\\);\\s*members\\.extend\\(shards\\);",
-        "a shard stream's database is a member of its own, named by its stream's database and read through its listed root (SHARD-v2 R5c)": "for\\s*\\(shard, database\\)\\s*in self\\.storage\\.head_codec\\(\\)\\.erasure_streams\\(&head\\) \\{\\s*let\\s+Some\\(listed\\)\\s*=\\s*home\\.catalog\\.shard_roots\\(\\)\\.iter\\(\\)\\.find\\(\\|listed\\|\\s*listed\\.shard\\s*==\\s*shard\\)\\s*else\\s*\\{\\s*continue\\s*\\};",
-        "a shard's catalog is installed from its listed root, under home's keys (SHARD-v2 R5c)": "BoundedCatalog::install\\(listed\\.root\\.clone\\(\\),\\s*store\\.clone\\(\\),\\s*self\\.storage\\.object_names\\(home\\.database\\)\\.await\\?",
-        "a shard member's coverage is the log position its listed root reaches (SHARD-v2 R5c)": "keys:\\s*home\\.database,\\s*root:\\s*listed\\.root\\.clone\\(\\),\\s*catalog:\\s*Arc::new\\(catalog\\),\\s*through:\\s*listed\\.through\\b",
+        "the erase plan gets each independent catalog root from the installed codec": "for rtdb_fold_persisted::ErasureCatalogRoot \\{ database, root, through \\} in\\s*self\\.storage\\.head_codec\\(\\)\\.erasure_roots\\(&head, &home\\.catalog\\)\\s*\\{",
+        "a shard's catalog is installed from its listed root, under home's keys (SHARD-v2 R5c)": "BoundedCatalog::install\\(root,\\s*store\\.clone\\(\\),\\s*self\\.storage\\.object_names\\(home\\.database\\)\\.await\\?",
+        "a shard member's coverage is the log position its listed root reaches (SHARD-v2 R5c)": "keys:\\s*home\\.database,\\s*root,\\s*catalog:\\s*Arc::new\\(catalog\\),\\s*through,\\s*chain",
         "a shard stream's database is a member once, whatever databases of the family seat it (SHARD-v2 R5c)": "if\\s+seen\\.contains\\(&database\\)\\s*\\|\\|\\s*members\\.iter\\(\\)\\.any\\(\\|member\\|\\s*member\\.database\\s*==\\s*database\\)\\s*\\{\\s*continue;\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/head_extension.rs"
+      ],
+      "require": {
+        "a shard stream's database is a member of its own, named by its stream's database and read through its listed root (SHARD-v2 R5c)": "head\\.shard_placement\\(\\)\\.own_streams\\(\\)\\.filter_map\\(\\|\\(shard, stream\\)\\| \\{\\s*let listed = catalog\\.shard_roots\\(\\)\\.iter\\(\\)\\.find\\(\\|listed\\| listed\\.shard == shard\\)\\?;\\s*Some\\(ErasureCatalogRoot \\{ database: stream\\.database\\(\\), root: listed\\.root, through: listed\\.through \\}\\)"
       }
     },
     {

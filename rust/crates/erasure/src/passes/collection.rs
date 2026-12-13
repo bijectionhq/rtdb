@@ -1060,7 +1060,7 @@ impl Reclamation<'_> {
         let Some(root) = rtdb_fold_persisted::durable_roots::newest_root(store, db).await? else { return Ok(false) };
         let catalog = self.collection_catalog(db, &root).await?;
         let placed = self.storage.open_head(&catalog)?.is_some_and(|meta| meta.placed());
-        Ok(!catalog.shard_roots().is_empty() || placed)
+        Ok(catalog.listed_roots().len() != 0 || placed)
     }
 
     /// The roots of `db`'s retirement `records` whose `RootPublish` landed: those its root register records as

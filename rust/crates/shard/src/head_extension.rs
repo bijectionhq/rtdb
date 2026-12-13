@@ -1,8 +1,8 @@
 //! Checkpoint interpretation installed by the shard runtime.
 
 use rtdb_fold_persisted::{
-    HeadExtension, HeadRestore,
-    catalog::{AnchorTable, BoundedCatalog, ShardRoot, roots::register_placed_schemas},
+    ErasureCatalogRoot, HeadExtension, HeadRestore,
+    catalog::{AnchorTable, BoundedCatalog, roots::register_placed_schemas},
     history::{AnchorAttempts, DbHead, OwnerDatabases, ShardPlacement},
 };
 use rtdb_format::log_record::shard::ShardId;
@@ -31,13 +31,16 @@ impl HeadExtension for PlacedHead {
         head.shard_placement().owner_databases()
     }
 
-    fn erasure_streams(&self, head: &DbHead) -> Vec<(ShardId, uuid::Uuid)> {
-        head.shard_placement().own_streams().map(|(shard, stream)| (shard, stream.database())).collect()
+    fn erasure_roots(&self, head: &DbHead, catalog: &BoundedCatalog) -> Vec<ErasureCatalogRoot> {
+        head.shard_placement().own_streams().filter_map(|(shard, stream)| {
+            let listed = catalog.shard_roots().iter().find(|listed| listed.shard == shard)?;
+            Some(ErasureCatalogRoot { database: stream.database(), root: listed.root, through: listed.through })
+        }).collect()
     }
 
-    fn collection_epochs(&self, head: &DbHead, listed: &[ShardRoot]) -> Option<Vec<(ShardId, u64)>> {
+    fn collection_epochs(&self, head: &DbHead, catalog: &BoundedCatalog) -> Option<Vec<(ShardId, u64)>> {
         let placement = head.shard_placement();
-        placement.shards().chain(listed.iter().map(|root| root.shard))
+        placement.shards().chain(catalog.shard_roots().iter().map(|root| root.shard))
             .map(|shard| Some((shard, placement.epoch(shard)?))).collect()
     }
 
@@ -123,14 +126,16 @@ mod tests {
 
     #[test]
     fn collection_keeps_returned_owner_epochs_and_requires_each_listed_epoch() -> Result<()> {
+        use rtdb_fold_persisted::catalog::{PageCache, ShardRoot, TableCatalog, catalog_id, root_name};
         use rtdb_format::log_record::shard::PlaceRange;
-        use rtdb_value::{coord::Lsn, object::{ObjectRef, PhysicalObjectName}};
+        use rtdb_value::{coord::Lsn, object::ObjectRef};
 
         let base: &dyn HeadExtension = &BaseHead;
         let codec: &dyn HeadExtension = &PlacedHead;
         let head = DbHead::genesis([1; 16]);
         let owner = ShardId(1);
         let unrecorded = ShardId(2);
+        let home = uuid::Uuid::from_u128(41);
         let database = uuid::Uuid::from_u128(42);
         let places = [PlaceRange::Prefixes { start: [1, 0, 0, 0], end: Some([2, 0, 0, 0]) }];
         let placement = head.shard_placement().with_prepared_stream(owner, database, 3, 5)?
@@ -139,17 +144,25 @@ mod tests {
             .with_stream(owner, uuid::Uuid::nil(), 9)?;
         let placed = head.with_shard_placement(placement);
         let merged = head.with_shard_placement(returned);
-        assert!(base.erasure_streams(&head).is_empty());
-        assert_eq!(codec.erasure_streams(&placed), [(owner, database)]);
+        let empty = BoundedCatalog::empty(catalog_id(home, ShardId::HOME), TableCatalog::default(),
+            rtdb_unit_store::memory::writer(), rtdb_keys::memory::lineage_keys().object_names().clone(),
+            PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)));
         assert!(codec.erasure_owners(&merged).retired.contains(&database));
-        assert!(codec.collection_epochs(&merged, &[]).unwrap().contains(&(owner, 1)));
+        assert!(codec.collection_epochs(&merged, &empty).unwrap().contains(&(owner, 1)));
 
-        let listed = [ShardRoot {
-            shard: unrecorded, places: Vec::new(), frontier: Version(9), through: Lsn(4),
-            root: ObjectRef { name: PhysicalObjectName { database_id: database, sequence: 9 }.history_name(), digest: [3; 32] },
-        }];
-        assert!(codec.collection_epochs(&merged, &listed).is_none());
-        assert!(base.collection_epochs(&head, &listed).is_none());
+        let through = Lsn(4);
+        let root = ObjectRef { name: root_name(catalog_id(home, owner), through), digest: [3; 32] };
+        let listed = ShardRoot { shard: owner, places: places.to_vec(), frontier: Version(9), through, root };
+        let catalog = empty.with_shard_roots(vec![listed.clone()])?;
+        assert!(base.erasure_roots(&head, &empty).is_empty());
+        assert!(codec.erasure_roots(&placed, &empty).is_empty());
+        assert_eq!(codec.erasure_roots(&placed, &catalog), [ErasureCatalogRoot { database, root, through }]);
+        assert!(codec.erasure_roots(&merged, &catalog).is_empty());
+        let unknown = ObjectRef { name: root_name(catalog_id(home, unrecorded), through), digest: [4; 32] };
+        let catalog = empty.with_shard_roots(vec![ShardRoot { shard: unrecorded, root: unknown, ..listed }])?;
+        assert!(codec.erasure_roots(&placed, &catalog).is_empty());
+        assert!(codec.collection_epochs(&merged, &catalog).is_none());
+        assert!(base.collection_epochs(&head, &catalog).is_none());
         Ok(())
     }
 

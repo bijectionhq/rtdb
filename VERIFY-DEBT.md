@@ -6040,6 +6040,11 @@ Rust regressions are written and remain unrun under resume item 31.
 - Run `cargo test --locked -p rtdb-shard --lib member_storage_uses_the_composed_home_only_below_the_merge_place`.
 - Run the hosted family-member page and binding-point regressions for dormant and seated coverage at the same ceiling.
 
+## Seam R A1 erase and collection root handoff
+
+- Run `cargo test --locked -p rtdb-shard --lib collection_keeps_returned_owner_epochs_and_requires_each_listed_epoch` for current, retired, unlisted and unknown owners.
+- Run `cargo test --locked -p rtdb-erasure --lib passes::erasure::plan` and `cargo test --locked -p rtdb-erasure --lib collection` for older Home references, matched owners and exact log coverage.
+
 ## S2 parked Move floor evidence
 
 - Run the hosted parked Move floor-evidence and sealed-history reader regressions and the pool Move ownership and floor mutants.

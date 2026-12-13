@@ -4,7 +4,7 @@ use rtdb_format::log_record::shard::ShardId;
 use rtdb_history::{Entry, admission::SchemaInventory};
 use rtdb_value::{coord::{Lsn, Version}, error::Result, object::ObjectRef, schema::Schema, timestamp::Timestamp};
 
-use crate::{catalog::{AnchorTable, ShardRoot, placed, roots::base_inventory}, history::{AnchorAttempts, DbHead, OwnerDatabases}};
+use crate::{catalog::{AnchorTable, BoundedCatalog, placed, roots::base_inventory}, history::{AnchorAttempts, DbHead, OwnerDatabases}};
 
 /// The authenticated marker and cut of a restore that has just folded.
 #[derive(Clone, Copy)]
@@ -13,6 +13,14 @@ pub struct HeadRestore {
     pub cap: Version,
     pub cap_time: Timestamp,
     pub home_position: Option<Lsn>,
+}
+
+/// An independent log whose listed catalog contributes to an erase's coverage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ErasureCatalogRoot {
+    pub database: uuid::Uuid,
+    pub root: ObjectRef,
+    pub through: Lsn,
 }
 
 pub trait HeadExtension: Send + Sync {
@@ -24,11 +32,11 @@ pub trait HeadExtension: Send + Sync {
     fn erasure_owners(&self, _head: &DbHead) -> OwnerDatabases { OwnerDatabases::default() }
 
     /// The independent owner streams an erase can read through the roots Home lists.
-    fn erasure_streams(&self, _head: &DbHead) -> Vec<(ShardId, uuid::Uuid)> { Vec::new() }
+    fn erasure_roots(&self, _head: &DbHead, _catalog: &BoundedCatalog) -> Vec<ErasureCatalogRoot> { Vec::new() }
 
     /// Current epochs for every owner that must prove collection. A missing epoch blocks certification.
-    fn collection_epochs(&self, _head: &DbHead, listed: &[ShardRoot]) -> Option<Vec<(ShardId, u64)>> {
-        listed.is_empty().then(Vec::new)
+    fn collection_epochs(&self, _head: &DbHead, catalog: &BoundedCatalog) -> Option<Vec<(ShardId, u64)>> {
+        (catalog.listed_roots().len() == 0).then(Vec::new)
     }
 
     fn register_schemas(&self, inventory: &mut SchemaInventory) -> Result<()>;

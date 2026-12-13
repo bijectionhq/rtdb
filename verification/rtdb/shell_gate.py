@@ -8917,9 +8917,11 @@ class ShellTests(unittest.TestCase):
             ("the purge plans objects through every retained home root and its listed shards",
              "for root in birth.iter().map(|birth| birth.fork().catalog_root()).chain(published) {", "for root in [member.root] {"),
             ("retained shard roots are deduplicated by physical reference and opened through their home",
-             "if seen.insert((listed.root.name, listed.root.digest)) {", "if seen.insert(listed.shard) {"),
+             "if seen.insert((root.name, root.digest)) {", "if seen.insert(root.name) {"),
             ("retained shard roots are deduplicated by physical reference and opened through their home",
-             "shards.push(Arc::new(home.install_listed(listed.root).await?));", "shards.push(Arc::clone(home));"),
+             "if seen.insert((root.name, root.digest)) {", "if seen.insert(root.digest) {"),
+            ("retained shard roots are deduplicated by physical reference and opened through their home",
+             "shards.push(Arc::new(home.install_listed(root).await?));", "shards.push(Arc::clone(home));"),
             ("outside reach also protects shard files named by another reader's retained roots",
              "for catalog in self.retained_catalogs(&member).await? {", "for catalog in [Arc::clone(&member.catalog)] {"),
             ("the independent audit walks each member and all of its retained shard catalogs",
@@ -8927,13 +8929,14 @@ class ShellTests(unittest.TestCase):
             ("the erase job's plan lists, after each database it reaches, the shard stream databases that database seats and whose roots it lists (SHARD-v2 R5c)",
              "members.push(member);\n            members.extend(shards);", "members.push(member);\n            let _ = shards;"),
             ("a shard stream's database is a member of its own, named by its stream's database and read through its listed root (SHARD-v2 R5c)",
-             "let Some(listed) = home.catalog.shard_roots().iter().find(|listed| listed.shard == shard) else { continue };",
-             "let Some(listed) = home.catalog.shard_roots().iter().find(|listed| listed.shard == ShardId::HOME) else { continue };"),
+             "let listed = catalog.shard_roots().iter().find(|listed| listed.shard == shard)?;",
+             "let listed = catalog.shard_roots().iter().find(|listed| listed.shard == ShardId::HOME)?;"),
             ("a shard's catalog is installed from its listed root, under home's keys (SHARD-v2 R5c)",
-             "BoundedCatalog::install(listed.root.clone(), store.clone(), self.storage.object_names(home.database).await?",
-             "BoundedCatalog::install(home.root.clone(), store.clone(), self.storage.object_names(home.database).await?"),
+             "BoundedCatalog::install(root, store.clone(), self.storage.object_names(home.database).await?",
+             "BoundedCatalog::install(home.root, store.clone(), self.storage.object_names(home.database).await?"),
             ("a shard member's coverage is the log position its listed root reaches (SHARD-v2 R5c)",
-             "root: listed.root.clone(), catalog: Arc::new(catalog), through: listed.through", "root: listed.root.clone(), catalog: Arc::new(catalog), through: home.through"),
+             "keys: home.database, root, catalog: Arc::new(catalog), through, chain",
+             "keys: home.database, root, catalog: Arc::new(catalog), through: home.through, chain"),
             ("a shard stream's database is a member once, whatever databases of the family seat it (SHARD-v2 R5c)",
              "if seen.contains(&database) || members.iter().any(|member| member.database == database) { continue; }", ""),
             ("a shard no longer placed, and every retired owner database of the family, needs disposal settlement as well as an audited object rewrite (SHARD-v2 R53)",
@@ -22566,7 +22569,7 @@ class ShellTests(unittest.TestCase):
     def test_collection_requires_the_installed_epochs_and_exact_evidence(self):
         for law, original, mutant in (
             ("collection demands an epoch for every known or listed owner (SHARD-v2 R1)",
-             "placement.shards().chain(listed.iter().map(|root| root.shard))", "placement.shards()"),
+             "placement.shards().chain(catalog.shard_roots().iter().map(|root| root.shard))", "placement.shards()"),
             ("collection demands an epoch for every known or listed owner (SHARD-v2 R1)",
              "Some((shard, placement.epoch(shard)?))", "Some((shard, 0))"),
             ("collection certifies only with current epoch evidence for every required owner (SHARD-v2 R1)",
@@ -22577,10 +22580,10 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("floor-evidence", law, original, (mutant,))
 
     def test_erase_member_uses_the_installed_owner_stream(self):
-        law = "a shard stream's database is a member of its own, named by its stream's database and read through its listed root (SHARD-v2 R5c)"
+        law = "the erase plan gets each independent catalog root from the installed codec"
         self.check_rejected_replacements(
-            "erase-shards", law, "self.storage.head_codec().erasure_streams(&head)",
-            ("Vec::<(ShardId, Uuid)>::new()",),
+            "erase-shards", law, "self.storage.head_codec().erasure_roots(&head, &home.catalog)",
+            ("Vec::<rtdb_fold_persisted::ErasureCatalogRoot>::new()",),
         )
 
     def test_catalog_io_requires_its_installed_head_codec(self):
@@ -29042,8 +29045,8 @@ class ShellTests(unittest.TestCase):
              ".filter(|(key, _)| !kept.contains(key) && (!left || deleted.contains(key)))",
              (".filter(|(key, _)| !left || deleted.contains(key))",)),
             ("a database of shards is judged by its newest root of roots and its placement (SHARD-v2 §2, K11)",
-             "Ok(!catalog.shard_roots().is_empty() || placed)",
-             ("Ok(placed)", "Ok(!catalog.shard_roots().is_empty())")),
+             "Ok(catalog.listed_roots().len() != 0 || placed)",
+             ("Ok(placed)", "Ok(catalog.listed_roots().len() != 0)")),
             ("a root of roots retires nothing any of its images reaches (SHARD-v2 §2, K11)",
              "changes.retired.retain(|key| !reached.contains(key));",
              ("", "changes.added.retain(|key| !reached.contains(key));")),

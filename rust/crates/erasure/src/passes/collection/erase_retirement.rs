@@ -78,7 +78,7 @@ impl Reclamation<'_> {
             }
             let catalog = self.collection_catalog(member, &root).await?;
             let Some(meta) = self.storage.open_head(&catalog)? else { return Ok(SignedLineageFloor::Waiting) };
-            if !catalog.shard_roots().is_empty() || meta.placed() {
+            if catalog.listed_roots().len() != 0 || meta.placed() {
                 return Ok(SignedLineageFloor::Placed);
             }
             floor = floor.min(root.root_publish.writer_history_floor);
