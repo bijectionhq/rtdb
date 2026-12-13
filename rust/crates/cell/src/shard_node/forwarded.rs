@@ -58,6 +58,27 @@ impl SeatedRequests {
         writer.run_scope_job(seat.seat_epoch, due).await.map(crate::due_runner::scope_ground::job_left)
     }
 
+    pub(crate) async fn run_after_erase(
+        &self, db: rtdb_store::register::Db, seat: ForwardedSeat, after: crate::due::AfterErase,
+        opener: &rtdb_writer::DatabaseOpener,
+    ) -> Result<()> {
+        let placement = self.node.source.observe_placement(db.0).await?.placement;
+        if after.owner != crate::due::DueTarget::Shard(seat.shard)
+            || placement.epoch(seat.shard) != Some(seat.seat_epoch)
+            || !placement.is_seated(seat.shard, &self.node.node)
+            || placement.ranges_of(seat.shard).is_empty()
+            || placement.stream_of(seat.shard).is_none_or(|stream| stream.database() != after.database)
+        {
+            return Err(writer_unavailable());
+        }
+        let opener = opener.clone();
+        let writer = self.node.shards.handle(db.0, seat.shard).await.ok_or_else(writer_unavailable)?;
+        writer.with_writer(move |writer| Box::pin(async move {
+            require_epoch(writer.epoch(), seat)?;
+            crate::due_runner::node_executor::run_shard_after_erase(&opener, writer, db, &after).await
+        })).await?
+    }
+
     pub(crate) async fn serve(&self, header: ForwardSeat, stream: &mut NetStream) -> Result<()> {
         let ForwardSeat { database, seat, place, action } = header;
         let reply = async {

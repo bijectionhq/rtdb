@@ -1107,7 +1107,7 @@ impl Sharded {
                 own.database()
             };
             let Some(passes) = owed.get(&database).filter(|passes| !passes.is_empty()) else { continue };
-            // A shard another node runs logs for itself, from its seat's settle pass.
+            // A shard another node runs receives its claimed follow-up at its seat.
             if self.runs_elsewhere(&placement, shard) && shard != ShardId::HOME { continue; }
             let writer = self.writers.get_mut(&shard).ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::INCOMPLETE,
                 "No writer of a shard that owes a purge log runs here").with_context("shard", shard.0.into()))?;

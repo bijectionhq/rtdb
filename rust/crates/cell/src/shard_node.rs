@@ -6,13 +6,8 @@
 //! [`SeatSource`] and brings the writers it runs to what placement assigns it ([`rtdb_shard::ShardNode::reconcile`]).
 //! The private route view supplies candidate databases on start and wakes the pass when the level changes.
 //! Home's applied placement also wakes a pass if an intent arrived before its placement.
-//! A nudge can wake a pass sooner. The retry interval covers unavailable heads and settlement work.
-//!
-//! The node-level acts are the host's: [`NodeSeatedHost::start`] starts a writer ([`rtdb_shard::start_seated`], over the
-//! node's opener, its dial to home and its followed copy of home's head), and [`NodeSeatedHost::settle`] reports on every pass
-//! each router witness a running writer still owes ([`crate::due_runner::node_executor::report_owed_shard_routers`], which reads
-//! the erase ledger and the progress records, so a restart reports on its first pass and an erase fold is reported by the next)
-//! and each kept-total carry confirmation ([`crate::due_runner::node_executor::report_owed_shard_kept_totals`], SHARD-v2 R28).
+//! Writer exit and nudges also wake reconciliation. Only failed observations or obligations retry on a deadline.
+//! Claimed after-erase dues reach the specific seated writer through the peer front.
 
 use std::{collections::BTreeSet, sync::{Arc, Mutex}, time::Duration};
 
@@ -39,8 +34,8 @@ use crate::routing::seats::{ForwardedSeat, SeatReply};
 
 pub mod forwarded;
 
-/// Retry interval for unavailable homes and outstanding router witnesses.
-pub const PASS_EVERY: Duration = Duration::from_secs(5);
+/// Retry delay for an unfinished placement reconciliation.
+const PLACEMENT_RETRY: Duration = Duration::from_secs(5);
 
 struct SeatObservation {
     placement: ShardPlacement,
@@ -83,18 +78,27 @@ impl NodeShards {
         self.nudged.notify_one();
     }
 
-    async fn pass(&self, hints: &SeatSnapshot) -> FuturesUnordered<BoxFuture<'static, ()>> {
-        let tracked = self.roll.lock().unwrap_or_else(|error| error.into_inner()).clone();
-        let mut databases = tracked.clone();
-        databases.extend(hints.values().flat_map(|pool| pool.iter())
-            .filter(|(_, intents)| intents.iter().any(|hint| hint.node.as_str() == self.node && self.source.receives(hint)))
-            .map(|(db, _)| db.0));
-        let changes = FuturesUnordered::new();
-        for database in databases {
+    async fn pass(
+        &self, hints: &SeatSnapshot, only: Option<&BTreeSet<Uuid>>,
+    ) -> (FuturesUnordered<BoxFuture<'static, ()>>, BTreeSet<Uuid>) {
+        let candidates;
+        let databases = if let Some(retry) = only {
+            retry
+        } else {
+            let roll = self.roll.lock().unwrap_or_else(|error| error.into_inner());
+            candidates = roll.iter().copied().chain(hints.values().flat_map(|pool| pool.iter())
+                .filter(|(_, intents)| intents.iter().any(|hint| hint.node.as_str() == self.node && self.source.receives(hint)))
+                .map(|(db, _)| db.0)).collect();
+            &candidates
+        };
+        let wakes = FuturesUnordered::new();
+        let mut retry = BTreeSet::new();
+        for &database in databases {
             let SeatObservation { placement, changed } = match self.source.observe_placement(database).await {
                 Ok(observed) => observed,
                 Err(error) => {
-                    tracing::debug!(code = %error.code, %database, "A seated shard's placement is not readable yet; the next pass asks again");
+                    tracing::debug!(code = %error.code, %database, "A seated shard's placement is not readable yet");
+                    retry.insert(database);
                     continue;
                 }
             };
@@ -105,39 +109,55 @@ impl NodeShards {
                     corroborated |= hint.matches_placement(&placement);
                     if let Err(error) = self.source.compact(hint, &placement).await {
                         tracing::warn!(code = %error.code, %database, "Could not compact a superseded shard seat hint");
+                        retry.insert(database);
                     }
                 }
             }
-            changes.push(changed);
-            if !corroborated && !tracked.contains(&database) { continue; }
-            let has_seat = !assigned(&placement, &self.node).is_empty();
-            if has_seat {
-                self.roll.lock().unwrap_or_else(|error| error.into_inner()).insert(database);
+            let tracked = self.roll.lock().unwrap_or_else(|error| error.into_inner()).contains(&database);
+            if corroborated || tracked {
+                let has_seat = !assigned(&placement, &self.node).is_empty();
+                if has_seat {
+                    self.roll.lock().unwrap_or_else(|error| error.into_inner()).insert(database);
+                }
+                if let Err(error) = self.shards.reconcile(database, &placement).await {
+                    tracing::warn!(code = %error.code, %database, "A seated shard did not reconcile");
+                    retry.insert(database);
+                } else if !has_seat {
+                    self.roll.lock().unwrap_or_else(|error| error.into_inner()).remove(&database);
+                }
             }
-            if let Err(error) = self.shards.reconcile(database, &placement).await {
-                tracing::warn!(code = %error.code, %database, "A seated shard did not reconcile; the next pass tries again");
-                continue;
-            }
-            if !has_seat && self.shards.running(database).await.is_empty() {
-                self.roll.lock().unwrap_or_else(|error| error.into_inner()).remove(&database);
+            if !retry.contains(&database) {
+                if let Some(ended) = self.shards.watch_end(database).await {
+                    wakes.push(ended);
+                }
+                wakes.push(changed);
             }
         }
-        changes
+        (wakes, retry)
     }
 
-    /// Reconciles the current level, then wakes on a hint change, an applied placement, a nudge or a retry deadline.
+    /// Reconciles at startup and on evidence of change, retrying only unfinished reconciliations.
     pub async fn run(&self, monotonic: Arc<dyn rtdb_effects::Monotonic>, cancellation: CancellationToken) {
         let mut hints = self.source.seat_hints_for_node();
         loop {
             let observed = Arc::clone(&hints.borrow_and_update());
-            let mut placement = self.pass(&observed).await;
-            tokio::select! {
-                biased;
-                () = cancellation.cancelled() => break,
-                _ = hints.changed() => {}
-                _ = placement.next(), if !placement.is_empty() => {}
-                () = self.nudged.notified() => {}
-                () = monotonic.sleep(PASS_EVERY) => {}
+            let (mut wakes, mut retry) = self.pass(&observed, None).await;
+            loop {
+                tokio::select! {
+                    biased;
+                    () = cancellation.cancelled() => return,
+                    result = hints.changed() => {
+                        if result.is_err() { return; }
+                        break;
+                    }
+                    _ = wakes.next(), if !wakes.is_empty() => break,
+                    () = self.nudged.notified() => break,
+                    () = async { monotonic.sleep(PLACEMENT_RETRY).await }, if !retry.is_empty() => {
+                        let (changed, failed) = self.pass(&observed, Some(&retry)).await;
+                        wakes.extend(changed);
+                        retry = failed;
+                    }
+                }
             }
         }
     }
@@ -384,21 +404,6 @@ impl SeatedHost for NodeSeatedHost {
         });
         start_seated(&factory, self.dial.home_of(database, shard), databases as Arc<dyn ShardDatabases>, Arc::new(view), shard, seat, scope).await
     }
-
-    async fn settle(&self, database: Uuid, _shard: ShardId, running: &RunningShard) -> Result<()> {
-        let opener = self.followers.opener.clone();
-        let own = running.database();
-        running.handle().with_writer(move |writer| Box::pin(async move {
-            // Each owed report is attempted whichever the other did, and the first failure is the pass's answer: the pass
-            // is asked again until the router witnesses and the carry confirmations are all recorded.
-            let routers = crate::due_runner::node_executor::report_owed_shard_routers(&opener, writer, own, Db(database)).await;
-            let totals = crate::due_runner::node_executor::report_owed_shard_kept_totals(&opener, writer, own, Db(database)).await;
-            let fences = crate::due_runner::node_executor::report_owed_shard_fences(&opener, writer, own, Db(database)).await;
-            // R60 RE5(a): the seat logs each completed rewrite of its own database that awaits a checkpoint, and writes its root.
-            let purges = crate::due_runner::node_executor::report_owed_purge_logs(&opener, writer, own, Db(database)).await;
-            routers.and(totals).and(fences).and(purges)
-        })).await?
-    }
 }
 
 #[cfg(test)]
@@ -495,8 +500,6 @@ mod tests {
         async fn start(&self, _database: Uuid, _shard: ShardId, _seat: Assigned) -> Result<RunningShard> {
             panic!("placement assigns this node no shard");
         }
-
-        async fn settle(&self, _database: Uuid, _shard: ShardId, _running: &RunningShard) -> Result<()> { Ok(()) }
     }
 
     /// Placement as a test sets it: readable, or not yet.
@@ -539,27 +542,30 @@ mod tests {
     async fn a_pass_reads_only_the_databases_the_node_may_be_seated_for_and_n_equals_one_reads_none() {
         let (node, source) = node(true);
         let hints = Arc::default();
-        node.pass(&hints).await;
+        node.pass(&hints, None).await;
         assert_eq!(source.reads.load(Ordering::SeqCst), 0, "a node nobody nudged reads no placement: nothing is seated");
         node.nudge(Uuid::from_u128(1));
-        node.pass(&hints).await;
+        node.pass(&hints, None).await;
         assert_eq!(source.reads.load(Ordering::SeqCst), 1);
-        node.pass(&hints).await;
+        node.pass(&hints, None).await;
         assert_eq!(source.reads.load(Ordering::SeqCst), 1, "placement assigns the node nothing there: the database leaves the roll");
     }
 
     #[tokio::test]
-    async fn a_placement_that_cannot_be_read_yet_stays_on_the_roll_and_a_lost_nudge_costs_one_pass() {
+    async fn only_unreadable_placements_are_retried() {
         let (node, source) = node(false);
         let hints = Arc::default();
-        node.nudge(Uuid::from_u128(1));
-        node.pass(&hints).await;
-        node.pass(&hints).await;
-        assert_eq!(source.reads.load(Ordering::SeqCst), 2, "each pass asks again");
+        let database = Uuid::from_u128(1);
+        node.nudge(database);
+        let (_, retry) = node.pass(&hints, None).await;
+        assert_eq!(retry, BTreeSet::from([database]));
+        assert_eq!(source.reads.load(Ordering::SeqCst), 1);
+
         *source.readable.lock().unwrap() = true;
-        node.pass(&hints).await;
-        node.pass(&hints).await;
-        assert_eq!(source.reads.load(Ordering::SeqCst), 3, "once read, nothing is assigned and the roll is empty");
+        let (_, retry) = node.pass(&hints, Some(&retry)).await;
+        assert!(retry.is_empty());
+        node.pass(&hints, Some(&retry)).await;
+        assert_eq!(source.reads.load(Ordering::SeqCst), 2);
     }
 
     fn seat_hint(database: Db, node: &str, seat_epoch: u64) -> SeatHint {
@@ -572,7 +578,7 @@ mod tests {
         let database = Db(Uuid::from_u128(1));
         let hints = Arc::new(BTreeMap::from([(Pool::new("one"), BTreeMap::from([(database, vec![seat_hint(database, "node-b", 1)])]))]));
         for _ in 0..2 {
-            node.pass(&hints).await;
+            node.pass(&hints, None).await;
         }
         assert_eq!(source.reads.load(Ordering::SeqCst), 2, "each pass verifies the hint against placement");
         assert!(node.running(database.0).await.is_empty(), "no placement, so no writer starts (the idle host would panic)");
@@ -688,7 +694,7 @@ mod tests {
         let database = Db(Uuid::from_u128(1));
         let hints = Arc::new(BTreeMap::from([(Pool::new("one"),
             BTreeMap::from([(database, vec![seat_hint(database, "node-c", 1)])]))]));
-        node.pass(&hints).await;
+        node.pass(&hints, None).await;
         assert_eq!(source.reads.load(Ordering::SeqCst), 0);
     }
 
@@ -700,13 +706,14 @@ mod tests {
             node: NodeId::new("node-b"), seat_epoch: 1, destination: None };
         source.hints.send_replace(Arc::new(BTreeMap::from([(Pool::new("one"), BTreeMap::from([(database, vec![hint])]))])));
         let hints = Arc::clone(&source.seat_hints_for_node().borrow());
-        let mut changed = node.pass(&hints).await;
+        let (mut changed, retry) = node.pass(&hints, None).await;
+        assert!(retry.is_empty());
         assert_eq!(source.reads.load(Ordering::SeqCst), 1);
         assert!(node.running(database.0).await.is_empty());
         assert!(futures::poll!(changed.next()).is_pending());
         source.placement.send_replace(());
         assert_eq!(changed.next().await, Some(()));
-        node.pass(&hints).await;
+        node.pass(&hints, None).await;
         assert_eq!(source.reads.load(Ordering::SeqCst), 2);
     }
 }

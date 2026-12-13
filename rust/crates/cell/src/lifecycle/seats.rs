@@ -226,6 +226,7 @@ impl Seats {
     pub fn pool(&self) -> &Pool { &self.pool }
     pub fn pool_log(&self) -> &PoolLog { &self.own }
     pub fn registers(&self) -> &Registers { &self.registers }
+    pub(crate) fn opener(&self) -> &rtdb_writer::DatabaseOpener { self.databases.opener() }
 
     pub(super) async fn report_due(&self, db: Db, position: ReportPosition, set: &DueSet) -> Result<()> {
         crate::due_runner::CellDueReporter::new(self.registers.clone(), self.pool.clone(), self.node.as_str())

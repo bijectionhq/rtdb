@@ -158,8 +158,6 @@ impl SeatedHost for AdoptingHost {
         self.split.adopt(&mut writer, flush.as_ref()).await?;
         Ok(RunningShard::spawn(writer, Arc::clone(&self.split.side), seat.database))
     }
-
-    async fn settle(&self, _database: Uuid, _shard: ShardId, _running: &RunningShard) -> Result<()> { Ok(()) }
 }
 
 /// A flush whose published root home's root of roots does not list yet: refused [`SHARD_ROOT_UNLISTED`], Busy, on its first

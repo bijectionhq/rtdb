@@ -208,6 +208,18 @@ impl Mover {
         }
     }
 
+    pub(crate) fn node_name(&self) -> &str { self.presence.node().as_str() }
+
+    pub(crate) async fn after_erase_at_seat(
+        &self, db: Db, owner: rtdb_maintenance::jobs::CatalogSeat, after: crate::due::AfterErase,
+    ) -> Result<()> {
+        match self.request_at_seat(db, owner, |seat| Request::RunOwnerAfterErase { db, seat, after }).await? {
+            Answer::Done => Ok(()),
+            Answer::Refused(error) => Err(error),
+            _ => Err(not_held()),
+        }
+    }
+
     pub(super) async fn retire_at_seat(
         &self, db: Db, owner: rtdb_maintenance::jobs::CatalogSeat, through: rtdb_value::coord::Version,
         table: rtdb_value::id::TableRef,

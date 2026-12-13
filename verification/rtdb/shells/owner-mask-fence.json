@@ -115,7 +115,7 @@
       "require": {
         "a mask-fence due is owed until its owner's own database recorded the witness (SHARD-v2 R52, R53)": "OwedAfterErase::OwnerFence\\s*=>\\s*evidence\\.fenced_owners\\(\\&owner,\\s*rtdb_value::coord::Version\\(after\\.position\\)\\)\\.is_none\\(\\),",
         "a fired mask-fence due fences the owners on the writer this node holds and records each witness (SHARD-v2 R52, R53)": "for\\s*fence\\s*in\\s*writer\\.fence_owners\\(erased_at,\\s*shards\\)\\.await\\?\\s*\\{\\s*progress\\.write\\(issuer\\.0,\\s*after\\.position,\\s*\\&EraseProgress::OwnerFenced\\(fence\\)\\)\\.await\\?;\\s*\\}",
-        "a shard another node runs reports its own fence from its seat's settle pass (SHARD-v2 R52, R53)": "if\\s*entry\\.units\\.is_empty\\(\\)\\s*\\|\\|\\s*!entry\\.shards\\.contains\\(database\\.as_bytes\\(\\)\\)\\s*\\{\\s*continue;\\s*\\}"
+        "a claimed remote follow-up writes the named shard's fence (SHARD-v2 R52, R53)": "\\.filter\\(\\|entry\\| entry\\.shards\\.contains\\(after\\.database\\.as_bytes\\(\\)\\)\\)[\\s\\S]*?OwedAfterErase::OwnerFence => \\{\\s*if entry\\.units\\.is_empty\\(\\) \\{\\s*return Err\\(owner_fence_pending\\(\\)\\);\\s*\\}\\s*vec!\\[EraseProgress::OwnerFenced\\(shard\\.owner_fence_witness\\(database, erased_at\\)\\.await\\?\\)\\]"
       }
     },
     {

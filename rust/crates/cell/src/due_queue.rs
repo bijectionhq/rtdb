@@ -876,13 +876,27 @@ impl DueRegisters<'_> {
     }
 
     pub(crate) async fn holds_job_claim(&self, expected: &DueMarker, node: &NodeId, now: Millis) -> Result<bool> {
+        Ok(self.claimed_job(expected, node, now).await?.is_some())
+    }
+
+    pub(crate) async fn holds_after_erase_claim(
+        &self, pool: Pool, issuer: Db, after: &crate::due::AfterErase, node: &NodeId, now: Millis,
+    ) -> Result<bool> {
+        let marker = DueMarker::after_erase(pool, issuer, after);
+        let payload = self.claimed_job(&marker, node, now).await?.and_then(|body| body.name);
+        let claimed = payload.and_then(|payload| serde_json::from_str::<crate::due::AfterErase>(&payload).ok());
+        Ok(claimed.as_ref() == Some(after))
+    }
+
+    async fn claimed_job(&self, expected: &DueMarker, node: &NodeId, now: Millis) -> Result<Option<MarkerBody>> {
         let subject = expected.subject();
         let key = subject_key(&expected.pool, subject)?;
-        let Some(index) = read_env::<MarkerIndex>(self.store, &key, DUE_FORMAT).await? else { return Ok(false); };
-        Ok(index.value.iter().any(|(key, entry)| {
-            entry.body.claim.as_ref().is_some_and(|claim| claim.node == *node)
-                && DueMarker::from_index(&expected.pool, subject, key)
-                    .is_some_and(|marker| marker.kind == expected.kind && marker.id == expected.id && now < marker.at)
+        let Some(index) = read_env::<MarkerIndex>(self.store, &key, DUE_FORMAT).await? else { return Ok(None); };
+        Ok(index.value.into_iter().find_map(|(key, entry)| {
+            (entry.body.claim.as_ref().is_some_and(|claim| claim.node == *node)
+                && DueMarker::from_index(&expected.pool, subject, &key)
+                    .is_some_and(|marker| marker.kind == expected.kind && marker.id == expected.id && now < marker.at))
+                .then_some(entry.body)
         }))
     }
 
@@ -1842,6 +1856,33 @@ mod tests {
         let other = DueMarker::scope_job(pool, 20, issuer, &crate::due::ScopeJobDue::compaction(shard, db(4).0, 6));
         assert!(!timers.holds_job_claim(&other, &node, 21).await.unwrap());
         assert!(!timers.holds_job_claim(&marker, &node, 100).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn an_after_erase_claim_binds_its_full_owner_payload() {
+        use crate::due::{AfterErase, DueTarget, OwedAfterErase};
+        use rtdb_format::log_record::shard::ShardId;
+
+        let registers = Registers::in_memory();
+        let pool = Pool::new("p");
+        let issuer = db(3);
+        let node = NodeId::new("n");
+        let timers = registers.timers();
+        let after = AfterErase {
+            position: 5, owed: OwedAfterErase::OwnerFence, owner: DueTarget::Shard(ShardId(1)),
+            placed: 2, database: db(4).0,
+        };
+        let marker = DueMarker::after_erase(pool.clone(), issuer, &after);
+        let payload = serde_json::to_string(&after).unwrap();
+        timers.arm_named(&marker, node.as_str(), Some(&payload)).await.unwrap();
+        let work = timers.due(&pool, &marker.prefix(), 20, 1).await.unwrap().pop().unwrap();
+        timers.retime(&work, 100, Attempt::Claim { by: &node }).await.unwrap().unwrap();
+
+        let other_database = AfterErase { database: db(5).0, ..after };
+        assert_eq!(marker, DueMarker::after_erase(pool.clone(), issuer, &other_database));
+        assert!(timers.holds_after_erase_claim(pool.clone(), issuer, &after, &node, 21).await.unwrap());
+        assert!(!timers.holds_after_erase_claim(pool.clone(), issuer, &other_database, &node, 21).await.unwrap());
+        assert!(!timers.holds_after_erase_claim(pool, issuer, &after, &node, 100).await.unwrap());
     }
 
     #[tokio::test]

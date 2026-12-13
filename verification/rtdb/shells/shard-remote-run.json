@@ -59,8 +59,7 @@
         "a node that is not the shard's seat stops it by dropping it, relying on the new seat's fence and no message": "running\\.remove\\(&\\(database,\\s*shard\\)\\);",
         "a seated writer takes its database over, which fences the writer that ran before, before it replays": "let\\s+log\\s*=\\s*databases\\.take_over\\(seat\\.database\\)\\.await\\?;",
         "a seated writer registers with home before it asks a grant": "OwnLogPort::over\\(shard,\\s*Arc::clone\\(&home\\),\\s*databases,\\s*seat\\.database,\\s*log\\)\\.await\\?",
-        "a seated writer starts only under the epoch placement holds": "epoch\\(shard\\)\\s*!=\\s*Some\\(seat\\.epoch\\)",
-        "every pass settles the router witnesses each running writer owes": "self\\.host\\.settle\\(database,\\s*\\*shard,\\s*writer\\)\\.await"
+        "a seated writer starts only under the epoch placement holds": "epoch\\(shard\\)\\s*!=\\s*Some\\(seat\\.epoch\\)"
       },
       "forbid": {
         "the seated side starts no home runtime and has no second start path": "start_shards|start_shards_with|WriterCore::start|Lane::spawn",
@@ -72,13 +71,13 @@
         "rust/crates/cell/src/shard_node.rs"
       ],
       "require": {
-        "report_owed_shard_routers has a caller: a seated node reports the witnesses it owes on every pass": "report_owed_shard_routers\\(&opener,\\s*writer,\\s*own,\\s*Db\\(database\\)\\)",
+        "only failed placement reconciliations retry on a timer": "monotonic\\.sleep\\(PLACEMENT_RETRY\\)\\.await \\}, if !retry\\.is_empty\\(\\) => \\{\\s*let \\(changed, failed\\) = self\\.pass\\(&observed, Some\\(&retry\\)\\)\\.await;",
         "a seated node starts its shard's writer through the one start": "start_seated\\(&factory,\\s*self\\.dial\\.home_of\\(database,\\s*shard\\)",
         "one pass reads placement and then reconciles what runs to it": "self\\.shards\\.reconcile\\(database,\\s*&placement\\)\\.await",
         "a nudge is only a hint: it enters the roll and wakes the loop": "insert\\(database\\);\\s*self\\.nudged\\.notify_one\\(\\);",
-        "a journal hint discovers a database only after placement corroborates it": "corroborated\\s*\\|=\\s*hint\\.matches_placement\\(&placement\\);[\\s\\S]*?if !corroborated && !tracked\\.contains\\(&database\\) \\{ continue; \\}",
+        "a journal hint discovers a database only after placement corroborates it": "corroborated\\s*\\|=\\s*hint\\.matches_placement\\(&placement\\);[\\s\\S]*?if corroborated \\|\\| tracked \\{",
         "the placement wake is armed before the observed head is read": "let mut applied = home\\.watch_applied\\(\\)\\.await;\\s*let placement = home\\.current_head\\(\\)\\.await\\?",
-        "the reconciler wakes on changes in hints and placement": "_ = hints\\.changed\\(\\) => \\{\\}\\s*_ = placement\\.next\\(\\), if !placement\\.is_empty\\(\\) => \\{\\}"
+        "the reconciler wakes on changes in hints and placement": "result = hints\\.changed\\(\\) => \\{[^}]*\\}[^}]*\\}\\s*_ = wakes\\.next\\(\\), if !wakes\\.is_empty\\(\\) => break"
       },
       "forbid": {
         "the cell starts no shard writer of its own: only the writer's start_seated does": "start_shards|ShardWriter::new|ShardWriter::open"

@@ -14,7 +14,7 @@
         "rust/crates/cell/src/due_runner/node_executor.rs"
       ],
       "require": {
-        "SJ5 every published shard input rechecks the receipt": "(?=(?:[\\s\\S]*?keys\\.publish\\(\\)\\.await\\?;\\s*super::scope_ground::after_settlement_input\\(opener, issuer\\.0, (?:position|after\\.position), None\\)\\.await\\?;){5})"
+        "SJ5 every published shard input rechecks the receipt": "async fn run_shard_after_erase\\([\\s\\S]*?keys\\.publish\\(\\)\\.await\\?;\\s*super::scope_ground::after_settlement_input\\(opener, issuer\\.0, after\\.position, None\\)\\.await\\s*\\}[\\s\\S]*?async fn after_erase\\(&self,[\\s\\S]*?keys\\.publish\\(\\)\\.await\\?;\\s*super::scope_ground::after_settlement_input\\(opener, issuer\\.0, after\\.position, None\\)\\.await\\?;"
       }
     },
     {

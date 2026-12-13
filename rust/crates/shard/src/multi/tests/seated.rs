@@ -12,18 +12,17 @@ use crate::{Assigned, RunningShard, SeatedHost, ShardNode, assigned, plan, prepa
 const DB: Uuid = Uuid::from_u128(0x5EA7);
 
 /// A node's host over the loopback: it starts a shard's writer on the shard's database through the seam and records what it
-/// started and settled; the first `refuse` starts fail.
+/// started; the first `refuse` starts fail.
 struct Host {
     node: &'static str,
     loopback: Arc<Loopback>,
     started: Mutex<Vec<(ShardId, u64)>>,
-    settled: Mutex<Vec<ShardId>>,
     refuse: Mutex<usize>,
 }
 
 impl Host {
     fn on(node: &'static str, loopback: &Arc<Loopback>) -> Arc<Self> {
-        Arc::new(Self { node, loopback: Arc::clone(loopback), started: Mutex::new(Vec::new()), settled: Mutex::new(Vec::new()), refuse: Mutex::new(0) })
+        Arc::new(Self { node, loopback: Arc::clone(loopback), started: Mutex::new(Vec::new()), refuse: Mutex::new(0) })
     }
 
     fn node(self: &Arc<Self>) -> ShardNode { ShardNode::new(self.node.to_owned(), Arc::clone(self) as Arc<dyn SeatedHost>) }
@@ -46,11 +45,6 @@ impl SeatedHost for Host {
         let port = self.loopback.node_of(shard.0, Arc::clone(&side)).await;
         let writer = ShardWriter::new(parts_on(&self.loopback.database, shard, seat.epoch, port as Arc<dyn ShardPort>))?;
         Ok(RunningShard::spawn(writer, side, seat.database))
-    }
-
-    async fn settle(&self, _database: Uuid, shard: ShardId, _running: &RunningShard) -> Result<()> {
-        self.settled.lock().unwrap().push(shard);
-        Ok(())
     }
 }
 
@@ -123,9 +117,9 @@ async fn a_split_seats_a_receiver_on_node_b_which_starts_its_writer_and_commits_
 }
 
 /// A pass is level-triggered: it needs no nudge, and repeating it changes nothing. A start that fails is left for the next
-/// pass, which starts it. Every pass settles what each running writer owes.
+/// pass, which starts it.
 #[tokio::test]
-async fn the_reconciler_converges_after_a_lost_nudge_and_a_failed_start_and_settles_on_every_pass() {
+async fn the_reconciler_converges_after_a_lost_nudge_and_a_failed_start() {
     let loopback = Arc::new(Loopback::new());
     let shard = seated_on(&loopback, "node-b").await;
     let host = Host::on("node-b", &loopback);
@@ -138,7 +132,6 @@ async fn the_reconciler_converges_after_a_lost_nudge_and_a_failed_start_and_sett
     assert_eq!(node.reconcile(DB, &placement).await.unwrap().started, vec![shard], "the next pass, with no nudge, starts it");
     assert_eq!(node.reconcile(DB, &placement).await.unwrap(), Default::default(), "a pass over what runs starts and stops nothing");
     assert_eq!(host.started(), vec![(shard, 1)], "one start in all");
-    assert_eq!(*host.settled.lock().unwrap(), vec![shard, shard], "the owed router witnesses are settled on each pass that finds the writer running");
 }
 
 /// A restart: a node that comes up with no memory of its writers starts them again from placement, taking the database over.

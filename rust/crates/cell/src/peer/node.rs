@@ -179,15 +179,7 @@ impl NodeHandler {
         &self, peer: &Certified, db: Db, seat: crate::routing::seats::ForwardedSeat, due: crate::due::ScopeJobDue,
     ) -> Result<crate::due_runner::node_executor::ScopeJobLeft> {
         let seated = self.seated_requests.as_ref().ok_or_else(peer::unauthenticated)?;
-        if !admits_shard_member(&self.node, &self.records, self.wall.as_ref(), peer).await? {
-            return Err(peer::unauthenticated());
-        }
-        let cell = super::own_cell(&peer.scope);
-        let route = self.records.read_route(&cell, db).await?.ok_or_else(peer::unauthenticated)?;
-        let issuer_pool = route.value.pool;
-        if issuer_pool.as_str() != peer.scope.pool() || !self.records.same_shard_scope(self.node.seats().pool(), &issuer_pool).await? {
-            return Err(peer::unauthenticated());
-        }
+        let issuer_pool = self.admit_owner_job(peer, db).await?;
         let marker = crate::due_queue::DueMarker::scope_job(issuer_pool, 0, db, &due);
         let claimant = NodeId::new(peer.node.to_string());
         let now = crate::wall_millis(self.wall.as_ref());
@@ -197,6 +189,32 @@ impl NodeHandler {
         seated.run_scope_job(db, seat, due).await
     }
 
+    async fn owner_after_erase(
+        &self, peer: &Certified, db: Db, seat: crate::routing::seats::ForwardedSeat, after: crate::due::AfterErase,
+    ) -> Result<()> {
+        let seated = self.seated_requests.as_ref().ok_or_else(peer::unauthenticated)?;
+        let issuer_pool = self.admit_owner_job(peer, db).await?;
+        let claimant = NodeId::new(peer.node.to_string());
+        let now = crate::wall_millis(self.wall.as_ref());
+        let timers = self.node.seats().registers().timers();
+        if !timers.holds_after_erase_claim(issuer_pool, db, &after, &claimant, now).await? {
+            return Err(peer::unauthenticated());
+        }
+        seated.run_after_erase(db, seat, after, self.node.seats().opener()).await
+    }
+
+    async fn admit_owner_job(&self, peer: &Certified, db: Db) -> Result<Pool> {
+        if !admits_shard_member(&self.node, &self.records, self.wall.as_ref(), peer).await? {
+            return Err(peer::unauthenticated());
+        }
+        let cell = super::own_cell(&peer.scope);
+        let route = self.records.read_route(&cell, db).await?.ok_or_else(peer::unauthenticated)?;
+        let issuer_pool = route.value.pool;
+        if issuer_pool.as_str() != peer.scope.pool() || !self.records.same_shard_scope(self.node.seats().pool(), &issuer_pool).await? {
+            return Err(peer::unauthenticated());
+        }
+        Ok(issuer_pool)
+    }
 }
 
 impl ShardMembership {
@@ -294,6 +312,12 @@ impl Handler for NodeHandler {
                 let claimant = NodeId::new(peer.node.to_string());
                 match self.node.mover().scope_job_here(db, &due, &claimant).await {
                     Ok(left) => Answer::ScopeJob(left),
+                    Err(error) => Answer::refused(&error),
+                }
+            }
+            Request::RunOwnerAfterErase { db, seat, after } => {
+                match self.owner_after_erase(&peer, db, seat, after).await {
+                    Ok(()) => Answer::Done,
                     Err(error) => Answer::refused(&error),
                 }
             }
@@ -459,7 +483,8 @@ impl Handler for FollowerHandler {
             }
             Request::Move { .. } | Request::Takeover { .. } | Request::SealHandoff { .. } | Request::Drain
             | Request::Act(_) | Request::Read(_) | Request::FenceRecovery(_) | Request::Maintain { .. }
-            | Request::RunScopeJob { .. } | Request::RunOwnerScopeJob { .. } | Request::RetireIndexStage { .. } => {
+            | Request::RunScopeJob { .. } | Request::RunOwnerScopeJob { .. } | Request::RunOwnerAfterErase { .. }
+            | Request::RetireIndexStage { .. } => {
                 Answer::refused(&Anomaly::from_code(crate::errors::FOLLOWER_READS, "A read follower writes, holds and moves no database"))
             }
             Request::Admin(_) | Request::DisposeRegisters { .. } | Request::RetirePool { .. } | Request::RotateGrantRoot(_)

@@ -3768,9 +3768,9 @@ class ShellTests(unittest.TestCase):
              "writer.confirm_kept_totals(erased_at, shards, entry.kept_totals.clone()).await?",
              ("std::collections::BTreeSet::<rtdb_index::kept_total::KeptTotalIdentity>::new()",)),
             ("a shard that confirms records its totals among the erase's progress records",
-             "progress.write(issuer.0, position, &EraseProgress::KeptTotal(total)).await?;", ("let _ = total;",)),
-            ("a node that seats a shard reports its owed carry confirmations on every reconcile pass (SHARD-v2 ix-guard, R28)",
-             "routers.and(totals).and(fences)", ("routers.and(totals)", "routers")),
+             "records.write(issuer.0, after.position, &report).await?;", ("let _ = report;",)),
+            ("a claimed follow-up confirms owed carries on the named remote shard (SHARD-v2 ix-guard, R28)",
+             "shard.kept_total_witnesses(database, erased_at, &entry.kept_totals).await?", ("BTreeSet::new()",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -12966,8 +12966,6 @@ class ShellTests(unittest.TestCase):
              "OwnLogPort::new(shard, Arc::clone(&home), databases, seat.database, log)"),
             ("a seated writer starts only under the epoch placement holds",
              "if home_head.meta.shard_placement().epoch(shard) != Some(seat.epoch) {", "if false {"),
-            ("every pass settles the router witnesses each running writer owes",
-             "self.host.settle(database, *shard, writer).await", "Ok::<(), Anomaly>(())"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         self.check_forbidden_replacements(
@@ -12979,11 +12977,11 @@ class ShellTests(unittest.TestCase):
             "pub struct ShardNode {",
             ("fn late() { let _ = std::time::Instant::now(); }\npub struct ShardNode {",))
 
-    def test_a_seated_node_reports_its_router_witnesses_and_starts_through_one_path(self):
+    def test_a_seated_node_retries_failed_placement_and_starts_through_one_path(self):
         shell = "shard-remote-run"
         for law, original, replacement in (
-            ("report_owed_shard_routers has a caller: a seated node reports the witnesses it owes on every pass",
-             "crate::due_runner::node_executor::report_owed_shard_routers(&opener, writer, own, Db(database)).await", "Ok(())"),
+            ("only failed placement reconciliations retry on a timer",
+             "monotonic.sleep(PLACEMENT_RETRY).await }, if !retry.is_empty()", "monotonic.sleep(PLACEMENT_RETRY).await }"),
             ("a seated node starts its shard's writer through the one start",
              "start_seated(&factory, self.dial.home_of(database, shard), databases as Arc<dyn ShardDatabases>, Arc::new(view), shard, seat, scope).await",
              "Err(rtdb_writer::shard::Assigned::none())"),
@@ -12998,7 +12996,7 @@ class ShellTests(unittest.TestCase):
              "let mut applied = home.watch_applied().await;\n        let placement = home.current_head().await?.shard_placement().clone();",
              "let placement = home.current_head().await?.shard_placement().clone();\n        let mut applied = home.watch_applied().await;"),
             ("the reconciler wakes on changes in hints and placement",
-             "_ = hints.changed() => {}", "_ = futures::future::pending::<()>() => {}"),
+             "result = hints.changed() => {", "result = futures::future::pending::<Result<(), ()>>() => {"),
             ("a node that serves remote shards runs the one reconciler of its seated shards",
              "NodeShards::new(pool.identity.node().to_string(), host, followers)", "NodeShards::none()"),
             ("a node whose shards run in process follows and reconciles none",
@@ -17424,8 +17422,8 @@ class ShellTests(unittest.TestCase):
              ("OwedAfterErase::OwnerFence => false,",)),
             ("a fired mask-fence due fences the owners on the writer this node holds and records each witness (SHARD-v2 R52, R53)",
              "for fence in writer.fence_owners(erased_at, shards).await? {", ("for fence in std::collections::BTreeSet::<OwnerFence>::new() {",)),
-            ("a shard another node runs reports its own fence from its seat's settle pass (SHARD-v2 R52, R53)",
-             "if entry.units.is_empty() || !entry.shards.contains(database.as_bytes()) { continue; }", ("if entry.units.is_empty() { continue; }",)),
+            ("a claimed remote follow-up writes the named shard's fence (SHARD-v2 R52, R53)",
+             "shard.owner_fence_witness(database, erased_at).await?", ("return Ok(())",)),
             ("a mask-fence due is keyed apart from the other follow-ups of its erase (SHARD-v2 R52, R53)",
              "OwedAfterErase::OwnerFence => 'f',", ("OwedAfterErase::OwnerFence => 'k',",)),
         ):
@@ -18091,20 +18089,13 @@ class ShellTests(unittest.TestCase):
              "if self.after_erase_owed(issuer, after).await? {",
              ("if false {",)),
             ("a node that runs a shard retires its models in the shard's own stream (SHARD-v2 ix-routers I3)",
-             "shard.router_witnesses(database, rtdb_value::coord::Version(position), models).await?",
-             ("std::collections::BTreeSet::new()",)),
+             "shard.router_witnesses(database, erased_at, &models).await?", ("std::collections::BTreeSet::new()",)),
             ("a node that runs a shard records its witness among the erase's progress records, which its owner's follow-up due reads (SHARD-v2 ix-routers I3)",
-             "progress.write(issuer.0, position, &EraseProgress::RouterRetired(witness)).await?",
-             ("drop(witness)",)),
-            ("report_shard_routers has a caller: the owed pass of a node that runs a shard (SHARD-v2 ix-routers I3)",
-             "if let Err(error) = report_shard_routers(opener, shard, database, issuer, position, &models).await {",
-             ("if let Err(error) = Ok::<(), Anomaly>(()) {",)),
+             "records.write(issuer.0, after.position, &report).await?;", ("let _ = report;",)),
+            ("the current remote seat runs the exact claimed after-erase job (SHARD-v2 ix-routers I3)",
+             "run_shard_after_erase(&opener, writer, db, &after).await", ("Ok(())",)),
             ("a node that runs a shard reports every witness it still owes, read from the ledger and the progress records, so a restart loses none (SHARD-v2 ix-routers I3)",
-             "if evidence.retired_routers(&own, rtdb_value::coord::Version(position), models.iter().copied()).is_some() { continue; }",
-             ("if true { continue; }",)),
-            ("a node that runs a shard reports every witness it still owes, read from the ledger and the progress records, so a restart loses none (SHARD-v2 ix-routers I3)",
-             "|| !entry.shards().contains(&database) { continue; }",
-             ("{ continue; }",)),
+             ".filter(|entry| entry.shards.contains(after.database.as_bytes()))", ("",)),
             ("a router change on a database of shards is ordered by the shard that owns the place (SHARD-v2 ix-routers I3)",
              "return plane.commit_router(self.database, planned.clone(), request).await;", ("return Err(no_writer());",)),
             ("a database of shards retires its routers through its shards (SHARD-v2 ix-routers I3)",
@@ -22915,9 +22906,9 @@ class ShellTests(unittest.TestCase):
              "for mark in writer.log_purges(erased_at, units, owed).await? {",
              ("for mark in std::collections::BTreeSet::<rtdb_fold_persisted::ledger::erase_ledger::PurgeMark>::new() {",)),
             ("a seated shard logs its own owed purge passes and records each mark (R60 RE5(a))",
-             "records.write(issuer.0, position, &EraseProgress::PurgeLogged(mark)).await?;", ("let _ = mark;",)),
-            ("a node that seats a shard reports its owed purge logs on every reconcile pass (R60 RE5(a))",
-             "routers.and(totals).and(fences).and(purges)", ("routers.and(totals).and(fences)",)),
+             "records.write(issuer.0, after.position, &report).await?;", ("let _ = report;",)),
+            ("a claimed follow-up routes to the exact remote seat (R60 RE5(a))",
+             "peers.after_erase_at_seat(issuer, owner, *after).await?;", ("",)),
             ("a purge log is a control frame of the owner's own stream, folded at the version it lands at, which every mark names (R60 RE5(a))",
              "self.pipeline.fold_control(|meta| meta.fold_control(&section, version.0))?;\n        Ok(passes.iter()",
              ("Ok(passes.iter()",)),
@@ -30714,9 +30705,7 @@ class ShellTests(unittest.TestCase):
              "anchors.iter().map(|anchor| placement.owner(anchor.cell()).shard)",
              ("existing.iter().filter_map(|due| due.shard())",)),
             ("SJ5 every published shard input rechecks the receipt",
-             "keys.publish().await?;\n    super::scope_ground::after_settlement_input(opener, issuer.0, position, None).await?;",
-             ("super::scope_ground::after_settlement_input(opener, issuer.0, position, None).await?;\n    keys.publish().await?;",
-              "keys.publish().await?;")),
+             "keys.publish().await?;\n    super::scope_ground::after_settlement_input(opener, issuer.0, after.position, None).await", ("keys.publish().await?;\n    Ok(())",)),
             ("SJ5 checkpoint discharge and key settlement both recheck after keys publish",
              "marks.publish().await?;\n                self.storage.after_settlement_input(issuer, position, None).await?;",
              ("marks.publish().await?;",)),
@@ -30724,8 +30713,7 @@ class ShellTests(unittest.TestCase):
              "self.storage.after_settlement_input(issuer, position, Some(&entry.anchors)).await?;",
              ("self.storage.after_settlement_input(issuer, position, None).await?;",)),
         ):
-            self.check_rejected_replacements(shell, law, original, mutants,
-                occurrences=3 if law == "SJ5 every published shard input rechecks the receipt" else 1)
+            self.check_rejected_replacements(shell, law, original, mutants)
 
     def test_r87_scope_reseat_compactions_follow_folded_owner_work(self):
         shell = "scope-due-reseat"

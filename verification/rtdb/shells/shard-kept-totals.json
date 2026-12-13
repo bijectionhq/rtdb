@@ -42,15 +42,15 @@
       ],
       "require": {
         "a kept-total follow-up confirms the totals of the shards whose writers run with the issuer's (SHARD-v2 ix-guard, R28, R53)": "for total in writer\\.confirm_kept_totals\\(erased_at,\\s*shards,\\s*entry\\.kept_totals\\.clone\\(\\)\\)\\.await\\? \\{\\s*progress\\.write\\(issuer\\.0,\\s*after\\.position,\\s*&EraseProgress::KeptTotal\\(total\\)\\)\\.await\\?;",
-        "a shard that confirms records its totals among the erase's progress records": "progress\\.write\\(issuer\\.0, position, &EraseProgress::KeptTotal\\(total\\)\\)\\.await\\?;"
+        "a shard that confirms records its totals among the erase's progress records": "map\\(EraseProgress::KeptTotal\\)[\\s\\S]*?records\\.write\\(issuer\\.0, after\\.position, &report\\)\\.await\\?;"
       }
     },
     {
       "paths": [
-        "rust/crates/cell/src/shard_node.rs"
+        "rust/crates/cell/src/due_runner/node_executor.rs"
       ],
       "require": {
-        "a node that seats a shard reports its owed carry confirmations on every reconcile pass (SHARD-v2 ix-guard, R28)": "report_owed_shard_kept_totals\\(&opener, writer, own, Db\\(database\\)\\)\\.await;\\s*let fences = crate::due_runner::node_executor::report_owed_shard_fences\\(&opener, writer, own, Db\\(database\\)\\)\\.await;[\\s\\S]*?routers\\.and\\(totals\\)\\.and\\(fences\\)"
+        "a claimed follow-up confirms owed carries on the named remote shard (SHARD-v2 ix-guard, R28)": "OwedAfterErase::KeptTotals => \\{\\s*shard\\.kept_total_witnesses\\(database, erased_at, &entry\\.kept_totals\\)\\.await\\?"
       }
     },
     {

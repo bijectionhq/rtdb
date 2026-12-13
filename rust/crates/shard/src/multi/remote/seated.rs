@@ -1118,17 +1118,11 @@ pub(crate) async fn adopted_base(
     image.map(|image| split_receiver_base(&image, shard_catalog_id(home.catalog().database_id(), receiver), handoff.places.clone())).transpose()
 }
 
-/// How a node starts the writer of a seated shard and what it does for one that runs: the node's host implements it over
-/// its opener, its dial to home and its followed copy of home's head.
+/// How a node starts the writer of a seated shard over its opener, its dial to home and its followed copy of home's head.
 #[async_trait::async_trait]
 pub trait SeatedHost: Send + Sync {
     /// Starts `shard`'s writer of `database` under `seat` ([`start_seated`]).
     async fn start(&self, database: Uuid, shard: ShardId, seat: Assigned) -> Result<RunningShard>;
-
-    /// What a running writer owes the pool on every pass: the router witnesses of the erases it folded, which only the
-    /// node that runs the shard can report (SHARD-v2 ix-routers). Idempotent and read from the ledger and the progress
-    /// records, never from what one process happened to fold, so a restart reports on its first pass.
-    async fn settle(&self, database: Uuid, shard: ShardId, running: &RunningShard) -> Result<()>;
 }
 
 /// What a reconcile pass did.
@@ -1151,15 +1145,23 @@ impl ShardNode {
     }
 
     /// Brings the writers this node runs for `database` to what `placement` assigns it: stops the ones it no longer
-    /// assigns or assigns under another epoch, starts the ones it assigns and does not run, and settles what every running
-    /// writer owes. A shard that does not start is left for the next pass; the first error is the pass's.
+    /// assigns or assigns under another epoch and starts any assigned writers that are missing.
+    /// It attempts all starts and returns the first error so the caller can retry the failed database.
     pub async fn reconcile(&self, database: Uuid, placement: &ShardPlacement) -> Result<Reconciled> {
         let assigned = assigned(placement, &self.node);
         let mut running = self.running.lock().await;
-        let held: BTreeMap<ShardId, u64> = running.iter()
-            .filter(|((db, _), shard)| *db == database && !shard.ended())
-            .map(|((_, shard), writer)| (*shard, writer.epoch())).collect();
-        let Plan { start, stop } = plan(&assigned, &held);
+        let mut held = BTreeMap::new();
+        let mut ended = Vec::new();
+        for ((_, shard), writer) in running.range((database, ShardId(0))..=(database, ShardId(u32::MAX))) {
+            if writer.ended() {
+                ended.push(*shard);
+            } else {
+                held.insert(*shard, writer.epoch());
+            }
+        }
+        let Plan { start, mut stop } = plan(&assigned, &held);
+        stop.extend(ended);
+        stop.sort_unstable();
         let mut done = Reconciled::default();
         let mut first = None;
         for shard in stop {
@@ -1175,12 +1177,24 @@ impl ShardNode {
                 Err(error) => { first.get_or_insert(error); }
             }
         }
-        for ((db, shard), writer) in running.iter() {
-            if *db == database && let Err(error) = self.host.settle(database, *shard, writer).await {
-                first.get_or_insert(error);
-            }
-        }
         first.map_or(Ok(done), Err)
+    }
+
+    /// Arms a wake for the exit of any writer this node runs for the database.
+    pub async fn watch_end(&self, database: Uuid) -> Option<futures::future::BoxFuture<'static, ()>> {
+        let writers: Vec<_> = self.running.lock().await
+            .range((database, ShardId(0))..=(database, ShardId(u32::MAX)))
+            .map(|(_, writer)| writer.handle.commands.clone())
+            .collect();
+        if writers.is_empty() {
+            return None;
+        }
+        Some(Box::pin(async move {
+            use futures::StreamExt as _;
+            let mut closed: futures::stream::FuturesUnordered<_> =
+                writers.into_iter().map(|writer| async move { writer.closed().await }).collect();
+            closed.next().await;
+        }))
     }
 
     /// Stops every writer this node runs for `database`: it is no longer sharded here, or dropped.

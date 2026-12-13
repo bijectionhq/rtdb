@@ -456,6 +456,8 @@ rule DiscoverRemoteSeatsOnRestart {
     -- The node's shared route view folds private journal pages for its pool before waking discovery waiters.
     -- Reconciliation reads the current level on start and on a wake, then follows home for each candidate database.
     -- The home head's applied placement also wakes reconciliation when intent was observed first.
+    -- A writer exit wakes reconciliation of placement, and a retry deadline visits only databases whose previous placement reconciliation failed.
+    -- The reconciler does not settle erasure work, which has its own claimed after-erase due.
     when: SeatHintAccepted(hint, placement_node, placement_epoch, owns_hinted_places)
     requires: placement_node == hint.node and placement_epoch == hint.seat_epoch and owns_hinted_places
 

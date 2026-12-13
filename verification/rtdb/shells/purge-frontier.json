@@ -99,15 +99,15 @@
         "a purge-log due is owed while its owner is not discharged (R60 RE5(a))": "OwedAfterErase::PurgeLog => evidence\\.purge_log_owed\\(after\\.database\\.as_bytes\\(\\)\\),",
         "a purge-log due ends once the erase's purge receipt landed (R60 RE5(a))": "if after\\.owed == OwedAfterErase::PurgeLog \\{\\s*let site = opener\\.reader_database\\(issuer\\.0\\)\\.await\\?\\.erase_site\\(\\)\\.await\\?;\\s*if rtdb_database::purge_landed\\(&site, after\\.position\\)\\.await\\? \\{\\s*return Ok\\(false\\);",
         "a fired purge-log due logs the owner's owed passes on the writer this node holds and records each mark (R60 RE5(a))": "let passes = evidence\\.owed_purge_logs\\(after\\.database\\.as_bytes\\(\\)\\);[\\s\\S]*?for mark in writer\\.log_purges\\(erased_at, units, owed\\)\\.await\\? \\{\\s*progress\\.write\\(issuer\\.0, after\\.position, &EraseProgress::PurgeLogged\\(mark\\)\\)\\.await\\?;",
-        "a seated shard logs its own owed purge passes and records each mark (R60 RE5(a))": "let marks = shard\\.log_purge_completions\\(database, issuer\\.0, rtdb_value::coord::Version\\(position\\), units, &passes\\)\\.await\\?;[\\s\\S]*?records\\.write\\(issuer\\.0, position, &EraseProgress::PurgeLogged\\(mark\\)\\)\\.await\\?;"
+        "a seated shard logs its own owed purge passes and records each mark (R60 RE5(a))": "shard\\.log_purge_completions\\(database, issuer\\.0, erased_at, units, &passes\\)\\.await\\?\\s*\\.into_iter\\(\\)\\.map\\(EraseProgress::PurgeLogged\\)[\\s\\S]*?records\\.write\\(issuer\\.0, after\\.position, &report\\)\\.await\\?;"
       }
     },
     {
       "paths": [
-        "rust/crates/cell/src/shard_node.rs"
+        "rust/crates/cell/src/due_runner/node_executor.rs"
       ],
       "require": {
-        "a node that seats a shard reports its owed purge logs on every reconcile pass (R60 RE5(a))": "routers\\.and\\(totals\\)\\.and\\(fences\\)\\.and\\(purges\\)"
+        "a claimed follow-up routes to the exact remote seat (R60 RE5(a))": "placement\\.stream_of\\(shard\\)\\.is_some_and\\(\\|stream\\| stream\\.database\\(\\) == after\\.database\\)[\\s\\S]*?peers\\.after_erase_at_seat\\(issuer, owner, \\*after\\)\\.await\\?;"
       }
     },
     {
