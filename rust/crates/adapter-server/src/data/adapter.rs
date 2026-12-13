@@ -281,23 +281,15 @@ impl Call<()> {
             // A feed-key interval binds to the database the request names: its birth feed key must lie inside it.
             let attachment = database.serving();
             let covered = match capability.coverage() {
-                Coverage::Cell => needed != Right::EscrowHold,
+                Coverage::Cell => true,
                 Coverage::Database { id, .. } => *id == attachment.database_id(),
                 Coverage::KeyRanges { ranges } => {
-                    needed != Right::EscrowHold
-                        && attachment.feed_key().is_some_and(|key| ranges.iter().any(|range| range.contains(key)))
+                    attachment.feed_key().is_some_and(|key| ranges.iter().any(|range| range.contains(key)))
                 }
             };
             if !covered {
                 return Err(Anomaly::from_code(rtdb_auth::errors::CAPABILITY, "The capability does not cover this database"));
             }
-            if needed == Right::EscrowHold && !attachment.feed_key().is_some_and(|birth_key| {
-                capability.holds_escrow_for(attachment.database_id(), birth_key, now).unwrap_or(false)
-            }) {
-                return Err(Anomaly::from_code(rtdb_auth::errors::CAPABILITY, "The assignment does not grant escrow holding on this database"));
-            }
-        } else if needed == Right::EscrowHold {
-            return Err(Anomaly::from_code(rtdb_auth::errors::CAPABILITY, "Escrow holding requires a signed database capability"));
         }
         Ok(Call {
             monotonic, wall, database, principal, cancellation, writer_epoch, descendant_reader, cut_verifier,
@@ -1013,13 +1005,8 @@ impl WriteCall {
         submit.resolve_literal_unions();
         let turn = order.turn?;
         let visibility = self.principal.decision_visibility(self.database.name());
-        let authority = self.submit_bound_authority(&submit, visibility.bound_authority())?;
-        let holder = matches!(authority,
-            rtdb_value::labels::BoundAuthority::EscrowHold | rtdb_value::labels::BoundAuthority::EscrowRelease);
-        if submit.names_external_escrow().is_some()
-            && (basis_generation.is_some() || turn.attempt.is_some() || order.reserve_dedicated_turn_before.is_some())
-        {
-            return Err(Reason::InvalidRequest(proto::Empty {}));
+        if visibility.bound_authority() != rtdb_value::labels::BoundAuthority::Write {
+            return Err(Reason::Unauthorized(Default::default()));
         }
         if self.writer_epoch.is_some()
             && (basis_generation.is_none() || submit.erases() || submit.explicitly_raises_generation_floor())
@@ -1040,8 +1027,7 @@ impl WriteCall {
         }
         let every = submit.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place());
         let span = self.span_for_guard(every)?;
-        let progress = (!holder).then_some(rtdb_database::SubmitProgress { basis_generation, decided, span });
-        let work = if holder { None } else { work };
+        let progress = Some(rtdb_database::SubmitProgress { basis_generation, decided, span });
         let principal = self.receipt_principal();
         let retry_key = submit.retry_key.clone();
         let kind = order.seal;
@@ -1052,7 +1038,7 @@ impl WriteCall {
         let result = self.attachment()
             .adapter_submit_ordered(
                 epoch, principal, submit, seal, grant,
-                visibility.with_bound_authority(authority), turn, work, progress, fences, order.custody_edep, self.descendant_reader.clone(), &self.cancellation,
+                visibility, turn, work, progress, fences, order.custody_edep, self.descendant_reader.clone(), &self.cancellation,
             ).await;
         let (receipt, exact) = match result {
             Ok(answer) => answer,
@@ -1062,34 +1048,8 @@ impl WriteCall {
             Err(error) => return Err(refusal_of(&error)),
         };
         let mut reply = self.submit_receipt(writer.database, &receipt, exact, kind).await?;
-        if holder {
-            return Ok(redact_holder_result(reply));
-        }
         self.add_conflict_reservation(epoch, principal, &retry_key, &receipt, within, reserve_dedicated_turn_before, &mut reply).await?;
         Ok(reply)
-    }
-
-    fn submit_bound_authority(
-        &self, submit: &rtdb_typed::submit::Submit, authority: rtdb_value::labels::BoundAuthority,
-    ) -> Outcome<rtdb_value::labels::BoundAuthority> {
-        use rtdb_typed::escrow::Action;
-        use rtdb_value::labels::BoundAuthority;
-
-        if submit.names_external_escrow().is_none() {
-            return if authority == BoundAuthority::Write { Ok(authority) } else { Err(Reason::Unauthorized(Default::default())) };
-        }
-        let order = submit.external_escrow().ok_or(Reason::InvalidRequest(proto::Empty {}))?;
-        let holds = self.principal.capability().zip(self.attachment().feed_key())
-            .map(|(capability, birth_key)| capability.holds_escrow_for(self.database_id().0, birth_key, self.wall.now()))
-            .transpose().map_err(|error| refusal_of(&error))?.unwrap_or(false);
-        match order.movement().request.action {
-            Action::Release(_) if holds && authority == BoundAuthority::Write => Ok(BoundAuthority::EscrowRelease),
-            Action::Redeem { .. } | Action::Release(_) if holds => Ok(BoundAuthority::EscrowHold),
-            Action::Issue { .. } | Action::SettleCapacity { .. } | Action::Release(_)
-                if authority == BoundAuthority::Write => Ok(BoundAuthority::Write),
-            Action::Issue { .. } | Action::SettleCapacity { .. } | Action::Redeem { .. }
-            | Action::Release(_) | Action::AbandonCharge(_) => Err(escrow_denied(rtdb_typed::escrow::Refusal::Unauthorized)),
-        }
     }
 
     async fn add_conflict_reservation(
@@ -1284,24 +1244,6 @@ pub(crate) fn submit_principal(principal: &Principal) -> [u8; 32] {
     }
 }
 
-fn escrow_denied(refusal: rtdb_typed::escrow::Refusal) -> Reason {
-    Reason::EscrowDenied(typed_wire::escrow::escrow_denied_to_wire(refusal))
-}
-
-fn redact_holder_result(result: SubmitResult) -> SubmitResult {
-    match result {
-        SubmitResult::Applied(mut applied) => {
-            applied.fit_denials.clear();
-            SubmitResult::Applied(applied)
-        }
-        SubmitResult::Refused { recorded_at, reason: Reason::CapacityExceeded(_), effect, .. } =>
-            SubmitResult::Refused { recorded_at, reason: Reason::CapacityExceeded(Default::default()), site: None, effect },
-        SubmitResult::Refused { recorded_at, reason, effect, .. } =>
-            SubmitResult::Refused { recorded_at, reason, site: None, effect },
-        other => other,
-    }
-}
-
 /// The data ports of a writer call: each checks the call's scope before it drives the catalog attachment.
 impl WriteCall {
     /// The status of an erase a typed submit recorded.
@@ -1323,12 +1265,7 @@ impl WriteCall {
         if let Err(reason) = self.check_reader_authority().await {
             return SubmitAnswer { outcome: Err(reason), work: None };
         }
-        let names_escrow = order.transaction.as_ref().is_ok_and(|transaction| {
-            use rtdb_typed::submit::Mutation;
-            transaction.ops.iter().chain(transaction.alternative.iter().flat_map(|arm| &arm.on_false))
-                .any(|op| matches!(op, Mutation::ExternalEscrow(_)))
-        });
-        let basis = if order.report_work && !names_escrow {
+        let basis = if order.report_work {
             self.attachment().admitted_feed_head().await.ok().map(|head| InflightBasis::of(&head))
         } else {
             None
@@ -1477,32 +1414,6 @@ mod tests {
     use rtdb_budget::memory::MemoryBudget;
 
     use super::*;
-
-    #[test]
-    fn holder_submit_omits_private_capacity_evidence() {
-        let recorded_at = Some(proto::Cut { position: 11, ..Default::default() });
-        let result = SubmitResult::Refused {
-            recorded_at: recorded_at.clone(),
-            site: Some(proto::SubmitSite::Primary),
-            effect: crate::protocol::RefusalEffect::NotApplied,
-            reason: Reason::CapacityExceeded(proto::refusal::CapacityExceeded {
-                full: Some(true), contributing_mutation_indices: vec![1], exact_bound: true, ..Default::default()
-            }),
-        };
-        let SubmitResult::Refused { recorded_at: cut, site, reason: Reason::CapacityExceeded(capacity), .. } =
-            redact_holder_result(result) else { panic!("expected the original refusal kind") };
-        assert_eq!(cut, recorded_at);
-        assert_eq!(site, None);
-        assert_eq!(capacity, Default::default());
-
-        let result = SubmitResult::Applied(proto::Applied {
-            cut: recorded_at.clone(), took_alternative: true, fit_denials: vec![Default::default()], ..Default::default()
-        });
-        let SubmitResult::Applied(applied) = redact_holder_result(result) else { panic!("expected the recorded alternative") };
-        assert_eq!(applied.cut, recorded_at);
-        assert!(applied.took_alternative);
-        assert!(applied.fit_denials.is_empty());
-    }
 
     #[test]
     fn feed_caps_at_the_next_placement_trail_leaf() {

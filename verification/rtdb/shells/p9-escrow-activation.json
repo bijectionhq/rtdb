@@ -84,14 +84,6 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/adapter.rs"
-      ],
-      "require": {
-        "the hosted data adapter refuses abandonment without Control authentication": "\\| Action::Release\\(_\\) \\| Action::AbandonCharge\\(_\\) => Err\\(escrow_denied\\(rtdb_typed::escrow::Refusal::Unauthorized\\)\\),"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/shard/src/multi/replay.rs"
       ],
       "require": {

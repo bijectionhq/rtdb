@@ -96,7 +96,7 @@ impl Adapter {
                     && batch.ops.iter().all(|op| matches!(op, Mutation::Fence(_))) => {
                     if applied.cut.as_ref().is_none_or(|cut| cut.database_id.as_ref() != self.target.id)
                         || applied.sealed.is_some() || applied.frame.is_some()
-                        || applied.escrow.is_some() || decided.is_some() {
+                        || decided.is_some() {
                         return Err("invalid committed fence no-op receipt".into());
                     }
                     for fence in &applied.fences { typed::fences::state(fence)?; }

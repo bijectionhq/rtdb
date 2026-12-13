@@ -361,7 +361,6 @@ rule CommitTransaction {
 -- A failed guard, fenced redemption or installation fit denial writes neither the reservation nor the external debit.
 -- Commit-position terms in a reservation take the granted append position, including when it skips past the local predecessor.
 -- A successful receipt reopens only with the same redemption, exact reservation image and conserved bound rows.
--- Holder Submit omits capacity details, fit denials and ordered attempt evidence.
 -- A placed cross-owner receipt identifies its coordinator and participant set for opening the decision frame.
 -- When that coordinator's frame is unavailable, the original Xact evidence is unavailable even if a different stream holds the receipt's version.
 -- An overdue linked charge blocks a negative capacity verdict until its reservation is settled in order.

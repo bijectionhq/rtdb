@@ -80,7 +80,7 @@ pub(crate) fn fence_noop(applied: &proto::Applied, database: &[u8]) -> Result<()
     if !applied.batch_digest.is_empty() || applied.sealed.is_some() || applied.frame.is_some()
         || applied.took_alternative || !applied.adds.is_empty() || !applied.condition_adds.is_empty()
         || !applied.row_deadlines.is_empty() || !applied.cancelled_deadlines.is_empty()
-        || !applied.erasures.is_empty() || !applied.fit_denials.is_empty() || applied.escrow.is_some() || applied.extension.is_some()
+        || !applied.erasures.is_empty() || !applied.fit_denials.is_empty() || applied.extension.is_some()
     {
         return Err(internal("a fence no-op must carry only the committed cut and fence values"));
     }

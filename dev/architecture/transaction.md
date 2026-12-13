@@ -128,42 +128,6 @@ Their ordered redemption binds the issuer's account, holder, tenure and database
 Reclaim fences the tenure before returning its unspent credit.
 If a native charge needs a reclaim, the judge fences external leases before using their unspent credit.
 Reservations already redeemed remain charged through tenure loss, and their release pays the parent.
-The native `Mutation.escrow_tenure` operation uses the usual ordered Submit receipt.
-A redemption and one reservation put can use the same primary arm under `typed.external-escrow-reservation`.
-The common guard tests the exact reservation address for absence, and the reservation contributes a positive quantity to the independent installation bound tested by `FitsBound`.
-A successful decision includes both the reservation and the debit.
-The empty alternative can record the installation fit denial and its bound maintenance.
-Recovery checks the parent and reservation images against the effects committed by the outcome.
-Refill and redemption shortfalls return lease unavailability.
-A cleared issuer can use `typed.external-escrow-capacity` to order a capacity settlement for its actual demand.
-The settlement fences external leases and reclaims all native headroom before recording whether the requested quantity fits.
-An already Exact parent can decide directly.
-A settlement that started lending and found room can still lend that room on a subsequent issue.
-An ordered account seal preserves the amount of unspent credit it returned and a digest over the unreleased charges of that generation at sealing.
-Explicit reclaim, replacement issuance, and native bound settlement share this seal.
-Retrying reclaim for the sealed generation retrieves its original amount and digest with no second refund.
-A hosted escrow movement can retire released charge records once the generation can no longer debit and the release is older than the witnessed Submit receipt floor.
-The parent retains outstanding charges and the account generation watermark.
-With `typed.external-escrow-linked-reservation`, the reservation put must expire and the redemption ID is SHA-256 over `rtdb.escrow/reservation/v1\0`, the big-endian u64 table-name length, the UTF-8 qualified table name, and the typed storage key.
-The charge binds the exact installed row's creation time, expiry and installation bound.
-Reservation replay resolves commit terms against the granted append position even when that position skips a local stream gap.
-An authorized linked release supplies a Delete at the same address.
-The judge can settle a row that was already removed once its bound expiry is reached.
-A different row at that address cannot stand in for the charged version.
-The released charge continues blocking a new redemption of that address through its deadline.
-Under `typed.external-escrow-authenticated-tenure`, hosted escrow attaches `SubmitRequest.external_tenure` with the operator root and its signatures.
-The claim binds the database log, Store incarnation, declared bound identity, account ID, generation, authenticated actor key, holder key, access and expiry.
-The writer checks the signed incarnation at the deciding predecessor.
-Issue authorizes the attested holder and bounds the new lease by the attestation.
-Hold and Recover have distinct authority, and recovery acts as the stable issuer only for the signed generation.
-This recovery form accepts a Covering seal request and returns the original receipt or a typed unknown-receipt outcome.
-Receipt recovery confirms the signed current incarnation both before and after the anchored status lookup.
-With `typed.external-escrow-settle-due`, an overdue linked charge leaves an otherwise failing capacity request pending settlement.
-The issuer must obtain the ordered release of each due charge before retrying for a negative capacity verdict.
-An issuing principal must clear the declared bound group and name itself as the account issuer.
-The recipient redeems as its authenticated RTDB principal and can release its own reservations after tenure loss.
-The issuer receives the number of unspent units returned in `Applied.escrow`, including on a retained retry.
-Dropping the bound requires returning outstanding external leases and releasing their reservations.
 `SubmitReply.refusal_site` identifies the selected arm.
 `CapacityExceeded.contributing_mutation_indices` names the zero-based operations in that arm that contribute to the refused net debit.
 `CapacityExceeded.contributing_condition_add_indices` addresses a successful condition's add group separately.

@@ -59,8 +59,8 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
             cancelled,
             erasures,
             fit_denials,
-            escrow,
             fences,
+            ..
         } => SubmitResult::Applied(proto::Applied {
             cut: Some(cut(database, head)),
             took_alternative: branch == tx::Branch::Alternative,
@@ -70,7 +70,6 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
             extension: None,
             fences: fences.into_iter().map(typed_wire::fences::state_to_wire).collect(),
             fit_denials: fit_denials.iter().map(typed_wire::bound_group_to_wire).collect(),
-            escrow: escrow.map(typed_wire::escrow::escrow_receipt_to_wire),
             adds: adds.into_iter().map(add_result).collect(),
             condition_adds: condition_adds.into_iter().map(add_result).collect(),
             erasures: erasures.into_iter().map(|erasure| Bytes::copy_from_slice(&erasure)).collect(),
@@ -758,8 +757,6 @@ fn lower_mutations(
             }),
             Some(Op::RowDeadline(edit)) => Ok(tx::Mutation::RowDeadline(lower_row_deadline(edit)?)),
             Some(Op::Reaction(edit)) => Ok(tx::Mutation::Reaction(typed_wire::reaction_from_wire(edit)?)),
-            Some(Op::EscrowTenure(movement)) =>
-                Ok(tx::Mutation::ExternalEscrow(typed_wire::escrow::escrow_movement_from_wire(movement)?)),
             Some(Op::RaiseFence(wire)) => Ok(tx::Mutation::Fence(typed_wire::fences::raise(wire)?)),
             Some(Op::SealFenceRange(wire)) => Ok(tx::Mutation::Fence(typed_wire::fences::seal(wire)?)),
             Some(Op::ConfirmFences(wire)) => Ok(tx::Mutation::Fence(typed_wire::fences::confirm(wire)?)),
@@ -770,7 +767,7 @@ fn lower_mutations(
                 key: typed_wire::global_key(&change.key)?,
                 value_digest: change.value_digest.as_ref().try_into().map_err(|_| invalid_request_status("invalid global value digest"))?,
             }),
-            Some(Op::Floor(_) | Op::OperatorSealFenceRange(_)) => Err(DataSubmitError::RequiresOrderedControl),
+            Some(Op::Floor(_)) => Err(DataSubmitError::RequiresOrderedControl),
             None => Err(invalid_request_status("missing adapter mutation").into()),
             }
         })
@@ -1219,7 +1216,7 @@ mod tests {
         ] {
             let recorded = tx::Recorded::Applied {
                 head, branch: tx::Branch::Primary, batch_digest: [0; 32],
-                adds: vec![], condition_adds: vec![], cancelled: vec![], erasures: vec![], fit_denials: vec![], escrow: None,
+                adds: vec![], condition_adds: vec![], cancelled: vec![], erasures: vec![], fit_denials: vec![],
                 fences: Vec::new(),
                 row_deadlines: vec![tx::RowDeadlineEdited {
                     mutation_ordinal: 0,

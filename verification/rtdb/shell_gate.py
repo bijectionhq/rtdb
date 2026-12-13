@@ -19347,23 +19347,24 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("ordered-principal-revocations", law, original, mutants)
 
+    def test_hosted_submit_binds_write_visibility_and_the_authenticated_principal(self):
+        law = "a typed submit places the admitted principal scope on the writer decision"
+        self.check_rejected_replacements(
+            "decisions-refuse", law,
+            "if visibility.bound_authority() != rtdb_value::labels::BoundAuthority::Write {",
+            ("if false {",),
+        )
+        self.check_rejected_replacements(
+            "decisions-refuse", law, "let principal = self.receipt_principal();",
+            ("let principal = [0; 32];",),
+        )
+
     def test_hosted_external_escrow_requires_ordered_issuer_or_exact_holder(self):
         for law, original, mutants in (
             ("holding requires a live assignment grant for the exact database and birth key",
              "self.check(now)?;\n        Ok(matches!(self.root()", ("Ok(matches!(self.root()",)),
             ("holding requires a live assignment grant for the exact database and birth key",
              "*id == database_id && key.as_slice() == birth_key", ("*id == database_id", "key.as_slice() == birth_key")),
-            ("hosted movements order under the authenticated Submit principal and admitted authority",
-             "let principal = self.receipt_principal();", ("let principal = [0; 32];",)),
-            ("hosted movements order under the authenticated Submit principal and admitted authority",
-             "visibility.with_bound_authority(authority), turn, work, progress, fences, order.custody_edep",
-             ("visibility, turn, work, progress, fences, order.custody_edep",
-              "visibility.with_bound_authority(authority), turn, work, progress, Default::default(), order.custody_edep")),
-            ("every Redeem takes the exact holder route and only Write admits issuer movements",
-             "Action::Redeem { .. } | Action::Release(_) if holds => Ok(BoundAuthority::EscrowHold)",
-             ("Action::Redeem { .. } | Action::Release(_) if holds || authority == BoundAuthority::Write => Ok(BoundAuthority::EscrowHold)",)),
-            ("every Redeem takes the exact holder route and only Write admits issuer movements",
-             "if authority == BoundAuthority::Write => Ok(BoundAuthority::Write)", ("=> Ok(BoundAuthority::Write)",)),
             ("the live issuer opening binds the cell founder database epoch and advances the authenticated floor",
              "term.writer_epoch.get() != epoch", ("false",)),
             ("the live issuer opening binds the cell founder database epoch and advances the authenticated floor",
@@ -19388,11 +19389,6 @@ class ShellTests(unittest.TestCase):
             ("only a dual grant Release can proceed to the holder judge without the issuer opening",
              "Err(_) if request.allows_escrow_holder_release() => Ok(request),",
              ("Err(_) => Ok(request),", "Err(_) if false => Ok(request),")),
-            ("holder and dual grant Release share the same redaction after ordering or retry",
-             "rtdb_value::labels::BoundAuthority::EscrowHold | rtdb_value::labels::BoundAuthority::EscrowRelease",
-             ("rtdb_value::labels::BoundAuthority::EscrowHold",)),
-            ("holder and dual grant Release share the same redaction after ordering or retry",
-             "return Ok(redact_holder_result(reply));", ("return Ok(reply);",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -19420,23 +19416,6 @@ class ShellTests(unittest.TestCase):
              ("db.write_view().adapter_exact_seal(&receipt).await",)),
         ):
             self.check_rejected_replacements("external-escrow-authenticated-tenure", law, original, mutants)
-
-    def test_holder_submit_enforces_its_grant_and_disclosure(self):
-        for law, original, mutants in (
-            ("EscrowHold requires a signed capability for the exact attached database",
-             "Coverage::Cell => needed != Right::EscrowHold,", ("Coverage::Cell => true,",)),
-            ("EscrowHold requires a signed capability for the exact attached database",
-             "needed != Right::EscrowHold\n                        && attachment.feed_key()",
-             ("attachment.feed_key()",)),
-            ("EscrowHold requires a signed capability for the exact attached database",
-             "} else if needed == Right::EscrowHold {", ("} else if false {",)),
-            ("the holder's Submit receipt omits bound fit groups and private capacity diagnostics",
-             "applied.fit_denials.clear();", (";",)),
-            ("the holder's Submit receipt omits bound fit groups and private capacity diagnostics",
-             "reason: Reason::CapacityExceeded(Default::default()), site: None",
-             ("reason: Reason::CapacityExceeded(Default::default()), site: Some(proto::SubmitSite::Primary)",)),
-        ):
-            self.check_rejected_replacements("escrow-holder-receipt", law, original, mutants)
 
     def test_external_escrow_reservation_predicts_its_writing_owners(self):
         for law, original, mutants in (

@@ -5900,3 +5900,4 @@ Rust regressions are written and remain unrun under resume item 31.
 ## Record-family binding predecessor admission
 
 - Run `cargo test --locked -p rtdb-shard --lib an_opening_free_placed_receipt_routes_to_its_anchor_owner`, `cargo test --locked -p rtdb-tx --lib binding_copy`, and the hosted placed binding resend and retained receipt regressions.
+- `refactor(adapter): retire the P9 Data mutation and receipt wire` (escrow-delete). Run `cargo test --locked -p rtdb-adapter-api retired_mutations_do_not_alias_fence_operands` and `cargo test --locked -p rtdb-adapter-server retired_escrow_reads_have_no_data_route`. Rust unrun in the implementation lane.

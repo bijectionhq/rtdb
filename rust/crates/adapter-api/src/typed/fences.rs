@@ -155,11 +155,6 @@ pub fn seal(wire: &proto::SealFenceRange) -> Result<FenceWrite, Status> {
     })
 }
 
-pub fn operator_seal(wire: &proto::OperatorSealFenceRange) -> Result<FenceWrite, Status> {
-    wire.id_end.as_ref().ok_or_else(invalid)?;
-    Ok(FenceWrite::OperatorSeal { namespace: FenceNamespace(fixed(&wire.namespace)?) })
-}
-
 pub fn confirm(wire: &proto::ConfirmFences) -> Result<FenceWrite, Status> {
     let from = lineage(&wire.from)?;
     let end = match from.upper() {
@@ -172,9 +167,9 @@ pub fn confirm(wire: &proto::ConfirmFences) -> Result<FenceWrite, Status> {
     Ok(FenceWrite::Confirm { lineage: from, issued_under: issuer(wire.issued_under.as_ref())? })
 }
 
-pub fn mutation_to_wire(write: &FenceWrite) -> proto::mutation::Op {
+pub fn mutation_to_wire(write: &FenceWrite) -> Result<proto::mutation::Op, Status> {
     use proto::mutation::Op;
-    match write {
+    Ok(match write {
         FenceWrite::Raise { key, value, issued_under } => Op::RaiseFence(proto::RaiseFence {
             key: Bytes::copy_from_slice(&key.bytes()),
             value: Some(value_to_wire(*value)),
@@ -197,11 +192,8 @@ pub fn mutation_to_wire(write: &FenceWrite) -> proto::mutation::Op {
             issued_under: Some(issuer_to_wire(*issued_under)),
         }),
         FenceWrite::Stamp { stamp, ledger } => Op::LineageStamp(stamp_to_wire(stamp, *ledger)),
-        FenceWrite::OperatorSeal { namespace } => Op::OperatorSealFenceRange(proto::OperatorSealFenceRange {
-            namespace: Bytes::copy_from_slice(&namespace.0),
-            id_end: Some(proto::Empty {}),
-        }),
-    }
+        FenceWrite::OperatorSeal { .. } => return Err(invalid_request_status("Operator fence seals are internal to Cell Control")),
+    })
 }
 
 #[cfg(test)]
@@ -215,7 +207,7 @@ mod tests {
         let issued_under = FenceIssuer { store_epoch: 7, generation: NonZeroU64::MIN, lineage };
         let key = FenceKey { lineage, slot: 2 };
         let original = FenceWrite::Raise { key, value: FenceValue::at(5).unwrap(), issued_under: Some(issued_under) };
-        let encoded = proto::Mutation { op: Some(mutation_to_wire(&original)), bound_debits: Vec::new() }.encode_to_vec();
+        let encoded = proto::Mutation { op: Some(mutation_to_wire(&original).unwrap()), bound_debits: Vec::new() }.encode_to_vec();
         assert_eq!(encoded[0], 14 << 3 | 2);
         let Some(proto::mutation::Op::RaiseFence(mut wire)) = proto::Mutation::decode(encoded.as_slice()).unwrap().op
         else { panic!("raise_fence") };
@@ -225,17 +217,13 @@ mod tests {
     }
 
     #[test]
-    fn tenure_fence_wire_keeps_distinct_escrow_and_fence_tags() {
-        let escrow = proto::Mutation {
-            op: Some(proto::mutation::Op::EscrowTenure(proto::EscrowTenure::default())),
-            bound_debits: Vec::new(),
-        }.encode_to_vec();
-        assert_eq!(escrow, [0x9a, 0x01, 0x00]);
-        let applied = proto::Applied {
-            fences: vec![proto::FenceState::default()],
-            escrow: Some(proto::EscrowReceipt::default()),
-            ..Default::default()
-        };
-        assert_eq!(applied.encode_to_vec(), [0x62, 0x00, 0x6a, 0x00]);
+    fn retired_mutations_do_not_alias_fence_operands() {
+        for bytes in [[0x9a, 0x01, 0x00], [0xda, 0x01, 0x00]] {
+            let mutation = proto::Mutation::decode(bytes.as_slice()).unwrap();
+            assert!(mutation.op.is_none());
+        }
+        let applied = proto::Applied::decode([0x62, 0x00, 0x6a, 0x00].as_slice()).unwrap();
+        assert_eq!(applied.fences, [proto::FenceState::default()]);
+        assert_eq!(applied.encode_to_vec(), [0x62, 0x00]);
     }
 }

@@ -597,13 +597,9 @@ impl DataService {
                     return Err(forbidden_status(match needed {
                         Right::Read => "The capability does not grant read access",
                         Right::HandoffWriter => "The capability does not grant writer handoff",
-                        Right::EscrowHold => "The capability does not grant escrow holding",
                         _ => "The capability does not grant write access",
                     }));
                 }
-            }
-            None if needed == Right::EscrowHold => {
-                return Err(forbidden_status("Escrow holding requires a signed database capability"));
             }
             None => {
                 principal.authorize_right(name, needed).map_err(pre)?;
@@ -1162,12 +1158,7 @@ impl DataService {
         };
         let (name, writer_epoch) = (first.database.clone(), first.writer_epoch);
         let purpose = if first.basis_generation.is_some() { WriterPurpose::Speculative } else { WriterPurpose::Serving };
-        let needed = match admitted.principal().capability() {
-            Some(capability) if !capability.rights().contains(Right::Write)
-                && capability.rights().contains(Right::EscrowHold) => Right::EscrowHold,
-            _ => Right::Write,
-        };
-        self.admit(&admitted, &name, needed)?;
+        self.admit(&admitted, &name, Right::Write)?;
         let first_wire_bytes = first.encoded_len();
         let first_charge = charge(admitted.memory(), first_wire_bytes, 32)?;
         let mut first_decoded = None;
@@ -1201,7 +1192,7 @@ impl DataService {
             }
             None => self.attachment(&admitted, &name, None)?,
         };
-        let mut call = self.unbound(&admitted, writer_epoch).bind(database, needed).map_err(pre)?;
+        let mut call = self.unbound(&admitted, writer_epoch).bind(database, Right::Write).map_err(pre)?;
         let first_digest = rtdb_adapter_api::evidence::member_read::message_digest(&first);
         let first = first_decoded.unwrap_or_else(|| DecodedSubmit::decode(&first, first_wire_bytes));
         let binding = match &first {

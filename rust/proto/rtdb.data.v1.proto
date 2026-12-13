@@ -983,75 +983,8 @@ message RaiseGenerationFloor {
   optional uint64 minimum_generation = 2;
 }
 
-// A movement on a declared bound by its external issuer or its authenticated holder.
-message EscrowTenure {
-  BoundGroup bound = 1;
-  bytes issuer = 2;
-  bytes account = 3;
-  reserved 4, 7;
-  reserved "generation", "reclaim";
-  message Issue {
-    bytes holder = 1;
-    uint64 units = 2;
-    FenceId fence = 3;
-  }
-  message Redeem {
-    bytes reservation = 1;
-    uint64 units = 2;
-    FenceId fence = 3;
-  }
-  message Release {
-    bytes reservation = 1;
-    FenceClaim original_claim = 2;
-    bytes original_incarnation = 3;
-  }
-  message SettleCapacity { uint64 units = 1; }
-  message AbandonCharge {
-    bytes reservation = 1;
-    FenceClaim original_claim = 2;
-    bytes original_incarnation = 3;
-  }
-  oneof action {
-    Issue issue = 5;
-    Redeem redeem = 6;
-    Release release = 8;
-    SettleCapacity settle_capacity = 9;
-    AbandonCharge abandon_charge = 11;
-  }
-  uint64 declaration_generation = 10;
-}
-
-// Retired P9 scopes: ReadEscrowChargeRequest, ReadEscrowChargeReply and EscrowChargeTerminal.
-
-message EscrowReceipt {
-  reserved 3;
-  reserved "reclaimed";
-  message Issued {
-    uint64 units = 1;
-    reserved 2;
-    reserved "expires_micros";
-  }
-  message Redeemed {
-    bytes reservation = 1;
-    uint64 units = 2;
-  }
-  message Released {
-    bytes reservation = 1;
-    uint64 returned = 2;
-  }
-  message CapacitySettled { bool fits = 1; }
-  message Abandoned {
-    bytes reservation = 1;
-    uint64 units = 2;
-  }
-  oneof outcome {
-    Issued issued = 1;
-    Redeemed redeemed = 2;
-    Released released = 4;
-    CapacitySettled capacity_settled = 5;
-    Abandoned abandoned = 6;
-  }
-}
+// Retired P9 scopes: EscrowTenure, EscrowReceipt, ReadEscrowChargeRequest,
+// ReadEscrowChargeReply and EscrowChargeTerminal.
 
 message FenceValue {
   oneof v {
@@ -1175,14 +1108,11 @@ message SwapFenceLineageReply {
   LineageStamp stamp = 3;
 }
 
-message OperatorSealFenceRange {
-  bytes namespace = 1;
-  Empty id_end = 2;
-}
+// Retired P9 scope: OperatorSealFenceRange.
 
 message Mutation {
-  reserved 23;
-  reserved "set_tenancy";
+  reserved 19, 23, 27;
+  reserved "escrow_tenure", "set_tenancy", "operator_seal_fence_range";
   oneof op {
     TableDef define = 1;
     DropTable drop_table = 2;
@@ -1201,13 +1131,6 @@ message Mutation {
     SealFenceRange seal_fence_range = 15;
     ConfirmFences confirm_fences = 16;
     LineageStamp lineage_stamp = 17;
-    // With typed.external-escrow-reservation, a redeem followed by a Put can
-    // share one primary arm. Submit a point Absent guard on that row and a
-    // AdmittedBoundFit for exactly the linked put's positive debit groups.
-    // With typed.external-escrow-linked-reservation the put has an exclusive
-    // expiry and redeem.reservation is the digest of its canonical address.
-    // A linked release is followed by a Delete of that address in the same arm.
-    EscrowTenure escrow_tenure = 19;
     SetGlobal set_global = 20;
     // Assert a guard at the ordered predecessor only if this arm is selected.
     // Requires typed.arm-observations. It does not choose or change the arm.
@@ -1216,7 +1139,6 @@ message Mutation {
     PutBound put_bound = 22;
     OwnerCounterAdd add_owner_counter = 24;
     OwnerCounterSettlement settle_owner_counter = 25;
-    OperatorSealFenceRange operator_seal_fence_range = 27;
   }
   repeated BoundDebit bound_debits = 26;
 }
@@ -1754,7 +1676,8 @@ message Applied {
   // The committed value and last change of each point raise.
   // A fence-only no-op answers from the committed head without a frame, digest or seal.
   repeated FenceState fences = 12;
-  EscrowReceipt escrow = 13;
+  reserved 13;
+  reserved "escrow";
   // A critical extension of the Exact receipt.
   optional bytes extension = 14;
   reserved "xact_opening";

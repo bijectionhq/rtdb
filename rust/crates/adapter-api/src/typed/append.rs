@@ -121,9 +121,6 @@ fn mutations(
             Some(Op::SealFenceRange(wire)) => {
                 super::fences::seal(wire)?;
             }
-            Some(Op::OperatorSealFenceRange(wire)) => {
-                super::fences::operator_seal(wire)?;
-            }
             Some(Op::ConfirmFences(wire)) => {
                 super::fences::confirm(wire)?;
             }
@@ -134,9 +131,6 @@ fn mutations(
             }
             Some(Op::LineageStamp(wire)) => {
                 super::fences::stamp(wire)?;
-            }
-            Some(Op::EscrowTenure(wire)) => {
-                super::escrow::escrow_movement_from_wire(wire)?;
             }
             None => return Err(invalid_request_status("missing adapter mutation").into()),
         }

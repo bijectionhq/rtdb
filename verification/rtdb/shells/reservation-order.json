@@ -215,7 +215,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "the hosted submit orders under exactly its decoded dedicated ticket": "let turn = order\\.turn\\?;[\\s\\S]+?\\.adapter_submit_ordered\\(\\s*epoch, principal, submit, seal, grant,\\s*visibility\\.with_bound_authority\\(authority\\), turn,"
+        "the hosted submit orders under exactly its decoded dedicated ticket": "let turn = order\\.turn\\?;[\\s\\S]+?\\.adapter_submit_ordered\\(\\s*epoch, principal, submit, seal, grant,\\s*visibility, turn,"
       }
     },
     {

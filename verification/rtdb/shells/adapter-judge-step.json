@@ -82,7 +82,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "submit refusal work is bound to the admitted erasure snapshot and released under live authority": "(?s)pub\\(crate\\) async fn submit\\(.*?let basis = if order\\.report_work && !names_escrow \\{\\s*self\\.attachment\\(\\)\\.admitted_feed_head\\(\\)\\.await\\.ok\\(\\)\\.map\\(\\|head\\| InflightBasis::of\\(&head\\)\\).*?let outcome = self\\.submit_bound\\(writer, order, decided, work\\.clone\\(\\)\\)\\.await;.*?!matches!\\(reason, Reason::ProtectedRowUnreadable\\(_\\) \\| Reason::Unauthorized\\(_\\)\\).*?if attachment\\.check_erased_since\\(&basis, &self\\.cancellation\\)\\.await\\.is_ok\\(\\)\\s*&& attachment\\.adapter_scope\\(writer\\.epoch\\.0, pool\\)\\.await\\.is_ok\\(\\)\\s*&& self\\.check_reader_authority\\(\\)\\.await\\.is_ok\\(\\)\\s*\\{\\s*Some\\(work\\.report\\(\\)\\)"
+        "submit refusal work is bound to the admitted erasure snapshot and released under live authority": "(?s)pub\\(crate\\) async fn submit\\(.*?let basis = if order\\.report_work \\{\\s*self\\.attachment\\(\\)\\.admitted_feed_head\\(\\)\\.await\\.ok\\(\\)\\.map\\(\\|head\\| InflightBasis::of\\(&head\\)\\).*?let outcome = self\\.submit_bound\\(writer, order, decided, work\\.clone\\(\\)\\)\\.await;.*?!matches!\\(reason, Reason::ProtectedRowUnreadable\\(_\\) \\| Reason::Unauthorized\\(_\\)\\).*?if attachment\\.check_erased_since\\(&basis, &self\\.cancellation\\)\\.await\\.is_ok\\(\\)\\s*&& attachment\\.adapter_scope\\(writer\\.epoch\\.0, pool\\)\\.await\\.is_ok\\(\\)\\s*&& self\\.check_reader_authority\\(\\)\\.await\\.is_ok\\(\\)\\s*\\{\\s*Some\\(work\\.report\\(\\)\\)"
       }
     },
     {

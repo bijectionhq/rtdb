@@ -394,7 +394,6 @@ impl SealedSubmits {
             erasures: vec![],
             cancelled_deadlines: vec![],
             fit_denials: vec![],
-            escrow: None,
             extension: None,
         }))
     }
@@ -469,7 +468,6 @@ fn an_applied_receipt_sealed_below_its_cut_is_refused() {
         erasures: vec![],
         cancelled_deadlines: vec![],
         fit_denials: vec![],
-        escrow: None,
         extension: None,
     };
     assert!(data::applied(&applied(3), &DATABASE, None).is_ok());
@@ -506,7 +504,6 @@ fn an_applied_exact_seal_carries_the_inclusion_proof_of_the_submits_own_frame() 
         erasures: vec![],
         cancelled_deadlines: vec![],
         fit_denials: vec![],
-        escrow: None,
         extension: None,
     };
 
@@ -1143,7 +1140,6 @@ fn adapter_contract_applied_receipt_requires_time_and_frame_digest() {
         erasures: vec![],
         cancelled_deadlines: vec![],
         fit_denials: vec![],
-        escrow: None,
         extension: None,
     };
     assert!(data::applied(&applied, &DATABASE, None).is_ok());

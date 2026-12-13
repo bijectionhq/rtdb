@@ -10,15 +10,6 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/adapter.rs"
-      ],
-      "require": {
-        "hosted movements order under the authenticated Submit principal and admitted authority": "(?s)let fences = std::mem::take\\(&mut transaction\\.fences\\);\\s*let mut submit = transaction\\.bind\\(writer\\.db_log\\);.*?let authority = self\\.submit_bound_authority\\(&submit, visibility\\.bound_authority\\(\\)\\)\\?;.*?let principal = self\\.receipt_principal\\(\\);.*?\\.adapter_submit_ordered\\(\\s*epoch, principal, submit, seal, grant,\\s*visibility\\.with_bound_authority\\(authority\\), turn, work, progress, fences, order\\.custody_edep",
-        "every Redeem takes the exact holder route and only Write admits issuer movements": "(?s)fn submit_bound_authority\\(.*?let order = submit\\.external_escrow\\(\\)\\.ok_or\\(Reason::InvalidRequest.*?let holds = self\\.principal\\.capability\\(\\)\\.zip\\(self\\.attachment\\(\\)\\.feed_key\\(\\)\\).*?capability\\.holds_escrow_for\\(self\\.database_id\\(\\)\\.0, birth_key, self\\.wall\\.now\\(\\)\\).*?match order\\.movement\\(\\)\\.request\\.action \\{\\s*Action::Release\\(_\\) if holds && authority == BoundAuthority::Write => Ok\\(BoundAuthority::EscrowRelease\\),\\s*Action::Redeem \\{ \\.\\. \\} \\| Action::Release\\(_\\) if holds => Ok\\(BoundAuthority::EscrowHold\\),\\s*Action::Issue \\{ \\.\\. \\} \\| Action::SettleCapacity \\{ \\.\\. \\} \\| Action::Release\\(_\\)\\s*if authority == BoundAuthority::Write => Ok\\(BoundAuthority::Write\\),\\s*Action::Issue \\{ \\.\\. \\} \\| Action::SettleCapacity \\{ \\.\\. \\} \\| Action::Redeem \\{ \\.\\. \\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/database/src/transaction.rs"
       ],
       "require": {
@@ -103,14 +94,6 @@
       ],
       "require": {
         "only a dual grant Release can proceed to the holder judge without the issuer opening": "(?s)match self\\.open_escrow_issuer\\(head\\.lineage_id\\(\\)\\.0\\)\\.await \\{\\s*Ok\\(opening\\) => request\\.with_escrow_issuer\\(opening\\),\\s*Err\\(_\\) if request\\.allows_escrow_holder_release\\(\\) => Ok\\(request\\),\\s*Err\\(error\\) => Err\\(error\\),\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-server/src/data/adapter.rs"
-      ],
-      "require": {
-        "holder and dual grant Release share the same redaction after ordering or retry": "(?s)let holder = matches!\\(authority,\\s*rtdb_value::labels::BoundAuthority::EscrowHold \\| rtdb_value::labels::BoundAuthority::EscrowRelease\\);.*?let progress = \\(!holder\\)\\.then_some\\(.*?let work = if holder \\{ None \\} else \\{ work \\};.*?\\.adapter_submit_ordered\\(.*?self\\.submit_receipt\\(writer\\.database, &receipt, exact, kind\\)\\.await\\?;\\s*if holder \\{\\s*return Ok\\(redact_holder_result\\(reply\\)\\);"
       }
     }
   ]

@@ -279,7 +279,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "a capability erases under the write right": "let epoch = self\\.writer_epoch\\.unwrap_or\\(writer\\.epoch\\.0\\);\\s*let grant = submit_grant\\(&self\\.principal\\);[\\s\\S]*?\\.adapter_submit_ordered\\(\\s*epoch,\\s+principal,\\s+submit,\\s+seal,\\s+grant,\\s*visibility\\.with_bound_authority\\(authority\\),\\s*turn,\\s*work,\\s*progress,\\s*fences,\\s*order\\.custody_edep,\\s*self\\.descendant_reader\\.clone\\(\\),\\s*&self\\.cancellation,\\s*\\)[\\s\\S]*?fn\\s+submit_grant\\(principal:\\s+&Principal\\)\\s+->\\s+Option<rtdb_typed::submit::SubmitGrant>\\s+\\{\\s+principal\\.capability\\(\\)\\.map\\(\\|cap\\|\\s+rtdb_typed::submit::SubmitGrant\\s+\\{\\s+expiry:\\s+rtdb_value::timestamp::Timestamp\\(cap\\.expires_at\\(\\)\\.as_micros\\(\\)\\),\\s+erases:\\s+cap\\.rights\\(\\)\\.contains\\(Right::Write\\),\\s+\\}\\)\\s+\\}"
+        "a capability erases under the write right": "let epoch = self\\.writer_epoch\\.unwrap_or\\(writer\\.epoch\\.0\\);\\s*let grant = submit_grant\\(&self\\.principal\\);[\\s\\S]*?\\.adapter_submit_ordered\\(\\s*epoch,\\s+principal,\\s+submit,\\s+seal,\\s+grant,\\s*visibility,\\s*turn,\\s*work,\\s*progress,\\s*fences,\\s*order\\.custody_edep,\\s*self\\.descendant_reader\\.clone\\(\\),\\s*&self\\.cancellation,\\s*\\)[\\s\\S]*?fn\\s+submit_grant\\(principal:\\s+&Principal\\)\\s+->\\s+Option<rtdb_typed::submit::SubmitGrant>\\s+\\{\\s+principal\\.capability\\(\\)\\.map\\(\\|cap\\|\\s+rtdb_typed::submit::SubmitGrant\\s+\\{\\s+expiry:\\s+rtdb_value::timestamp::Timestamp\\(cap\\.expires_at\\(\\)\\.as_micros\\(\\)\\),\\s+erases:\\s+cap\\.rights\\(\\)\\.contains\\(Right::Write\\),\\s+\\}\\)\\s+\\}"
       }
     },
     {
