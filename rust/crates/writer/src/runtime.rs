@@ -32,6 +32,9 @@ use uuid::Uuid;
 
 use crate::{Parked, Restored, WriterHandle, adapter_submit::SpeculativeSubmit, turns::TurnAuthority};
 
+mod retained_fork;
+pub use retained_fork::{BirthLayoutStorage, RetainedForks, RetainedForkSource};
+
 mod hold;
 pub use hold::FamilyHold;
 
@@ -114,6 +117,7 @@ pub trait RuntimeFactory: Send + Sync {
     fn open(&self, base: BaseCapabilities) -> Result<RuntimeBundle>;
     fn codecs(&self) -> Option<&'static dyn RuntimeCodecs> { None }
     fn family_hold(&self) -> Option<&'static dyn FamilyHold> { None }
+    fn retained_forks(&self) -> Option<&'static dyn RetainedForks> { None }
 }
 
 /// Identity of one installation. Captures retain it while they use any of the three pipelines.

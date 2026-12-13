@@ -225,7 +225,9 @@ impl Forks<'_> {
         let mut fork = origin.fork(origin.cut(), window);
         // SHARD-v2 R60 P1 §6, §8: a parked database that ran shards holds files of owner databases its merges composed by
         // reference, so its child references each before any catalog naming them is durable. A database never placed names none.
-        let owners = self.database.plane().fork_referenced_owners(self.database.state().transactions.head())?;
+        let head = self.database.state().transactions.head();
+        let owners = self.database.options.database_runtimes.retained_forks(head)?
+            .map_or_else(Vec::new, |runtime| runtime.referenced_owners(head));
         rtdb_unit_store::crypt::lineage::reference_owners(
             self.database.store.as_ref(), child, owners,
         ).await?;
@@ -695,9 +697,10 @@ impl Forks<'_> {
         let result = async {
             self.database.install_committed(state?);
             // SHARD-v2 R60 P1 §8: a root placing other owners resolves on the version line over every listed root.
-            let plane = self.database.plane();
-            let (cap, exact) = if plane.fork_places_owners(self.database.state().transactions.head())? {
-                let cut = plane.listed_cut(self.database, from).await?;
+            let head = self.database.state().transactions.head();
+            let runtime = self.database.options.database_runtimes.retained_forks(head)?;
+            let (cap, exact) = if let Some(runtime) = runtime.filter(|runtime| runtime.places_owners(head)) {
+                let cut = runtime.listed_cut(crate::runtime::RetainedForkSource { head, root: registered, buffers: &self.database.buffers, from }).await?;
                 (Some(cut.system_time), Some((cut.basis.version(), cut.system_time)))
             } else {
                 self.fork_cut(from).await?

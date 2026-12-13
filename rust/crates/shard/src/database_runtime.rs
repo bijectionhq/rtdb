@@ -55,6 +55,8 @@ impl RuntimeFactory for ShardRuntimeFactory {
         Some(&crate::multi::family_hold::PlacedFamilyHold)
     }
 
+    fn retained_forks(&self) -> Option<&'static dyn rtdb_writer::runtime::RetainedForks> { Some(&RetainedForks) }
+
     fn open(&self, base: BaseCapabilities) -> Result<RuntimeBundle> {
         base.require_placed_opening()?;
         let database = DatabaseId(base.opening().database());
@@ -227,6 +229,44 @@ impl OwnerFeed for AddressedOwnerFeed {
         let marked = self.port().mark(through, principal).await?;
         self.base.applied_head().await?;
         Ok(marked)
+    }
+}
+
+pub(crate) struct RetainedForks;
+
+#[async_trait]
+impl rtdb_writer::runtime::RetainedForks for RetainedForks {
+    fn places_owners(&self, head: &rtdb_fold_persisted::head::HeadState) -> bool {
+        use crate::HeadPlacement as _;
+        use rtdb_format::log_record::shard::ShardId;
+
+        let placement = head.meta.shard_placement();
+        placement.shards().any(|shard| shard != ShardId::HOME && !placement.ranges_of(shard).is_empty())
+            || !head.catalog().shard_roots().is_empty()
+    }
+
+    fn referenced_owners(&self, head: &rtdb_fold_persisted::head::HeadState) -> Vec<uuid::Uuid> {
+        use crate::HeadPlacement as _;
+
+        let owners = head.meta.shard_placement().owner_databases();
+        owners.current.into_iter().chain(owners.retired).collect()
+    }
+
+    async fn listed_cut(&self, source: rtdb_writer::runtime::RetainedForkSource<'_>) -> Result<rtdb_value::coord::TimedCut> {
+        crate::multi::fork::listed_cut(source.head, source.root, source.from, source.buffers).await
+    }
+
+    async fn compose_listed(
+        &self, source: rtdb_writer::runtime::RetainedForkSource<'_>, child: uuid::Uuid, limits: rtdb_fold_persisted::meta::HeadLimits,
+    ) -> Result<rtdb_writer::ComposedChild> {
+        crate::multi::fork::compose_listed(source.head, child, source.from, source.root, source.buffers, limits).await
+    }
+
+    async fn admit_layouts(
+        &self, storage: rtdb_writer::runtime::BirthLayoutStorage<'_>, composed: &rtdb_writer::ComposedChild,
+        filter: Option<&rtdb_history::fork_filter::ForkFilter>,
+    ) -> Result<()> {
+        require_placed_birth_layouts(storage, composed, filter).await
     }
 }
 

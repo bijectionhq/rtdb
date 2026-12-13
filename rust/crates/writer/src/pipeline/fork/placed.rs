@@ -69,6 +69,27 @@ impl Forks<'_> {
         plane.require_unplaced_since(&*self.database, log, after).await
     }
 
+    fn retained_forks(&self) -> Result<Option<&'static dyn crate::runtime::RetainedForks>> {
+        let head = self.database.state().transactions.head();
+        self.database.options.database_runtimes.retained_forks(head)
+    }
+
+    async fn admit_composed_layouts(&self, composed: &ComposedChild, filter: Option<&ForkFilter>) -> Result<()> {
+        let Some(runtime) = self.retained_forks()? else { return Ok(()) };
+        let home = match self.database.seated_access.capture() {
+            Some(held) => held.reader().applied_head()?,
+            None => self.database.durable_transactions().head().clone(),
+        };
+        runtime.admit_layouts(crate::runtime::BirthLayoutStorage {
+            home,
+            deadlines: self.database.options.row_deadline_store.as_ref(),
+            log: self.database.segment_log().seat().map(|seat| &seat.log),
+            owner_pools: self.database.owner_pool_resolver().map(Arc::as_ref),
+            memory: &self.database.options.memory,
+            units: self.database.store.as_ref(),
+        }, composed, filter).await
+    }
+
     /// [`Forks::filtered_birth`] of `child` from `composed`, the birth a database whose root places owners other than home composed at
     /// one `u` (SHARD-v2 R60 P1 §4): the selection reads the composed head at the cut, home's image and every owner's root each
     /// through its mask, so no owner's row is lost or read twice. The edge names the root of roots the child is born on. The
@@ -80,7 +101,7 @@ impl Forks<'_> {
         filter: &ForkFilter, cut: Cut, staging: Option<&rtdb_store::fork_upload::staging::WritingForkStaging>,
     ) -> Result<ColdImage> {
         filter.check()?;
-        self.database.plane().admit_placed_fork_layouts(self.database, &composed, Some(filter)).await?;
+        self.admit_composed_layouts(&composed, Some(filter)).await?;
         let ComposedChild { at, root, cut: composed_cut, mut head, owners: _ } = composed;
         // The child's rows are written anew at its cut, so no cap of the composed birth, at the parent's root of roots' version
         // frontier (SHARD-v2 R60 P1 §4), outlives them: its line stays at its log positions, the birth address its filter is staged at.
@@ -111,14 +132,21 @@ impl Forks<'_> {
     /// each reaching the cut ([`crate::plane::Plane::compose_listed`]). `None` for a root home holds whole, at N = 1 and for a
     /// parked database that merged every owner back, which forks over its own root as today.
     pub(super) async fn compose_basis(&mut self, child: Uuid, origin: &ChildBasis) -> Result<Option<ComposedChild>> {
-        let plane = self.database.plane();
         if self.database.is_sharded() {
-            return plane.compose_fork(self.database, child, origin_from(origin)).await.map(Some);
+            return self.database.order_fork(child, origin_from(origin)).await.map(Some);
         }
-        if !plane.fork_places_owners(self.database.state().transactions.head())? {
+        let Some(runtime) = self.retained_forks()? else { return Ok(None) };
+        let head = self.database.state().transactions.head();
+        if !runtime.places_owners(head) {
             return Ok(None);
         }
-        plane.compose_listed(self.database, child, origin_from(origin), (RootLsn(origin.point.at), origin.point.root)).await.map(Some)
+        let source = crate::runtime::RetainedForkSource {
+            head,
+            root: origin.registered(self.database.store.as_ref()).await?,
+            from: origin_from(origin),
+            buffers: &self.database.buffers,
+        };
+        runtime.compose_listed(source, child, self.database.catalogs().fold_meta_limits).await.map(Some)
     }
 
     /// Writes the root of `child`, a fork child of this database of more than one shard, from `composed`, the birth its shard
@@ -146,7 +174,7 @@ impl Forks<'_> {
         use rtdb_fold_persisted::catalog::roots::write_root;
         use rtdb_value::coord::Cut as Basis;
 
-        self.database.plane().admit_placed_fork_layouts(self.database, &composed, None).await?;
+        self.admit_composed_layouts(&composed, None).await?;
         let ComposedChild { at, root, cut, head, owners } = composed;
         let store = Arc::clone(&self.database.store);
         let database = self.database.options.database;

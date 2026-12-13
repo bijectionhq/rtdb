@@ -2474,6 +2474,8 @@ entity PendingOwnerHistoryHold {
 -- A certified fork uses the selected lifecycle for both a live and a retained parent.
 -- Before staging a certified image the lifecycle checks the requested version and incarnation against the parent's authenticated evidence.
 -- The live composition and the retained listing line each check the requested time before writing the child image.
+-- A retained fork selects its listing and layout checks from the authenticated catalog.
+-- A composed fork checks the selected deadline and reaction layouts before it registers the child edge.
 -- Fork registration compares the source root and observed parent floors before adopting the child.
 -- First Split commits the lazy catalog admission on the aligned stream before handing append authority to Home.
 -- Admission alone leaves the catalog-selected shard runtime unsized, and the durable Prepare records its capacity.

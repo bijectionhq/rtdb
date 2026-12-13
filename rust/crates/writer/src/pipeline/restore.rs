@@ -851,7 +851,8 @@ impl Forks<'_> {
         // SHARD-v2 R60 P1 §8: a parked database merged every owner back into home (a database of shards parks only through its merges),
         // so its root restores as a database of one shard's, its masks admitted. A root still placing owners other than home holds
         // their rows only in the roots it lists, and a restore in place rewinds every owner: its runtime runs it, awake.
-        if self.database.plane().fork_places_owners(self.database.state().transactions.head())? {
+        let head = self.database.state().transactions.head();
+        if self.database.options.database_runtimes.retained_forks(head)?.is_some_and(|runtime| runtime.places_owners(head)) {
             return Err(Anomaly::from_code(crate::errors::RESTORE_AWAKE,
                 "The parked root still places owners other than home; seat the database and restore it awake, through its shard runtime"));
         }

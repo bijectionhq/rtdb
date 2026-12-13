@@ -467,14 +467,7 @@ impl LogShardDatabases {
 
     /// Reads the single head through the owner's registered domain, then uses its recorded pool.
     async fn owner_head(&self, database: Uuid) -> Result<(DatabaseLog, Option<Versioned<Head>>)> {
-        let mut log = self.owners.owner_pool(Db(self.home.database()), database).await?.database(database);
-        let head = match log.head().await {
-            Ok(head) => head,
-            Err(Refusal::NotFound) => return Ok((log, None)),
-            Err(error) => return Err(log_anomaly(error)),
-        };
-        log.db.pool = head.pool.clone();
-        Ok((log, Some(head)))
+        read_owner_head(self.owners.as_ref(), self.home.database(), database).await
     }
 
     /// The capacity estimator the seat on `database` feeds: the node's, shared with home's and every other shard's seat.
@@ -924,6 +917,19 @@ impl OwnDbCore for rtdb_writer::WriterCore {
             self.durable_transactions().head().snapshot().lineage_keys().clone(),
         ))
     }
+}
+
+pub(crate) async fn read_owner_head(
+    owners: &dyn OwnerPoolResolver, home: Uuid, database: Uuid,
+) -> Result<(DatabaseLog, Option<Versioned<Head>>)> {
+    let mut log = owners.owner_pool(Db(home), database).await?.database(database);
+    let head = match log.head().await {
+        Ok(head) => head,
+        Err(Refusal::NotFound) => return Ok((log, None)),
+        Err(error) => return Err(log_anomaly(error)),
+    };
+    log.db.pool = head.pool.clone();
+    Ok((log, Some(head)))
 }
 
 impl crate::HeldParts for LogShardDatabases {

@@ -308,16 +308,16 @@
         "rust/crates/writer/src/pipeline/fork/placed.rs"
       ],
       "require": {
-        "a filtered placed fork checks selected layouts before registering child custody (R74)": "(?s)async fn filtered_composed.*?self\\.database\\.plane\\(\\)\\.admit_placed_fork_layouts\\(self\\.database, &composed, Some\\(filter\\)\\)\\.await\\?;.*?open_edge\\(",
-        "a shared placed fork checks selected layouts before registering child custody (R74)": "(?s)async fn composed_root.*?self\\.database\\.plane\\(\\)\\.admit_placed_fork_layouts\\(self\\.database, &composed, None\\)\\.await\\?;.*?open_edge\\(.*?reference_owners\\("
+        "a filtered placed fork checks selected layouts before registering child custody (R74)": "(?s)async fn filtered_composed.*?self\\.admit_composed_layouts\\(&composed, Some\\(filter\\)\\)\\.await\\?;.*?open_edge\\(",
+        "a shared placed fork checks selected layouts before registering child custody (R74)": "(?s)async fn composed_root.*?self\\.admit_composed_layouts\\(&composed, None\\)\\.await\\?;.*?open_edge\\(.*?reference_owners\\("
       }
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/plane.rs"
+        "rust/crates/shard/src/database_runtime.rs"
       ],
       "require": {
-        "placed fork admission asks the shard runtime about the composed fork (R74)": "(?s)async fn admit_placed_fork_layouts.*?require_placed_birth_layouts\\(core, home, composed, filter\\)\\.await"
+        "placed fork admission asks the shard runtime about the composed fork (R74)": "(?s)async fn admit_layouts.*?require_placed_birth_layouts\\(storage, composed, filter\\)\\.await"
       }
     },
     {

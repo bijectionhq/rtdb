@@ -6279,3 +6279,6 @@ Implementation only under owner items 31 and 33. The following commands and reca
 - Written and unrun: `cargo test --locked -p rtdb-fold-persisted catalog::pages::tests` covers the base positional control, the two legacy placed refusals, format 29 with an empty roster, mismatched physical publication, missing codec with a warm cache, and merged mask/owner dependency walks.
 - Written and unrun: `cargo test --locked -p rtdb-shard placed_reference_section_binds_each_coordinate_and_refuses_unknown_tags` exercises the installed codec, distinct logical and physical scopes, wrong coordinates, duplicate listings, and the unknown tag.
 - Owed at owner qualification: run the existing writer/host checkpoint and retirement cases, including aligned top/fold/chain byte comparison against the immediate pre-cut input, placed cold/restored births, composed owner's historical references, and a retained older Home listing across merge.
+
+- S2 review R4 and C6. Run `cargo test --locked -p rtdb-host --features shard,hosted --test shard_lifecycle_guard fork` and `cargo test --locked -p rtdb-shard --lib selected_lifecycle_forks_one_certified_cut_live_and_from_retained_roots`.
+  Include cold composition with remote owner listings, a merged parent's retained owner references, and a filtered child's layout preflight.

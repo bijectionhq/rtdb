@@ -523,14 +523,11 @@ impl Plane for ShardPlane {
     }
 
     fn fork_places_owners(&self, head: &HeadState) -> Result<bool> {
-        let placement = head.meta.shard_placement();
-        Ok(placement.shards().any(|shard| shard != ShardId::HOME && !placement.ranges_of(shard).is_empty())
-            || !head.catalog().shard_roots().is_empty())
+        Ok(rtdb_writer::runtime::RetainedForks::places_owners(&crate::database_runtime::RetainedForks, head))
     }
 
     fn fork_referenced_owners(&self, head: &HeadState) -> Result<Vec<Uuid>> {
-        let owners = head.meta.shard_placement().owner_databases();
-        Ok(owners.current.into_iter().chain(owners.retired).collect())
+        Ok(rtdb_writer::runtime::RetainedForks::referenced_owners(&crate::database_runtime::RetainedForks, head))
     }
 
     async fn compose_fork(
@@ -544,7 +541,15 @@ impl Plane for ShardPlane {
         filter: Option<&rtdb_history::fork_filter::ForkFilter>,
     ) -> Result<()> {
         let home = self.home_head(core).unwrap_or_else(|| core.durable_transactions().head().clone());
-        crate::database_runtime::require_placed_birth_layouts(core, home, composed, filter).await
+        let storage = rtdb_writer::runtime::BirthLayoutStorage {
+            home,
+            deadlines: core.options().row_deadline_store.as_ref(),
+            log: core.segment_log().seat().map(|seat| &seat.log),
+            owner_pools: core.owner_pool_resolver().map(Arc::as_ref),
+            memory: &core.options().memory,
+            units: core.unit_store().as_ref(),
+        };
+        crate::database_runtime::require_placed_birth_layouts(storage, composed, filter).await
     }
 
     async fn fork_point(

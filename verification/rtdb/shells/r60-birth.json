@@ -1,9 +1,11 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/shard/src/multi/plane.rs"],
+      "paths": [
+        "rust/crates/shard/src/database_runtime.rs"
+      ],
       "require": {
-        "the shard runtime names the parked parent's current and retired owner databases (SHARD-v2 R60 P1 \u00a76, \u00a78)": "fn fork_referenced_owners\\(&self, head: &HeadState\\) -> Result<Vec<Uuid>> \\{\\s*let owners = head\\.meta\\.shard_placement\\(\\)\\.owner_databases\\(\\);\\s*Ok\\(owners\\.current\\.into_iter\\(\\)\\.chain\\(owners\\.retired\\)\\.collect\\(\\)\\)\\s*\\}"
+        "the shard runtime names the parked parent's current and retired owner databases (SHARD-v2 R60 P1 \u00a76, \u00a78)": "fn referenced_owners\\(&self, head: &rtdb_fold_persisted::head::HeadState\\) -> Vec<uuid::Uuid> \\{\\s*use crate::HeadPlacement as _;\\s*let owners = head\\.meta\\.shard_placement\\(\\)\\.owner_databases\\(\\);\\s*owners\\.current\\.into_iter\\(\\)\\.chain\\(owners\\.retired\\)\\.collect\\(\\)\\s*\\}"
       }
     },
     {
@@ -11,14 +13,14 @@
         "rust/crates/shard/src/multi/fork.rs"
       ],
       "require": {
-        "a fork needs each owner's root at the fork's version or the owner's last adopted Place, whichever is later (SHARD-v2 R60 P1 §4)": "pub\\s+fn\\s+fork_frontier\\(placement:\\s*&ShardPlacement,\\s*shard:\\s*ShardId,\\s*c:\\s*Version\\)\\s*->\\s*Version\\s*\\{\\s*fork_frontier_at\\(placement,\\s*shard,\\s*c,\\s*Version\\(placement\\.version\\(\\)\\)\\)\\s*\\}[\\s\\S]*?Version\\(placement\\.adopted_places\\(shard\\)\\.filter\\(\\|place\\|\\s*\\*place\\s*<=\\s*u\\.0\\)\\.max\\(\\)\\.unwrap_or\\(0\\)\\.max\\(c\\.0\\)\\)",
-        "a fork flushes every owner whose listed root is below that frontier, and refuses a flush that falls short of it (SHARD-v2 R60 P1 §4)": "\\.filter\\(\\|\\&shard\\|\\s*!listed\\.iter\\(\\)\\.any\\(\\|root\\|\\s*root\\.shard\\s*==\\s*shard\\s*\\&\\&\\s*root\\.frontier\\s*>=\\s*fork_frontier\\(placement,\\s*shard,\\s*c\\)\\)\\)[\\s\\S]*?let\\s*needed\\s*=\\s*fork_frontier\\(placement,\\s*shard,\\s*c\\);\\s*let\\s*root\\s*=\\s*flush\\.flush\\(writer,\\s*needed\\)\\.await\\?;\\s*if\\s*root\\.shard\\s*!=\\s*shard\\s*\\|\\|\\s*root\\.frontier\\s*<\\s*needed\\s*\\{",
-        "a birth's composed files all lie under the root it is born on, or the fork is refused (SHARD-v2 R60 P1 §4)": "if\\s*cap_floor\\s*>\\s*capped\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(crate::errors::FORK_UNFLUSHED,",
-        "a birth reads every composed file under its cut's cap at the root's position (SHARD-v2 R60 P1 §4)": "let\\s*cap\\s*=\\s*ForkCap\\s*\\{\\s*at:\\s*capped\\.0,\\s*position:\\s*cut\\.basis\\.position\\(\\),\\s*system_time:\\s*cut\\.system_time\\s*\\};[\\s\\S]*?base\\.with_birth_cap\\(cap\\)",
-        "a listing's kept counts and grouped residues of a place are taken only where it held a cell of the place at u (SHARD-v2 R60 P1 §4, K-b)": "fn\\s*holds_place\\(placement:\\s*\\&ShardPlacement,\\s*locator:\\s*\\&Locator,\\s*shard:\\s*ShardId,\\s*table:\\s*\\&TableRef,\\s*name:\\s*\\&\\[u8\\],\\s*u:\\s*Version\\)\\s*\\->\\s*bool\\s*\\{\\s*placement\\.owner_shards_at\\(locator\\.place\\(table,\\s*name\\),\\s*u\\.0\\)\\.is_ok_and\\(\\|owners\\|\\s*owners\\.contains\\(\\&shard\\)\\)",
-        "a birth's kept counts are every listing's as of u through the cut, its grouped residues start from none and fold every listing's (SHARD-v2 R60 P1 §4, K2)": "\\.with_birth_kept_counts\\(\\&kept,\\s*u,\\s*through\\)\\.without_grouped_carries\\(\\);\\s*for\\s*\\(listing,\\s*holds\\)\\s*in\\s*\\&kept\\s*\\{\\s*meta\\s*=\\s*meta\\.with_birth_grouped_carries\\(listing,\\s*\\|table,\\s*name\\|\\s*holds\\(table,\\s*name\\),\\s*cut,\\s*u\\)\\?;",
-        "a birth's purge frontiers are the lowest of every listing's (SHARD-v2 R60 P1 §4, RE5(b))": "let\\s*frontiers:\\s*Vec<\\&DbHead>\\s*=\\s*kept\\.iter\\(\\)\\.map\\(\\|\\(listing,\\s*_\\)\\|\\s*\\*listing\\)\\.collect\\(\\);\\s*let\\s*meta\\s*=\\s*meta\\.with_birth_purge_frontiers\\(\\&frontiers\\);",
-        "a birth references every owner database of the parent, current and retired (SHARD-v2 R60 P1 §6)": "owners\\.current\\.into_iter\\(\\)\\.chain\\(owners\\.retired\\)\\.collect\\(\\)"
+        "a fork needs each owner's root at the fork's version or the owner's last adopted Place, whichever is later (SHARD-v2 R60 P1 \u00a74)": "pub\\s+fn\\s+fork_frontier\\(placement:\\s*&ShardPlacement,\\s*shard:\\s*ShardId,\\s*c:\\s*Version\\)\\s*->\\s*Version\\s*\\{\\s*fork_frontier_at\\(placement,\\s*shard,\\s*c,\\s*Version\\(placement\\.version\\(\\)\\)\\)\\s*\\}[\\s\\S]*?Version\\(placement\\.adopted_places\\(shard\\)\\.filter\\(\\|place\\|\\s*\\*place\\s*<=\\s*u\\.0\\)\\.max\\(\\)\\.unwrap_or\\(0\\)\\.max\\(c\\.0\\)\\)",
+        "a fork flushes every owner whose listed root is below that frontier, and refuses a flush that falls short of it (SHARD-v2 R60 P1 \u00a74)": "\\.filter\\(\\|\\&shard\\|\\s*!listed\\.iter\\(\\)\\.any\\(\\|root\\|\\s*root\\.shard\\s*==\\s*shard\\s*\\&\\&\\s*root\\.frontier\\s*>=\\s*fork_frontier\\(placement,\\s*shard,\\s*c\\)\\)\\)[\\s\\S]*?let\\s*needed\\s*=\\s*fork_frontier\\(placement,\\s*shard,\\s*c\\);\\s*let\\s*root\\s*=\\s*flush\\.flush\\(writer,\\s*needed\\)\\.await\\?;\\s*if\\s*root\\.shard\\s*!=\\s*shard\\s*\\|\\|\\s*root\\.frontier\\s*<\\s*needed\\s*\\{",
+        "a birth's composed files all lie under the root it is born on, or the fork is refused (SHARD-v2 R60 P1 \u00a74)": "if\\s*cap_floor\\s*>\\s*capped\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(crate::errors::FORK_UNFLUSHED,",
+        "a birth reads every composed file under its cut's cap at the root's position (SHARD-v2 R60 P1 \u00a74)": "let\\s*cap\\s*=\\s*ForkCap\\s*\\{\\s*at:\\s*capped\\.0,\\s*position:\\s*cut\\.basis\\.position\\(\\),\\s*system_time:\\s*cut\\.system_time\\s*\\};[\\s\\S]*?base\\.with_birth_cap\\(cap\\)",
+        "a listing's kept counts and grouped residues of a place are taken only where it held a cell of the place at u (SHARD-v2 R60 P1 \u00a74, K-b)": "fn\\s*holds_place\\(placement:\\s*\\&ShardPlacement,\\s*locator:\\s*\\&Locator,\\s*shard:\\s*ShardId,\\s*table:\\s*\\&TableRef,\\s*name:\\s*\\&\\[u8\\],\\s*u:\\s*Version\\)\\s*\\->\\s*bool\\s*\\{\\s*placement\\.owner_shards_at\\(locator\\.place\\(table,\\s*name\\),\\s*u\\.0\\)\\.is_ok_and\\(\\|owners\\|\\s*owners\\.contains\\(\\&shard\\)\\)",
+        "a birth's kept counts are every listing's as of u through the cut, its grouped residues start from none and fold every listing's (SHARD-v2 R60 P1 \u00a74, K2)": "\\.with_birth_kept_counts\\(\\&kept,\\s*u,\\s*through\\)\\.without_grouped_carries\\(\\);\\s*for\\s*\\(listing,\\s*holds\\)\\s*in\\s*\\&kept\\s*\\{\\s*meta\\s*=\\s*meta\\.with_birth_grouped_carries\\(listing,\\s*\\|table,\\s*name\\|\\s*holds\\(table,\\s*name\\),\\s*cut,\\s*u\\)\\?;",
+        "a birth's purge frontiers are the lowest of every listing's (SHARD-v2 R60 P1 \u00a74, RE5(b))": "let\\s*frontiers:\\s*Vec<\\&DbHead>\\s*=\\s*kept\\.iter\\(\\)\\.map\\(\\|\\(listing,\\s*_\\)\\|\\s*\\*listing\\)\\.collect\\(\\);\\s*let\\s*meta\\s*=\\s*meta\\.with_birth_purge_frontiers\\(\\&frontiers\\);",
+        "a birth references every owner database of the parent, current and retired (SHARD-v2 R60 P1 \u00a76)": "owners\\.current\\.into_iter\\(\\)\\.chain\\(owners\\.retired\\)\\.collect\\(\\)"
       }
     },
     {
@@ -26,7 +28,7 @@
         "rust/crates/fold-persisted/src/history/erasure.rs"
       ],
       "require": {
-        "a birth's kept counts sum each listing's partial as of u, never its head view (SHARD-v2 R60 P1 §4, K2)": "for\\s*\\(key,\\s*rows\\)\\s*in\\s*listing\\.kept_carries_as_of\\(u,\\s*through,\\s*\\|table,\\s*place\\|\\s*holds\\(table,\\s*place\\)\\)\\s*\\{\\s*\\*counts\\.entry\\(key\\)\\.or_default\\(\\)\\s*\\+=\\s*rows;"
+        "a birth's kept counts sum each listing's partial as of u, never its head view (SHARD-v2 R60 P1 \u00a74, K2)": "for\\s*\\(key,\\s*rows\\)\\s*in\\s*listing\\.kept_carries_as_of\\(u,\\s*through,\\s*\\|table,\\s*place\\|\\s*holds\\(table,\\s*place\\)\\)\\s*\\{\\s*\\*counts\\.entry\\(key\\)\\.or_default\\(\\)\\s*\\+=\\s*rows;"
       }
     },
     {
@@ -34,7 +36,7 @@
         "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
-        "a fork of a parked database references every owner database its trail names before its child's catalog is durable (SHARD-v2 R60 P1 §6, §8)": "let\\s*owners\\s*=\\s*self\\.database\\.plane\\(\\)\\.fork_referenced_owners\\(self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\)\\?;\\s*rtdb_unit_store::crypt::lineage::reference_owners\\(\\s*self\\.database\\.store\\.as_ref\\(\\),\\s*child,\\s*owners,\\s*\\)\\.await\\?;\\s*if\\s*matches!\\(fork\\.cut,\\s*ForkCut::Head\\)\\s*\\{"
+        "a fork of a parked database references every owner database its trail names before its child's catalog is durable (SHARD-v2 R60 P1 \u00a76, \u00a78)": "let owners = self\\.database\\.options\\.database_runtimes\\.retained_forks\\(head\\)\\?\\s*\\.map_or_else\\(Vec::new, \\|runtime\\| runtime\\.referenced_owners\\(head\\)\\);\\s*rtdb_unit_store::crypt::lineage::reference_owners\\(\\s*self\\.database\\.store\\.as_ref\\(\\),\\s*child,\\s*owners,\\s*\\)\\.await\\?;\\s*if\\s*matches!\\(fork\\.cut,\\s*ForkCut::Head\\)\\s*\\{"
       }
     },
     {
@@ -42,8 +44,8 @@
         "rust/crates/writer/src/pipeline/fork/placed.rs"
       ],
       "require": {
-        "a composed child references every owner database before its catalog is durable (SHARD-v2 R60 P1 §6)": "rtdb_unit_store::crypt::lineage::reference_owners\\(store\\.as_ref\\(\\),\\s*child,\\s*owners\\)\\.await\\?;[\\s\\S]*?let\\s*\\(written,\\s*_\\)\\s*=\\s*write_root\\(\\&self\\.database\\.catalogs\\(\\)\\.checkpoint\\(head\\.catalog\\(\\),\\s*\\&head\\.meta\\)\\?,\\s*head\\.catalog\\(\\),\\s*at,\\s*\\&output\\)\\.await\\?;",
-        "a composed child is born on its own root at the cut, never on home's root of roots (SHARD-v2 R60 P1 §4)": "cut:\\s*ForkCut::Exact\\s*\\{\\s*position,\\s*time,\\s*cap:\\s*Some\\(time\\)\\s*\\}[\\s\\S]*?shared:\\s*Some\\(CappedFork\\s*\\{\\s*owner:\\s*child,\\s*digest:\\s*written\\.digest,\\s*time\\s*\\}\\),"
+        "a composed child references every owner database before its catalog is durable (SHARD-v2 R60 P1 \u00a76)": "rtdb_unit_store::crypt::lineage::reference_owners\\(store\\.as_ref\\(\\),\\s*child,\\s*owners\\)\\.await\\?;[\\s\\S]*?let\\s*\\(written,\\s*_\\)\\s*=\\s*write_root\\(\\&self\\.database\\.catalogs\\(\\)\\.checkpoint\\(head\\.catalog\\(\\),\\s*\\&head\\.meta\\)\\?,\\s*head\\.catalog\\(\\),\\s*at,\\s*\\&output\\)\\.await\\?;",
+        "a composed child is born on its own root at the cut, never on home's root of roots (SHARD-v2 R60 P1 \u00a74)": "cut:\\s*ForkCut::Exact\\s*\\{\\s*position,\\s*time,\\s*cap:\\s*Some\\(time\\)\\s*\\}[\\s\\S]*?shared:\\s*Some\\(CappedFork\\s*\\{\\s*owner:\\s*child,\\s*digest:\\s*written\\.digest,\\s*time\\s*\\}\\),"
       }
     },
     {
@@ -51,7 +53,7 @@
         "rust/crates/fold-persisted/src/history/fork_child.rs"
       ],
       "require": {
-        "a fork child's own line starts above its highest birth cap, never inside what its cap judges (SHARD-v2 R60 P1 §4)": "pub fn fork_line_start\\(&self, first: Lsn\\) -> Option<Version> \\{\\s+let inherited = self\\.inherited_birth_version\\(\\)\\.filter\\(\\|_\\| self\\.filtered_birth_census\\(\\)\\.is_none\\(\\)\\);\\s+let capped = self\\.index\\.lineage\\.fork_caps\\(\\)\\.iter\\(\\)\\.map\\(\\|cap\\| Version\\(cap\\.at\\)\\)\\.chain\\(inherited\\)\\.max\\(\\)\\?;\\s+\\(capped\\.0 >= first\\.0\\)\\.then\\(\\|\\| Version\\(capped\\.0\\.saturating_add\\(1\\)\\)\\)"
+        "a fork child's own line starts above its highest birth cap, never inside what its cap judges (SHARD-v2 R60 P1 \u00a74)": "pub fn fork_line_start\\(&self, first: Lsn\\) -> Option<Version> \\{\\s+let inherited = self\\.inherited_birth_version\\(\\)\\.filter\\(\\|_\\| self\\.filtered_birth_census\\(\\)\\.is_none\\(\\)\\);\\s+let capped = self\\.index\\.lineage\\.fork_caps\\(\\)\\.iter\\(\\)\\.map\\(\\|cap\\| Version\\(cap\\.at\\)\\)\\.chain\\(inherited\\)\\.max\\(\\)\\?;\\s+\\(capped\\.0 >= first\\.0\\)\\.then\\(\\|\\| Version\\(capped\\.0\\.saturating_add\\(1\\)\\)\\)"
       }
     },
     {
@@ -59,9 +61,9 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "a fork child's replay fixes its line from its birth root's cap, as D′'s from F′ (SHARD-v2 R60 P1 §4, RV2)": "let first_lsn = next\\(birth\\.image\\(\\)\\.through\\)\\?;[\\s\\S]*?if let Some\\(first\\) = succession\\.or_else\\(\\|\\| state\\.transactions\\.head\\(\\)\\.meta\\.fork_line_start\\(rtdb_value::coord::Lsn\\(first_lsn\\.0\\)\\)\\) \\{\\s+state\\.stream = FrameCoordinates::aligned_at\\(first_lsn, first\\)\\?;\\s+state\\.stream_fixed = true;"
+        "a fork child's replay fixes its line from its birth root's cap, as D\u2032's from F\u2032 (SHARD-v2 R60 P1 \u00a74, RV2)": "let first_lsn = next\\(birth\\.image\\(\\)\\.through\\)\\?;[\\s\\S]*?if let Some\\(first\\) = succession\\.or_else\\(\\|\\| state\\.transactions\\.head\\(\\)\\.meta\\.fork_line_start\\(rtdb_value::coord::Lsn\\(first_lsn\\.0\\)\\)\\) \\{\\s+state\\.stream = FrameCoordinates::aligned_at\\(first_lsn, first\\)\\?;\\s+state\\.stream_fixed = true;"
       },
-      "note": "Rebound for R104 RC-K11 G1 (scale limits rev 3 §7.1) on the SHARD-v2 lifecycle."
+      "note": "Rebound for R104 RC-K11 G1 (scale limits rev 3 \u00a77.1) on the SHARD-v2 lifecycle."
     },
     {
       "paths": [
@@ -69,7 +71,7 @@
         "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
-        "a fork child of a database of shards caps at its root of roots' version frontier, never home's log position (SHARD-v2 R60 P1 §4)": "(?=[\\s\\S]*pub\\(crate\\) fn root_frontier\\(home: &HeadState, owners: &\\[OwnerListing\\]\\) -> Version \\{\\s+owners\\.iter\\(\\)\\.map\\(\\|owner\\| owner\\.head\\.cut\\(\\)\\.basis\\.version\\(\\)\\)\\s+\\.fold\\(home\\.cut\\(\\)\\.basis\\.version\\(\\), Version::max\\))(?=[\\s\\S]*capped: root_frontier\\(home, &listings\\), root_time \\})"
+        "a fork child of a database of shards caps at its root of roots' version frontier, never home's log position (SHARD-v2 R60 P1 \u00a74)": "(?=[\\s\\S]*pub\\(crate\\) fn root_frontier\\(home: &HeadState, owners: &\\[OwnerListing\\]\\) -> Version \\{\\s+owners\\.iter\\(\\)\\.map\\(\\|owner\\| owner\\.head\\.cut\\(\\)\\.basis\\.version\\(\\)\\)\\s+\\.fold\\(home\\.cut\\(\\)\\.basis\\.version\\(\\), Version::max\\))(?=[\\s\\S]*capped: root_frontier\\(home, &listings\\), root_time \\})"
       }
     },
     {
@@ -77,7 +79,7 @@
         "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
-        "a fork child of a database of shards caps at its root of roots' version frontier, never home's log position (SHARD-v2 R60 P1 §4) at the awake runtime": "let capped = crate::multi::fork::root_frontier\\(&home_head, &listings\\);\\s+let birth = crate::multi::fork::BirthPoint \\{ parent: self\\.database, at, root: point\\.root, cut, capped, root_time: point\\.root_time \\};"
+        "a fork child of a database of shards caps at its root of roots' version frontier, never home's log position (SHARD-v2 R60 P1 \u00a74) at the awake runtime": "let capped = crate::multi::fork::root_frontier\\(&home_head, &listings\\);\\s+let birth = crate::multi::fork::BirthPoint \\{ parent: self\\.database, at, root: point\\.root, cut, capped, root_time: point\\.root_time \\};"
       }
     },
     {
@@ -85,7 +87,7 @@
         "rust/crates/writer/src/pipeline/fork/placed.rs"
       ],
       "require": {
-        "a filtered composed child, whose rows are written anew, keeps no cap of the composed birth (SHARD-v2 R60 P1 §4)": "if let Some\\(capped\\) = head\\.meta\\.fork_caps\\(\\)\\.iter\\(\\)\\.map\\(\\|cap\\| cap\\.at\\)\\.max\\(\\) \\{\\s+head\\.meta = Arc::new\\(head\\.meta\\.materialized_through\\(capped\\)\\);\\s+\\}"
+        "a filtered composed child, whose rows are written anew, keeps no cap of the composed birth (SHARD-v2 R60 P1 \u00a74)": "if let Some\\(capped\\) = head\\.meta\\.fork_caps\\(\\)\\.iter\\(\\)\\.map\\(\\|cap\\| cap\\.at\\)\\.max\\(\\) \\{\\s+head\\.meta = Arc::new\\(head\\.meta\\.materialized_through\\(capped\\)\\);\\s+\\}"
       }
     }
   ]

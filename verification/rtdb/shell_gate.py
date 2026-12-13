@@ -7352,8 +7352,8 @@ class ShellTests(unittest.TestCase):
              "self.database.store.as_ref(), child, owners,",
              ("self.database.store.as_ref(), child, Vec::new(),",)),
             ("the shard runtime names the parked parent's current and retired owner databases (SHARD-v2 R60 P1 §6, §8)",
-             "Ok(owners.current.into_iter().chain(owners.retired).collect())",
-             ("Ok(owners.current.into_iter().collect())", "Ok(owners.retired.into_iter().collect())")),
+             "owners.current.into_iter().chain(owners.retired).collect()",
+             ("owners.current.into_iter().collect()", "owners.retired.into_iter().collect()")),
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 
@@ -7465,14 +7465,14 @@ class ShellTests(unittest.TestCase):
             ("a pinned point is capped only below the line's time at home's root of roots (SHARD-v2 R60 S1)",
              "cap: (time < self.through).then_some(time)", ("cap: Some(time)", "cap: (time <= self.through).then_some(time)")),
             ("a root places owners when it places a cell outside home or lists another owner's root (SHARD-v2 R60 P1 §8)",
-             "\n        || !head.catalog().shard_roots().is_empty()", ("",)),
+             "\n            || !head.catalog().shard_roots().is_empty()", ("",)),
             ("a root places owners when it places a cell outside home or lists another owner's root (SHARD-v2 R60 P1 §8)",
              "shard != ShardId::HOME && !placement.ranges_of(shard).is_empty())",
              ("shard != ShardId::HOME)",)),
-            (compose, "        if !plane.fork_places_owners(self.database.state().transactions.head())? {\n            return Ok(None);", ("        if true {\n            return Ok(None);",)),
-            (compose, "            return plane.compose_fork(self.database, child, origin_from(origin)).await.map(Some);",
+            (compose, "        if !runtime.places_owners(head) {\n            return Ok(None);", ("        if true {\n            return Ok(None);",)),
+            (compose, "            return self.database.order_fork(child, origin_from(origin)).await.map(Some);",
              ("            return Ok(None);",)),
-            (compose, "plane.compose_listed(self.database, child, origin_from(origin), (RootLsn(origin.point.at), origin.point.root)).await.map(Some)",
+            (compose, "runtime.compose_listed(source, child, self.database.catalogs().fold_meta_limits).await.map(Some)",
              ("Ok(None)",)),
             ("a shared and a filtered birth compose before they read home's root (SHARD-v2 R60 P1 §4)",
              "            return self.composed_root(child, composed, window, origin.birth_time, staging).await;\n", ("            drop(composed);\n",)),
@@ -7480,7 +7480,7 @@ class ShellTests(unittest.TestCase):
              "        check_filtered_cut(fork.parent, Some(composed_cut.basis.version()), cut)?;\n        let (parent_root, _) = registered.image(self.database.store.as_ref())",
              ("        let (parent_root, _) = registered.image(self.database.store.as_ref())",)),
             ("a cold fork of a root placing owners resolves its cut exact on the version line over every root it lists (SHARD-v2 R60 P1 §8)",
-             "            let (cap, exact) = if plane.fork_places_owners(self.database.state().transactions.head())? {",
+             "            let (cap, exact) = if let Some(runtime) = runtime.filter(|runtime| runtime.places_owners(head)) {",
              ("            let (cap, exact) = if false {",)),
             ("a filtered fork of a database of shards composes first and selects over the composed head (SHARD-v2 R60 P1 §4)",
              "db.forks().filtered_composed(child, composed,", ("db.forks().composed_birth(child, composed,",)),
@@ -7517,7 +7517,7 @@ class ShellTests(unittest.TestCase):
              "            kept: kept.as_ref().map(|kept| rtdb_fold_persisted::history::KeptFork { child: kept.child.0, name: kept.name.clone() }),\n",
              ("            kept: None,\n",)),
             ("a parked root home holds whole restores cold as one shard's, and one still placing owners restores awake through its shard runtime (SHARD-v2 R60 P1 §8)",
-             "        if self.database.plane().fork_places_owners(self.database.state().transactions.head())? {\n            return Err(Anomaly::from_code(crate::errors::RESTORE_AWAKE,",
+             "        if self.database.options.database_runtimes.retained_forks(head)?.is_some_and(|runtime| runtime.places_owners(head)) {\n            return Err(Anomaly::from_code(crate::errors::RESTORE_AWAKE,",
              ("        if false {\n            return Err(Anomaly::from_code(crate::errors::RESTORE_AWAKE,",)),
             ("home's own lineage record is folded into home's head at the version it landed at (SHARD-v2 R60 S1)",
              "            self.pipeline.fold_control(|meta| meta.fold_control(section, version.0))?;\n        }\n        Ok(version)\n    }\n\n    async fn append_control_frame(",
@@ -12899,7 +12899,7 @@ class ShellTests(unittest.TestCase):
         shell = "owner-pool-resolution"
         for law, original, mutants in (
             ("a shard database's log is where the hosted resolver says it lies under the logical database, never a sibling assumed in home's pool (rt-movedues 6993ff71c6)",
-             "let mut log = self.owners.owner_pool(Db(self.home.database()), database).await?.database(database);",
+             "let mut log = owners.owner_pool(Db(home), database).await?.database(database);",
              ("let mut log = self.home.sibling(database);",
               "let mut log = self.owners.owner_pool(Db(database), database).await?.database(database);")),
             ("a takeover addresses the database through the resolver as every other operation does (rt-movedues 6993ff71c6)",
@@ -28525,7 +28525,7 @@ class ShellTests(unittest.TestCase):
             "index.superseded_reaction_slots(roots, &entry, limit).await?", ("Vec::new()",))
         for birth, filter in (("filtered", "Some(filter)"), ("shared", "None")):
             self.check_rejected_replacements(shell, f"a {birth} placed fork checks selected layouts before registering child custody (R74)",
-                f"self.database.plane().admit_placed_fork_layouts(self.database, &composed, {filter}).await?;", ("",))
+                f"self.admit_composed_layouts(&composed, {filter}).await?;", ("",))
         self.check_rejected_replacements(shell, "a placed fork checks the selected deadline checkpoints of its holders and givers (R74)",
             "index.require_placed_reaction_layouts(selected, filter).await?;", ("",))
         self.check_rejected_replacements(shell, "restore preserves progress and changes the layout generation without reusing its guard (R74)",

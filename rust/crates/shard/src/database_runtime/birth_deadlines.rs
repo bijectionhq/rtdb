@@ -12,11 +12,11 @@ use rtdb_log::{DatabaseLog, PoolLog, deadline::RowDeadlineRoots, log_error};
 use rtdb_store::register::{Db, Pool};
 use rtdb_value::{coord::{TimedCut, Version}, error::Result};
 use rtdb_writer::{
-    ComposedChild, DatabaseOpener, WriterCore,
-    runtime::{ForkDeadlineOrigin, ForkDeadlineRequest},
+    ComposedChild, DatabaseOpener,
+    runtime::{BirthLayoutStorage, ForkDeadlineOrigin, ForkDeadlineRequest},
 };
 
-use crate::{BirthDeadlineSources, BirthPlacementVersion, LogShardDatabases};
+use crate::{BirthDeadlineSources, BirthPlacementVersion};
 
 async fn fork_sources(
     store: &rtdb_unit_store::unit_store::UnitStore, home: HeadState, parent: uuid::Uuid,
@@ -29,35 +29,36 @@ async fn fork_sources(
 
 /// Admits the selected layouts before the child writes an edge, references owners or publishes a root.
 pub(crate) async fn require_placed_birth_layouts(
-    core: &WriterCore, home: HeadState, composed: &ComposedChild, filter: Option<&ForkFilter>,
+    storage: BirthLayoutStorage<'_>, composed: &ComposedChild, filter: Option<&ForkFilter>,
 ) -> Result<()> {
-    let Some(objects) = &core.options().row_deadline_store else { return Ok(()); };
+    let BirthLayoutStorage { deadlines, home, log, owner_pools, memory, units } = storage;
+    let Some(objects) = deadlines else { return Ok(()); };
     let position = composed.cut.basis.version();
     let placed_from = home.meta.shard_placement().mark_fold_state().placed_from();
     if placed_from == 0 || position.0 < placed_from {
         return Ok(());
     }
-    let parent = core.options().database;
-    let home_log = match core.segment_log().seat() {
-        Some(seat) => seat.log.clone(),
-        None => core.owner_pool_resolver().ok_or_else(rtdb_log::no_writer)?.seat_pool().database(parent),
+    let parent = uuid::Uuid::from_bytes(home.cut().basis.database_id());
+    let home_log = match log {
+        Some(log) => log.clone(),
+        None => owner_pools.ok_or_else(rtdb_log::no_writer)?.seat_pool().database(parent),
     };
-    let memory = &core.options().memory;
-    let sources = fork_sources(core.unit_store().as_ref(), home, parent, Lsn(composed.at.0), composed.root, composed.cut).await?;
+    let sources = fork_sources(units, home, parent, Lsn(composed.at.0), composed.root, composed.cut).await?;
     let Some(sources) = sources else {
         let (pool, roots) = listing_roots(home_log).await?;
         let index = RowDeadlineIndex::new(objects, memory, &pool, Db(parent));
         placed_checkpoint(&index, roots, position, filter).await?;
         return Ok(());
     };
-    let logs = LogShardDatabases::over_reader(core, home_log.clone())?;
+    let local = home_log.pool();
+    let owners = owner_pools.unwrap_or(&local);
     for listing in &sources.deadlines.listings {
-        let log = if listing.database == parent { home_log.clone() } else { logs.log_of(listing.database).await? };
+        let log = if listing.database == parent { home_log.clone() } else { crate::multi::own::own_db::read_owner_head(owners, parent, listing.database).await?.0 };
         let (pool, roots) = listing_roots(log).await?;
         let index = RowDeadlineIndex::new(objects, memory, &pool, Db(listing.database));
         let checkpoint = placed_checkpoint(&index, roots, position, filter).await?;
         for carry in sources.recarries(listing.shard, checkpoint)? {
-            let log = if carry.giver == parent { home_log.clone() } else { logs.log_of(carry.giver).await? };
+            let log = if carry.giver == parent { home_log.clone() } else { crate::multi::own::own_db::read_owner_head(owners, parent, carry.giver).await?.0 };
             let (pool, roots) = listing_roots(log).await?;
             let giver = RowDeadlineIndex::new(objects, memory, &pool, Db(carry.giver));
             placed_checkpoint(&giver, roots, carry.at, filter).await?;
