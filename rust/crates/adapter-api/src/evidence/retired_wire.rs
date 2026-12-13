@@ -209,7 +209,7 @@ mod tests {
     fn assert_unsupported_cut(status: Status) {
         assert_eq!(status.code(), tonic::Code::Unimplemented);
         assert_eq!(
-            status::decode_refusal(&status, None).unwrap().unwrap().reason,
+            status::decode_refusal(&status).unwrap().unwrap().reason,
             Some(Reason::Unsupported(data::refusal::Unsupported { feature: UNSUPPORTED_CUT_EXTENSION.name.to_owned() })),
         );
     }
@@ -260,7 +260,7 @@ mod tests {
         let mut refusal = data::Refusal::new(Reason::InvalidRequest(data::Empty {}), data::RefusalEffect::NotApplied);
         refusal.registry_owners.push(owner(Observation::Base(0)));
         assert_eq!(
-            refusal.admitted_edep(None).unwrap_err().code,
+            refusal.admitted_edep().unwrap_err().code,
             super::super::certificate::CERTIFICATE_INVALID,
         );
         let mut owner = Vec::new();

@@ -127,8 +127,8 @@ mod tests {
         seal(&mut commitment, "cell", "pool", &signer).unwrap();
         assert_eq!(verify(&commitment, &signer.slot()).unwrap().pool, "pool");
         check_request(&commitment, &request).unwrap();
-        assert_eq!(open(&commitment, bytes.clone(), None).unwrap(), reply);
-        assert!(open(&commitment, bytes.slice(1..), None).is_err());
+        assert_eq!(open(&commitment, bytes.clone()).unwrap(), reply);
+        assert!(open(&commitment, bytes.slice(1..)).is_err());
         let changed = proto::PublishRequest { terminal: Some(proto::PublicationPart::default()), ..request };
         assert!(check_request(&commitment, &changed).is_err());
         let wrong_request = proto::PublicationReplyCommitment {
