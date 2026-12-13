@@ -6377,12 +6377,12 @@ class ShellTests(unittest.TestCase):
             ("a restore version resolves through the retained index and authenticates the resulting LSN",
              "restore.marker_version() != version || restore.marker_position() != at", "false"),
             ("an Exact restore cut uses the authenticated version of its signed frame",
-             "sealed.line(facts)?.version == version",
+             "sealed.home_version(facts)? == version",
              "sealed.position().is_ok_and(|at| at == Lsn(version.0))"),
             ("restore caps and predecessor versions are ordered against the marker version",
              "self.cap_position < self.marker_version", "self.cap_position.0 < self.marker_position.0"),
             ("an Exact floor resolves a version to a signed home frame",
-             "let LinePosition { version: found, kind } = frame.checked_line(database, at, facts)?;", "let LinePosition { version: _, kind } = frame.checked_line(database, at, facts)?; let found = Version(frame.position()?.0);"),
+             "let found = frame.checked_home_version(database, at, facts)?;", "let found = Version(frame.position()?.0);"),
             ("archived Exact evidence requires an LSN for physical reads",
              "pub async fn cut(&self, at: Lsn)", "pub async fn cut(&self, at: u64)"),
             ("floor projection compares the requested version against the applied version frontier",
@@ -6399,7 +6399,7 @@ class ShellTests(unittest.TestCase):
             ("replay takes the pin's physical position from the signed fork catalog",
              "root_lsn: catalog.through, root: catalog.root", "root_lsn: rtdb_value::coord::Lsn(frame_version.0), root: catalog.root"),
             ("SealsAfter checks undone intervals in the signed endpoint version",
-             "observed.undone_restore(&log.db, line.version)",
+             "observed.undone_restore(&log.db, version)",
              "observed.undone_restore(&log.db, Version(boundary.0))"),
         ):
             self.check_rejected_replacements("restore-scales", law, original, (replacement,))
@@ -8984,8 +8984,8 @@ class ShellTests(unittest.TestCase):
     def test_control_stream_preserves_version_indexed_readers(self):
         for law, original, replacement in (
             ('exact Home evidence compares versions only on the Home stream',
-             'if kind != LineKind::Off {',
-             'if kind == LineKind::Off {'),
+             'let found = frame.checked_home_version(database, at, facts)?;',
+             'let found = Version(at.0);'),
         ):
             self.check_rejected_replacements("control-stream-sites", law, original, (replacement,))
 
@@ -11978,9 +11978,9 @@ class ShellTests(unittest.TestCase):
     def test_verified_frame_facts_reject_altered_admission(self):
         for shell, law, original, mutants in (
             ("frame-facts", "each fact takes exactly one verified opening",
-             "fn line(&self, frame: &VerifiedOpening) -> Result<LinePosition>;",
-             ("fn line(&self, frame: &VerifiedOpening, roster: &Roster) -> Result<LinePosition>;",
-              "fn line(&self, frame: &VerifiedOpening, next: &VerifiedOpening) -> Result<LinePosition>;")),
+             "fn home_version(&self, frame: &VerifiedOpening) -> Result<Version>;",
+             ("fn home_version(&self, frame: &VerifiedOpening, roster: &Roster) -> Result<Version>;",
+              "fn home_version(&self, frame: &VerifiedOpening, next: &VerifiedOpening) -> Result<Version>;")),
             ("frame-facts", "each fact takes exactly one verified opening",
              "fn succession_first(&self, frame: &VerifiedOpening) -> Result<Option<Version>>;",
              ("fn succession_first(&self, frame: &FrameOpening) -> Result<Option<Version>>;",)),
@@ -11993,7 +11993,7 @@ class ShellTests(unittest.TestCase):
             ("frame-facts", "every aligned projection refuses uninstalled critical frames typed",
              "        require_aligned(header)?;",
              ("        return Ok(FrameClock::Untimed);", "        return Ok(None);",
-              "        return Ok(LinePosition { version: Version(0), kind: LineKind::Off });")),
+              "        return Ok(Version(0));")),
             ("frame-facts", "a verified opening has private fields and is built after seal authentication",
              "crate::writer_evidence::authenticate_frame(genesis, seal, &opening, path, at)?;",
              ("",)),
@@ -12003,7 +12003,7 @@ class ShellTests(unittest.TestCase):
             ("r79-applied", "conformance checks the neutral owner of the verified opening",
              "opening.owner != address.owner", ("frame.shard() != address.owner",)),
             ("archive-floor-coordinates", "archive floor matching authenticates line then requires a Home anchor",
-             "found == version && kind == LineKind::Anchor", ("found == version",)),
+             "match found.cmp(&version) {", ("match found.cmp(&Version(at.0)) {",)),
         ):
             occurrences = 5 if original == "        require_aligned(header)?;" else 1
             self.check_rejected_replacements(shell, law, original, mutants, occurrences=occurrences)
@@ -12029,8 +12029,8 @@ class ShellTests(unittest.TestCase):
         for shell in ("restorable-floor", "floor-evidence", "hold-undone-everywhere"):
             self.check_rejected_replacements(
                 shell, "the signed version of every history boundary is checked for undo",
-                "if let Some(mark) = observed.undone_restore(&log.db, line.version)?",
-                ("if frame.line(log.facts())?.kind != LineKind::Off && let Some(mark) = observed.undone_restore(&log.db, line.version)?",),
+                "if let Some(mark) = observed.undone_restore(&log.db, version)?",
+                ("if let Some(mark) = observed.undone_restore(&log.db, version)?.filter(|_| false)",),
             )
         for shell in ("restore-chain", "restore-mark-versions", "seal-evidence"):
             self.check_rejected_replacements(
@@ -12040,8 +12040,8 @@ class ShellTests(unittest.TestCase):
         for shell in ("restore-receipt-coordinates",):
             self.check_rejected_replacements(
                 shell, "restore source admission propagates the interpreter refusal before matching the cut",
-                "&& sealed.line(facts)?.version == version",
-                ("&& sealed.line(facts).is_ok_and(|position| position.version == version)",),
+                "&& sealed.home_version(facts)? == version",
+                ("&& sealed.home_version(facts).is_ok_and(|found| found == version)",),
             )
 
     def test_exact_frame_coordinates_require_seal_inclusion(self):

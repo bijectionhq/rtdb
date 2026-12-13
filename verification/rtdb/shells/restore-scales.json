@@ -148,7 +148,7 @@
         "rust/crates/tx/src/restore_proof.rs"
       ],
       "require": {
-        "an Exact restore cut uses the authenticated version of its signed frame": "&& sealed\\.digest\\(\\) == exact\\.seal\\.frame_digest\\s+&& sealed\\.line\\(facts\\)\\?\\.version == version"
+        "an Exact restore cut uses the authenticated version of its signed frame": "&& sealed\\.digest\\(\\) == exact\\.seal\\.frame_digest\\s+&& sealed\\.home_version\\(facts\\)\\? == version"
       }
     },
     {
@@ -172,7 +172,7 @@
         "rust/crates/log/src/sealed_frame.rs"
       ],
       "require": {
-        "an Exact floor resolves a version to a signed home frame": "let LinePosition \\{ version: found, kind \\} = frame\\.checked_line\\(database, at, facts\\)\\?;\\s+if kind != LineKind::Off \\{\\s+if found == version && kind == LineKind::Anchor"
+        "an Exact floor resolves a version to a signed home frame": "let found = frame\\.checked_home_version\\(database, at, facts\\)\\?;\\s+match found\\.cmp\\(&version\\) \\{\\s+std::cmp::Ordering::Equal => return Ok\\(Some\\(SignedHomeBoundary \\{ cut: Cut \\{ database, version \\}, at, frame \\}\\)\\)"
       }
     },
     {
@@ -188,7 +188,7 @@
         "rust/crates/cell/src/seal_history.rs"
       ],
       "require": {
-        "SealsAfter checks undone intervals in the signed endpoint version": "if frame\\.position\\(\\)\\? != boundary \\|\\| !frame\\.witness\\.genesis\\.db\\.same_database\\(&log\\.db\\) \\{\\s+return Err\\(HistoryError::Discontinuous\\);\\s+\\}\\s+let line = frame\\.checked_line\\(log\\.database\\(\\)\\.into\\(\\), boundary, log\\.facts\\(\\)\\)\\?;\\s+if let Some\\(mark\\) = observed\\.undone_restore\\(&log\\.db, line\\.version\\)\\? \\{"
+        "SealsAfter checks undone intervals in the signed endpoint version": "if frame\\.position\\(\\)\\? != boundary \\|\\| !frame\\.witness\\.genesis\\.db\\.same_database\\(&log\\.db\\) \\{\\s+return Err\\(HistoryError::Discontinuous\\);\\s+\\}\\s+let version = frame\\.checked_home_version\\(log\\.database\\(\\)\\.into\\(\\), boundary, log\\.facts\\(\\)\\)\\?;\\s+if let Some\\(mark\\) = observed\\.undone_restore\\(&log\\.db, version\\)\\? \\{"
       }
     },
     {

@@ -5,7 +5,7 @@
         "rust/crates/log/src/sealed_frame.rs"
       ],
       "require": {
-        "archive floor matching authenticates line then requires a Home anchor": "let LinePosition \\{ version: found, kind \\} = frame\\.checked_line\\(database, at, facts\\)\\?;\\s+if kind != LineKind::Off \\{\\s+if found == version && kind == LineKind::Anchor"
+        "archive floor matching authenticates line then requires a Home anchor": "let found = frame\\.checked_home_version\\(database, at, facts\\)\\?;\\s+match found\\.cmp\\(&version\\) \\{\\s+std::cmp::Ordering::Equal => return Ok\\(Some\\(SignedHomeBoundary \\{ cut: Cut \\{ database, version \\}, at, frame \\}\\)\\)"
       }
     },
     {

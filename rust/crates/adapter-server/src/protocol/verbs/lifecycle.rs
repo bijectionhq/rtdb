@@ -252,7 +252,7 @@ fn cold_restore_marker(
         (Some(Proof::Exact(exact)), Some(frame)) if version > Version(0) => {
             let sealed = exact.sealed.as_ref().ok_or_else(invalid)?;
             let Some(Anchor::Record(record)) = &exact.anchor else { return Err(invalid()); };
-            let (opened, _) = seal_evidence::exact_version_frame(database, version, sealed, frame, facts).map_err(|_| invalid())?;
+            let opened = seal_evidence::exact_version_frame(database, version, sealed, frame, facts).map_err(|_| invalid())?;
             if record.frame_digest.as_ref() != opened.opening().header.digest().as_slice() || opened.at() > source_through {
                 return Err(invalid());
             }

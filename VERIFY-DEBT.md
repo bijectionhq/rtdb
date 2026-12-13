@@ -6754,3 +6754,9 @@ Rust regressions and the new static mutation control are written and remain unru
 
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib a_founder_retry_recovers_the_first_raise_after_lost_ack_and_a_second_raise` and `cargo test --locked -p rtdb-tx --lib founder_authority`.
 - The founder CAS and scope omission mutations are written and unrun. Run their focused shell self-tests and the vocabulary and persisted-registry checks at qualification.
+
+### pc-d1 Home-only frame coordinates
+
+- Written and unrun: `cargo test --locked -p rtdb-log --lib home_search_refuses_opaque_frames_after_authenticating_them`.
+- Updated and unrun: `cargo test --locked -p rtdb-log --lib a_signed_frame_binds_its_version_to_its_own_log_position`.
+- Recheck the focused static mutations for a physical LSN substituted for the signed version, skipped endpoint survival, and swallowed frame interpreter refusal during final qualification.

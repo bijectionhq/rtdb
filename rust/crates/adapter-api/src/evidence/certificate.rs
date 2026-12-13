@@ -78,7 +78,7 @@ pub fn exact_applied_frame(
         return Err(unsupported_extension());
     }
     if frame.genesis.db.db.0.to_be_bytes() != database
-        || AlignedFacts.line(&opening)?.version.0 != cut.position
+        || AlignedFacts.home_version(&opening)?.0 != cut.position
         || AlignedFacts.clock(&opening)? != FrameClock::Batch(rtdb_value::timestamp::Timestamp(time))
     {
         return Err(invalid());

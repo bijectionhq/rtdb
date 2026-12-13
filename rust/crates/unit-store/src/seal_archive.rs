@@ -9,7 +9,7 @@ use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
 use rtdb_store::ObjectRead;
 use {
     rtdb_value::{coord::Version, error::Result},
-    rtdb_log::{seal_pack, sealed_frame::{FrameProof, Lsn, SealedFrame, SealedFrames, find_line_frame}, writer_seal::WriterSeal},
+    rtdb_log::{seal_pack, sealed_frame::{FrameProof, Lsn, SealedFrame, SealedFrames, find_home_frame}, writer_seal::WriterSeal},
     rtdb_keys::names::UnitSeal,
     rtdb_blob::key::ObjectKey,
 };
@@ -271,7 +271,7 @@ impl<'a> Archive<'a> {
     ) -> Result<Option<rtdb_log::sealed_frame::SignedHomeBoundary>> {
         for range in self.packs_through(through).await?.into_iter().rev() {
             let key = self.key(range)?;
-            if let Some(frame) = find_line_frame(self.database.into(), version, range.first, range.last.min(through), facts, |at| {
+            if let Some(frame) = find_home_frame(self.database.into(), version, range.first, range.last.min(through), facts, |at| {
                 self.cut_in(range, &key, at)
             }).await? {
                 return Ok(Some(frame));

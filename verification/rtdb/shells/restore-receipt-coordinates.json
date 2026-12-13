@@ -5,7 +5,7 @@
         "rust/crates/tx/src/restore_proof.rs"
       ],
       "require": {
-        "restore source admission propagates the interpreter refusal before matching the cut": "&& sealed\\.line\\(facts\\)\\?\\.version == version"
+        "restore source admission propagates the interpreter refusal before matching the cut": "&& sealed\\.home_version\\(facts\\)\\? == version"
       }
     },
     {

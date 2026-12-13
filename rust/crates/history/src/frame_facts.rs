@@ -36,22 +36,6 @@ impl VerifiedOpening {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LineKind {
-    /// Home, ordinal zero.
-    Anchor,
-    /// Home, higher ordinal.
-    Home,
-    /// Another stream, including Control.
-    Off,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LinePosition {
-    pub version: Version,
-    pub kind: LineKind,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameClock {
     Untimed,
     Batch(Timestamp),
@@ -73,7 +57,7 @@ pub struct RestoreCommitment {
 }
 
 pub trait FrameFacts: Send + Sync {
-    fn line(&self, frame: &VerifiedOpening) -> Result<LinePosition>;
+    fn home_version(&self, frame: &VerifiedOpening) -> Result<Version>;
     fn clock(&self, frame: &VerifiedOpening) -> Result<FrameClock>;
     fn restore_commitment(&self, frame: &VerifiedOpening) -> Result<Option<RestoreCommitment>>;
     fn fence_time(&self, frame: &VerifiedOpening) -> Result<FenceTime>;
@@ -87,10 +71,10 @@ pub trait FrameFacts: Send + Sync {
 pub struct AlignedFacts;
 
 impl FrameFacts for AlignedFacts {
-    fn line(&self, frame: &VerifiedOpening) -> Result<LinePosition> {
+    fn home_version(&self, frame: &VerifiedOpening) -> Result<Version> {
         let header = &frame.opening().header;
         require_aligned(header)?;
-        Ok(LinePosition { version: header.coordinates()?.version(frame.at())?, kind: LineKind::Anchor })
+        header.coordinates()?.version(frame.at())
     }
 
     fn clock(&self, frame: &VerifiedOpening) -> Result<FrameClock> {

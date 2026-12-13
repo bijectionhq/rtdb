@@ -409,7 +409,7 @@ async fn search_floor_frame(
         if let Some(seal) = log.segments.latest_seal(&segment).await.map_err(log_error)? {
             through = seal.last;
         }
-        if let Some(frame) = rtdb_log::sealed_frame::find_line_frame(log.database().into(), version, Lsn(1), through, log.facts(), |at| {
+        if let Some(frame) = rtdb_log::sealed_frame::find_home_frame(log.database().into(), version, Lsn(1), through, log.facts(), |at| {
             live_frame(log, head, at)
         }).await? {
             return Ok(Some(frame));

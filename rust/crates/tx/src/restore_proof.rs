@@ -28,7 +28,7 @@ pub fn authenticates_restore(
             version != Version(0)
                 && sealed.witness.genesis.db.db.0.to_be_bytes() == database
                 && sealed.digest() == exact.seal.frame_digest
-                && sealed.line(facts)?.version == version
+                && sealed.home_version(facts)? == version
         }
         RestoreCutProof::ForkBirth(proof) => SealedBirth::authenticates_fork_birth(proof, database, version, time_micros, facts)?,
         RestoreCutProof::DeclaredLoss => true,

@@ -4,7 +4,7 @@ pub use logkeeper_contract::Lsn;
 use logkeeper_contract::{PlainBatch, PlainCommitmentPath};
 
 use rtdb_history::lineage::{Birth, ForkPoint, ForkedBirth, RestoreMark};
-use rtdb_history::frame_facts::{FrameFacts, LineKind, LinePosition, VerifiedOpening};
+use rtdb_history::frame_facts::{FrameFacts, VerifiedOpening};
 use rtdb_value::coord::{Cut, DatabaseId, Version, WriterEpoch};
 
 use {rtdb_value::error::Result, rtdb_history::frame_header::{FrameOpening, RestoredRecordOpening}, crate::{seal_pack::malformed, writer_seal::WriterSeal}};
@@ -107,22 +107,21 @@ impl SealedFrame {
         self.frame.verify(&self.witness, self.position()?).map(|_| ())
     }
 
-    pub fn line(&self, facts: &dyn FrameFacts) -> Result<LinePosition> {
-        facts.line(&self.frame.verify(&self.witness, self.position()?)?)
+    pub fn home_version(&self, facts: &dyn FrameFacts) -> Result<Version> {
+        facts.home_version(&self.frame.verify(&self.witness, self.position()?)?)
     }
 
     /// Binds the opening to the database and physical position nominated by its reader.
-    pub fn checked_line(&self, database: DatabaseId, at: Lsn, facts: &dyn FrameFacts) -> Result<LinePosition> {
+    pub fn checked_home_version(&self, database: DatabaseId, at: Lsn, facts: &dyn FrameFacts) -> Result<Version> {
         if self.position()? != at || self.witness.genesis.db.db.0.to_be_bytes() != database.0 {
             return Err(malformed());
         }
-        facts.line(&self.frame.verify(&self.witness, at)?)
+        facts.home_version(&self.frame.verify(&self.witness, at)?)
     }
 
     /// An original-outcome reference names one exact Home frame.
     pub fn require_home_cut(&self, cut: Cut, at: Lsn, facts: &dyn FrameFacts) -> Result<()> {
-        let line = self.checked_line(cut.database, at, facts)?;
-        if line != (LinePosition { version: cut.version(), kind: LineKind::Anchor }) {
+        if self.checked_home_version(cut.database, at, facts)? != cut.version() {
             return Err(malformed());
         }
         Ok(())
@@ -146,7 +145,7 @@ impl SignedHomeBoundary {
 }
 
 /// Finds an authenticated home version in a physical range of retained frames.
-pub async fn find_line_frame<F>(
+pub async fn find_home_frame<F>(
     database: DatabaseId, version: Version, first: Lsn, last: Lsn, facts: &dyn FrameFacts,
     read: impl Fn(Lsn) -> F + Send,
 ) -> Result<Option<SignedHomeBoundary>>
@@ -156,31 +155,21 @@ where
     if first == Lsn(0) { return Err(malformed()); }
     let mut low = first.0;
     let mut high = last.0;
-    'search: while low <= high {
-        let middle = low + (high - low) / 2;
-        let mut at = Lsn(middle);
-        loop {
-            let Some(frame) = read(at).await? else {
+    while low <= high {
+        let at = Lsn(low + (high - low) / 2);
+        let Some(frame) = read(at).await? else {
+            low = at.0.checked_add(1).ok_or_else(malformed)?;
+            continue;
+        };
+        let found = frame.checked_home_version(database, at, facts)?;
+        match found.cmp(&version) {
+            std::cmp::Ordering::Equal => return Ok(Some(SignedHomeBoundary { cut: Cut { database, version }, at, frame })),
+            std::cmp::Ordering::Less => {
                 low = at.0.checked_add(1).ok_or_else(malformed)?;
-                continue 'search;
-            };
-            let LinePosition { version: found, kind } = frame.checked_line(database, at, facts)?;
-            if kind != LineKind::Off {
-                if found == version && kind == LineKind::Anchor {
-                    return Ok(Some(SignedHomeBoundary { cut: Cut { database, version }, at, frame }));
-                }
-                if found < version {
-                    low = at.0.checked_add(1).ok_or_else(malformed)?;
-                } else {
-                    high = middle - 1;
-                }
-                continue 'search;
             }
-            if at.0 == high {
-                high = middle - 1;
-                continue 'search;
+            std::cmp::Ordering::Greater => {
+                high = at.0 - 1;
             }
-            at.0 += 1;
         }
     }
     Ok(None)
@@ -545,7 +534,7 @@ pub(crate) mod tests {
         for (at, opening) in (1..=3).zip(&openings) {
             let sealed = batch.clone().take(Lsn(at)).unwrap();
             assert_eq!(sealed.position().unwrap(), Lsn(at));
-            assert_eq!(sealed.line(&rtdb_history::frame_facts::AlignedFacts).unwrap().version, super::Version(at + 20));
+            assert_eq!(sealed.home_version(&rtdb_history::frame_facts::AlignedFacts).unwrap(), super::Version(at + 20));
             assert_eq!(super::FrameProof::decode(&sealed.frame.encode().unwrap()).unwrap(), sealed.frame);
             assert_eq!(sealed.digest(), opening.header.digest());
             sealed.verify().unwrap();
@@ -554,7 +543,7 @@ pub(crate) mod tests {
         assert!(batch.clone().take(Lsn(4)).is_err(), "above the batch");
         let database = super::DatabaseId(batch.witness.genesis.db.db.0.to_be_bytes());
         let version = super::Version(22);
-        let located = super::find_line_frame(database, version, Lsn(1), Lsn(3), &rtdb_history::frame_facts::AlignedFacts, |at| {
+        let located = super::find_home_frame(database, version, Lsn(1), Lsn(3), &rtdb_history::frame_facts::AlignedFacts, |at| {
             std::future::ready(batch.clone().take(at).map(Some))
         }).await.unwrap().unwrap();
         assert_eq!(located.position(), Lsn(2));
@@ -565,20 +554,54 @@ pub(crate) mod tests {
         assert!(located.frame().require_home_cut(cut, Lsn(1), facts).is_err());
         assert!(located.frame().require_home_cut(super::Cut::new([9; 16], version.0), Lsn(2), facts).is_err());
         assert!(located.frame().require_home_cut(super::Cut { version: super::Version(2), ..cut }, Lsn(2), facts).is_err());
-        assert!(super::find_line_frame(database, version, Lsn(1), Lsn(1), &rtdb_history::frame_facts::AlignedFacts, |at| {
+        assert!(super::find_home_frame(database, version, Lsn(1), Lsn(1), &rtdb_history::frame_facts::AlignedFacts, |at| {
             std::future::ready(batch.clone().take(at).map(Some))
         }).await.unwrap().is_none());
 
         let mut other = batch.take(Lsn(2)).unwrap();
         other.frame.path.index = 0;
-        assert!(other.line(&rtdb_history::frame_facts::AlignedFacts).is_err(), "a path names the frame's own position");
+        assert!(other.home_version(&rtdb_history::frame_facts::AlignedFacts).is_err(), "a path names the frame's own position");
         other.frame.path.index = 1;
         if let FrameHeader::Continuing(header) = &mut other.frame.opening.header {
             header.coordinates = FrameCoordinates::aligned(0);
         }
-        assert!(other.line(&rtdb_history::frame_facts::AlignedFacts).is_err(), "the offset is signed");
+        assert!(other.home_version(&rtdb_history::frame_facts::AlignedFacts).is_err(), "the offset is signed");
         let SealedFrame { mut frame, witness } = other;
         frame.opening = opening(b"forged");
         assert!(SealedFrame { frame, witness }.verify().is_err(), "an opening is the batch's own");
+    }
+
+    #[tokio::test]
+    async fn home_search_refuses_opaque_frames_after_authenticating_them() {
+        let signer = Signer::generate().unwrap();
+        let at = Lsn(1);
+        let genesis = test_genesis(&signer, at);
+        let header = FrameHeader::Continuing(ContinuingHeader {
+            segment: genesis.id(),
+            idle_rounds: Vec::new(),
+            time: ContinuingTime::Untimed,
+            coordinates: FrameCoordinates::default(),
+            digest: [3; 32],
+            commitment: None,
+        });
+        let mut bytes = header.encode().unwrap();
+        const FRAME_COORDINATES_TAG: usize = 2 + 16 + 32;
+        const RETIRED_CONTROL_STREAM: u8 = 0x08;
+        bytes[FRAME_COORDINATES_TAG] |= RETIRED_CONTROL_STREAM;
+        let opening = FrameOpening { header: FrameHeader::decode(&bytes).unwrap(), record_leaf: [7; 32] };
+        let commitment = opening.commitment().unwrap();
+        let root = plain_root(at, [commitment].into_iter()).unwrap();
+        let seal = BatchSeal::sign_batch(&signer, genesis.id(), at, Lsn(0), chain_base(genesis.id()), [9; 32], root, at);
+        let database = super::DatabaseId(genesis.db.db.0.to_be_bytes());
+        let frame = SealedFrames::open(WriterSeal { genesis, seal: Some(seal) }, vec![opening]).unwrap().take(at).unwrap();
+        let search = |frame: SealedFrame| super::find_home_frame(
+            database, super::Version(1), at, at, &rtdb_history::frame_facts::AlignedFacts,
+            move |_| std::future::ready(Ok(Some(frame.clone()))),
+        );
+
+        assert_eq!(search(frame.clone()).await.unwrap_err().code, rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED);
+        let mut tampered = frame;
+        tampered.frame.opening.record_leaf[0] ^= 1;
+        assert_eq!(search(tampered).await.unwrap_err().code, crate::seal_pack::malformed().code);
     }
 }

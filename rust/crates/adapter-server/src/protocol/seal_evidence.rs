@@ -4,7 +4,7 @@
 //! FenceBacked evidence checks the certified cut under trusted keeper identities.
 
 use bytes::Bytes;
-use rtdb_history::frame_facts::{FrameFacts, LineKind, LinePosition, VerifiedOpening};
+use rtdb_history::frame_facts::{FrameFacts, VerifiedOpening};
 use rtdb_history::lineage::{Birth, ForkedBirth};
 use rtdb_value::coord::{DatabaseId, WriterEpoch};
 use logkeeper_contract::{BatchSeal, Checkpoint, DbId, IdentityVerifier, Lsn, RootBasis, SegmentGenesis, SegmentId};
@@ -219,7 +219,7 @@ fn frame_fact_error(error: rtdb_value::error::Anomaly, invalid: SealRefused) -> 
 pub(crate) fn exact_version_frame(
     database: &[u8], version: rtdb_value::coord::Version,
     sealed: &proto::SealEvidence, frame: &proto::FrameEvidence, facts: &dyn FrameFacts,
-) -> Result<(VerifiedOpening, LinePosition), SealRefused> {
+) -> Result<VerifiedOpening, SealRefused> {
     let (genesis, batch) = decode(sealed, None)?;
     let batch = batch.ok_or(SealRefused::Malformed)?;
     if !genesis.well_formed() || genesis.db.db.0.to_be_bytes().as_slice() != database {
@@ -228,11 +228,11 @@ pub(crate) fn exact_version_frame(
     let at = batch.previous_last.0.checked_add(1)
         .and_then(|first| first.checked_add(frame.batch_index)).map(Lsn).ok_or(SealRefused::Malformed)?;
     let verified = verify_frame(frame, sealed, at)?;
-    let line = facts.line(&verified).map_err(|error| frame_fact_error(error, SealRefused::Discontinuous))?;
-    if line.version != version {
+    let found = facts.home_version(&verified).map_err(|error| frame_fact_error(error, SealRefused::Discontinuous))?;
+    if found != version {
         return Err(SealRefused::Discontinuous);
     }
-    Ok((verified, line))
+    Ok(verified)
 }
 
 
@@ -618,9 +618,6 @@ pub fn verify_restorable_floor(
 pub(crate) fn exact_floor_frame(
     database: &[u8], version: u64, sealed: &proto::SealEvidence, frame: &proto::FrameEvidence, facts: &dyn FrameFacts,
 ) -> Result<Lsn, SealRefused> {
-    let (frame, line) = exact_version_frame(database, rtdb_value::coord::Version(version), sealed, frame, facts)?;
-    if line.kind != LineKind::Anchor {
-        return Err(SealRefused::Discontinuous);
-    }
+    let frame = exact_version_frame(database, rtdb_value::coord::Version(version), sealed, frame, facts)?;
     Ok(frame.at())
 }

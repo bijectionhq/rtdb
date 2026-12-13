@@ -161,7 +161,7 @@ fn admit_aligned_frame(frame: &SealedFrame) -> Result<Option<(Version, Option<Ti
     let header = &opened.opening().header;
     // The durable log may have entered placement since this archive captured its aligned head.
     if header.is_genesis() || header.requires_extension() { return Ok(None); }
-    let version = AlignedFacts.line(&opened).map_err(|_| Invalid::Malformed.anomaly())?.version;
+    let version = AlignedFacts.home_version(&opened).map_err(|_| Invalid::Malformed.anomaly())?;
     let time = match AlignedFacts.clock(&opened).map_err(|_| Invalid::Malformed.anomaly())? {
         FrameClock::Untimed => None,
         FrameClock::Batch(time) => Some(time),

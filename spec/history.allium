@@ -566,6 +566,9 @@ rule RaiseFloor {
     -- History compares the opened cut's recorded data time to the time floor, and its version independently to the raised version floor.
     -- Equality is admitted on both lines.
     -- The asked time of a fork remains its effective cap and does not qualify the selected cut for retention.
+    -- A retained frame supplies a Home boundary only after verifying the original seal, frame position and database.
+    -- The signed Home version chooses the boundary within the physical range.
+    -- An opaque frame requiring a retired interpreter refuses before supplying a version.
     -- The archive collector deletes using the authenticated Home boundary's physical position and its own settlement evidence.
     when: FloorRaiseFolded(raised, held_cut)
     requires: raised.raised_to.value <= raised.requested.value

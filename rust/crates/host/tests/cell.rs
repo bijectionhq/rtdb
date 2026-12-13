@@ -1014,7 +1014,7 @@ async fn a_pool_move_creates_the_destination_with_the_committed_floor() {
     assert_eq!(boundary.position(), Lsn(position));
     assert_eq!(boundary.cut().version(), rtdb_value::coord::Version(position));
     assert_eq!(boundary.frame().position().unwrap(), boundary.position());
-    assert_eq!(boundary.frame().line(&rtdb_history::frame_facts::AlignedFacts).unwrap().version, boundary.cut().version());
+    assert_eq!(boundary.frame().home_version(&rtdb_history::frame_facts::AlignedFacts).unwrap(), boundary.cut().version());
     first.kill().await;
     second.kill().await;
 }
