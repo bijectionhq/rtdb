@@ -56,8 +56,8 @@ mod tests {
 
     #[tokio::test]
     async fn an_opening_free_placed_receipt_routes_to_its_anchor_owner() {
-        let database = crate::test_support::cell::DATABASE;
-        let cell = crate::test_support::cell::Cell::new();
+        let database = crate::test_support::DATABASE;
+        let cell = crate::test_support::Cell::new();
         cell.create(database).await;
         let writer = cell.writer(database, 1).await;
         let head = writer.head();
