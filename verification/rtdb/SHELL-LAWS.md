@@ -625,6 +625,8 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
   It and `database-runtime` reject removal of the shared handle's runtime check before delivery in `cell/src/pool_reads.rs`.
 - `s3e-typed-refusals` binds retired scope and erase key refusal during queue selection in `cell/src/due_queue.rs`.
   It rejects moving generation-bound payload admission after relocation in `cell/src/due_runner/firing.rs` and binds explicit row-target refusal before direct firing or fired-index cleanup.
+- `shard-due-route` binds Home's matching event, fired-index record, and checked head CAS in `cell/src/due_runner/row_deadlines.rs`.
+  Split-only routing and the missing-slot fault retire with their controls.
 - D3 delta (rv-p5 finding 1). The retained time search skips versions in any undone restore interval.
   At cut 21 between restores 20 and 40, the signed owner time comes from frame 10 instead of frame 11.
   The witness and verified time serialize into `owner_complete_through`.
@@ -4812,7 +4814,7 @@ No shared descriptor source changed in S3E.
 - `expiry-folded-total` · compaction combines an exact count per place strictly below the floor · `rust/crates/fold-persisted/src/history/erasure.rs`
 - `fold-subfolds` · fork carries shared state at its selected cut and starts local state fresh · `rust/crates/fold-persisted/src/history/fork_child.rs`
 - `fork-filter-opening` · fork admission constructs the filter before returning the decoded order · `rust/crates/adapter-server/src/cell/decode.rs`
-- `hold-close-due` · a hold-close due classifies remaining base work after its fire · `rust/crates/cell/src/due_runner/node_executor.rs`
+- `hold-close-due` · A hold-close visit reparks a transient seat and retries only an unreachable Home · `rust/crates/cell/src/due_runner/node_executor.rs`
 - `hold-close-due` · a one-log hold close leaves no placed fence work · `rust/crates/cell/src/due_runner/node_executor.rs`
 - `home-unit-prefix` · Place publishes the prefix from the same authorized cell capture (HP-4) · `rust/crates/adapter-server/src/data/service.rs`
 - `inherited-restore` · a scoped head encodes birth and restore evidence slots · `rust/crates/log/src/scoped_head.rs`
@@ -5169,7 +5171,9 @@ No shared descriptor source changed in S3E.
 - `funded-clock-range` · materialization looks an entity up in the base and every other part holding its table, keeping the first found moves to materialization looks an entity and its locality up in the same base capture · `rust/crates/resolve/src/resolver/writer_batch.rs`
 - `funded-clock-range` · the anchor chooses only the request's place and the claim is sealed from the evidence alone moves to the attachment seals its recorded reads at the original linearizable cut · `rust/crates/session/src/connection/placed_write.rs`
 - `held-copy-subject-erase` · no subject erase masks, purges or refuses a held copy: a decision checks and registers every unit a held copy lands, none exempted by the erase that writes it (R75, SHARD-v2 §5.1 K3) moves to an ordinary write checks every unit it lands, including the units of a held row · `rust/crates/tx/src/transact/candidate.rs`
-- `hold-close-due` · H.2.5 a standing fence is waiting work and a clear writer leaves nothing moves to a hold-close due classifies remaining base work after its fire · `rust/crates/cell/src/due_runner/node_executor.rs`
+- `hold-close-due` · Standing-fence wait outcomes are gone with the placed visit.
+  A hold-close visit reparks a transient seat and retries only an unreachable Home.
+  The peer decoder admits the existing `Nothing` and `Elsewhere` results and refuses retired replies.
 - `hold-close-due` · a one-log hold close leaves nothing without a running hold-closing runtime moves to H.2.5 local hold-close dispatch settles at the held Home · `rust/crates/cell/src/due_runner/node_executor.rs`
 - `multi-replay` · the authenticated admission selects the catalog reference interpreter moves to catalog opening refuses retired schema admission before walking references · `rust/crates/fold-persisted/src/catalog/pages/root.rs`
 - `n1-idle-floor` · An unseated same-pool caller reaches only a held seat unless a placed endpoint takes precedence moves to An unseated same-pool caller must find a held seat after the live member check · `rust/crates/cell/src/peer/idle_owner.rs`

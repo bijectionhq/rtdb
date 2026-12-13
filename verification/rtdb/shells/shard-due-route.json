@@ -39,7 +39,7 @@
         "rust/crates/cell/src/due_runner/node_executor.rs"
       ],
       "require": {
-        "a due's slot is resolved when it fires, by home's writer, and the hint names no database (SHARD-v2 R4)": "async fn fire_row_deadline\\([^{]*\\{\\s*row_deadlines::require_home_target\\(row\\.target\\)\\?;\\s*if self\\.work\\.convert_reaction_due\\(db, row\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}\\s*let holder = self\\.work\\.deadline_holder\\(db, row\\)\\.await\\?;\\s*let fired = row_deadlines::fire_due\\([^;]+;[\\s\\S]*?if self\\.work\\.deadline_holder\\(db, row\\)\\.await\\?\\.database != holder\\.database \\{\\s*return Err\\("
+        "The runner checks Home and fires against its deadline slot": "async fn fire_row_deadline\\([^{]*\\{\\s*row_deadlines::require_home_target\\(row\\.target\\)\\?;\\s*if self\\.work\\.convert_reaction_due\\(db, row\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}\\s*self\\.work\\.require_deadline_home\\(db\\)\\.await\\?;\\s*let fired = row_deadlines::fire_due\\(&self\\.registers, &self\\.log, &self\\.pool, db, row\\)\\.await\\?;\\s*if !fired && !self\\.work\\.convert_reaction_due\\(db, row\\)\\.await\\? \\{\\s*return Err\\(log_error\\(Refusal::Busy\\)\\);\\s*\\}\\s*self\\.work\\.require_deadline_home\\(db\\)\\.await"
       }
     },
     {
@@ -47,7 +47,7 @@
         "rust/crates/cell/src/due_runner/row_deadlines.rs"
       ],
       "require": {
-        "a due is fired against the database that holds its slot, and recorded under home (SHARD-v2 R4)": "let log = logs\\.database\\(holder\\.database\\.0\\);[\\s\\S]*?RowDeadlineIndex::new\\(registers\\.shared\\(\\)\\.objects\\(\\),\\s*&memory,\\s*pool,\\s*holder\\.database\\);\\s*let row = RowAddress[\\s\\S]*?FiredDue\\s*\\{\\s*db,\\s*timer:\\s*due\\.clone\\(\\)\\s*\\}"
+        "Home matches the deadline event and records the fire before the head CAS": "async fn fire_timer\\([^}]*?let event_id = due\\.event_id;\\s*let log = logs\\.database\\(db\\.0\\);[\\s\\S]*?RowDeadlineIndex::new\\(registers\\.shared\\(\\)\\.objects\\(\\),\\s*&memory,\\s*pool,\\s*db\\);\\s*let row = RowAddress[\\s\\S]*?if now < due\\.at_micros[\\s\\S]*?index\\.stage_fire\\(roots, row\\.clone\\(\\), &due\\.role, event_id, now\\)\\.await\\? else \\{[\\s\\S]*?return Ok\\(true\\);\\s*\\};[\\s\\S]*?registers\\.fired_dues\\(\\)\\.record\\(pool, &FiredDue \\{ db, timer: due\\.clone\\(\\) \\}\\)\\.await\\?;\\s*match log\\.publish_row_deadline_fire\\(observed, next\\)\\.await \\{[\\s\\S]*?Refusal::HeadMoved \\{ current \\} \\| Refusal::Ended \\{ current \\}\\)\\) =>\\s*observed = \\*current,"
       }
     },
     {

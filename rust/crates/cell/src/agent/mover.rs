@@ -164,10 +164,10 @@ impl Mover {
 
     pub(crate) async fn scope_job_at_home(
         &self, db: Db, due: &crate::due::ScopeJobDue,
-    ) -> Result<crate::due_runner::node_executor::ScopeJobLeft> {
-        use crate::due_runner::node_executor::ScopeJobLeft;
-        let Some(writer) = self.residency.remote_writer(db).await? else { return Ok(ScopeJobLeft::Elsewhere) };
-        let Some(NodeRef { node, addr: Some(addr) }) = self.presence.node_of(writer).await else { return Ok(ScopeJobLeft::Elsewhere) };
+    ) -> Result<crate::due_runner::node_executor::HoldCloseOutcome> {
+        use crate::due_runner::node_executor::HoldCloseOutcome;
+        let Some(writer) = self.residency.remote_writer(db).await? else { return Ok(HoldCloseOutcome::Elsewhere) };
+        let Some(NodeRef { node, addr: Some(addr) }) = self.presence.node_of(writer).await else { return Ok(HoldCloseOutcome::Elsewhere) };
         let member = rtdb_store::register::NodeId::new(node);
         let pool = self.residency.seats().pool();
         match self.dialer.request_member(&addr, pool, &member, writer, &Request::RunScopeJob { db, due: *due }).await? {
@@ -180,7 +180,7 @@ impl Mover {
     /// The Home writer runs the exact job claimed by the sending due runner.
     pub(crate) async fn scope_job_here(
         &self, db: Db, due: &crate::due::ScopeJobDue, claimant: &rtdb_store::register::NodeId,
-    ) -> Result<crate::due_runner::node_executor::ScopeJobLeft> {
+    ) -> Result<crate::due_runner::node_executor::HoldCloseOutcome> {
         let seats = self.residency.seats();
         let now = crate::wall_millis(self.wall.as_ref());
         let marker = crate::due_queue::DueMarker::scope_job(seats.pool().clone(), 0, due);

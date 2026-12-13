@@ -13,10 +13,9 @@
         "rust/crates/cell/src/due_runner/node_executor.rs"
       ],
       "require": {
-        "H.2.5 the pool fires the due at the issuer's Home, woken where parked, again after rho while an instance stands (§2.10-H.2.5)": "ScopeJobDue::HoldFenceClose\\(due\\)\\s*=>\\s*self\\.fire_hold_fence_close\\(db,\\s*\\*due\\)\\.await",
-        "H.2.5 a firing that leaves an instance standing fires again after rho (§2.10-H.2.5)": "ScopeJobLeft::Waiting\\s*=>\\s*\\{\\s*let\\s*now\\s*=\\s*self\\.work\\.scope_now\\(issuer\\)\\.await\\?;\\s*FireOutcome::Later\\s*\\{\\s*at:\\s*crate::due_queue::pacing_millis\\(now\\.0\\.saturating_add\\(HOLD_FENCE_CLOSE_EVERY_MICROS\\)\\)\\s*\\}",
-        "H.2.5 local hold-close dispatch settles at the held Home": "match\\s*\\(local,\\s*&self\\.family_peers\\)\\s*\\{\\s*\\(Some\\(_\\),\\s*_\\)\\s*=>\\s*Ok\\(ScopeJobLeft::Nothing\\),",
-        "H.2.5 the hold close binds its issuer before waking and visits the issuer's writer": "async fn fire_hold_fence_close\\(&self, issuer: Db, due: HoldFenceClose\\)[\\s\\S]*?if issuer != Db\\(due\\.0\\) \\{\\s*return Err\\([\\s\\S]*?acts\\.wake\\(issuer, false, SeatKind::Erasure\\)\\.await\\?;\\s*\\}\\s*let ran = self\\.work\\.hold_fence_close\\(due\\)\\.await;"
+        "H.2.5 local hold-close dispatch settles at the held Home": "match\\s*\\(local,\\s*&self\\.family_peers\\)\\s*\\{\\s*\\(Some\\(_\\),\\s*_\\)\\s*=>\\s*Ok\\(HoldCloseOutcome::Nothing\\),",
+        "H.2.5 the hold close binds its issuer before waking and visits the issuer's writer": "async fn fire_hold_fence_close\\(&self, issuer: Db, due: HoldFenceClose\\)[\\s\\S]*?if issuer != Db\\(due\\.0\\) \\{\\s*return Err\\([\\s\\S]*?acts\\.wake\\(issuer, false, SeatKind::Erasure\\)\\.await\\?;\\s*\\}\\s*let ran = self\\.work\\.hold_fence_close\\(due\\)\\.await;",
+        "H.2.5 the pool fires the due at the issuer's Home": "ScopeJobDue::HoldFenceClose\\(due\\)\\s*=>\\s*self\\.fire_hold_fence_close\\(db,\\s*\\*due\\)\\.await"
       }
     },
     {
@@ -32,7 +31,7 @@
         "rust/crates/cell/src/agent/residency.rs"
       ],
       "require": {
-        "H.2.5 forwarded hold-close dispatch settles at the held Home": "let _seat = hold\\.attachment\\.upgrade\\(\\)\\.ok_or_else\\(not_held\\)\\?;\\s*Ok\\(crate::due_runner::node_executor::ScopeJobLeft::Nothing\\)"
+        "H.2.5 forwarded hold-close dispatch settles at the held Home": "let _seat = hold\\.attachment\\.upgrade\\(\\)\\.ok_or_else\\(not_held\\)\\?;\\s*Ok\\(crate::due_runner::node_executor::HoldCloseOutcome::Nothing\\)"
       }
     },
     {
@@ -56,7 +55,9 @@
         "rust/crates/cell/src/due_runner/node_executor.rs"
       ],
       "require": {
-        "a hold-close due classifies remaining base work after its fire": "(?s)async fn fire_hold_fence_close\\(&self, issuer: Db, due: HoldFenceClose\\).*?self\\.work\\.hold_fence_close\\(due\\)\\.await.*?let left = if transient.*?ScopeJobLeft::Nothing.*?ScopeJobLeft::Waiting"
+        "A hold-close visit reparks a transient seat and retries only an unreachable Home": "(?s)async fn fire_hold_fence_close\\(&self, issuer: Db, due: HoldFenceClose\\).*?let ran = self\\.work\\.hold_fence_close\\(due\\)\\.await;.*?let left = if transient \\{\\s*let parking = self\\.acts\\.park\\(issuer\\)\\.await;\\s*let left = ran\\?;\\s*parking\\?;\\s*left\\s*\\} else \\{\\s*ran\\?\\s*\\};\\s*match left \\{\\s*HoldCloseOutcome::Nothing => Ok\\(FireOutcome::Done\\),\\s*HoldCloseOutcome::Elsewhere => \\{\\s*let now = self\\.work\\.hold_close_now\\(issuer\\)\\.await\\?;\\s*Ok\\(FireOutcome::Later \\{ at: crate::due_queue::pacing_millis\\(now\\.0\\.saturating_add\\(5_000_000\\)\\) \\}\\)",
+        "The base hold-close reply decodes only the existing Nothing and Elsewhere results": "pub enum HoldCloseOutcome \\{\\s*Nothing,(?:\\s*///[^\\n]*\\n)*\\s*Elsewhere,\\s*\\}",
+        "The retired hold-close wire results refuse before execution": "#\\[serde\\(try_from = \"ScopeJobLeft\", into = \"ScopeJobLeft\"\\)\\][\\s\\S]*?impl TryFrom<ScopeJobLeft> for HoldCloseOutcome \\{[\\s\\S]*?ScopeJobLeft::Nothing => Ok\\(Self::Nothing\\),\\s*ScopeJobLeft::Elsewhere => Ok\\(Self::Elsewhere\\),\\s*ScopeJobLeft::Until\\(_\\) \\| ScopeJobLeft::Waiting => Err\\("
       }
     }
   ]

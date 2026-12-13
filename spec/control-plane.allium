@@ -1328,6 +1328,8 @@ value DueInvitation {
 -- A router retirement invitation names one issuer and exact erase position.
 -- It accepts only the Home router-retirement payload and checks the addressed issuer before firing.
 -- A hold close invitation is keyed by its issuer and carries the fixed Home owner and zero erase on the wire.
+-- A held Home settles a hold-close visit, and an unavailable route to Home leaves the visit due after a delay.
+-- Retired hold-close replies fail peer decoding before they can schedule another visit.
 -- Retired erase work fails queue selection before a claim or writer wake.
 
 rule ClaimDueInvitation {

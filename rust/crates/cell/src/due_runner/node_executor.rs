@@ -32,23 +32,6 @@ use crate::registers::Registers;
 use crate::residency::TenancyState;
 use crate::standing::{Service, Standing, TerminalDecision};
 
-/// The database whose head holds a row deadline's slot, resolved when the due fires (SHARD-v2 R4, R12).
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct DeadlineHolder {
-    pub database: Db,
-    /// The row's place moved to this database's shard after a shard armed the deadline, so its slot moved with the place
-    /// (SHARD-v1 V8): a slot this database lacks is a fault, never a quiet end.
-    pub moved: bool,
-}
-
-impl DeadlineHolder {
-    /// A slot held where it was armed: no move since.
-    pub fn at(database: Db) -> Self { Self { database, moved: false } }
-}
-
-/// ρ, the `HoldFenceClose` due's period (§2.10-H.2.5): Home's erase-turn renewal interval, in keeper microseconds.
-const HOLD_FENCE_CLOSE_EVERY_MICROS: i64 = 500_000;
-
 /// Narrow passive port for pool-level storage, disposal, reclaim and segment-fencing work invoked
 /// by [`NodeDueExecutor`].
 #[async_trait]
@@ -70,11 +53,8 @@ pub trait PoolDueWork: Send + Sync {
     /// Fences `segment` for `db` (`orphan == true` skips own live writer and settles on `NotSilent`).
     /// Returns `Ok(true)` when the segment was fenced and `db`'s head still names it.
     async fn fence_segment(&self, db: Db, segment: &[u8], orphan: bool) -> Result<bool>;
-    /// The database whose head holds the slot of the row deadline `row` of `home`, resolved now (SHARD-v2 R4, R11, R12).
-    ///
-    /// The arming target is a hint, including a due armed when home held every place. A split, merge or seat
-    /// transfer can change where that due's slot lives while the invitation remains home's.
-    async fn deadline_holder(&self, home: Db, row: &RowDeadlineDue) -> Result<DeadlineHolder>;
+    /// Checks that Home can supply its deadline slots, and asks for a wake if its head is missing.
+    async fn require_deadline_home(&self, home: Db) -> Result<()>;
     /// Converts the exact superseded event if this keyed wake belongs to an older layout.
     async fn convert_reaction_due(&self, db: Db, due: &RowDeadlineDue) -> Result<bool>;
     /// Visits one bounded page of superseded, fired-pending invitations from durable custody.
@@ -91,26 +71,52 @@ pub trait PoolDueWork: Send + Sync {
     /// and while the owner's witness is not recorded. Route a remote owner through its current seat.
     async fn after_erase(&self, issuer: Db, after: &AfterErase) -> Result<()>;
     /// Witnessed lower bound for judging when the next scope visit is due.
-    async fn scope_now(&self, issuer: Db) -> Result<rtdb_value::timestamp::Timestamp>;
+    async fn hold_close_now(&self, issuer: Db) -> Result<rtdb_value::timestamp::Timestamp>;
     /// Closes the issuer's legal-hold fences at its currently held writer.
-    async fn hold_fence_close(&self, issuer: HoldFenceClose) -> Result<ScopeJobLeft>;
+    async fn hold_fence_close(&self, issuer: HoldFenceClose) -> Result<HoldCloseOutcome>;
     /// Runs an application-contributed [`AppDue`] entry.
     async fn run_app_due(&self, _db: Db, _app: &AppDue) -> Result<FireOutcome> {
         Ok(FireOutcome::Done)
     }
 }
 
-/// What a scoped-erase job left to a later fire (SHARD-v2 §5.1 R56).
+/// The base results of a hold-close visit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
-pub enum ScopeJobLeft {
-    /// Nothing: the job's work is done.
+#[serde(try_from = "ScopeJobLeft", into = "ScopeJobLeft")]
+pub enum HoldCloseOutcome {
     Nothing,
-    /// Work is left that comes due at the instant, in microseconds of the keeper-witnessed clock.
-    Until(i64),
-    /// Work is left with no instant of its own.
-    Waiting,
-    /// The owner runs on another node and progresses its own work.
+    /// The visit needs a later attempt to reach Home.
     Elsewhere,
+}
+
+/// The frozen peer reply, including the retired discriminants.
+#[derive(serde::Deserialize, serde::Serialize)]
+enum ScopeJobLeft {
+    Nothing,
+    Until(i64),
+    Waiting,
+    Elsewhere,
+}
+
+impl From<HoldCloseOutcome> for ScopeJobLeft {
+    fn from(outcome: HoldCloseOutcome) -> Self {
+        match outcome {
+            HoldCloseOutcome::Nothing => Self::Nothing,
+            HoldCloseOutcome::Elsewhere => Self::Elsewhere,
+        }
+    }
+}
+
+impl TryFrom<ScopeJobLeft> for HoldCloseOutcome {
+    type Error = &'static str;
+
+    fn try_from(reply: ScopeJobLeft) -> std::result::Result<Self, Self::Error> {
+        match reply {
+            ScopeJobLeft::Nothing => Ok(Self::Nothing),
+            ScopeJobLeft::Elsewhere => Ok(Self::Elsewhere),
+            ScopeJobLeft::Until(_) | ScopeJobLeft::Waiting => Err("The peer replied with a retired hold-close result"),
+        }
+    }
 }
 
 /// Encoded subject payload carried by [`DuePurpose::Fence`] and [`DuePurpose::Orphan`].
@@ -315,18 +321,18 @@ impl PoolDueWork for NodePoolDueWork {
     }
 
 
-    async fn scope_now(&self, issuer: Db) -> Result<rtdb_value::timestamp::Timestamp> {
+    async fn hold_close_now(&self, issuer: Db) -> Result<rtdb_value::timestamp::Timestamp> {
         Ok(KeeperTime::new(&self.log.database(issuer.0)).witness().await?.lower())
     }
 
 
 
 
-    async fn hold_fence_close(&self, due: HoldFenceClose) -> Result<ScopeJobLeft> {
+    async fn hold_fence_close(&self, due: HoldFenceClose) -> Result<HoldCloseOutcome> {
         let issuer = Db(due.0);
         let local = self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held());
         match (local, &self.family_peers) {
-            (Some(_), _) => Ok(ScopeJobLeft::Nothing),
+            (Some(_), _) => Ok(HoldCloseOutcome::Nothing),
             (None, Some(peers)) => peers.scope_job_at_home(issuer, &ScopeJobDue::HoldFenceClose(due)).await,
             (None, None) => Err(scope_job_pending("the hold close has no route to the issuer's writer")),
         }
@@ -361,16 +367,15 @@ impl PoolDueWork for NodePoolDueWork {
         seated.seat.writer().reclaim_keys().await
     }
 
-    async fn deadline_holder(&self, home: Db, row: &RowDeadlineDue) -> Result<DeadlineHolder> {
-        let Some(holders) = self.current_deadline_owner(home).await? else {
-            let _ = self.acts.wake(home, false, SeatKind::Serving).await?;
-            return Err(Anomaly::from_code(
-                crate::errors::ROW_DEADLINE_UNRESOLVED,
-                format!("The head of {home} could not resolve the row deadline's owner"),
-            ));
-        };
-        let SlotHolders::One(_, database) = holders;
-        Ok(DeadlineHolder::at(database))
+    async fn require_deadline_home(&self, home: Db) -> Result<()> {
+        if self.current_deadline_owner(home).await?.is_some() {
+            return Ok(());
+        }
+        let _ = self.acts.wake(home, false, SeatKind::Serving).await?;
+        Err(Anomaly::from_code(
+            crate::errors::ROW_DEADLINE_UNRESOLVED,
+            format!("The head of {home} could not resolve the row deadline's owner"),
+        ))
     }
 
     async fn close_fork_edge(&self, parent: Db, child: Db) -> Result<()> {
@@ -570,8 +575,7 @@ impl NodeDueExecutor {
 
 
     /// §2.10-H.2.5: the issuer's Home runs its `HoldFenceClose` firing, woken for it under a transient erase-only seat where it is
-    /// parked; while an instance of the issuer still stands, the due fires again after ρ. An ended issuer holds none (H.19 U7),
-    /// so its due is superseded.
+    /// parked. An unreachable Home is visited again after a delay. An ended issuer holds no work (H.19 U7).
     async fn fire_hold_fence_close(&self, issuer: Db, due: HoldFenceClose) -> Result<FireOutcome> {
         if issuer != Db(due.0) {
             return Err(Anomaly::from_code(crate::errors::DUE_KEY, "The hold close issuer differs from its due database"));
@@ -594,20 +598,13 @@ impl NodeDueExecutor {
         } else {
             ran?
         };
-        Ok(match left {
-            ScopeJobLeft::Nothing => FireOutcome::Done,
-            ScopeJobLeft::Elsewhere => return self.later_owner_scope_job(issuer).await,
-            ScopeJobLeft::Until(micros) => FireOutcome::Later { at: crate::due_queue::pacing_millis(micros) },
-            ScopeJobLeft::Waiting => {
-                let now = self.work.scope_now(issuer).await?;
-                FireOutcome::Later { at: crate::due_queue::pacing_millis(now.0.saturating_add(HOLD_FENCE_CLOSE_EVERY_MICROS)) }
+        match left {
+            HoldCloseOutcome::Nothing => Ok(FireOutcome::Done),
+            HoldCloseOutcome::Elsewhere => {
+                let now = self.work.hold_close_now(issuer).await?;
+                Ok(FireOutcome::Later { at: crate::due_queue::pacing_millis(now.0.saturating_add(5_000_000)) })
             }
-        })
-    }
-
-    async fn later_owner_scope_job(&self, issuer: Db) -> Result<FireOutcome> {
-        let now = self.work.scope_now(issuer).await?;
-        Ok(FireOutcome::Later { at: crate::due_queue::pacing_millis(now.0.saturating_add(5_000_000)) })
+        }
     }
 
     async fn run_dispose(&self, db: Db) -> Result<FireOutcome> {
@@ -691,19 +688,12 @@ impl DueExecutor for NodeDueExecutor {
     async fn fire_row_deadline(&self, db: Db, row: &RowDeadlineDue) -> Result<()> {
         row_deadlines::require_home_target(row.target)?;
         if self.work.convert_reaction_due(db, row).await? { return Ok(()); }
-        let holder = self.work.deadline_holder(db, row).await?;
-        let fired = row_deadlines::fire_due(&self.registers, &self.log, &self.pool, db, holder, row).await?;
+        self.work.require_deadline_home(db).await?;
+        let fired = row_deadlines::fire_due(&self.registers, &self.log, &self.pool, db, row).await?;
         if !fired && !self.work.convert_reaction_due(db, row).await? {
             return Err(log_error(Refusal::Busy));
         }
-        // A giver can still hold an old copy. The invitation must retry if the fire raced a change of holder.
-        if self.work.deadline_holder(db, row).await?.database != holder.database {
-            return Err(Anomaly::from_code(
-                crate::errors::ROW_DEADLINE_UNRESOLVED,
-                "The row deadline changed owner during the fire",
-            ));
-        }
-        Ok(())
+        self.work.require_deadline_home(db).await
     }
 
     async fn convert_reaction_firings(

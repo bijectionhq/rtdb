@@ -950,15 +950,9 @@ struct RecordingPoolWork {
     ops: Mutex<Vec<String>>,
     fence_still_named: Mutex<bool>,
     collection_pending: Mutex<usize>,
-    /// The database whose head holds the slot of a home's row deadline now: what home's writer would resolve from its
-    /// placement at its head. A home it names none of holds its own slots.
-    holders: Mutex<std::collections::BTreeMap<Db, Db>>,
     /// The erase follow-ups whose owner's witness is recorded.
     settled: Mutex<BTreeSet<rtdb_cell::due::AfterErase>>,
-    /// The erases whose purge receipt landed, and what the next scoped-erase job leaves to a later fire.
-    purged: Mutex<BTreeSet<u64>>,
-    purge_unreadable: Mutex<bool>,
-    scope_left: Mutex<Option<rtdb_cell::due_runner::node_executor::ScopeJobLeft>>,
+    scope_left: Mutex<Option<rtdb_cell::due_runner::node_executor::HoldCloseOutcome>>,
     /// Whether staging of the erase's family still holds an erased unit or an unretired payload key (SHARD-v2 R53).
     staging_held: Mutex<bool>,
 }
@@ -997,9 +991,9 @@ impl rtdb_cell::due_runner::PoolDueWork for RecordingPoolWork {
         self.ops.lock().push(format!("reclaim:{db}"));
         Ok(())
     }
-    async fn deadline_holder(&self, home: Db, _: &rtdb_cell::due::RowDeadlineDue) -> Result<rtdb_cell::due_runner::DeadlineHolder> {
-        self.ops.lock().push(format!("deadline_holder:{home}"));
-        Ok(rtdb_cell::due_runner::DeadlineHolder::at(self.holders.lock().get(&home).copied().unwrap_or(home)))
+    async fn require_deadline_home(&self, home: Db) -> Result<()> {
+        self.ops.lock().push(format!("deadline_home:{home}"));
+        Ok(())
     }
     async fn close_fork_edge(&self, parent: Db, child: Db) -> Result<()> {
         self.ops.lock().push(format!("close_fork_edge:{parent}->{child}"));
@@ -1025,11 +1019,11 @@ impl rtdb_cell::due_runner::PoolDueWork for RecordingPoolWork {
         self.settled.lock().insert(*after);
         Ok(())
     }
-    async fn hold_fence_close(&self, issuer: rtdb_cell::due::HoldFenceClose) -> Result<rtdb_cell::due_runner::node_executor::ScopeJobLeft> {
+    async fn hold_fence_close(&self, issuer: rtdb_cell::due::HoldFenceClose) -> Result<rtdb_cell::due_runner::node_executor::HoldCloseOutcome> {
         self.ops.lock().push(format!("hold_fence_close:{}", Db(issuer.0)));
-        Ok(self.scope_left.lock().take().unwrap_or(rtdb_cell::due_runner::node_executor::ScopeJobLeft::Nothing))
+        Ok(self.scope_left.lock().take().unwrap_or(rtdb_cell::due_runner::node_executor::HoldCloseOutcome::Nothing))
     }
-    async fn scope_now(&self, _issuer: Db) -> Result<rtdb_value::timestamp::Timestamp> {
+    async fn hold_close_now(&self, _issuer: Db) -> Result<rtdb_value::timestamp::Timestamp> {
         Ok(rtdb_value::timestamp::Timestamp(0))
     }
 }
@@ -1058,9 +1052,9 @@ async fn a_router_retirement_wakes_its_cold_issuer_once() {
 }
 
 #[tokio::test]
-async fn hold_close_wakes_only_its_issuer_and_retries_without_placed_due_dispatch() {
+async fn hold_close_wakes_only_its_issuer_and_retries_unreachable_home() {
     use rtdb_cell::due::{DuePurpose, HoldFenceClose, ScopeJobDue};
-    use rtdb_cell::due_runner::{FireOutcome, node_executor::ScopeJobLeft};
+    use rtdb_cell::due_runner::{FireOutcome, node_executor::HoldCloseOutcome};
 
     let registers = rtdb_cell::registers::Registers::in_memory();
     let (_records, heads, _acts, work, _executor, runner) = due_harness_on(registers);
@@ -1069,11 +1063,11 @@ async fn hold_close_wakes_only_its_issuer_and_retries_without_placed_due_dispatc
     heads.insert_live(issuer, 2, 10, 1);
     heads.insert_live(sibling, 2, 10, 1);
     let purpose = DuePurpose::ScopeJob { due: ScopeJobDue::HoldFenceClose(HoldFenceClose(issuer.0)), at_micros: 0 };
-    *work.scope_left.lock() = Some(ScopeJobLeft::Waiting);
+    *work.scope_left.lock() = Some(HoldCloseOutcome::Elsewhere);
 
     assert_eq!(runner.fire_purpose(sibling, &purpose).await.unwrap_err().code, rtdb_cell::errors::DUE_KEY);
     assert!(heads.wakes.lock().is_empty());
-    assert_eq!(runner.fire_purpose(issuer, &purpose).await.unwrap(), FireOutcome::Later { at: 500 });
+    assert_eq!(runner.fire_purpose(issuer, &purpose).await.unwrap(), FireOutcome::Later { at: 5_000 });
     assert_eq!(runner.fire_purpose(issuer, &purpose).await.unwrap(), FireOutcome::Done);
     assert!(heads.wakes.lock().iter().all(|db| *db == issuer));
     assert!(!heads.wakes.lock().is_empty());
@@ -1310,47 +1304,4 @@ async fn node_due_executor_runs_pool_purposes_pin_expiry_fork_expiry_and_unbound
     *heads.fork_time_lo.lock() = 6_000;
     assert_eq!(runner.fire_purpose(fork_db, &DuePurpose::Fork { at_micros: 5_000 }).await.unwrap(), FireOutcome::Done);
     assert!(matches!(heads.heads.lock().get(&fork_db).unwrap().3, Standing::Ended(TerminalDecision::Dropped { .. })));
-}
-
-#[tokio::test]
-async fn a_row_deadline_a_shard_armed_is_homes_and_is_resolved_to_its_owner_at_every_fire() {
-    use rtdb_cell::due::{DuePurpose, DueTarget, RowDeadlineDue};
-    use rtdb_cell::due_runner::FireOutcome;
-
-    let (_records, heads, _acts, work, _executor, runner) = due_harness();
-    let home = Db(Uuid::from_u128(801));
-    let shard_two = Db(Uuid::from_u128(802));
-    let shard_three = Db(Uuid::from_u128(803));
-    let headless = Db(Uuid::from_u128(804));
-    heads.insert_live(home, 2, 10, 1);
-    let row = |target| RowDeadlineDue {
-        target, table: TableRef::new("public", "t"), row_key: vec![1], role: "due".into(), at_micros: 100, event_id: Uuid::from_u128(9),
-    };
-
-    // The due is home's: gated by home's head, its slot resolved by home's writer at the fire. Shard 2 holds it first.
-    work.holders.lock().insert(home, shard_two);
-    let armed_by_two = DuePurpose::RowDeadline(row(DueTarget::Shard(2)));
-    let _ = runner.fire_purpose(home, &armed_by_two).await;
-    assert_eq!(*work.ops.lock(), vec![format!("deadline_holder:{home}")]);
-
-    // A split or a merge moves the row's place to shard 3: the same due, armed by shard 2, resolves again and is
-    // carried to the owner now, not to the lane that armed it.
-    work.holders.lock().insert(home, shard_three);
-    let _ = runner.fire_purpose(home, &armed_by_two).await;
-    assert_eq!(*work.ops.lock(), vec![format!("deadline_holder:{home}"); 2]);
-
-    // An event armed before the first split reaches the current owner, too.
-    work.ops.lock().clear();
-    let _ = runner.fire_purpose(home, &DuePurpose::RowDeadline(row(DueTarget::Unsharded))).await;
-    assert_eq!(*work.ops.lock(), vec![format!("deadline_holder:{home}")]);
-    work.ops.lock().clear();
-
-    // Headless means dead: a due of a database no head names, a shard's database included, is superseded.
-    assert_eq!(runner.fire_purpose(headless, &armed_by_two).await.unwrap(), FireOutcome::Superseded);
-    assert_eq!(runner.fire_purpose(shard_two, &armed_by_two).await.unwrap(), FireOutcome::Superseded);
-    assert!(work.ops.lock().is_empty());
-
-    // It ends with home.
-    heads.heads.lock().insert(home, (3, 10, 1, Standing::Ended(TerminalDecision::Dropped { end_position: 10 })));
-    assert_eq!(runner.fire_purpose(home, &armed_by_two).await.unwrap(), FireOutcome::Superseded);
 }

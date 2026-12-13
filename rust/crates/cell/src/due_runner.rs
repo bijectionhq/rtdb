@@ -52,7 +52,7 @@ pub mod register_disposal;
 pub(crate) mod row_deadlines;
 
 pub use node_executor::{
-    DeadlineHolder, NodeDueExecutor, NodeDueParts, NodePoolDueWork, PoolDueWork, ScopeJobLeft, SegmentDuePayload,
+    HoldCloseOutcome, NodeDueExecutor, NodeDueParts, NodePoolDueWork, PoolDueWork, SegmentDuePayload,
 };
 pub use register_disposal::{ControlRegisterDisposal, Disposal, RegisterDisposal};
 

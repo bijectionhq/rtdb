@@ -618,9 +618,9 @@ impl Residency {
         Ok(owed)
     }
 
-    pub(super) async fn run_hold_close(&self, hold: InUse) -> Result<crate::due_runner::node_executor::ScopeJobLeft> {
+    pub(super) async fn run_hold_close(&self, hold: InUse) -> Result<crate::due_runner::node_executor::HoldCloseOutcome> {
         let _seat = hold.attachment.upgrade().ok_or_else(not_held)?;
-        Ok(crate::due_runner::node_executor::ScopeJobLeft::Nothing)
+        Ok(crate::due_runner::node_executor::HoldCloseOutcome::Nothing)
     }
 
     pub(crate) fn domain_jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> {

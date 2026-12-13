@@ -177,7 +177,7 @@ pub enum Answer {
     RoutesAppended(crate::records::JournalReply),
     FenceRecovery(crate::fences::rebuild::peer::FenceRecoveryAnswer),
     Maintenance { owed: bool },
-    ScopeJob(crate::due_runner::node_executor::ScopeJobLeft),
+    ScopeJob(crate::due_runner::node_executor::HoldCloseOutcome),
 }
 
 impl Answer {
@@ -848,6 +848,24 @@ mod tests {
         let err = read_frame::<Request>(&mut rx).await.unwrap_err();
         assert_eq!(err.code.name, "rtdb.peer/protocol-mismatch");
     }
+    #[tokio::test]
+    async fn hold_close_peer_frames_keep_home_results_and_refuse_retired_results() {
+        use crate::due_runner::HoldCloseOutcome;
+
+        let (mut tx, mut rx) = tokio::io::duplex(4096);
+        for (outcome, json) in [(HoldCloseOutcome::Nothing, "Nothing"), (HoldCloseOutcome::Elsewhere, "Elsewhere")] {
+            let answer = Answer::ScopeJob(outcome);
+            assert_eq!(serde_json::to_string(&answer).unwrap(), format!(r#"{{"ScopeJob":"{json}"}}"#));
+            write_frame(&mut tx, &answer).await.unwrap();
+            assert_eq!(read_frame::<Answer>(&mut rx).await.unwrap(), answer);
+        }
+        for retired in [serde_json::json!("Waiting"), serde_json::json!({ "Until": 500_000 })] {
+            write_frame(&mut tx, &serde_json::json!({ "ScopeJob": retired })).await.unwrap();
+            let refusal = read_frame::<Answer>(&mut rx).await.unwrap_err();
+            assert_eq!(refusal.code, crate::errors::PEER_MALFORMED_FRAME);
+        }
+    }
+
     #[derive(Default)]
     struct GossipOnly(crate::membership::Membership);
 
