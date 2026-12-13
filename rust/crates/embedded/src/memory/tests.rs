@@ -906,7 +906,7 @@ fn an_embedded_read_proves_no_frame_and_judges_through_the_one_verifier() {
     assert!(matches!(&read.result.answers[1].answer, Answer::Fused { page, .. } if page.rows.len() == 1));
     assert_eq!(read.evidence, CutEvidence::Embedded);
     let mut state = ClientState::default();
-    let verdict = judge(&read.evidence, [1; 16], read.cut.basis.position(), &Selection::default(), &ReadKind::Head, &mut state);
+    let verdict = judge(&read.evidence, [1; 16], read.cut.basis.position(), &Selection::default(), &ReadKind::Head, &mut state, None);
     assert_eq!(verdict, Ok(Verdict::Embedded));
     assert_eq!(state, ClientState::default());
 }

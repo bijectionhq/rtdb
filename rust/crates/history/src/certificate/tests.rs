@@ -625,7 +625,7 @@ fn x36_a_control_judge_certifies_below_its_position_and_its_rows_answer_only_thr
     let fold = world.fold();
     let control = HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: fold.digest() });
     let judge = |version: u64, stream, time| HomeProof {
-        frame: sealed(&world.home, HOME, version, ContinuingHeader { time, ..header(version, version, stream, true, Some(control)) }),
+        frame: sealed(&world.home, HOME, version, ContinuingHeader { time, ..header(version, version, stream, true, Some(control.clone())) }),
         fold: fold.clone(),
     };
     let at = |proof: HomeProof| {
