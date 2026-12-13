@@ -317,24 +317,28 @@ fn issuer_bundle() -> String {
 
 #[test]
 fn startup_requires_https_and_a_nonempty_pinned_issuer_bundle() {
-    let https = oidc_config("https://issuer.example/realm");
+    let https = format!("{}\n  audience: cell", oidc_config("https://issuer.example/realm"));
     assert!(decode(&https).is_err());
     assert!(decode(&format!("{https}\n  issuerCaCertificate: invalid")).is_err());
-    assert!(decode(&format!("{}{}", oidc_config("http://issuer.example"), issuer_bundle())).is_err());
+    assert!(decode(&format!("{}\n  audience: cell{}", oidc_config("http://issuer.example"), issuer_bundle())).is_err());
     let config = decode(&format!("{https}{}  endpointHosts: [login.example]", issuer_bundle())).unwrap();
     let AuthConfig::OpenIdConnect(config) = config.auth else { panic!() };
     assert!(config.rules.is_empty());
-    assert!(config.audience.is_none());
+    assert_eq!(config.audience.as_deref(), Some("cell"));
     assert_eq!(config.endpoint_hosts, ["login.example"]);
 }
 
 #[test]
-fn oidc_accepts_optional_audience_and_refuses_workload_grants() {
+fn oidc_requires_a_nonempty_audience_and_refuses_workload_grants() {
     let oidc = format!("{}{}", oidc_config("https://issuer.example/realm"), issuer_bundle());
+    for field in ["", "  audience: null", "  audience: ''", "  audience: '  '"] {
+        let error = decode(&format!("{oidc}{field}")).err().unwrap();
+        assert!(error.message.as_deref().is_some_and(|message| message.contains("audience")));
+    }
     let config = decode(&format!("{oidc}  audience: cell")).unwrap();
     let AuthConfig::OpenIdConnect(config) = config.auth else { panic!() };
     assert_eq!(config.audience.as_deref(), Some("cell"));
-    assert!(decode(&format!("{oidc}  workloadGrants: {{audience: cell, clientIdPrefix: workload-}}")).is_err());
+    assert!(decode(&format!("{oidc}  audience: cell\n  workloadGrants: {{audience: cell, clientIdPrefix: workload-}}")).is_err());
 }
 
 #[test]

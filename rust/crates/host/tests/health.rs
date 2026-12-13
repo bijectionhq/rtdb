@@ -38,7 +38,7 @@ async fn health_listener_routes_real_requests_and_joins_idle_connections() {
     let config = HealthConfig { drain_timeout: Duration::from_millis(100), ..Default::default() };
     let auth = Authenticator::open(
         AuthConfig::SingleRootUser { password: Secret::new("secret") },
-        node.memory().clone(), node.clock().clone(), None,
+        node.memory().clone(), node.monotonic(), None,
     ).await.unwrap();
     let (health, driver) = HealthDriver::bind(config, &rtdb_net::TcpNetwork::new(node.monotonic()), node.clone(), Arc::new(Fixtures), auth, &CancellationToken::new()).await.unwrap();
     let task = tokio::spawn(driver.run());
@@ -105,7 +105,7 @@ async fn node_wide_http_metrics_require_control_on_the_system_database() {
             ("tenant_operator".into(), [("tenant".into(), control.clone())].into()),
             ("system_operator".into(), [("rtdb".into(), control)].into()),
         ].into(),
-    }, node.memory().clone(), node.clock().clone(), None).await.unwrap();
+    }, node.memory().clone(), node.monotonic(), None).await.unwrap();
     let network = Arc::new(rtdb_net::TcpNetwork::new(node.monotonic()));
     let (health, driver) = HealthDriver::bind(HealthConfig::default(), network.as_ref(),
         node.clone(), Arc::new(Fixtures), auth, &CancellationToken::new()).await.unwrap();
@@ -140,7 +140,7 @@ async fn wildcard_health_bind_serves_probes_and_omits_operator_routes() {
     let node_task = tokio::spawn(node_driver.run());
     let auth = Authenticator::open(
         AuthConfig::SingleRootUser { password: Secret::new("secret") },
-        node.memory().clone(), node.clock().clone(), None,
+        node.memory().clone(), node.monotonic(), None,
     ).await.unwrap();
     let config = HealthConfig { address: rtdb_net::NetAddress::Tcp(([0, 0, 0, 0], 0).into()), ..Default::default() };
     let (health, driver) = HealthDriver::bind(config, &rtdb_net::TcpNetwork::new(node.monotonic()), node.clone(), Arc::new(Fixtures), auth, &CancellationToken::new()).await.unwrap();

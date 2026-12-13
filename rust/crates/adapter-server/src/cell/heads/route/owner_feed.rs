@@ -471,7 +471,7 @@ mod tests {
     }
 
     async fn authenticator() -> Arc<Authenticator> {
-        Authenticator::open(AuthConfig::Disabled, MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), None)
+        Authenticator::open(AuthConfig::Disabled, MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None)
             .await.unwrap()
     }
 
@@ -500,7 +500,7 @@ mod tests {
                 rules: vec![rtdb_auth::MethodRule::any(rtdb_auth::Method::Trust)],
                 grants: [("reader".into(), [("orders".into(), grant)].into())].into(),
             },
-            MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), None,
+            MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None,
         ).await.unwrap();
         let principal = auth.authenticate_trusted("reader").unwrap();
         assert_eq!(home().admit_reader(&principal, WallTime::from_micros(1)).unwrap(),

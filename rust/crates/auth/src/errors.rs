@@ -54,6 +54,10 @@ pub const NOT_AUTHORIZED: Code = Code::new(
     "rtdb.auth/not-authorized",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+pub const OIDC_CONFIGURATION: Code = Code::new(
+    "rtdb.auth/oidc-configuration",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
 pub const OIDC_DISCOVERY: Code = Code::new(
     "rtdb.auth/oidc-discovery",
     Kind::Unavailable(UnavailableKind::Unavailable),

@@ -160,7 +160,7 @@ impl Running {
             Some(password) => AuthConfig::SingleRootUser { password: Secret::new(password) },
             None => AuthConfig::InsecureLocalRoot,
         });
-        let auth = Authenticator::open(auth_config, MemoryBudget::new(64 << 20), node_clock.clone(), None).await.unwrap();
+        let auth = Authenticator::open(auth_config, MemoryBudget::new(64 << 20), rtdb_effects::system::monotonic(), None).await.unwrap();
         let services = NodeServices { clock: node_clock.clone(), tracer: setup.tracer.clone(),
             ..crate::fixtures::node::local_services(Arc::new(rtdb_session::AuthenticatorRoleAuthorization(auth.clone())), auth.clone(), Arc::new(Metrics)) };
         let (node, driver) = crate::fixtures::node::open(setup.options.clone(), services).await.unwrap(); let node_task = tokio::spawn(driver.run());

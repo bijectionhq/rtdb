@@ -12,7 +12,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_crypto::{ConnectionProof, KeyDigest};
-use rtdb_effects::{WallClock, WallTime};
+use rtdb_effects::{Monotonic, WallTime};
 use rtdb_trust::{
     capability::{Chain, RootRef, RootVersions},
     trust_roots::{AdmittedCapability, TrustRootFreshness},
@@ -469,7 +469,7 @@ impl Authenticator {
     pub async fn open(
         config: AuthConfig,
         memory: Arc<MemoryBudget>,
-        wall: Arc<dyn WallClock>,
+        monotonic: Arc<dyn Monotonic>,
         oidc: Option<Arc<dyn rtdb_outbound::HttpExchange>>,
     ) -> Result<Arc<Self>> {
         let authentication = match config {
@@ -481,8 +481,7 @@ impl Authenticator {
                 Authentication::UserList { users, rules, grants, passwords }
             }
             AuthConfig::OpenIdConnect(config) => {
-                let http = oidc.ok_or_else(|| Anomaly::from_code(errors::HTTP, "OIDC requires an external HTTP exchange"))?;
-                Authentication::OpenIdConnect(oidc::Provider::open(config, Arc::clone(&memory), wall, http).await?)
+                Authentication::OpenIdConnect(oidc::Provider::open(config, Arc::clone(&memory), monotonic, oidc).await?)
             }
         };
         Ok(Arc::new(Self { authentication, memory }))
@@ -1287,7 +1286,7 @@ impl Principal {
         match &self.authority {
             Authority::Configured { refresh: None, .. } => Ok(()),
             Authority::Configured { account, refresh: Some(credentials), .. } => {
-                credentials.revalidate(now, account.subject()).await
+                credentials.revalidate(account.subject()).await
             }
             Authority::Capability { capability, .. } => capability.check(WallTime::from_micros(now.0)),
         }
@@ -1454,17 +1453,11 @@ mod tests {
 
     #[tokio::test]
     async fn admit_login_refuses_chain_on_anonymous_connection_and_maps_outcomes() {
-        struct FixedWall;
-        impl WallClock for FixedWall {
-            fn now(&self) -> rtdb_effects::WallTime {
-                rtdb_effects::WallTime::from_secs(1_700_000_000).unwrap()
-            }
-        }
         let memory = MemoryBudget::new(1 << 20);
         let auth = Authenticator::open(
             AuthConfig::InsecureLocalRoot,
             Arc::clone(&memory),
-            Arc::new(FixedWall),
+            rtdb_effects::system::monotonic(),
             None,
         ).await.unwrap();
 

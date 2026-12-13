@@ -126,7 +126,7 @@ async fn reader(grants: &[&str]) -> Arc<Principal> {
             .into(),
         },
         MemoryBudget::new(1 << 20),
-        rtdb_effects::system::wall(),
+        rtdb_effects::system::monotonic(),
         None,
     )
     .await

@@ -803,10 +803,6 @@ async fn placed_with(options: NodeOptions) -> Placed {
 
 struct ReleaseFlag(Arc<AtomicBool>);
 impl Drop for ReleaseFlag { fn drop(&mut self) { self.0.store(true, Ordering::Release); } }
-struct ZeroWall;
-impl rtdb_effects::WallClock for ZeroWall {
-    fn now(&self) -> rtdb_effects::WallTime { rtdb_effects::WallTime::from_micros(0) }
-}
 struct BlockingRefreshHttp {
     entered: Arc<Semaphore>,
     released: Arc<AtomicBool>,
@@ -829,9 +825,9 @@ impl rtdb_outbound::HttpExchange for BlockingRefreshHttp {
             Some("/token") => serde_json::json!({
                 "access_token": "tok",
                 "refresh_token": "ref",
-                "expires_in": 0,
+                "expires_in": 1,
             }),
-            Some("/userinfo") => serde_json::json!({ "sub": "subject" }),
+            Some("/userinfo") => serde_json::json!({ "sub": "subject", "aud": "rtdb" }),
             path => panic!("unexpected OIDC endpoint {path:?}"),
         };
         rtdb_outbound::HttpResponse::json(200, &body)
@@ -851,7 +847,7 @@ async fn caller_or_node_cancellation_drops_inflight_identity_refresh_before_quer
                 rtdb_auth::AuthConfig::OpenIdConnect(rtdb_auth::OidcConfig {
                     issuer_url: "https://issuer.example".parse().unwrap(),
                     issuer_anchors: rtdb_outbound::TrustAnchors::new(vec![vec![1]]).unwrap(),                    endpoint_hosts: Vec::new(),
-                    audience: None,
+                    audience: Some("rtdb".into()),
                     client_id: "rtdb".into(),
                     client_secret: rtdb_auth::Secret::new("secret"),
                     grants: [("subject".into(), [("rtdb".into(), rtdb_auth::PolicyGrant::rights(
@@ -860,7 +856,7 @@ async fn caller_or_node_cancellation_drops_inflight_identity_refresh_before_quer
                     rules: vec![rtdb_auth::MethodRule::any(rtdb_auth::Method::Password)],
                 }),
                 Arc::clone(&memory),
-                Arc::new(ZeroWall),
+                node.monotonic(),
                 Some(Arc::new(BlockingRefreshHttp {
                     entered: Arc::clone(&entered),
                     released: Arc::clone(&released),
@@ -869,6 +865,7 @@ async fn caller_or_node_cancellation_drops_inflight_identity_refresh_before_quer
             .await
             .unwrap();
             let principal = auth.verify_password("subject", "pw").await.unwrap();
+            tokio::time::sleep(Duration::from_secs(1)).await;
             let cancellation = CancellationToken::new();
             let request = {
                 let node = node.clone(); let principal = Arc::clone(&principal); let cancellation = cancellation.clone();

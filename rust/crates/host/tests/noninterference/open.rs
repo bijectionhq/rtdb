@@ -32,7 +32,7 @@ async fn tenant_membership_requires_proof_of_the_account() {
     let AuthConfig::UserList { users, grants, .. } = auth_config() else { unreachable!() };
     let auth = AuthConfig::UserList { users, grants, rules: vec![MethodRule::any(Method::Trust)] };
     let auth =
-        Authenticator::open(auth, world.running.node.memory().clone(), world.running.node.clock().clone(), None)
+        Authenticator::open(auth, world.running.node.memory().clone(), world.running.node.monotonic(), None)
             .await
             .unwrap();
     let (listener, task) = wire::listen(
@@ -148,7 +148,7 @@ async fn write_grant_does_not_authorize_erasure() {
 }
 
 #[tokio::test]
-#[ignore = "OPEN OIDC audience (AUDIT suspected): omitted audience must not accept proof for a different client"]
+#[ignore = "qualification pending for the OIDC resource binding"]
 async fn oidc_login_requires_the_configured_resource_binding() {
     use rtdb_auth::{MethodOutcome, OidcConfig, Secret};
     use rtdb_budget::memory::MemoryBudget;
@@ -165,7 +165,7 @@ async fn oidc_login_requires_the_configured_resource_binding() {
                     "token_endpoint": "https://issuer.example/token",
                     "userinfo_endpoint": "https://issuer.example/userinfo"
                 }),
-                Some("/token") => json!({"access_token": "fixture-token"}),
+                Some("/token") => json!({"access_token": "fixture-token", "expires_in": 60}),
                 Some("/userinfo") => json!({"sub": "tenant_a", "aud": "other-client"}),
                 path => panic!("unexpected fixture request {path:?}"),
             };
@@ -191,21 +191,24 @@ async fn oidc_login_requires_the_configured_resource_binding() {
         let result = Authenticator::open(
             config,
             MemoryBudget::new(1 << 20),
-            rtdb_effects::system::wall(),
+            rtdb_effects::system::monotonic(),
             Some(Arc::new(Issuer)),
         )
         .await;
         match result {
-            Ok(authenticator) => assert_eq!(
-                matches!(
-                    authenticator.resolve_password(READER, PASSWORD, Some("127.0.0.1")).await,
-                    Ok(MethodOutcome::Proved(_))
-                ),
-                expect_proof,
-            ),
+            Ok(authenticator) => {
+                assert!(audience.is_some());
+                assert_eq!(
+                    matches!(
+                        authenticator.resolve_password(READER, PASSWORD, Some("127.0.0.1")).await,
+                        Ok(MethodOutcome::Proved(_))
+                    ),
+                    expect_proof,
+                );
+            }
             Err(error) => {
                 assert!(audience.is_none(), "configured audience should be validated during login: {error:?}");
-                assert!(!expect_proof);
+                assert_eq!(error.code, rtdb_auth::errors::OIDC_CONFIGURATION);
             }
         }
     }

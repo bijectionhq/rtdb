@@ -60,7 +60,7 @@ async fn operator_http_limits_metrics_and_flushes_to_authorized_attachments() {
             ("reader".into(), [("rtdb".into(), read.clone()), ("unattached".into(), read)].into()),
             ("operator".into(), [("rtdb".into(), control.clone()), ("unattached".into(), control)].into()),
         ].into(),
-    }, placed.node.memory().clone(), placed.node.clock().clone(), None).await.unwrap();
+    }, placed.node.memory().clone(), placed.node.monotonic(), None).await.unwrap();
     let network = Arc::new(rtdb_net::TcpNetwork::new(placed.node.monotonic()));
     let (listener, driver) = HealthDriver::bind(HealthConfig::default(), network.as_ref(),
         placed.node.clone(), Arc::new(CatalogFixtures), auth, &CancellationToken::new()).await.unwrap();

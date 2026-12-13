@@ -177,7 +177,11 @@ rule OidcConfersOnlyConfiguredAccess {
     -- OIDC discovery and every issuer-advertised endpoint require HTTPS and an External grant scoped to the issuer host and configured endpoint hosts.
     -- The configured issuer supplies the trust anchors used on every exchange.
     -- The AWS issuer's separate ACM PCA connection uses an exact Infrastructure grant and its own pinned HTTPS trust anchors.
-    -- RTDB interprets no issuer claim: an OIDC login is authenticated by its issuer, optional audience and UserInfo `sub` alone, and yields configured access for that issuer-qualified account.
+    -- OIDC startup requires a nonempty configured audience, and each login and renewal requires a matching UserInfo `aud`.
+    -- An access token response requires a positive, representable `expires_in` in seconds.
+    -- Validity ends at equality with the monotonic token-request start plus `expires_in`, without any extension for clock skew.
+    -- Login and renewal require the access token to be live both before sending it to UserInfo and after receiving the response.
+    -- The configured issuer and UserInfo `sub` identify the account, and a renewal must return the same subject.
     -- A principal's authority is exactly Configured or Capability; a claim such as `rtdb_workload_grant` confers nothing.
     -- Authority beyond configured access, a typed table's included, arrives only as a capability chain from a registered root.
     when: OidcLoginAdmitted(login, principal)

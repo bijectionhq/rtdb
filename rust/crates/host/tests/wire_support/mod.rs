@@ -84,7 +84,7 @@ impl Running {
             .with_writer_gate(Arc::new(rtdb_database::serving::WriterWorkGate::default()))));
 
         let node_clock: Arc<dyn WallClock> = Arc::new(clock.clone());
-        let auth = Authenticator::open(authentication, MemoryBudget::new(64 << 20), Arc::clone(&node_clock), None).await.unwrap();
+        let auth = Authenticator::open(authentication, MemoryBudget::new(64 << 20), rtdb_effects::system::monotonic(), None).await.unwrap();
         let mut services = NodeServices { clock: node_clock, ..crate::fixtures::node::local_services(Arc::new(rtdb_session::AuthenticatorRoleAuthorization(auth.clone())), auth.clone(), Arc::new(Metrics)) };
         configure(&mut services);
         let mut options = NodeOptions::default();

@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use rtdb_outbound::{Destination, EgressPolicy, HostRule, HttpAuth, HttpExchange, HttpMethod, HttpRequest, NonZeroTimeout, TransportSecurity, TrustAnchors};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_effects::WallClock;
-use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_effects::{Monotonic, Tick};
+use rtdb_value::error::{Anomaly, Result};
 use serde_json::Value;
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
@@ -74,7 +74,7 @@ fn request(destination: Destination, security: TransportSecurity, method: HttpMe
 
 pub(crate) struct Provider {
     issuer: Url,
-    audience: Option<String>,
+    audience: String,
     token_endpoint: Destination,
     userinfo_endpoint: Destination,
     device_endpoint: Option<Destination>,
@@ -82,7 +82,7 @@ pub(crate) struct Provider {
     client_secret: Secret,
     pub rules: Vec<MethodRule>,
     grants: Grants,
-    wall: Arc<dyn WallClock>,
+    monotonic: Arc<dyn Monotonic>,
     http: Arc<dyn HttpExchange>,
     security: TransportSecurity,
     memory: Arc<MemoryBudget>,
@@ -91,12 +91,13 @@ pub(crate) struct Provider {
 struct Token {
     access: Secret,
     refresh: Option<Secret>,
-    expires_at: Option<Timestamp>,
+    expires_at: Tick,
     _reservation: Arc<MemoryReservation>,
 }
 
 impl Token {
-    fn parse(body: &Value, now: Timestamp, old_refresh: Option<&Secret>, memory: &Arc<MemoryBudget>) -> Result<Self> {
+    fn parse(body: &Value, started_at: Tick, old_refresh: Option<&Secret>, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let expires_at = expires_at(body, started_at)?;
         let access = string(body, "access_token")?;
         let refresh = body.get("refresh_token").and_then(Value::as_str).or_else(|| old_refresh.map(Secret::expose));
         let bytes = access.len()
@@ -107,13 +108,13 @@ impl Token {
         Ok(Self {
             access: Secret::new(access),
             refresh: refresh.map(Secret::new),
-            expires_at: expires_at(body, now)?,
+            expires_at,
             _reservation: reservation,
         })
     }
 
-    fn expired(&self, now: Timestamp) -> bool {
-        self.expires_at.is_some_and(|expires| now > expires)
+    fn expired(&self, now: Tick) -> bool {
+        now >= self.expires_at
     }
 }
 
@@ -129,9 +130,9 @@ pub(crate) struct Credentials {
 }
 
 impl Credentials {
-    pub async fn revalidate(&self, now: Timestamp, subject: &str) -> Result<()> {
+    pub async fn revalidate(&self, subject: &str) -> Result<()> {
         let mut token = self.token.lock().await;
-        if !token.expired(now) {
+        if !token.expired(self.provider.monotonic.now()) {
             return Ok(());
         }
         let fields = match &self.grant {
@@ -146,7 +147,7 @@ impl Credentials {
                 ("client_secret", secret.expose()),
             ]),
         };
-        let response = self.provider.token(fields).await.map_err(|_| refresh_failed(None))?;
+        let (started_at, response) = self.provider.token(fields).await.map_err(|_| refresh_failed(None))?;
         if response.status != 200 {
             return Err(refresh_failed(Some(response.status)));
         }
@@ -154,7 +155,7 @@ impl Credentials {
             RefreshGrant::Password => token.refresh.as_ref(),
             RefreshGrant::ClientCredentials { .. } => None,
         };
-        let next = Token::parse(&response.body, self.provider.wall_timestamp(), old_refresh, &self.provider.memory)
+        let next = Token::parse(&response.body, started_at, old_refresh, &self.provider.memory)
             .map_err(|_| refresh_failed(Some(response.status)))?;
         let userinfo = self.provider.userinfo(&next).await.map_err(|_| refresh_failed(None))?;
         if userinfo.status != 200
@@ -169,17 +170,16 @@ impl Credentials {
 }
 
 impl Provider {
-    fn wall_timestamp(&self) -> Timestamp {
-        Timestamp(self.wall.now().as_micros())
-    }
-
     pub async fn open(
         config: OidcConfig,
         memory: Arc<MemoryBudget>,
-        wall: Arc<dyn WallClock>,
-        http: Arc<dyn HttpExchange>,
+        monotonic: Arc<dyn Monotonic>,
+        http: Option<Arc<dyn HttpExchange>>,
     ) -> Result<Arc<Self>> {
         let policy = config.egress();
+        let audience = config.audience.filter(|audience| !audience.trim().is_empty())
+            .ok_or_else(|| Anomaly::from_code(crate::errors::OIDC_CONFIGURATION, "OIDC requires an audience"))?;
+        let http = http.ok_or_else(|| Anomaly::from_code(crate::errors::HTTP, "OIDC requires an external HTTP exchange"))?;
         let admit = |url: &str| -> Result<Destination> {
             policy.admit_url(url).map_err(|_| discovery_failed("OIDC endpoint is outside its HTTPS egress grant"))
         };
@@ -212,7 +212,7 @@ impl Provider {
         let userinfo_endpoint = endpoint("userinfo_endpoint")?;
         Ok(Arc::new(Self {
             issuer: config.issuer_url,
-            audience: config.audience,
+            audience,
             token_endpoint,
             userinfo_endpoint,
             device_endpoint,
@@ -220,7 +220,7 @@ impl Provider {
             client_secret: config.client_secret,
             rules: config.rules,
             grants: config.grants,
-            wall,
+            monotonic,
             http,
             security,
             memory,
@@ -228,9 +228,7 @@ impl Provider {
     }
 
     fn audience_matches(&self, body: &Value) -> bool {
-        let Some(expected) = &self.audience else {
-            return true;
-        };
+        let expected = &self.audience;
         match body.get("aud") {
             Some(Value::String(actual)) => actual == expected,
             Some(Value::Array(items)) => items.iter().any(|item| item.as_str() == Some(expected.as_str())),
@@ -242,16 +240,28 @@ impl Provider {
         fields([("client_id", self.client_id.as_str()), ("client_secret", self.client_secret.expose())])
     }
 
-    async fn token(&self, fields: BTreeMap<String, Secret>) -> Result<JsonResponse> {
+    async fn token(&self, fields: BTreeMap<String, Secret>) -> Result<(Tick, JsonResponse)> {
         let mut body = self.base_fields();
         body.extend(fields);
-        self.post_form(&self.token_endpoint, body).await
+        let started_at = self.monotonic.now();
+        let response = self.post_form(&self.token_endpoint, body).await?;
+        Ok((started_at, response))
     }
 
     async fn userinfo(&self, token: &Token) -> Result<JsonResponse> {
+        self.require_live(token)?;
         let mut request = request(self.userinfo_endpoint.clone(), self.security.clone(), HttpMethod::Get);
         request.auth = HttpAuth::Bearer(zeroize::Zeroizing::new(token.access.expose().to_owned()));
-        JsonResponse::exchange(self.http.as_ref(), &self.memory, request).await
+        let response = JsonResponse::exchange(self.http.as_ref(), &self.memory, request).await?;
+        self.require_live(token)?;
+        Ok(response)
+    }
+
+    fn require_live(&self, token: &Token) -> Result<()> {
+        if token.expired(self.monotonic.now()) {
+            return Err(Anomaly::from_code(crate::errors::FAILED, "OIDC access token has expired"));
+        }
+        Ok(())
     }
 
     async fn post_form(&self, destination: &Destination, fields: BTreeMap<String, Secret>) -> Result<JsonResponse> {
@@ -272,8 +282,8 @@ impl Provider {
         JsonResponse::exchange(self.http.as_ref(), &self.memory, request).await
     }
 
-    /// The UserInfo account of `token` and its refreshable credentials. RTDB reads only `sub` (and `aud` when an
-    /// audience is configured) and interprets no other claim.
+    /// The UserInfo account of `token` and its refreshable credentials.
+    /// RTDB reads only the UserInfo `sub` and `aud` claims.
     async fn authenticate_token(self: &Arc<Self>, token: Token, grant: RefreshGrant) -> Result<(AccountIdentity, Credentials)> {
         let response = self.userinfo(&token).await?;
         if response.status != 200 {
@@ -312,7 +322,7 @@ impl Provider {
     }
 
     pub async fn authenticate_password(self: &Arc<Self>, user: &str, password: &str) -> Result<(AccountIdentity, Credentials)> {
-        let response = self.token(fields([
+        let (started_at, response) = self.token(fields([
             ("grant_type", "password"),
             ("scope", "openid"),
             ("username", user),
@@ -323,7 +333,7 @@ impl Provider {
             return Err(Anomaly::from_code(crate::errors::FAILED, format!("Password authentication failed for user: {user}"))
                 .with_context("status", response.status.into()));
         }
-        let token = Token::parse(&response.body, self.wall_timestamp(), None, &self.memory)?;
+        let token = Token::parse(&response.body, started_at, None, &self.memory)?;
         self.authenticate_token(token, RefreshGrant::Password).await
     }
 
@@ -337,7 +347,7 @@ impl Provider {
         id: &str,
         secret: &str,
     ) -> Result<(AccountIdentity, Credentials)> {
-        let response = self.token(fields([
+        let (started_at, response) = self.token(fields([
             ("grant_type", "client_credentials"),
             ("scope", "openid"),
             ("client_id", id),
@@ -353,7 +363,7 @@ impl Provider {
             .and_then(|bytes| bytes.checked_add(std::mem::size_of::<RefreshGrant>()))
             .ok_or_else(|| invalid("Client credentials are too large"))?;
         let reservation = self.memory.reserve(bytes)?;
-        let token = Token::parse(&response.body, self.wall_timestamp(), None, &self.memory)?;
+        let token = Token::parse(&response.body, started_at, None, &self.memory)?;
         self.authenticate_token(
             token,
             RefreshGrant::ClientCredentials { id: id.into(), secret: Secret::new(secret), _reservation: reservation },
@@ -372,6 +382,7 @@ impl Provider {
         })?;
         let mut body = self.base_fields();
         body.insert("scope".into(), Secret::new("openid"));
+        let started_at = self.monotonic.now();
         let response = self.post_form(endpoint, body).await?;
         if response.status != 200 {
             return Err(Anomaly::from_code(crate::errors::FAILED, format!("Failed to obtain device info from {}", endpoint.authority()))
@@ -381,6 +392,7 @@ impl Provider {
             .ok_or_else(|| invalid("OIDC device response has no polling interval"))?;
         let url = string(&response.body, "verification_uri_complete")?;
         let code = string(&response.body, "device_code")?;
+        let expires_at = expires_at(&response.body, started_at)?;
         let bytes = url.len()
             .checked_add(code.len())
             .and_then(|bytes| bytes.checked_add(std::mem::size_of::<DeviceAuthorization>()))
@@ -392,8 +404,7 @@ impl Provider {
             code: Secret::new(code),
             interval: Duration::from_secs(interval),
             _reservation: reservation,
-            expires_at: expires_at(&response.body, self.wall_timestamp())?
-                .ok_or_else(|| invalid("OIDC device response has no expiry"))?,
+            expires_at,
         })
     }
 }
@@ -403,7 +414,7 @@ pub struct DeviceAuthorization {
     url: Url,
     code: Secret,
     interval: Duration,
-    expires_at: Timestamp,
+    expires_at: Tick,
     _reservation: Arc<MemoryReservation>,
 }
 
@@ -417,10 +428,10 @@ impl DeviceAuthorization {
         cancellation
             .run_until_cancelled(async {
                 loop {
-                    if self.provider.wall_timestamp() > self.expires_at {
+                    if self.provider.monotonic.now() >= self.expires_at {
                         return Err(Anomaly::from_code(crate::errors::FAILED, "Device authorization has expired"));
                     }
-                    let response = self.provider.token(fields([
+                    let (started_at, response) = self.provider.token(fields([
                         ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
                         ("device_code", self.code.expose()),
                     ]))
@@ -429,14 +440,14 @@ impl DeviceAuthorization {
                         200 => {
                             let token = Token::parse(
                                 &response.body,
-                                self.provider.wall_timestamp(),
+                                started_at,
                                 None,
                                 &self.provider.memory,
                             )?;
                             return self.provider.principal(token, RefreshGrant::Password).await;
                         }
                         400 if response.body.get("error").and_then(Value::as_str) == Some("authorization_pending") => {
-                            tokio::time::sleep(self.interval).await;
+                            self.provider.monotonic.sleep(self.interval).await;
                         }
                         status => {
                             return Err(Anomaly::from_code(crate::errors::FAILED, format!("Device authentication failed with status {status}"))
@@ -461,13 +472,11 @@ fn string<'a>(body: &'a Value, field: &str) -> Result<&'a str> {
         .ok_or_else(|| invalid(format!("OIDC response missing required {field}")))
 }
 
-fn expires_at(body: &Value, now: Timestamp) -> Result<Option<Timestamp>> {
-    let Some(seconds) = body.get("expires_in").and_then(Value::as_i64) else {
-        return Ok(None);
-    };
-    let micros = seconds.checked_mul(1_000_000).and_then(|delta| now.0.checked_add(delta))
-        .ok_or_else(|| invalid("OIDC token expiry overflows"))?;
-    Ok(Some(Timestamp(micros)))
+fn expires_at(body: &Value, started_at: Tick) -> Result<Tick> {
+    let seconds = body.get("expires_in").and_then(Value::as_u64).filter(|seconds| *seconds > 0)
+        .ok_or_else(|| invalid("OIDC response requires a positive expires_in"))?;
+    started_at.checked_add(Duration::from_secs(seconds))
+        .ok_or_else(|| invalid("OIDC expiry overflows"))
 }
 
 fn discovery_failed(message: impl Into<String>) -> Anomaly {

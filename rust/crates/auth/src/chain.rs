@@ -96,7 +96,7 @@ mod tests {
     async fn admission() -> ChainAdmission {
         let memory = MemoryBudget::new(1 << 20);
         let authenticator = Authenticator::open(
-            AuthConfig::InsecureLocalRoot, memory, rtdb_effects::system::wall(), None,
+            AuthConfig::InsecureLocalRoot, memory, rtdb_effects::system::monotonic(), None,
         ).await.unwrap();
         ChainAdmission::new(authenticator, Arc::new(Unreachable))
     }

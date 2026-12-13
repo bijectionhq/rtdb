@@ -62,7 +62,7 @@ mod tests {
                     }),
                     Some("/token") => json!({"access_token":"token", "expires_in":60}),
                     Some("/userinfo") => {
-                        json!({ "sub":"client", "rtdb_label_scope": { "ignored": true } })
+                        json!({ "sub":"client", "aud":"rtdb", "rtdb_label_scope": { "ignored": true } })
                     }
                     path => panic!("unexpected OIDC endpoint {path:?}"),
                 };
@@ -74,12 +74,12 @@ mod tests {
         let authenticator = Authenticator::open(AuthConfig::OpenIdConnect(OidcConfig {
             issuer_url: "https://issuer.example".parse().unwrap(),
             issuer_anchors: rtdb_outbound::TrustAnchors::new(vec![vec![1]]).unwrap(),            endpoint_hosts: Vec::new(),
-            audience: None,
+            audience: Some("rtdb".into()),
             client_id: "rtdb".into(),
             client_secret: Secret::new("configured"),
             grants: Default::default(),
             rules: vec![MethodRule::any(Method::ClientCredentials)],
-        }), memory.clone(), rtdb_effects::system::wall(), Some(Arc::new(Issuer))).await.unwrap();
+        }), memory.clone(), rtdb_effects::system::monotonic(), Some(Arc::new(Issuer))).await.unwrap();
         let mut request = Request::new(());
         request.metadata_mut().insert("authorization", "Client Y2xpZW50OnNlY3JldA==".parse().unwrap());
         let credentials = Credentials::parse(request.metadata().as_ref()).unwrap();
@@ -99,7 +99,7 @@ mod tests {
         request.metadata_mut().insert("authorization", "Basic cnRkYjpzZWNyZXQ=".parse().unwrap());
         let credentials = Credentials::parse(request.metadata().as_ref()).unwrap();
         for config in [AuthConfig::InsecureLocalRoot, AuthConfig::SingleRootUser { password: Secret::new("secret") }] {
-            let auth = Authenticator::open(config, memory.clone(), rtdb_effects::system::wall(), None).await.unwrap();
+            let auth = Authenticator::open(config, memory.clone(), rtdb_effects::system::monotonic(), None).await.unwrap();
             let caller = Authentication::new(auth, keyring()).authenticate(&credentials, Some("127.0.0.1")).await.unwrap();
             assert_eq!(caller.principal.user_id(), Some("rtdb"));
             assert!(caller.principal.capability().is_none());
@@ -185,7 +185,7 @@ mod tests {
                         "userinfo_endpoint": "https://issuer.example/userinfo",
                     }),
                     Some("/token") => json!({"access_token": "token", "expires_in": 60}),
-                    Some("/userinfo") => json!({"sub": "client"}),
+                    Some("/userinfo") => json!({"sub": "client", "aud": "rtdb"}),
                     path => panic!("unexpected OIDC endpoint {path:?}"),
                 };
                 HttpResponse::json(200, &body)
@@ -196,7 +196,7 @@ mod tests {
         let authenticator = Authenticator::open(AuthConfig::OpenIdConnect(OidcConfig {
             issuer_url: "https://issuer.example".parse().unwrap(),
             issuer_anchors: rtdb_outbound::TrustAnchors::new(vec![vec![1]]).unwrap(),            endpoint_hosts: Vec::new(),
-            audience: None,
+            audience: Some("rtdb".into()),
             client_id: "rtdb".into(),
             client_secret: Secret::new("configured"),
             grants: Default::default(),
@@ -205,7 +205,7 @@ mod tests {
                 MethodRule { method: Method::DeviceAuth, user: Some("dev".into()), remote_address: None },
                 MethodRule { method: Method::Password, user: Some("client".into()), remote_address: None },
             ],
-        }), memory.clone(), rtdb_effects::system::wall(), Some(Arc::new(Issuer))).await.unwrap();
+        }), memory.clone(), rtdb_effects::system::monotonic(), Some(Arc::new(Issuer))).await.unwrap();
         let auth = Authentication::new(authenticator, keyring());
 
         let err = auth.authenticate(&Credentials::None, None).await.err().unwrap();
@@ -272,7 +272,7 @@ mod tests {
                         "userinfo_endpoint": "https://issuer.example/userinfo",
                     }),
                     Some("/token") => json!({"access_token": "token", "expires_in": 60}),
-                    Some("/userinfo") => json!({"sub": "alice"}),
+                    Some("/userinfo") => json!({"sub": "alice", "aud": "rtdb"}),
                     path => panic!("unexpected OIDC endpoint {path:?}"),
                 };
                 HttpResponse::json(200, &body)
@@ -286,12 +286,12 @@ mod tests {
                 let authenticator = Authenticator::open(AuthConfig::OpenIdConnect(OidcConfig {
                     issuer_url: "https://issuer.example".parse().unwrap(),
                     issuer_anchors: rtdb_outbound::TrustAnchors::new(vec![vec![1]]).unwrap(),                    endpoint_hosts: Vec::new(),
-                    audience: None,
+                    audience: Some("rtdb".into()),
                     client_id: "rtdb".into(),
                     client_secret: Secret::new("configured"),
                     grants: Default::default(),
                     rules,
-                }), Arc::clone(&memory), rtdb_effects::system::wall(), Some(Arc::new(Issuer))).await.unwrap();
+                }), Arc::clone(&memory), rtdb_effects::system::monotonic(), Some(Arc::new(Issuer))).await.unwrap();
                 Authentication::new(authenticator, keyring())
             }
         };

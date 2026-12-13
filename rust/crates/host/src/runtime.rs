@@ -147,7 +147,7 @@ impl ServerDriver {
             }
             _ => None,
         };
-        let auth = Authenticator::open(config.auth.clone(), Arc::clone(&memory), Arc::clone(effects.wall()), oidc).await?;
+        let auth = Authenticator::open(config.auth.clone(), Arc::clone(&memory), Arc::clone(effects.monotonic()), oidc).await?;
         let authority: Arc<dyn TransactionAuthorization> =
             Arc::new(rtdb_session::AuthenticatorRoleAuthorization(auth.clone()));
         let (disk_cache, mut registrations) = crate::resources::open_disk_cache(&config, &memory, &metrics, Arc::clone(effects.monotonic()))?;

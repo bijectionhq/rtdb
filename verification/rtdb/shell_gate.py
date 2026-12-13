@@ -365,6 +365,39 @@ OWNER_CODES = (
 
 
 class ShellTests(unittest.TestCase):
+    def test_oidc_validity_mutants(self):
+        for law, original, mutants in (
+            ("OIDC validates a nonempty audience before discovery",
+             'let audience = config.audience.filter(|audience| !audience.trim().is_empty())\n'
+             '            .ok_or_else(|| Anomaly::from_code(crate::errors::OIDC_CONFIGURATION, "OIDC requires an audience"))?;',
+             ('let audience = config.audience.unwrap_or_default();',)),
+            ("UserInfo must contain the configured audience",
+             '_ => false,\n        }\n    }\n\n    fn base_fields',
+             ('_ => true,\n        }\n    }\n\n    fn base_fields',)),
+            ("refresh verifies the subject and audience before replacing the token",
+             '|| !self.provider.audience_matches(&userinfo.body)',
+             ('',)),
+            ("access tokens require a positive finite lifetime",
+             'let expires_at = expires_at(body, started_at)?;',
+             ('let expires_at = expires_at(body, started_at).unwrap_or(started_at + Duration::from_secs(3600));',)),
+            ("token expiry includes equality",
+             'now >= self.expires_at',
+             ('now > self.expires_at', 'now >= self.expires_at + Duration::from_secs(5)')),
+            ("token requests anchor the deadline before the exchange",
+             'let started_at = self.monotonic.now();\n        let response = self.post_form(&self.token_endpoint, body).await?;',
+             ('let response = self.post_form(&self.token_endpoint, body).await?;\n        let started_at = self.monotonic.now();',)),
+            ("cached tokens are checked on the current monotonic clock",
+             'if !token.expired(self.provider.monotonic.now()) {',
+             ('if !token.expired(now) {',)),
+            ("UserInfo requires a live token before and after the exchange",
+             'self.require_live(token)?;\n        Ok(response)',
+             ('Ok(response)',)),
+            ("OIDC YAML refuses an omitted or empty audience",
+             'let audience = fields.required_string("audience")?;',
+             ('let audience = fields.nullable_string("audience")?.unwrap_or_default();',)),
+        ):
+            self.check_rejected_replacements("oidc-validity", law, original, mutants)
+
     def test_authz_diagnostic_disclosure_mutants(self):
         for law, original, mutants in (
             ("only a nonempty database tag identifies a database series",

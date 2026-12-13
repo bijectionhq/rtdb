@@ -35,20 +35,23 @@ OIDC supports password, client-credentials, device, and refresh-token grants for
 OIDC discovery and issuer-advertised endpoints use the HTTPS External scope supplied by `rtdb-outbound`.
 Configure the issuer's PEM anchors in `issuerCaCertificate` and list any other discovery endpoint hosts in `endpointHosts`.
 The HTTPS verifier uses only those pinned anchors.
-RTDB interprets no custom issuer claims: OIDC verifies the issuer, optional audience, and UserInfo `sub` to produce an issuer-qualified `AccountIdentity::Oidc`, and every OIDC login yields configured access.
+OIDC requires a nonempty configured audience and a matching UserInfo `aud` on login and refresh.
+The configured issuer URL and the UserInfo `sub` identify the account for configured access.
+Custom issuer claims confer no access.
 A `Principal`'s authority is exactly `Configured` or `Capability`; authority an issuer grants beyond configured access arrives only as a capability chain from a registered root.
 A `Trust` rule grants configured access to chainless connections only and confers no identity on a capability chain; to give chain sessions an account identity, put a proving method on the rule.
 A `Trust` rule confers the named account's full configured access; to grant an address less, match it to an account whose policy grants less.
 To let a `(user, address)` log in only with a capability chain, leave it unmatched by any rule; to refuse chains on a listener, offer no possession-only client authentication on it so its connections are `ConnectionProof::Anonymous`.
 External issuers that delegate scoped access are registered roots in `rtdb-trust` signing canonical COSE_Sign1 capability chains admitted against the connection's TLS-proved `KeyDigest`.
 The OIDC account identity combines the configured issuer URL with the provider's userinfo subject.
-Expiry uses the provider clock and is strict: a token expires after its expiry instant.
+Each access token response must supply a positive, representable `expires_in` in seconds.
+The lifetime starts on the monotonic clock before the token request, and the token is expired at the deadline.
+Token and UserInfo exchange time count against the lifetime.
 A missing refresh token in a successful refresh retains the previous token.
 Client-credentials refresh uses that principal's client credentials.
 Responses and transport errors omit token bodies and credentials from diagnostics.
 Endpoint redirects are rejected; HTTP response-size limits and malformed-response validation are explicit native limits requiring compatibility qualification.
-The pinned device endpoint helper calculates expiry with the system clock and polls using the configured provider clock.
-The Rust implementation uses the configured provider clock for both; clock-injection parity remains an explicit difference to resolve in the comparison suite.
+Device authorization uses the same monotonic clock for expiry and polling.
 Principal identities, refresh grants, and device payloads retain reservations after their HTTP response is released.
 Configuration cloning and caller-returned `known_users()` copies remain outside the execution-budget accounting.
 

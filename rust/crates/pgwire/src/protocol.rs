@@ -1790,7 +1790,7 @@ mod tests {
         let wall = rtdb_effects::manual::FixedWall::at_micros(test_time);
         let auth = rtdb_auth::Authenticator::open(
             rtdb_auth::AuthConfig::InsecureLocalRoot,
-            MemoryBudget::new(1 << 20), Arc::clone(&wall), None,
+            MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None,
         ).await.unwrap();
         let identity = auth.authenticate_trusted("rtdb").unwrap();
         let services = rtdb_session::node_runtime::NodeServices {

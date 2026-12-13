@@ -2318,7 +2318,7 @@ async fn a_labelled_principals_tx_status_finds_its_own_write() {
     assert_eq!(guard_status, v1::Receipt { replayed: true, ..guard_receipt });
     assert_eq!(writer.transact(guard_only).await.unwrap(), guard_status);
 
-    let auth = Authenticator::open(authentication, Arc::clone(running.node.memory()), Arc::clone(running.node.clock()), None).await.unwrap();
+    let auth = Authenticator::open(authentication, Arc::clone(running.node.memory()), running.node.monotonic(), None).await.unwrap();
     let principal = auth.verify_password("writer", "secret").await.unwrap();
     assert_eq!(principal.reader_scope(DEFAULT_DATABASE), ReaderScope::PublicOnly);
     let serving = running.serving(DEFAULT_DATABASE);
@@ -2474,19 +2474,11 @@ async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_
     };
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_outbound::{HttpExchange, HttpRequest, HttpResponse};
-    use rtdb_effects::{WallClock, WallTime};
     use rtdb_database::feeds::{ChangeImages, ChangeOrder, Changes};
     use rtdb_session::{
         admit,
         connection::{Caller, CallerOwner},
     };
-
-    struct ZeroWall;
-    impl WallClock for ZeroWall {
-        fn now(&self) -> WallTime {
-            WallTime::from_micros(0)
-        }
-    }
 
     struct RevocableOidc {
         revoked: Arc<AtomicBool>,
@@ -2521,7 +2513,7 @@ async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_
                         &serde_json::json!({
                             "access_token": "tok-refreshed",
                             "refresh_token": "ref",
-                            "expires_in": 0,
+                            "expires_in": 1,
                         }),
                     )
                 }
@@ -2530,11 +2522,11 @@ async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_
                     &serde_json::json!({
                         "access_token": "tok",
                         "refresh_token": "ref",
-                        "expires_in": 0,
+                        "expires_in": 1,
                     }),
                 ),
                 Some("/userinfo") => {
-                    HttpResponse::json(200, &serde_json::json!({"sub": "alice"}))
+                    HttpResponse::json(200, &serde_json::json!({"sub": "alice", "aud": "rtdb"}))
                 }
                 path => panic!("unexpected OIDC endpoint {path:?}"),
             }
@@ -2551,7 +2543,7 @@ async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_
         AuthConfig::OpenIdConnect(OidcConfig {
             issuer_url: "https://issuer.example".parse().unwrap(),
             issuer_anchors: rtdb_outbound::TrustAnchors::new(vec![vec![1]]).unwrap(),            endpoint_hosts: Vec::new(),
-            audience: None,
+            audience: Some("rtdb".into()),
             client_id: "rtdb".into(),
             client_secret: Secret::new("secret"),
             grants: [("alice".into(), [("rtdb".into(), rtdb_auth::PolicyGrant::rights(
@@ -2560,7 +2552,7 @@ async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_
             rules: vec![MethodRule::any(Method::Password)],
         }),
         Arc::clone(&memory),
-        Arc::new(ZeroWall),
+        running.node.monotonic(),
         Some(Arc::new(RevocableOidc {
             revoked: Arc::clone(&revoked),
             refresh_calls: Arc::clone(&refresh_calls),
@@ -2570,6 +2562,7 @@ async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_
     .await
     .unwrap();
     let principal = auth.verify_password("alice", "pw").await.unwrap();
+    tokio::time::sleep(Duration::from_secs(1)).await;
     let caller = Caller { owner: CallerOwner::Anonymous, principal, mac: None };
     let cancellation = tokio_util::sync::CancellationToken::new();
     let admitted = admit(&caller, &database, Right::Read, &running.node, &cancellation).unwrap();
@@ -2597,7 +2590,7 @@ async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_
             tokio::time::timeout(std::time::Duration::from_secs(5), pre_read_done.notified())
                 .await
                 .expect("the feed must refresh authority before reading");
-            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+            tokio::time::sleep(Duration::from_secs(1)).await;
             revoked.store(true, Ordering::Release);
             let mut client = Client::connect(&running.server, None).await;
             client.update("INSERT INTO items (_id) VALUES (1)", None).await;

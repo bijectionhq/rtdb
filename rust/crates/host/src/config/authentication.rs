@@ -70,9 +70,13 @@ pub(super) fn decode(value: Yaml, environment: &impl Fn(&str) -> Option<String>)
                     let host = url::Host::parse(&host).map_err(|_| invalid("endpointHosts must contain exact hostnames or IP literals"))?;
                     Ok(host.to_string().trim_start_matches('[').trim_end_matches(']').to_owned())
                 }).collect::<Result<_>>()?;
+            let audience = fields.required_string("audience")?;
+            if audience.trim().is_empty() {
+                return Err(invalid("OIDC requires a nonempty audience"));
+            }
             let config = OidcConfig {
                 issuer_url, issuer_anchors, endpoint_hosts,
-                audience: fields.nullable_string("audience")?,
+                audience: Some(audience),
                 client_id: fields.required_string("clientId")?,
                 client_secret: Secret::new(fields.required_string("clientSecret")?),
                 rules: rules(fields.sequence("rules")?)?,

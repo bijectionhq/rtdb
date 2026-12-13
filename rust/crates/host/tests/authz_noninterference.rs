@@ -123,7 +123,7 @@ impl World {
             &[],
         )
         .await;
-        let auth = Authenticator::open(auth, running.node.memory().clone(), running.node.clock().clone(), None)
+        let auth = Authenticator::open(auth, running.node.memory().clone(), running.node.monotonic(), None)
             .await
             .unwrap();
         let (pg_config, pg_tls) = pg_tls();

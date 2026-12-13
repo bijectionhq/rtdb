@@ -1,0 +1,27 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/auth/src/oidc.rs"
+      ],
+      "require": {
+        "OIDC validates a nonempty audience before discovery": "let audience = config\\.audience\\.filter\\(\\|audience\\| !audience\\.trim\\(\\)\\.is_empty\\(\\)\\)\\s*\\.ok_or_else\\(\\|\\| Anomaly::from_code\\(crate::errors::OIDC_CONFIGURATION, \"OIDC requires an audience\"\\)\\)\\?;[\\s\\S]*?let discovery = request",
+        "UserInfo must contain the configured audience": "fn audience_matches\\(&self, body: &Value\\) -> bool \\{\\s*let expected = &self\\.audience;\\s*match body\\.get\\(\"aud\"\\) \\{\\s*Some\\(Value::String\\(actual\\)\\) => actual == expected,\\s*Some\\(Value::Array\\(items\\)\\) => items\\.iter\\(\\)\\.any\\(\\|item\\| item\\.as_str\\(\\) == Some\\(expected\\.as_str\\(\\)\\)\\),\\s*_ => false,",
+        "refresh verifies the subject and audience before replacing the token": "if userinfo\\.status != 200\\s*\\|\\| string\\(&userinfo\\.body, \"sub\"\\)\\.ok\\(\\) != Some\\(subject\\)\\s*\\|\\| !self\\.provider\\.audience_matches\\(&userinfo\\.body\\)\\s*\\{\\s*return Err\\(refresh_failed\\(Some\\(userinfo\\.status\\)\\)\\);\\s*\\}\\s*\\*token = next;",
+        "access tokens require a positive finite lifetime": "let expires_at = expires_at\\(body, started_at\\)\\?;[\\s\\S]*?fn expires_at\\(body: &Value, started_at: Tick\\) -> Result<Tick> \\{\\s*let seconds = body\\.get\\(\"expires_in\"\\)\\.and_then\\(Value::as_u64\\)\\.filter\\(\\|seconds\\| \\*seconds > 0\\)\\s*\\.ok_or_else\\(\\|\\| invalid\\(\"OIDC response requires a positive expires_in\"\\)\\)\\?;\\s*started_at\\.checked_add\\(Duration::from_secs\\(seconds\\)\\)",
+        "token expiry includes equality": "fn expired\\(&self, now: Tick\\) -> bool \\{\\s*now >= self\\.expires_at\\s*\\}",
+        "token requests anchor the deadline before the exchange": "let started_at = self\\.monotonic\\.now\\(\\);\\s*let response = self\\.post_form\\(&self\\.token_endpoint, body\\)\\.await\\?;\\s*Ok\\(\\(started_at, response\\)\\)",
+        "cached tokens are checked on the current monotonic clock": "let mut token = self\\.token\\.lock\\(\\)\\.await;\\s*if !token\\.expired\\(self\\.provider\\.monotonic\\.now\\(\\)\\) \\{\\s*return Ok\\(\\(\\)\\);",
+        "UserInfo requires a live token before and after the exchange": "async fn userinfo\\(&self, token: &Token\\) -> Result<JsonResponse> \\{\\s*self\\.require_live\\(token\\)\\?;[\\s\\S]*?let response = JsonResponse::exchange\\(self\\.http\\.as_ref\\(\\), &self\\.memory, request\\)\\.await\\?;\\s*self\\.require_live\\(token\\)\\?;\\s*Ok\\(response\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/config/authentication.rs"
+      ],
+      "require": {
+        "OIDC YAML refuses an omitted or empty audience": "let audience = fields\\.required_string\\(\"audience\"\\)\\?;\\s*if audience\\.trim\\(\\)\\.is_empty\\(\\) \\{\\s*return Err\\(invalid\\(\"OIDC requires a nonempty audience\"\\)\\);\\s*\\}"
+      }
+    }
+  ]
+}

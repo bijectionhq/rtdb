@@ -391,6 +391,7 @@
    "rtdb.auth/malformed-client-credentials",
    "rtdb.auth/no-matching-rule",
    "rtdb.auth/not-authorized",
+   "rtdb.auth/oidc-configuration",
    "rtdb.auth/oidc-discovery",
    "rtdb.auth/oidc-subject",
    "rtdb.auth/password-admission",

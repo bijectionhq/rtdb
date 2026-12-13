@@ -1,20 +1,50 @@
 use std::collections::VecDeque;
-use std::sync::{Arc, atomic::{AtomicI64, AtomicUsize, Ordering}};
+use std::sync::{Arc, atomic::{AtomicU64, AtomicUsize, Ordering}};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use rtdb_auth::*;
 use rtdb_outbound::{HttpExchange, HttpRequest, HttpResponse, HttpMethod};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_effects::{WallClock, WallTime};
+use rtdb_effects::{Monotonic, Pause, Tick};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, Semaphore};
 use tokio_util::sync::CancellationToken;
 
-struct TestClock(AtomicI64);
-impl WallClock for TestClock {
-    fn now(&self) -> WallTime {
-        WallTime::from_micros(self.0.load(Ordering::SeqCst))
+struct TestClock {
+    epoch: Tick,
+    elapsed_micros: AtomicU64,
+}
+
+impl TestClock {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            epoch: rtdb_effects::system::monotonic().now(),
+            elapsed_micros: AtomicU64::new(0),
+        })
+    }
+
+    fn set(&self, micros: u64) {
+        self.elapsed_micros.store(micros, Ordering::SeqCst);
+    }
+}
+
+impl Monotonic for TestClock {
+    fn now(&self) -> Tick {
+        self.epoch + Duration::from_micros(self.elapsed_micros.load(Ordering::SeqCst))
+    }
+
+    fn sleep_until(&self, deadline: Tick) -> Pause<'_> {
+        Box::pin(tokio::time::sleep(deadline.saturating_duration_since(self.now())))
+    }
+
+    fn yield_now(&self) -> Pause<'_> {
+        Box::pin(tokio::task::yield_now())
+    }
+
+    fn cooperate(&self) -> Pause<'_> {
+        Box::pin(rtdb_effects::consume_budget())
     }
 }
 
@@ -24,6 +54,8 @@ struct Script {
     forms: Mutex<Vec<Vec<(String, String)>>>,
     refreshes: AtomicUsize,
     refresh_gate: Option<Semaphore>,
+    clock: Arc<TestClock>,
+    advance_on_path: Mutex<Option<(&'static str, u64)>>,
 }
 
 #[async_trait]
@@ -39,20 +71,17 @@ impl HttpExchange for Script {
             }
             self.forms.lock().await.push(fields);
         }
+        if let Some((path, micros)) = *self.advance_on_path.lock().await {
+            if request.destination.path_and_query() == Some(path) {
+                self.clock.set(micros);
+            }
+        }
         let (status, body) = self.responses.lock().await.pop_front().expect("unexpected OIDC HTTP request");
         HttpResponse::json(status, &body)
     }
 }
 
 async fn setup(extra: Vec<(u16, Value)>, gate: bool) -> (Arc<Authenticator>, Arc<Script>, Arc<TestClock>) {
-    setup_with_audience(extra, gate, None).await
-}
-
-async fn setup_with_audience(
-    extra: Vec<(u16, Value)>,
-    gate: bool,
-    audience: Option<String>,
-) -> (Arc<Authenticator>, Arc<Script>, Arc<TestClock>) {
     let memory = MemoryBudget::new(8 << 20);
     let mut responses = VecDeque::from([(
         200,
@@ -64,27 +93,18 @@ async fn setup_with_audience(
         }),
     )]);
     responses.extend(extra);
+    let clock = TestClock::new();
     let script = Arc::new(Script {
         memory: memory.clone(),
         responses: Mutex::new(responses),
         forms: Mutex::new(Vec::new()),
         refreshes: AtomicUsize::new(0),
         refresh_gate: gate.then(|| Semaphore::new(0)),
+        clock: clock.clone(),
+        advance_on_path: Mutex::new(None),
     });
-    let clock = Arc::new(TestClock(AtomicI64::new(0)));
     let auth = Authenticator::open(
-        AuthConfig::OpenIdConnect(OidcConfig {
-            issuer_url: "https://issuer.example".parse().unwrap(),
-            issuer_anchors: rtdb_outbound::TrustAnchors::new(vec![vec![1]]).unwrap(),            endpoint_hosts: Vec::new(),
-            audience,
-            client_id: "configured-client".into(),
-            client_secret: Secret::new("configured-secret"),
-            grants: [("granted".into(), [("tenant".into(), rtdb_auth::PolicyGrant::scoped(
-                rtdb_trust::rights::RightSet::only(rtdb_trust::rights::Right::Read).with(rtdb_trust::rights::Right::ReadProtected),
-                rtdb_value::labels::LabelScope { read: [b"private".to_vec()].into(), write: Default::default() },
-            ))].into())].into(),
-            rules: vec![MethodRule::any(Method::Password)],
-        }),
+        AuthConfig::OpenIdConnect(config(Some("rtdb".into()))),
         memory,
         clock.clone(),
         Some(script.clone()),
@@ -94,14 +114,72 @@ async fn setup_with_audience(
     (auth, script, clock)
 }
 
+fn config(audience: Option<String>) -> OidcConfig {
+    OidcConfig {
+        issuer_url: "https://issuer.example".parse().unwrap(),
+        issuer_anchors: rtdb_outbound::TrustAnchors::new(vec![vec![1]]).unwrap(),
+        endpoint_hosts: Vec::new(),
+        audience,
+        client_id: "configured-client".into(),
+        client_secret: Secret::new("configured-secret"),
+        grants: [("granted".into(), [("tenant".into(), rtdb_auth::PolicyGrant::scoped(
+            rtdb_trust::rights::RightSet::only(rtdb_trust::rights::Right::Read).with(rtdb_trust::rights::Right::ReadProtected),
+            rtdb_value::labels::LabelScope { read: [b"private".to_vec()].into(), write: Default::default() },
+        ))].into())].into(),
+        rules: vec![MethodRule::any(Method::Password)],
+    }
+}
+
 #[tokio::test]
-async fn simultaneous_revalidations_refresh_once_and_exact_expiry_is_still_valid() {
+async fn oidc_refuses_to_open_without_an_audience_before_discovery() {
+    let (_, script, clock) = setup(vec![], false).await;
+    for audience in [None, Some(String::new()), Some("  ".into())] {
+        let result = Authenticator::open(
+            AuthConfig::OpenIdConnect(config(audience)),
+            script.memory.clone(),
+            clock.clone(),
+            Some(script.clone()),
+        ).await;
+        assert_eq!(result.err().unwrap().code, errors::OIDC_CONFIGURATION);
+    }
+}
+
+#[tokio::test]
+async fn oidc_login_requires_a_positive_finite_token_lifetime() {
+    for response in [
+        json!({"access_token":"access"}),
+        json!({"access_token":"access", "expires_in":0}),
+        json!({"access_token":"access", "expires_in":-1}),
+        json!({"access_token":"access", "expires_in":"60"}),
+        json!({"access_token":"access", "expires_in":u64::MAX}),
+    ] {
+        let (auth, _, _) = setup(vec![(200, response)], false).await;
+        assert_eq!(auth.verify_password("login", "secret").await.err().unwrap().code, errors::INVALID_RESPONSE);
+    }
+}
+
+#[tokio::test]
+async fn oidc_exchange_time_counts_against_the_token_lifetime() {
+    for path in ["/token", "/userinfo"] {
+        let mut responses = vec![(200, json!({"access_token":"access", "expires_in":1}))];
+        if path == "/userinfo" {
+            responses.push((200, json!({"sub":"subject", "aud":"rtdb"})));
+        }
+        let (auth, script, _) = setup(responses, false).await;
+        *script.advance_on_path.lock().await = Some((path, 1_000_000));
+        assert_eq!(auth.verify_password("login", "secret").await.err().unwrap().code, errors::FAILED);
+        assert!(script.responses.lock().await.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn simultaneous_revalidations_refresh_once_at_exact_expiry() {
     let (auth, script, clock) = setup(
         vec![
             (200, json!({"access_token":"access-0", "refresh_token":"refresh-0", "expires_in":1})),
-            (200, json!({"sub":"subject"})),
+            (200, json!({"sub":"subject", "aud":"rtdb"})),
             (200, json!({"access_token":"access-1", "refresh_token":"refresh-1", "expires_in":3600})),
-            (200, json!({"sub":"subject"})),
+            (200, json!({"sub":"subject", "aud":"rtdb"})),
         ],
         true,
     )
@@ -113,19 +191,22 @@ async fn simultaneous_revalidations_refresh_once_and_exact_expiry_is_still_valid
         Some(rtdb_auth::AccountIdentity::Oidc { issuer, sub })
             if issuer.as_str() == "https://issuer.example/" && sub.as_str() == "subject"
     ));
-    principal.revalidate(Timestamp(1_000_000)).await.unwrap();
+    clock.set(999_999);
+    principal.revalidate(Timestamp(i64::MAX)).await.unwrap();
     assert_eq!(script.refreshes.load(Ordering::SeqCst), 0);
-    clock.0.store(2_000_000, Ordering::SeqCst);
+    clock.set(1_000_000);
     let first = {
         let principal = principal.clone();
-        tokio::spawn(async move { principal.revalidate(Timestamp(2_000_000)).await })
+        tokio::spawn(async move { principal.revalidate(Timestamp(i64::MIN)).await })
     };
-    while script.refreshes.load(Ordering::SeqCst) == 0 {
-        tokio::task::yield_now().await;
-    }
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while script.refreshes.load(Ordering::SeqCst) == 0 {
+            tokio::task::yield_now().await;
+        }
+    }).await.unwrap();
     let second = {
         let principal = principal.clone();
-        tokio::spawn(async move { principal.revalidate(Timestamp(2_000_000)).await })
+        tokio::spawn(async move { principal.revalidate(Timestamp(i64::MIN)).await })
     };
     script.refresh_gate.as_ref().unwrap().add_permits(1);
     first.await.unwrap().unwrap();
@@ -137,26 +218,26 @@ async fn simultaneous_revalidations_refresh_once_and_exact_expiry_is_still_valid
 async fn refresh_rotation_omission_and_failure_leave_a_retryable_complete_token() {
     let (auth, script, clock) = setup(
         vec![
-            (200, json!({"access_token":"access-0", "refresh_token":"refresh-0", "expires_in":0})),
-            (200, json!({"sub":"subject"})),
-            (200, json!({"access_token":"access-1", "refresh_token":"refresh-1", "expires_in":0})),
-            (200, json!({"sub":"subject"})),
+            (200, json!({"access_token":"access-0", "refresh_token":"refresh-0", "expires_in":1})),
+            (200, json!({"sub":"subject", "aud":"rtdb"})),
+            (200, json!({"access_token":"access-1", "refresh_token":"refresh-1", "expires_in":1})),
+            (200, json!({"sub":"subject", "aud":"rtdb"})),
             (400, json!({"error":"temporarily_unavailable"})),
-            (200, json!({"access_token":"access-2", "expires_in":0})),
-            (200, json!({"sub":"subject"})),
+            (200, json!({"access_token":"access-2", "expires_in":1})),
+            (200, json!({"sub":"subject", "aud":"rtdb"})),
             (200, json!({"access_token":"access-3", "expires_in":100})),
-            (200, json!({"sub":"subject"})),
+            (200, json!({"sub":"subject", "aud":"rtdb"})),
         ],
         false,
     )
     .await;
     let principal = auth.verify_password("login", "secret").await.unwrap();
-    clock.0.store(1_000_000, Ordering::SeqCst);
+    clock.set(1_000_000);
     principal.revalidate(Timestamp(1_000_000)).await.unwrap();
-    clock.0.store(2_000_000, Ordering::SeqCst);
+    clock.set(2_000_000);
     assert_eq!(principal.revalidate(Timestamp(2_000_000)).await.unwrap_err().code.name, "rtdb.auth/refresh-failed");
     principal.revalidate(Timestamp(2_000_000)).await.unwrap();
-    clock.0.store(3_000_000, Ordering::SeqCst);
+    clock.set(3_000_000);
     principal.revalidate(Timestamp(3_000_000)).await.unwrap();
     let sent = script
         .forms
@@ -169,21 +250,22 @@ async fn refresh_rotation_omission_and_failure_leave_a_retryable_complete_token(
 }
 
 #[tokio::test]
-async fn client_credentials_refreshes_with_its_own_client_and_no_expiry_never_refreshes() {
+async fn client_credentials_refresh_requires_expiry_and_uses_its_own_client() {
     let (auth, script, clock) = setup(
         vec![
-            (200, json!({"access_token":"access-0", "expires_in":0})),
-            (200, json!({"sub":"service-subject"})),
+            (200, json!({"access_token":"access-0", "expires_in":1})),
+            (200, json!({"sub":"service-subject", "aud":"rtdb"})),
             (200, json!({"access_token":"access-1"})),
-            (200, json!({"sub":"service-subject"})),
+            (200, json!({"access_token":"access-2", "expires_in":1})),
+            (200, json!({"sub":"service-subject", "aud":"rtdb"})),
         ],
         false,
     )
     .await;
     let principal = auth.verify_client_credentials("service", "service-secret").await.unwrap();
-    clock.0.store(1_000_000, Ordering::SeqCst);
+    clock.set(1_000_000);
+    assert_eq!(principal.revalidate(Timestamp(1_000_000)).await.unwrap_err().code, errors::REFRESH_FAILED);
     principal.revalidate(Timestamp(1_000_000)).await.unwrap();
-    principal.revalidate(Timestamp(i64::MAX)).await.unwrap();
     for fields in script.forms.lock().await.iter() {
         assert!(fields.contains(&("client_id".into(), "service".into())));
         assert!(fields.contains(&("client_secret".into(), "service-secret".into())));
@@ -193,22 +275,25 @@ async fn client_credentials_refreshes_with_its_own_client_and_no_expiry_never_re
 
 #[tokio::test]
 async fn oidc_checks_configured_audience_and_ignores_custom_issuer_claims() {
-    let (auth, _, _) = setup_with_audience(
+    let (auth, _, _) = setup(
         vec![
             (200, json!({"access_token":"access-0", "expires_in":60})),
-            (200, json!({"sub":"service", "aud":"rtdb", "rtdb_workload_grant":{"ignored":true}, "rtdb_label_scope":{"ignored":true}})),
+            (200, json!({"sub":"service", "aud":["other","rtdb"], "rtdb_workload_grant":{"ignored":true}, "rtdb_label_scope":{"ignored":true}})),
             (200, json!({"access_token":"access-1", "expires_in":60})),
             (200, json!({"sub":"service", "aud":"wrong"})),
+            (200, json!({"access_token":"access-2", "expires_in":60})),
+            (200, json!({"sub":"service"})),
         ],
         false,
-        Some("rtdb".into()),
     )
     .await;
     let principal = auth.verify_client_credentials("client", "secret").await.unwrap();
     assert_eq!(principal.user_id(), Some("service"));
     assert!(principal.configured_account().is_some());
     assert!(principal.capability().is_none());
-    assert!(auth.verify_client_credentials("client", "secret").await.is_err());
+    for _ in 0..2 {
+        assert_eq!(auth.verify_client_credentials("client", "secret").await.err().unwrap().code, errors::FAILED);
+    }
 }
 
 fn provisioning_grant(version: u32) -> Value {
@@ -228,9 +313,9 @@ async fn a_provisioning_grant_claim_confers_nothing_and_the_login_is_configured_
     let (auth, _, _) = setup(
         vec![
             (200, json!({"access_token":"access-0", "expires_in":60})),
-            (200, json!({"sub":"provisioner", "rtdb_workload_grant": provisioning_grant(9)})),
+            (200, json!({"sub":"provisioner", "aud":"rtdb", "rtdb_workload_grant": provisioning_grant(9)})),
             (200, json!({"access_token":"access-1", "expires_in":60})),
-            (200, json!({"sub":"provisioner", "rtdb_workload_grant": provisioning_grant(8)})),
+            (200, json!({"sub":"provisioner", "aud":"rtdb", "rtdb_workload_grant": provisioning_grant(8)})),
         ],
         false,
     )
@@ -252,7 +337,7 @@ async fn oidc_uses_only_the_configured_subjects_database_and_label_grant() {
     let (auth, _, _) = setup(
         vec![
             (200, json!({"access_token":"access", "expires_in":60})),
-            (200, json!({"sub":"granted"})),
+            (200, json!({"sub":"granted", "aud":"rtdb"})),
         ],
         false,
     ).await;
@@ -271,8 +356,8 @@ async fn device_flow_polls_pending_then_returns_userinfo_subject_and_supports_ca
         vec![
             (200, json!({"device_code":"device", "verification_uri_complete":"https://issuer.example/activate?code=1", "interval":0, "expires_in":60})),
             (400, json!({"error":"authorization_pending"})),
-            (200, json!({"access_token":"device-token", "refresh_token":"device-refresh"})),
-            (200, json!({"sub":"device-subject"})),
+            (200, json!({"access_token":"device-token", "refresh_token":"device-refresh", "expires_in":60})),
+            (200, json!({"sub":"device-subject", "aud":"rtdb"})),
             (200, json!({"device_code":"other-device", "verification_uri_complete":"https://issuer.example/activate", "interval":10, "expires_in":60})),
         ],
         false,
@@ -294,8 +379,8 @@ async fn principals_and_device_requests_keep_response_payloads_charged_until_the
     let device_code = "d".repeat(4096);
     let (auth, script, _) = setup(
         vec![
-            (200, json!({"access_token":"access", "refresh_token":"refresh"})),
-            (200, json!({"sub":subject})),
+            (200, json!({"access_token":"access", "refresh_token":"refresh", "expires_in":60})),
+            (200, json!({"sub":subject, "aud":"rtdb"})),
             (200, json!({"device_code":device_code, "verification_uri_complete":"https://issuer.example/activate", "interval":1, "expires_in":60})),
         ],
         false,
@@ -337,20 +422,22 @@ async fn discovered_plaintext_or_metadata_token_endpoints_never_receive_secrets(
             forms: Mutex::new(Vec::new()),
             refreshes: AtomicUsize::new(0),
             refresh_gate: None,
+            clock: TestClock::new(),
+            advance_on_path: Mutex::new(None),
         });
         let auth = Authenticator::open(
             AuthConfig::OpenIdConnect(OidcConfig {
                 issuer_url: "https://issuer.example".parse().unwrap(),
                 issuer_anchors: rtdb_outbound::TrustAnchors::new(vec![vec![1]]).unwrap(),
                 endpoint_hosts: vec!["169.254.169.254".into(), "fd00:ec2::254".into()],
-                audience: None,
+                audience: Some("rtdb".into()),
                 client_id: "configured-client".into(),
                 client_secret: Secret::new("never sent"),
                 grants: Default::default(),
                 rules: vec![MethodRule::any(Method::Password)],
             }),
             script.memory.clone(),
-            Arc::new(TestClock(AtomicI64::new(0))),
+            rtdb_effects::system::monotonic(),
             Some(script.clone()),
         ).await;
         assert_eq!(auth.err().unwrap().code.name, "rtdb.auth/oidc-discovery", "{field} {destination}");
@@ -386,7 +473,7 @@ async fn discovery_over_memory_network_verifies_the_pinned_issuer() {
         issuer_url: "https://issuer.example".parse().unwrap(),
         issuer_anchors: TrustAnchors::new(vec![ca.der().as_ref().to_vec()]).unwrap(),
         endpoint_hosts: vec!["login.example".into()],
-        audience: None,
+        audience: Some("rtdb".into()),
         client_id: "client".into(),
         client_secret: Secret::new("secret"),
         grants: Default::default(),
@@ -396,7 +483,7 @@ async fn discovery_over_memory_network_verifies_the_pinned_issuer() {
     let connector = External::new(Arc::new(config.egress()), network);
     let http = Arc::new(HttpClient::new(connector, memory.clone()));
     let auth = Authenticator::open(AuthConfig::OpenIdConnect(config), memory,
-        Arc::new(TestClock(AtomicI64::new(0))), Some(http));
+        rtdb_effects::system::monotonic(), Some(http));
     let server = async {
         let mut stream = listener.accept().await.unwrap()
             .secure_server(&acceptance, Duration::from_secs(2)).await.unwrap();
