@@ -171,7 +171,7 @@ impl LifecyclePipeline for ShardLifecycle {
     }
 
     async fn retained_fork_certificate(&self, request: RetainedForkCertificate<'_>) -> Result<Option<PlacedEvidence>> {
-        if self.database.as_bytes() != request.log.database().as_bytes() {
+        if self.database.0 != *request.log.database().as_bytes() {
             return Err(rtdb_value::error::Anomaly::from_code(rtdb_log::errors::LOG_SCOPE,
                 "The retained certificate belongs to another database"));
         }

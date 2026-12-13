@@ -23,7 +23,7 @@ use rtdb_value::coord::{Cut, DatabaseId, TimedCut, Version};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::timestamp::Timestamp;
 use rtdb_writer::runtime::{
-    ForkComposition, ForkDeadlineOrigin, ForkDeadlineRequest, ForkImageRequest, ForkRequest,
+    DatabaseRuntimes, ForkComposition, ForkDeadlineOrigin, ForkDeadlineRequest, ForkImageRequest, ForkRequest,
     LiveForkCertificate, RegisteredForkFloor, RetainedForkCertificate, RuntimeBundle,
 };
 
@@ -43,13 +43,14 @@ fn evidence_mismatch() -> Anomaly {
 /// Admits the carried parent certificate (SHARD decision 1): the shard runtime opens it, refusing malformed content typed, and
 /// this checks it certifies the parent's exact cut in the expected incarnation.
 fn require_incarnation(
+    runtimes: &DatabaseRuntimes,
     certificate: Option<&rtdb_history::evidence::PlacedEvidence>, cut: Version,
     incarnation: Option<rtdb_value::coord::Lsn>,
 ) -> Result<()> {
     match (certificate, incarnation) {
         (None, None) => Ok(()),
         (Some(evidence), Some(expected)) => {
-            if rtdb_shard::certified_cut(evidence)? == (cut, expected) {
+            if runtimes.certified_cut(evidence)? == (cut, expected) {
                 Ok(())
             } else {
                 Err(evidence_mismatch())
@@ -95,7 +96,8 @@ impl Seats {
                 Some(proof)
             }
         };
-        let incarnation = certified.map(|proof| rtdb_shard::certified_cut(proof.certificate()).map(|(_, incarnation)| incarnation))
+        let runtimes = self.databases.opener().database_runtimes();
+        let incarnation = certified.map(|proof| runtimes.certified_cut(proof.certificate()).map(|(_, incarnation)| incarnation))
             .transpose()?;
         let selection = fork
             .filter
@@ -118,7 +120,7 @@ impl Seats {
                     ForkParentEvidence::LogSeal(seal) => self.verify_fork_log_cut(parent, fork.cut, seal).await?,
                     ForkParentEvidence::Certified(_) => {
                         let held = existing.parent_certificate().map_err(log_error)?;
-                        require_incarnation(held.as_ref(), version, incarnation)?;
+                        require_incarnation(runtimes, held.as_ref(), version, incarnation)?;
                     }
                 }
                 return self.born(child, existing).await;
@@ -255,7 +257,8 @@ impl Seats {
         let folded = self.fold_fork_birth(&registered).await?;
         let roots = self.fork_reaction_roots(&registered, &folded, None).await?;
         let certificate = self.parent_certificate(parent, cut).await?;
-        require_incarnation(certificate.as_ref(), cut, incarnation)?;
+        let runtimes = self.databases.opener().database_runtimes();
+        require_incarnation(runtimes, certificate.as_ref(), cut, incarnation)?;
         let image = registered.image();
         match log.adopt_fork_with_evidence(image.root.clone(), image.basis.clone(), roots, certificate.as_ref()).await {
             Ok(_) => Ok(()),

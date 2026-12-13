@@ -22,7 +22,7 @@
       ],
       "require": {
         "the unplaced fork compares the batch with an LSN from the parent stream map": "let at = match runtime\\.lifecycle\\.fork\\(ForkRequest \\{[\\s\\S]*?version: Version\\(cut\\.position\\),\\s*\\}\\)\\.await\\? \\{\\s*ForkComposition::LogPosition\\(at\\) => at,\\s*ForkComposition::RequiresCertificate => return Err\\(evidence_mismatch\\(\\)\\),\\s*\\};\\s*let exact = if let Head::End \\{ end, \\.\\. \\} = head \\{\\s*if at > \\*end \\{[\\s\\S]*?if exact\\.holds\\(at\\)[\\s\\S]*?exact\\.reseals\\(&asked\\)",
-        "the adoption certificate agrees with the request's incarnation and version": "let certificate = self\\.parent_certificate\\(parent, cut\\)\\.await\\?;\\s*require_incarnation\\(certificate\\.as_ref\\(\\), cut, incarnation\\)\\?;\\s*let image = registered\\.image\\(\\);\\s*match log\\.adopt_fork_with_evidence"
+        "the adoption certificate agrees with the request's incarnation and version": "let certificate = self\\.parent_certificate\\(parent, cut\\)\\.await\\?;\\s*let runtimes = self\\.databases\\.opener\\(\\)\\.database_runtimes\\(\\);\\s*require_incarnation\\(runtimes, certificate\\.as_ref\\(\\), cut, incarnation\\)\\?;\\s*let image = registered\\.image\\(\\);\\s*match log\\.adopt_fork_with_evidence"
       }
     },
     {
@@ -69,7 +69,7 @@
         "rust/crates/shard/src/database_runtime.rs"
       ],
       "require": {
-        "the retained fork refuses a log outside the runtime's authenticated database": "async fn retained_fork_certificate\\([^\\n]*\\{\\s*if self\\.database\\.as_bytes\\(\\) != request\\.log\\.database\\(\\)\\.as_bytes\\(\\) \\{\\s*return Err\\(rtdb_value::error::Anomaly::from_code\\(rtdb_log::errors::LOG_SCOPE,[\\s\\S]*?fork_certificate::retained\\(self\\.read\\.applied_head\\(\\)\\.await\\?, request\\)\\.await",
+        "the retained fork refuses a log outside the runtime's authenticated database": "async fn retained_fork_certificate\\([^\\n]*\\{\\s*if self\\.database\\.0 != \\*request\\.log\\.database\\(\\)\\.as_bytes\\(\\) \\{\\s*return Err\\(rtdb_value::error::Anomaly::from_code\\(rtdb_log::errors::LOG_SCOPE,[\\s\\S]*?fork_certificate::retained\\(self\\.read\\.applied_head\\(\\)\\.await\\?, request\\)\\.await",
         "the selected lifecycle captures its seat and rejects a withdrawn binding after certification": "let Some\\(capture\\) = self\\.seated\\.capture\\(\\) else \\{ return Ok\\(LiveForkCertificate::InspectRetained\\); \\};\\s*let evidence = capture\\.reader\\(\\)\\.fork_certificate\\(cut\\)\\.await\\?;\\s*if !capture\\.is_current\\(\\) \\{\\s*return Err\\([\\s\\S]*?Ok\\(LiveForkCertificate::Checked\\(evidence\\)\\)"
       }
     }

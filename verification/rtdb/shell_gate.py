@@ -16254,7 +16254,7 @@ class ShellTests(unittest.TestCase):
             ("the retained fork opens sealed evidence with the retained catalog's roster",
              "let logs = crate::shard_databases(storage, database, log).await?;", "let logs = stream.certificate_logs().await?;"),
             ("the retained fork refuses a log outside the runtime's authenticated database",
-             "if self.database.as_bytes() != request.log.database().as_bytes() {", "if false {"),
+             "if self.database.0 != *request.log.database().as_bytes() {", "if false {"),
         ):
             self.check_rejected_replacements("r79-certified-fork", law, original, (replacement,))
 
@@ -22116,7 +22116,7 @@ class ShellTests(unittest.TestCase):
             ("the placed fork shares the writer's staging path and composes at the certified cut",
              "composed.cut.basis != proof.basis()", ("composed.at != proof.basis().position()",)),
             ("the adoption certificate agrees with the request's incarnation and version",
-             "require_incarnation(certificate.as_ref(), cut, incarnation)?;", ("",)),
+             "require_incarnation(runtimes, certificate.as_ref(), cut, incarnation)?;", ("",)),
             ("the fork reply binds the signed parent version and incarnation",
              "point.cut.basis.version() != Version(cut.position)", ("false",)),
             ("the fork reply binds the signed parent version and incarnation",
@@ -22174,8 +22174,10 @@ class ShellTests(unittest.TestCase):
              "(None, None) => Ok(()),\n        (Some(evidence), Some(expected)) => {",
              ("(None, None) | (Some(_), Some(_)) => Ok(()),\n        (Some(evidence), Some(expected)) => {",)),
             ("a loss successor's surviving version is read where its parent certificate is admitted (SHARD decision 1)",
-             "rtdb_shard::certified_cut(&certificate)?;",
+             "runtimes.certified_cut(&certificate)?;",
              ("(rtdb_value::coord::Version(0), rtdb_value::coord::Lsn(0));",)),
+            ("the installed evidence interpreter refuses an uninstalled placed certificate",
+             "codecs.certified_cut(evidence)", ("Ok((Version(0), rtdb_value::coord::Lsn(0)))",)),
             ("the shard runtime opens a carried certificate for base through the placed verifier, refusing it typed (SHARD decisions 1, 3)",
              "rtdb_shard_proof::certified_cut(evidence).map(", ("Ok::<_, rtdb_history::certificate::Invalid>((0, Default::default())).map(",)),
         ):

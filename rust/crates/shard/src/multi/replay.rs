@@ -45,6 +45,10 @@ impl rtdb_writer::runtime::RuntimeCodecs for ShardRuntimeCodecs {
 
     fn replay(&self) -> &'static dyn rtdb_tx::replay::PlacedReplay { &HomeReplay }
 
+    fn certified_cut(&self, evidence: &rtdb_history::evidence::PlacedEvidence) -> TxResult<(Version, rtdb_value::coord::Lsn)> {
+        crate::certified_cut(evidence)
+    }
+
     async fn resume(
         &self, log: &SegmentLog, catalogs: &Catalogs, retention: Duration, at: Lsn, through: Lsn, kind: ExtensionKind,
         prefix: Committed,

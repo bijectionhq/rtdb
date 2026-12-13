@@ -6103,3 +6103,7 @@ Implementation only under owner items 31 and 33. The following commands and reca
 ## Head register H10 immutable head arm
 
 - Run `cargo test --locked -p rtdb-fold-persisted --lib head_register_equality_distinguishes_the_retained_placement_trail`, `cargo test --locked -p rtdb-fold-persisted --lib a_db_head_with_no_placement_map_snapshots_no_placement_and_restores_absent`, and the head register replacement mutant.
+
+## S2 carried fork evidence
+
+- Run `cargo test --locked -p rtdb-writer uninstalled_certificate_evidence_refuses_typed` and the hosted fork, prior birth, and declared-loss receipt regressions.

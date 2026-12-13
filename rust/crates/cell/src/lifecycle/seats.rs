@@ -1261,7 +1261,8 @@ impl Seats {
             };
             // The surviving version the carried certificate certifies, read by the shard runtime where it is admitted (SHARD
             // decisions 1 and 3), so a malformed certificate is refused typed before the loss receipt is built.
-            let (rtdb_value::coord::Version(version), _) = rtdb_shard::certified_cut(&certificate)?;
+            let runtimes = self.databases.opener().database_runtimes();
+            let (rtdb_value::coord::Version(version), _) = runtimes.certified_cut(&certificate)?;
             Some(crate::records::LossRecord {
                 successor: db,
                 surviving: crate::records::SurvivingCut { position: version, time_micros },

@@ -2485,6 +2485,7 @@ entity PendingOwnerHistoryHold {
 -- A birth with no independent owner listing uses the aligned parent's deadline state.
 -- The composed shared fork re-purges the inherited image before publishing its deadline roots and head.
 -- The selected parent lifecycle issues the evidence retained at fork adoption.
+-- Fork and loss receipt admission open carried certificate coordinates through the installed evidence interpreter.
 -- A live placed parent authenticates coverage with the roster checked after its Mark.
 -- Live fork certification reaches the seated Home and owner logs through the selected bundle.
 -- A live fork certificate is refused if the seat binding ended during certification.
