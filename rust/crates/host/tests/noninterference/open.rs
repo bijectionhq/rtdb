@@ -240,3 +240,49 @@ async fn flight_tenant_handshake_refusal_matches_an_absent_database() {
     present.stop().await;
     absent.stop().await;
 }
+
+#[tokio::test]
+#[ignore = "OPEN Layer 3 amendment: native, Data and pgwire can report positions advanced by an unreadable write"]
+async fn hidden_commit_does_not_change_observable_global_progress() {
+    let before = World::start(Difference::HiddenLabels, false).await;
+    let after = World::start(Difference::HiddenLabels, false).await;
+    let before_cut = applied_position(&before).await;
+    let mut operator = after.pg_client(OWNER, MAIN).await;
+    apply(
+        &mut operator,
+        "INSERT INTO governed_rows (_id, label, body, divisor) VALUES (19, X('707269766174652d62'), 'invisible', 0)",
+    )
+    .await;
+    after.running.flush(MAIN).await;
+    drop(operator);
+    assert!(applied_position(&after).await > before_cut, "the hidden commit must advance the raw cut");
+
+    let sql = "SELECT _id, body FROM governed_rows ORDER BY _id";
+    let left = native_query(before.grpc.clone(), READER, MAIN, sql).await.unwrap();
+    let right = native_query(after.grpc.clone(), READER, MAIN, sql).await.unwrap();
+    assert_eq!(left.rows.len(), 1);
+    left.rows.assert_equal(&right.rows, true, "visible native rows");
+
+    let requests = vec![typed_count(TYPED_PUBLIC)];
+    let left_data = data_read(before.grpc.clone(), READER, MAIN, database_id(MAIN), requests.clone()).await;
+    let right_data = data_read(after.grpc.clone(), READER, MAIN, database_id(MAIN), requests).await;
+    let mut left_pg = before.pg_client(READER, MAIN).await;
+    let mut right_pg = after.pg_client(READER, MAIN).await;
+    let left_progress = left_pg.query("SHOW latest_completed_txs").await;
+    let right_progress = right_pg.query("SHOW latest_completed_txs").await;
+    drop((left_pg, right_pg));
+    before.stop().await;
+    after.stop().await;
+
+    assert_eq!(
+        (left.trailer, left_data, left_progress),
+        (right.trailer, right_data, right_progress),
+        "native trailer, Data position and logical work, and pgwire completed transactions",
+    );
+}
+
+async fn applied_position(world: &World) -> u64 {
+    let replies = data_read(world.grpc.clone(), OWNER, MAIN, database_id(MAIN), vec![]).await.unwrap();
+    let Some(data::read_reply::Outcome::Page(page)) = &replies[0].outcome else { panic!("operator's raw head") };
+    page.cut.as_ref().unwrap().position
+}
