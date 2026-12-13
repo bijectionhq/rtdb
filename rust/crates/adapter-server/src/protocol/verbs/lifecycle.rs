@@ -343,20 +343,20 @@ mod restore_tests {
         }).unwrap();
         let scope = proto::ServingScope::placed(reference.clone(), "p", "c");
         let mut done = proto::RestoreDone { predecessor: Some(scope.clone()), successor: Some(scope), ..Default::default() };
-        assert!(restore_done(&done, asked.scope, asked.target, false, None, &rtdb_history::frame_facts::AlignedFacts).is_ok());
-        assert!(restore_done(&done, asked.scope, asked.target, true, None, &rtdb_history::frame_facts::AlignedFacts).is_err());
+        assert!(restore_done(&done, asked.scope, asked.target, false, &rtdb_history::frame_facts::AlignedFacts).is_ok());
+        assert!(restore_done(&done, asked.scope, asked.target, true, &rtdb_history::frame_facts::AlignedFacts).is_err());
         done.successor.as_mut().unwrap().r#ref.as_mut().unwrap().writer_epoch += 1;
-        assert!(restore_done(&done, asked.scope, asked.target, false, None, &rtdb_history::frame_facts::AlignedFacts).is_err());
+        assert!(restore_done(&done, asked.scope, asked.target, false, &rtdb_history::frame_facts::AlignedFacts).is_err());
         done.restored = Some(proto::ChangesRestored { cap: Some(0), at: Some(9), cap_time_micros: None });
         done.cut_evidence = Some(proto::RestoreCutEvidence {
             surviving_cut: Some(to.clone()), source_through: 8, source_root: vec![2; 32].into(), proof: None, exact_frame: None,
         });
-        assert!(restore_done(&done, asked.scope, asked.target, false, None, &rtdb_history::frame_facts::AlignedFacts).is_err());
+        assert!(restore_done(&done, asked.scope, asked.target, false, &rtdb_history::frame_facts::AlignedFacts).is_err());
         done.cut_evidence.as_mut().unwrap().proof = Some(proto::restore_cut_evidence::Proof::Exact(proto::ReadCutEvidence {
             frame: None, frame_sealed: None,
             anchor: Some(proto::read_cut_evidence::Anchor::Genesis(proto::Empty {})), sealed: None, certificate: None,
         }));
-        assert!(restore_done(&done, asked.scope, asked.target, false, None, &rtdb_history::frame_facts::AlignedFacts).is_err());
+        assert!(restore_done(&done, asked.scope, asked.target, false, &rtdb_history::frame_facts::AlignedFacts).is_err());
         use crate::protocol::seal_evidence::tests::{genesis, sealed_aligned_restore_entry};
         use logkeeper_contract::{CellId, DbId, Predecessor, Signer};
         use rtdb_history::frame_header::RestoredControlFields;
@@ -380,13 +380,13 @@ mod restore_tests {
             }),
             opening: signed.opening,
         });
-        assert!(restore_done(&done, asked.scope, asked.target, false, None, &rtdb_history::frame_facts::AlignedFacts).is_ok());
+        assert!(restore_done(&done, asked.scope, asked.target, false, &rtdb_history::frame_facts::AlignedFacts).is_ok());
         let other_cut = TerminalCut { position: 1, ..asked.target };
-        assert!(restore_done(&done, asked.scope, other_cut, false, None, &rtdb_history::frame_facts::AlignedFacts).is_err());
+        assert!(restore_done(&done, asked.scope, other_cut, false, &rtdb_history::frame_facts::AlignedFacts).is_err());
         let other_epoch = ScopeRef { writer_epoch: 6, ..asked.scope };
-        assert!(restore_done(&done, other_epoch, asked.target, false, None, &rtdb_history::frame_facts::AlignedFacts).is_err());
+        assert!(restore_done(&done, other_epoch, asked.target, false, &rtdb_history::frame_facts::AlignedFacts).is_err());
         done.cut_evidence.as_mut().unwrap().source_through = 51;
-        assert!(restore_done(&done, asked.scope, asked.target, false, None, &rtdb_history::frame_facts::AlignedFacts).is_err());
+        assert!(restore_done(&done, asked.scope, asked.target, false, &rtdb_history::frame_facts::AlignedFacts).is_err());
     }
 
     #[test]
@@ -451,7 +451,7 @@ mod restore_tests {
         let mut read = proto::RestoreDone::decode(wire.as_slice()).unwrap();
         restore_done(&read, asked, target, false, &AlignedFacts).unwrap();
         read.marker_evidence.as_mut().unwrap().cut = Some(cut(10));
-        assert!(restore_done(&read, asked, target, false, None, &AlignedFacts).is_err());
+        assert!(restore_done(&read, asked, target, false, &AlignedFacts).is_err());
     }
 
 
@@ -624,8 +624,8 @@ mod seal_terminal_tests {
         let requested = fork(3, exact.clone());
         let receipt = reply(&requested);
         let decoded = decoded_fork(&requested).unwrap();
-        assert!(forked(&receipt, decoded.child, decoded.parent, decoded.cut, true, None, None).is_ok());
-        assert!(forked(&receipt, decoded.child, decoded.parent, decoded.cut, false, None, None).is_err());
+        assert!(forked(&receipt, decoded.child, decoded.parent, decoded.cut, true).is_ok());
+        assert!(forked(&receipt, decoded.child, decoded.parent, decoded.cut, false).is_err());
         assert!(decoded_fork(&fork(3, other_batch)).is_ok());
         assert!(decoded_fork(&fork(5, exact)).is_ok());
     }

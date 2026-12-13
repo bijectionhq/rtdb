@@ -520,7 +520,7 @@ fn restore_chain_refuses_entry_after_birth_terminated_link() {
         Err(SealRefused::Discontinuous),
     );
     assert_eq!(
-        verify_restore_chain_reply(&db_id, None, &counterexample, None, &rtdb_history::frame_facts::AlignedFacts),
+        verify_restore_chain_reply(&db_id, None, &counterexample, &rtdb_history::frame_facts::AlignedFacts),
         Err(SealRefused::Discontinuous),
     );
 

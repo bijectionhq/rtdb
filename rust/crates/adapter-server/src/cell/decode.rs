@@ -1079,7 +1079,7 @@ mod tests {
         assert_eq!(rtdb_log::writer_seal::WriterSeal::decode(&seal).unwrap().seal, Some(batch));
 
         request.parent_cut.as_mut().unwrap().database_id = vec![3; 16].into();
-        assert!(DecodedFork::decode(&request, None).is_err_and(|error| error.code() == tonic::Code::InvalidArgument));
+        assert!(DecodedFork::decode(&request).is_err_and(|error| error.code() == tonic::Code::InvalidArgument));
         request.parent_cut.as_mut().unwrap().database_id = Bytes::copy_from_slice(&7_u128.to_be_bytes());
         request.filter.resize(rtdb_history::fork_filter::MAX_FORK_FILTER_ENTRIES + 1, request.filter[0].clone());
         let error = DecodedFork::decode(&request).unwrap_err();

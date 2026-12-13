@@ -2968,7 +2968,6 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
             &id,
             crate::protocol::seal_evidence::RestoreChainStart::FromMarker(4),
             &tail,
-            None,
             &rtdb_history::frame_facts::AlignedFacts,
         ),
         Ok((vec![first_fields], crate::protocol::seal_evidence::VerifiedChainEnd::Birth)),
@@ -2978,7 +2977,6 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
             &id,
             crate::protocol::seal_evidence::RestoreChainStart::FromHead(Some(&verified_head_restore)),
             &tail,
-            None,
             &rtdb_history::frame_facts::AlignedFacts,
         ),
         Err(crate::protocol::seal_evidence::SealRefused::Discontinuous),
@@ -2991,33 +2989,32 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
             &id,
             crate::protocol::seal_evidence::RestoreChainStart::FromHead(Some(&verified_head_restore)),
             &after_birth,
-            None,
             &rtdb_history::frame_facts::AlignedFacts,
         ),
         Err(crate::protocol::seal_evidence::SealRefused::Discontinuous),
     );
-    assert!(crate::protocol::verbs::directory::restore_chain_reply(full_req, &after_birth, None, &rtdb_history::frame_facts::AlignedFacts).is_err());
+    assert!(crate::protocol::verbs::directory::restore_chain_reply(full_req, &after_birth, &rtdb_history::frame_facts::AlignedFacts).is_err());
 
     // Tampering previous_marker or appending an extra byte to plaintext fails verification.
     let mut tampered_prev = page.clone();
     tampered_prev.entries[0].opening.as_mut().unwrap().previous_marker = Some(3);
     assert!(crate::protocol::seal_evidence::verify_sealed_restore(&id, &tampered_prev.entries[0], &rtdb_history::frame_facts::AlignedFacts).is_err());
-    assert!(crate::protocol::verbs::directory::restore_chain_reply(full_req, &tampered_prev, None, &rtdb_history::frame_facts::AlignedFacts).is_err());
+    assert!(crate::protocol::verbs::directory::restore_chain_reply(full_req, &tampered_prev, &rtdb_history::frame_facts::AlignedFacts).is_err());
 
     let mut tampered_plaintext = page.clone();
     let mut extra = tampered_plaintext.entries[0].opening.as_ref().unwrap().plaintext.to_vec();
     extra.push(0);
     tampered_plaintext.entries[0].opening.as_mut().unwrap().plaintext = Bytes::from(extra);
     assert!(crate::protocol::seal_evidence::verify_sealed_restore(&id, &tampered_plaintext.entries[0], &rtdb_history::frame_facts::AlignedFacts).is_err());
-    assert!(crate::protocol::verbs::directory::restore_chain_reply(full_req, &tampered_plaintext, None, &rtdb_history::frame_facts::AlignedFacts).is_err());
+    assert!(crate::protocol::verbs::directory::restore_chain_reply(full_req, &tampered_plaintext, &rtdb_history::frame_facts::AlignedFacts).is_err());
 
     // A chain skipping a link or omitting `end` fails verification.
     let mut skipped_link = page.clone();
     skipped_link.entries.pop();
-    assert!(crate::protocol::verbs::directory::restore_chain_reply(full_req, &skipped_link, None, &rtdb_history::frame_facts::AlignedFacts).is_err());
+    assert!(crate::protocol::verbs::directory::restore_chain_reply(full_req, &skipped_link, &rtdb_history::frame_facts::AlignedFacts).is_err());
     let mut missing_end = page.clone();
     missing_end.end = None;
-    assert!(crate::protocol::verbs::directory::restore_chain_reply(full_req, &missing_end, None, &rtdb_history::frame_facts::AlignedFacts).is_err());
+    assert!(crate::protocol::verbs::directory::restore_chain_reply(full_req, &missing_end, &rtdb_history::frame_facts::AlignedFacts).is_err());
 
     // Raising the restorable floor above marker 4 ends the chain with typed End::Floor carrying authenticated floor evidence.
     log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor { position: 6, time_micros: Some(6) }, logkeeper_contract::Lsn(6)).await.unwrap();
@@ -3034,11 +3031,11 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     let mut no_evidence_floor = floored_page.clone();
     let Some(End::Floor(bad_floor)) = no_evidence_floor.end.as_mut() else { unreachable!() };
     bad_floor.evidence = None;
-    assert!(crate::protocol::verbs::directory::restore_chain_reply(full_req, &no_evidence_floor, None, &rtdb_history::frame_facts::AlignedFacts).is_err());
+    assert!(crate::protocol::verbs::directory::restore_chain_reply(full_req, &no_evidence_floor, &rtdb_history::frame_facts::AlignedFacts).is_err());
 
     let mut tampered_heads = heads.clone();
     tampered_heads[0].last_restore.as_mut().unwrap().opening.as_mut().unwrap().previous_marker = None;
-    assert!(crate::protocol::verbs::directory::head_evidence(&proto::HeadsRequest { databases: vec![query(db)], writer_epoch: None }, &tampered_heads, None, &rtdb_history::frame_facts::AlignedFacts).is_err());
+    assert!(crate::protocol::verbs::directory::head_evidence(&proto::HeadsRequest { databases: vec![query(db)], writer_epoch: None }, &tampered_heads, &rtdb_history::frame_facts::AlignedFacts).is_err());
 }
 
 #[tokio::test]
@@ -3203,7 +3200,7 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
     assert_eq!(floor_address, Lsn(5));
     let mut against_wrong_version = floor.clone();
     against_wrong_version.cut.as_mut().unwrap().position = 5;
-    assert!(crate::protocol::seal_evidence::verify_restorable_floor(&id, &against_wrong_version, None, &rtdb_history::frame_facts::AlignedFacts).is_err());
+    assert!(crate::protocol::seal_evidence::verify_restorable_floor(&id, &against_wrong_version, &rtdb_history::frame_facts::AlignedFacts).is_err());
     assert!(floors.targets.is_empty());
 
     // A promotable fork born at 5 lowers every floor above its birth cut to it.
