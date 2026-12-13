@@ -146,7 +146,9 @@ rule ReleaseAbandonedPublication {
 -- A refused or interrupted directory write leaves the acknowledged directory and its charge standing.
 -- An accepted publication folds its staging release and receipt in the same transaction as its selected row effects.
 -- An accepted publication with no row effects still records a receipt and releases its staged charge at the assigned version.
--- A completed publication key cannot acquire new staged parts while its receipt is retained.
+-- Every recorded Publish outcome closes the key to Stage, including a refusal that leaves the staging root and stock unchanged.
+-- Stage classifies the key on the refreshed predecessor at root installation and again before acknowledging a same-body retry.
+-- Abandon can still release the held manifest after a recorded Publish refusal.
 -- A retry of Publish compares the receipt before opening the staging directory or checking its fresh order.
 -- Current serving and disclosure authority cover a retained answer.
 -- A stale order after a miss or a gate that blocks classification or disclosure returns its typed reason with key-relative MAY_HAVE_APPLIED.

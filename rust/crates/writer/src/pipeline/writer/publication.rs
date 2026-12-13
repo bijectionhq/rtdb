@@ -236,6 +236,7 @@ impl WriterCore {
         use rtdb_tx::publication::StageLease;
 
         self.begin_publication(admission, id).await?;
+        self.require_open_publication(id).await?;
         // SHARD-v2 R73, R37, R57 §7: a database of shards stages a part carrying reaction edits at its owner under the admission
         // inline Submit takes at N > 1 (`Plane::write_reaction`); the edits settle at Publish, in the one `Xact` over every custody
         // owner, whose assembled decision judges the publisher's read authority.
@@ -271,11 +272,6 @@ impl WriterCore {
             }
         })?;
         self.require_staging_units_open(&staged_units).await?;
-        let receipt_key = rtdb_tx::publication::receipt_key(&id.principal, &id.key);
-        let read = TransactState::receipt_read_key(&receipt_key, None);
-        self.write_view().durable_lookup(BTreeSet::from([read]), |state, reads| {
-            state.require_open_publication(reads, &receipt_key)
-        }).await?;
         let unchanged_prefix = if part.guards().any(|guard| matches!(guard,
             rtdb_typed::submit::Guard::Absent { .. } | rtdb_typed::submit::Guard::Unchanged { .. })) {
             let (prefix, _) = self.write_view().durable_lookup(TransactState::staged_guard_reads(), |state, reads| {
@@ -309,7 +305,8 @@ impl WriterCore {
         }
         let directory = crate::publication::Directory::new(&pages, &self.options.memory);
         let meta = &self.state().transactions.head().meta;
-        let lease_cutoff = directory.stage_lease_cutoff(meta.staging_root(), id, &key, &part).await?;
+        let predecessor = meta.staging_root().clone();
+        let lease_cutoff = directory.stage_lease_cutoff(&predecessor, id, &key, &part).await?;
         let mut prepared = if staged_units.is_empty() {
             part.into()
         } else {
@@ -318,10 +315,20 @@ impl WriterCore {
             crate::publication::PreparedStagePart::at_attach_grant(part, meta.shard_placement(), mark, lineage)?
         };
         prepared.unchanged_prefix = unchanged_prefix;
-        let (staged, edit) = directory.stage(meta.staging_root(), id, key, expected, prepared, staging_limit, meta.witnessed_lo()).await?;
+        let (staged, edit) = directory.stage(&predecessor, id, key, expected, prepared, staging_limit, meta.witnessed_lo()).await?;
         if let Some(edit) = edit {
             pages.finish().await?;
             self.commit_staging_root(admission, id, edit, StagingRootInstall::Stage { units: &staged_units, staging_limit, lease_cutoff }).await?;
+        } else {
+            let order = self.begin_publication(admission, id).await?;
+            self.require_staging_units_open(&staged_units).await?;
+            self.require_open_publication(id).await?;
+            if let TransactionOrder::Granted { expiry, .. } = order {
+                self.require_grant_unexpired(expiry)?;
+            }
+            if self.state().transactions.head().meta.staging_root() != &predecessor {
+                return Err(Anomaly::from_code(crate::errors::STAGING_ROOT_MOVED, "The staged-publication directory moved"));
+            }
         }
         if expected.is_some() {
             self.retire_staged_payload_keys().await?;
@@ -364,6 +371,15 @@ impl WriterCore {
         self.erasure_work().refresh_ledgers_now().await?;
         let reads = self.durable_transactions().staging_unit_reads(units);
         self.write_view().durable_lookup(reads, |state, reads| state.require_staging_units_open(reads, units)).await?;
+        Ok(())
+    }
+
+    async fn require_open_publication(&self, id: &rtdb_tx::publication::PublicationId) -> Result<()> {
+        let key = rtdb_tx::publication::receipt_key(&id.principal, &id.key);
+        let read = TransactState::receipt_read_key(&key, None);
+        self.write_view().durable_lookup(BTreeSet::from([read]), |state, reads| {
+            state.require_open_publication(reads, &key)
+        }).await?;
         Ok(())
     }
 
@@ -513,6 +529,7 @@ impl WriterCore {
         let (staging_limit, lease_cutoff) = match install {
             StagingRootInstall::Stage { units, staging_limit, lease_cutoff } => {
                 self.require_staging_units_open(units).await?;
+                self.require_open_publication(id).await?;
                 if let TransactionOrder::Granted { expiry: expires_at, .. } = order {
                     self.require_grant_unexpired(expires_at)?;
                 }

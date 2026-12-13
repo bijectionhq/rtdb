@@ -2,6 +2,28 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/tx/src/transact/receipts.rs"
+      ],
+      "require": {
+        "every recorded adapter outcome takes publication intent from its canonical request": "(?s)let publication_intent = if receipt\\.adapter\\.is_some\\(\\) \\{\\s*let request = tx\\.canonical_request\\(\\)\\.ok_or_else\\(invalid_record\\)\\?\\.decode\\(\\)\\?;\\s*let adapter = request\\.adapter\\.ok_or_else\\(invalid_record\\)\\?;\\s*adapter\\.publication_intent\\.map\\(\\|intent\\| \\{\\s*crate::adapter::bind_custody_edep_fingerprint\\(intent, adapter\\.custody_edep\\)",
+        "every occupied publication receipt key closes Stage": "(?s)pub fn require_open_publication\\((?:(?!pub fn retry_publication).)*?if find_receipt\\(reads, key, None\\)\\?\\.is_some\\(\\) \\{\\s*return Err\\(conflicting_key\\(\\)\\);",
+        "a missing Publish intent occupies its key and returns the original position as unverifiable": "None => Refusal::RetryUnverifiable \\{ position: stored\\.receipt\\.basis\\.version\\(\\) \\}"
+      },
+      "forbid": {
+        "a present Publish receipt cannot become vacant": "(?s)let Some\\(stored\\) = find_receipt\\(reads, key, None\\)\\? else \\{ return Ok\\(None\\); \\};(?:(?!pub fn receipt_read_key).)*?return Ok\\(None\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/publication.rs"
+      ],
+      "require": {
+        "Stage rechecks receipt closure after upload before comparing the install root": "(?s)async fn commit_staging_root\\((?:(?!fn publish_order_failure).)*?StagingRootInstall::Stage \\{ units, staging_limit, lease_cutoff \\} => \\{\\s*self\\.require_staging_units_open\\(units\\)\\.await\\?;\\s*self\\.require_open_publication\\(id\\)\\.await\\?;.*?let current = self\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.staging_root\\(\\);",
+        "same-body Stage rechecks receipt closure against the held root before acknowledging": "(?s)let \\(staged, edit\\) = directory\\.stage\\(.*?else \\{\\s*let order = self\\.begin_publication\\(admission, id\\)\\.await\\?;\\s*self\\.require_staging_units_open\\(&staged_units\\)\\.await\\?;\\s*self\\.require_open_publication\\(id\\)\\.await\\?;.*?if self\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.staging_root\\(\\) != &predecessor"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/writer/src/publication.rs"
       ],
       "require": {
@@ -309,7 +331,7 @@
         "rust/crates/writer/src/pipeline/writer/publication.rs"
       ],
       "require": {
-        "protected Stage captures the decision fold set from the admitted owner and ledger": "(?s)let lineage = self\\.erasure_reader\\.read_mark\\(\\)\\.ok_or_else\\(no_writer\\)\\?;\\s*let mark = lineage\\.newest\\(\\*self\\.options\\.database\\.as_bytes\\(\\)\\);\\s*crate::publication::PreparedStagePart::at_attach_grant\\(part, meta\\.shard_placement\\(\\), mark, lineage\\)\\?.*?directory\\.stage\\(meta\\.staging_root\\(\\), id, key, expected, prepared"
+        "protected Stage captures the decision fold set from the admitted owner and ledger": "(?s)let lineage = self\\.erasure_reader\\.read_mark\\(\\)\\.ok_or_else\\(no_writer\\)\\?;\\s*let mark = lineage\\.newest\\(\\*self\\.options\\.database\\.as_bytes\\(\\)\\);\\s*crate::publication::PreparedStagePart::at_attach_grant\\(part, meta\\.shard_placement\\(\\), mark, lineage\\)\\?.*?directory\\.stage\\(&predecessor, id, key, expected, prepared"
       }
     },
     {

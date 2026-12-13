@@ -1449,12 +1449,6 @@ impl ResolvedTransact {
         recorded_total_bound_refusal(&self.receipt)
     }
 
-    /// A definitive fence claim refusal needs a receipt share at its anchor.
-    pub fn is_recorded_fence_refusal(&self) -> bool {
-        use rtdb_typed::submit::{Evidence, Refusal};
-        matches!(&self.receipt.adapter, Some(Evidence::Refused(Refusal::Fence(_))))
-    }
-
     /// The place its receipt row is anchored at: the one its request named, else `Home`.
     pub fn anchor(&self) -> Place { self.request.as_ref().map_or(Place::Home, CanonicalRequest::anchor) }
 

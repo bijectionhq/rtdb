@@ -142,31 +142,31 @@ fn expiring_put(place: &[u8], id: &[u8], expires: i64) -> adapter::Mutation {
     adapter::Mutation::Put { table, row }
 }
 
+struct FencePort {
+    current: rtdb_typed::fence::LineageStamp,
+    calls: std::sync::Mutex<Vec<&'static str>>,
+}
+
+#[async_trait::async_trait]
+impl crate::FenceRegisters for FencePort {
+    async fn enroll(
+        &self, _: &rtdb_store::register::Cell, _: rtdb_typed::fence::FenceNamespace, _: rtdb_value::coord::DatabaseId, _: rtdb_value::coord::DatabaseId,
+    ) -> rtdb_value::error::Result<()> {
+        self.calls.lock().unwrap().push("enroll");
+        Ok(())
+    }
+
+    async fn current_lineage(&self, _: &rtdb_store::register::Cell, _: rtdb_typed::fence::FenceNamespace) -> rtdb_value::error::Result<rtdb_typed::fence::LineageStamp> {
+        self.calls.lock().unwrap().push("read");
+        Ok(self.current.clone())
+    }
+}
+
 #[tokio::test]
 async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_no_cell_store() {
     use std::{collections::BTreeSet, num::NonZeroU64, sync::Mutex};
     use rtdb_typed::fence::{FenceClaim, FenceId, FenceIssuer, FenceKey, FenceLineage, FenceNamespace, FenceRefusal, FenceValue, FenceWrite, LineageStamp};
-    use rtdb_value::{coord::DatabaseId, error::Result};
-
-    struct FencePort {
-        current: LineageStamp,
-        calls: Mutex<Vec<&'static str>>,
-    }
-
-    #[async_trait::async_trait]
-    impl crate::FenceRegisters for FencePort {
-        async fn enroll(
-            &self, _: &rtdb_store::register::Cell, _: FenceNamespace, _: DatabaseId, _: DatabaseId,
-        ) -> Result<()> {
-            self.calls.lock().unwrap().push("enroll");
-            Ok(())
-        }
-
-        async fn current_lineage(&self, _: &rtdb_store::register::Cell, _: FenceNamespace) -> Result<LineageStamp> {
-            self.calls.lock().unwrap().push("read");
-            Ok(self.current.clone())
-        }
-    }
+    use rtdb_value::coord::DatabaseId;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -257,6 +257,66 @@ async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_
     assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::Fence(FenceRefusal::FencesUnenrolled { fence }))));
     assert_eq!(writer.state().head, through);
     assert_eq!(*port.calls.lock().unwrap(), ["enroll", "read", "read"]);
+}
+
+#[tokio::test]
+async fn a_recorded_fence_publish_keeps_its_original_refusal_after_abandon() {
+    use std::{num::NonZeroU64, sync::Mutex};
+    use crate::publication::PublicationAdmission;
+    use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+    use rtdb_typed::fence::{FenceClaim, FenceId, FenceIssuer, FenceKey, FenceLineage, FenceNamespace, FenceRefusal, FenceValue, FenceWrite, LineageStamp};
+    use rtdb_typed::submit::SubmitSeal;
+    use rtdb_value::coord::DatabaseId;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let lineage = FenceLineage::first(DatabaseId::from_uuid(DATABASE));
+    let issuer = FenceIssuer { store_epoch: 0, generation: NonZeroU64::MIN, lineage };
+    writer.options.fence_registers = Some(Arc::new(FencePort {
+        current: LineageStamp::new(issuer, Default::default(), lineage).unwrap(),
+        calls: Mutex::new(Vec::new()),
+    }));
+    let binding = writer.writes().adapter_writer().await.unwrap();
+    let fence = FenceId {
+        namespace: FenceNamespace::of_principal(PRINCIPAL),
+        key: FenceKey { lineage, slot: 1 },
+    };
+    let raised = submission(&cell, &writer, 1, vec![], vec![adapter::Mutation::Fence(FenceWrite::Raise {
+        key: fence.key, value: FenceValue::at(2).unwrap(), issued_under: Some(issuer),
+    })]);
+    assert!(matches!(submit(&mut writer, binding.epoch, raised).await.adapter, Some(Evidence::Applied { .. })));
+    let confirmed = submission(&cell, &writer, 2, vec![], vec![adapter::Mutation::Fence(FenceWrite::Confirm {
+        lineage, issued_under: issuer,
+    })]);
+    assert!(matches!(submit(&mut writer, binding.epoch, confirmed).await.adapter, Some(Evidence::Applied { .. })));
+
+    let admission = PublicationAdmission { writer: binding, grant: None };
+    let id = PublicationId { database: binding.db_log, principal: PRINCIPAL, key: vec![3; 16] };
+    let key = PartKey { cell: PartCell::HOME, name: b"part".to_vec() };
+    let part = Part::new(Vec::new(), Vec::new(), None).unwrap();
+    let incarnation = writer.head().meta.fence_incarnation();
+    writer.options.staging_stock_bytes = 8192;
+    let writer = crate::pipeline::WriterHandle::new(writer);
+    let staged = writer.stage_publication_part(admission, id.clone(), key.clone(), None, part.clone()).await.unwrap();
+    let held = writer.applied_head().await.unwrap().meta.staging_root().clone();
+    let tail = part.clone().with_fence_claims(vec![FenceClaim { fence, value: NonZeroU64::MIN }])
+        .with_expected_incarnation(Some(incarnation)).unwrap();
+    let publish = || writer.publish_publication(admission, id.clone(), staged.manifest, Some(tail.clone()), None,
+        DecisionVisibility::unrestricted(), SubmitSeal::ReceiptOnly);
+    let original = publish().await.unwrap().0;
+    assert!(matches!(&original.adapter, Some(Evidence::Refused(Refusal::Fence(FenceRefusal::Fenced { .. })))));
+    assert_eq!(writer.applied_head().await.unwrap().meta.staging_root(), &held);
+    let error = writer.stage_publication_part(admission, id.clone(), key, Some(staged.part), part).await.unwrap_err();
+    assert_eq!(error.code, rtdb_tx::errors::IDEMPOTENCY_KEY);
+    assert_eq!(writer.abandon_publication(admission, id.clone(), staged.manifest).await.unwrap(), held.charged_bytes());
+
+    let replayed = publish().await.unwrap().0;
+    assert!(replayed.replayed);
+    assert_eq!((replayed.basis, replayed.system_time, replayed.adapter), (original.basis, original.system_time, original.adapter));
+    let head = writer.applied_head().await.unwrap();
+    assert_eq!(head.cut().basis, original.basis);
+    assert_eq!(head.meta.staging_root().charged_bytes(), 0);
 }
 
 #[tokio::test]

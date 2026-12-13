@@ -54,25 +54,18 @@ pub(crate) struct StoredReceipt {
 
 impl StoredReceipt {
     pub(super) fn of(receipt: Receipt, tx: &ResolvedTransact) -> Result<Self> {
-        let cover = tx.request.as_ref().map(super::CanonicalRequest::custody_edep).transpose()?.flatten();
-        let publication_intent = if tx.metadata.staging().is_some() {
-            tx.canonical_request().ok_or_else(invalid_record)?.decode()?.adapter
-                .ok_or_else(invalid_record)?.publication_intent
-        } else if tx.kept_owner.is_some() || tx.is_recorded_total_bound_refusal() || tx.is_recorded_fence_refusal() {
-            // The share of a publication settled across the owners of a database of shards (SHARD-v2 R37) writes its receipt at
-            // the anchor's owner, which may hold no part: the intent is the request's, whatever this owner settles.
-            match tx.canonical_request() {
-                Some(request) => request.decode()?.adapter.and_then(|adapter| adapter.publication_intent),
-                None => None,
-            }
+        let publication_intent = if receipt.adapter.is_some() {
+            let request = tx.canonical_request().ok_or_else(invalid_record)?.decode()?;
+            let adapter = request.adapter.ok_or_else(invalid_record)?;
+            adapter.publication_intent.map(|intent| {
+                crate::adapter::bind_custody_edep_fingerprint(intent, adapter.custody_edep)
+            })
         } else {
             None
         };
         Ok(Self {
             receipt, fingerprint: tx.fingerprint.into(), receipt_namespace: tx.receipt_namespace,
-            publication_intent: publication_intent.map(|intent| {
-                crate::adapter::bind_custody_edep_fingerprint(intent, cover)
-            }),
+            publication_intent,
             anchor: tx.anchor(),
         })
     }
@@ -117,12 +110,6 @@ impl StoredReceipt {
             return Err(crate::ledger::retry_unverifiable(self.receipt.basis.position()));
         }
         Ok(())
-    }
-
-    fn is_applied_publication(&self) -> bool {
-        // The lookup key is in the publication domain. A redacted body still occupies that key.
-        self.fingerprint.digest().is_none()
-            || matches!(self.receipt.adapter.as_ref(), Some(rtdb_typed::submit::Evidence::Applied { .. }))
     }
 }
 
@@ -179,12 +166,10 @@ impl TransactState {
         })
     }
 
-    /// An applied or capacity-denied Publish consumes its key, so another Stage cannot change its manifest.
+    /// Any recorded outcome under a publication-domain key prevents Stage from changing its manifest.
     pub fn require_open_publication(&self, set: &ReadSet, key: &[u8]) -> Result<Lookup<()>> {
         lookup(set, self.head(), |reads| {
-            if let Some(stored) = find_receipt(reads, key, None)?
-                && (stored.is_applied_publication() || super::recorded_total_bound_refusal(&stored.receipt))
-            {
+            if find_receipt(reads, key, None)?.is_some() {
                 return Err(conflicting_key());
             }
             Ok(())
@@ -198,12 +183,12 @@ impl TransactState {
 
         lookup(set, self.head(), |reads| {
             let Some(stored) = find_receipt(reads, key, None)? else { return Ok(None); };
-            if !stored.is_applied_publication() && !super::recorded_total_bound_refusal(&stored.receipt) { return Ok(None); }
             let meta = &self.head().meta;
             let retention = adapter_receipt_retention(self.adapter_receipt_retention(), meta.readable_window());
             let refusal = if receipt_expired(stored.receipt.system_time, retention, meta.witnessed_lo()) {
                 Refusal::KeyExpired
             } else {
+                // A legacy or redacted checkpoint row still occupies the key when its authenticated intent is unavailable.
                 match stored.publication_intent {
                     Some(original) if original == intent => return Ok(Some(replay(&stored.receipt))),
                     Some(_) => Refusal::KeyConflict,

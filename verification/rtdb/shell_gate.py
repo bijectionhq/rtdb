@@ -16826,6 +16826,41 @@ class ShellTests(unittest.TestCase):
             ),
         )
 
+    def test_every_recorded_publication_outcome_closes_the_key(self):
+        shell = "staged-publication"
+        self.check_rejected_replacements(
+            shell, "every recorded adapter outcome takes publication intent from its canonical request",
+            "let publication_intent = if receipt.adapter.is_some() {",
+            (
+                "let publication_intent = if tx.metadata.staging().is_some() {",
+                "let publication_intent = if receipt.adapter.is_some() && !matches!(&receipt.adapter, Some(Evidence::Refused(Refusal::OutsideWindow(_)))) {",
+                "let publication_intent = if receipt.adapter.is_some() && !matches!(&receipt.adapter, Some(Evidence::Refused(Refusal::Fence(_)))) {",
+            ),
+        )
+        self.check_rejected_replacements(
+            shell, "every occupied publication receipt key closes Stage",
+            "if find_receipt(reads, key, None)?.is_some() {",
+            ("if find_receipt(reads, key, None)?.is_some_and(|row| row.publication_intent.is_some()) {",),
+        )
+        vacant = "let Some(stored) = find_receipt(reads, key, None)? else { return Ok(None); };"
+        for refusal in ("OutsideWindow", "Fence"):
+            self.check_forbidden_replacements(
+                shell, "a present Publish receipt cannot become vacant", vacant,
+                (vacant + f"\n            if matches!(stored.receipt.adapter, Some(Evidence::Refused(Refusal::{refusal}(_)))) {{ return Ok(None); }}",),
+            )
+        for units, indent, law in (
+            ("units", 16, "Stage rechecks receipt closure after upload before comparing the install root"),
+            ("&staged_units", 12, "same-body Stage rechecks receipt closure against the held root before acknowledging"),
+        ):
+            start = f"self.require_staging_units_open({units}).await?;"
+            original = f"{start}\n{' ' * indent}self.require_open_publication(id).await?;"
+            self.check_rejected_replacements(shell, law, original, (start,))
+        self.check_rejected_replacements(
+            shell, "a missing Publish intent occupies its key and returns the original position as unverifiable",
+            "None => Refusal::RetryUnverifiable { position: stored.receipt.basis.version() },",
+            ("None => return Ok(None),",),
+        )
+
     def test_publication_replay_binds_the_manifest_and_fence_premises(self):
         condition = (
             "|| ((manifest.is_some() || !adapter.fences.is_empty()\n"
@@ -19657,8 +19692,8 @@ class ShellTests(unittest.TestCase):
             ('capacity denials round trip through the ordered submit frame',
              'Outcome::CapacityRefused(crate::transact::adapter_refusal(cause)?)', ('return Err(invalid_frame())',)),
             ('a denied Publish retry preserves the exact recorded terminal outcome',
-             'if !stored.is_applied_publication() && !super::recorded_total_bound_refusal(&stored.receipt) { return Ok(None); }',
-             ('if !stored.is_applied_publication() { return Ok(None); }',)),
+             'Some(original) if original == intent => return Ok(Some(replay(&stored.receipt))),',
+             ('Some(original) if original == intent => return Ok(None),',)),
             ('the public refusal renders both source lists and the qualified crossing only within a disclosure',
              'contributing_condition_add_indices: disclosure.contributors.condition_adds.iter().copied().collect(),',
              ('contributing_condition_add_indices: Vec::new(),',)),

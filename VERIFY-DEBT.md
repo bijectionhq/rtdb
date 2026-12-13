@@ -9,6 +9,10 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Standing items
 
+- pc-d11 F2–F3 terminal Publish refusal and Stage closure.
+  Run `cargo test --locked -p rtdb-writer --lib recorded_publish_window_refusal_closes_stage_even_when_the_prepared_root_is_current` and `cargo test --locked -p rtdb-writer --lib a_recorded_fence_publish_keeps_its_original_refusal_after_abandon`.
+  Run the `test_every_recorded_publication_outcome_closes_the_key` and `test_bound_denials_bind_ordered_attribution_and_replay` mutants in `python3 -B verification/rtdb/shell_gate.py --selftest`.
+
 - Logkeeper D/I/H repin and hosted keeper issuer cutover (lk-bump6), paired with Logkeeper `7a1007700311ddfab72cf17f1e93c4ed08a193bb`.
   Run `cargo test --locked -p rtdb-log --features memory scoped_head::tests::an_unacknowledged_head_write_wins_only_on_exact_readback`, `cargo test --locked -p rtdb-log --features memory segment_continuity`, `cargo test --locked -p rtdb-log --features memory memory::held_read_tests`, and `cargo test --locked -p rtdb-log --features memory --test recording_keeper`.
   Run `cargo test --locked -p rtdb-deploy providers::keepers::tests`, `cargo test --locked -p rtdb-adapter-server a_terminal_fence_receipt_verifies_offline`, and `cargo test --locked -p rtdb-host --features hosted --lib logkeeper_logs::tests::owner_feed`.

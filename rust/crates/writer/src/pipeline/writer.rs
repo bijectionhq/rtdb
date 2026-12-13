@@ -2910,6 +2910,59 @@ mod waiting_tests {
     }
 
     #[tokio::test]
+    async fn recorded_publish_window_refusal_closes_stage_even_when_the_prepared_root_is_current() {
+        use crate::test_support::{Cell, DATABASE};
+        use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+        use rtdb_typed::submit::{Evidence, HistoryWindow, Refusal, WindowSide};
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
+        let id = PublicationId { database: admission.writer.db_log, principal: [3; 32], key: vec![4; 16] };
+        let key = PartKey { cell: PartCell::HOME, name: b"first".to_vec() };
+        let other = PartKey { cell: PartCell::HOME, name: b"second".to_vec() };
+        let part = Part::new(Vec::new(), Vec::new(), None).unwrap();
+        let staged = writer.stage_publication_part(admission, &id, key.clone(), None, part.clone(), 8192).await.unwrap();
+
+        let head = writer.head();
+        let held = head.meta.staging_root().clone();
+        let units = part.validate_stage(head.snapshot(), other.cell).unwrap();
+        let pages = writer.publication_pages().unwrap();
+        let directory = crate::publication::Directory::new(&pages, &writer.options.memory);
+        let (_, edit) = directory.stage(&held, &id, other, None, part.clone(), 8192, head.meta.witnessed_lo()).await.unwrap();
+        let edit = edit.unwrap();
+        pages.finish().await.unwrap();
+
+        let within = Some(HistoryWindow::Before(head.cut().system_time));
+        let original = writer.publish_publication(admission, &id, staged.manifest, None, within,
+            DecisionVisibility::unrestricted()).await.unwrap();
+        assert_eq!(original.adapter, Some(Evidence::Refused(Refusal::OutsideWindow(WindowSide::Late))));
+        assert_eq!(writer.head().meta.staging_root(), &held);
+        let install = StagingRootInstall::Stage { units: &units, staging_limit: 8192, lease_cutoff: None };
+        let error = writer.commit_staging_root(admission, &id, edit, install).await.unwrap_err();
+        assert_eq!(error.code, rtdb_tx::errors::IDEMPOTENCY_KEY);
+        let duplicate = writer.stage_publication_part(admission, &id, key, None, part, 8192).await.unwrap_err();
+        assert_eq!(duplicate.code, rtdb_tx::errors::IDEMPOTENCY_KEY);
+        assert_eq!(writer.head().meta.staging_root(), &held);
+
+        let released = writer.abandon_publication(admission, &id, staged.manifest).await.unwrap();
+        assert_eq!(released, held.charged_bytes());
+        drop(writer);
+        let mut writer = cell.writer(DATABASE, 2).await;
+        let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
+        let replayed = writer.publish_publication(admission, &id, staged.manifest, None, within,
+            DecisionVisibility::unrestricted()).await.unwrap();
+        assert!(replayed.replayed);
+        assert_eq!((replayed.basis, replayed.system_time, replayed.adapter), (original.basis, original.system_time, original.adapter));
+        let changed = writer.publish_publication(admission, &id, staged.manifest, None, None,
+            DecisionVisibility::unrestricted()).await.unwrap();
+        assert_eq!(changed.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict)));
+        assert_eq!(writer.head().cut().basis, original.basis);
+        assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
+    }
+
+    #[tokio::test]
     async fn staged_parts_survive_writer_replay_and_abandon_has_no_row_effects() {
         use crate::test_support::{Cell, DATABASE};
         use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
