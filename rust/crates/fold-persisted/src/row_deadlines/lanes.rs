@@ -10,7 +10,7 @@ use rtdb_typed::{
 use rtdb_value::{coord::Version, error::Result, hash::Digest};
 use uuid::Uuid;
 
-use super::{DueTarget, RowDeadlineIndex, RowDeadlineTimer, cow_tree, invalid, prefix_keys, strictly_after};
+use super::{DueTarget, RowDeadlineIndex, RowDeadlineTimer, invalid, prefix_keys, strictly_after};
 
 const REACTION_LANES: u8 = 11;
 const REACTION_LANE_ORIGIN: u8 = 13;
@@ -42,7 +42,7 @@ impl RowDeadlineIndex<'_> {
     ) -> Result<Option<LaneProgress<WriterChangeCursor>>> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(None); };
         let key = progress_key(address);
-        let rows = cow_tree::scan(&self.pages, &root, key.clone()..strictly_after(key), self.memory).await?;
+        let rows = rtdb_cow_tree::scan(&self.pages, &root, key.clone()..strictly_after(key), self.memory).await?;
         let Some(row) = rows.first() else { return Ok(None); };
         let progress: LaneProgress<WriterChangeCursor> = decode_envelope(PROGRESS_FORMAT, &row.value)?;
         if !progress.validates(at) {
@@ -244,7 +244,7 @@ impl RowDeadlineIndex<'_> {
         let end = ReactionAddress::layout_prefix(entry.interest.id, layout.generation);
         let keys = RowRange { table: Some(&table), start: &start, end: Some(&end) }.fired_keys();
         let mut firings = Vec::new();
-        cow_tree::visit(&self.pages, &root, keys, &|_| true, self.memory, |row| {
+        rtdb_cow_tree::visit(&self.pages, &root, keys, &|_| true, self.memory, |row| {
             let (address, slots): (rtdb_history::row_deadline::RowAddress, Slots) =
                 decode_envelope(super::ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
             let event = slots.get(REACTION_PURPOSE).ok_or_else(|| invalid("A keyed wake is missing its reaction slot"))?.schedule().event_id;
@@ -260,7 +260,7 @@ impl RowDeadlineIndex<'_> {
         let prefix = progress_prefix(id);
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(roots); };
         let (start, end) = rtdb_value::index_key::prefix_range(prefix);
-        let rows = cow_tree::scan(&self.pages, &root, start..end, self.memory).await?;
+        let rows = rtdb_cow_tree::scan(&self.pages, &root, start..end, self.memory).await?;
         let slots = self.apply(roots.slots, Some(&root), rows.into_iter().map(|row| (row.key, None)).collect()).await?;
         Ok(RowDeadlineRoots { slots, ..roots })
     }
@@ -295,7 +295,7 @@ impl RowDeadlineIndex<'_> {
 
     async fn lane_origin(&self, roots: RowDeadlineRoots) -> Result<LaneOrigin> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(LaneOrigin::default()); };
-        let rows = cow_tree::scan(&self.pages, &root, prefix_keys(vec![REACTION_LANE_ORIGIN]), self.memory).await?;
+        let rows = rtdb_cow_tree::scan(&self.pages, &root, prefix_keys(vec![REACTION_LANE_ORIGIN]), self.memory).await?;
         rows.first().map(|row| decode_envelope(ORIGIN_FORMAT, &row.value)).transpose()
             .map(Option::unwrap_or_default)
     }
@@ -317,12 +317,12 @@ impl RowDeadlineIndex<'_> {
         let current = self.pages.root(roots.slots).await?;
         let mut edits = BTreeMap::new();
         if let Some(root) = &current {
-            for row in cow_tree::scan(&self.pages, root, range.clone(), self.memory).await? {
+            for row in rtdb_cow_tree::scan(&self.pages, root, range.clone(), self.memory).await? {
                 edits.insert(row.key, None);
             }
         }
         if let Some(root) = self.pages.root(historical.slots).await? {
-            for row in cow_tree::scan(&self.pages, &root, range, self.memory).await? {
+            for row in rtdb_cow_tree::scan(&self.pages, &root, range, self.memory).await? {
                 let progress: LaneProgress<WriterChangeCursor> = decode_envelope(PROGRESS_FORMAT, &row.value)?;
                 if !progress.validates(marker) { return Err(invalid("Invalid checkpointed reaction progress")); }
                 edits.insert(row.key, Some(row.value));

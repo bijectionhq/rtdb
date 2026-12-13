@@ -6,7 +6,7 @@ use rtdb_format::cow_page::{self, PageDescriptor, RootRef, Row};
 use rtdb_value::{error::{Anomaly, Result}, hash::Digest, unit_digest::{ProtectedUnits, UnitDigest}};
 use sha2::{Digest as _, Sha256};
 
-use crate::cow_tree::{self, AllocatedPageStore, Edit, NoSummary, PageReader};
+use rtdb_cow_tree::{AllocatedPageStore, Edit, NoSummary, PageReader};
 
 use super::{PartBody, StagingPartRef};
 
@@ -58,7 +58,7 @@ impl StagingPartRef {
         let edits = bytes.chunks(BODY_PAGE_BYTES).chain(bytes.is_empty().then_some(&[][..])).enumerate()
             .map(|(index, chunk)| Edit::Put(Row { key: (index as u64).to_be_bytes().to_vec(), value: chunk.to_vec() }))
             .collect();
-        let root = cow_tree::apply(pages, None, edits, &NoSummary, memory).await?
+        let root = rtdb_cow_tree::apply(pages, None, edits, &NoSummary, memory).await?
             .ok_or_else(|| invalid("A staged part has no body pages"))?;
         Ok(Self { body: PartBody::Tree(root), digest, body_bytes: bytes.len() as u64, units,
             unchanged_prefix: None, decision_fold_set: None, lease_until: None })
@@ -92,7 +92,7 @@ impl StagingPartRef {
         let mut remaining = usize::try_from(self.body_bytes).map_err(|_| invalid("A part body exceeds the address space"))?;
         let mut body = Vec::new();
         let mut index = 0u64;
-        cow_tree::visit_all(pages, root, memory, |row| {
+        rtdb_cow_tree::visit_all(pages, root, memory, |row| {
             if (index != 0 && remaining == 0) || row.key.as_slice() != index.to_be_bytes().as_slice()
                 || row.value.len() != remaining.min(BODY_PAGE_BYTES)
             {
@@ -136,7 +136,7 @@ fn invalid(message: &'static str) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cow_tree::PackedPageStore;
+    use rtdb_cow_tree::PackedPageStore;
 
     #[tokio::test]
     async fn staged_body_authenticates_the_complete_bounded_page_sequence() {
@@ -151,7 +151,7 @@ mod tests {
             let changed = StagingPartRef { body_bytes: reference.body_bytes + 1, ..reference.clone() };
             assert!(changed.open_body(&pages, &memory).await.is_err());
             let PartBody::Tree(root) = &reference.body else { panic!("clear staged body") };
-            let trailing = cow_tree::apply(&pages, Some(root), vec![Edit::Put(Row {
+            let trailing = rtdb_cow_tree::apply(&pages, Some(root), vec![Edit::Put(Row {
                 key: vec![255; 8], value: Vec::new(),
             })], &NoSummary, &memory).await.unwrap().unwrap();
             let changed = StagingPartRef { body: PartBody::Tree(trailing), ..reference };

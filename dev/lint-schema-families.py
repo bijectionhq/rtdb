@@ -10,7 +10,7 @@ Replaces `dev/lint-format-rows.py` (Pass B §3.3, owner ruling of 2026-12-07):
    self-referential `ANCESTORS` entry, and is registered in `host_inventory()` so writers admit it
    and election/fold enforce readability.
 3. No global `FORMAT_VERSION` / `MIN_READ_FORMAT_VERSION` / `FormatFloor` is reintroduced in
-   `format`, `fold-persisted`, `writer`, or `cell`.
+   `format`, `cow-tree`, `fold-persisted`, `writer`, or `cell`.
 """
 import argparse
 import re
@@ -136,7 +136,7 @@ def collect_inventory_types(root):
 
 def check_no_global_format_version(root):
     errors = []
-    banned_crates = ["format", "fold-persisted", "writer", "cell"]
+    banned_crates = ["format", "cow-tree", "fold-persisted", "writer", "cell"]
     for name in banned_crates:
         src_dir = root / "rust/crates" / name / "src"
         if not src_dir.is_dir():

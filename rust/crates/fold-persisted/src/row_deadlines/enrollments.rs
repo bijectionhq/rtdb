@@ -12,7 +12,7 @@ use rtdb_value::{
 };
 use uuid::Uuid;
 
-use super::{RowDeadlineIndex, cow_tree, invalid, prefix_keys, strictly_after};
+use super::{RowDeadlineIndex, invalid, prefix_keys, strictly_after};
 
 const BY_ID: u8 = 5;
 const BY_TABLE: u8 = 6;
@@ -28,7 +28,7 @@ impl RowDeadlineIndex<'_> {
     pub async fn reaction_interests(&self, roots: RowDeadlineRoots, table: &TableRef) -> Result<Vec<ReactionEnrollment>> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(Vec::new()); };
         let mut selected = Vec::new();
-        cow_tree::visit(&self.pages, &root, prefix_keys(table_key(table)), &|_| true, self.memory, |row| {
+        rtdb_cow_tree::visit(&self.pages, &root, prefix_keys(table_key(table)), &|_| true, self.memory, |row| {
             let id: Uuid = decode_envelope(ENROLLMENT_FORMAT, &row.value)?;
             if row.key != selection_key(table, id) {
                 return Err(invalid("The reaction selection differs from its address"));
@@ -62,7 +62,7 @@ impl RowDeadlineIndex<'_> {
     pub async fn reaction_enrollments(&self, roots: RowDeadlineRoots) -> Result<Vec<ReactionEnrollment>> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(Vec::new()); };
         let mut enrollments = Vec::new();
-        cow_tree::visit(&self.pages, &root, prefix_keys(vec![BY_ID]), &|_| true, self.memory, |row| {
+        rtdb_cow_tree::visit(&self.pages, &root, prefix_keys(vec![BY_ID]), &|_| true, self.memory, |row| {
             let enrollment: ReactionEnrollment = decode_envelope(ENROLLMENT_FORMAT, &row.value)?;
             if row.key != id_key(enrollment.interest.id) || enrollments.len() >= MAX_DATABASE_INTERESTS as usize {
                 return Err(invalid("The reaction registry differs from its admitted stock"));
@@ -176,7 +176,7 @@ impl RowDeadlineIndex<'_> {
             let (start, end) = rtdb_value::index_key::prefix_range(prefix);
             let stop = (!end.is_empty()).then_some(end.as_slice());
             let keys = RowRange { table: Some(&table), start: &start, end: stop }.fired_keys();
-            cow_tree::visit(&self.pages, &root, keys, &|_| true, self.memory, |row| {
+            rtdb_cow_tree::visit(&self.pages, &root, keys, &|_| true, self.memory, |row| {
                 let (address, state): (RowAddress, Slots) = decode_envelope(super::ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
                 if ReactionAddress::parts(&address.row_key).is_none_or(|(_, id)| id != enrollment.interest.id) {
                     return Err(invalid("The reaction slot differs from its enrollment key"));
@@ -194,13 +194,13 @@ impl RowDeadlineIndex<'_> {
         let stock_range = vec![BY_ID]..vec![DATABASE_STOCK + 1];
         let mut edits = BTreeMap::new();
         if let Some(base) = &base {
-            cow_tree::visit(&self.pages, base, stock_range.clone(), &|_| true, self.memory, |row| {
+            rtdb_cow_tree::visit(&self.pages, base, stock_range.clone(), &|_| true, self.memory, |row| {
                 edits.insert(row.key, None);
                 Ok(true)
             }).await?;
         }
         if let Some(at) = &at {
-            cow_tree::visit(&self.pages, at, stock_range, &|_| true, self.memory, |row| {
+            rtdb_cow_tree::visit(&self.pages, at, stock_range, &|_| true, self.memory, |row| {
                 edits.insert(row.key, Some(row.value));
                 Ok(true)
             }).await?;
@@ -220,7 +220,7 @@ impl RowDeadlineIndex<'_> {
 
     async fn reaction_value<T: serde::de::DeserializeOwned>(&self, root: Option<&RootRef>, key: Vec<u8>, format: u32) -> Result<Option<T>> {
         let Some(root) = root else { return Ok(None); };
-        let rows = cow_tree::scan(&self.pages, root, key.clone()..strictly_after(key), self.memory).await?;
+        let rows = rtdb_cow_tree::scan(&self.pages, root, key.clone()..strictly_after(key), self.memory).await?;
         rows.first().map(|row| decode_envelope(format, &row.value)).transpose()
     }
 

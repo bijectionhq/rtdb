@@ -13,7 +13,6 @@ pub const CANCELLED: Code = Code::new("rtdb.derived/cancelled", Kind::Interrupte
 pub const COMPOUND_INDEX_RANGE: Code = Code::new("rtdb/compound-index-range", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const CONSTRAINT_KEY: Code = Code::new("rtdb/constraint-key", Kind::Incorrect(IncorrectKind::Invalid));
 pub const CORRUPT_PAGE: Code = Code::new("rtdb.catalog/corrupt-page", Kind::Fault(FaultKind::CorruptObject));
-pub const COW_TREE_ERROR: Code = Code::new(rtdb_format::cow_page::COW_TREE_ERROR, Kind::Fault(FaultKind::Internal));
 pub const CROSS_SHARD: Code = Code::new("rtdb.shard/cross-shard", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const CUT_REGRESSED: Code = Code::new("rtdb.census/cut-regressed", Kind::Fault(FaultKind::Internal));
 pub const CUT_RETIRED: Code = Code::new(rtdb_value::error::CUT_RETIRED, Kind::NotFound(NotFoundKind::CutRetired));

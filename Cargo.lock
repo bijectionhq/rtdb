@@ -4227,6 +4227,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-cow-tree"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "parking_lot",
+ "rtdb-blob",
+ "rtdb-budget",
+ "rtdb-effects",
+ "rtdb-format",
+ "rtdb-seal",
+ "rtdb-unit-store",
+ "rtdb-value",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "rtdb-crypto"
 version = "0.1.0"
 dependencies = [
@@ -4523,6 +4541,7 @@ dependencies = [
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-columnar",
+ "rtdb-cow-tree",
  "rtdb-effects",
  "rtdb-fold-core",
  "rtdb-format",
@@ -5776,6 +5795,7 @@ dependencies = [
  "logkeeper-testkit",
  "rtdb-blob",
  "rtdb-budget",
+ "rtdb-cow-tree",
  "rtdb-effects",
  "rtdb-erasure",
  "rtdb-fold-core",

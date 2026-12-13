@@ -36,7 +36,7 @@ All new crates join the Index band of [the crate taxonomy](../README.md).
 
 | Crate | Path | Concept | Takes from `fold-persisted` | Depends on (split crates) | Lines |
 | --- | --- | --- | --- | --- | --- |
-| `rtdb-cow-tree` | `rust/crates/cow-tree` | Copy-on-write page tree traversal and editing over page reader and store ports | `cow_tree.rs` | none | ~1,000 |
+| `rtdb-cow-tree` | `rust/crates/cow-tree` | Copy-on-write page tree traversal and editing over page reader and store ports | Extracted to `cow-tree/src/lib.rs` | none | ~1,000 |
 | `rtdb-row-deadlines` | `rust/crates/row-deadlines` | Folded row-deadline slots, expiry timers and reaction lanes | `row_deadlines.rs`, `row_deadlines/` | cow-tree | ~2,900 |
 | `rtdb-erase-ledger` | `rust/crates/erase-ledger` | The durable erase ledger, masking marks, purge archive and bulk closures | `ledger/`, the `ExactMasking` trait | none | ~2,650 |
 | `rtdb-catalog` | `rust/crates/catalog` | The table and trie catalog model: table entries, publish records and decisions, the trie catalog, the table registry, write pressure, derived artefacts | `catalog/{publish, publish_record, publication (part), taint, unit_set, unit_filter, trie_catalog, registry, pressure, erasure_behind, extension, successors, page_view, tiered_publication}`, `derived/` without `kinds.rs`, `io/`, `TableOids`, `ForkCap` | cow-tree | ~6,600 |

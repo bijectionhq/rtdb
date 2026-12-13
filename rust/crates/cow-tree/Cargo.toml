@@ -1,0 +1,27 @@
+[package]
+name = "rtdb-cow-tree"
+description = "RTDB copy-on-write page tree: traversal and editing over page reader and store ports"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+bytes.workspace = true
+parking_lot.workspace = true
+rtdb-blob.workspace = true
+rtdb-budget.workspace = true
+rtdb-format.workspace = true
+rtdb-unit-store.workspace = true
+rtdb-value.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+rtdb-effects.workspace = true
+rtdb-seal.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

@@ -3786,10 +3786,10 @@ class ShellTests(unittest.TestCase):
     def test_an_expiry_page_cannot_enumerate_places_without_fired_deadlines(self):
         self.check_rejected_replacements(
             "automatic-expiry", "the expiry page seeks only the owner time index through the witnessed deadline (R69)",
-            "cow_tree::visit(&self.pages, &root, start..end,",
-            ("cow_tree::visit(&self.pages, &root, vec![AUTOMATIC_BY_ROW]..vec![AUTOMATIC_BY_ROW + 1],",
-             "cow_tree::visit(&self.pages, &root, vec![AUTOMATIC_BY_TIME]..vec![AUTOMATIC_BY_TIME + 1],",
-             "cow_tree::visit(&self.pages, &root, vec![AUTOMATIC_BY_TIME]..end,"),
+            "rtdb_cow_tree::visit(&self.pages, &root, start..end,",
+            ("rtdb_cow_tree::visit(&self.pages, &root, vec![AUTOMATIC_BY_ROW]..vec![AUTOMATIC_BY_ROW + 1],",
+             "rtdb_cow_tree::visit(&self.pages, &root, vec![AUTOMATIC_BY_TIME]..vec![AUTOMATIC_BY_TIME + 1],",
+             "rtdb_cow_tree::visit(&self.pages, &root, vec![AUTOMATIC_BY_TIME]..end,"),
         )
         self.check_rejected_replacements(
             "automatic-expiry", "the expiry page stops at its nominated row limit (R69)",
@@ -10471,8 +10471,8 @@ class ShellTests(unittest.TestCase):
             ("a pass whose window found staging holding an erased unit leaves the erase owed and fails retryably, so its timer runs it again (SHARD-v2 R53, R37)",
              "return Err(Anomaly::from_code(crate::errors::ERASE_STAGING_HELD,", ("let _ = (crate::errors::ERASE_STAGING_HELD,",)),
             ("a staging hold intersects e's units (SHARD-v2 R53, R37): a root holds only where its ordered unit-custody index names a part under one of them",
-             "if !cow_tree::scan(pages, custody, range, memory).await?.is_empty() { return Ok(true); }",
-             ("if cow_tree::scan(pages, custody, range, memory).await?.is_empty() { return Ok(true); }",
+             "if !rtdb_cow_tree::scan(pages, custody, range, memory).await?.is_empty() { return Ok(true); }",
+             ("if rtdb_cow_tree::scan(pages, custody, range, memory).await?.is_empty() { return Ok(true); }",
               "if false { return Ok(true); }")),
             ("a staging hold intersects e's units (SHARD-v2 R53, R37): a root holds only where its ordered unit-custody index names a part under one of them",
              "let Some(custody) = self.unit_custody() else { return Ok(false); };",

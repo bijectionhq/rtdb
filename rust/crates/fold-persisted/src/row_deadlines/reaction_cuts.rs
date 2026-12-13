@@ -6,7 +6,7 @@ use rtdb_log::deadline::RowDeadlineRoots;
 use rtdb_store::register::{decode_envelope, encode_envelope};
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 
-use super::{RowDeadlineIndex, cow_tree, invalid, prefix_keys};
+use super::{RowDeadlineIndex, invalid, prefix_keys};
 
 const REACTION_CUT: u8 = 9;
 const FORMAT: u32 = 8;
@@ -48,7 +48,7 @@ impl RowDeadlineIndex<'_> {
     pub async fn reaction_cut(&self, roots: RowDeadlineRoots, at: Version) -> Result<Option<(Version, RowDeadlineRoots)>> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(None); };
         let mut selected = None;
-        cow_tree::visit(&self.pages, &root, cut_key(at)..vec![REACTION_CUT + 1], &|_| true, self.memory, |row| {
+        rtdb_cow_tree::visit(&self.pages, &root, cut_key(at)..vec![REACTION_CUT + 1], &|_| true, self.memory, |row| {
             let at = cut_version(&row.key)?;
             let slots = decode_envelope(FORMAT, &row.value)?;
             selected = Some((at, RowDeadlineRoots { slots, fired: None }));
@@ -60,7 +60,7 @@ impl RowDeadlineIndex<'_> {
     pub(super) async fn reaction_cut_roots(&self, roots: RowDeadlineRoots) -> Result<BTreeSet<[u8; 32]>> {
         let mut checkpoints = BTreeSet::new();
         if let Some(root) = self.pages.root(roots.slots).await? {
-            cow_tree::visit(&self.pages, &root, prefix_keys(vec![REACTION_CUT]), &|_| true, self.memory, |row| {
+            rtdb_cow_tree::visit(&self.pages, &root, prefix_keys(vec![REACTION_CUT]), &|_| true, self.memory, |row| {
                 let _ = cut_version(&row.key)?;
                 let slots: Option<[u8; 32]> = decode_envelope(FORMAT, &row.value)?;
                 checkpoints.extend(slots);

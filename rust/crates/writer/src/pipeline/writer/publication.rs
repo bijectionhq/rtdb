@@ -3,10 +3,8 @@ use std::{collections::BTreeSet, sync::Arc};
 use bytes::Bytes;
 use logkeeper_contract::Lsn;
 use rtdb_blob::key::ObjectKey;
-use rtdb_fold_persisted::{
-    cow_tree::{AllocatedPageStore, PageReader},
-    history::{StagingPageReader, StagingRoot, StagingRootEdit},
-};
+use rtdb_cow_tree::{AllocatedPageStore, PageReader};
+use rtdb_fold_persisted::history::{StagingPageReader, StagingRoot, StagingRootEdit};
 use rtdb_format::cow_page::{PageDescriptor, RootRef};
 use rtdb_unit_store::{
     allocation::ObjectAllocator,

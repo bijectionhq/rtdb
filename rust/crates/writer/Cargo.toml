@@ -30,6 +30,7 @@ bytes.workspace = true
 ciborium.workspace = true
 futures.workspace = true
 rtdb-fold-core.workspace = true
+rtdb-cow-tree.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-format.workspace = true
 rtdb-tx.workspace = true

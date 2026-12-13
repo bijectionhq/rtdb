@@ -1,3 +1,8 @@
+#![forbid(unsafe_code)]
+#![deny(clippy::disallowed_methods)]
+
+pub mod errors;
+
 use std::{
     collections::{BTreeMap, btree_map::Entry},
     future::Future,
@@ -10,7 +15,7 @@ use bytes::Bytes;
 use rtdb_blob::key::ObjectKey;
 use rtdb_value::object::PhysicalObjectName;
 use rtdb_format::cow_page::{
-    COW_TREE_ERROR, DecodedPage, Edge, LeafRows, MAX_FANOUT, MAX_LEAF_ROWS, MAX_PAGE_BYTES, Page,
+    DecodedPage, Edge, LeafRows, MAX_FANOUT, MAX_LEAF_ROWS, MAX_PAGE_BYTES, Page,
     PageDescriptor, RootRef, Row, decode_referenced, digest, encode,
 };
 use rtdb_unit_store::cache::BufferPool;
@@ -503,7 +508,7 @@ pub async fn reachable(store: &dyn PageReader, root: &RootRef) -> Result<Vec<Roo
     reachable_many(store, [root.clone()]).await
 }
 
-pub(crate) async fn reachable_many(store: &dyn PageReader, roots: impl IntoIterator<Item = RootRef>) -> Result<Vec<RootRef>> {
+pub async fn reachable_many(store: &dyn PageReader, roots: impl IntoIterator<Item = RootRef>) -> Result<Vec<RootRef>> {
     let mut visited = BTreeMap::new();
     let mut pending: Vec<_> = roots.into_iter().map(|root| (root, None)).collect();
     while let Some((reference, edge)) = pending.pop() {
@@ -527,17 +532,17 @@ pub(crate) async fn reachable_many(store: &dyn PageReader, roots: impl IntoItera
 }
 
 /// Depth-first reachability over one authenticated tree. Pending edges are bounded by the encoded height and fanout.
-pub(crate) struct ReachablePages {
+pub struct ReachablePages {
     root: Option<RootRef>,
     pending: Vec<Edge>,
 }
 
 impl ReachablePages {
-    pub(crate) fn new(root: &RootRef) -> Self {
+    pub fn new(root: &RootRef) -> Self {
         Self { root: Some(root.clone()), pending: Vec::new() }
     }
 
-    pub(crate) async fn next(&mut self, store: &dyn PageReader) -> Result<Option<(RootRef, Option<LeafRows>)>> {
+    pub async fn next(&mut self, store: &dyn PageReader) -> Result<Option<(RootRef, Option<LeafRows>)>> {
         let edge = self.pending.pop();
         let Some(root) = edge.as_ref().map(|edge| edge.root.clone()).or_else(|| self.root.take()) else {
             return Ok(None);

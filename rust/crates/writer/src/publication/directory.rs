@@ -4,8 +4,8 @@ use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, ops::Range, sync::
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_core::erasure::LedgerMark;
+use rtdb_cow_tree::{AllocatedPageStore, Edit, NoSummary};
 use rtdb_fold_persisted::{
-    cow_tree::{self, AllocatedPageStore, Edit, NoSummary},
     history::{DbHead, StagedFoldSet, StagedUnchangedPrefix, StagingDisposition, StagingPartRef, StagingRelease,
         StagingRoot, StagingRootEdit, unit_custody_key as custody_key},
     snapshot::Snapshot,
@@ -175,7 +175,7 @@ impl<'a> Directory<'a> {
         let prefix = release_prefix(&key, slot);
         let mut end = prefix.clone();
         end.extend_from_slice(&[u8::MAX; 9]);
-        let rows = cow_tree::scan(self.pages, ledger, prefix.clone()..end, self.memory).await?;
+        let rows = rtdb_cow_tree::scan(self.pages, ledger, prefix.clone()..end, self.memory).await?;
         for row in rows {
             let suffix = row.key.strip_prefix(prefix.as_slice())
                 .and_then(|bytes| <[u8; 8]>::try_from(bytes).ok())
@@ -207,7 +207,7 @@ impl<'a> Directory<'a> {
         }).collect();
         rows.sort_unstable_by(|left, right| left.key.cmp(&right.key));
         let edits = rows.into_iter().map(Edit::Put).collect();
-        cow_tree::apply(self.pages, root.release_ledger(), edits, &NoSummary, self.memory).await
+        rtdb_cow_tree::apply(self.pages, root.release_ledger(), edits, &NoSummary, self.memory).await
     }
 
     /// Retires a bounded prefix strictly below the durable History floor.
@@ -219,7 +219,7 @@ impl<'a> Directory<'a> {
         let Some(ledger) = root.release_ledger() else { return Ok(None); };
         if limit == 0 { return Ok(None); }
         let mut candidates = Vec::new();
-        cow_tree::visit(self.pages, ledger, vec![RELEASE_RETIREMENT]..release_retirement_key(floor, &[]),
+        rtdb_cow_tree::visit(self.pages, ledger, vec![RELEASE_RETIREMENT]..release_retirement_key(floor, &[]),
             &|_| true, self.memory, |row| {
                 candidates.push(row);
                 Ok(candidates.len() < limit)
@@ -238,7 +238,7 @@ impl<'a> Directory<'a> {
         if retired_keys.is_empty() { return Ok(None); }
         retired_keys.sort_unstable();
         let edits = retired_keys.into_iter().map(Edit::Delete).collect();
-        let ledger = cow_tree::apply(self.pages, Some(ledger), edits, &NoSummary, self.memory).await?;
+        let ledger = rtdb_cow_tree::apply(self.pages, Some(ledger), edits, &NoSummary, self.memory).await?;
         Ok(Some(StagingRootEdit::new(root.clone(), root.clone().with_releases(ledger))))
     }
 
@@ -248,7 +248,7 @@ impl<'a> Directory<'a> {
         let key = primary.get(1..33).ok_or_else(invalid_address)?;
         let mut end = primary.to_vec();
         end.push(0);
-        let rows = cow_tree::scan(self.pages, ledger, primary.to_vec()..end, self.memory).await?;
+        let rows = rtdb_cow_tree::scan(self.pages, ledger, primary.to_vec()..end, self.memory).await?;
         let [row] = rows.as_slice() else { return Err(invalid_address()); };
         let release = StagingRelease::decode(&row.value)?;
         if !index.value.is_empty() || row.key != release_key(key, release)
@@ -341,7 +341,7 @@ impl<'a> Directory<'a> {
         let Some(directory) = root.directory() else { return Ok(BTreeMap::new()); };
         let range = keyed_range(key);
         let prefix = range.start.clone();
-        let entries = cow_tree::scan(self.pages, directory, range, self.memory).await?;
+        let entries = rtdb_cow_tree::scan(self.pages, directory, range, self.memory).await?;
         entries.into_iter().map(|row| {
             if !row.key.starts_with(&prefix) { return Err(invalid("A staged part key is outside its publication")); }
             let address = parse_entry(&row.key)?;
@@ -390,7 +390,7 @@ impl<'a> Directory<'a> {
         &self, root: &StagingRoot, marker: u64, cap: u64, decided_at: Timestamp,
     ) -> Result<Option<StagingRootEdit>> {
         let Some(directory) = root.directory() else { return Ok(None); };
-        let rows = cow_tree::scan(self.pages, directory, Vec::new()..vec![u8::MAX; 33], self.memory).await?;
+        let rows = rtdb_cow_tree::scan(self.pages, directory, Vec::new()..vec![u8::MAX; 33], self.memory).await?;
         let mut manifests = BTreeMap::<Vec<u8>, BTreeMap<PartKey, StagingPartRef>>::new();
         let mut affected = BTreeMap::new();
         for row in rows {
@@ -420,7 +420,7 @@ impl<'a> Directory<'a> {
         let prefix = custody_key(unit, &[]);
         let mut end = unit.0.to_vec();
         end.push(1);
-        let rows = cow_tree::scan(self.pages, custody, prefix.clone()..end, self.memory).await?;
+        let rows = rtdb_cow_tree::scan(self.pages, custody, prefix.clone()..end, self.memory).await?;
         rows.into_iter().map(|row| {
             let address = row.key.strip_prefix(prefix.as_slice())
                 .filter(|address| !address.is_empty() && row.value.is_empty())
@@ -432,8 +432,8 @@ impl<'a> Directory<'a> {
     async fn edit(
         &self, root: &StagingRoot, edits: Vec<Edit>, custody_edits: Vec<Edit>, charge: u64, releases: Option<RootRef>,
     ) -> Result<StagingRootEdit> {
-        let directory = cow_tree::apply(self.pages, root.directory(), edits, &NoSummary, self.memory).await?;
-        let custody = cow_tree::apply(self.pages, root.unit_custody(), custody_edits, &NoSummary, self.memory).await?;
+        let directory = rtdb_cow_tree::apply(self.pages, root.directory(), edits, &NoSummary, self.memory).await?;
+        let custody = rtdb_cow_tree::apply(self.pages, root.unit_custody(), custody_edits, &NoSummary, self.memory).await?;
         let next = StagingRoot::new(directory, charge, releases, custody)?;
         Ok(StagingRootEdit::new(root.clone(), next))
     }
@@ -442,7 +442,7 @@ impl<'a> Directory<'a> {
         let Some(directory) = root.directory() else { return Ok(None); };
         let mut end = key.to_vec();
         end.push(0);
-        let rows = cow_tree::scan(self.pages, directory, key.to_vec()..end, self.memory).await?;
+        let rows = rtdb_cow_tree::scan(self.pages, directory, key.to_vec()..end, self.memory).await?;
         rows.first().map(|row| StagingPartRef::decode(&row.value)).transpose()
     }
 
@@ -592,7 +592,7 @@ fn invalid(message: &'static str) -> Anomaly {
 mod tests {
     use super::*;
     use rtdb_blob::key::ObjectKey;
-    use rtdb_fold_persisted::cow_tree::PackedPageStore;
+    use rtdb_cow_tree::PackedPageStore;
     use rtdb_value::{cell::Cell, coord::{DatabaseId, LogId}};
 
     fn with_staging(root: &StagingRoot) -> DbHead {
@@ -626,7 +626,7 @@ mod tests {
             let memory = &memory;
             async move {
                 let ledger = root.release_ledger().unwrap();
-                let rows = cow_tree::scan(pages, ledger, vec![0]..vec![RELEASE_RETIREMENT + 1], memory).await.unwrap();
+                let rows = rtdb_cow_tree::scan(pages, ledger, vec![0]..vec![RELEASE_RETIREMENT + 1], memory).await.unwrap();
                 let actual = rows.into_iter().map(|row| row.key).collect::<BTreeSet<_>>();
                 let expected: BTreeSet<_> = remaining.into_iter().flat_map(|position| {
                     let (primary, index) = lookup(position);

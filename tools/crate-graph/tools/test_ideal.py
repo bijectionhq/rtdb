@@ -148,14 +148,17 @@ class Architecture(unittest.TestCase):
     def test_each_forbidden_edge_fires_under_every_dependency_kind(self):
         self.assertEqual(set(ideal.FORBIDDEN), {
             ('rtdb-adapter-server', 'rtdb-session'),
+            ('rtdb-flight-sql', 'rtdb-cow-tree'),
             ('rtdb-flight-sql', 'rtdb-fold-persisted'),
             ('rtdb-flight-sql', 'rtdb-store'),
+            ('rtdb-native-api', 'rtdb-cow-tree'),
             ('rtdb-native-api', 'rtdb-fold-persisted'),
             ('rtdb-native-api', 'rtdb-store'),
             ('rtdb-ordered-index', 'rtdb-store'),
             ('rtdb-ordered-index', 'tokio'),
             ('rtdb-session', 'rtdb-cell'),
             ('rtdb-session', 'rtdb-fold-core'),
+            ('rtdb-session', 'rtdb-cow-tree'),
             ('rtdb-session', 'rtdb-fold-persisted'),
             ('rtdb-session', 'rtdb-store'),
             ('rtdb-session', 'rtdb-writer'),

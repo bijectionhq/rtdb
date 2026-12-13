@@ -1,0 +1,3 @@
+= rtdb-cow-tree
+
+Owns traversal and editing of copy-on-write page trees over page reader and store ports.

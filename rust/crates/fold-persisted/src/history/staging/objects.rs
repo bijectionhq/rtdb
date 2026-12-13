@@ -9,7 +9,7 @@ use rtdb_store::ObjectRead;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::error::Result;
 
-use crate::cow_tree::{self, PageReader, ReachablePages};
+use rtdb_cow_tree::{PageReader, ReachablePages};
 
 use super::{PartBody, StagingPartRef, StagingRoot};
 
@@ -71,7 +71,7 @@ impl StagingRoot {
                 end.push(1);
                 end
             };
-            if !cow_tree::scan(pages, custody, range, memory).await?.is_empty() { return Ok(true); }
+            if !rtdb_cow_tree::scan(pages, custody, range, memory).await?.is_empty() { return Ok(true); }
         }
         Ok(false)
     }
@@ -124,7 +124,7 @@ impl StagingPartRef {
     /// Allocations kept by this part. Protected payload pages can already be punctured.
     pub async fn reachable_pages(&self, pages: &dyn PageReader) -> Result<Vec<RootRef>> {
         match &self.body {
-            PartBody::Tree(root) => cow_tree::reachable(pages, root).await,
+            PartBody::Tree(root) => rtdb_cow_tree::reachable(pages, root).await,
             PartBody::Protected(chunks) => Ok(chunks.clone()),
         }
     }
@@ -145,7 +145,7 @@ where F: Future<Output = Result<bool>> + Send,
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cow_tree::{Edit, NoSummary, PackedPageStore};
+    use rtdb_cow_tree::{Edit, NoSummary, PackedPageStore};
     use rtdb_format::cow_page::Row;
 
     struct DirectoryOnly<'a> {
@@ -172,10 +172,10 @@ mod tests {
         let part = StagingPartRef::store_body(
             &pages, &memory, body, StagingPartRef::digest_body(body), BTreeSet::new(),
         ).await.unwrap();
-        let directory = cow_tree::apply(
+        let directory = rtdb_cow_tree::apply(
             &pages, None, vec![Edit::Put(Row { key: vec![1], value: part.encode() })], &NoSummary, &memory,
         ).await.unwrap().unwrap();
-        let custody = cow_tree::apply(
+        let custody = rtdb_cow_tree::apply(
             &pages, None, vec![Edit::Put(Row { key: vec![2], value: vec![3] })], &NoSummary, &memory,
         ).await.unwrap().unwrap();
         let key = ObjectKey::new(custody.object_key()).unwrap();
@@ -197,7 +197,7 @@ mod tests {
         let part = StagingPartRef::store_body(
             &pages, &memory, body, StagingPartRef::digest_body(body), BTreeSet::new(),
         ).await.unwrap();
-        let directory = cow_tree::apply(
+        let directory = rtdb_cow_tree::apply(
             &pages, None, vec![Edit::Put(Row { key: vec![1], value: part.encode() })], &NoSummary, &memory,
         ).await.unwrap().unwrap();
         let key = ObjectKey::new(directory.object_key()).unwrap();

@@ -26,6 +26,7 @@ stacker = "0.1.25"
 rtdb-adapter-api = { path = "rust/crates/adapter-api" }
 rtdb-adapter-server = { path = "rust/crates/adapter-server" }
 rtdb-auth = { path = "rust/crates/auth" }
+rtdb-cow-tree = { path = "rust/crates/cow-tree" }
 rtdb-fold-core = { path = "rust/crates/fold-core" }
 rtdb-fold-persisted = { path = "rust/crates/fold-persisted" }
 rtdb-value = { path = "rust/crates/value" }
