@@ -118,14 +118,24 @@ impl UnitKeyrings {
     pub async fn settle_recovery_closure(&self, database: [u8; 16], position: u64, digest: [u8; 32]) -> Result<()> {
         let path = format!("erase-closures/v1/{}/{position:016x}", hex(&database));
         let key = ObjectKey::new(path.clone())?;
-        let settled = self.lineages.home().commit(&path, keyhome::Change::Create(&digest))
-            .await.map_err(|error| key_error(&key, error))?;
-        match settled.held {
-            keyhome::Held::Live(held) if held.payload() == digest.as_slice() => Ok(()),
-            keyhome::Held::Live(_) => Err(Error::ConflictingObject(key.to_string())),
-            keyhome::Held::Retired => Err(key_error(&key, keyhome::Error::Punctured)),
-            keyhome::Held::Absent => Err(Error::Remote { key: key.to_string(), message: "The closure was not settled".into() }),
+        let home = self.lineages.home();
+        let held = home.settle(&path).await.map_err(|error| key_error(&key, error))?;
+        let held = if let Some(held) = held {
+            held
+        } else {
+            match home.write(&path, None, &digest).await {
+                Ok(()) => return Ok(()),
+                Err(keyhome::Error::Conflict) => {
+                    home.settle(&path).await.map_err(|error| key_error(&key, error))?
+                        .ok_or_else(|| Error::Remote { key: key.to_string(), message: "The closure was not settled".into() })?
+                }
+                Err(error) => return Err(key_error(&key, error)),
+            }
+        };
+        if held.payload() != digest.as_slice() {
+            return Err(Error::ConflictingObject(key.to_string()));
         }
+        Ok(())
     }
 
     /// The keyring `seal` names, and the end of its lease on the lease clock: the copy read within [`L_KEY`], else one

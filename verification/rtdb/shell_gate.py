@@ -8157,6 +8157,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("placed-erase-receipt", law, original, (replacement,))
 
+    def test_erase_entry_publishes_all_original_closure_names(self):
+        law = "the entry supplies its original page names for key publication"
+        for original, replacement in (
+            ("keys.push(page_key(domain, issuer, position, table, page)?);",
+             "keys.push(page_key(domain, issuer, position, table, 0)?);"),
+            ("keys.extend(objects.keys(units, excluded).await?);", ""),
+            (".for_publisher(publisher).keys(units, set).await?", ".keys(units, set).await?"),
+            ("units.publish_erase_closure(keys).await?;", "units.publish_erase_closure(keys).await.ok();"),
+        ):
+            self.check_rejected_replacements("placed-erase-receipt", law, original, (replacement,))
+
     def test_erase_status_requires_publication_of_the_issuer_and_member_entries(self):
         shell = "placed-erase-receipt"
         for law, original, replacements in (
@@ -20761,6 +20772,9 @@ class ShellTests(unittest.TestCase):
             ("a fresh lost head waits on the release marker",
              "return match self.release_lost(lost).await {",
              "return match Ok(Collected::default()) {"),
+            ("a fresh lost head waits on the release marker",
+             "if matches!(head.value, Head::Hot { .. } | Head::Cold(_)) {",
+             "if true {"),
             ("a fresh lost head waits on the release marker",
              ")) => Ok(Collected { deleted: 0, pending: 1 }),\n                Err(error) => Err(error.into_anomaly(log.database())),",
              ")) => self.collect_after_head(log.database(), false, Some(head), Some(log)).await,\n"
