@@ -221,13 +221,6 @@ mod tests {
                        "restorable": {"from_micros": 2, "through_micros": 3}},
         }));
     }
-}
-
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
     #[test]
     fn declare_loss_accepts_present_zero_and_rejects_the_retired_object() {
         let request = r#"{"operation":"declare_loss","name":"orders","keepers":[],"terminated":[],"statement":"","confirmed":true"#;
