@@ -113,12 +113,14 @@ impl ClosedFixture {
                 SignedPosition::sign(&identities.issue(member.keeper, member.zone.clone()), segment.id, PositionState::Fenced, end, chain, 1_000, [0; 32]).unwrap()
             }).collect(),
         };
+        let predecessor = Predecessor::Segment {
+            id: segment.id, base: genesis.base, end, members: genesis.members.clone(), chain,
+            seal: Some(seal), fence, checkpoint: None,
+        };
         let successor = SegmentRef::new(SegmentGenesis {
             base: Lsn(end.0 + 1),
-            predecessor: Predecessor::Segment {
-                id: segment.id, base: genesis.base, end, members: genesis.members.clone(), chain,
-                seal: Some(seal), fence, checkpoint: None,
-            },
+            time_floor: predecessor.time_floor(),
+            predecessor,
             nonce: 2,
             ..genesis
         });
