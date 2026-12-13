@@ -13,9 +13,8 @@ use rtdb_value::labels::{Visibility};
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 
 use super::{array, invalid, narrow, proto, required, table_of, table_ref, unboxed};
-use rtdb_typed::bound::RuntimeBound;
 use rtdb_typed::submit::{BoundGroup, ExpiredEvent, AdmittedBoundFit, UniqueCondition, UniqueGroup};
-use rtdb_typed::submit::{SystemOrigin, AddResult, Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, DeleteValidTime, EraseUnits, Guard, HistoryWindow, Hold, HoldAt, Instant, Key, Lineage, Mutation, PutRow, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
+use rtdb_typed::submit::{AddResult, Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, DeleteValidTime, EraseUnits, Guard, HistoryWindow, Hold, HoldAt, Instant, Key, Lineage, Mutation, PutRow, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
 use rtdb_index::total::Overflow;
 use rtdb_typed::filter::{IndexedMembership, MembershipInterval, MembershipIntervalSet, MembershipRegistry, MembershipSelector, PlaceSetSelector, PlaceSetUnion};
 use rtdb_typed::{filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, Row, StageLease, StagedIndex, TableDef, TableName, ValidTime, Value}};
@@ -1038,7 +1037,6 @@ fn mutation(mutation: &Mutation) -> proto::Mutation {
                 table: Some(table(&entry.table)), key: Some(entry.key.clone()), expires: Some(entry.expires),
             }).collect(),
         }),
-        Mutation::MoveBounds(origin) => Kind::MoveBounds(move_bounds(origin)),
         Mutation::RequireUnique(condition) => Kind::RequireUnique(unique(condition)),
         Mutation::AddOwnerCounter(add) => Kind::AddOwnerCounter(rtdb_fold_persisted::history::encode_owner_counter_add(add)),
         Mutation::SettleOwnerCounter(settlement) => Kind::SettleOwnerCounter(
@@ -1141,7 +1139,6 @@ fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
         }),
         Kind::RowDeadline(edit) => Mutation::RowDeadline(row_deadline_edit_of(edit)?),
         Kind::Reaction(edit) => Mutation::Reaction(reaction_of(edit)?),
-        Kind::MoveBounds(moved) => Mutation::MoveBounds(move_bounds_of(moved)?),
         Kind::RequireUnique(condition) => Mutation::RequireUnique(unique_of(condition)?),
         Kind::AddOwnerCounter(add) => Mutation::AddOwnerCounter(rtdb_fold_persisted::history::decode_owner_counter_add(add)?),
         Kind::SettleOwnerCounter(settlement) => Mutation::SettleOwnerCounter(
@@ -1156,55 +1153,6 @@ fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
     })
 }
 
-
-/// The wire number of a runtime bound: its position in [`RuntimeBound::ALL`], which only appends.
-fn runtime_bound(bound: RuntimeBound) -> u32 {
-    match bound {
-        RuntimeBound::UnpublishedBytes => 0,
-    }
-}
-
-fn runtime_bound_of(bound: Option<u32>) -> Result<RuntimeBound> {
-    match required(bound, "a runtime bound")? {
-        0 => Ok(RuntimeBound::UnpublishedBytes),
-        other => Err(invalid(format!("A system movement names runtime bound {other}, which this build does not know"))),
-    }
-}
-
-fn move_bounds(origin: &SystemOrigin) -> proto::mutation::MoveBounds {
-    use proto::mutation::move_bounds::{EscrowBorrow, Fold, Origin, Reclaim};
-    let origin = match origin {
-        SystemOrigin::EscrowBorrow { bound, max, owner, held, need } => Origin::EscrowBorrow(EscrowBorrow {
-            bound: Some(runtime_bound(*bound)), max: Some(*max), owner: Some(*owner), held: Some(*held), need: Some(*need),
-        }),
-        SystemOrigin::Reclaim { bound, max, owner, held } => Origin::Reclaim(Reclaim {
-            bound: Some(runtime_bound(*bound)), max: Some(*max), owner: Some(*owner), held: Some(*held),
-        }),
-        SystemOrigin::Fold { from, to, bounds } => Origin::Fold(Fold {
-            from: Some(*from), to: Some(*to), bounds: bounds.iter().map(|id| id.to_vec()).collect(),
-        }),
-    };
-    proto::mutation::MoveBounds { origin: Some(origin) }
-}
-
-fn move_bounds_of(moved: proto::mutation::MoveBounds) -> Result<SystemOrigin> {
-    use proto::mutation::move_bounds::Origin;
-    Ok(match required(moved.origin, "a system movement's origin")? {
-        Origin::EscrowBorrow(borrow) => SystemOrigin::EscrowBorrow {
-            bound: runtime_bound_of(borrow.bound)?, max: required(borrow.max, "a bound's maximum")?,
-            owner: required(borrow.owner, "a block's owner")?, held: required(borrow.held, "what an owner holds")?,
-            need: required(borrow.need, "what a borrow needs")?,
-        },
-        Origin::Reclaim(reclaim) => SystemOrigin::Reclaim {
-            bound: runtime_bound_of(reclaim.bound)?, max: required(reclaim.max, "a bound's maximum")?,
-            owner: required(reclaim.owner, "a block's owner")?, held: required(reclaim.held, "what an owner holds")?,
-        },
-        Origin::Fold(fold) => SystemOrigin::Fold {
-            from: required(fold.from, "a fold's ended owner")?, to: required(fold.to, "a fold's receiver")?,
-            bounds: fold.bounds.into_iter().map(|id| array(id, "a bound's identity")).collect::<Result<_>>()?,
-        },
-    })
-}
 
 pub(crate) fn history_window(window: HistoryWindow) -> proto::HistoryWindow {
     use proto::history_window::{Between, Kind};
@@ -1763,6 +1711,13 @@ mod tests {
     use prost::Message;
 
     use super::*;
+
+    #[test]
+    fn a_retired_bound_movement_cannot_decode_as_a_mutation() {
+        let encoded = [0x5a, 2, 0x0a, 0];
+        let wire = proto::Mutation::decode(encoded.as_slice()).unwrap();
+        assert_eq!(mutation_of(wire).unwrap_err().code, crate::errors::INVALID_FAMILY_RECORD);
+    }
 
     #[test]
     fn a_place_set_range_preserves_its_tuple_bounds_and_valid_selector_in_the_outcome() {

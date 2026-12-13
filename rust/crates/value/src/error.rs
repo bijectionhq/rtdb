@@ -294,9 +294,6 @@ pub enum ConflictKind {
     GrantRootRotationStale,
         /// Home refused a shard's batch that missed its admission deadline; nothing of it was applied.
     ShardLate,
-        /// A shard writer refused a request whose place another shard or seat epoch owns now; nothing of it was applied
-    /// and the refusal carries the placement the caller resends by, once (SHARD-v2 R4).
-    ShardMoved,
     FenceValueChanged,
     FencesUnconfirmed,
     IncarnationChanged,
@@ -547,7 +544,6 @@ impl Kind {
                 | ConflictKind::GrantRootRotationStale
                 | ConflictKind::ShardLate
                 | ConflictKind::HoldGated
-                | ConflictKind::ShardMoved
                 | ConflictKind::FenceValueChanged
                 | ConflictKind::FencesUnconfirmed
                 | ConflictKind::IncarnationChanged
@@ -741,7 +737,6 @@ impl Kind {
             Self::Conflict(ConflictKind::LayoutGenerationStale) => "rtdb.reaction/layout-generation-stale",
             Self::Conflict(ConflictKind::ReactionFiringNotPending) => "rtdb.error/conflict-reaction-firing-not-pending",
             Self::Conflict(ConflictKind::GlobalChanged) => "rtdb/global-changed",
-            Self::Conflict(ConflictKind::ShardMoved) => "rtdb.error/conflict-shard-moved",
             Self::Busy(BusyKind::Busy) => "rtdb.error/busy",
             Self::Busy(BusyKind::ResourceExhausted) => "rtdb.error/busy-resource-exhausted",
             Self::Busy(BusyKind::StagingExhausted) => "rtdb.error/busy-staging-exhausted",
@@ -1357,7 +1352,6 @@ mod tests {
             (Kind::Conflict(ConflictKind::RowAbsent), Kind::Conflict(ConflictKind::Conflict)),
             (Kind::Conflict(ConflictKind::CapacityExceeded), Kind::Conflict(ConflictKind::Conflict)),
             (Kind::Conflict(ConflictKind::ShardLate), Kind::Conflict(ConflictKind::Conflict)),
-            (Kind::Conflict(ConflictKind::ShardMoved), Kind::Conflict(ConflictKind::Conflict)),
             (Kind::Forbidden(ForbiddenKind::NotOwner), Kind::Forbidden(ForbiddenKind::PermissionDenied)),
             (Kind::Busy(BusyKind::FlushPressure), Kind::Busy(BusyKind::Busy)),
             (Kind::Busy(BusyKind::LogFull), Kind::Busy(BusyKind::Busy)),

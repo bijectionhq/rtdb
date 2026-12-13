@@ -5186,6 +5186,15 @@ No shared descriptor source changed in S3E.
 - `n1-idle-floor` · The node installs the owner-time client and protocol independently of the placed extension moves to The node installs the owner-time client and protocol · `rust/crates/host/src/process.rs`
 - `owned-mask` · the N = 1 structural law refuses a root in the critical placed format, holding a merge, or reading a file masked (SHARD-v2 R60 P1 §8, BYTES) moves to the aligned baseline rejects composed merges and reads of masked files · `rust/crates/writer/src/pipeline/tests/differential.rs`
 - `owner-single-log` · MB5 Home owns every window below the first Place moves to MB5 Home owns every window on the single-log line · `rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs`
+
+| Wave 3 retirement law | Disposition |
+| --- | --- |
+| The shard runtime moves bounds alone under the system receipt scope, and that scope carries only a movement. | GONE BY DESIGN. The movement operation and receipt scope are retired. |
+| A recorded system movement touches only the escrow tables. | GONE BY DESIGN for the retired record. The commit judge still owns writes to native bound tables. |
+| Folding an ended shard owner's block deletes its row. | GONE BY DESIGN with owner movement. Native bounds still delete a definition's ended parent and every listed block in the same commit, as bound in `bound-judge`. |
+| No client wire carries standalone bound movement. | KEPT by removal of the operation and reservation of its private transaction tag. A decoded mutation still requires an admitted kind. |
+| An invalid archive owner hint refuses as shard movement. | GONE BY DESIGN for the retired outcome. MB5 keeps the owner and window checks with the existing certificate-invalid outcome. |
+
 - `page-successors` · the final owed set retains audit failures, lagging regional copies and unsettled retired shards moves to the final owed set retains failed, unfinished, recovery, retirement and staging work · `rust/crates/erasure/src/passes/erasure.rs`
 - `pin-floor` · a database's pinned floor is the lowest of its own pins and home's moves to the history floor keeps the oldest live pin and the reaction lane hold · `rust/crates/writer/src/pipeline/fork.rs`
 - `pool-due-move` · a move adopts only after staging every source database's dues moves to a move stages source timers and row deadlines before adopting · `rust/crates/cell/src/lifecycle/seats.rs`

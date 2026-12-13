@@ -17,7 +17,7 @@
       ],
       "require": {
         "SHARD-v2 \u00a79 Home completeness is capped at the captured durable head and opens its Exact frame": "let limit = through\\.min\\(home\\.cut\\(\\)\\.basis\\.version\\(\\)\\);[\\s\\S]*?let cut = single_log_page_cut\\(after, limit, partial\\)\\.ok_or_else\\(missing\\)\\?;\\s*let frame = self\\.home_certificate_frame\\(cut\\)\\.await\\?\\.ok_or_else\\(missing\\)\\?;[\\s\\S]*?first\\.filter\\(\\|\\(version, _\\)\\| \\*version == cut\\)\\.map\\(\\|\\(_, frame\\)\\| as_certificate_frame\\(frame\\)\\)",
-        "MB5 Home owns every window on the single-log line": "fn single_log_scope_owner\\([^\\n]*\\{\\s*if !CellRange::ALL\\.overlaps\\(window\\) \\|\\| hint\\.is_some_and\\(\\|hint\\| hint != HOME_OWNER\\) \\{\\s*return Err\\(Anomaly::from_code\\(SHARD_MOVED,[^\\n]*\\)\\);\\s*\\}\\s*Ok\\(HOME_OWNER\\)",
+        "MB5 Home owns every window on the single-log line": "fn single_log_scope_owner\\([^\\n]*\\{\\s*if !CellRange::ALL\\.overlaps\\(window\\) \\|\\| hint\\.is_some_and\\(\\|hint\\| hint != HOME_OWNER\\) \\{\\s*return Err\\(Invalid::Owners\\.anomaly\\(\\)\\);\\s*\\}\\s*Ok\\(HOME_OWNER\\)",
         "SHARD-v2 \u00a79 a partial cursor finishes the same commit before advancing": "fn single_log_page_cut\\([^\\n]*\\{\\s*if partial && after <= limit \\{ Some\\(after\\) \\} else \\{ \\(after < limit\\)\\.then_some\\(limit\\) \\}"
       }
     },

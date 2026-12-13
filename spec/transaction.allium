@@ -290,6 +290,8 @@ rule CommitTransaction {
 -- A denied Publish retains its staged parts for Abandon, and an exact retry returns the recorded denial even after those parts are released.
 -- A bound row the judge has not read re-plans the batch at the same view, so a commit-time refusal is the serial one.
 -- The bound rows (sys.bounds, sys.bound_blocks) are written by the commit judge alone.
+-- The judge derives these rows from the submitted operation and its predecessor.
+-- The retired transaction arm for standalone runtime bound movement is reserved and cannot supply a mutation kind.
 -- R95 orders any independently permitted native Exact transition with the refusal or selected alternative.
 -- That transition keeps committed spend, returns leased headroom and sets the parent to Exact.
 -- Exact credits pay parent debt before adding to free capacity.

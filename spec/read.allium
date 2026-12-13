@@ -1292,7 +1292,7 @@ surface ReadSurface {
 
 -- A single Home tile at epoch zero covers the whole cell space.
 -- An owner scope contains one table and one cell window.
--- A conflicting owner hint keeps the existing typed Moved refusal.
+-- A conflicting owner hint refuses with the typed certificate-invalid outcome before archive selection.
 -- The durable Home head bounds a complete page and an Exact Home frame authenticates the selected cut.
 -- A retained time witness lies at or below the page cut, after its applicable incarnation marker and outside undone intervals.
 -- A sealed idle Beacon may supply time when the applied prefix and a checkpoint cover it.

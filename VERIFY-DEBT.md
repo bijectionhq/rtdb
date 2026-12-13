@@ -6881,3 +6881,9 @@ Rust regressions and the new static mutation control are written and remain unru
 
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib resume_reports_the_installed_writer_epoch`.
 - Recheck `cargo test --locked -p rtdb-cell --lib resume_retires_writer_epoch_separately_from_head_version_and_seats_before_complete` and the real keeper suspension and Resume path in `logical_census_preserves_suspension_identity_totals_and_census_register_across_a_pool_move`.
+## Small-batch Wave 3 · standalone bound and shard movement retirement
+
+- Written and unrun: `cargo test --locked -p rtdb-tx --lib a_retired_bound_movement_cannot_decode_as_a_mutation`, `cargo test --locked -p rtdb-adapter-api --lib retired_shard_movement_is_refused_before_relay`, and `cargo test --locked -p rtdb-wire --lib a_retired_shard_movement_kind_decodes_as_unknown`.
+- Updated and unrun: `cargo test --locked -p rtdb-writer --lib single_log_owner_pages_use_home_and_finish_a_partial_commit_before_advancing` and `cargo test --locked -p rtdb-tx --lib adapter::tests::bounds`.
+- Run `test_retired_shard_movement_leaves_reserved_wire_numbers_and_bound_authority` during static mutation qualification.
+- Qualify the changed `TxBatch` schema identity and recapture any affected private record and public descriptor goldens.

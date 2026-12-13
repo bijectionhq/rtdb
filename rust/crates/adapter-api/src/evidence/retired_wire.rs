@@ -294,6 +294,13 @@ mod tests {
     }
 
     #[test]
+    fn retired_shard_movement_is_refused_before_relay() {
+        let mut refusal = Vec::new();
+        encode(127, &Vec::new(), &mut refusal);
+        assert_eq!(decode_refusal(&refusal).unwrap_err().code(), tonic::Code::InvalidArgument);
+    }
+
+    #[test]
     fn retired_keyed_topology_tags_are_refused_in_every_request_envelope() {
         let field = |tag, bytes: Vec<u8>| {
             let mut out = Vec::new();

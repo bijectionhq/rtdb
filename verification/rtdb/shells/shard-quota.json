@@ -12,14 +12,6 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/judge/bounds.rs"
-      ],
-      "require": {
-        "a fold deletes the ended owner's block row, so no block stays listed for a shard that no longer exists (SHARD-v2 R59)": "writes\\.push\\(Write::Delete\\s+\\{\\s+table:\\s+blocks,\\s+key:\\s+bound::block_key_of\\(id,\\s+from\\),\\s+valid:\\s+DeleteValidTime::All\\s+\\}\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/fold-persisted/src/catalog/pressure.rs"
       ],
       "forbid": {

@@ -1,29 +1,39 @@
 {
   "checks": [
     {
-      "paths": [
-        "rust/crates/typed/src/judge.rs"
-      ],
+      "paths": ["rust/crates/typed/src/judge.rs"],
       "require": {
-        "only the shard runtime moves escrowed bounds, alone in its submission under its own receipt scope (SHARD-v2 R59)": "if\\s+let\\s+Some\\(mutation\\)\\s+=\\s+submit\\.names_system\\(\\)\\s+&&\\s+\\(principal\\s+!=\\s+SYSTEM_PRINCIPAL\\s+\\|\\|\\s+submit\\.system_move\\(\\)\\.is_none\\(\\)\\)\\s+\\{\\s+return\\s+Err\\(Refusal::InvalidMutation",
-        "the system receipt scope carries a system movement and nothing else (SHARD-v2 R59)": "if\\s+principal\\s+==\\s+SYSTEM_PRINCIPAL\\s+&&\\s+submit\\.system_move\\(\\)\\.is_none\\(\\)\\s+\\{\\s+return\\s+Err\\(Refusal::InvalidMutation"
+        "only the commit judge can write a bound table": "if writes_bounds\\(op\\) \\{\\s*return Err\\(Refusal::InvalidMutation \\{ mutation \\}\\);\\s*\\}"
       }
     },
     {
-      "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs",
-        "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
-      ],
-      "require": {
-        "a recorded system Xact touches only the sys escrow tables (SHARD-v2 R59)": "adapter::Write::Put\\s+\\{\\s+table,\\s+\\.\\.\\s+\\}\\s+\\|\\s+adapter::Write::Delete\\s+\\{\\s+table,\\s+\\.\\.\\s+\\}\\s+=>\\s+rtdb_typed::bound::is_bound_table\\(table\\),\\s+_\\s+=>\\s+false,"
+      "paths": ["rust/crates/typed/src/**/*.rs", "rust/crates/tx/src/**/*.rs", "rust/crates/adapter-api/src/typed/**/*.rs"],
+      "forbid": {
+        "standalone system bound movement has no Rust entry point": "\\b(?:MoveBounds|SystemOrigin|SYSTEM_PRINCIPAL|system_move|names_system)\\b"
       }
     },
     {
-      "paths": [
-        "rust/crates/adapter-api/src/typed/submit.rs"
-      ],
+      "paths": ["rust/crates/tx/proto/outcome.proto"],
       "require": {
-        "no client wire carries a movement of escrowed bounds (SHARD-v2 R59)": "Mutation::MoveBounds\\(_\\)\\s+=>\\s+return\\s+Err\\(invalid\\("
+        "the retired system movement keeps its number and name reserved": "message Mutation \\{\\s*reserved 11;\\s*reserved \"move_bounds\";"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/family/typed.rs"],
+      "require": {
+        "a decoded mutation without an admitted kind is refused": "fn mutation_of\\(mutation: proto::Mutation\\) -> Result<Mutation> \\{\\s*use proto::mutation::Kind;\\s*let kind = required\\(mutation\\.kind, \"a mutation's kind\"\\)\\?;"
+      }
+    },
+    {
+      "paths": ["rust/proto/rtdb.data.v1.proto"],
+      "require": {
+        "the retired Data movement refusal keeps its number and name reserved": "message Refusal \\{[\\s\\S]*?reserved 125 to 128, 130 to 133;\\s*reserved \"slice_coordinate_malformed\", \"iid_collision\", \"shard_moved\","
+      }
+    },
+    {
+      "paths": ["rust/proto/rtdb.error.v1.proto"],
+      "require": {
+        "the retired error kind keeps its number and name reserved": "reserved 101;\\s*reserved \"ERROR_KIND_CONFLICT_SHARD_MOVED\";"
       }
     }
   ]

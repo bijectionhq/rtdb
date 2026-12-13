@@ -126,7 +126,6 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | ConflictKind::GrantRootRotationStale
             | ConflictKind::ShardLate
             | ConflictKind::HoldGated
-            | ConflictKind::ShardMoved
             | ConflictKind::RetryUnverifiable { .. } => SqlState("XX000"),
         },
         Kind::Busy(leaf) => match leaf {
@@ -287,7 +286,6 @@ mod tests {
             ConflictKind::PoolNotEmpty,
             ConflictKind::PoolClosed,
             ConflictKind::ShardLate,
-            ConflictKind::ShardMoved,
         ] {
             assert_eq!(sqlstate(&Kind::Conflict(leaf)), sqlstate(&Kind::Conflict(ConflictKind::Conflict)));
         }

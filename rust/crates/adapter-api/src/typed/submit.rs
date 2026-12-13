@@ -302,7 +302,6 @@ fn mutations_to_wire<'a>(
                 key: global_key(key)?.into(), value_digest: Bytes::copy_from_slice(value_digest),
             }),
             Mutation::Fence(write) => super::fences::mutation_to_wire(write),
-            Mutation::MoveBounds(_) => return Err(invalid("a movement of escrowed bounds is the shard runtime's system transaction")),
             Mutation::RequireUnique(condition) => Op::RequireUnique(unique_to_wire(condition)),
             Mutation::AddOwnerCounter(add) => Op::AddOwnerCounter(super::owner_counter::add_to_wire(add)),
             Mutation::SettleOwnerCounter(settlement) => Op::SettleOwnerCounter(super::owner_counter::settlement_to_wire(settlement)),

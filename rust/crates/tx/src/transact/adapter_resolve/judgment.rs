@@ -113,11 +113,6 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
     predecessor.global_through = Version(position.saturating_sub(1));
     let binding_locator = crate::typed::placer::Locator::new(view.head, typed_places);
     let fingerprint = |submit: &adapter::Submit| crate::adapter::ordered_fingerprint(adapter, submit);
-    // A batch whose bounds need rows the judge has not read re-plans at the same view (SHARD-v2 R59): the block, then the parent,
-    // then every other block for a reclaim at one cut, each judged over the whole batch again, so a commit-time refusal is the
-    // serial one. A row this view cannot reach lies at another shard, whose writer the decision must take part in.
-    let folding = *principal == rtdb_typed::submit::SYSTEM_PRINCIPAL
-        && matches!(submit.system_move(), Some(rtdb_typed::submit::SystemOrigin::Fold { .. }));
     let resolved = loop {
         match SubmitJudge::judge_at_with_fences(&predecessor, visibility, *principal, submit, now, fingerprint, assign,
             Some(Version(position)), adapter.work.as_ref(), || fence_gate.judge(view.meta(), &adapter.fences.claims)) {
@@ -129,9 +124,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
             Err(Refusal::BindingUnread { binding, carrier }) =>
                 predecessor.read_unit_binding(&binding, &carrier, &binding_locator, assigned.ok_or_else(invalid_record)?)?,
             Err(Refusal::BoundUnread { keys }) => {
-                if !predecessor.read_bound_rows(view, keys, folding)? {
-                    return Err(Anomaly::from_code(crate::errors::BOUND_ELSEWHERE, "A spend of an escrowed bound needs a row another shard holds"));
-                }
+                predecessor.read_bound_rows(view, keys)?;
             }
             Err(Refusal::UniqueUnread(reads)) => {
                 let counts = all_read(reads.into_iter().map(|read| {

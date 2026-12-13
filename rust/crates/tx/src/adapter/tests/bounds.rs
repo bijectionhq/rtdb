@@ -6,13 +6,13 @@ use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64};
 use rtdb_budget::escrow::bound::{BlockRow, BoundRow, LEASE_MICROS, Mode};
 use rtdb_index::total::Overflow;
 use rtdb_typed::{
-    bound::{self, BoundKey, RuntimeBound},
+    bound::{self, BoundKey},
     judge::{BatchOutcome, Resolution},
     model::{ColumnDef, ColumnType, Defined, IndexDef, IndexKind, Row, TableDef, TableName, TotalBound, ValidTime, Value},
     submit::{
         Alternative, BoundContributors, BoundCrossing, BoundDebit, BoundDebits, BoundDisposition, BoundGroup, BoundedAdd, BoundedAddGroup, Branch, Capacity, CapacityDisclosure, Condition, AdmittedBoundFit,
-        Mutation, PutRow, Refusal, SYSTEM_PRINCIPAL, Submit,
-        SubmitSite, SystemOrigin, Term, Write,
+        Mutation, PutRow, Refusal, Submit,
+        SubmitSite, Term, Write,
     },
 };
 
@@ -527,21 +527,6 @@ fn only_the_arm_a_condition_selects_is_judged_against_a_bound() {
     assert_eq!(denied(decide(&full, &request(1, within(b"a"), over()))), capacity(true, &[0], (0, 0)).at(SubmitSite::Alternative));
 }
 
-fn system(view: &View, origin: SystemOrigin) -> Result<Resolution, Refusal> {
-    let submit = Submit::system(super::DATABASE_ID.bytes(), vec![7; 32], origin);
-    super::decide_with_principal(view, SYSTEM_PRINCIPAL, &submit)
-}
-
-fn system_writes(view: &View, origin: SystemOrigin) -> Vec<Write> {
-    match system(view, origin) {
-        Ok(Resolution::Append(batch)) => match batch.into_outcome() {
-            BatchOutcome::Writes { writes, .. } => writes,
-            other => panic!("writes: {other:?}"),
-        },
-        other => panic!("an appended batch: {other:?}"),
-    }
-}
-
 #[test]
 fn a_bound_denial_attributes_the_net_overlay_and_condition_adds_separately() {
     let rows = [seat(b"a", 3), seat(b"b", 2)];
@@ -751,47 +736,6 @@ fn the_first_crossing_merges_every_owners_effects_by_submitted_ordinal() {
         capacity(false, &[0, 1], (1, 4)).at(SubmitSite::Primary),
         "the refused owner's own net is 3, under the room of 4: the crossing is the group's, at the second mutation",
     );
-}
-
-#[test]
-fn a_system_borrow_of_a_runtime_bound_writes_its_parent_and_block_alone() {
-    let borrow = SystemOrigin::EscrowBorrow { bound: RuntimeBound::UnpublishedBytes, max: 100, owner: 0, held: 0, need: 10 };
-    let writes = system_writes(&view(10, "", &[]), borrow);
-    assert!(writes.iter().all(|write| matches!(write, Write::Put { table, .. } if bound::is_bound_table(table))), "only the escrow's rows");
-    let (parent, blocks) = moved(&writes);
-    assert_eq!(parent.map(|parent| (parent.free, parent.granted(0))), Some((50, 50)));
-    assert_eq!((blocks[&0].spent, blocks[&0].headroom, blocks[&0].lease_until), (0, 50, ALIVE));
-    let over = SystemOrigin::EscrowBorrow { bound: RuntimeBound::UnpublishedBytes, max: 100, owner: 0, held: 95, need: 6 };
-    let runtime = RuntimeBound::UnpublishedBytes.key();
-    assert_eq!(system(&view(10, "", &[]), over).unwrap_err(), Capacity::refused(runtime.table, runtime.index, Vec::new(), true, false),
-        "95 held and 6 more exceed 100, and no other owner holds any headroom");
-}
-
-#[test]
-fn a_system_fold_moves_the_ended_owner_s_spent_to_the_receiver_and_deletes_its_block() {
-    let key = key(10, "");
-    let mut view = view(10, "", &[]);
-    with_parent(&mut view, &key, &BoundRow { mode: Mode::Lending, max: 10, free: 2, debt: 0, blocks: [(0, 3), (4, 5)].into(), asked: Default::default() });
-    with_block(&mut view, &key, 0, &BlockRow { spent: 3, headroom: 0, lease_until: ALIVE, lent_under: 10 });
-    with_block(&mut view, &key, 4, &BlockRow { spent: 2, headroom: 3, lease_until: ALIVE, lent_under: 10 });
-    let writes = system_writes(&view, SystemOrigin::Fold { from: 4, to: 0, bounds: vec![key.id()] });
-    let (parent, blocks) = moved(&writes);
-    let parent = parent.expect("the parent moved");
-    assert_eq!((parent.free, parent.granted(0), parent.granted(4)), (5, 5, 0), "the headroom went back, what was spent to the receiver");
-    assert!(parent.accounts().is_some_and(|accounts| accounts.conserved()));
-    assert_eq!(blocks[&0].spent, 5);
-    assert!(writes.iter().any(|write| matches!(write, Write::Delete { table, key: deleted, .. }
-        if *table == bound::bound_blocks_table().table && *deleted == key.block_key(4))), "no block stays listed for the ended owner");
-}
-
-#[test]
-fn a_movement_of_bounds_is_refused_to_a_client_and_beside_any_other_operation() {
-    let origin = SystemOrigin::Reclaim { bound: RuntimeBound::UnpublishedBytes, max: 10, owner: 0, held: 0 };
-    assert_eq!(decide(&view(10, "", &[]), &submit(vec![Mutation::MoveBounds(origin.clone())])).unwrap_err(),
-        Refusal::InvalidMutation { mutation: 0 });
-    let mixed = Submit { ops: vec![Mutation::MoveBounds(origin), put_seat(b"a", 1)], ..submit(Vec::new()) };
-    assert_eq!(super::decide_with_principal(&view(10, "", &[]), SYSTEM_PRINCIPAL, &mixed).unwrap_err(),
-        Refusal::InvalidMutation { mutation: 0 });
 }
 
 /// The bound rows a batch's writes delete, by table and storage key.

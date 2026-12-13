@@ -82,18 +82,6 @@ pub(in crate::transact) fn check_record(
     ) {
         return Err(invalid_record());
     }
-    // A system `Xact` (SHARD-v2 R59) is the shard runtime's, under its own receipt scope, and writes the escrow's rows alone.
-    let system = submit.names_system().is_some() || *principal == adapter::SYSTEM_PRINCIPAL;
-    if system && (
-        *principal != adapter::SYSTEM_PRINCIPAL
-        || submit.system_move().is_none()
-        || !matches!(frame.outcome(), BatchOutcome::Writes { writes, .. } if writes.iter().all(|write| match write {
-            adapter::Write::Put { table, .. } | adapter::Write::Delete { table, .. } => rtdb_typed::bound::is_bound_table(table),
-            _ => false,
-        }))
-    ) {
-        return Err(invalid_record());
-    }
     match frame.outcome() {
         BatchOutcome::Writes { branch, writes, adds: added, condition_adds, row_deadlines, cancelled, erasures, fit_denials, .. } => {
             let cut = Cut { basis: receipt.basis, system_time: receipt.system_time };

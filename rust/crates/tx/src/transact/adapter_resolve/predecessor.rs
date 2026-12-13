@@ -428,18 +428,17 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         Ok(())
     }
 
-    /// Reads the bound rows the judge asked for ([`Refusal::BoundUnread`]) at the same view, every one in this round, so the next
-    /// judgement runs over them. `false` where it read nothing new: a row that lies at another shard and that this view cannot reach.
-    pub(super) fn read_bound_rows(&mut self, view: &View<'_>, keys: Vec<(TableName, Vec<u8>)>, folding: bool) -> Result<bool> {
+    /// Read the judge's missing bound rows at the same predecessor. Each round must add evidence.
+    pub(super) fn read_bound_rows(&mut self, view: &View<'_>, keys: Vec<(TableName, Vec<u8>)>) -> Result<()> {
         use rtdb_typed::bound;
 
         let fresh: Vec<(TableName, Vec<u8>)> = keys.into_iter().filter(|key| !self.rows.contains_key(key)).collect();
         if fresh.is_empty() {
-            return Ok(false);
+            return Err(invalid_record());
         }
         let read = all_read(fresh.into_iter().map(|(table, key)| {
             let defined = self.definitions.get(&table).ok_or_else(invalid_record)?;
-            if !folding && table == bound::bounds_table().table {
+            if table == bound::bounds_table().table {
                 let cell = crate::typed::placer::declared_cell(view.head, &table.table_ref(), &key);
                 if view.head.catalog().pending_merges().values().any(|moved| moved.holds(cell)) {
                     return Err(Anomaly::from_code(crate::errors::MERGE_FOLDING, "The bound parent is still being adopted by home"));
@@ -449,7 +448,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             Ok(((table, key), rows))
         }))?;
         self.rows.extend(read);
-        Ok(true)
+        Ok(())
     }
 }
 

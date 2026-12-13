@@ -164,7 +164,6 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
         Kind::Conflict(ConflictKind::LayoutGenerationStale) => ErrorKind::ConflictLayoutGenerationStale,
         Kind::Conflict(ConflictKind::ReactionFiringNotPending) => ErrorKind::ConflictReactionFiringNotPending,
         Kind::Conflict(ConflictKind::GlobalChanged) => ErrorKind::ConflictGlobalChanged,
-        Kind::Conflict(ConflictKind::ShardMoved) => ErrorKind::ConflictShardMoved,
         Kind::Busy(BusyKind::FlushPressure) => ErrorKind::BusyFlushPressure,
         Kind::Busy(BusyKind::LogFull) => ErrorKind::BusyLogFull,
         Kind::Busy(BusyKind::NeedReads) => ErrorKind::BusyNeedReads,
@@ -576,7 +575,6 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
         ErrorKind::ConflictLayoutGenerationStale => Kind::Conflict(ConflictKind::LayoutGenerationStale),
         ErrorKind::ConflictReactionFiringNotPending => Kind::Conflict(ConflictKind::ReactionFiringNotPending),
         ErrorKind::ConflictGlobalChanged => Kind::Conflict(ConflictKind::GlobalChanged),
-        ErrorKind::ConflictShardMoved => Kind::Conflict(ConflictKind::ShardMoved),
         ErrorKind::RouteGone => Kind::Route(NativeRoute::Gone),
         // A Moved kind without its pool is malformed, read like an unknown kind.
         ErrorKind::RouteMoved => match wire.route.as_ref().and_then(|r| r.refusal.as_ref()) {
@@ -652,6 +650,12 @@ pub fn encode_code(code: Code, message: impl Into<String>) -> Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_retired_shard_movement_kind_decodes_as_unknown() {
+        let wire = Error { kind: 101, ..Default::default() };
+        assert_eq!(decode_anomaly(&wire).kind, Kind::Fault(FaultKind::Internal));
+    }
 
     #[test]
     fn retained_release_unverifiable_round_trips_its_position() {
@@ -900,7 +904,6 @@ mod tests {
             (Kind::Conflict(ConflictKind::HoldGated), ErrorKind::ConflictHoldGated),
             (Kind::Conflict(ConflictKind::GlobalChanged), ErrorKind::ConflictGlobalChanged),
             (Kind::Conflict(ConflictKind::ReactionFiringNotPending), ErrorKind::ConflictReactionFiringNotPending),
-            (Kind::Conflict(ConflictKind::ShardMoved), ErrorKind::ConflictShardMoved),
             (Kind::Forbidden(ForbiddenKind::NotOwner), ErrorKind::ForbiddenNotOwner),
             (Kind::Forbidden(ForbiddenKind::GrantRootRotationNotAuthorized), ErrorKind::ForbiddenGrantRootRotationNotAuthorized),
             (Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable), ErrorKind::ForbiddenProtectedRowUnreadable),

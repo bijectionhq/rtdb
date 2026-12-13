@@ -581,7 +581,11 @@ fn replay_requires_the_authored_placed_iid_for_a_bound_parent_put() -> Result<()
     let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
     let head = HeadState::empty(rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([7; 16]), &store,
         rtdb_fold_persisted::catalog::PageCache::new(memory), rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys());
-    let key = rtdb_typed::bound::RuntimeBound::UnpublishedBytes.key().parent_key();
+    let key = rtdb_typed::bound::BoundKey {
+        table: rtdb_typed::model::TableName::new("app", "seats").unwrap(),
+        index: "by_label".into(),
+        scope: Vec::new(),
+    }.parent_key();
     let table = rtdb_typed::bound::bounds_table().table.table_ref();
     let keys = head.snapshot().lineage_keys();
     let placed = crate::typed::placer::row_iid(keys, head.snapshot().placement(&table), &table, &key)?;

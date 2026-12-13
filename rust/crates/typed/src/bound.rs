@@ -80,33 +80,6 @@ pub fn is_bound_table(table: &TableName) -> bool {
     *table == bounds_table().table || *table == bound_blocks_table().table
 }
 
-/// A bound the shard runtime holds over a quantity no table declares (SHARD-v2 R59): volatile, its spends are admissions an owner
-/// makes in memory, and only the system `Xact`s that move its blocks ([`crate::submit::SystemOrigin`]) commit its rows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
-pub enum RuntimeBound {
-    /// The database's quota `U`: the bytes its writers hold unpublished.
-    UnpublishedBytes,
-}
-
-impl RuntimeBound {
-    /// Every runtime bound.
-    pub const ALL: [Self; 1] = [Self::UnpublishedBytes];
-
-    /// The bound's key: the runtime's own name under `sys`, one scope group.
-    pub fn key(self) -> BoundKey {
-        let index = match self {
-            Self::UnpublishedBytes => "unpublished_bytes",
-        };
-        BoundKey { table: table(RUNTIME_TABLE), index: index.to_owned(), scope: Vec::new() }
-    }
-
-    /// The runtime bound `key` names, `None` for a declared total's.
-    pub fn of(key: &BoundKey) -> Option<Self> { Self::ALL.into_iter().find(|bound| bound.key() == *key) }
-}
-
-/// The name runtime bounds are keyed under, in `sys`: no submission defines or writes a `sys` table.
-const RUNTIME_TABLE: &str = "runtime";
-
 /// How many leading bytes of a bound's identity name its table ([`table_prefix`]).
 const TABLE_PREFIX: usize = 16;
 
@@ -406,14 +379,6 @@ mod tests {
         assert_ne!(key().block_key(3), key().block_key(4), "each owner has its own block");
         assert_ne!(key().parent_key(), key().block_key(0));
         assert_eq!((block_owner_of_key(&key().block_key(3)), stored.key()), (Some(3), key().block_key(3)), "a block's key names the shard it lies at");
-    }
-
-    #[test]
-    fn a_runtime_bound_is_keyed_under_no_table_a_client_can_define() {
-        let runtime = RuntimeBound::UnpublishedBytes.key();
-        assert_eq!(RuntimeBound::of(&runtime), Some(RuntimeBound::UnpublishedBytes));
-        assert_eq!(runtime.table.schema, "sys");
-        assert_eq!(RuntimeBound::of(&key()), None);
     }
 
     #[test]

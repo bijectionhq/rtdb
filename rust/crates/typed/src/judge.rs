@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use {rtdb_value::hash::Digest, rtdb_value::coord::Version};
 use rtdb_value::{labels::DecisionVisibility, timestamp::Timestamp};
-use crate::submit::{erasure_id, AddResult, Alternative, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, SubmitSite, TableChanges, Term, VersionAt, Write, DeleteValidTime, ExpiryEntry, SWEEP_PRINCIPAL, SYSTEM_PRINCIPAL};
+use crate::submit::{erasure_id, AddResult, Alternative, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, SubmitSite, TableChanges, Term, VersionAt, Write, DeleteValidTime, ExpiryEntry, SWEEP_PRINCIPAL};
 use crate::generation_floor::GenerationFloors;
 use rtdb_index::total::Overflow;
 use crate::submit::{ExpiredEvent, SubmitWork, UniqueCondition, UniqueRead};
@@ -416,10 +416,6 @@ fn selected<'a, V: Predecessor>(view: &AtCommit<'_, V>, head: Head, submit: &'a 
     if let Some(entries) = submit.sweep_entries() {
         return Ok((Branch::Primary, sweep_expired(view, entries)?, &[]));
     }
-    // A system `Xact` (SHARD-v2 R59) moves the escrow's rows alone, decided over them at its commit.
-    if let Some(origin) = submit.system_move() {
-        return Ok((Branch::Primary, bounds::system(view, origin)?, &[]));
-    }
     let Some(alternative) = &submit.alternative else {
         return Ok((Branch::Primary, Vec::new(), &submit.ops));
     };
@@ -742,14 +738,14 @@ fn stage(
     Ok(Write::Define { def: committed.def.clone(), lineage, visibility: None, uncovered_fields: committed.uncovered_fields.clone() })
 }
 
-/// Whether `op` defines, drops or writes a table the escrowed bounds are held in ([`crate::bound`]).
+/// Whether `op` defines, drops or writes an internal bound table ([`crate::bound`]).
 fn writes_bounds(op: &Mutation) -> bool {
     let table = match op {
         Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } | Mutation::PrepareIndex { def, .. } => &def.table,
         Mutation::DropTable { table, .. } | Mutation::Put { table, .. } | Mutation::PutBound { table, .. }
         | Mutation::Delete { table, .. } | Mutation::Retract { table, .. } => table,
         Mutation::Add(add) => &add.table,
-        Mutation::Erase(_) | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::ExpireIndexStage(_) | Mutation::MoveBounds(_) | Mutation::RequireUnique(_) | Mutation::Observe(_) | Mutation::Reaction(_)
+        Mutation::Erase(_) | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::ExpireIndexStage(_) | Mutation::RequireUnique(_) | Mutation::Observe(_) | Mutation::Reaction(_)
         | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => return false,
     };
     crate::bound::is_bound_table(table)
@@ -1302,7 +1298,7 @@ fn materialize<'v, V: Predecessor>(
                     return Err(Refusal::InvalidMutation { mutation });
                 }
             }
-            Mutation::SweepExpired(_) | Mutation::MoveBounds(_) =>
+            Mutation::SweepExpired(_) =>
                 return Err(Refusal::InvalidMutation { mutation }),
         }
         for write in emitted {
@@ -1357,10 +1353,10 @@ fn materialize<'v, V: Predecessor>(
     }
     let folded = folded_expiry(judged, &overlay, &writes)?;
     writes.extend(folded);
-    // The bounds the batch's definitions end are deleted with them, before any spend starts one afresh (SHARD-v2 R59).
+    // Delete ended bounds with their definitions before a new definition can start a bound.
     let ended = bounds::ended(judged, &overlay, &writes)?;
     writes.extend(ended);
-    // The escrowed bounds the batch's rows spend against, judged at its commit (SHARD-v2 R59, R45): their rows join its writes.
+    // Judge the affected totals at the commit and append their bound rows with the batch.
     let ordered = bounds::OrderedWrites {
         writes: &writes, initial: initial_writes, mutation_ends: &mutation_ends, ops, condition, branch,
     };
@@ -1595,16 +1591,6 @@ impl SubmitJudge {
         {
             return Err(Refusal::InvalidMutation { mutation });
         }
-        // Only the shard runtime moves escrowed bounds (SHARD-v2 R59), alone in its submission and under its own receipt scope, which
-        // carries nothing else.
-        if let Some(mutation) = submit.names_system()
-            && (principal != SYSTEM_PRINCIPAL || submit.system_move().is_none())
-        {
-            return Err(Refusal::InvalidMutation { mutation });
-        }
-        if principal == SYSTEM_PRINCIPAL && submit.system_move().is_none() {
-            return Err(Refusal::InvalidMutation { mutation: 0 });
-        }
         if submit.alternative.as_ref().is_some_and(|arm| matches!(&arm.condition,
             crate::submit::Condition::Guards(group) if group.guards().iter().any(|guard| matches!(guard, Guard::Global { .. }))
         )) {
@@ -1673,7 +1659,6 @@ impl SubmitJudge {
             | Mutation::SweepExpired(_)
             | Mutation::ExpireIndexStage(_)
             | Mutation::Retract { .. }
-            | Mutation::MoveBounds(_)
             | Mutation::RequireUnique(_) | Mutation::Observe(_) => true,
             Mutation::RaiseGenerationFloor { .. } | Mutation::Reaction(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => false,
         };

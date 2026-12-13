@@ -10986,7 +10986,7 @@ class ShellTests(unittest.TestCase):
             ("a batch's refunds are judged before its spends, so a refund in the batch funds them (SHARD-v2 R59)",
              "spends.sort_by_key(|(_, delta)| *delta);", ("spends.sort_by_key(|(_, delta)| -*delta);",)),
             ("a bound row the judge has not read re-plans the batch at the same view and refuses nothing (SHARD-v2 R59)",
-             "if !predecessor.read_bound_rows(view, keys, folding)? {", ("if true {",)),
+             "predecessor.read_bound_rows(view, keys)?;", ("return Err(invalid_record());",)),
             ('a capacity refusal is recorded and answered as the one fit/full bit (SHARD-v2 R59, R45)',
              'Refusal::CapacityExceeded(ref capacity) => Kind::CapacityExceeded(\n            capacity.disclosure.as_ref().map_or_else(CapacityExceeded::default, |disclosure| CapacityExceeded {\n                table: Some(table(&disclosure.table)),\n                index: Some(disclosure.index.clone()),\n                scope: disclosure.scope.iter().map(family::typed::value).collect(),\n                full: Some(disclosure.full),',
              ('Refusal::CapacityExceeded(ref capacity) => Kind::EvidenceUnavailable(\n            capacity.disclosure.as_ref().map_or_else(CapacityExceeded::default, |disclosure| CapacityExceeded {\n                table: Some(table(&disclosure.table)),\n                index: Some(disclosure.index.clone()),\n                scope: disclosure.scope.iter().map(family::typed::value).collect(),\n                full: Some(disclosure.full),', 'Refusal::CapacityExceeded(ref capacity) => Kind::CapacityExceeded(\n            capacity.disclosure.as_ref().map_or_else(CapacityExceeded::default, |disclosure| CapacityExceeded {\n                table: Some(table(&disclosure.table)),\n                index: Some(disclosure.index.clone()),\n                scope: disclosure.scope.iter().map(family::typed::value).collect(),\n                full: Some(true),')),
@@ -11027,19 +11027,22 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    def test_a_system_xact_is_the_runtime_s_touches_only_the_escrow_tables_and_runs_the_client_s_path(self):
-        shell = "system-xact"
-        for law, original, mutants in (
-            ("only the shard runtime moves escrowed bounds, alone in its submission under its own receipt scope (SHARD-v2 R59)",
-             "&& (principal != SYSTEM_PRINCIPAL || submit.system_move().is_none())",
-             ("&& (submit.system_move().is_none())", "&& false")),
-            ("the system receipt scope carries a system movement and nothing else (SHARD-v2 R59)",
-             "if principal == SYSTEM_PRINCIPAL && submit.system_move().is_none() {", ("if false {",)),
-            ("a recorded system Xact touches only the sys escrow tables (SHARD-v2 R59)",
-             "=> rtdb_typed::bound::is_bound_table(table),\n            _ => false,",
-             ("=> true,\n            _ => false,", "=> rtdb_typed::bound::is_bound_table(table),\n            _ => true,")),
-            ("no client wire carries a movement of escrowed bounds (SHARD-v2 R59)",
-             "Mutation::MoveBounds(_) => return Err(invalid(", ("Mutation::MoveBounds(_) => Op::Delete(return Err(invalid(",)),
+    def test_retired_shard_movement_leaves_reserved_wire_numbers_and_bound_authority(self):
+        for shell, law, original, mutants in (
+            ("system-xact", "only the commit judge can write a bound table",
+             "if writes_bounds(op) {", ("if false {",)),
+            ("system-xact", "the retired system movement keeps its number and name reserved",
+             'reserved 11;\n  reserved "move_bounds";', ("reserved 11;", 'reserved "move_bounds";')),
+            ("system-xact", "a decoded mutation without an admitted kind is refused",
+             '''let kind = required(mutation.kind, "a mutation's kind")?;''',
+             ("let kind = mutation.kind.unwrap();",)),
+            ("system-xact", "the retired Data movement refusal keeps its number and name reserved",
+             'reserved "slice_coordinate_malformed", "iid_collision", "shard_moved",',
+             ('reserved "slice_coordinate_malformed", "iid_collision",',)),
+            ("system-xact", "the retired error kind keeps its number and name reserved",
+             'reserved 101;\n  reserved "ERROR_KIND_CONFLICT_SHARD_MOVED";', ('ERROR_KIND_CONFLICT_SHARD_MOVED = 101;',)),
+            ("owner-single-log", "MB5 Home owns every window on the single-log line",
+             "hint.is_some_and(|hint| hint != HOME_OWNER)", ("false",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

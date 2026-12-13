@@ -4,7 +4,7 @@ use logkeeper_contract::{Head, Lsn};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_history::{
     certificate::{self, ClientState, Invalid, ReadKind, Selection, SingleLogTimeWitness, VerifiedOwnerPage},
-    errors::{CERTIFICATE_REQUIRED, SHARD_MOVED},
+    errors::CERTIFICATE_REQUIRED,
     frame_facts::{AlignedFacts, FrameClock, FrameFacts},
 };
 use rtdb_log::{DatabaseLog, log_anomaly, restorable_floor::RetainedHistory, sealed_frame::SealedFrame};
@@ -174,7 +174,7 @@ pub fn as_certificate_frame(SealedFrame { witness, frame }: SealedFrame) -> Resu
 }
 
 pub fn owner_certificate_required(version: Version) -> Anomaly {
-    Anomaly::from_code(CERTIFICATE_REQUIRED, "A verifying certificate is required for this placed cut")
+    Anomaly::from_code(CERTIFICATE_REQUIRED, "A verifying certificate is required for this cut")
         .with_context("cut", version.0.into())
 }
 
@@ -184,7 +184,7 @@ pub use rtdb_value::coord::HOME_OWNER;
 /// Home owns the entire address space.
 pub fn single_log_scope_owner(window: &CellRange, hint: Option<u32>) -> Result<u32> {
     if !CellRange::ALL.overlaps(window) || hint.is_some_and(|hint| hint != HOME_OWNER) {
-        return Err(Anomaly::from_code(SHARD_MOVED, "The archive scope does not have one matching owner"));
+        return Err(Invalid::Owners.anomaly());
     }
     Ok(HOME_OWNER)
 }
@@ -201,7 +201,8 @@ mod tests {
     fn single_log_owner_pages_use_home_and_finish_a_partial_commit_before_advancing() {
         let part = CellRange::new(1, Some(2)).unwrap();
         assert_eq!(single_log_scope_owner(&part, None).unwrap(), HOME_OWNER);
-        assert_eq!(single_log_scope_owner(&part, Some(1)).unwrap_err().code, SHARD_MOVED);
+        assert_eq!(single_log_scope_owner(&part, Some(HOME_OWNER)).unwrap(), HOME_OWNER);
+        assert_eq!(single_log_scope_owner(&part, Some(1)).unwrap_err().code, rtdb_history::errors::CERTIFICATE_INVALID);
         assert_eq!(single_log_page_cut(Version(2), Version(4), true), Some(Version(2)));
         assert_eq!(single_log_page_cut(Version(2), Version(4), false), Some(Version(4)));
         assert_eq!(single_log_page_cut(Version(4), Version(4), false), None);
