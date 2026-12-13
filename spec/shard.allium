@@ -147,6 +147,7 @@ entity BatchGrant {
 -- SHARD decision 7: every birth composed with placed state admits the placed families in its own catalog before the birth root is hashed.
 -- A composed loss successor records that admission even when the surviving checkpoint predates the first Prepare.
 -- The installed shard runtime decides whether a retained root needs owner composition and which owner databases a shared birth must reference.
+-- A placed birth takes the pinned image's Home anchors and repeats the anchor-attempt admission if those rows carry a freeze attempt.
 -- A base-only writer refuses a fork or a cold restore that requires the placed runtime.
 -- The placed runtime is selected by an admitted placed lazy family in the authenticated catalog, including admissions inherited at birth.
 -- The selection depends on the admitted family name independently of the database's present stream count or first Place.

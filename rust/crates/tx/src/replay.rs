@@ -1098,7 +1098,7 @@ impl Committed {
             if fork.filter().map(|digest| digest.0) != self.expected_fork_filter_digest {
                 return Err(invalid("The genesis opens another filter than its birth root"));
             }
-            let inherited = meta.inherited_birth_admission()?;
+            let inherited = meta.inherited_birth_admission(self.head_extension.unwrap_or(&rtdb_fold_persisted::BaseHead))?;
             if admission != inherited {
                 return Err(invalid("The genesis does not admit exactly its inherited lazy families"));
             }
@@ -1578,7 +1578,7 @@ mod stream_index_tests {
         let lsn = Lsn(8);
         assert_eq!(state.stream.version(lsn).unwrap(), Version(48));
         let coordinates = state.stream;
-        let sections = state.transactions.head().meta.inherited_birth_admission().unwrap().as_ref()
+        let sections = state.transactions.head().meta.inherited_birth_admission(catalogs.head_codec()).unwrap().as_ref()
             .map(rtdb_history::Entry::single).transpose().unwrap().unwrap_or_default();
         let entries = |version: Version| {
             let cut = TimedCut { basis: Cut::new(parent.into_bytes(), version.0), system_time };

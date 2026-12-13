@@ -41,6 +41,10 @@ pub struct Catalogs {
 }
 
 impl Catalogs {
+    pub fn head_codec(&self) -> &'static dyn HeadExtension {
+        self.head_extension.unwrap_or(&crate::BaseHead)
+    }
+
     pub fn schemas(&self) -> Result<rtdb_history::admission::SchemaInventory> {
         self.head_extension.map_or_else(|| Ok(host_inventory()), |extension| extension.inventory())
     }
@@ -168,7 +172,6 @@ pub(crate) fn base_inventory() -> rtdb_history::admission::SchemaInventory {
     inventory.add_lazy::<crate::history::FenceFloors>().expect("unique schema family");
     inventory.add_lazy::<crate::history::FounderRevisionFloor>().expect("unique schema family");
     inventory.add_lazy::<crate::history::FenceEdits>().expect("unique schema family");
-    inventory.add_lazy::<crate::history::AnchorAttempts>().expect("unique schema family");
     inventory.add::<crate::history::TextSamplePublished>().expect("unique schema family");
     inventory.add::<crate::history::StagingRoot>().expect("unique schema family");
     inventory.add::<crate::history::HeadCut>().expect("unique schema family");
@@ -195,6 +198,7 @@ pub fn register_placed_schemas(inventory: &mut rtdb_history::admission::SchemaIn
     // The SHARD-v1 placement register's snapshot: read by every build, admitted only at a database's first shard.
     inventory.add_lazy::<crate::history::PlacementSnapshot>()?;
     inventory.add_lazy::<crate::history::PlacementTrailSnapshot>()?;
+    inventory.add_lazy::<crate::history::AnchorAttempts>()?;
     // Why a restore of a database of shards happened (SHARD-v2 R60 S7): read by every build, admitted only where home writes it,
     // so a database of one shard never admits it and keeps its bytes.
     inventory.add_lazy::<rtdb_history::lineage::RestoreCause>()?;
@@ -286,6 +290,7 @@ async fn open_inherited_catalog(database: Uuid, parent: Uuid, pin: ForkPin, birt
         BirthRoot { version: parent_head.basis.version(), time: parent_head.system_time }
     };
     let mut meta = DbHead::fork_child_at_root(&parent_meta, *parent.as_bytes(), *database.as_bytes(), pin.root_lsn, root, cut, edge, catalogs.fold_meta_limits)
+        .and_then(|child| catalogs.head_codec().inherit_birth_anchors(&parent_meta, child))
         .map_err(|error| refused(&error))?;
     let system_time = meta.head().system_time;
     meta.census_fold_mut().start_moments(birth_time);

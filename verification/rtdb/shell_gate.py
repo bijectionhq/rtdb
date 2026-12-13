@@ -1026,7 +1026,7 @@ class ShellTests(unittest.TestCase):
              "if places.is_some() && anchors.table.rows().keys().any(|unit| unit.cell().is_home()) {",
              ("if false {", "if places.is_none() && anchors.table.rows().keys().any(|unit| unit.cell().is_home()) {")),
             ("a birth head inherits the Home anchors from its source image (HP-2)",
-             "fresh_placement.with_anchors(anchors)", ("fresh_placement",)),
+             "child.open_checkpoint_anchors(&parent.checkpoint_anchors()?.for_birth())", ("Ok(child)",)),
             ("a minter writes the Home prefix or the exact row cell (HP-4)",
              "Self::Home => HOME_UNIT_PREFIX,", ("Self::Home => 0,",)),
             ("Place publishes the prefix from the same authorized cell capture (HP-4)",
@@ -1988,7 +1988,7 @@ class ShellTests(unittest.TestCase):
             ('anchor-attempt-qualifiers', 'PO-2 the transaction fold enforces qualification', 'tx.check_anchor_attempts(&self.head.meta)?;', ('let _ = tx;',)),
             ('anchor-attempt-qualifiers', "PO-2 a copy preserves its share's placed-only sections", 'CopyKind::Xact { share: share.payload.clone(), sections: share.sections.clone() }', ('CopyKind::Xact { share: share.payload.clone(), sections: Vec::new() }',)),
             ('anchor-attempt-qualifiers', 'PO-3 an attempt-bearing birth root holds the schema admission', '&& !AnchorAttempts::is_admitted(&self)', ('&& false',)),
-            ('anchor-attempt-qualifiers', "PO-3 genesis repeats the attempt-bearing root's admission", 'families.push(AnchorAttempts::NAME);', ('',)),
+            ('anchor-attempt-qualifiers', "PO-3 genesis repeats the attempt-bearing root's admission", '&[AnchorAttempts::NAME]', ('&[]',)),
             ('cross-fold', 'the share decoder refuses an invalid payload with share-invalid', 'Anomaly::from_code(crate::errors::SHARE_INVALID, "A cross-shard share is one resolved transaction")', ('Anomaly::from_code(crate::errors::ENTRY_METADATA, "A cross-shard share is one resolved transaction")',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
@@ -24223,14 +24223,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "fork carries shared state and Home anchors and starts database local subfolds fresh (HP-2)",
-            "            fresh_placement.with_anchors(anchors),\n        );",
-            ("            parent.shard_placement().clone(),\n        );",
-             "            fresh_placement,\n        );"),
-        )
-        self.check_rejected_replacements(
-            shell, "fork carries shared state and Home anchors and starts database local subfolds fresh (HP-2)",
-            ".filter(|(unit, _)| unit.cell().is_home())",
-            ("", ".filter(|(unit, _)| !unit.cell().is_home())"),
+            "            fresh_placement,\n            fresh_reservations,",
+            ("            parent.shard_placement().clone(),\n            fresh_reservations,",),
         )
         self.check_rejected_replacements(
             shell, "restore adds its cap and rewinds versioned subfolds",

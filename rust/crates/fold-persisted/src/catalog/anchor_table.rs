@@ -59,7 +59,7 @@ impl AnchorTable {
     pub fn is_empty(&self) -> bool { self.0.is_empty() }
 
     /// The anchor rows that follow the Home image into a fork or a loss successor.
-    pub(crate) fn for_birth(&self) -> Self {
+    pub fn for_birth(&self) -> Self {
         Self(self.0.iter().filter(|(unit, _)| unit.cell().is_home()).map(|(&unit, row)| (unit, row.clone())).collect())
     }
 

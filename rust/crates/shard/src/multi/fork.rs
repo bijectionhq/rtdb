@@ -18,6 +18,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_format::{log_record::shard::ShardId, trie::TrieConfig};
 use rtdb_fold_persisted::{
+    HeadExtension,
     catalog::{BoundedCatalog, ComposedBirth, ShardRoot, database_id, publish::ForkEdge},
     head::HeadState,
     history::{BirthRoot, DbHead, PlacementChange, ShardPlacement},
@@ -240,7 +241,7 @@ pub fn birth_head_at(
     let base = DbHead::fork_child_at_root(
         &home.meta, *parent.as_bytes(), *child.as_bytes(), at, BirthRoot { version: capped, time: root_time },
         Some(cut), edge, limits,
-    )?;
+    ).and_then(|child| crate::PlacedHead.inherit_birth_anchors(&home.meta, child))?;
     let cap = ForkCap { at: capped.0, position: cut.basis.position(), system_time: cut.system_time };
     let through = (cut.system_time, cut.basis.position());
     let held = |shard: ShardId| move |table: &TableRef, name: &[u8]| holds_place(placement, locator, shard, table, name, u);

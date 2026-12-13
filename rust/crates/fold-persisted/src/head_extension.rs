@@ -37,6 +37,10 @@ pub trait HeadExtension: Send + Sync {
         Ok(head)
     }
 
+    fn birth_families(&self, _head: &DbHead) -> &'static [&'static str] { &[] }
+
+    fn inherit_birth_anchors(&self, _parent: &DbHead, child: DbHead) -> Result<DbHead> { Ok(child) }
+
     /// Prunes extension state after the common history floor advances.
     fn prune_below(&self, head: DbHead, _floor: Version, _history_floor: Version) -> DbHead { head }
 

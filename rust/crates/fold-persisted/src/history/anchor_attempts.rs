@@ -66,27 +66,3 @@ impl Schema for AnchorAttempts {
         Ok(Self(entries))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{catalog::roots::host_inventory, history::{AnchorAttempt, AnchorChange, DbHead}};
-    use rtdb_value::unit_digest::UnitAnchorKey;
-
-    #[test]
-    fn an_attempt_bearing_birth_root_repeats_its_admission() -> Result<()> {
-        let head = DbHead::genesis([1; 16]);
-        assert!(head.inherited_birth_admission()?.is_none());
-        let inventory = host_inventory();
-        let admission = head.admitted_schemas().lazy_admissions(&inventory)?.unwrap();
-        let attempt = FreezeAttempt { coordinator: ShardId::HOME, epoch: 2, h: 3 };
-        let open = head.fold_anchor(&UnitAnchorKey::of(b"birth freeze")?, &AnchorChange::Erasing {
-            plan: [7; 32], since_micros: 4, attempt: AnchorAttempt::Known(attempt),
-        })?;
-        assert!(open.inherited_birth_admission().is_err());
-        let admitted = open.admit_schemas(admission, &inventory)?;
-        assert_eq!(admitted.inherited_birth_admission()?.unwrap().schemas().collect::<Vec<_>>(),
-            [(AnchorAttempts::NAME, AnchorAttempts::ID)]);
-        Ok(())
-    }
-}

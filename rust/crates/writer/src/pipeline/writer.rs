@@ -2114,7 +2114,7 @@ impl Writes<'_> {
         &mut self, writer_epoch: AppendAuthority, genesis: rtdb_tx::log_entry::GenesisAppend,
     ) -> Result<()> {
         let inherited = if matches!(genesis, rtdb_tx::log_entry::GenesisAppend::Forked { .. }) {
-            self.database.state().transactions.head().meta.inherited_birth_admission()?
+            self.database.state().transactions.head().meta.inherited_birth_admission(self.database.catalogs.head_codec())?
         } else {
             None
         };

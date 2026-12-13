@@ -640,7 +640,7 @@ impl Forks<'_> {
             let frame_log = self.restore_frame_log(log, seat.1.segment(), entry.epoch);
             let frame = if let Some(first) = first {
                 if matches!(first, rtdb_tx::log_entry::GenesisAppend::Forked { .. })
-                    && let Some(admission) = self.database.head().meta.inherited_birth_admission()?
+                    && let Some(admission) = self.database.head().meta.inherited_birth_admission(self.database.catalogs.head_codec())?
                 {
                     let mut sections = entry.sections.sections().to_vec();
                     sections.push(rtdb_value::schema::Framed::encode(&admission)?.into_untyped());

@@ -55,14 +55,6 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/fork_child.rs"
-      ],
-      "require": {
-        "a birth head inherits the Home anchors from its source image (HP-2)": "let anchors = parent\\.shard_placement\\(\\)\\.unit_scopes\\(\\)\\.anchors\\(\\)\\.iter\\(\\)\\s*\\.filter\\(\\|\\(unit, _\\)\\| unit\\.cell\\(\\)\\.is_home\\(\\)\\)[\\s\\S]*?fresh_placement\\.with_anchors\\(anchors\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/value/src/cell.rs"
       ],
       "require": {
@@ -109,6 +101,14 @@
       ],
       "require": {
         "registration emits no effects before the first Prepare (HP-5)": "fn register_units\\(&mut self, cell: RowCell, units: &\\[Vec<u8>\\]\\) -> Result<\\(\\)> \\{\\s*if units\\.is_empty\\(\\) \\|\\| !self\\.meta\\.shard_placement\\(\\)\\.registers_units\\(\\) \\{\\s*return Ok\\(\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/head_extension.rs"
+      ],
+      "require": {
+        "a birth head inherits the Home anchors from its source image (HP-2)": "child\\.open_checkpoint_anchors\\(&parent\\.checkpoint_anchors\\(\\)\\?\\.for_birth\\(\\)\\)"
       }
     }
   ]

@@ -5893,3 +5893,6 @@ Rust regressions are written and remain unrun under resume item 31.
 - Run `cargo test --locked -p rtdb-tx --lib anchor_attempt_ordinal_pairs_with_entries_and_carried_transactions_without_changing_the_payload`, `cargo test --locked -p rtdb-tx --lib an_owner_share_carries_its_row_addresses`, `cargo test --locked -p rtdb-tx --lib r123_xact_cover_folds_at_the_logical_cut`, and `cargo test --locked -p rtdb-writer --lib a_writer_of_one_stream_appends_no_reserved_shard_record`.
 - Run `cargo test --locked -p rtdb-host --features shard --test placed_typed commit_relative_deadlines_share_the_cross_owner_grant` and the existing Bijection peer round trips.
 - rec-fam judgement. The base continuing entry carries the operation section exactly. Interpreted records used by the shard peer protocol retain the pinned peer envelope and remain separate from the opaque log interface.
+## Head register H7 birth
+
+- Run `cargo test --locked -p rtdb-shard --lib an_attempt_bearing_birth_root_repeats_its_admission`, `cargo test --locked -p rtdb-tx --lib fork`, and the history and anchor birth shell mutants.

@@ -225,12 +225,9 @@ impl DbHead {
             live,
             ..fresh
         };
-        let anchors = parent.shard_placement().unit_scopes().anchors().iter()
-            .filter(|(unit, _)| unit.cell().is_home())
-            .map(|(&unit, row)| (unit, row.clone())).collect();
         let rest = HostRegisters(
             CensusHostRegister { history: Arc::new(census_registers), ..fresh_census },
-            fresh_placement.with_anchors(anchors),
+            fresh_placement,
             fresh_reservations,
         );
         let meta = Head { index: Arc::new(index), rest };

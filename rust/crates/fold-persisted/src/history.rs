@@ -954,7 +954,7 @@ impl Head<HostRegisters> {
     }
 
     /// Repeats the lazy families the birth root carries in the new log's genesis.
-    pub fn inherited_birth_admission(&self) -> Result<Option<SchemaAdmitted>> {
+    pub fn inherited_birth_admission(&self, extension: &dyn crate::HeadExtension) -> Result<Option<SchemaAdmitted>> {
         let mut families = Vec::new();
         if !self.index.custody_edep.is_empty() {
             families.extend([CustodyEdep::NAME, CustodyEdepHistory::NAME]);
@@ -962,11 +962,7 @@ impl Head<HostRegisters> {
         if self.index.founder_revision.is_some() {
             families.push(FounderRevisionFloor::NAME);
         }
-        if self.shard_placement().unit_scopes().anchors().values()
-            .any(|anchor| anchor.erasing.is_some_and(|freeze| freeze.attempt.is_some()))
-        {
-            families.push(AnchorAttempts::NAME);
-        }
+        families.extend_from_slice(extension.birth_families(self));
         if families.is_empty() {
             return Ok(None);
         }

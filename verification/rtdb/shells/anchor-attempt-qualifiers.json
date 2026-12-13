@@ -34,10 +34,10 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history.rs"
+        "rust/crates/shard/src/head_extension.rs"
       ],
       "require": {
-        "PO-3 genesis repeats the attempt-bearing root's admission": "\\.any\\(\\|anchor\\| anchor\\.erasing\\.is_some_and\\(\\|freeze\\| freeze\\.attempt\\.is_some\\(\\)\\)\\)\\s*\\{\\s*families\\.push\\(AnchorAttempts::NAME\\);"
+        "PO-3 genesis repeats the attempt-bearing root's admission": "\\.any\\(\\|anchor\\| anchor\\.erasing\\.is_some_and\\(\\|freeze\\| freeze\\.attempt\\.is_some\\(\\)\\)\\)\\s*\\{\\s*&\\[AnchorAttempts::NAME\\]\\s*\\} else \\{\\s*&\\[\\]"
       }
     }
   ]
