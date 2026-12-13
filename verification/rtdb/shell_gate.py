@@ -2659,6 +2659,31 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("pending-dues-scope", law, original, mutants)
 
+    def test_raw_deadline_disclosure_requires_unrestricted_visibility(self):
+        for law, original, mutant in (
+            ("unrestricted pending due visibility needs no owner row image",
+             "if *self.scope.reader == ReaderScope::Unrestricted {\n            return Ok(true);\n        }", ""),
+            ("deadline disclosure requires the same unrestricted read scope as native admission",
+             "rtdb_auth::require_unrestricted_read(&capability.reader_scope())", "Ok(())"),
+            ("deadline discovery checks the shared disclosure admission",
+             "admit_deadline_disclosure(capability)?;", ""),
+            ("armed discovery admits before opening its cursor or index",
+             "Reply<proto::ArmedDeadlinesPage> {\n        let (watch, capability) = self.admit_deadline_discovery(&request.pool)?;",
+             "Reply<proto::ArmedDeadlinesPage> {\n        let (watch, capability) = self.admit_feed_read(&request.pool)?;"),
+            ("fired discovery admits before opening its cursor or index",
+             "Reply<proto::FiredDeadlinesPage> {\n        let (watch, capability) = self.admit_deadline_discovery(&request.pool)?;",
+             "Reply<proto::FiredDeadlinesPage> {\n        let (watch, capability) = self.admit_feed_read(&request.pool)?;"),
+            ("pool watch polls admit deadline disclosure before reading feed evidence",
+             "if database.is_none() {\n                row_deadlines::admit_deadline_disclosure(&capability)?;\n            }", ""),
+            ("per-database subscriptions never open or sign row dues",
+             "let row_dues = if database.is_none() {\n                self.row_dues",
+             "let row_dues = if true {\n                self.row_dues"),
+            ("watch session pool feeds admit deadline disclosure before reading feed evidence",
+             "row_deadlines::admit_deadline_disclosure(&capability)?;\n        let feed",
+             "let feed"),
+        ):
+            self.check_rejected_replacements("fired-row-dues", law, original, (mutant,))
+
     def test_cut_judge_does_not_decide_a_certification_read_conflict(self):
         self.check_rejected_replacements(
             "frame-facts", "only deterministic validation codes are definite cut judgments",

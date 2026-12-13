@@ -95,7 +95,7 @@ impl BoundHeads {
             // A chain names no pool: it covers the database in whichever pool of the cell binds it. A covered database
             // another pool binds, whether it moved there or was born there, is redirected to the route's pool and
             // generation (round 28 G3: the route says where a database lives).
-            match node.access.footprint_binding(database).await.map_err(|_| unauthorized())? {
+            match node.access.footprint_binding(database).await.map_err(|_| Reason::Unavailable(Empty {}))? {
                 Ok(binding) if binding.pool.as_str() == grant.pool => {
                     let key = rtdb_log::feed_key::at_birth(&binding.feed_key, database);
                     let capability = admit(&key)?;
@@ -107,7 +107,7 @@ impl BoundHeads {
                     return Err(crate::cell::heads::moved(binding.pool, binding.route_generation));
                 }
                 Err(_) => {
-                    let Some((key, route)) = node.access.moved_from(grant.pool, database).await.map_err(|_| unauthorized())? else {
+                    let Some((key, route)) = node.access.moved_from(grant.pool, database).await.map_err(|_| Reason::Unavailable(Empty {}))? else {
                         return Err(unauthorized());
                     };
                     admit(&key)?;
@@ -118,7 +118,7 @@ impl BoundHeads {
             let binding = node.access.binding(database, self.principal.user_id(), |name| name.is_some_and(|name| {
                 matches!(self.principal.labels_on(name), LabelCoverage::All)
                     && self.principal.authorize_right(name, Right::ReadFootprint).is_ok()
-            })).await.map_err(|_| unauthorized())?.map_err(|_| unauthorized())?;
+            })).await.map_err(|_| Reason::Unavailable(Empty {}))?.map_err(|_| unauthorized())?;
             (binding, None)
         };
         Ok(FootprintAccess { binding, capability })

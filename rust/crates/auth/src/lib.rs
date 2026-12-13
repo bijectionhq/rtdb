@@ -36,6 +36,15 @@ pub use rtdb_trust::{
 
 pub const CAPABILITY_CHAIN_HEADER: &str = "x-rtdb-capability-chain";
 pub const MAX_CAPABILITY_CHAIN_HEADER_BYTES: usize = 7168;
+pub const ROW_VISIBILITY: &str = "row-visibility";
+
+/// Admits a read projection that has no row visibility filter.
+pub fn require_unrestricted_read(scope: &ReaderScope) -> Result<()> {
+    if *scope == ReaderScope::Unrestricted {
+        return Ok(());
+    }
+    Err(Anomaly::from_code(errors::RESTRICTED_READ_PROJECTION, "The read projection requires unrestricted row visibility"))
+}
 
 const DOMAIN_CAPABILITY: &[u8] = b"rtdb.auth/receipt-namespace/capability/v1\0";
 const DOMAIN_CONFIGURED: &[u8] = b"rtdb.auth/receipt-namespace/configured/v1\0";

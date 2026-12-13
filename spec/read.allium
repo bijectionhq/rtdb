@@ -546,7 +546,8 @@ entity SealedSnapshotRead {
 -- Signed index totals and text corpus statistics account only for versions admitted by the same visibility rule.
 -- A cached block summary may contribute only when every version in the block passes that rule and the erase mask.
 -- For live, replicated and sealed typed reads, report_work adds one QueryWork per query in request order.
--- PendingRowDues applies the captured row declaration and label to the winning image under the admitted erasure mask before selecting visible page entries.
+-- PendingRowDues applies the captured row declaration and label to the winning image under the admitted erasure mask before selecting visible page entries for a restricted reader.
+-- Unrestricted visibility admits a due selected at its current custodian without requiring a row image or declaration there.
 -- The restricted reader receives neither hidden due addresses nor raw history progress.
 -- Only disclosed due positions advance the sealed continuation and watermark.
 -- QueryWork records the access path, declared indexes, logical rows examined and returned, contributing logical index views and monotonic server time.

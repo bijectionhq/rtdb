@@ -570,9 +570,13 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- An admitted RetainedFootprint request decodes each distinct database identity, retaining a malformed identity in its own refusal entry in request order.
 -- On Data and Cell the LogicalCensus, RetainedFootprint, RetainedFloor and RestorableFloors routes require ReadFootprint on the whole target before opening counts, bytes, floors or redirects.
 -- An unauthorized entry carries only its requested identity and the Unauthorized refusal with NotApplied.
+-- Directory storage or routing failures while resolving a footprint target carry Unavailable without target evidence.
 -- The pool feed, feed position and head replay are bound to no writer epoch, and naming one is refused Forbidden.
 -- A watch session is the bidirectional WatchSession call: it needs a keyed client certificate on a direct connection, binds no writer epoch, and refuses a pool-feed selection naming one InvalidRequest.
 -- The pool feed is a watch-session subscription; PoolWatch is one poll of it.
+-- PoolWatch and the WatchSession pool-feed subscription carry raw deadline discovery and require unrestricted row visibility in addition to the feed grant.
+-- A restricted pool-feed request receives Unsupported(row-visibility) with NotApplied before reading the feed or issuing a resume position.
+-- The per-database WatchSession subscription carries head changes and no row-due events.
 -- GrantRoots is public.
 -- Any capability of the cell admits PoolEnvelope.
 -- The capability's Read right admits the other directory reads except RestoreChain, and admits WatchSession.
@@ -1394,11 +1398,14 @@ rule OnlyAFailedActCountsTowardEscalation {
 
 entity ArmedDeadlinePage {
     -- One page of rtdb.cell.v1 ArmedDeadlines: the pool's armed row deadlines across its databases, read from the due queue's per-shard time index (wave 46 C2).
-    -- A deadline is armed from its edit until it fires; once fired its slot is pending, listed pool-wide by FiredDeadlines, read per database by PendingRowDues and delivered by the pool watch's row dues, and it is in no page.
+    -- A deadline is armed from its edit until it fires and appears on no armed page once fired.
+    -- A fired slot is pending and can be listed by FiredDeadlines, PendingRowDues and the pool watch's row dues.
     -- The page selects by due time (when the pool next fires the deadline, at or after its own time), table, row-key prefix and purpose.
     -- It pages the shards in name order, each from the window's start by due time, reads one subject per listed entry, and lists an entry only while its subject indexes that generation at that shard.
     -- So a page costs one list per due shard it reaches and at most 1024 examined entries, never a read per database or per range.
     -- It lists a database's deadline only when the caller's capability reads that database's feed, and leaves the others out unnamed.
+    -- The raw page also requires unrestricted row visibility.
+    -- A restricted caller receives Unsupported(row-visibility) with NotApplied before cursor decoding or index access.
     -- A page sequence is no snapshot: a deadline armed, fired, moved or re-sharded while it runs may be listed twice or not at all, so a reader polls.
     examined: Integer
     listed: Integer
@@ -1780,7 +1787,8 @@ entity FiredDeadlinePage {
     -- The family projection is filled from existing fired index entries before prefix reads admit; new fires write both projections before publication.
     -- It counts at most 1024 authorized entries and lists at most limit dues, each verified against the head that owns its slot (AReaderForgetsOnlyASpuriousEntry).
     -- Exact and prefix selections require a capability of this cell and pool and admit each matching table's due only when that capability reads its database feed.
-    -- A prefix selection needs only that per-entry authority.
+    -- Both selections also require unrestricted row visibility before cursor decoding or index access.
+    -- A restricted caller receives Unsupported(row-visibility) with NotApplied.
     -- Unreadable entries are skipped before counting, verification or choosing a resume position, so they contribute no table names, page boundaries or continuation positions.
     -- FiredDeadlines is discovery of readable dues, so omitting unreadable matches preserves its contract.
     -- R18 decision reads must refuse when an unreadable protected row could affect the decision (trust.allium).
@@ -1865,11 +1873,13 @@ rule PendingRowDuesReadOnlyTheSelectedRows {
     -- Pages follow fired-key order and a continuation resumes strictly after the last fired key a page returned.
     -- The admitted PendingRowDues request decodes its database and selection before lookup, and the continuation remains bound to that selection, cell and pool.
     -- The capture keeps the admitted reader scope separately from the owner, range and hash selection.
-    -- Before paging or signing tickets, it resolves the winning row and its declaration from the admitted owner image under the committed erase mask.
-    -- A missing declaration or label cannot establish public visibility.
+    -- Before paging or signing tickets for a restricted reader, it resolves the winning row and its declaration from the admitted owner image under the committed erase mask.
+    -- A missing declaration or label cannot establish public visibility for a restricted reader.
+    -- An unrestricted scope admits each due selected from its current custodian without requiring a row image or a local declaration.
     -- A page's visible frontier is its last authorized due, and a hidden-only change neither advances it nor adds a page.
     -- The continuation and watermark seal the frontier with the target, incarnation, selection, scope and erase mask; a different context requires a fresh open.
     -- Restricted pages omit raw through, seal, restore and terminal progress.
+    -- A definite terminal refusal for a restricted reader is Gone(Ended) without coordinates.
     -- R83: the size bounds admit every continuation and watermark the encoder issues, including the longest escaped fired key.
     -- R82: each due names the owner whose index supplied the slot and the logical database's fork-family lineage.
     -- The same coordinates accompany pool fired-deadline discovery, with home named explicitly as owner zero.

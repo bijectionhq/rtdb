@@ -359,6 +359,9 @@ impl PoolWatch {
                 birth_key: &ranges[0].start,
             });
             let capability = self.admit(node, principal, request.pool.as_str(), target)?;
+            if database.is_none() {
+                row_deadlines::admit_deadline_disclosure(&capability)?;
+            }
             let feed = node
                 .access
                 .pool_feed(&self.pool)
@@ -391,7 +394,11 @@ impl PoolWatch {
                 root_set_version: self.roots.versions().cell,
                 feed_position: encoded.into(),
             };
-            let row_dues = self.row_dues(node, principal, &changes).await?;
+            let row_dues = if database.is_none() {
+                self.row_dues(node, principal, &changes).await?
+            } else {
+                Vec::new()
+            };
             let owner_counters = if owner_counters {
                 Some(owner_counters::watch_wakes(node, principal, &self.pool, changes.counter_scopes()).await)
             } else {

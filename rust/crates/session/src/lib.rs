@@ -21,7 +21,7 @@ mod role_memberships;
 pub use role_memberships::{MembershipRead, role_memberships};
 
 mod visibility;
-pub use visibility::{ROW_VISIBILITY, ServingScope};
+pub use visibility::ServingScope;
 
 pub mod snapshot_token;
 pub mod statement_settings;

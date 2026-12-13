@@ -5700,6 +5700,15 @@ Runtime, placement, admission, loss and replay regressions listed in the design 
 - Run `cargo test --locked -p rtdb-adapter-server --lib footprint_`, `cargo test --locked -p rtdb-adapter-server --lib moved_at_admission_returns_gone_moved_for_covered_credentials_and_unauthorized_for_uncovered`, and `cargo test --locked -p rtdb-adapter-server --lib pending_row_due` for shared route admission and opaque handle bounds.
 - Run `cargo test --locked -p rtdb-cell --lib pending_row_dues` for durable pending slots, suspension and owner selection.
 
+## Governed deadline discovery and refusal follow-up (live-d3b)
+
+- Run `cargo test --locked -p rtdb-adapter-server --lib restricted_deadline_discovery_refuses_before_cursors_or_watch_pages`, `cargo test --locked -p rtdb-adapter-server --lib fired_deadline_prefix_pages_skip_unreadable_tables_before_counting_or_resuming`, `cargo test --locked -p rtdb-adapter-server --lib pool_feed_`, and `cargo test --locked -p rtdb-adapter-server --lib pool_watch_`.
+- Run `cargo test --locked -p rtdb-adapter-server --lib footprint_binding_storage_failure_is_unavailable_for_both_authorities` for the configured binding, capability binding and move fallback storage failures.
+- Run `cargo test --locked -p rtdb-host --features shard --test cell a_custody_duty_fires_at_the_receiver_after_source_erase_and_closure` for the unrestricted owner-only read after a real split.
+- Run `cargo test --locked -p rtdb-host --features shard --test sealed_changes pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_rows` for the coordinate-free terminal refusal.
+- Run `cargo test --locked -p rtdb-host --features shard --test flight exact_replica_` to verify the existing native behavior through the shared unrestricted authorization rule.
+- The Rust commands and the Cargo-backed vocabulary lint were left to the checkpoint lane under resume item 31.
+
 ## P9 escrow activation gate
 
 - Run `cargo test --locked -p rtdb-cell --lib create_refuses_escrow_issuer_designation_until_activation`.

@@ -60,7 +60,36 @@
         "rust/crates/cell/src/head_access/row_deadlines.rs"
       ],
       "require": {
+        "unrestricted pending due visibility needs no owner row image": "async fn row_visible\\([^\\n]+\\n\\s*if \\*self\\.scope\\.reader == ReaderScope::Unrestricted \\{\\s*return Ok\\(true\\);\\s*\\}\\s*let \\(handle, head\\)",
         "pending due disclosure uses the selected owner image and its captured reader scope": "row_is_visible\\(head, &handle\\.files\\(\\), row, Some\\(self\\.scope\\.reader\\)\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs"
+      ],
+      "require": {
+        "deadline disclosure requires the same unrestricted read scope as native admission": "rtdb_auth::require_unrestricted_read\\(&capability\\.reader_scope\\(\\)\\)\\s*\\.map_err\\(\\|_\\| Reason::Unsupported",
+        "deadline discovery checks the shared disclosure admission": "admit_deadline_disclosure\\(capability\\)\\?;\\s*Ok\\(\\(watch, capability\\)\\)",
+        "armed discovery admits before opening its cursor or index": "fn read_armed_deadlines[^\\n]*\\n\\s*let \\(watch, capability\\) = self\\.admit_deadline_discovery\\(&request\\.pool\\)\\?;",
+        "fired discovery admits before opening its cursor or index": "fn read_fired_deadlines[^\\n]*\\n\\s*let \\(watch, capability\\) = self\\.admit_deadline_discovery\\(&request\\.pool\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs"
+      ],
+      "require": {
+        "pool watch polls admit deadline disclosure before reading feed evidence": "let capability = self\\.admit\\(node, principal, request\\.pool\\.as_str\\(\\), target\\)\\?;\\s*if database\\.is_none\\(\\) \\{\\s*row_deadlines::admit_deadline_disclosure\\(&capability\\)\\?;\\s*\\}\\s*let feed",
+        "per-database subscriptions never open or sign row dues": "let row_dues = if database\\.is_none\\(\\) \\{\\s*self\\.row_dues\\(node, principal, &changes\\)\\.await\\?\\s*\\} else \\{\\s*Vec::new\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs"
+      ],
+      "require": {
+        "watch session pool feeds admit deadline disclosure before reading feed evidence": "let capability = self\\.admit\\([^\\n]*\\)\\?;\\s*row_deadlines::admit_deadline_disclosure\\(&capability\\)\\?;\\s*let feed"
       }
     }
   ]

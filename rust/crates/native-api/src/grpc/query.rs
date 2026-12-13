@@ -13,7 +13,7 @@ use rtdb_columnar::{FundedBatch, arguments::{ArgumentBatch, ArgumentLimits}};
 use rtdb_database::read_selector::ReadSelector;
 use rtdb_keys::claims::ClaimEvidence;
 use rtdb_session::{
-    Admitted, AdmittedQuery, ROW_VISIBILITY, ResultCursor, StatementAdmission,
+    Admitted, AdmittedQuery, ResultCursor, StatementAdmission,
     node_runtime::Database,
     restart::{ReadRestarts, after_delivery},
 };
@@ -496,7 +496,7 @@ impl NativeService {
             let clock = if exact { cut } else { clock };
             shared_plans = Some(self.node().shared_plans().clone());
             if matches!(call.caller.principal.labels_on(&call.database), LabelCoverage::Only(_)) {
-                return Err(status::unsupported(ROW_VISIBILITY));
+                return Err(status::unsupported(rtdb_auth::ROW_VISIBILITY));
             }
             let context = call
                 .cancellation

@@ -23,7 +23,7 @@ use arrow_flight::FlightData;
 use bytes::Bytes;
 use futures::Stream;
 use prost::Message;
-use rtdb_auth::{Principal, Right};
+use rtdb_auth::{Principal, ROW_VISIBILITY, Right, require_unrestricted_read};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_database::delivery::{DeliveryCutoff, DeliveryGrant, egress::{ConnectionEgress, routed_answer_cutoff}};
 use rtdb_effects::{Monotonic, WallClock};
@@ -32,7 +32,7 @@ use rtdb_grpc::origin::GATEWAY_ANSWER_DEADLINE_HEADER;
 use rtdb_session::connection::{Caller, CallerOwner};
 use rtdb_session::host::SessionHost;
 use rtdb_session::node_runtime::{Database, Node};
-use rtdb_session::{Admitted, AdmittedStatus, NativeWrite, PreparedSql, ServiceAdmission, SharedPlans, StatementOptions, StatementAdmission, ROW_VISIBILITY};
+use rtdb_session::{Admitted, AdmittedStatus, NativeWrite, PreparedSql, ServiceAdmission, SharedPlans, StatementOptions, StatementAdmission};
 use rtdb_value::{error::{Anomaly, Code, Result as ValueResult}, labels::ReaderScope, logical::LogicalType};
 use rtdb_wire::session::v1::Capabilities;
 use tokio_util::sync::CancellationToken;
@@ -329,7 +329,7 @@ impl NativeService {
         let scope = self.admission.admit_exact_replica(&call.caller.principal, target, &call.cancellation)
             .map_err(rtdb_wire::grpc::anomaly)?;
         if !matches!(call.caller.principal.labels_on(&target.database), rtdb_auth::LabelCoverage::All)
-            || scope != ReaderScope::Unrestricted
+            || require_unrestricted_read(&scope).is_err()
         {
             return Err(status::unsupported(ROW_VISIBILITY));
         }

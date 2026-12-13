@@ -90,6 +90,10 @@ pub const RESPONSE_TOO_LARGE: Code = Code::new(
     "rtdb.auth/response-too-large",
     Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Configuration)),
 );
+pub(crate) const RESTRICTED_READ_PROJECTION: Code = Code::new(
+    "rtdb.auth/restricted-read-projection",
+    Kind::Unsupported(UnsupportedKind::Unsupported),
+);
 pub const USER_ALLOCATION: Code = Code::new(
     "rtdb.auth/user-allocation",
     Kind::Incorrect(IncorrectKind::Invalid),

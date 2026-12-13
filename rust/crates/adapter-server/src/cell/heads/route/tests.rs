@@ -1172,7 +1172,7 @@ fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     let pool = Pool::new("pool");
     let key = NodeKey::generate().unwrap();
     let coverage = Coverage::KeyRanges { ranges: vec![KeyRange::bounded(b"a".to_vec(), b"b".to_vec()).unwrap()] };
-    let rights = RightSet::only(Right::Read);
+    let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
     let root_id = RootId::try_from("range-reader".to_owned()).unwrap();
     roots.apply(1, RootTransition::Register {
         id: root_id.clone(),
@@ -1369,7 +1369,7 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
     let pool = Pool::new("pool");
     let key = NodeKey::generate().unwrap();
     let coverage = Coverage::KeyRanges { ranges: vec![KeyRange::bounded(b"a".to_vec(), b"b".to_vec()).unwrap()] };
-    let rights = RightSet::only(Right::Read);
+    let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
     let root_id = RootId::try_from("range-reader".to_owned()).unwrap();
     roots.apply(1, RootTransition::Register {
         id: root_id.clone(),
@@ -1482,7 +1482,7 @@ async fn the_route_read_after_a_pool_move_shows_the_destination_and_the_next_rou
     assert_eq!(after, proto::DatabaseRoute { pool: "dest".into(), route_generation: before.route_generation + 1 });
 }
 
-/// Capability chains of this cell under a root whose ceiling is the whole cell with Read and ReadFootprint.
+/// Capability chains under a whole-cell root with Read, ReadProtected and ReadFootprint.
 async fn route_feed_chains(fixture: &Fixture, store: rtdb_blob::RegisterSpace) -> impl Fn(rtdb_trust::capability::Coverage, RightSet) -> Arc<Principal> {
     use rtdb_cell::grant_roots::GrantRoots;
     use rtdb_crypto::{KeyDigest, PublicKey, signed::Signed};
@@ -1495,7 +1495,7 @@ async fn route_feed_chains(fixture: &Fixture, store: rtdb_blob::RegisterSpace) -
     let root_id = RootId::try_from("routes".to_owned()).unwrap();
     roots.apply(1, RootTransition::Register {
         id: root_id.clone(),
-        ceiling: RootCeiling { coverage: Coverage::Cell, rights: RightSet::only(Right::Read).with(Right::ReadFootprint) },
+        ceiling: RootCeiling { coverage: Coverage::Cell, rights: RightSet::only(Right::Read).with(Right::ReadFootprint).with(Right::ReadProtected) },
         rule: RootRule::Single { key: PublicKey::from_spki(key.spki()).unwrap() },
     }).await.unwrap();
     let watch = fixture.heads.pool_watch.get().unwrap();
@@ -1524,6 +1524,131 @@ async fn route_feed_chains(fixture: &Fixture, store: rtdb_blob::RegisterSpace) -
             &chain.encode_cbor(), rtdb_crypto::ConnectionProof::Keyed([7; 32]), rtdb_auth::ChainBearer::KeyOnly, &roots, wall_now,
         ).unwrap()
     }
+}
+
+#[tokio::test]
+async fn restricted_deadline_discovery_refuses_before_cursors_or_watch_pages() {
+    use crate::protocol::verbs::{self, WatchRequest, WatchSubscription};
+    use proto::{armed_deadlines_reply, fired_deadlines_reply, pool_watch_reply, watch_session_reply, watch_session_request};
+    use rtdb_cell::due_queue::DueMarker;
+    use rtdb_fold_persisted::row_deadlines::{DueTarget, RowDeadlineTimer};
+    use rtdb_trust::capability::Coverage;
+    use rtdb_value::labels::LabelScope;
+
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
+    let fixture = Fixture::with_registers(Registers::new(store.clone()));
+    let db = fixture.bind("orders", 60).await;
+    let timer = RowDeadlineTimer {
+        target: DueTarget::Unsharded,
+        table: rtdb_value::id::TableRef::new("app", "leases"),
+        row_key: b"governed-lease".to_vec(),
+        role: "owner".into(),
+        at_micros: 1_000_000,
+        event_id: Uuid::from_u128(62),
+    };
+    let marker = DueMarker::of_row_deadline(Pool::new("pool"), db, &timer);
+    let payload = serde_json::to_string(&timer).unwrap();
+    fixture.registers.timers().arm_named(&marker, "n", Some(&payload)).await.unwrap();
+    let issue = route_feed_chains(&fixture, store).await;
+    let public = issue(Coverage::Cell, RightSet::only(Right::Read));
+    let labelled = |labels| issue(Coverage::Database {
+        id: *db.0.as_bytes(),
+        birth_key: rtdb_log::feed_key::at_birth(&[], db.0),
+        labels: LabelCoverage::Only(labels),
+    }, RightSet::only(Right::Read).with(Right::ReadProtected));
+    let refusal = proto::Refusal::new(
+        Reason::Unsupported(proto::refusal::Unsupported { feature: "row-visibility".into() }),
+        crate::protocol::RefusalEffect::NotApplied,
+    );
+    let table = proto::Table { schema: "app".into(), name: "leases".into() };
+    let armed = proto::ArmedDeadlinesRequest {
+        pool: "pool".into(), table: Some(table.clone()), through_micros: 2_000_000, limit: 1, ..Default::default()
+    };
+    let unrestricted = issue(Coverage::Cell, RightSet::only(Right::Read).with(Right::ReadProtected));
+    let opened = Arc::clone(&fixture.heads).bind(unrestricted, None);
+    let page = opened.armed_deadlines(armed.clone().try_into().unwrap()).await.unwrap();
+    let [deadline] = page.deadlines.as_slice() else { panic!("expected the armed deadline") };
+    assert_eq!(deadline.address.as_ref().unwrap().row_key.as_ref(), timer.row_key.as_slice());
+    assert!(matches!(page.remainder, Some(proto::armed_deadlines_page::Remainder::Continuation(_))));
+    for principal in [
+        Arc::clone(&public),
+        labelled(LabelScope::default()),
+        labelled(LabelScope { read: [b"a".to_vec()].into(), write: Default::default() }),
+    ] {
+        let bound = Arc::clone(&fixture.heads).bind(principal, None);
+        for continuation in [None, Some(Bytes::from_static(b"invalid cursor"))] {
+            let armed_reply = verbs::armed_deadlines(&bound, proto::ArmedDeadlinesRequest {
+                continuation: continuation.clone(), ..armed.clone()
+            }).await.unwrap();
+            assert_eq!(armed_reply.outcome, Some(armed_deadlines_reply::Outcome::Refusal(refusal.clone())));
+            let fired = verbs::fired_deadlines(&bound, proto::FiredDeadlinesRequest {
+                pool: "pool".into(), table: Some(table.clone()), purpose: "owner".into(), continuation, ..Default::default()
+            }).await.unwrap();
+            assert_eq!(fired.outcome, Some(fired_deadlines_reply::Outcome::Refusal(refusal.clone())));
+        }
+    }
+
+    let bound = Arc::new(Arc::clone(&fixture.heads).bind(public, None));
+    let mut request = proto::PoolWatchRequest {
+        pool: "pool".into(),
+        intervals: vec![proto::FeedKeyInterval { start: Bytes::from_static(b"a"), end: Some(Bytes::from_static(b"b")) }],
+        ..Default::default()
+    };
+    let watch = verbs::pool_watch(&bound, request.clone()).await.unwrap();
+    assert_eq!(watch.outcome, Some(pool_watch_reply::Outcome::Refusal(refusal.clone())));
+    request.position = Some(proto::PoolWatchPosition {
+        cell: "cell".into(), pool: "pool".into(), intervals: request.intervals.clone(), ..Default::default()
+    });
+    let command = proto::WatchSessionRequest {
+        subscription_id: 1,
+        command: Some(watch_session_request::Command::PoolFeed(proto::PoolFeedRequest {
+            selection: Some(request), capability_chain: Bytes::new(),
+        })),
+    };
+    let command_size = command.encoded_len();
+    let mut replies = verbs::watch_session(stream::iter([Ok((command, command_size))]), MemoryBudget::new(32 << 20),
+        move |request, memory| {
+            let bound = Arc::clone(&bound);
+            async move {
+                let WatchRequest::PoolFeed { selection, .. } = request else { panic!("expected a pool feed") };
+                bound.subscribe_feed(selection, memory).await.map(WatchSubscription::PoolFeed)
+            }
+        });
+    let reply = replies.next().await.unwrap().unwrap();
+    assert_eq!(reply.outcome, Some(watch_session_reply::Outcome::Refusal(refusal)));
+    assert!(replies.next().await.is_none());
+    assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::new()));
+}
+
+#[tokio::test]
+async fn footprint_binding_storage_failure_is_unavailable_for_both_authorities() {
+    use proto::retained_footprint_entry::Outcome;
+    use rtdb_trust::capability::Coverage;
+
+    let store = rtdb_store::register::RegisterStore::in_memory();
+    let fixture = Fixture::with_registers(Registers::new(store.space().clone()));
+    let cell = Cell::new("cell");
+    let pool = Pool::new("pool");
+    let database = Db(Uuid::from_u128(60));
+    let move_candidate = Db(Uuid::from_u128(61));
+    let records = fixture.registers.control_records();
+    records.create_named(&cell, move_candidate, &NamedRecord::new("moving")).await.unwrap();
+    for key in [records.named_key(&cell, database).unwrap(), records.name_key(&pool, "moving").unwrap()] {
+        store.create(key.as_str(), Bytes::from_static(b"invalid register envelope")).await.unwrap();
+    }
+    let issue = route_feed_chains(&fixture, store.space().clone()).await;
+    let capable = issue(Coverage::Cell, RightSet::only(Right::ReadFootprint));
+    let expected = Outcome::Refusal(proto::Refusal::new(
+        Reason::Unavailable(Empty {}), crate::protocol::RefusalEffect::NotApplied,
+    ));
+    let configured = Arc::clone(&fixture.heads).bind(footprint_reader(&["moving"]).await, None);
+    let entries = configured.retained_footprint(vec![footprint_query(database)]).await.unwrap();
+    assert_eq!(entries[0].outcome.as_ref(), Some(&expected));
+
+    let bound = Arc::clone(&fixture.heads).bind(capable, None);
+    let entries = bound.retained_footprint(vec![footprint_query(database), footprint_query(move_candidate)]).await.unwrap();
+    assert_eq!(entries.len(), 2);
+    assert!(entries.iter().all(|entry| entry.outcome.as_ref() == Some(&expected)));
 }
 
 #[tokio::test]
@@ -3236,7 +3361,7 @@ async fn feed_range_reader(fixture: &Fixture, store: rtdb_blob::RegisterSpace) -
     let roots = GrantRoots::new(store, Cell::new("cell"));
     let key = NodeKey::generate().unwrap();
     let coverage = Coverage::KeyRanges { ranges: vec![KeyRange::bounded(b"a".to_vec(), b"b".to_vec()).unwrap()] };
-    let rights = RightSet::only(Right::Read);
+    let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
     let root_id = RootId::try_from("range-reader".to_owned()).unwrap();
     roots.apply(1, RootTransition::Register {
         id: root_id.clone(),

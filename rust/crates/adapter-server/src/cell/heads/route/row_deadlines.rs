@@ -3,6 +3,7 @@ use prost::Message;
 use rtdb_cell::head_access::{PendingResume, PendingRowDuesError, PendingRowPosition, PendingScope, PendingWatermark, SealedChangesError};
 use rtdb_cell::head_access::{ArmedDeadlinePosition, Db, FiredDue, FiredDueGate, FiredDuePosition, FiredRowDue, FiredSelection, FiredTables, HeadAccess, Pool, RowDeadlineTimer};
 use rtdb_database::feeds::ExpiredRestore;
+use rtdb_trust::trust_roots::AdmittedCapability;
 use rtdb_value::{id::TableRef, labels::ReaderScope, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -163,24 +164,38 @@ fn pending_capture_refusal(
     match error {
         PendingRowDuesError::Read(
             SealedChangesError::HoldExpired | SealedChangesError::Disposed | SealedChangesError::NotSealed
-        ) if raw_progress => gone(GoneCause::Ended),
+        ) => gone(GoneCause::Ended),
+        PendingRowDuesError::Read(SealedChangesError::Gone(_)) if !raw_progress => gone(GoneCause::Ended),
         PendingRowDuesError::Read(error) if raw_progress => sealed_changes::sealed_error(verifier)(error),
         _ => Reason::Unavailable(Empty {}),
     }
 }
 
+pub(super) fn admit_deadline_disclosure(capability: &AdmittedCapability) -> Reply<()> {
+    rtdb_auth::require_unrestricted_read(&capability.reader_scope())
+        .map_err(|_| Reason::Unsupported(proto::refusal::Unsupported { feature: rtdb_auth::ROW_VISIBILITY.into() }))
+}
+
 impl BoundHeads {
-    /// One page of the pool's armed row deadlines: the due queue's, selected by due time, table, row-key prefix and
-    /// purpose, and only of databases whose feed the capability reads. A database it may not read is left out
-    /// unnamed, as the pool feed leaves it out.
-    pub(super) async fn read_armed_deadlines(&self, request: DecodedArmedDeadlines) -> Reply<proto::ArmedDeadlinesPage> {
+    fn admit_deadline_discovery(&self, pool: &Pool) -> Reply<(&pool_watch::PoolWatch, &AdmittedCapability)> {
         if self.writer_epoch.is_some() { return Err(Reason::Forbidden(Empty {})); }
         let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
-        if request.pool.as_str() != watch.serving_pool() { return Err(Reason::InvalidRequest(Empty {})); }
+        if pool.as_str() != watch.serving_pool() { return Err(Reason::InvalidRequest(Empty {})); }
         let capability = self.principal.capability().ok_or(Reason::Forbidden(Empty {}))?;
-        if capability.cell().as_str() != self.heads.access.cell() || capability.pool().as_str() != request.pool.as_str() {
+        if capability.cell().as_str() != self.heads.access.cell() || capability.pool().as_str() != pool.as_str()
+            || !capability.rights().contains(Right::Read)
+        {
             return Err(Reason::Forbidden(Empty {}));
         }
+        capability.check(watch.wall.now()).map_err(|error| refusal(&error))?;
+        admit_deadline_disclosure(capability)?;
+        Ok((watch, capability))
+    }
+
+    /// One page of the pool's armed row deadlines, selected by due time, table, row-key prefix and purpose.
+    /// Each listed deadline's database feed must be readable by the admitted capability.
+    pub(super) async fn read_armed_deadlines(&self, request: DecodedArmedDeadlines) -> Reply<proto::ArmedDeadlinesPage> {
+        let (watch, capability) = self.admit_deadline_discovery(&request.pool)?;
         let binding = armed_binding(&request, self.heads.access.cell());
         let resume = request.continuation.as_deref()
             .map(|bytes| decode_armed_cursor(bytes, &binding, &request.pool)).transpose()?;
@@ -214,26 +229,18 @@ impl BoundHeads {
                 event_id: Bytes::copy_from_slice(armed.timer.event_id.as_bytes()),
             });
         }
-        capability.check(now).map_err(|error| refusal(&error))?;
+        capability.check(watch.wall.now()).map_err(|error| refusal(&error))?;
         let remainder = match page.resume {
             Some(resume) => proto::armed_deadlines_page::Remainder::Continuation(encode_armed_cursor(&resume, binding, &request.pool)),
             None => proto::armed_deadlines_page::Remainder::Complete(Empty {}),
         };
         Ok(proto::ArmedDeadlinesPage { deadlines, remainder: Some(remainder) })
     }
-}
 
-impl BoundHeads {
     /// One page of fired deadlines in the selected table or typed table prefix.
     /// Both selections list only dues whose database feeds the caller can read.
     pub(super) async fn read_fired_deadlines(&self, request: DecodedFiredDeadlines) -> Reply<proto::FiredDeadlinesPage> {
-        if self.writer_epoch.is_some() { return Err(Reason::Forbidden(Empty {})); }
-        let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
-        if request.pool.as_str() != watch.serving_pool() { return Err(Reason::InvalidRequest(Empty {})); }
-        let capability = self.principal.capability().ok_or(Reason::Forbidden(Empty {}))?;
-        if capability.cell().as_str() != self.heads.access.cell() || capability.pool().as_str() != request.pool.as_str() {
-            return Err(Reason::Forbidden(Empty {}));
-        }
+        let (watch, capability) = self.admit_deadline_discovery(&request.pool)?;
         let table = match &request.table {
             FiredDeadlineTable::Exact(table) => FiredTables::Exact(table),
             FiredDeadlineTable::Prefix(table) => FiredTables::Prefix(table),
@@ -279,7 +286,7 @@ impl BoundHeads {
             };
             dues.push(watch.wire_row_due(&self.heads, &self.principal, due, lineage)?);
         }
-        capability.check(now).map_err(|error| refusal(&error))?;
+        capability.check(watch.wall.now()).map_err(|error| refusal(&error))?;
         let remainder = match page.resume {
             Some(resume) => proto::fired_deadlines_page::Remainder::Continuation(encode_fired_cursor(&resume, binding)),
             None => proto::fired_deadlines_page::Remainder::Complete(Empty {}),

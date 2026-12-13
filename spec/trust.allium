@@ -286,6 +286,7 @@ rule FootprintOnlyLeafReadsOnlyFootprints {
     -- The shared serving route requires target-bound ReadFootprint with whole-database coverage before opening any of these projections or returning a redirect.
     -- An interval covering the immutable database birth key covers that whole target; partial labels do not cover a whole footprint.
     -- Hosted configured accounts cannot grant ReadFootprint, so ordinary Read receives Unauthorized with NotApplied and no operational evidence.
+    -- Failure to read a binding from storage yields Unavailable without evidence about the target.
     -- Access Read keeps only the leaf's own rights, so such a leaf is refused row reads, writes, handoff, feeds and every lifecycle verb.
     when: AssignedCallRequested(leaf, verb)
     requires: leaf.coverage == "cell" and leaf.rights == {read_footprint} and leaf.access == {read}

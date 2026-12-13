@@ -154,6 +154,11 @@ async fn a_custody_duty_fires_at_the_receiver_after_source_erase_and_closure() {
     let range = || rtdb_cell::head_access::PendingScope::of_rows(RowRange { table: Some(&table_ref), start: b"", end: None });
     let page = heads.pending_row_dues(&reader, pool.as_str(), custody.0, range(), None, 2).await.unwrap();
     assert_eq!(page.rows, listed);
+    let owner_scope = rtdb_cell::head_access::PendingScope { owner: Some(owner.shard), ..range() };
+    let owner_page = heads.pending_row_dues(&reader, pool.as_str(), custody.0, owner_scope, None, 2).await.unwrap();
+    let [pending] = owner_page.rows.as_slice() else { panic!("expected the receiver's pending row due") };
+    assert_eq!(pending.owner, owner.shard);
+    assert_eq!(pending.row, listed[0].row);
     let (_, snapshot) = heads.snapshot_row_dues(&reader, pool.as_str(), custody.0, page.cut, [row.clone()]).await.unwrap();
     assert_eq!(snapshot[&row], vec![page.rows[0].row.clone()]);
 

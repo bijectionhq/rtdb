@@ -1487,6 +1487,16 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
     assert_eq!(frozen.dues[0].lineage_id, pending.lineage_id);
 
     cell.logs().set_time(retain_until.0 + 1_000_000);
+    let ended = proto::Refusal::new(
+        Reason::Gone(proto::refusal::Gone {
+            cause: proto::refusal::GoneCause::Ended.into(), rescope: None, current_scope: None,
+        }),
+        proto::RefusalEffect::NotApplied,
+    );
+    for account in ["public", "label-a"] {
+        let response = client.pending_row_dues(directory_request(account, request.clone())).await.unwrap().into_inner();
+        assert_eq!(response.outcome, Some(Outcome::Refusal(ended.clone())));
+    }
     let response = client.pending_row_dues(directory_request("full", request)).await.unwrap().into_inner();
     assert!(matches!(response.outcome, Some(Outcome::Refusal(refusal)) if matches!(refusal.reason, Some(Reason::Gone(_)))));
     running.stop().await;
