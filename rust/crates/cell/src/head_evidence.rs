@@ -221,10 +221,10 @@ pub(crate) async fn admitted_birth(
     let Some(crate::records::DatabaseBinding { birth, access }) = records.binding(cell, db).await? else {
         return Ok(Err(BindingRefusal::Gone(NameGone::Unknown)));
     };
-    if access.is_hidden() {
+    if access.is_hidden() || !admits(&access) {
         return Ok(Err(BindingRefusal::Gone(NameGone::Unknown)));
     }
-    if !admits(&access) || !may_read(birth.name.as_deref())? {
+    if !may_read(birth.name.as_deref())? {
         return Ok(Err(BindingRefusal::Unauthorized));
     }
     Ok(Ok(birth))

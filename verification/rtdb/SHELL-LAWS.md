@@ -597,3 +597,9 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
 | NEW | SQL timers, gauges and counters filter out other databases' series before projecting a row. The controls reject filtering gauges alone and bypassing the filter. | `authz-deny-by-default` on the shared metrics relation scan |
 | NEW | Prometheus requires system-database Control to include process-wide rows. The controls reject unconditional inclusion, a Read grant, and Control for a different database. | `authz-deny-by-default` on the health scrape |
 | NEW | The SQL authorization catalog requires both unrestricted reader scope and Read admission to the system attachment. The controls reject all-label checks alone and using ReadProtected alone for admission. | `authz-deny-by-default` on `NodeAuthSystemRelation::open` |
+
+## Cell head tenant non-disclosure
+
+| Classification | Law and control | Binding |
+| --- | --- | --- |
+| REBOUND | Cell route and sealed-read lookups give a denied tenant the same Gone result as absence. | `authz-deny-by-default` checks the tenant before routing or opening terminal evidence. |

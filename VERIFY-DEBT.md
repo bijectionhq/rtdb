@@ -6506,3 +6506,7 @@ Implementation only under owner items 31 and 33. The following commands and reca
 
 - Written and unrun: `cargo test --locked -p rtdb-host --test catalog sql_timers_and_counters_hide_other_databases` and `cargo test --locked -p rtdb-host --test health node_wide_http_metrics_require_control_on_the_system_database`.
 - Updated and unrun: `cargo test --locked -p rtdb-host --test session authorization_relations_require_read_on_the_system_database`.
+
+### Cell head tenant non-disclosure
+
+- Updated and unrun: `cargo test --locked -p rtdb-adapter-server default_closed_heads_hide_unprovisioned_databases_from_routes_and_sealed_reads` compares absent, unprovisioned and denied births at route and sealed-read admission.

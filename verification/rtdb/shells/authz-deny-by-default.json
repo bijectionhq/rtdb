@@ -135,7 +135,7 @@
         "rust/crates/cell/src/head_evidence.rs"
       ],
       "require": {
-        "hidden head bindings and missing birth records are refused before route lookup": "let\\s+named\\s+=\\s+match\\s+admitted_birth\\(\\&records,\\s+cell,\\s+db,\\s+admits,\\s+may_read\\)\\.await\\?[\\s\\S]*?routed_binding\\(\\&records,\\s+cell,\\s+db,\\s+named\\)\\.await[\\s\\S]*?if\\s+access\\.is_hidden\\(\\)\\s+\\{\\s+return\\s+Ok\\(Err\\(BindingRefusal::Gone\\(NameGone::Unknown\\)\\)\\);\\s+\\}\\s+if\\s+!admits\\(\\&access\\)\\s+\\|\\|\\s+!may_read\\(birth\\.name\\.as_deref\\(\\)\\)\\?\\s+\\{\\s+return\\s+Ok\\(Err\\(BindingRefusal::Unauthorized\\)\\);\\s+\\}"
+        "hidden head bindings and missing birth records are refused before route lookup": "let\\s+named\\s+=\\s+match\\s+admitted_birth\\(\\&records,\\s+cell,\\s+db,\\s+admits,\\s+may_read\\)\\.await\\?[\\s\\S]*?routed_binding\\(\\&records,\\s+cell,\\s+db,\\s+named\\)\\.await[\\s\\S]*?if\\s+access\\.is_hidden\\(\\)\\s+\\|\\|\\s+!admits\\(\\&access\\)\\s+\\{\\s+return\\s+Ok\\(Err\\(BindingRefusal::Gone\\(NameGone::Unknown\\)\\)\\);\\s+\\}\\s+if\\s+!may_read\\(birth\\.name\\.as_deref\\(\\)\\)\\?\\s+\\{\\s+return\\s+Ok\\(Err\\(BindingRefusal::Unauthorized\\)\\);\\s+\\}"
       }
     },
     {

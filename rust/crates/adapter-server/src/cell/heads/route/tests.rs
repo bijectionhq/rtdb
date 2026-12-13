@@ -331,13 +331,26 @@ impl Fixture {
 async fn default_closed_heads_hide_unprovisioned_databases_from_routes_and_sealed_reads() {
     let fixture = Fixture::with_root_fetch(Registers::in_memory(), None);
     let database = DatabaseId::from(fixture.bind("orders", 1).await.0);
+    let cell = Cell::new("cell");
+    let records = fixture.registers.control_records();
+    let denied = Db(Uuid::from_u128(4));
+    let pool = Pool::new("pool");
+    records.create_named(&cell, denied, &NamedRecord {
+        birth_access: Some(rtdb_database::attached::TenantAccess::for_principal("other")),
+        ..NamedRecord::new("other")
+    }).await.unwrap();
+    records.claim_route(&cell, "other", &pool, denied, true).await.unwrap();
+    records.put_name(&pool, "other", None, &NameRecord::bound(denied)).await.unwrap();
+    let denied = DatabaseId::from(denied.0);
     let absent = DatabaseId::from(Uuid::from_u128(2));
-    let bound = fixture.heads.clone().bind(reader(&["orders"]).await, None);
+    let bound = fixture.heads.clone().bind(reader(&["orders", "other"]).await, None);
     let hidden = gone(GoneCause::Unspecified);
     assert_eq!(bound.database_route(database).await.unwrap_err(), hidden);
     assert_eq!(bound.database_route(absent).await.unwrap_err(), hidden);
+    assert_eq!(bound.database_route(denied).await.unwrap_err(), hidden);
     assert_eq!(bound.sealed_read_scope(database.uuid()).await.unwrap_err(), hidden);
     assert_eq!(bound.sealed_read_scope(absent.uuid()).await.unwrap_err(), hidden);
+    assert_eq!(bound.sealed_read_scope(denied.uuid()).await.unwrap_err(), hidden);
 }
 
 #[tokio::test]
