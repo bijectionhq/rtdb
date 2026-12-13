@@ -1996,7 +1996,7 @@ mod tests {
                 },
                 bindings: vec![BindingRef { place: b"p".to_vec(), subject: [3; 32], intent }],
             };
-            let mut encoded = mutation(&op).unwrap();
+            let mut encoded = mutation(&op);
             assert_eq!(mutation_of(encoded.clone()).unwrap(), op);
             let Some(proto::mutation::Kind::PutBound(bound)) = encoded.kind.as_mut() else { unreachable!() };
             bound.bindings[0].proposed_unit.as_mut().unwrap()[8..16].copy_from_slice(b"RTDBIND1");
@@ -2086,7 +2086,7 @@ mod tests {
         ];
         for edit in edits {
             let input = Mutation::Reaction(edit);
-            assert_eq!(mutation_of(mutation(&input).unwrap()).unwrap(), input);
+            assert_eq!(mutation_of(mutation(&input)).unwrap(), input);
         }
     }
 
@@ -2097,10 +2097,10 @@ mod tests {
             def,
             lease: StageLease { owner: b"index-builder".to_vec(), expires_at_micros: 300 },
         };
-        let bytes = mutation(&sent).unwrap().encode_to_vec();
+        let bytes = mutation(&sent).encode_to_vec();
         let decoded = mutation_of(proto::Mutation::decode(bytes.as_slice()).unwrap()).unwrap();
         assert_eq!(decoded, sent);
-        assert_eq!(mutation(&decoded).unwrap().encode_to_vec(), bytes);
+        assert_eq!(mutation(&decoded).encode_to_vec(), bytes);
     }
 
     #[test]
