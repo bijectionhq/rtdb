@@ -322,34 +322,29 @@ fn publication_receipts_share_a_key_across_manifests_but_bind_the_exact_manifest
 }
 
 #[test]
-fn publication_clearance_requires_matching_staged_tokens_and_binds_the_retry() {
+fn publication_scope_is_request_local_and_the_retired_part_token_is_refused() {
     use rtdb_value::labels::ReaderScopeToken;
 
     let adapter = request_value(vec![4; 16]).adapter.unwrap();
-    let token = Some(ReaderScopeToken([11; 32]));
-    let unstamped = crate::publication::Part::new(Vec::new(), Vec::new(), None).unwrap();
-    let stamped = unstamped.clone().with_reader_scope_token(token);
-    assert_ne!(unstamped.encode(), stamped.encode());
-    let stamped = crate::publication::Part::decode(&stamped.encode()).unwrap();
-    assert_eq!(stamped.reader_scope_token(), token);
+    let token = ReaderScopeToken([11; 32]);
+    let part = crate::publication::Part::new(Vec::new(), Vec::new(), None).unwrap();
+    let mut retired = part.encode();
+    prost::encoding::bytes::encode(4, &token.0.to_vec(), &mut retired);
+    assert_eq!(crate::publication::Part::decode(&retired), Err(crate::publication::PartError::InvalidEncoding));
 
     let request = |asserted| GuardedWrite::publication_admitted(
-        adapter.principal, adapter.submit.clone(), [4; 32], None,
+        adapter.principal, adapter.submit.clone(), [4; 32], Some(&part),
         DecisionVisibility::unrestricted().with_reader_scope_token(asserted),
     );
-    let cleared = request(token).restrict_to_staged_reader_scope([&stamped]);
-    let mixed = request(token).restrict_to_staged_reader_scope([&stamped, &unstamped]);
-    let absent = request(None).restrict_to_staged_reader_scope([&stamped]);
-    let decoded = |request: GuardedWrite| request.canonical_request().unwrap().decode().unwrap().adapter.unwrap();
-    let cleared = decoded(cleared);
-    let mixed = decoded(mixed);
-    let absent = decoded(absent);
-    assert_eq!(cleared.visibility.reader_scope_token(), token);
-    assert_eq!(mixed.visibility.reader_scope_token(), None);
-    assert_eq!(absent.visibility.reader_scope_token(), None);
-    assert_eq!(cleared.publication_intent, mixed.publication_intent);
-    assert_ne!(cleared.publication_intent, absent.publication_intent);
-    assert_ne!(cleared.visibility.bind_submit_fingerprint([4; 32]), absent.visibility.bind_submit_fingerprint([4; 32]));
+    let admitted = request(Some(token));
+    let unscoped = request(None);
+    assert_eq!(admitted.reader_scope_token(), Some(token));
+    assert_eq!(unscoped.reader_scope_token(), None);
+    let canonical = admitted.canonical_request().unwrap();
+    assert_eq!(canonical.as_bytes(), unscoped.canonical_request().unwrap().as_bytes());
+    let reopened = canonical.decode().unwrap();
+    assert_eq!(reopened.reader_scope_token(), None);
+    assert_eq!(reopened.adapter.unwrap().publication_intent, admitted.adapter.unwrap().publication_intent);
 }
 
 #[test]
