@@ -1,6 +1,8 @@
 -- allium: 3
 -- Erasure of typed rows by unit: which versions an erase reaches, how it masks them in every database of its fork
 -- family, how the purge leaves them in place, and the status and receipt an erase answers.
+-- Future family-head activation requires the shared FamilyHead model in verification/tla.
+-- It specifies the witness-selected preparation, original outcomes, late accepted prefixes, holds and recovery shipping before the active rules below may change.
 -- A segment's unit filter can exclude it from a unit search only when every probed digest is absent from the filter.
 -- A candidate's filter supplies no exact version or purge receipt evidence.
 -- For an exact typed unit erase the storage planner skips data-page lookup when the segment's filter rules out every closed unit.

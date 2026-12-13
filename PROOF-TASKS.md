@@ -6078,3 +6078,13 @@ Model reseal as replacement by an injective generation unit and prove that closi
   The interpreted transaction payload, physical Control position, and predecessor checks remain those of the original committed frame.
 - maps-to: SHARD-v2 §4, R63, R79 §3.1, and record-family decisions 16 and 16.1.
 - mutation-controls: Give the base a typed operation, ignore a critical extension, re-encode a different copied entry, replace the coordinator's transaction with a participant's, or skip the copied binding check.
+
+## K11 family-head witness model
+
+- status: written (this commit), execution owed to the owner phase.
+- `verification/tla/FamilyHead.tla` models independent regional preparations and one witness-selected journal.
+  Recover the exact candidate from its original revision after later commits, and require quorum-backed selection for reads.
+- The purge and shipping scenarios keep a pre-close seal, forced tenure fence, attached-version hold, exact output reopen, catalogue coverage, dirty restore, and exact bucket settlement on that same journal.
+  Each case abstracts page and bucket evidence to finite facts.
+- Extend the shared state at the #15 and #10 proof slices for catalog diffs, full-chain reach deltas, allocation fences, source-proof scope, retired-through time, and carried historical issuance proof.
+- Use the baseline, mutation and progress witness cases in `verification/cases/tla-FamilyHead.json`.

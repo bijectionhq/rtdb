@@ -142,3 +142,10 @@ Submit and Publish re-enter the decision only after the entire probe proves Live
 Freezing, a missing receiver, transport failure or incomplete coverage returns a typed refusal without recording probe results or retrying.
 A client-authenticated cross-pool point probe uses the same ingress scope and exact write-label checks.
 The deciding writer rechecks those marks before attaching the unit and records the descendant with the carrier premise.
+
+## Family-head proof preparation
+
+The planned family head orders closure, pins, destructive authorization, shipping freeze and certification through one founder-scoped witness.
+The finite model has independent regional preparations and reads based on the witness journal.
+It exercises exact retry after competition, post-expiry tenure fencing, restore invalidation and terminal recovery evidence.
+The model is awaiting verification and the later E2 and E4 runtime integration.

@@ -401,3 +401,12 @@ The SWB1–SWB2 rows retire the staged helper and its checks.
 | P11 support for a ticket or a conflict grant request | **MOVED** | reservation-order binds both request forms to the queued turn requirement. staged-publication requires the mounted-policy check on the vacant path. |
 | Hosted scope and terminal part admission | **MOVED** | staged-publication binds the requested epoch to fresh order, the current serving scope to disclosure, and the bounded terminal part to both verbs. |
 | R56 K7 and K8 masking before acknowledgement | **MOVED** | staged-sharded requires the same masking work for first settlement and replay through the indeterminate error projection. |
+
+## K11 family-head proof preparation
+
+| Law | Binding and rejected mutation |
+| --- | --- |
+| Family visibility and original outcome | `FamilyHead.tla` requires both create-only preparations and one quorum-selected journal. The case family rejects competing store pointers as a visibility condition, stale store or leadership reads, escrow replacement of live authority and voter identity reuse. |
+| Closed-set purge and held custody | The same journal orders the overlapping pin, exact authorization, freeze and terminal certificate. The cases reject bypassing the forced boundary, omitting a proof page or attachment, accepting an unopened rewrite, and admitting an eligible dirty restore without proof invalidation or refusing it at freeze. |
+| Recovery shipping | The proof covers all admitted destinations through their exact terminal write outcomes and four destruction facts. The late-destination control rejects a certificate while a copy could still establish an unregistered destination. |
+| Deployment | The model is written for E2 and E4. Existing strict D1, R97 and positional purge law bindings remain active until their owning cutovers. |

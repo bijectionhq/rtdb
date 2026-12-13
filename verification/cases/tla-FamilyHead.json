@@ -1,0 +1,205 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/FamilyHead.tla",
+    "config": "verification/tla/FamilyHead.cfg"
+  },
+  "cases": [
+    {
+      "name": "tlc-family-head-journal",
+      "order": 1410
+    },
+    {
+      "name": "tlc-family-head-purge",
+      "order": 1411,
+      "mutation": {
+        "find": "Scenario = \"journal\"",
+        "replace": "Scenario = \"purge\""
+      }
+    },
+    {
+      "name": "tlc-family-head-shipping",
+      "order": 1412,
+      "mutation": {
+        "find": "Scenario = \"journal\"",
+        "replace": "Scenario = \"shipping\""
+      }
+    },
+    {
+      "name": "tlc-family-head-custody",
+      "order": 1413,
+      "mutation": {
+        "find": "Scenario = \"journal\"",
+        "replace": "Scenario = \"custody\""
+      }
+    },
+    {
+      "name": "tlc-family-head-source",
+      "order": 1414,
+      "mutation": {
+        "find": "Scenario = \"journal\"",
+        "replace": "Scenario = \"source\""
+      }
+    },
+    {
+      "name": "tlc-family-head-store-cas",
+      "order": 1415,
+      "mutation": {
+        "find": "Scenario = \"journal\"\n  Mutation = \"none\"",
+        "replace": "Scenario = \"journal\"\n  Mutation = \"store_cas\""
+      },
+      "check_only": "StorePointersDoNotBlock",
+      "violation": "StorePointersDoNotBlock"
+    },
+    {
+      "name": "tlc-family-head-store-read",
+      "order": 1416,
+      "mutation": {
+        "find": "Scenario = \"journal\"\n  Mutation = \"none\"",
+        "replace": "Scenario = \"journal\"\n  Mutation = \"store_read\""
+      },
+      "check_only": "MaskSurvives",
+      "violation": "MaskSurvives"
+    },
+    {
+      "name": "tlc-family-head-lease-read",
+      "order": 1417,
+      "mutation": {
+        "find": "Scenario = \"journal\"\n  Mutation = \"none\"",
+        "replace": "Scenario = \"journal\"\n  Mutation = \"lease_read\""
+      },
+      "check_only": "MaskSurvives",
+      "violation": "MaskSurvives"
+    },
+    {
+      "name": "tlc-family-head-restore-old-head",
+      "order": 1418,
+      "mutation": {
+        "find": "Scenario = \"journal\"\n  Mutation = \"none\"",
+        "replace": "Scenario = \"journal\"\n  Mutation = \"restore_old_head\""
+      },
+      "check_only": "MaskSurvives",
+      "violation": "MaskSurvives"
+    },
+    {
+      "name": "tlc-family-head-reuse-voter",
+      "order": 1419,
+      "mutation": {
+        "find": "Scenario = \"journal\"\n  Mutation = \"none\"",
+        "replace": "Scenario = \"journal\"\n  Mutation = \"reuse_voter\""
+      },
+      "check_only": "VoteIdentitySurvives",
+      "violation": "VoteIdentitySurvives"
+    },
+    {
+      "name": "tlc-family-head-omit-attachment",
+      "order": 1420,
+      "mutation": {
+        "find": "Scenario = \"journal\"\n  Mutation = \"none\"",
+        "replace": "Scenario = \"purge\"\n  Mutation = \"omit_attachment\""
+      },
+      "check_only": "PinSurvives",
+      "violation": "PinSurvives"
+    },
+    {
+      "name": "tlc-family-head-beacon-only",
+      "order": 1421,
+      "mutation": {
+        "find": "Scenario = \"journal\"\n  Mutation = \"none\"",
+        "replace": "Scenario = \"purge\"\n  Mutation = \"beacon_only\""
+      },
+      "check_only": "CompletePurge",
+      "violation": "CompletePurge"
+    },
+    {
+      "name": "tlc-family-head-refuse-dirty-restore",
+      "order": 1422,
+      "mutation": {
+        "find": "Scenario = \"journal\"\n  Mutation = \"none\"",
+        "replace": "Scenario = \"purge\"\n  Mutation = \"refuse_dirty_restore\""
+      },
+      "check_only": "EligibleRestoreProceeds",
+      "violation": "EligibleRestoreProceeds"
+    },
+    {
+      "name": "tlc-family-head-no-dirty-invalidation",
+      "order": 1423,
+      "mutation": {
+        "find": "Scenario = \"journal\"\n  Mutation = \"none\"",
+        "replace": "Scenario = \"purge\"\n  Mutation = \"no_dirty_invalidation\""
+      },
+      "check_only": "CompletePurge",
+      "violation": "CompletePurge"
+    },
+    {
+      "name": "tlc-family-head-missing-page",
+      "order": 1424,
+      "mutation": {
+        "find": "Scenario = \"journal\"\n  Mutation = \"none\"",
+        "replace": "Scenario = \"purge\"\n  Mutation = \"missing_page\""
+      },
+      "check_only": "CompletePurge",
+      "violation": "CompletePurge"
+    },
+    {
+      "name": "tlc-family-head-unverified-rewrite",
+      "order": 1425,
+      "mutation": {
+        "find": "Scenario = \"journal\"\n  Mutation = \"none\"",
+        "replace": "Scenario = \"purge\"\n  Mutation = \"unverified_rewrite\""
+      },
+      "check_only": "CompletePurge",
+      "violation": "CompletePurge"
+    },
+    {
+      "name": "tlc-family-head-late-destination",
+      "order": 1426,
+      "mutation": {
+        "find": "Scenario = \"journal\"\n  Mutation = \"none\"",
+        "replace": "Scenario = \"shipping\"\n  Mutation = \"late_destination\""
+      },
+      "check_only": "NoUnregisteredCopy",
+      "violation": "NoUnregisteredCopy"
+    },
+    {
+      "name": "tlc-family-head-release-first",
+      "order": 1427,
+      "mutation": {
+        "find": "Scenario = \"journal\"\n  Mutation = \"none\"",
+        "replace": "Scenario = \"custody\"\n  Mutation = \"release_first\""
+      },
+      "check_only": "ContinuousCustody",
+      "violation": "ContinuousCustody"
+    },
+    {
+      "name": "tlc-family-head-journal-witness",
+      "order": 1428,
+      "mutation": {
+        "find": "Scenario = \"journal\"\n  Mutation = \"none\"",
+        "replace": "Scenario = \"journal\"\n  Mutation = \"none\""
+      },
+      "check_only": "NoCompetingRetry",
+      "violation": "NoCompetingRetry"
+    },
+    {
+      "name": "tlc-family-head-purge-witness",
+      "order": 1429,
+      "mutation": {
+        "find": "Scenario = \"journal\"\n  Mutation = \"none\"",
+        "replace": "Scenario = \"purge\"\n  Mutation = \"none\""
+      },
+      "check_only": "NoDirtyRestoreCompletion",
+      "violation": "NoDirtyRestoreCompletion"
+    },
+    {
+      "name": "tlc-family-head-shipping-witness",
+      "order": 1430,
+      "mutation": {
+        "find": "Scenario = \"journal\"\n  Mutation = \"none\"",
+        "replace": "Scenario = \"shipping\"\n  Mutation = \"none\""
+      },
+      "check_only": "NoLateShipmentCompletion",
+      "violation": "NoLateShipmentCompletion"
+    }
+  ]
+}
