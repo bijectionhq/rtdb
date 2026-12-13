@@ -1,0 +1,171 @@
+rust/crates/adapter-server/src/cell/heads/route/tests.rs	ports.database_runtimes = rtdb_writer::runtime::DatabaseRuntimes::with_placed(Arc::new(rtdb_shard::ShardRuntimeFactory::default()));
+rust/crates/adapter-server/src/cell/heads/route/tests.rs	ports.head_extension = Some(&rtdb_shard::PlacedHead);
+rust/crates/adapter-server/src/cell/heads/route/tests.rs	ports.plane = Some(Arc::new(rtdb_shard::ShardPlane::default()));
+rust/crates/adapter-server/src/cell/heads/route/tests.rs	use rtdb_shard::WriterShards as _;
+rust/crates/adapter-server/src/data/adapter.rs	ports.database_runtimes = rtdb_writer::runtime::DatabaseRuntimes::with_placed(Arc::new(rtdb_shard::ShardRuntimeFactory::default()));
+rust/crates/adapter-server/src/data/adapter.rs	ports.database_runtimes = rtdb_writer::runtime::DatabaseRuntimes::with_placed(Arc::new(rtdb_shard::ShardRuntimeFactory::default()));
+rust/crates/adapter-server/src/data/adapter.rs	ports.database_runtimes = rtdb_writer::runtime::DatabaseRuntimes::with_placed(Arc::new(rtdb_shard::ShardRuntimeFactory::default()));
+rust/crates/adapter-server/src/data/adapter.rs	ports.head_extension = Some(&rtdb_shard::PlacedHead);
+rust/crates/adapter-server/src/data/adapter.rs	ports.head_extension = Some(&rtdb_shard::PlacedHead);
+rust/crates/adapter-server/src/data/adapter.rs	ports.head_extension = Some(&rtdb_shard::PlacedHead);
+rust/crates/adapter-server/src/data/adapter.rs	ports.plane = Some(Arc::new(rtdb_shard::ShardPlane::default()));
+rust/crates/adapter-server/src/data/adapter.rs	ports.plane = Some(Arc::new(rtdb_shard::ShardPlane::default()));
+rust/crates/adapter-server/src/data/adapter.rs	ports.plane = Some(Arc::new(rtdb_shard::ShardPlane::default()));
+rust/crates/adapter-server/src/data/adapter.rs	use rtdb_shard::WriterShards as _;
+rust/crates/adapter-server/src/data/adapter.rs	use rtdb_shard::WriterShards as _;
+rust/crates/adapter-server/src/data/adapter.rs	use rtdb_shard::WriterShards;
+rust/crates/adapter-server/src/protocol/pages.rs	Some(key) if key == [2; 32] => (Some([4; 32]), vec![rtdb_shard::Marker {
+rust/crates/adapter-server/src/protocol/pages.rs	Some(key) if key == [3; 32] => (None, vec![rtdb_shard::Marker {
+rust/crates/adapter-server/src/protocol/pages.rs	Vec<rtdb_shard::Marker>,
+rust/crates/adapter-server/src/protocol/pages.rs	let marker = rtdb_shard::Marker {
+rust/crates/adapter-server/src/protocol/pages.rs	let marker = rtdb_shard::Marker {
+rust/crates/adapter-server/src/protocol/pages.rs	position: rtdb_shard::EventPosition { at: Version(1), key: [3; 32] },
+rust/crates/adapter-server/src/protocol/pages.rs	position: rtdb_shard::EventPosition { at: Version(1), key: [5; 32] },
+rust/crates/adapter-server/src/protocol/pages.rs	position: rtdb_shard::EventPosition { at: Version(1), key: [7; 32] },
+rust/crates/adapter-server/src/protocol/pages.rs	position: rtdb_shard::EventPosition { at: Version(2), key: receipt },
+rust/crates/adapter-server/src/protocol/status/tests.rs	(rtdb_shard::SPAN_BUSY, Reason::SpanBusy(Empty {})),
+rust/crates/cell/src/due_runner/node_executor.rs	async fn scope_compaction_debt(&self, issuer: Db, due: &PlacedScopeJobDue) -> Result<rtdb_shard::CompactionDebt> {
+rust/crates/cell/src/due_runner/node_executor.rs	async fn scope_compaction_debt(&self, issuer: Db, due: &PlacedScopeJobDue) -> Result<rtdb_shard::CompactionDebt>;
+rust/crates/cell/src/due_runner/node_executor.rs	async fn scope_freeze_debt(&self, issuer: Db, due: &PlacedScopeJobDue) -> Result<rtdb_shard::FreezeDebt> {
+rust/crates/cell/src/due_runner/node_executor.rs	async fn scope_freeze_debt(&self, issuer: Db, due: &PlacedScopeJobDue) -> Result<rtdb_shard::FreezeDebt>;
+rust/crates/cell/src/due_runner/node_executor.rs	opener: &rtdb_writer::DatabaseOpener, shard: &mut rtdb_shard::ShardWriter, issuer: Db, after: &AfterErase,
+rust/crates/cell/src/due_runner/node_executor.rs	rtdb_shard::read_compaction_debt(self.databases.opener(), self.log.database(issuer.0), due).await
+rust/crates/cell/src/due_runner/node_executor.rs	rtdb_shard::read_freeze_debt(self.databases.opener(), self.log.database(issuer.0), due).await
+rust/crates/cell/src/due_runner/node_executor.rs	use rtdb_shard::CapturedPlacement as _;
+rust/crates/cell/src/due_runner/node_executor.rs	use rtdb_shard::WriterShards as _;
+rust/crates/cell/src/due_runner/node_executor.rs	use rtdb_shard::{CompactionDebt, FreezeDebt};
+rust/crates/cell/src/due_runner/scope_ground.rs	//! first split, which runs in the shard runtime ([`rtdb_shard::HomeFiles`]), not here.
+rust/crates/cell/src/due_runner/scope_ground.rs	//! through ([`rtdb_shard::PurgeReceipts`]), read from the erase ledger and the erase's progress records, the settlement the adapter
+rust/crates/cell/src/due_runner/scope_ground.rs	let scope_dues = rtdb_shard::ScopeDues::new(Arc::clone(reporter), issuer);
+rust/crates/cell/src/due_runner/scope_ground.rs	pub(crate) fn job_left(report: rtdb_shard::JobsReport) -> super::node_executor::ScopeJobLeft {
+rust/crates/cell/src/due_runner/scope_ground.rs	use rtdb_shard::PurgeReceipts;
+rust/crates/cell/src/due_runner/scope_ground.rs	use rtdb_shard::{ScopeJobs, WriterShards as _};
+rust/crates/cell/src/head_access.rs	databases: Arc<rtdb_shard::LogShardDatabases>,
+rust/crates/cell/src/head_access.rs	let databases = rtdb_shard::shard_databases(&reader.opener, database, log).await?;
+rust/crates/cell/src/head_access.rs	pub struct ArchiveOwnerCertificate(rtdb_shard::ArchiveOwnerCertificate);
+rust/crates/cell/src/head_access.rs	rtdb_shard::ArchiveOwnerCertificate::Placed { certificate, witness } =>
+rust/crates/cell/src/head_access.rs	rtdb_shard::ArchiveOwnerCertificate::Placed { certificate: cut, .. } =>
+rust/crates/cell/src/head_access.rs	rtdb_shard::ArchiveOwnerCertificate::SingleLog { .. } =>
+rust/crates/cell/src/head_access.rs	rtdb_shard::ArchiveOwnerCertificate::SingleLog { frame, witness, .. } =>
+rust/crates/cell/src/head_access.rs	rtdb_shard::ArchiveOwnerCut::Boundary(certificate) =>
+rust/crates/cell/src/head_access.rs	rtdb_shard::ArchiveOwnerCut::Page { certificate, owner } => {
+rust/crates/cell/src/head_access/row_deadlines.rs	// verdict the seat that runs the shards gives ([`rtdb_shard::reaction_holders_in`]): each custodian of a split place.
+rust/crates/cell/src/head_access/row_deadlines.rs	/// One firing's event lies in exactly one custodian's slot ([`rtdb_shard::DeadlineHolders`]).
+rust/crates/cell/src/head_access/row_deadlines.rs	/// The holders a shard runtime resolved ([`rtdb_shard::ShardReads::deadline_holders`]).
+rust/crates/cell/src/head_access/row_deadlines.rs	/// [`rtdb_shard::ShardReads::deadline_holders`] gives the seat that runs the shards ([`rtdb_shard::deadline_owner_in`]),
+rust/crates/cell/src/head_access/row_deadlines.rs	/// [`rtdb_shard::ShardReads::deadline_holders`] gives the seat that runs the shards ([`rtdb_shard::deadline_owner_in`]),
+rust/crates/cell/src/head_access/row_deadlines.rs	let registered = separate_stream(&rtdb_shard::record_fixtures::initial(), 1, 2, ShardId(1), OWN, 16);
+rust/crates/cell/src/head_access/row_deadlines.rs	pub fn of(holders: &rtdb_shard::DeadlineHolders) -> Self {
+rust/crates/cell/src/head_access/row_deadlines.rs	rtdb_shard::DeadlineAddress::Reaction(place)
+rust/crates/cell/src/head_access/row_deadlines.rs	rtdb_shard::DeadlineAddress::Row(cell)
+rust/crates/cell/src/head_access/row_deadlines.rs	rtdb_shard::DeadlineHolders::Custodians(custodians) =>
+rust/crates/cell/src/head_access/row_deadlines.rs	rtdb_shard::DeadlineHolders::One(owner) => Self::One(owner.shard, Db(owner.database)),
+rust/crates/cell/src/head_access/row_deadlines.rs	use rtdb_shard::record_fixtures::{place, separate_stream};
+rust/crates/cell/src/head_access/row_deadlines.rs	use rtdb_shard::{CapturedPlacement as _, PlacementView};
+rust/crates/cell/src/lifecycle/acts.rs	async fn restore_shards(&self, _db: Db, _version: Version, _retry_digest: [u8; 32], _custody_edep: Option<u64>) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> {
+rust/crates/cell/src/lifecycle/acts.rs	async fn restore_shards(&self, db: Db, version: Version, retry_digest: [u8; 32], custody_edep: Option<u64>) -> Result<Option<(u64, rtdb_shard::RestoredShards)>>;
+rust/crates/cell/src/lifecycle/acts/on_writer.rs	fn restored_in_place(&self, db: Db, writer_epoch: u64, restored: rtdb_shard::RestoredShards) -> LifecycleOutcome {
+rust/crates/cell/src/lifecycle/node_heads.rs	async fn restore_shards(&self, db: Db, version: Version, retry_digest: [u8; 32], custody_edep: Option<u64>) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> {
+rust/crates/cell/src/lifecycle/seats.rs	pub async fn restore_shards(&self, db: Db, version: Version, retry_digest: [u8; 32], custody_edep: Option<u64>) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> {
+rust/crates/cell/src/lifecycle/seats.rs	use rtdb_shard::CapturedPlacement as _;
+rust/crates/cell/src/lifecycle/seats.rs	use rtdb_shard::WriterShards as _;
+rust/crates/cell/src/lifecycle/seats.rs	use rtdb_shard::WriterShards as _;
+rust/crates/cell/src/lifecycle/seats/terminal.rs	if !rtdb_shard::home_holds_history(&folded) {
+rust/crates/cell/src/peer/seat.rs	Ok(SeatReply::Moved { placement: Box::new(rtdb_shard::PlacementView::decode_placement(&bytes)?) })
+rust/crates/cell/src/pool_reads.rs	fn port_of(&self, _: DatabaseId) -> Arc<dyn rtdb_shard::ShardPort> {
+rust/crates/cell/src/pool_reads.rs	fn port_of(&self, _: DatabaseId) -> Arc<dyn rtdb_shard::ShardPort> { panic!("a database with no placed shard asks for no port to home") }
+rust/crates/cell/src/pool_reads.rs	let (home, _log) = rtdb_shard::in_memory_home(rtdb_value::coord::WriterEpoch(1), rtdb_fold_persisted::history::DbHead::genesis([1; 16]));
+rust/crates/cell/src/pool_reads/placed.rs	_registration: rtdb_shard::HomeRegistration,
+rust/crates/cell/src/pool_reads/placed.rs	fn port_of(&self, database: DatabaseId) -> Arc<dyn rtdb_shard::ShardPort>;
+rust/crates/cell/src/pool_reads/placed.rs	let registration = rtdb_shard::HomeRegistration::open(self.0.port_of(database)).await?;
+rust/crates/cell/src/records/restore.rs	pub fn from_in_place(scope: ServingScope, restored: rtdb_shard::RestoredShards) -> (Self, u64) {
+rust/crates/cell/src/records/routes/seats.rs	use rtdb_shard::PlacementView;
+rust/crates/cell/src/records/routes/seats.rs	use rtdb_shard::record_fixtures;
+rust/crates/cell/src/routing/seats.rs	use rtdb_shard::PlacementView;
+rust/crates/cell/src/routing/seats.rs	use rtdb_shard::record_fixtures;
+rust/crates/cell/src/shard_node.rs	//! [`SeatSource`] and brings the writers it runs to what placement assigns it ([`rtdb_shard::ShardNode::reconcile`]).
+rust/crates/cell/src/shard_node.rs	let databases = rtdb_shard::shard_databases(opener, database, logs.database(database)).await?;
+rust/crates/cell/src/shard_node.rs	let factory = rtdb_shard::seated_factory(opener, database).await?;
+rust/crates/cell/src/shard_node.rs	let scope = Some(rtdb_shard::ScopeJobs {
+rust/crates/cell/src/shard_node.rs	rtdb_shard::record_fixtures::place_view(&PlacementView::default(), 1, ShardId(1), vec![
+rust/crates/cell/src/shard_node.rs	use rtdb_shard::CapturedPlacement as _;
+rust/crates/cell/src/shard_node.rs	use rtdb_shard::PlacementView;
+rust/crates/cell/src/shard_node.rs	use rtdb_shard::{SeatCandidate, SeatCandidates, SeatIntents, Assigned, HomeSide, HomeView, ReadTail, RunningShard, SeatedHost, ShardDatabases, ShardNode, StreamTail, assigned, start_seated};
+rust/crates/cell/src/shard_node/forwarded.rs	use rtdb_shard::{ShardHandle, ShardRequest, is_moved};
+rust/crates/cell/tests/declared_loss.rs	async fn restore_shards(&self, _: Db, _: Version, _: [u8; 32], _: Option<u64>) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> { Ok(None) }
+rust/crates/cell/tests/lifecycle_cutover.rs	Ok(rtdb_shard::FreezeDebt::DueAt(rtdb_value::timestamp::Timestamp(0)))
+rust/crates/cell/tests/lifecycle_cutover.rs	Ok(self.scope_debt.lock().pop_front().unwrap_or(rtdb_shard::CompactionDebt::Owed))
+rust/crates/cell/tests/lifecycle_cutover.rs	async fn restore_shards(&self, _: Db, _: Version, _: [u8; 32], _: Option<u64>) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> { Ok(None) }
+rust/crates/cell/tests/lifecycle_cutover.rs	async fn scope_compaction_debt(&self, _issuer: Db, _due: &rtdb_cell::due::PlacedScopeJobDue) -> Result<rtdb_shard::CompactionDebt> {
+rust/crates/cell/tests/lifecycle_cutover.rs	async fn scope_freeze_debt(&self, _issuer: Db, _due: &rtdb_cell::due::PlacedScopeJobDue) -> Result<rtdb_shard::FreezeDebt> {
+rust/crates/cell/tests/lifecycle_cutover.rs	scope_debt: Mutex<std::collections::VecDeque<rtdb_shard::CompactionDebt>>,
+rust/crates/cell/tests/lifecycle_cutover.rs	use rtdb_shard::CompactionDebt;
+rust/crates/cell/tests/terminal.rs	async fn restore_shards(&self, _: Db, _: Version, _: [u8; 32], _: Option<u64>) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> { Ok(None) }
+rust/crates/database/src/errors.rs	error.code == rtdb_shard::CERTIFICATE_REQUIRED
+rust/crates/database/src/feeds/adapter_changes.rs	if !rtdb_shard::home_holds_history(head.state()) {
+rust/crates/database/src/feeds/adapter_changes.rs	use rtdb_shard::PlacementView;
+rust/crates/database/src/feeds/adapter_changes.rs	use rtdb_shard::record_fixtures::place_view;
+rust/crates/database/src/feeds/adapter_changes.rs	use rtdb_shard::record_fixtures::place_view;
+rust/crates/database/src/feeds/adapter_changes.rs	use rtdb_shard::record_fixtures::place_view;
+rust/crates/database/src/feeds/adapter_changes.rs	use rtdb_shard::{
+rust/crates/database/src/feeds/adapter_read.rs	&mut self, part: &rtdb_shard::PinnedShard, family: &Arc<rtdb_fold_core::erasure::LineageErasures>, registry: &TableRef,
+rust/crates/database/src/feeds/adapter_read.rs	// prefix every owner vouches for ([`rtdb_shard::merge_key_frontiers`]). A range one owner holds is that owner's window.
+rust/crates/database/src/feeds/adapter_read.rs	frontiers.push(rtdb_shard::OwnerKeys { shard: owner, keys: owned, exhausted });
+rust/crates/database/src/feeds/adapter_read.rs	impl rtdb_shard::RegistryAdmission for ScopedRegistry<'_> {
+rust/crates/database/src/feeds/adapter_read.rs	let head = CapturedHead::from(rtdb_shard::admit_owner(part.head(), family));
+rust/crates/database/src/feeds/adapter_read.rs	let merged = rtdb_shard::merge_key_frontiers(frontiers, range.reverse, remaining)?;
+rust/crates/database/src/feeds/adapter_read.rs	let required = || Anomaly::from_code(rtdb_shard::CERTIFICATE_REQUIRED,
+rust/crates/database/src/feeds/adapter_read.rs	use rtdb_shard::{PinnedCut, RankedCut, SectionSource as ShardSections, ShardReads};
+rust/crates/database/src/feeds/mod.rs	clock.sleep(rtdb_shard::MARK_BACKSTOP).await;
+rust/crates/database/src/lib.rs	home: std::sync::OnceLock<Arc<dyn rtdb_shard::ShardPort>>,
+rust/crates/database/src/lib.rs	mark_rounds: rtdb_shard::CertifiedRounds,
+rust/crates/database/src/lib.rs	mark_rounds: rtdb_shard::CertifiedRounds::new(),
+rust/crates/database/src/lib.rs	pub fn attach_home_port(&self, port: Arc<dyn rtdb_shard::ShardPort>) -> bool {
+rust/crates/database/src/lib.rs	pub fn with_home_port(self, port: Arc<dyn rtdb_shard::ShardPort>) -> Self {
+rust/crates/database/src/place_census.rs	/// custody ([`rtdb_shard::merged_occupancy`]); its cut's time is the version line's there. `None` where no reader of every
+rust/crates/database/src/place_census.rs	let erasure = rtdb_shard::census_erasure(pinned.family(), &parts, pinned.version());
+rust/crates/database/src/place_census.rs	let merged = rtdb_shard::merged_occupancy(
+rust/crates/database/src/place_census.rs	let source = rtdb_shard::SectionSource::new(Arc::clone(files), Arc::clone(files.read_memory()));
+rust/crates/database/src/place_census.rs	rtdb_shard::offer_owner_occupancy(
+rust/crates/database/src/place_census.rs	use rtdb_shard::ShardReads;
+rust/crates/database/src/read/placed.rs	/// (SHARD-v2 R52, [`rtdb_shard::admit_owner`]): the one rule every owner read takes, which never waits on a resolution.
+rust/crates/database/src/read/placed.rs	/// ([`rtdb_shard::ShardReads::following`]), with every owner admitted under the family mask `admission` took. `None` for a
+rust/crates/database/src/read/placed.rs	let mut reads = rtdb_shard::ShardReads::following(heads, placement, epoch, Arc::clone(port), Arc::clone(admission.family_closure()))?;
+rust/crates/database/src/read/placed.rs	pub async fn follower_shard_reads(&self, admission: &ReadAdmission) -> Result<Option<rtdb_shard::ShardReads>> {
+rust/crates/database/src/read/placed.rs	pub async fn shard_reads_under(&self, admission: &ReadAdmission) -> Result<Option<rtdb_shard::ShardReads>> {
+rust/crates/database/src/read/placed.rs	pub fn home_port(&self) -> Option<Arc<dyn rtdb_shard::ShardPort>> {
+rust/crates/database/src/read/placed.rs	rtdb_shard::admit_owner(head.fold(), &self.masks).into()
+rust/crates/database/src/read/placed.rs	use rtdb_shard::{HeadPlacement as _, Marks};
+rust/crates/database/src/read_capture.rs	report: &rtdb_typed::read::ReadReport, pin: &rtdb_shard::PinnedCut,
+rust/crates/database/src/read_capture.rs	rtdb_shard::Placement::new(self.0.meta.placed_decide()).read_shards(places)
+rust/crates/database/src/read_capture.rs	rtdb_shard::Placement::new(self.placement.placed_decide()).anchor_write(places).map(|route| route.anchor)
+rust/crates/database/src/read_capture.rs	use rtdb_shard::{CapturedPlacement as _, PlacementView};
+rust/crates/database/src/read_progress.rs	pub fn with_shards(mut self, readers: impl IntoIterator<Item = rtdb_shard::ShardReader>) -> Self {
+rust/crates/database/src/read_progress.rs	reader: rtdb_shard::ShardReader,
+rust/crates/database/src/read_tokens/custody.rs	/// under its own dependencies and the authoritative floor (`rtdb_shard::judge_held_record`), as the reader judges any read.
+rust/crates/database/src/read_tokens/custody.rs	rtdb_shard::judge_held_record(&manifest, &record, heads.iter().map(|(_, head, _)| head))?;
+rust/crates/database/src/read_tokens/custody.rs	use rtdb_shard::WriterShards as _;
+rust/crates/database/src/read_tokens/custody.rs	use rtdb_shard::{HeldCustody, ShardReads, ShardedCore};
+rust/crates/database/src/serving.rs	) -> Result<rtdb_shard::PinnedCut> {
+rust/crates/database/src/serving.rs	_home: rtdb_shard::PinnedCut,
+rust/crates/database/src/serving.rs	let required = || Anomaly::from_code(rtdb_shard::CERTIFICATE_REQUIRED, "The selected cut has no verifying certificate")
+rust/crates/database/src/serving.rs	let required = || Anomaly::from_code(rtdb_shard::CERTIFICATE_REQUIRED, "The selected placed cut has no verifying certificate")
+rust/crates/database/src/serving.rs	let source = rtdb_shard::SectionSource::new(
+rust/crates/database/src/serving.rs	locate: &(dyn Fn(&TableRef, &[u8]) -> rtdb_value::id::Place + Sync), registry: &mut dyn rtdb_shard::RegistryAdmission,
+rust/crates/database/src/serving.rs	reads: &'a rtdb_shard::ShardReads,
+rust/crates/database/src/serving.rs	reads: rtdb_shard::ShardReads,
+rust/crates/database/src/serving.rs	return Err(Anomaly::from_code(rtdb_shard::CERTIFICATE_REQUIRED, "The Exact frame belongs to a placed stream")
+rust/crates/database/src/serving.rs	rtdb_shard::CERTIFICATE_REQUIRED, "A placed reaction lane requires certified owner readers",
+rust/crates/database/src/serving.rs	source: rtdb_shard::SectionSource,
+rust/crates/database/src/serving.rs	use rtdb_shard::CapturedPlacement as _;
+rust/crates/database/src/serving/family_member.rs	let databases = rtdb_shard::shard_databases(
+rust/crates/database/src/serving/family_member.rs	let databases = rtdb_shard::shard_databases(
+rust/crates/database/src/serving/family_member.rs	let probes = rtdb_shard::read_placed_family_member_points(databases.as_ref(), fold, request, &reader).await?;
+rust/crates/database/src/serving/family_member.rs	rtdb_shard::read_placed_family_member(
+rust/crates/database/src/serving/family_member.rs	use rtdb_shard::{
+rust/crates/database/src/serving/owner_counters.rs	use rtdb_shard::WriterShards as _;
+rust/crates/database/src/sharded_read.rs	pub async fn leased(mut self, home: &std::sync::Arc<dyn rtdb_shard::ShardPort>) -> Self {
+rust/crates/database/src/sharded_read.rs	pub use rtdb_shard::{
+rust/crates/database/src/sharded_read.rs	use rtdb_shard::MarkVector;
+rust/crates/database/src/sharded_read.rs	use rtdb_shard::WriterShards as _;
+rust/crates/session/src/connection/placed_route.rs	let placement = rtdb_shard::record_fixtures::place(&Default::default(), 1, ShardId(1), vec![

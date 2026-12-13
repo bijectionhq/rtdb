@@ -533,6 +533,37 @@ OWNER_CODES = (
 
 
 class ShellTests(unittest.TestCase):
+    def test_head_boundary_rejects_new_placement_names_and_direct_shard_calls(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            subprocess.run(["git", "init", "-q", directory], check=True)
+            gate = root / "dev/check-head-register-boundary.sh"
+            gate.parent.mkdir()
+            gate.write_bytes((ROOT / "dev/check-head-register-boundary.sh").read_bytes())
+            source = root / "rust/crates/database/src/lib.rs"
+            source.parent.mkdir(parents=True)
+            existing = "use rtdb_shard::ExistingServingPort;"
+            (gate.parent / "head-register-runtime-imports.allow").write_text(
+                f"{source.relative_to(root)}\t{existing}\n", encoding="utf-8",
+            )
+            for code, expected in (
+                (existing, 0),
+                (f"{existing}\n{existing}", 1),
+                ("use rtdb_shard::{feed_boundary, placed_from};", 1),
+                ("use rtdb_shard\n   ::feed_boundary;", 1),
+                ("type Decision = dyn PlacedDecide;", 1),
+                ("fn inspect() { head.placement_epoch(); }", 1),
+                ("type Arm = ShardPlacement;", 1),
+                ("type State = MarkFoldState;", 1),
+                ('include_bytes!("placement.proto");', 1),
+                ("use proto::{PlacedHeadSnapshot, Other};", 1),
+                ("use base::HeadDecisions;", 0),
+            ):
+                with self.subTest(code=code):
+                    source.write_text(code, encoding="utf-8")
+                    check = subprocess.run(["sh", str(gate)], capture_output=True, text=True)
+                    self.assertEqual(check.returncode, expected, check.stdout + check.stderr)
+
     def test_record_boundary_rejects_qualified_and_grouped_leaf_imports(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

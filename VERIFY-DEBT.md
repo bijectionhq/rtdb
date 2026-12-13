@@ -6220,3 +6220,11 @@ Implementation only under owner items 31 and 33. The following commands and reca
 - HR-4. Run the placed live and sealed typed feed boundary regressions, and the hosted followed-runtime first-Split regression.
   Feed windows take their first Place and next boundary through the selected read pipeline.
   The seat and its handle retain the same runtime slot.
+
+## Head and record post-review boundary
+
+- HR-5. The head gate forbids the relocated state, decision type, ownership token, and placement proto names in base crates.
+  It also rejects new direct SHARD imports and calls.
+- head-rec judgement. Decision 17 requires installed facts for head interpretation.
+  Runtime lanes still own the existing serving and fixture crossings in `dev/head-register-runtime-imports.allow`; the gate pins each existing path and source line without allowing new crossings.
+  Remove those entries as the installed runtime ports replace them.
