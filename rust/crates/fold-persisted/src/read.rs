@@ -294,7 +294,7 @@ pub fn within_floor(cut: Cut, floor: Timestamp) -> Result<()> {
 /// On a placed read the raised version gates the global selection.
 /// The owner batch contributing its rows may precede the global version.
 fn check_single_log_floor(meta: &DbHead, cut: Cut) -> Result<()> {
-    if meta.shard_placement().is_absent() {
+    if !meta.placed() {
         meta.check_retained_version(cut.basis.version())?;
     }
     Ok(())

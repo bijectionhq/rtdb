@@ -122,8 +122,7 @@ impl BoundHeads {
                     RowChangeResponse::Page(proto::RowChangePage {
                         after: request.after, through: Some(wire_cut(window.through)),
                         edep_evidence: edep::encode(
-                            sealed.head().shard_placement().is_absent()
-                                .then(|| sealed.head().owner_read_evidence().edep_at(window.through.basis.version()))
+                            (!sealed.head().state().meta.placed()).then(|| sealed.head().owner_read_evidence().edep_at(window.through.basis.version()))
                                 .transpose().map_err(|error| refusal(&error))?.flatten(),
                             source.edep_opening(window.through.basis.position()), source.cut_verifier(),
                         ).map_err(|error| refusal(&error))?,

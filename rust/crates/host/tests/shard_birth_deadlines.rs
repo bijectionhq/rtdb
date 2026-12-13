@@ -101,6 +101,51 @@ async fn two_shards_with_duties(node: &Node) -> (Db, std::sync::Arc<DatabaseHand
     (db, handle, armed)
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hosted_first_split_reselects_the_placed_runtime_after_prepare() {
+    use cell_support::{MEMBER_TTL, Q};
+
+    let cell = Cell::new();
+    let first = cell.start_node().await.unwrap();
+    let second = cell.start_node().await.unwrap();
+    let db = first.create("orders").await.unwrap();
+    first.put(db, &[(1, "before the split")]).await.unwrap();
+    let seat = first.seats().held(db).unwrap();
+    assert!(!seat.handle().current_head().await.unwrap().state().meta.placed());
+    assert!(seat.handle().shard_reads().await.unwrap().is_none());
+
+    let split = ShardSplit {
+        giver: 0, receiver: 1, places: vec![PrefixRange { start: 0x8000_0000, end: None }],
+        node: None, shards: 2,
+    };
+    let refused = first.split_shards(db, ShardSplit { node: Some("absent-node".to_owned()), ..split.clone() })
+        .await.unwrap_err();
+    assert_eq!(refused.code, rtdb_log::errors::LOG_SCOPE);
+
+    let prepared = seat.handle().current_head().await.unwrap();
+    assert!(prepared.state().meta.placed());
+    assert_eq!(prepared.shard_placement().capacity().unwrap().get(), split.shards);
+    assert_eq!(prepared.shard_placement().mark_fold_state().placed_from(), 0);
+    drop(seat);
+    first.kill().await;
+    tokio::time::sleep(MEMBER_TTL + Q * 2).await;
+
+    assert!(matches!(second.wake(db).await.unwrap(), Verdict::Accept { .. }));
+    let seat = second.seats().held(db).unwrap();
+    let reopened = seat.handle().current_head().await.unwrap();
+    assert!(reopened.state().meta.placed());
+    let reads = seat.handle().shard_reads().await.unwrap().expect("Prepare selects the placed runtime");
+    assert_eq!(reads.placement.capacity().unwrap().get(), split.shards);
+    assert_eq!(reads.placement.mark_fold_state().placed_from(), 0);
+
+    let finished = second.split_shards(db, split).await.unwrap();
+    assert_eq!(finished["split"]["receiver"], 1);
+    let reads = seat.handle().shard_reads().await.unwrap().unwrap();
+    assert!(reads.readers.contains_key(&ShardId(1)));
+    assert!(reads.placement.mark_fold_state().placed_from() > 0);
+    second.kill().await;
+}
+
 /// R60 P1 §4: a row deadline armed on shard 1's cells and one armed on home's both survive a fork of the database of two shards, each
 /// taken from its own listing, exactly once: the child holds one slot per armed row, armed with the event its arming answered, and
 /// no other ordinary row (a giver's stale copy of a cell it gave away is never taken).

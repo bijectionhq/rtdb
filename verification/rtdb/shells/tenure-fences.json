@@ -46,7 +46,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "the fence page captures one committed home head (R84 Section 3.1)": "pub async fn confirmed_fences\\([\\s\\S]*?let head = self\\.linearizable_head\\(\\)\\.await\\?;\\s*let \\(cut, head\\) = if head\\.shard_placement\\(\\)\\.is_absent\\(\\) \\{\\s*\\(head\\.cut\\(\\), head\\)\\s*\\} else \\{\\s*let witnessed = self\\.adapter_witness_head\\(\\)\\.await\\?;\\s*\\(witnessed\\.cut, witnessed\\.head\\)\\s*\\};\\s*let meta = &head\\.state\\(\\)\\.meta;\\s*Ok\\(\\(cut, meta\\.fence_incarnation\\(\\), meta\\.fence_floors\\(\\)\\.clone\\(\\)\\)\\)"
+        "the fence page captures one committed home head (R84 Section 3.1)": "pub async fn confirmed_fences\\([\\s\\S]*?let head = self\\.linearizable_head\\(\\)\\.await\\?;\\s*let \\(cut, head\\) = if !head\\.fold\\(\\)\\.meta\\.placed\\(\\) \\{\\s*\\(head\\.cut\\(\\), head\\)\\s*\\} else \\{\\s*let witnessed = self\\.adapter_witness_head\\(\\)\\.await\\?;\\s*\\(witnessed\\.cut, witnessed\\.head\\)\\s*\\};\\s*let meta = &head\\.state\\(\\)\\.meta;\\s*Ok\\(\\(cut, meta\\.fence_incarnation\\(\\), meta\\.fence_floors\\(\\)\\.clone\\(\\)\\)\\)"
       }
     },
     {

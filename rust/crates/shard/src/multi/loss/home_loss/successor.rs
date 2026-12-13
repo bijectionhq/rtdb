@@ -110,11 +110,10 @@ impl SuccessorPath {
         }) {
             return Ok(Self::Placed(past));
         }
-        let family = PlacementSnapshot::NAME;
-        if !checkpoint.admitted_schemas().schemas().any(|(name, _)| name == family) {
+        if !checkpoint.placed() {
             for frame in tail {
                 if let Some(admission) = frame.sections.decode_section::<SchemaAdmitted>()?
-                    && admission.schemas().any(|(name, _)| name == family)
+                    && rtdb_fold_persisted::catalog::placed(admission.schemas())
                 {
                     return Ok(Self::AdmissionWithoutPrepare);
                 }

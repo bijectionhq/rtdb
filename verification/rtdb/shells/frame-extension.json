@@ -62,7 +62,7 @@
         "rust/crates/shard/src/multi/replay.rs"
       ],
       "require": {
-        "Home replay only resumes at the checked boundary of a catalog-selected prefix": "if\\s+!crate::catalog_admits_placement\\(\\&prefix\\.transactions\\.head\\(\\)\\.meta\\)\\s+\\{\\s+return\\s+Err\\(ReplayError::Extension\\s+\\{\\s+at,\\s+through,\\s+resume:\\s+Box::new\\(prefix\\)\\s+\\}\\);\\s+\\}[\\s\\S]*?if\\s+at\\s+>\\s+through\\s+\\|\\|\\s+at\\s+!=\\s+prefix\\.head\\s+\\&\\&\\s+prefix\\.head\\.0\\.checked_add\\(1\\)\\s+!=\\s+Some\\(at\\.0\\)\\s+\\{\\s+return\\s+Err\\(ReplayError::Regressed\\(log_record_regressed\\(at\\)\\)\\);\\s+\\}\\s+Committed::read_through\\(log,\\s+catalogs,\\s+retention,\\s+through,\\s+Some\\(prefix\\)\\)\\.await"
+        "Home replay only resumes at the checked boundary of a catalog-selected prefix": "if\\s+!prefix\\.transactions\\.head\\(\\)\\.meta\\.placed\\(\\)\\s+\\{\\s+return\\s+Err\\(ReplayError::Extension\\s+\\{\\s+at,\\s+through,\\s+resume:\\s+Box::new\\(prefix\\)\\s+\\}\\);\\s+\\}[\\s\\S]*?if\\s+at\\s+>\\s+through\\s+\\|\\|\\s+at\\s+!=\\s+prefix\\.head\\s+\\&\\&\\s+prefix\\.head\\.0\\.checked_add\\(1\\)\\s+!=\\s+Some\\(at\\.0\\)\\s+\\{\\s+return\\s+Err\\(ReplayError::Regressed\\(log_record_regressed\\(at\\)\\)\\);\\s+\\}\\s+Committed::read_through\\(log,\\s+catalogs,\\s+retention,\\s+through,\\s+Some\\(prefix\\)\\)\\.await"
       }
     },
     {

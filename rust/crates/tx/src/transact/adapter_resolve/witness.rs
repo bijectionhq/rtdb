@@ -72,7 +72,7 @@ pub(super) fn indexed_guard_selection(
     // At N > 1 the shard writer that collected every registry and data-cell owner at the ordered predecessor supplies the
     // selection (SHARD-v2 R43): Home's one cut, the members each registry owner holds by cell, deduplicated, and the registry
     // judgment over every owner's part. A placed guard without that evidence refuses; it never reads one owner's rows as the whole.
-    if !view.meta().shard_placement().is_absent() {
+    if view.meta().placed() {
         return Ok(owners.cloned().unwrap_or(Err(History(ChangeError::Unavailable))));
     }
     let cut = if let Some(since) = since {
@@ -381,7 +381,7 @@ fn witness_part_at(
     if context.is_err()
         || (!part && since > latest) || meta.raised_floor().is_some_and(|floor| since < floor.position)
         || rtdb_fold_persisted::read::within_floor(at, view.head.catalog().fold().read_floor()).is_err()
-        || meta.check_not_undone(since).is_err() || (!part && !meta.shard_placement().is_absent())
+        || meta.check_not_undone(since).is_err() || (!part && meta.placed())
     {
         return Ok(None);
     }

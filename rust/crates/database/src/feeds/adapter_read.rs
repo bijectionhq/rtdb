@@ -138,7 +138,7 @@ pub(crate) async fn read_typed_at(
         }
         read::require_primary_ranges(query)?;
     }
-    let placed_database = !head.shard_placement().is_absent();
+    let placed_database = head.state().meta.placed();
     use rtdb_index::read_token::{AnswerReadToken, TokenPayload};
     use rtdb_typed::count_contributors;
 
@@ -229,7 +229,7 @@ pub(crate) async fn read_typed_at(
             &source, defined, &mut admission, scope, query, cut, answer, observation, request,
         ).await?);
     }
-    let local_sections = head.shard_placement().is_absent();
+    let local_sections = !head.state().meta.placed();
     let mut recorded_answers = Vec::new();
     let mut fuse_records = BTreeMap::new();
     if record_answers && redemption.is_none() {
@@ -278,7 +278,7 @@ async fn open_typed_sections<'a>(
     admission: &mut ReadBudget,
 ) -> Result<(DurableSections<'a>, BTreeMap<TableName, Defined>, Option<PinnedCut>)> {
     // The registry's generation and default valid instant both depend on the exact time of the version line.
-    let membership_clock = if !head.shard_placement().is_absent() && indexed {
+    let membership_clock = if head.state().meta.placed() && indexed {
         let (reads, read_admission) = shard_read.ok_or_else(missing_rank_owner)?;
         let at = cut.basis.version();
         read_admission.require_cut(at.0)?;
@@ -406,7 +406,7 @@ pub(crate) async fn capture_indexed_interest(
     let (mut source, definitions, _membership_clock) = open_typed_sections(
         head, storage, cut, scope, shard_read, &names, true, &mut admission,
     ).await?;
-    if !head.shard_placement().is_absent() {
+    if head.state().meta.placed() {
         source.open_placed(&[], std::iter::once(selection.predicate()), &[], &mut admission, report).await?;
     }
     let cut = source.cut;
@@ -971,7 +971,7 @@ impl SectionSource for DurableSections<'_> {
     fn applied_version(&self) -> Option<rtdb_value::coord::Version> { Some(self.head.cut().basis.version()) }
 
     async fn admit_empty_range_history(&self, key: &SectionKey, _range: &KeyRange, after: rtdb_value::coord::Version) -> Result<()> {
-        if !self.head.shard_placement().is_absent() {
+        if self.head.state().meta.placed() {
             return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "The hash interval has no historical owner certificate"));
         }
         let head = self.head.fold();
@@ -1259,7 +1259,7 @@ impl SectionSource for DurableSections<'_> {
     }
 
     async fn open_ranked(&mut self, key: &SectionKey, places: &BTreeSet<Vec<u8>>, budget: &mut ReadBudget) -> Result<()> {
-        if places.is_empty() || self.head.shard_placement().is_absent() { return Ok(()) };
+        if places.is_empty() || !self.head.state().meta.placed() { return Ok(()) };
         let (reads, admission) = self.shard_read.ok_or_else(missing_rank_owner)?;
         admission.require_cut(self.cut.basis.position())?;
         let mut bounds = places.iter().map(|place| prefix_range(ordered_place(place)));

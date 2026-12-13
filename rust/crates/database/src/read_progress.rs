@@ -118,7 +118,7 @@ impl FeedWatch {
     }
 
     pub(crate) fn has_placed_table(&self, head: &HeadState) -> bool {
-        !head.meta.shard_placement().is_absent()
+        head.meta.placed()
             && self.tables.keys().chain(self.witness_tables.iter()).any(|table| !head.snapshot().placement(table).is_home())
     }
 

@@ -1,20 +1,12 @@
 //! Lifecycle decisions over authenticated shard history.
 
-use rtdb_fold_persisted::history::{DbHead, PlacementSnapshot, PlacementTrailSnapshot};
 use logkeeper_contract::{Head, Lsn, Refusal, SegmentRef};
 use rtdb_log::{
     DatabaseLog, scoped_head::HeadObservation, sealed_frame::{SealedFrame, find_line_frame},
 };
 use rtdb_shard_proof::PlacedFrameFacts;
 use rtdb_unit_store::seal_archive::Archive;
-use rtdb_value::{coord::Version, error::{Anomaly, AnomalyCategory, Result}, schema::Schema};
-
-/// Whether the database's authenticated catalog admits the placement family.
-pub fn catalog_admits_placement(head: &DbHead) -> bool {
-    head.admitted_schemas().schemas().any(|(family, _)| {
-        matches!(family, PlacementSnapshot::NAME | PlacementTrailSnapshot::NAME)
-    })
-}
+use rtdb_value::{coord::Version, error::{Anomaly, AnomalyCategory, Result}};
 
 /// Resolves a pre-Place fork at the Home anchor of its certified cut.
 pub async fn placed_fork_cut_lsn(
@@ -52,9 +44,10 @@ async fn fork_frame(log: &DatabaseLog, head: &Head, archive: &Archive<'_>, at: L
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_fold_persisted::{catalog::roots::host_inventory, head_extension::{BaseHead, HeadExtension}, history::ReservationSnapshot};
+    use rtdb_fold_persisted::{catalog::roots::host_inventory, head_extension::{BaseHead, HeadExtension}, history::{DbHead, PlacementSnapshot, ReservationSnapshot}};
     use rtdb_format::log_record::{Record, reservation::{ReservationEvent, ReservationRecord}};
     use rtdb_history::{Entry, admission::SchemaAdmitted};
+    use rtdb_value::schema::Schema;
     use rtdb_typed::reservation::Footprint;
     use rtdb_value::{coord::Cut, reservation::Requirement};
 
@@ -82,15 +75,15 @@ mod tests {
         let reopened = DbHead::restore(&snapshots, &inventory).unwrap();
         assert_eq!(reopened.reservation_register().reservations().count(), 1);
         assert!(reopened.shard_placement().is_absent());
-        assert!(!catalog_admits_placement(&reopened));
+        assert!(!reopened.placed());
 
         for (family, id) in [(ReservationSnapshot::NAME, ReservationSnapshot::ID), (Record::NAME, Record::ID)] {
             let admitted = reopened.admit_schemas(SchemaAdmitted::from_single(family, id), &inventory).unwrap();
-            assert!(!catalog_admits_placement(&admitted), "{family}");
+            assert!(!admitted.placed(), "{family}");
         }
         let placed = reopened.admit_schemas(
             SchemaAdmitted::from_single(PlacementSnapshot::NAME, PlacementSnapshot::ID), &host_inventory(),
         ).unwrap();
-        assert!(catalog_admits_placement(&placed));
+        assert!(placed.placed());
     }
 }

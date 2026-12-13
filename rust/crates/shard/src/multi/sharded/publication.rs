@@ -334,7 +334,7 @@ impl Sharded {
         // A placed Publish opens its seals in the ordered guard rounds, using the custody and authenticated heads already
         // held at rest (SHARD-v2 R42, R52). An unplaced Publish keeps the single log's admission path.
         let resting = crate::owner::reads::held::RestingAnswers { custody: self.held_custody(guards.database), heads };
-        let request = if home.meta.shard_placement().is_absent() {
+        let request = if !home.meta.placed() {
             request.open_adapter_witnesses(guards.database, guards.tokens.as_ref(), &resting).await
         } else {
             request.with_guard_opening(guards.database, Arc::clone(&guards.tokens), Arc::new(resting))

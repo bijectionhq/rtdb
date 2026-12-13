@@ -6,11 +6,11 @@
       ],
       "require": {
         "each owner publishes the label epochs of the places it holds in its own head on apply, placed or not (SHARD-v2 ix-stats, R36)": "let epoch_eligible = !defined\\.def\\.valid_time;",
-        "a placed owner republishes an erased place's epochs only where it holds the place (SHARD-v2 ix-stats, R36)": "if !meta\\.shard_placement\\(\\)\\.is_absent\\(\\) && rows\\.is_empty\\(\\) && !held\\.contains\\(&\\(table, place\\.clone\\(\\)\\)\\) \\{ continue; \\}"
+        "a placed owner republishes an erased place's epochs only where it holds the place (SHARD-v2 ix-stats, R36)": "if meta\\.placed\\(\\) && rows\\.is_empty\\(\\) && !held\\.contains\\(&\\(table, place\\.clone\\(\\)\\)\\) \\{ continue; \\}"
       },
       "forbid": {
-        "text epoch publication is never gated on the database being unplaced (SHARD-v2 ix-stats, R36)": "epoch_eligible = [^;]*shard_placement",
-        "an erase republishes the replacement epochs on a placed owner too (SHARD-v2 ix-stats, R36)": "if places\\.is_empty\\(\\) \\|\\| !meta\\.shard_placement\\(\\)\\.is_absent\\(\\)"
+        "text epoch publication is never gated on the database being unplaced (SHARD-v2 ix-stats, R36)": "epoch_eligible = [^;]*(?:shard_placement|\\.placed\\()",
+        "an erase republishes the replacement epochs on a placed owner too (SHARD-v2 ix-stats, R36)": "if places\\.is_empty\\(\\) \\|\\| meta\\.placed\\(\\)"
       }
     },
     {

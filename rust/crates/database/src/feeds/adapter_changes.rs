@@ -295,7 +295,7 @@ pub(crate) async fn read_adapter_keyed_changes(
     head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, min_floor: u64,
     place: &[u8], key: &KeySelector, lane: &Lane<WriterChangeCursor>,
 ) -> Result<AdapterChanges> {
-    if !head.shard_placement().is_absent() {
+    if head.state().meta.placed() {
         return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "Keyed Changes requires certified historical owner coverage"));
     }
     let (after_time, through, through_time) = match change_window(
@@ -767,7 +767,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
     let mut seen_keys = BTreeSet::new();
     let erasures = RangeErasures::new(head, &order.meta, table);
     let row_iids = head.row_iids(table);
-    let placed_history = (!order.meta.shard_placement().is_absent() && !row_iids.class().is_home()).then_some(order);
+    let placed_history = (order.meta.placed() && !row_iids.class().is_home()).then_some(order);
     let withheld = false;
     for (lo, hi, held) in ranges {
         let mut latest_erasures = BTreeMap::<&[u8], Option<u64>>::new();

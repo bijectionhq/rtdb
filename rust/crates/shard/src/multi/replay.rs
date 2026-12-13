@@ -10,7 +10,7 @@ use rtdb_tx::replay::{Committed, ReplayError};
 pub(super) async fn resume_home(
     log: &SegmentLog, catalogs: &Catalogs, retention: Duration, at: Lsn, through: Lsn, prefix: Committed,
 ) -> Result<Committed, ReplayError> {
-    if !crate::catalog_admits_placement(&prefix.transactions.head().meta) {
+    if !prefix.transactions.head().meta.placed() {
         return Err(ReplayError::Extension { at, through, resume: Box::new(prefix) });
     }
     // The failed frame is the next unread position, or the applied position being reverified.

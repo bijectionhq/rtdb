@@ -629,7 +629,7 @@ impl WriterCore {
         self.require_reaction_index()?;
         let authority = self.authority()?;
         let head = self.head();
-        if !head.meta.shard_placement().is_absent() {
+        if head.meta.placed() {
             return Err(Anomaly::from_code(crate::errors::INCOMPLETE, "Keyed Changes requires certified historical owner coverage"));
         }
         let seat = self.segment_log().seat().ok_or_else(rtdb_log::no_writer)?;
@@ -665,7 +665,7 @@ impl OwnerReactions {
     fn require_keyed_custody(&self) -> Result<()> {
         use rtdb_fold_persisted::sections::RowAddresses;
         use rtdb_value::schema::Schema;
-        if !self.head.meta.shard_placement().is_absent() || !self.head.meta.admitted_schemas().schemas()
+        if self.head.meta.placed() || !self.head.meta.admitted_schemas().schemas()
             .any(|(family, id)| family == RowAddresses::NAME && id == RowAddresses::ID)
         {
             return Err(keyed_custody_unavailable());

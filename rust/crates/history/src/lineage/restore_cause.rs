@@ -14,8 +14,11 @@ use uuid::Uuid;
 
 use crate::{
     proto,
-    schemas::{RESTORE_CAUSE_ID, RESTORE_CAUSE_NAME},
+    schemas::RESTORE_CAUSE_ID,
 };
+
+/// The lazy family that records why a placed database restored.
+pub use crate::schemas::RESTORE_CAUSE_NAME;
 
 /// One cause of a restore in place of a database of shards.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

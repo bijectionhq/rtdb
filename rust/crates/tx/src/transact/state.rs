@@ -221,7 +221,7 @@ impl TransactState {
     pub async fn author_owner_text_erase(
         &self, buffers: &Arc<BufferPool>, owner: ShardId, share: &ResolvedTransact,
     ) -> Result<Option<TextEraseCorrections>> {
-        if self.head.meta.shard_placement().is_absent() || share.text_erase().is_some() {
+        if !self.head.meta.placed() || share.text_erase().is_some() {
             return Err(invalid_record());
         }
         if !share.effects.iter().any(Effect::is_erase) || !db_writer::admits_text_erase(&self.head.meta) {
@@ -929,7 +929,7 @@ pub(crate) fn prepare(
                     _ => None,
                 }));
             }
-            let receipt_keys = if head.meta.shard_placement().is_absent() && !keys.is_empty()
+            let receipt_keys = if !head.meta.placed() && !keys.is_empty()
                 && tx.effects.iter().filter_map(Effect::written_table).any(db_writer::typed_data_table)
             {
                 let definitions = super::adapter_resolve::definitions(&view);

@@ -138,11 +138,11 @@ impl ShardPlane {
 #[async_trait]
 impl Plane for ShardPlane {
     fn frame_agreement(&self, head: &rtdb_fold_persisted::history::DbHead) -> Option<&'static dyn rtdb_writer::record_protection::FrameAgreement> {
-        crate::catalog_admits_placement(head).then_some(&crate::write::agreement::PlacedAgreement)
+        head.placed().then_some(&crate::write::agreement::PlacedAgreement)
     }
 
     fn continuing_appender(&self, head: &rtdb_fold_persisted::history::DbHead) -> Option<&'static dyn rtdb_writer::plane::ContinuingAppender> {
-        (crate::catalog_admits_placement(head) && head.shard_placement().mark_fold_state().placed_from() > 0)
+        (head.placed() && head.shard_placement().mark_fold_state().placed_from() > 0)
             .then_some(&crate::write::appender::PlacedAppender)
     }
 

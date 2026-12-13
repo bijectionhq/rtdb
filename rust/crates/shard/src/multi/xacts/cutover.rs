@@ -217,7 +217,7 @@ pub(crate) async fn scan_first_open(
     use rtdb_log::segment_log::{FindTxError, ScanError, log_regressed, next, segment_log_error};
     use rtdb_tx::log_entry::RecordLog as _;
 
-    let catalog_admitted = crate::catalog_admits_placement(&checkpoint.transactions.head().meta);
+    let catalog_admitted = checkpoint.transactions.head().meta.placed();
     let placement = checkpoint.transactions.head().meta.shard_placement();
     let checkpoint = checkpoint.head;
     if placement.xact_cutover().is_some() || (!placement.registers_units() && end == checkpoint) {
@@ -230,7 +230,6 @@ pub(crate) async fn scan_first_open(
         None => databases.cutover_prefix(log.clone(), end).await?,
     };
     if !catalog_admitted {
-        use rtdb_fold_persisted::history::PlacementSnapshot;
         use rtdb_history::admission::SchemaAdmitted;
         use rtdb_writer::record_protection::AlignedAgreement;
 
@@ -240,7 +239,7 @@ pub(crate) async fn scan_first_open(
             let entry = aligned.decode(at, bytes)?;
             let Some(admission) = entry.sections.decode_section::<SchemaAdmitted>()? else { return Ok(false); };
             schemas.require_reads(&admission)?;
-            Ok(admission.schemas().any(|(name, id)| name == PlacementSnapshot::NAME && id == PlacementSnapshot::ID))
+            Ok(rtdb_fold_persisted::catalog::placed(admission.schemas()))
         }).await.map_err(|error| match error {
             FindTxError::Predicate(error) => error,
             FindTxError::Scan(ScanError::Read(error)) => segment_log_error(error),

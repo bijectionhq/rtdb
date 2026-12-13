@@ -675,7 +675,7 @@ pub(crate) fn republish_erased_corpora(
         let rows = place_after_erase(table, &place, write, snapshot, histories)?;
         // A placed owner republishes only a place it holds: one it had epochs for or still has rows at. An erase decided
         // over a place another owner holds publishes nothing here (SHARD-v2 ix-stats, R36).
-        if !meta.shard_placement().is_absent() && rows.is_empty() && !held.contains(&(table, place.clone())) { continue; }
+        if meta.placed() && rows.is_empty() && !held.contains(&(table, place.clone())) { continue; }
         for target in targets {
             let epoch = place_corpus(defined, &target, &place, cut, rows.values().cloned(), &erasures, snapshot, visibility.as_ref())?;
             meta.install_text_epochs(target.key, place.clone(), epoch);
@@ -1084,7 +1084,7 @@ impl TypedProjections {
             ).await?;
             image.install(key, section);
         }
-        if !meta.shard_placement().is_absent() {
+        if meta.placed() {
             let owns = OwnedBy { placement: meta.shard_placement(), shard: owner };
             image.split_off(|key, iid| {
                 let cell = if head.snapshot().placement(&key.table).is_home() {

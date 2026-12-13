@@ -46,10 +46,10 @@ impl DatabaseHandle {
         let Some(port) = followed.home.get() else { return Ok(None) };
         let parts = self.follower_shard_heads().await?;
         let Some(home) = parts.first() else { return Ok(None) };
-        let placement = home.head.shard_placement().clone();
-        if placement.is_absent() {
+        if !home.head.state().meta.placed() {
             return Ok(None);
         }
+        let placement = home.head.shard_placement().clone();
         let epoch = followed.replica.applied().epoch;
         let parts = parts.into_iter()
             .map(|part| (part.shard, part.head.state().clone(), rtdb_value::coord::Version(part.streamed)));

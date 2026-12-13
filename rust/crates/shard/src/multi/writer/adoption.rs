@@ -885,7 +885,7 @@ impl ShardWriter {
 
     pub(crate) async fn restore_row_deadlines(&self, position: Version, cap: Timestamp, marker: Version) -> Result<()> {
         let head = self.head();
-        if head.meta.shard_placement().is_absent() {
+        if !head.meta.placed() {
             return Ok(());
         }
         self.port.restore_row_deadlines(&crate::RowRestore {

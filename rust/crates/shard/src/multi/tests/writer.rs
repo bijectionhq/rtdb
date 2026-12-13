@@ -35,7 +35,7 @@ pub(crate) async fn exercise_unsized_birth(cell: &Cell, database: Uuid) {
     use rtdb_value::labels::{LabelScope, ReaderScope};
 
     let core = cell.writer(database, 1).await;
-    assert!(crate::catalog_admits_placement(&core.head().meta));
+    assert!(core.head().meta.placed());
     assert_eq!(core.placed_shards(), None);
     let writer = WriterHandle::fixture(core);
     assert!(!writer.is_sharded());

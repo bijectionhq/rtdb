@@ -21,7 +21,7 @@
         "rust/crates/shard/src/multi/plane.rs"
       ],
       "require": {
-        "a writer whose replay folded a Place seals every later home frame PLACED (R79 §3.1)": "fn\\s+continuing_appender\\(\\&self,\\s+head:\\s+\\&rtdb_fold_persisted::history::DbHead\\)\\s+\\->\\s+Option<\\&'static\\s+dyn\\s+rtdb_writer::plane::ContinuingAppender>\\s+\\{\\s+\\(crate::catalog_admits_placement\\(head\\)\\s+\\&\\&\\s+head\\.shard_placement\\(\\)\\.mark_fold_state\\(\\)\\.placed_from\\(\\)\\s+>\\s+0\\)\\s+\\.then_some\\(\\&crate::write::appender::PlacedAppender\\)\\s+\\}"
+        "a writer whose replay folded a Place seals every later home frame PLACED (R79 §3.1)": "fn\\s+continuing_appender\\(\\&self,\\s+head:\\s+\\&rtdb_fold_persisted::history::DbHead\\)\\s+\\->\\s+Option<\\&'static\\s+dyn\\s+rtdb_writer::plane::ContinuingAppender>\\s+\\{\\s+\\(head\\.placed\\(\\)\\s+\\&\\&\\s+head\\.shard_placement\\(\\)\\.mark_fold_state\\(\\)\\.placed_from\\(\\)\\s+>\\s+0\\)\\s+\\.then_some\\(\\&crate::write::appender::PlacedAppender\\)\\s+\\}"
       }
     },
     {

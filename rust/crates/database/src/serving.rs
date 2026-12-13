@@ -284,7 +284,7 @@ impl HostedDatabase {
                         let storage = self.storage.with_read_context(&read_ctx);
                         let cut = crate::ordered_reads::adapter_read_cut(&head, &storage, Some(at)).await?;
                         admission.require_cut(cut.basis.position())?;
-                        let owners = if head.shard_placement().is_absent() { None }
+                        let owners = if !head.fold().meta.placed() { None }
                             else { self.handle.shard_reads_under(admission).await? };
                         crate::feeds::capture_indexed_interest(&head, &storage, cut, scope,
                             owners.as_ref().map(|reads| (reads, admission)), selection, positioned, now, report).await
@@ -632,7 +632,7 @@ impl HostedDatabase {
             }
             let head = self.linearizable_head().await?;
             // If placement started during head capture, reopen through the Home stream publication.
-            if !head.shard_placement().is_absent() {
+            if head.fold().meta.placed() {
                 return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "Home placement changed during the subscription read"));
             }
             let admission = self.handle.admit_replica_read(None).await?;
@@ -693,7 +693,7 @@ impl HostedDatabase {
                         admission.require_cut(cut.basis.position())?;
                         // R77 at N > 1: a placed database's census is read across every owner under one pinned cut, each page of a
                         // census under a named hold (R81) at a fresh one.
-                        let owners = if head.shard_placement().is_absent() {
+                        let owners = if !head.fold().meta.placed() {
                             None
                         } else {
                             self.handle.shard_reads().await?
@@ -833,7 +833,7 @@ impl HostedDatabase {
                     let placed_from = head.shard_placement().mark_fold_state().placed_from();
                     let certified = placed_from > 0 && position >= placed_from
                         && (strict_scan || evidence != AdapterReadEvidence::None);
-                    let needs_shards = !strict_scan && !head.shard_placement().is_absent() && queries.iter().any(|query| {
+                    let needs_shards = !strict_scan && head.fold().meta.placed() && queries.iter().any(|query| {
                         query.predicate.has_membership() || rtdb_typed::read::is_ranked_query(query)
                             || (query.predicate.table.is_legal_hold() && rtdb_typed::read::query_unit(query).is_some())
                             || !head.row_iids(&query.predicate.table.table_ref()).class().is_home()
@@ -985,7 +985,7 @@ impl HostedDatabase {
         self.serve(async {
             let head = self.current_head().await?;
             // The changes of a table placed across shards lie at its owners: the feed merges every owner's by version.
-            if !head.shard_placement().is_absent() && !head.row_iids(&request.table).class().is_home() {
+            if head.fold().meta.placed() && !head.row_iids(&request.table).class().is_home() {
                 return self.merged_adapter_changes(&request, &head).await;
             }
             let admission = self.handle.admit_replica_read(None).await?;
@@ -1057,7 +1057,7 @@ impl HostedDatabase {
         use rtdb_value::schema::Schema;
         self.serve(async {
             let head = self.current_head().await?;
-            if !head.shard_placement().is_absent() || !head.fold().meta.admitted_schemas().schemas()
+            if head.fold().meta.placed() || !head.fold().meta.admitted_schemas().schemas()
                 .any(|(family, id)| family == RowAddresses::NAME && id == RowAddresses::ID)
             {
                 return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "Keyed Changes requires complete signed receipt history"));
@@ -1151,7 +1151,7 @@ impl HostedDatabase {
     pub async fn adapter_witness_head(&self) -> Result<AdapterWitnessHead> {
         self.serve(async {
             let head = self.admitted_feed_head().await?;
-            if head.shard_placement().is_absent() {
+            if !head.fold().meta.placed() {
                 return Ok(AdapterWitnessHead { cut: head.cut(), head, placed: None });
             }
             let reads = self.handle.shard_reads().await?.ok_or_else(missing_witness_owner)?;
@@ -1595,7 +1595,7 @@ impl HostedDatabase {
         Cut, rtdb_typed::fence::FenceIncarnation, rtdb_typed::fence::FenceRegister,
     )> {
         let head = self.linearizable_head().await?;
-        let (cut, head) = if head.shard_placement().is_absent() {
+        let (cut, head) = if !head.fold().meta.placed() {
             (head.cut(), head)
         } else {
             let witnessed = self.adapter_witness_head().await?;

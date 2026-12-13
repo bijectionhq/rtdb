@@ -439,7 +439,7 @@ impl DbHead {
         let floor = Version(self.raised_floor().map_or(0, |floor| floor.position));
         let mut next = self.clone();
         let (places, mut sources) = evidence.into_transitions();
-        let placed = owner.is_some() || !self.shard_placement().is_absent();
+        let placed = owner.is_some() || self.placed();
         for ((key, place), labels) in places {
             if self.holds_text_partials(&key, &place)
                 && (placed || self.index.text_epochs.partials_at(&key, &place).next().is_some())
@@ -466,7 +466,7 @@ impl DbHead {
     pub fn with_corrected_lineage_mask(
         &self, decision: Version, erases: &[([u8; 16], u64)], evidence: TextEraseCorrections,
     ) -> Result<Self> {
-        if !self.shard_placement().is_absent() { return Err(invalid()); }
+        if self.placed() { return Err(invalid()); }
         self.fold_corrected_lineage_mask(decision, erases, evidence, None)
     }
 
@@ -478,7 +478,7 @@ impl DbHead {
     pub fn with_owner_corrected_lineage_mask(
         &self, owner: u32, decision: Version, erases: &[([u8; 16], u64)], evidence: TextEraseCorrections, floor: Timestamp,
     ) -> Result<Self> {
-        if self.shard_placement().is_absent() { return Err(invalid()); }
+        if !self.placed() { return Err(invalid()); }
         if self.index.erasure.settled_corrections.contains_key(&(decision.0, owner)) { return Ok(self.clone()); }
         let mut next = self.fold_corrected_lineage_mask(decision, erases, evidence, Some(owner))?;
         let time = next.head().system_time;
@@ -500,7 +500,7 @@ impl DbHead {
     ) -> Result<Self> {
         let admitted = self.admitted_schemas().schemas()
             .any(|(family, id)| family == TextEraseCorrections::NAME && id == TextEraseCorrections::ID);
-        if self.shard_placement().is_absent() || !admitted || subjects.is_empty() {
+        if !self.placed() || !admitted || subjects.is_empty() {
             return Ok(self.record_lineage_masks(decision, erases));
         }
         if self.owner_corrections_settled(decision.0, owner) { return Ok(self.clone()); }
@@ -1172,7 +1172,7 @@ mod tests {
             })]),
         )]))?;
 
-        let placed = head.fold_shard_record(&ShardRecord::Place {
+        let placed = crate::catalog::roots::admit_placed_birth(&head)?.fold_shard_record(&ShardRecord::Place {
             places: vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: None }],
             shard: ShardId(1), epoch: 1, seat: None,
         }, erase.basis.position())?.advance(erase)?;

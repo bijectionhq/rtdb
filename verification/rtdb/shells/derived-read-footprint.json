@@ -204,7 +204,7 @@
         "a witness part is judged by the caller's pinned cut, not by the owner's own batch (SHARD-v2 ix-guard)": "let part = owns\\.is_some\\(\\);",
         "an owner's part reports only the places it owns at the cut (SHARD-v2 ix-guard)": "entries\\.retain\\(\\|entry\\| split_ordered_place\\(&entry\\.key\\)\\.is_none_or\\(\\|\\(place, _\\)\\| owned\\(&place\\)\\)\\);",
         "an owner's expiring rows and router changes are its own places' only": "if !owned\\(&row\\.place\\) \\{ return None; \\}",
-        "an unsharded witness is still refused where the database is placed": "\\|\\| \\(!part && !meta\\.shard_placement\\(\\)\\.is_absent\\(\\)\\)"
+        "an unsharded witness is still refused where the database is placed": "\\|\\| \\(!part && meta\\.placed\\(\\)\\)"
       }
     },
     {

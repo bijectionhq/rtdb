@@ -562,13 +562,13 @@ pub(super) async fn resolve_across(
 ) -> Result<Decision> {
     let head = pipeline.read_head(request)?;
     let keys = pipeline.read_keys(request, None);
-    if peers.is_none() && head.meta.shard_placement().is_absent() {
+    if peers.is_none() && !head.meta.placed() {
         require_peers_for(&head, &keys, own)?;
         let decide = failing_closed(head, own, |pipeline, reads| decide(pipeline, reads, request, None));
         return resolve_rounds(pipeline, buffers, request, None, admission, decide).await;
     }
     let memory = pipeline.durable().memory();
-    let answers = if head.meta.shard_placement().is_absent() { AnswerReplays::new(memory) } else { AnswerReplays::across_owners(memory) };
+    let answers = if !head.meta.placed() { AnswerReplays::new(memory) } else { AnswerReplays::across_owners(memory) };
     let mut ordered = OrderedGuards { request: request.clone(), answers, typed_places };
     judge_witnessed(&head, buffers, peers.as_ref(), own, &mut ordered.request, typed_places, GuardRound::Selection).await?;
     let binding = has_bindings(&ordered.request);
@@ -1613,7 +1613,7 @@ impl ShardWriter {
     async fn with_owner_corrections(
         &self, shares: Vec<(ShardId, rtdb_tx::transact::ResolvedTransact)>, peers: Option<&PeerContext<'_>>, buffers: &Arc<BufferPool>,
     ) -> Result<Vec<(ShardId, rtdb_tx::transact::ResolvedTransact)>> {
-        if self.head().meta.shard_placement().is_absent() {
+        if !self.head().meta.placed() {
             return Ok(shares);
         }
         let mut attached = Vec::with_capacity(shares.len());

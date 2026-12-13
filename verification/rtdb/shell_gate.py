@@ -3817,7 +3817,7 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "an unsharded witness is still refused where the database is placed",
-            "|| (!part && !meta.shard_placement().is_absent())",
+            "|| (!part && meta.placed())",
             ("|| false",),
         )
 
@@ -7347,15 +7347,18 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, replacements)
 
     def test_a_base_reservation_admission_never_selects_shard(self):
-        placed = "matches!(family, PlacementSnapshot::NAME | PlacementTrailSnapshot::NAME)"
+        families = "| RESTORE_CAUSE_NAME | ANCHOR_ATTEMPTS_NAME"
         self.check_rejected_replacements(
             "shard-lifecycle-guard",
-            "only the admitted placed snapshot or trail selects shard (seam decisions 16 Q2 and 17 Q3)",
-            placed,
-            (
-                "matches!(family, PlacementSnapshot::NAME | PlacementTrailSnapshot::NAME | ReservationSnapshot::NAME)",
-                "matches!(family, PlacementSnapshot::NAME | PlacementTrailSnapshot::NAME | Record::NAME)",
-            ),
+            "only admitted placed lazy families select shard (seam decisions 5, 16 Q2 and 17 Q3)",
+            families,
+            (f"{families} | ReservationSnapshot::NAME", f"{families} | Record::NAME", "| RESTORE_CAUSE_NAME"),
+        )
+        self.check_rejected_replacements(
+            "shard-lifecycle-guard",
+            "runtime selection reads the catalog admissions including inherited families (seam decision 5)",
+            "placed(self.admitted_schemas().schemas())",
+            ("!self.shard_placement().is_absent()", "false"),
         )
 
     def test_a_home_loss_plans_its_successor_at_the_cut(self):
@@ -10296,8 +10299,8 @@ class ShellTests(unittest.TestCase):
     def test_a_shared_place_s_erase_is_charged_to_the_owner_of_the_erased_rows_cells(self):
         for law, original, replacements in (
             ("a shared place's erase correction folds into the owner's own partial, carrying no label partition of the place (SHARD-v2 R57 §3.1, R51)",
-             "let placed = owner.is_some() || !self.shard_placement().is_absent();",
-             ("let placed = owner.is_some();", "let placed = !self.shard_placement().is_absent();")),
+             "let placed = owner.is_some() || self.placed();",
+             ("let placed = owner.is_some();", "let placed = self.placed();")),
             ("a shared place's erase correction folds into the owner's own partial, carrying no label partition of the place (SHARD-v2 R57 §3.1, R51)",
              "&& (placed || self.index.text_epochs.partials_at(&key, &place).next().is_some())",
              ("&& placed", "&& self.index.text_epochs.partials_at(&key, &place).next().is_some()", "")),
@@ -17763,14 +17766,14 @@ class ShellTests(unittest.TestCase):
     def test_each_owner_publishes_its_label_epochs_and_a_read_sums_the_admitted_ones_across_owners_under_one_cap(self):
         shell = "shard-text-epochs"
         r36 = "SHARD-v2 ix-stats, R36"
-        placed = "meta.shard_placement().is_absent()"
+        placed = "!meta.placed()"
         for law, original, mutants in (
             (f"each owner publishes the label epochs of the places it holds in its own head on apply, placed or not ({r36})",
              "let epoch_eligible = !defined.def.valid_time;",
              (f"let epoch_eligible = !defined.def.valid_time && {placed};", "let epoch_eligible = false;")),
             (f"a placed owner republishes an erased place's epochs only where it holds the place ({r36})",
-             "if !meta.shard_placement().is_absent() && rows.is_empty() && !held.contains(&(table, place.clone())) { continue; }",
-             ("", "if false { continue; }", "if !meta.shard_placement().is_absent() && rows.is_empty() { continue; }")),
+             "if meta.placed() && rows.is_empty() && !held.contains(&(table, place.clone())) { continue; }",
+             ("", "if false { continue; }", "if meta.placed() && rows.is_empty() { continue; }")),
             (f"a place's statistics are read from the owner the cut routed it to, at the cut's version ({r36})",
              "self.cut.part(shard).map(PinnedShard::head)",
              ("self.cut.part(ShardId::HOME).map(PinnedShard::head)",)),
@@ -20724,7 +20727,7 @@ class ShellTests(unittest.TestCase):
              "                        return Err(ReplayError::Extension { at, through: end, resume: Box::new(state) }),",
              ("Err(ScanError::Read(SegmentLogError::Extension { .. })) => return Ok(state),",)),
             ("Home replay only resumes at the checked boundary of a catalog-selected prefix",
-             "if !crate::catalog_admits_placement(&prefix.transactions.head().meta) {", ("if false {",)),
+             "if !prefix.transactions.head().meta.placed() {", ("if false {",)),
             ("the unsized Home uses the base dispatcher even when its catalog selects the placed codec",
              "let submission = if database.is_sharded() {",
              ("let submission = if database.options.plane.frame_agreement(&database.head().meta).is_some() {",)),

@@ -2692,7 +2692,7 @@ async fn base_replay_hands_its_authenticated_prefix_to_home_at_the_first_extensi
     let catalogs = writer.catalogs().clone();
     let retention = writer.options().adapter_receipt_retention;
     let prefix = Committed::read_head(&base, &catalogs, retention, None).await.ok().unwrap();
-    assert!(!crate::catalog_admits_placement(&prefix.transactions.head().meta));
+    assert!(!prefix.transactions.head().meta.placed());
 
     let writer = WriterHandle::fixture(writer);
     let handoff = writer.split_shard_to(ShardId::HOME, ShardId(1), shard_one_places(), None, NonZeroU32::new(2).unwrap()).await.unwrap();
@@ -2702,7 +2702,7 @@ async fn base_replay_hands_its_authenticated_prefix_to_home_at_the_first_extensi
     else { panic!("the base replay must hand over a checked prefix") };
     assert_eq!(through, end);
     assert_eq!(at.0, resume.head.0 + 1);
-    assert!(crate::catalog_admits_placement(&resume.transactions.head().meta));
+    assert!(resume.transactions.head().meta.placed());
 
     let replayed = ShardPlane::default().continue_replay(&placed, &catalogs, retention, at, through, *resume).await.ok().unwrap();
     assert_eq!(replayed.head, end);

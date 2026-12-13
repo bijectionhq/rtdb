@@ -398,7 +398,7 @@ impl Seats {
                         reader.applied_head().await?
                     }
                 };
-                if home.meta.shard_placement().is_absent() {
+                if !home.meta.placed() {
                     return Ok(None);
                 }
                 let cut = TimedCut { basis: Cut::new(*fork.parent.as_bytes(), position), system_time: time };
@@ -413,7 +413,7 @@ impl Seats {
                 let reader = self.databases.reader_database(DatabaseId::from(lost)).await?;
                 reader.load_newest_root().await?;
                 let home = reader.applied_head().await?;
-                if home.meta.shard_placement().is_absent() {
+                if !home.meta.placed() {
                     return Ok(None);
                 }
                 // u = C, the cut D′'s composition fixed (its birth cap and the first mark of its restore chain), never `fork.at`, the
@@ -672,7 +672,7 @@ impl Seats {
             ).await?,
         };
         let version = Version(cut.position);
-        let at = if rtdb_shard::catalog_admits_placement(&catalog.applied_head().await?.meta) {
+        let at = if catalog.applied_head().await?.meta.placed() {
             let archive = rtdb_unit_store::seal_archive::Archive::new(
                 buffers.object_store().as_ref(), storage.domain_name(), parent.0,
             );

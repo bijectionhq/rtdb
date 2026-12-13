@@ -80,7 +80,7 @@ impl WriterCore {
 
     /// Reads the lane hold from the keeper deadline root, including the parked reader's registered head.
     pub(super) async fn reaction_history_after(&self) -> Result<Option<Version>> {
-        if self.options.row_deadline_store.is_none() || !self.state().transactions.head().meta.shard_placement().is_absent() {
+        if self.options.row_deadline_store.is_none() || self.state().transactions.head().meta.placed() {
             return Ok(None);
         }
         let log = self.db_log.seat().map(|seat| &seat.log).or_else(|| self.seat.fresh.as_ref().map(|fresh| fresh.log()));
@@ -98,7 +98,7 @@ impl WriterCore {
         use rtdb_store::register::{Db, Pool};
 
         let head = self.state().transactions.head();
-        if !head.meta.shard_placement().is_absent() { return Ok(None); }
+        if head.meta.placed() { return Ok(None); }
         let Some(objects) = &self.options.row_deadline_store else { return Ok(None); };
         let Some(slots) = log.retained_deadline_slots(observed).await.map_err(rtdb_log::log_error)? else { return Ok(None); };
         let pool = Pool::new(log.db.pool.name.as_str());
