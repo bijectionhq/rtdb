@@ -326,6 +326,7 @@ pub(crate) async fn open_system_scan(
     id: SystemRelationId,
     context: &Arc<QueryContext>,
 ) -> Result<BoxBatchCursor> {
+    context.catalog.require_system_family(id.family())?;
     match id.family() {
         SystemRelationFamily::Catalog
         | SystemRelationFamily::StorageInventory

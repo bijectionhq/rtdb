@@ -1982,8 +1982,13 @@ async fn an_attachment_without_a_ranked_reader_refuses_rank_verification() {
 
 #[tokio::test]
 async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
-    let running = Running::start(None, FlightTransport::default()).await;
-    let mut client = V1::connect(&running.server, None).await;
+    let running = Running::start_with_grpc(
+        None, FlightTransport::default(), FlightPorts::default(),
+        support::Grpc { native: Some(support::Native::default()), auth: Some(crate::fixtures::authz::catalog_authentication()), ..Default::default() },
+        &[],
+    ).await;
+    let basic = format!("rtdb:{}", crate::fixtures::authz::CATALOG_PASSWORD);
+    let mut client = V1::connect(&running.server, Some(&basic)).await;
     let declare_index = |name: &str, columns: &[&str]| v1::Op {
         op: Some(v1::op::Op::Declare(v1::Declare {
             table: "public.events".into(),

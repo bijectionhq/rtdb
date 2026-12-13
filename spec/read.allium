@@ -64,6 +64,9 @@ use "./history.allium" as history
 -- A C ABI SQL statement prepares and reads against its creation-time default database through the session.
 -- A bound C ABI query takes one argument row and returns a columnar cursor.
 -- A protocol preparation or schema request binds over an admitted catalog without pinning a bare BEGIN.
+-- Restricted readers bind governed tables from their SQL declarations, excluding row-derived names and types from result descriptions and wildcard expansion.
+-- Relation discovery for restricted readers omits governed table identities and system relations that require unrestricted visibility.
+-- Reading or binding a catalog or storage inventory system relation requires unrestricted row visibility and otherwise returns PermissionDenied.
 -- A scalar result's logical type is selected from the phase's admitted type facts, including when execution produces no rows or only null values.
 -- SQL single-candidate scalar membership takes the SQL equality result type, including a null-only result.
 -- Two through eight finite scalar candidates take the Boolean OR result type over the candidate equalities.

@@ -385,8 +385,8 @@ async fn percentile_planning_warning_precedes_simple_and_extended_results_withou
 
 #[tokio::test]
 async fn system_table_endpoint_retains_timestamp_description_and_emits_null() {
-    let running = Running::start(ServerConfig::default(), None).await;
-    let mut client = Client::connect(&running.server, None).await;
+    let running = Running::start_with(ServerConfig::default(), fixtures::authz::catalog_authentication()).await;
+    let mut client = Client::connect(&running.server, Some(fixtures::authz::CATALOG_PASSWORD)).await;
     client.parse("endpoint", "SELECT _valid_from FROM pg_catalog.pg_namespace LIMIT 1", &[]).await;
     client.bind("endpoint", "endpoint").await;
     let mut description = vec![b'P']; description.extend_from_slice(&cstring("endpoint")); client.send(b'D', &description).await;
@@ -1319,8 +1319,8 @@ async fn whole_simple_markers_bypass_tokenization_and_preserve_transaction_statu
 
 #[tokio::test]
 async fn dbeaver_namespace_projection_is_rewritten_only_for_the_whole_simple_message() {
-    let running = Running::start(ServerConfig::default(), None).await;
-    let mut client = Client::connect(&running.server, None).await;
+    let running = Running::start_with(ServerConfig::default(), fixtures::authz::catalog_authentication()).await;
+    let mut client = Client::connect(&running.server, Some(fixtures::authz::CATALOG_PASSWORD)).await;
     let query = "SELECT n.oid,n.*,d.description FROM pg_catalog.pg_namespace n LEFT OUTER JOIN pg_catalog.pg_description d ON d.objoid=n.oid AND d.objsubid=0 AND d.classoid='pg_namespace'::regclass ORDER BY nspname";
     let normalized = format!("\u{1c}\u{2003}{query};\t\r\n");
     for source in [query, normalized.as_str()] {
@@ -1355,8 +1355,8 @@ async fn dbeaver_namespace_projection_is_rewritten_only_for_the_whole_simple_mes
 
 #[tokio::test]
 async fn extended_namespace_rewrite_preserves_the_registration_after_a_case_mismatch() {
-    let running = Running::start(ServerConfig::default(), None).await;
-    let mut client = Client::connect(&running.server, None).await;
+    let running = Running::start_with(ServerConfig::default(), fixtures::authz::catalog_authentication()).await;
+    let mut client = Client::connect(&running.server, Some(fixtures::authz::CATALOG_PASSWORD)).await;
     let query = "SELECT n.oid,n.*,d.description FROM pg_catalog.pg_namespace n LEFT OUTER JOIN pg_catalog.pg_description d ON d.objoid=n.oid AND d.objsubid=0 AND d.classoid='pg_namespace'::regclass ORDER BY nspname";
     let describe = b"Snamespace\0";
     client.parse("namespace", query, &[]).await;
@@ -1610,8 +1610,8 @@ async fn locale_dependent_keyword_responses_bypass_only_matching_range_grammar()
 
 #[tokio::test]
 async fn extended_client_probes_keep_emulation_and_sql_prepare_children_use_ordinary_sql() {
-    let running = Running::start(ServerConfig::default(), None).await;
-    let mut client = Client::connect(&running.server, None).await;
+    let running = Running::start_with(ServerConfig::default(), fixtures::authz::catalog_authentication()).await;
+    let mut client = Client::connect(&running.server, Some(fixtures::authz::CATALOG_PASSWORD)).await;
     let keywords = "SELECT string_agg(word, ',') FROM pg_catalog.pg_get_keywords()";
     let namespace = "SELECT n.oid,n.*,d.description FROM pg_catalog.pg_namespace n LEFT OUTER JOIN pg_catalog.pg_description d ON d.objoid=n.oid AND d.objsubid=0 AND d.classoid='pg_namespace'::regclass ORDER BY nspname";
     let cases = [
@@ -2161,8 +2161,8 @@ async fn a_user_limited_by_grants_uses_only_the_databases_it_is_granted() {
 
 #[tokio::test]
 async fn ordered_index_ddl_and_keyset_queries_use_the_pgwire_entry_point() {
-    let running = Running::start(ServerConfig::default(), None).await;
-    let mut client = Client::connect(&running.server, None).await;
+    let running = Running::start_with(ServerConfig::default(), fixtures::authz::catalog_authentication()).await;
+    let mut client = Client::connect(&running.server, Some(fixtures::authz::CATALOG_PASSWORD)).await;
     let statements = [
         ("/* define access path */ CREATE INDEX orders_customer_priority ON orders (customer, priority, _id)", "CREATE INDEX"),
         ("INSERT INTO orders RECORDS {_id: 10, customer: 'a', priority: 1}, {_id: 11, customer: 'a', priority: 1}, {_id: 12, customer: 'a', priority: 3}", "INSERT 0 0"),

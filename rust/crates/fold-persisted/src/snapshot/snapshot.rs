@@ -533,12 +533,20 @@ impl Snapshot {
     }
 
     pub fn declared_columns(&self, table: &TableRef) -> StructFields<LogicalType> {
-        let mut declarations = self.visible.table_catalog.metadata(table)
-            .map_or_else(StructFields::new, |metadata| metadata.declared_columns.clone());
-        for live in self.visible.applied_segments(table) {
-            rtdb_format::relation_types::add_declarations(&mut declarations, live.declared_columns());
+        let mut declarations = StructFields::new();
+        for source in self.column_declarations(table) {
+            rtdb_format::relation_types::add_declarations(&mut declarations, source);
         }
         declarations
+    }
+
+    pub fn declared_table_schema_allocation_bound(&self, database: &str, table: &TableRef) -> Result<usize> {
+        schema_sources_bound(database, self.column_declarations(table).map(|types| (table, types)))
+    }
+
+    fn column_declarations<'a>(&'a self, table: &'a TableRef) -> impl Iterator<Item = &'a StructFields<LogicalType>> {
+        self.visible.table_catalog.metadata(table).map(|metadata| &metadata.declared_columns).into_iter()
+            .chain(self.visible.applied_segments(table).map(|live| live.declared_columns()))
     }
 
     /// A table's column types: the table catalog's joined with each live segment's.

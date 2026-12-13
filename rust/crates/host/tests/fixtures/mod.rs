@@ -1,5 +1,6 @@
 #![allow(dead_code)]
 
+pub mod authz;
 pub mod cell;
 pub mod cell_logs;
 pub mod fold;

@@ -10,7 +10,7 @@ use rtdb_fold_persisted::read::{AdmittedRead, DatabaseCapture as PersistedDataba
 use rtdb_query_operators::RuntimeSchema;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_fold_persisted::snapshot::Snapshot;
-use rtdb_plan::{Catalog, QualifiedTable, TableBinding, SystemCatalog};
+use rtdb_plan::{Catalog, QualifiedTable, TableBinding, SystemCatalog, SystemRelationFamily};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_unit_store::delivery::{PlaintextDelivery, PlaintextView};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, logical::LogicalType, timestamp::Timestamp, value::Value};
@@ -221,6 +221,7 @@ pub struct CatalogSnapshot {
     pub(crate) default_database: String,
     databases: Arc<BTreeMap<String, DatabaseSnapshot>>,
     transaction_scoped: bool,
+    restricts_schema: bool,
     pub(crate) system_providers: crate::SystemProviders,
     pub(crate) fragmenter: Option<Arc<dyn rtdb_query_scan::ScanFragmenter>>,
     pub(crate) fragment_origin: Option<rtdb_query_scan::FragmentOrigin>,
@@ -244,7 +245,7 @@ impl CatalogSnapshot {
     }
 
     fn holding(default_database: String, databases: BTreeMap<String, DatabaseSnapshot>, transaction_scoped: bool) -> Self {
-        Self { default_database, databases: Arc::new(databases), transaction_scoped, system_providers: crate::SystemProviders::default(), fragmenter: None, fragment_origin: None, read_lease: None, read_view: Arc::default() }
+        Self { default_database, databases: Arc::new(databases), transaction_scoped, restricts_schema: false, system_providers: crate::SystemProviders::default(), fragmenter: None, fragment_origin: None, read_lease: None, read_view: Arc::default() }
     }
 
     pub fn from_read_capture(
@@ -350,10 +351,11 @@ impl CatalogSnapshot {
     fn table_name_sources<'a>(&'a self, database: &'a str) -> Result<impl Iterator<Item = (&'a str, &'a str)>> {
         let snapshot = self.database(database)?;
         let stored = snapshot.snapshots().flat_map(Snapshot::table_names)
-            .filter(|name| permits_stored_relation(name))
+            .filter(move |name| permits_stored_relation(name) && !self.declared_schema_only(snapshot, name))
             .map(|name| (name.schema.as_str(), name.table.as_str()));
         let system_catalog = SystemCatalog::rtdb();
         let system = system_catalog.entries().iter()
+            .filter(|spec| self.permits_system_family(spec.family))
             .map(|spec| -> (&'a str, &'a str) { spec.name() });
         Ok(stored.chain(system))
     }
@@ -371,11 +373,18 @@ impl CatalogSnapshot {
             .into_iter().try_fold(4096usize, |bytes, len| bytes.checked_add(len).ok_or_else(overflow))?;
         let system_catalog = SystemCatalog::rtdb();
         let bytes = if let Some(spec) = system_catalog.lookup(table) {
+            self.require_system_family(spec.family)?;
             base.checked_add(spec.allocation_bound(database)?).ok_or_else(overflow)?
         } else {
+            let declarations_only = self.declared_schema_only(snapshot, table);
             snapshot.snapshots().filter(|part| part.contains_table(table))
                 .try_fold(base, |bytes, part| {
-                    bytes.checked_add(part.table_schema_allocation_bound(database, table)?).ok_or_else(overflow)
+                    let schema = if declarations_only {
+                        part.declared_table_schema_allocation_bound(database, table)?
+                    } else {
+                        part.table_schema_allocation_bound(database, table)?
+                    };
+                    bytes.checked_add(schema).ok_or_else(overflow)
                 })?
         };
         let reservation = memory.reserve(bytes)?;
@@ -402,19 +411,42 @@ impl CatalogSnapshot {
     pub(crate) fn permits_table(&self, name: &QualifiedTable) -> bool {
         permits_stored_relation(&name.table)
     }
+
+    fn declared_schema_only(&self, database: &DatabaseSnapshot, table: &TableRef) -> bool {
+        self.restricts_schema && database.snapshots().any(|snapshot| snapshot.label_column(table).is_some())
+    }
+
+    fn permits_system_family(&self, family: SystemRelationFamily) -> bool {
+        !self.restricts_schema || !matches!(family, SystemRelationFamily::Catalog | SystemRelationFamily::StorageInventory)
+    }
+
+    pub(crate) fn require_system_family(&self, family: SystemRelationFamily) -> Result<()> {
+        if self.permits_system_family(family) { return Ok(()); }
+        Err(Anomaly::from_code(
+            rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied).code(),
+            "Catalog and storage inventory system relations require unrestricted row visibility",
+        ))
+    }
+
     fn binding(&self, database: &str, table: &TableRef) -> Result<Option<TableBinding>> {
         let name = QualifiedTable { database: database.to_owned(), table: table.clone() };
         if !self.permits_table(&name) { return Ok(None); }
         let snapshots = self.database(database)?.snapshots();
         let mut binding = TableBinding::new(name, None, Default::default());
         if let Some(id) = binding.source().system_id() {
+            self.require_system_family(id.family())?;
             return Ok(Some(SystemCatalog::rtdb().binding(database, id)));
         }
         if !snapshots.clone().any(|snapshot| snapshot.contains_table(table)) { return Ok(None); }
         let mut columns: Option<StructFields<LogicalType>> = None;
         let oid = self.database(database)?.table_oid(table)?;
+        let declarations_only = self.declared_schema_only(self.database(database)?, table);
         for snapshot in snapshots {
             if !snapshot.contains_table(table) { continue; }
+            if declarations_only {
+                rtdb_format::relation_types::add_declarations(columns.get_or_insert_with(StructFields::new), &snapshot.declared_columns(table));
+                continue;
+            }
             let next = snapshot.column_types(table);
             columns = Some(match columns { Some(previous) => rtdb_format::relation_types::merge_column_types(&previous, &next), None => next });
         }
@@ -465,9 +497,11 @@ fn include_table_oid(oid: &mut Option<i32>, snapshot: &Snapshot, table: &TableRe
 impl CatalogSnapshot {
     /// Whether `database` lists `table` among the relations `table_name_sources` enumerates.
     fn lists_relation(&self, _database: &str, snapshot: &DatabaseSnapshot, table: &TableRef) -> bool {
-        let stored = || snapshot.snapshots().any(|partition| partition.contains_table(table));
-        let system = SystemCatalog::rtdb().lookup(table).is_some();
-        system || permits_stored_relation(table) && stored()
+        match SystemCatalog::rtdb().lookup(table) {
+            Some(spec) => self.permits_system_family(spec.family),
+            None => permits_stored_relation(table) && !self.declared_schema_only(snapshot, table)
+                && snapshot.snapshots().any(|partition| partition.contains_table(table)),
+        }
     }
 
     /// The pg_catalog OID of a relation `database` lists.
@@ -710,6 +744,7 @@ impl QueryAdmission {
         cap_system_time(&mut catalog, settings.system_time_cap)?;
         let ReadSettings { clock, pinned, timezone, system_time_cap, snapshot_token, reader_scope, delivery_guard } = settings;
         let settings = ReadSettings { clock, pinned, timezone, system_time_cap, snapshot_token, reader_scope: reader_scope.into(), delivery_guard };
+        catalog.restricts_schema = settings.reader_scope.restricts_table(true);
         Ok(Self {
             catalog, host, observation, settings, memory, options,
             cancellation: cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(),

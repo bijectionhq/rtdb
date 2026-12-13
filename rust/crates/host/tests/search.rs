@@ -18,6 +18,8 @@ use rtdb_value::{id::{EntityId, TableRef}, time::Interval, error::Result, ordere
 #[path = "support/placed.rs"]
 mod placed;
 use placed::{Placed, TestClock};
+#[path = "fixtures/authz.rs"]
+mod authz;
 
 struct Authority;
 impl TransactionAuthorization for Authority { fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { Ok(()) } }
@@ -149,7 +151,7 @@ async fn match_selects_the_version_visible_at_the_queried_valid_time() {
 async fn search_index_definitions_are_catalog_declarations_in_xt_indexes() {
     let placed = placed(options(), services()).await;
     let node = &placed.node;
-    let mut session = node.session("rtdb", placed::principal()).unwrap();
+    let mut session = node.session("rtdb", authz::catalog_principal(node.memory())).unwrap();
     let created = session.state_mut().execute_tx(vec![sql("CREATE SEARCH INDEX docs_text ON docs (title, body)").into()], AutonomousTxOptions::default()).await.unwrap();
     assert!(created.committed());
     let definitions = "SELECT table, name, kind, columns, generation FROM xt.indexes WHERE kind = 'search'";

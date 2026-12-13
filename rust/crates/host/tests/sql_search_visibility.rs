@@ -9,6 +9,7 @@ use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, Observation, PreparedQuery, QueryContext, QueryHost, QueryOptions, ReadSettings};
 use rtdb_value::labels::ReaderScope;
+use rtdb_value::logical::{LogicalType, ScalarType};
 use rtdb_sql::PrepareOptions;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{labels::LabelScope, id::{EntityId, TableRef}, time::Interval, error::Result, ordered::StructFields, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value};
@@ -29,12 +30,24 @@ fn history(include_hidden: bool) -> Result<Snapshot> {
     for (id, label, body, divisor) in rows {
         let key = TransactionKey { tx_id: TxId(id), system_time: Timestamp(id + 1) };
         let mut transaction = TransactionBuffer::new(state.value().snapshot(), key, MemoryBudget::new(1 << 24))?;
-        transaction.put(docs(), StructFields::from([
+        if id == 1 {
+            let columns = [
+                ("_id".into(), LogicalType::Scalar(ScalarType::I64)),
+                ("label".into(), Value::Binary(vec![1]).logical_type()),
+                ("body".into(), LogicalType::Scalar(ScalarType::Utf8)),
+                ("divisor".into(), LogicalType::Scalar(ScalarType::I64)),
+            ];
+            transaction.declare_table(docs(), columns.iter().map(|(name, _): &(String, LogicalType)| name.clone()))?;
+            transaction.record_sql_declaration(&docs(), &columns)?;
+        }
+        let mut document = StructFields::from([
             ("_id".into(), Value::I64(id)),
             ("label".into(), Value::Binary(vec![label])),
             ("body".into(), Value::Utf8(body.into())),
             ("divisor".into(), Value::I64(divisor)),
-        ]), Interval::ALL)?;
+        ]);
+        if id == 2 { document.insert("hidden_only".into(), Value::Bool(true)); }
+        transaction.put(docs(), document, Interval::ALL)?;
         state.apply(&transaction.stage()?)?;
     }
     Ok(state.value().snapshot())
@@ -103,13 +116,35 @@ async fn open(snapshot: &Snapshot, labels: impl IntoIterator<Item = u8>, sql: &s
     let catalog = CatalogSnapshot::new(
         "rtdb",
         BTreeMap::from([("rtdb".into(), DatabaseSnapshot::new(vec![read], storage, rtdb_query::open_source))]))?;
-    let prepared = rtdb_sql::prepare_in(sql, &catalog, &PrepareOptions::default(), &memory)?;
     let cancellation = CancellationToken::new();
     let settings = ReadSettings { reader_scope: ReaderScope::scoped(scope), ..ReadSettings::at(SYSTEM, "UTC") };
     let context = QueryContext::hosted(catalog, QueryHost::detached(), Observation::unobserved(), settings, Arc::clone(&memory), QueryOptions::default(), &cancellation, &cancellation)?;
+    let prepared = rtdb_sql::prepare_in(sql, &context.catalog, &PrepareOptions::default(), &memory)?;
     let cursor = PreparedQuery::from_prepared(prepared, &memory)?.execute(context, Vec::new()).await?;
     let footprint = cursor.text_statistics_footprint();
     Ok((cursor, footprint))
+}
+
+#[tokio::test]
+async fn restricted_catalog_binding_excludes_hidden_fields_and_refuses_inventory() -> Result<()> {
+    use rtdb_value::error::{ForbiddenKind, Kind};
+
+    let (visible, _) = open(&history(false)?, [1], "SELECT * FROM docs", false).await?;
+    let mixed = history(true)?;
+    let (mixed_query, _) = open(&mixed, [1], "SELECT * FROM docs", false).await?;
+    assert_eq!(mixed_query.schema(), visible.schema());
+    let fields = mixed_query.schema().fields();
+    assert!(fields.iter().any(|field| field.name == "body"));
+    assert!(fields.iter().all(|field| field.name != "hidden_only"));
+    let described = rtdb_session::PreparedSql::prepare("SELECT * FROM docs", mixed_query.context(), Default::default())?;
+    let described_schema = described.result_schema(mixed_query.context(), &[])?;
+    assert_eq!(described_schema.schema(), visible.schema());
+
+    for sql in ["SELECT * FROM information_schema.columns LIMIT 0", "SELECT * FROM xt.live_tables", "SELECT * FROM xt.live_trie_artefacts"] {
+        let error = open(&mixed, [1], sql, false).await.err().expect("restricted inventory must be refused");
+        assert_eq!(error.code, Kind::Forbidden(ForbiddenKind::PermissionDenied).code());
+    }
+    Ok(())
 }
 
 #[tokio::test]

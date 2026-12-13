@@ -17,6 +17,8 @@ use rtdb_value::{error::Result, ordered::StructFields, id::TableRef, timestamp::
 #[path = "support/placed.rs"]
 mod placed;
 use placed::{Placed, TestClock};
+#[path = "fixtures/authz.rs"]
+mod authz;
 
 struct Authority;
 impl TransactionAuthorization for Authority { fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { Ok(()) } }
@@ -83,7 +85,7 @@ async fn nearest_ranks_exactly_without_a_vector_index_and_approximate_nearest_is
 #[tokio::test]
 async fn vector_index_definitions_require_their_options_and_show_in_the_catalog() {
     let placed = Placed::start(local()).await;
-    let mut session = placed.node.session("rtdb", placed::principal()).unwrap();
+    let mut session = placed.node.session("rtdb", authz::catalog_principal(placed.node.memory())).unwrap();
     commit(&mut session, "INSERT INTO vecs RECORDS {_id: 1, label: 'a', embedding: [1.0, 0.0]}").await;
     for statement in [
         "CREATE VECTOR INDEX vecs_embedding ON vecs (embedding)",

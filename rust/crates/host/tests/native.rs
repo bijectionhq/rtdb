@@ -28,6 +28,8 @@ use tokio_util::sync::CancellationToken;
 #[path = "support/placed.rs"]
 mod placed;
 use placed::{Placed, TestClock};
+#[path = "fixtures/authz.rs"]
+mod authz;
 
 struct Authority;
 impl TransactionAuthorization for Authority { fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { Ok(()) } }
@@ -607,7 +609,7 @@ async fn control_and_resolver_text_casts_share_captured_relation_names() {
     let placed = placed().await;
 
     let node = &placed.node;
-    let mut session = node.session("rtdb", placed::principal()).unwrap();
+    let mut session = node.session("rtdb", authz::catalog_principal(node.memory())).unwrap();
     let token = session.state().cancellation().child_token();
     let relation = Expr::cast_target(
         Expr::Literal(Value::Utf8("pg_class".into())),
@@ -1607,7 +1609,7 @@ async fn columnar_sort_spills_for_buffers_held_by_selected_payloads() {
 #[tokio::test]
 async fn ordered_index_declaration_if_not_exists_preserves_the_definition() {
     let placed = placed().await;
-    let mut session = placed.node.session("rtdb", placed::principal()).unwrap();
+    let mut session = placed.node.session("rtdb", authz::catalog_principal(placed.node.memory())).unwrap();
     index_sql(&mut session, "CREATE INDEX IF NOT EXISTS orders_key ON orders (priority, _id)").await;
     let query = "SELECT columns, generation FROM xt.indexes WHERE name = 'orders_key'";
     let original = rows(session.query_sql(query, vec![]).await.unwrap()).await;
