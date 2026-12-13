@@ -519,6 +519,12 @@ class ShellTests(unittest.TestCase):
             ("An admitted retired catalog has no base runtime",
              "if self.admits_placed_family() {\n            return Err(Anomaly::from_code(rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED,",
              "if false {\n            return Err(Anomaly::from_code(rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED,"),
+            ("Either retired purge schema in the authenticated admissions selects the unsupported catalog",
+             ' | "rtdb.fold.PurgeLogged"', ""),
+            ("Either retired purge schema in the authenticated admissions selects the unsupported catalog",
+             ' | "rtdb.fold.PurgeFrontiers"', ""),
+            ("Either retired purge schema in the authenticated admissions selects the unsupported catalog",
+             "placed(self.admitted_schemas().schemas())", "false"),
             ("An unreadable tail admission refuses before the entry advances the replay",
              "self.readable_schemas.require_reads(admission)?;",
              "let _ = self.readable_schemas.require_reads(admission);"),
@@ -5905,35 +5911,6 @@ class ShellTests(unittest.TestCase):
              "        let mut invitations = notices.subscribe(&self.pool, &shard);",),
         )
 
-    def test_no_n_greater_than_one_fork_restore_or_loss_path_runs_the_n_equal_one_code(self):
-        # SHARD-v2 R60 guard: home's `Forks` reads home's root of roots alone, so every entry refuses a database of shards.
-        shell = "shard-lifecycle-guard"
-        for law, original, replacements in (
-            ("a parked database's fork and loss successor are judged once its root is loaded, and a refusal closes the opened edge",
-             "        if result.is_err() {\n            rtdb_unit_store::crypt::lineage::close_edge",
-             ("        if result.is_ok() {\n            rtdb_unit_store::crypt::lineage::close_edge",)),
-            ("a fork child drops the parent's shard placement, born at one shard, which is why a Fork durable point is never sharded",
-             "_, // (2) the shard placement: the child is born at one shard (SHARD-v1 §8)", ("placement, // (1) the shard placement is inherited",)),
-            ("a birth root is Empty without any placement field or a Fork root, and the loss successor of any other birth is refused",
-             "Empty { window: Duration, lost: Option<Uuid>, census: CensusRegister },", ("Empty { window: Duration, lost: Option<Uuid>, census: CensusRegister, placement: Vec<u8> },",)),
-            ("a birth root is Empty without any placement field or a Fork root, and the loss successor of any other birth is refused",
-             '        _ => return Err(malformed("a birth root object is not on its birth basis")),', ('        _ => return Ok((birth, RootBasis::Empty)),',)),
-            ('a loss successor of a Fork or Empty durable point passes the lost log through the unplaced proof before its successor root is written (SHARD-v2 R60 H3)',
-             "                self.databases.reader_database(DatabaseId::from(lost.0)).await?.require_unplaced_since(&lost_log, born_at).await?;\n",
-             ("",)),
-        ):
-            self.check_rejected_replacements(shell, law, original, replacements)
-        # R60 P1: every path is lifted, so the retired refusal comes back neither as a constant nor under its persisted name.
-        line = 'pub const REPURGE_UNAVAILABLE: Code = Code::new("rtdb/repurge-unavailable", Kind::Busy(BusyKind::Busy));'
-        self.check_forbidden_replacements(
-            shell,
-            "the retired sharded refusal rtdb.shard/restore-unsupported-sharded has no constant: every fork, restore and declared-loss path at N > 1 runs for real (SHARD-v2 R60, R60 P1)",
-            line,
-            ('pub const RESTORE_UNSUPPORTED_SHARDED: Code =\n    Code::new("rtdb.shard/restore-unsupported-sharded", Kind::Unsupported(UnsupportedKind::Unsupported));\n' + line,
-             'pub const SHARDED_REFUSED: Code = Code::new("rtdb.shard/restore-unsupported-sharded", Kind::Busy(BusyKind::Busy));\n' + line),
-        )
-
-
     def test_r104_birth_floor_rejects_replay_below_birth(self):
         for law, original, mutant in (
             ("a placed member refuses a cut below its birth",
@@ -6020,16 +5997,6 @@ class ShellTests(unittest.TestCase):
              "log.adopt_fork_with_evidence(root, basis, deadlines, certificate.as_ref())"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
-
-
-    def test_a_base_reservation_admission_never_selects_shard(self):
-        families = "| RESTORE_CAUSE_NAME | ANCHOR_ATTEMPTS_NAME"
-        self.check_rejected_replacements(
-            "shard-lifecycle-guard",
-            "runtime selection reads the catalog admissions including inherited families (seam decision 5)",
-            "placed(self.admitted_schemas().schemas())",
-            ("!self.shard_placement().is_absent()", "false"),
-        )
 
 
     def test_an_idle_shard_records_home_s_restore(self):

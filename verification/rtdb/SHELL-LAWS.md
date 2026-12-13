@@ -5122,6 +5122,7 @@ No shared descriptor source changed in S3E.
 | `purge-receipt` RE5(a) · A placed owner's rewrite waits for a durable root that records the completion | **GONE BY DESIGN** | Home erase settlement still requires a completed attributed claim, clear staging or settled disposal, and both key regions. |
 | `purge-frontier` RE5(a) and RE5(b) · Log, checkpoint and compare placed completions and re-purge inherited files | **GONE BY DESIGN** | S3E removed the live producers and E3 retires the progress facts. Registered fork roots, source cuts and independent coverage checks still govern inherited bases. |
 | `purge-receipt` · Only authenticated supported progress facts can discharge a family member | **REBOUND** | The digest-verified progress codec denies unknown fact kinds and fields before folding them. |
+| `shard-lifecycle-guard` · At R60 H3, select a surviving placed loss route or refuse if its inherited root requires re-purge | **GONE BY DESIGN** | The failure to open a placed catalog is now typed at selection. Either retired RE5 catalog admission triggers this check. Home loss still authenticates the selected birth and tail before serving. |
 
 ### PC-D11 after S3E
 

@@ -6613,6 +6613,9 @@ Rust regressions and the new static mutation control are written and remain unru
   The test compares the checked live lookup with writer evidence and the archived copy of the original frame and seal.
 ### K11 E3 purge progress
 
+- Written and unrun: `cargo test --locked -p rtdb-fold-persisted --lib retired_purge_admissions_each_select_the_unsupported_catalog`.
+- At final qualification also run `cargo test --locked -p rtdb-writer --lib only_a_placed_catalog_family_is_refused_at_selection`.
+
 - Run `cargo test --locked -p rtdb-erasure --lib progress::tests::retired_progress_cannot_supply_a_rewrite_or_settlement_fact` for authentic retired fact kinds and a retired field with both empty and populated values.
 - Run `cargo test --locked -p rtdb-erasure --lib progress::tests::a_claims_window_and_a_settled_disposal_read_back_and_an_older_claim_decodes_without_a_window` for the Home claim bytes and disposal evidence.
 - Run `cargo test --locked -p rtdb-erasure --lib receipt::tests` for the surviving family receipt, including staging, disposal and recovery outcomes.

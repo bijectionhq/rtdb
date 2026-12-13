@@ -10,6 +10,14 @@
     },
     {
       "paths": [
+        "rust/crates/fold-persisted/src/catalog/placed.rs"
+      ],
+      "require": {
+        "Either retired purge schema in the authenticated admissions selects the unsupported catalog": "admissions\\.into_iter\\(\\)\\.any\\(\\|\\(family, _\\)\\| selects_placed\\(family\\)\\)[\\s\\S]*?pub fn selects_placed\\(family: &str\\) -> bool \\{\\s*matches!\\(family,\\s*\"[^\\n]*?\\| \"rtdb\\.fold\\.PurgeLogged\" \\| \"rtdb\\.fold\\.PurgeFrontiers\"[\\s\\S]*?placed\\(self\\.admitted_schemas\\(\\)\\.schemas\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
