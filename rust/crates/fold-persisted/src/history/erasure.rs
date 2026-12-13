@@ -530,7 +530,7 @@ mod tests {
         let first = (key.clone(), b"home".to_vec(), (Timestamp(100), 5));
         let next = (key, b"home".to_vec(), (Timestamp(100), 6));
         let mut meta = DbHead::genesis(INC);
-        meta.index_mut().erasure.kept_counts.extend([(first.clone(), 2), (next, 7)]);
+        meta.index_mut().erasure.kept_counts.extend([(first.clone(), 2u64), (next, 7)]);
         assert_eq!(meta.kept_carries_as_of((Timestamp(100), 5), |_, _| true), KeptCarries::from([(first, 2)]));
     }
 
