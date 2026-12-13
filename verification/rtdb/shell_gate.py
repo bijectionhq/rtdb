@@ -19276,8 +19276,8 @@ class ShellTests(unittest.TestCase):
     def test_p9_escrow_activation_fails_closed(self):
         for law, original, mutants in (
             ("external escrow stays closed until all prerequisites land",
-             "    // atomic refunds on fence ends, and ordered reads of principal revocations.\n    false",
-             ("    // atomic refunds on fence ends, and ordered reads of principal revocations.\n    true",)),
+             "const ORDERED_PRINCIPAL_REVOCATION_ADMISSION_COMPLETE: bool = false;",
+             ("const ORDERED_PRINCIPAL_REVOCATION_ADMISSION_COMPLETE: bool = true;",)),
             ("Control gates issuer designation before reserving any birth",
              "admit_escrow_issuer_designation(request.escrow_issuer_principal)?;", ("",)),
             ("the writer gates fresh Issue after retained receipts and before issuer authority",

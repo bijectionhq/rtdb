@@ -5,7 +5,7 @@
         "rust/crates/typed/src/escrow.rs"
       ],
       "require": {
-        "external escrow stays closed until all prerequisites land": "fn escrow_activation_complete\\(\\) -> bool \\{(?:(?:\\s*//[^\\n]*\\n)*)\\s*false\\s*\\}",
+        "external escrow stays closed until all prerequisites land": "const ORDERED_PRINCIPAL_REVOCATION_ADMISSION_COMPLETE: bool = false;\\s*fn escrow_activation_complete\\(\\) -> bool \\{\\s*ORDERED_PRINCIPAL_REVOCATION_ADMISSION_COMPLETE\\s*\\}",
         "the shared activation guard returns the named refusal": "pub fn require_escrow_activation\\(\\)[\\s\\S]*?if escrow_activation_complete\\(\\) \\{\\s*return Ok\\(\\(\\)\\);\\s*\\}\\s*let code = crate::errors::ESCROW_ACTIVATION_INCOMPLETE;"
       }
     },

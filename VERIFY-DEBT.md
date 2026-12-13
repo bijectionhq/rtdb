@@ -5819,3 +5819,5 @@ Rust regressions are written and remain unrun under resume item 31.
   Run `cargo test --locked -p rtdb-cell --lib peer::tests` and exercise a hosted issuer charge read and operator request under the same-cell Control certificate.
   Implement the coordinated restore projection and idle-parent tombstone retirement before qualifying restored escrow accounts.
   No Rust builds or tests were run in this lane.
+- P9 activation D3 lift, with D4 still pending.
+  Run `cargo test --locked -p rtdb-typed fresh_escrow_stays_closed_pending_ordered_revocation_admission`.

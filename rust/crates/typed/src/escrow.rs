@@ -17,9 +17,10 @@ pub use rtdb_budget::escrow::tenure::{
     Reservation, ReservationEffect, SettlementReason,
 };
 
+const ORDERED_PRINCIPAL_REVOCATION_ADMISSION_COMPLETE: bool = false;
+
 fn escrow_activation_complete() -> bool {
-    // Activation still requires atomic refunds on fence ends and ordered reads of principal revocations.
-    false
+    ORDERED_PRINCIPAL_REVOCATION_ADMISSION_COMPLETE
 }
 
 pub fn require_escrow_activation() -> rtdb_value::error::Result<()> {
@@ -299,6 +300,11 @@ mod tests {
     use crate::fence::{FenceLineage, FenceNamespace};
     use rtdb_budget::escrow::bound::BoundRow;
     use rtdb_value::coord::{Basis, DatabaseId, Version};
+
+    #[test]
+    fn fresh_escrow_stays_closed_pending_ordered_revocation_admission() {
+        assert_eq!(require_escrow_activation().unwrap_err().code, crate::errors::ESCROW_ACTIVATION_INCOMPLETE);
+    }
 
     #[test]
     fn charge_recovery_requires_a_post_end_cut_and_a_retained_absence_horizon() {

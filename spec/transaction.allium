@@ -304,7 +304,7 @@ rule CommitTransaction {
 -- Exact credits pay parent debt before adding to free capacity.
 -- A credit leaving debt zero and more than one eighth of the maximum free reopens lending.
 -- A fence-owned external block shares the parent balance with native owner blocks.
--- A fresh Issue is refused with Unsupported until the loss barrier and restore and loss reconciliation, atomic fence-end refunds and ordered principal revocation reads are installed.
+-- A fresh Issue is refused with Unsupported until ordered principal revocation admission is complete.
 -- Issue writes a Home index entry ordered by namespace, ledger, lineage, slot and incarnation for each exact external block.
 -- The fence judge reads every affected key range, including empty ranges, at the ordered predecessor.
 -- A fence edit that permanently ends an external block removes its grant and index entry and credits its remaining units in the same decision.
