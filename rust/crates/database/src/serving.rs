@@ -225,7 +225,7 @@ mod attachment_access_tests {
             rtdb_value::tenant::TenantSelector::Local { realm: realm.clone(), subject: "tenant".to_owned() },
             None,
         ).unwrap();
-        assert!(!AttachmentAccess::from_birth(realm, TenantAccess::restricted(identities)).admits(member));
+        assert!(!AttachmentAccess::from_birth(realm.clone(), TenantAccess::restricted(identities)).admits(member));
     }
 }
 
