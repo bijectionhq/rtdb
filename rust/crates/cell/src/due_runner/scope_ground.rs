@@ -82,16 +82,13 @@ impl rtdb_erasure::SettlementInputs for ScopeSettlement {
 pub(crate) async fn after_settlement_input(
     opener: &DatabaseOpener, issuer: Uuid, changed: u64, retired_anchors: Option<&BTreeSet<UnitAnchorKey>>,
 ) -> Result<()> {
-    use logkeeper_contract::{Head, Refusal};
-    use rtdb_format::log_record::shard::ShardId;
-    use rtdb_store::register::Db;
+    use rtdb_writer::due::OwedScope;
 
     let (Some(reporter), Some(pools)) = (opener.due_reporter(), opener.owner_pool_resolver()) else { return Ok(()) };
     let changed_anchors = match retired_anchors {
         Some(anchors) => anchors.clone(),
         None => settlement_anchors(opener, issuer, changed).await?,
     };
-    use rtdb_writer::due::OwedScope;
     let existing: Vec<_> = reporter.armed_scope_jobs(issuer).await?.into_iter()
         .filter(|due| due.job == OwedScope::Compaction).collect();
     if existing.is_empty() && changed_anchors.is_empty() {
@@ -100,6 +97,7 @@ pub(crate) async fn after_settlement_input(
     let positions: BTreeSet<_> = existing.iter().map(|due| due.erase).filter(|erase| *erase <= changed)
         .chain(std::iter::once(changed)).collect();
     let site = opener.reader_database(issuer).await?.erase_site().await?;
+    let scope_dues = rtdb_shard::ScopeDues::new(Arc::clone(reporter), issuer);
     for erase in positions {
         if !rtdb_database::purge_landed(&site, erase).await? { continue; }
         let now = opener.settings().wall.now().as_micros();
@@ -108,26 +106,7 @@ pub(crate) async fn after_settlement_input(
         }
         let anchors = if erase == changed { changed_anchors.clone() } else { settlement_anchors(opener, issuer, erase).await? };
         if anchors.is_empty() { continue; }
-        let log = pools.owner_pool(Db(issuer), issuer).await?.database(issuer);
-        let observed = match log.head().await {
-            Ok(observed) if !matches!(&observed.value, Head::End { .. }) => observed,
-            Ok(_) | Err(Refusal::NotFound) => continue,
-            Err(error) => return Err(rtdb_log::log_error(error)),
-        };
-        let buffers = opener.buffers();
-        let durable = opener.reader_at_head(log, observed, buffers.object_store().as_ref(), None).await?
-            .confirmed_head().await?;
-        let placement = durable.meta.shard_placement();
-        let owners: BTreeSet<_> = anchors.iter().map(|anchor| placement.owner(anchor.cell()).shard).collect();
-        for shard in owners {
-            let database = if shard == ShardId::HOME { issuer } else {
-                placement.stream_of(shard).ok_or_else(|| rtdb_value::error::Anomaly::from_code(
-                    rtdb_writer::errors::INCOMPLETE, "The current anchor owner has no stream database",
-                ))?.database()
-            };
-            let due = PlacedScopeJobDue::compaction(shard, database, erase);
-            reporter.arm_scope_job(issuer, due, now).await?;
-        }
+        scope_dues.arm_current_compactions(opener, pools.as_ref(), &anchors, erase, now).await?;
     }
     Ok(())
 }

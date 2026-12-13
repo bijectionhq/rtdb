@@ -51,6 +51,37 @@ impl ScopeDues {
     pub(crate) async fn arm_hold_fence_close(&self, issuer: Uuid) -> Result<()> {
         self.reporter.arm_hold_fence_close(HoldFenceClose(issuer)).await
     }
+
+    /// Arms compaction for settled anchors at the owners named by a fresh durable Home head.
+    pub async fn arm_current_compactions(
+        &self, opener: &rtdb_writer::DatabaseOpener, pools: &dyn rtdb_writer::OwnerPoolResolver,
+        anchors: &BTreeSet<UnitAnchorKey>, erase: u64, now: i64,
+    ) -> Result<()> {
+        use logkeeper_contract::{Head, Refusal};
+        use rtdb_store::register::Db;
+
+        let log = pools.owner_pool(Db(self.issuer), self.issuer).await?.database(self.issuer);
+        let observed = match log.head().await {
+            Ok(observed) if !matches!(&observed.value, Head::End { .. }) => observed,
+            Ok(_) | Err(Refusal::NotFound) => return Ok(()),
+            Err(error) => return Err(rtdb_log::log_error(error)),
+        };
+        let buffers = opener.buffers();
+        let durable = opener.reader_at_head(log, observed, buffers.object_store().as_ref(), None).await?
+            .confirmed_head().await?;
+        let placement = durable.meta.shard_placement();
+        let owners: BTreeSet<_> = anchors.iter().map(|anchor| placement.owner(anchor.cell()).shard).collect();
+        for shard in owners {
+            let database = if shard == ShardId::HOME { self.issuer } else {
+                placement.stream_of(shard).ok_or_else(|| rtdb_value::error::Anomaly::from_code(
+                    rtdb_writer::errors::INCOMPLETE, "The current anchor owner has no stream database",
+                ))?.database()
+            };
+            let due = PlacedScopeJobDue::compaction(shard, database, erase);
+            self.reporter.arm_scope_job(self.issuer, due, now).await?;
+        }
+        Ok(())
+    }
 }
 
 /// Where a closed unit's purge receipt is read (§2).

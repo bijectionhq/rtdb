@@ -6,7 +6,15 @@
       ],
       "require": {
         "SJ5 a durable receipt read precedes advancing existing due keys": "if !rtdb_database::purge_landed\\(&site, erase\\)\\.await\\? \\{ continue; \\}[\\s\\S]*?reporter\\.armed_scope_jobs\\(issuer\\)\\.await\\?\\.into_iter\\(\\)\\.filter\\(\\|due\\| due\\.job == OwedScope::Compaction && due\\.erase == erase\\)[\\s\\S]*?reporter\\.arm_scope_job\\(issuer, due, now\\)\\.await\\?;",
-        "SJ5 current owners come from a fresh durable placement after the receipt": "purge_landed\\(&site, erase\\)[\\s\\S]*?let observed = match log\\.head\\(\\)\\.await[\\s\\S]*?opener\\.reader_at_head\\(log, observed,[\\s\\S]*?let placement = durable\\.meta\\.shard_placement\\(\\);[\\s\\S]*?anchors\\.iter\\(\\)\\.map\\(\\|anchor\\| placement\\.owner\\(anchor\\.cell\\(\\)\\)\\.shard\\)[\\s\\S]*?placement\\.stream_of\\(shard\\)[\\s\\S]*?PlacedScopeJobDue::compaction\\(shard, database, erase\\)"
+        "SJ5 only a settled receipt reaches current-owner compaction arming": "if !rtdb_database::purge_landed\\(&site, erase\\)\\.await\\? \\{ continue; \\}[\\s\\S]*?let anchors = if erase == changed \\{ changed_anchors\\.clone\\(\\) \\} else \\{ settlement_anchors\\(opener, issuer, erase\\)\\.await\\? \\};\\s*if anchors\\.is_empty\\(\\) \\{ continue; \\}\\s*scope_dues\\.arm_current_compactions\\(opener, pools\\.as_ref\\(\\), &anchors, erase, now\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/scope_jobs.rs"
+      ],
+      "require": {
+        "SJ5 current owners come from a fresh durable placement after the receipt": "pub async fn arm_current_compactions\\([\\s\\S]*?let log = pools\\.owner_pool\\(Db\\(self\\.issuer\\), self\\.issuer\\)\\.await\\?\\.database\\(self\\.issuer\\);\\s*let observed = match log\\.head\\(\\)\\.await[\\s\\S]*?opener\\.reader_at_head\\(log, observed,[\\s\\S]*?let placement = durable\\.meta\\.shard_placement\\(\\);[\\s\\S]*?anchors\\.iter\\(\\)\\.map\\(\\|anchor\\| placement\\.owner\\(anchor\\.cell\\(\\)\\)\\.shard\\)[\\s\\S]*?placement\\.stream_of\\(shard\\)[\\s\\S]*?PlacedScopeJobDue::compaction\\(shard, database, erase\\);\\s*self\\.reporter\\.arm_scope_job\\(self\\.issuer, due, now\\)\\.await\\?;"
       }
     },
     {

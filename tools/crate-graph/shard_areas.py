@@ -31,7 +31,7 @@ SeatedFactory SeatedCore SeatedHost Reconciled ShardNode SeatCandidates SeatInte
 ShardServing FrontLease FailoverDriver Intervals SeatSource Sharded ShardedCore PlacementPolicy
 ProposedSplit WriterShards GuardKeys RestoreContext RestoredShards OwnerLoss Survivor
 CarriedHold HomeLossPlan OwnerPartials CrossWork FileScan FirstSplitFiles FirstSplitScan HomeFiles
-AppendFolds ScopeDues PurgeReceipts ScopeJobs JobsReport HeldBlock DueTarget OwedScope ScopeJobDue
+AppendFolds ScopeDues PurgeReceipts ScopeJobs JobsReport HeldBlock DueTarget OwedScope PlacedScopeJobDue
 BirthDeadlineSources BirthDeadlines DeadlineListing Recarry RowRestore DueInventoryPage
 """.split()
 TYPE = re.compile(r"\b(?:" + "|".join(MULTI_TYPES) + r")\b")
