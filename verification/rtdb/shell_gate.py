@@ -24757,6 +24757,23 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("row-deadline-head", law, original, mutants)
 
+    def test_the_retired_grant_ask_tag_refuses_in_band(self):
+        for law, original, mutants in (
+            ("GrantAsk tag 13 yields a typed anomaly before Prost decodes the grant",
+             "if tag == 13 {",
+             ("if tag == 14 {",)),
+            ("GrantAsk tag 13 yields a typed anomaly before Prost decodes the grant",
+             'return Ok(Err(Anomaly::from_code(RETIRED_GRANT_ASK_FIELD, "GrantAsk.adopt_place is retired")));',
+             ('return Err(tonic::Status::invalid_argument("GrantAsk.adopt_place is retired"));',)),
+            ("both grant RPCs select the checked decoder on the shared unary path",
+             "paths::GRANT | paths::GRANT_BATCH => RequestFields::CheckGrantAsk,",
+             ("paths::GRANT => RequestFields::CheckGrantAsk,",)),
+            ("a decoded refusal bypasses the handler and uses the reply error field",
+             "Err(error) => R::refused(encode_anomaly(&error)),",
+             ("Err(error) => return Err(Status::invalid_argument(error.to_string())),",)),
+        ):
+            self.check_rejected_replacements("retired-grant-ask-field", law, original, mutants)
+
     def test_a_retired_put_attachment_is_refused_before_any_write_loses_it(self):
         for law, original, mutants in (
             ("Put reserves the singular attachment and carries generations only in the repeated field",

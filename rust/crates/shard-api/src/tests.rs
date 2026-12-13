@@ -48,19 +48,45 @@ fn grant_ask(shard: u32) -> GrantAsk {
     }
 }
 
-#[test]
-fn the_retired_grant_ask_tag_refuses_both_grant_requests() {
+#[tokio::test]
+async fn the_retired_grant_ask_tag_refuses_both_grant_requests_in_band() {
     use prost::Message;
-    use rtdb_wire::shard::v1 as pb;
+    use rtdb_wire::{error::v1::{ErrorKind, OutcomeEffect}, shard::v1 as pb};
+    use tonic::{Request, client::Grpc};
+    use tonic_prost::ProstCodec;
 
-    let old = [0x12, 0x02, 0x68, 0x51];
-    assert!(pb::GrantRequest::decode(old.as_slice()).is_ok());
-    assert!(pb::GrantBatchRequest::decode(old.as_slice()).is_ok());
-    assert_eq!(codec::decode_grant_request::<pb::GrantRequest>(&old).unwrap_err().code(), tonic::Code::InvalidArgument);
-    assert_eq!(codec::decode_grant_request::<pb::GrantBatchRequest>(&old).unwrap_err().code(), tonic::Code::InvalidArgument);
+    #[derive(Clone, PartialEq, Message)]
+    struct RawGrantRequest {
+        #[prost(message, optional, tag = "1")]
+        key: Option<pb::Call>,
+        #[prost(bytes = "vec", repeated, tag = "2")]
+        asks: Vec<Vec<u8>>,
+    }
 
-    let request = pb::GrantRequest { ask: Some(codec::grant_ask(&grant_ask(3))), ..Default::default() };
-    assert_eq!(codec::decode_grant_request::<pb::GrantRequest>(&request.encode_to_vec()).unwrap(), request);
+    let ask = codec::grant_ask(&grant_ask(3));
+    let key = pb::Call { id: 1, after: 1 };
+    let current = pb::GrantRequest { key: Some(key.clone()), ask: Some(ask.clone()) };
+    assert_eq!(codec::decode_grant_request::<pb::GrantRequest>(&current.encode_to_vec()).unwrap().unwrap(), current);
+
+    let retired = RawGrantRequest { key: Some(key), asks: vec![ask.encode_to_vec(), vec![0x68, 0x51]] };
+    let frame = retired.encode_to_vec();
+    assert_eq!(pb::GrantRequest::decode(frame.as_slice()).unwrap(), current);
+    let refusal = codec::decode_grant_request::<pb::GrantRequest>(&frame).unwrap().unwrap_err();
+    assert_eq!(refusal.diagnostic_code(), errors::RETIRED_GRANT_ASK_FIELD.name);
+
+    let mut grpc = Grpc::new(crate::ShardService::new(endpoint(), CallerRole::Shard(ShardId(3))));
+    let grant = grpc.unary(
+        Request::new(retired.clone()), http::uri::PathAndQuery::from_static(crate::paths::GRANT), ProstCodec::<_, pb::GrantReply>::default(),
+    ).await.unwrap().into_inner();
+    let batch = grpc.unary(
+        Request::new(retired), http::uri::PathAndQuery::from_static(crate::paths::GRANT_BATCH), ProstCodec::<_, pb::GrantBatchReply>::default(),
+    ).await.unwrap().into_inner();
+    assert!(grant.granted.is_none() && grant.erase.is_none());
+    assert!(batch.granted.is_none() && batch.mail.is_empty() && batch.lost_floor.is_none());
+    for error in [grant.error.unwrap(), batch.error.unwrap()] {
+        assert_eq!(error.kind(), ErrorKind::IncorrectInvalid);
+        assert_eq!(error.diagnostics.unwrap().effect(), OutcomeEffect::NotApplied);
+    }
 }
 
 #[test]

@@ -26,7 +26,7 @@ use tonic::{
     codec::{Codec, DecodeBuf, Decoder},
     server::{Grpc, NamedService, UnaryService},
 };
-use tonic_prost::{ProstCodec, ProstEncoder};
+use tonic_prost::{ProstCodec, ProstDecoder, ProstEncoder};
 use tower::Service;
 
 use crate::{
@@ -481,28 +481,47 @@ async fn register_segment(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::
     Ok(pb::Done::default())
 }
 
-struct GrantRequestCodec<Reply, Request>(ProstCodec<Reply, Request>);
-
-impl<Reply: Message + Send + 'static, Request: Message + Default + Send + 'static> Codec for GrantRequestCodec<Reply, Request> {
-    type Encode = Reply;
-    type Decode = Request;
-    type Encoder = ProstEncoder<Reply>;
-    type Decoder = GrantRequestDecoder<Request>;
-
-    fn encoder(&mut self) -> Self::Encoder { self.0.encoder() }
-
-    fn decoder(&mut self) -> Self::Decoder { GrantRequestDecoder(PhantomData) }
+#[derive(Clone, Copy)]
+enum RequestFields {
+    Current,
+    CheckGrantAsk,
 }
 
-struct GrantRequestDecoder<Request>(PhantomData<Request>);
+struct ShardCodec<Reply, Request> {
+    prost: ProstCodec<Reply, Request>,
+    fields: RequestFields,
+}
 
-impl<Request: Message + Default + Send + 'static> Decoder for GrantRequestDecoder<Request> {
-    type Item = Request;
+impl<Reply: Message + Send + 'static, Request: Message + Default + Send + 'static> Codec for ShardCodec<Reply, Request> {
+    type Encode = Reply;
+    type Decode = Result<Request>;
+    type Encoder = ProstEncoder<Reply>;
+    type Decoder = ShardRequestDecoder<Request>;
+
+    fn encoder(&mut self) -> Self::Encoder { self.prost.encoder() }
+
+    fn decoder(&mut self) -> Self::Decoder {
+        ShardRequestDecoder { prost: self.prost.decoder(), fields: self.fields }
+    }
+}
+
+struct ShardRequestDecoder<Request> {
+    prost: ProstDecoder<Request>,
+    fields: RequestFields,
+}
+
+impl<Request: Message + Default + Send + 'static> Decoder for ShardRequestDecoder<Request> {
+    type Item = Result<Request>;
     type Error = Status;
 
-    fn decode(&mut self, frame: &mut DecodeBuf<'_>) -> std::result::Result<Option<Request>, Status> {
-        let frame = frame.copy_to_bytes(frame.remaining());
-        codec::decode_grant_request(&frame).map(Some)
+    fn decode(&mut self, frame: &mut DecodeBuf<'_>) -> std::result::Result<Option<Self::Item>, Status> {
+        match self.fields {
+            RequestFields::Current => self.prost.decode(frame).map(|request| request.map(Ok)),
+            RequestFields::CheckGrantAsk => {
+                let frame = frame.copy_to_bytes(frame.remaining());
+                codec::decode_grant_request(&frame).map(Some)
+            }
+        }
     }
 }
 
@@ -518,7 +537,7 @@ where
 {
     struct Method<E, Q, R, H>(Option<(E, H)>, PhantomData<fn(Q) -> R>);
 
-    impl<E, Q, R, H, Fut> UnaryService<Q> for Method<E, Q, R, H>
+    impl<E, Q, R, H, Fut> UnaryService<Result<Q>> for Method<E, Q, R, H>
     where
         E: Send + 'static,
         Q: prost::Message + Default + Send + Sync + 'static,
@@ -529,11 +548,15 @@ where
         type Response = R;
         type Future = BoxFuture<std::result::Result<Response<R>, Status>>;
 
-        fn call(&mut self, request: Request<Q>) -> Self::Future {
+        fn call(&mut self, request: Request<Result<Q>>) -> Self::Future {
             let taken = self.0.take();
             Box::pin(async move {
                 let Some((endpoint, handle)) = taken else { return Err(Status::internal("A unary call runs once")) };
-                let reply = match handle(endpoint, request.into_inner()).await {
+                let result = match request.into_inner() {
+                    Ok(request) => handle(endpoint, request).await,
+                    Err(error) => Err(error),
+                };
+                let reply = match result {
                     Ok(reply) => reply,
                     Err(error) => R::refused(encode_anomaly(&error)),
                 };
@@ -542,16 +565,13 @@ where
         }
     }
 
-    let check_grant = matches!(request.uri().path(), paths::GRANT | paths::GRANT_BATCH);
+    let fields = match request.uri().path() {
+        paths::GRANT | paths::GRANT_BATCH => RequestFields::CheckGrantAsk,
+        _ => RequestFields::Current,
+    };
     Box::pin(async move {
         let method = Method(Some((endpoint, handle)), PhantomData);
-        if check_grant {
-            let mut grpc = Grpc::new(GrantRequestCodec(ProstCodec::default()))
-                .max_decoding_message_size(MAX_MESSAGE_BYTES)
-                .max_encoding_message_size(MAX_MESSAGE_BYTES);
-            return Ok(grpc.unary(method, request).await);
-        }
-        let mut grpc = Grpc::new(ProstCodec::default())
+        let mut grpc = Grpc::new(ShardCodec { prost: ProstCodec::default(), fields })
             .max_decoding_message_size(MAX_MESSAGE_BYTES)
             .max_encoding_message_size(MAX_MESSAGE_BYTES);
         Ok(grpc.unary(method, request).await)

@@ -1,0 +1,37 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/proto/rtdb.shard.v1.proto"
+      ],
+      "require": {
+        "GrantAsk reserves both the old name and tag 13": "message GrantAsk \\{[^}]*?\\breserved 13;\\s*reserved \"adopt_place\";"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-api/src/codec.rs"
+      ],
+      "require": {
+        "GrantAsk tag 13 yields a typed anomaly before Prost decodes the grant": "fn decode_grant_request\\b[\\s\\S]*?while !fields\\.is_empty\\(\\) \\{[\\s\\S]*?if tag != 2 \\|\\| wire != WireType::LengthDelimited \\{[\\s\\S]*?while !ask\\.is_empty\\(\\) \\{\\s*let \\(tag, wire\\) = decode_key\\(&mut ask\\)\\.map_err\\(malformed\\)\\?;\\s*if tag == 13 \\{\\s*return Ok\\(Err\\(Anomaly::from_code\\(RETIRED_GRANT_ASK_FIELD, [^\\n]*?\\)\\)\\);[\\s\\S]*?M::decode\\(frame\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-api/src/errors.rs"
+      ],
+      "require": {
+        "the retired grant field has its own diagnostic code and an incorrect-invalid kind": "const RETIRED_GRANT_ASK_FIELD: Code = Code::new\\(\"rtdb\\.shard-api/retired-grant-ask-field\", Kind::Incorrect\\(IncorrectKind::Invalid\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-api/src/service.rs"
+      ],
+      "require": {
+        "both grant RPCs select the checked decoder on the shared unary path": "RequestFields::CheckGrantAsk => \\{[^}]*?codec::decode_grant_request\\(&frame\\)\\.map\\(Some\\)[\\s\\S]*?paths::GRANT \\| paths::GRANT_BATCH => RequestFields::CheckGrantAsk,\\s*_ => RequestFields::Current,[\\s\\S]*?Grpc::new\\(ShardCodec \\{ prost: ProstCodec::default\\(\\), fields \\}\\)",
+        "a decoded refusal bypasses the handler and uses the reply error field": "let result = match request\\.into_inner\\(\\) \\{\\s*Ok\\(request\\) => handle\\(endpoint, request\\)\\.await,\\s*Err\\(error\\) => Err\\(error\\),\\s*\\};\\s*let reply = match result \\{\\s*Ok\\(reply\\) => reply,\\s*Err\\(error\\) => R::refused\\(encode_anomaly\\(&error\\)\\),\\s*\\};\\s*Ok\\(Response::new\\(reply\\)\\)"
+      }
+    }
+  ]
+}

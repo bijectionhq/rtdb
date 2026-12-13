@@ -1554,6 +1554,7 @@
    "rtdb.shard-api/empty-reply",
    "rtdb.shard-api/forbidden",
    "rtdb.shard-api/malformed",
+   "rtdb.shard-api/retired-grant-ask-field",
    "rtdb.shard-api/unknown-call",
    "rtdb.shard/anchor-invalid",
    "rtdb.shard/attach-elsewhere",

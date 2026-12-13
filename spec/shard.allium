@@ -87,6 +87,8 @@ entity OrderedAlternativeEvidence {
     }
 }
 
+-- C9 addendum: Grant and GrantBatch refuse any GrantAsk carrying the reserved adopt_place tag 13 before protobuf decoding can discard it.
+-- The peer replies in-band with Incorrect(Invalid) and NotApplied, before Home can grant versions or apply reports.
 -- One grant of versions to a shard: the versions of one batch, granted by home's sequencer.
 entity BatchGrant {
     shard: ShardId

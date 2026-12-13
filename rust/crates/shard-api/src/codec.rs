@@ -18,7 +18,7 @@ use rtdb_shard::{
     ShardGrant, ShardRoot, StagingWork, StreamRound, XactAsk, XactEnd,
 };
 
-use crate::errors::MALFORMED;
+use crate::errors::{MALFORMED, RETIRED_GRANT_ASK_FIELD};
 
 fn malformed(what: &str) -> Anomaly { Anomaly::from_code(MALFORMED, format!("A shard peer message names no valid {what}")) }
 
@@ -108,7 +108,8 @@ pub fn ask_from(wire: &pb::Ask) -> Result<Ask> {
 }
 
 /// Both Grant and GrantBatch carry their GrantAsk at field 2.
-pub(crate) fn decode_grant_request<M: prost::Message + Default>(frame: &[u8]) -> std::result::Result<M, tonic::Status> {
+/// Return retired-field refusals as anomalies for the reply, and malformed protobuf as a decode failure.
+pub(crate) fn decode_grant_request<M: prost::Message + Default>(frame: &[u8]) -> std::result::Result<Result<M>, tonic::Status> {
     use prost::encoding::{DecodeContext, WireType, decode_key, decode_varint, skip_field};
 
     let malformed = |error: prost::DecodeError| tonic::Status::invalid_argument(error.to_string());
@@ -127,12 +128,12 @@ pub(crate) fn decode_grant_request<M: prost::Message + Default>(frame: &[u8]) ->
         while !ask.is_empty() {
             let (tag, wire) = decode_key(&mut ask).map_err(malformed)?;
             if tag == 13 {
-                return Err(tonic::Status::invalid_argument("GrantAsk.adopt_place is retired"));
+                return Ok(Err(Anomaly::from_code(RETIRED_GRANT_ASK_FIELD, "GrantAsk.adopt_place is retired")));
             }
             skip_field(wire, tag, &mut ask, DecodeContext::default()).map_err(malformed)?;
         }
     }
-    M::decode(frame).map_err(malformed)
+    M::decode(frame).map(Ok).map_err(malformed)
 }
 
 pub fn grant_ask(ask_: &GrantAsk) -> pb::GrantAsk {
