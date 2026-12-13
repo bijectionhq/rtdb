@@ -8,7 +8,6 @@
 //! the same checks.
 
 use rtdb_log::{PoolLog, log_error};
-use crate::standing::{Standing, StandingScope};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, Result};
@@ -16,7 +15,7 @@ use rtdb_writer::DatabaseOpener;
 use std::sync::{Arc, OnceLock};
 
 use rtdb_database::{DatabaseHandle, ReplicaRead};
-use crate::followers::Followers;
+use crate::followers::{Followers, open_pool_follower};
 use crate::membership::{MemberStatus, Membership};
 use rtdb_database::attached::TenantAccess;
 use crate::records::{NameRecord};
@@ -112,18 +111,9 @@ impl PoolReads {
 /// Follows `db_id` of `pool` for adapter reads from its current head in `log`, opened through `opener`, with the scope
 /// check its reads run, and the port to home of a read follower ([`attach_home_port`]).
 pub(crate) async fn open_adapter_reader(
-    pool: &Pool, log: &PoolLog, opener: &DatabaseOpener, db_id: rtdb_value::coord::DatabaseId, home: Option<&Arc<dyn FollowerHome>>,
+    pool: &Pool, log: &PoolLog, opener: &DatabaseOpener, db_id: DatabaseId, home: Option<&Arc<dyn FollowerHome>>,
 ) -> Result<DatabaseHandle> {
-    let db = Db(db_id.uuid());
-    let read = log.database(db.0);
-    let head = read.head().await.map_err(log_error)?;
-    if head.pool != read.db.pool { return Err(log_error(logkeeper_contract::Refusal::NotInScope)); }
-    rtdb_log::checked_head(&read, &head.value)?;
-    let control = rtdb_log::DatabaseLog::control_annex(&head).map_err(log_error)?;
-    Standing::decode(&control)?.require_unquarantined(db)?;
-    let buffers = opener.buffers();
-    let database = opener.reader_at_head(read, head, buffers.object_store().as_ref(), None).await?;
-    let followed = DatabaseHandle::follow_pool(Arc::new(database), Arc::new(StandingScope { pool: pool.clone(), log: log.database(db.0) })).await?;
+    let followed = open_pool_follower(pool, log, opener, db_id).await?;
     attach_home_port(followed, db_id, home).await
 }
 
@@ -175,6 +165,8 @@ impl HomeRoute {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_database::ReadConsistency;
+    use rtdb_store::register::RegisterStore;
     use rtdb_value::timestamp::Timestamp;
     use uuid::Uuid;
 
@@ -199,6 +191,30 @@ mod tests {
         let reader = open_adapter_reader(&pool, &log, cell.storage(), DatabaseId::from(id), Some(&home)).await.unwrap();
         assert!(reader.follows());
         assert!(reader.home_port().is_none(), "N = 1: no port, and the stub home was never asked");
+    }
+
+    #[tokio::test]
+    async fn bounded_pool_reads_share_a_never_placed_follower_without_a_home_port() {
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+        let id = Uuid::from_u128(14);
+        cell.create(id).await;
+        let _writer = cell.writer(id, 1).await;
+        let scope = CellLogs::scope();
+        let reads = PoolReads::new(PoolReadsParts {
+            cell: Cell::new(scope.cell.as_str()),
+            pool: Pool::new(scope.pool.to_string()),
+            registers: Registers::new(RegisterStore::in_memory().space().clone()),
+            log: cell.logs().observer_pool(),
+            opener: cell.storage().clone(),
+            max_followed: 2,
+            home: Some(Arc::new(NoHome)),
+        });
+        let db_id = DatabaseId::from(id);
+        let ReadConsistency::Bounded(read) = ReadConsistency::of(None, Some(0), None) else { unreachable!() };
+        let (first, second) = tokio::try_join!(reads.reader(db_id, &read), reads.reader(db_id, &read)).unwrap();
+        assert!(Arc::ptr_eq(&first, &second));
+        assert!(first.follows());
+        assert!(first.home_port().is_none());
     }
 
     /// A home port that counts the ports asked of it, over a real in-memory home (a guessed fixture, unrun).

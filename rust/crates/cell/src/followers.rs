@@ -11,10 +11,14 @@ use std::sync::Arc;
 
 use parking_lot::Mutex;
 use rtdb_budget::lru::Lru;
+use rtdb_database::DatabaseHandle;
+use rtdb_log::{DatabaseLog, PoolLog, log_error};
+use rtdb_store::register::{Db, Pool};
 use rtdb_value::{coord::DatabaseId, error::Result};
+use rtdb_writer::DatabaseOpener;
 use tokio::sync::OnceCell;
 
-use rtdb_database::DatabaseHandle;
+use crate::standing::{Standing, StandingScope};
 
 type Slot = Arc<OnceCell<Arc<DatabaseHandle>>>;
 
@@ -55,6 +59,23 @@ impl Followers {
         followed.insert(db_id, Arc::clone(&slot), 1);
         slot
     }
+}
+
+/// Opens a pool follower at the database's checked head, with the log-backed scope check for subsequent reads.
+pub(crate) async fn open_pool_follower(
+    pool: &Pool, log: &PoolLog, opener: &DatabaseOpener, db_id: DatabaseId,
+) -> Result<DatabaseHandle> {
+    let db = Db(db_id.uuid());
+    let read = log.database(db.0);
+    let head = read.head().await.map_err(log_error)?;
+    if head.pool != read.db.pool { return Err(log_error(logkeeper_contract::Refusal::NotInScope)); }
+    rtdb_log::checked_head(&read, &head.value)?;
+    let control = DatabaseLog::control_annex(&head).map_err(log_error)?;
+    Standing::decode(&control)?.require_unquarantined(db)?;
+    let buffers = opener.buffers();
+    let database = opener.reader_at_head(read, head, buffers.object_store().as_ref(), None).await?;
+    let scope = Arc::new(StandingScope { pool: pool.clone(), log: log.database(db.0) });
+    DatabaseHandle::follow_pool(Arc::new(database), scope).await
 }
 
 #[cfg(test)]

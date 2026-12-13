@@ -5594,3 +5594,8 @@ The revocation test module includes deterministic provider delays across both sc
 - H9 session SQL routing, unrun: `cargo test --locked -p rtdb-shard placement::serving::tests`, `cargo test --locked -p rtdb-session an_update_moving_a_row_to_another_shard_s_place_spans_shards_and_within_one_shard_does_not`, `cargo test --locked -p rtdb-session a_statement_that_does_not_bind_returns_its_bind_error`, and `python3 -B verification/rtdb/shell_gate.py --selftest`.
 
 - H2 scope read projection, unrun: `cargo test --locked -p rtdb-tx k3_a_first_write_of_a_unit_into_a_place_registers_it_at_its_anchor_and_marks_it_at_the_writing_owner` and `cargo test --locked -p rtdb-shard binding_partb_composite_attaches_atomically_and_uses_local_premises_without_the_remote_reader`.
+
+## Seam B4 pool follower opening
+
+- Run `cargo test --locked -p rtdb-cell --lib pool_reads::tests` for the shared never-placed handle, checked reader scope and late port attachment.
+- Run `cargo test --locked -p rtdb-host --features shard --test sharded a_follower_handle_opened_at_one_shard_gains_its_port_after_a_split_exactly_once` for reuse across the first split.
