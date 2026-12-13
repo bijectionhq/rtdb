@@ -25,6 +25,7 @@ The audit can inspect pages from the data footer when the metadata key is gone.
 The planner retains its own routing prerequisite and view-specific cache.
 It reads the retained-root register before the open fork edges to catch roots transferred from the register to an edge.
 
+The single-log progress codec accepts only the current fact kinds and fields after verifying the named digest.
 Hosted EraseStatus archives the first complete R53 receipt at the issuer's erase cut.
 The archive requires the committed family-mask digest, the issuer's durable settlement and every surface settled.
 The create-only record preserves the evidence and its original observation time across repeated requests.

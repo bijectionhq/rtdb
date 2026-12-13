@@ -633,8 +633,6 @@ impl Collector {
         }
         // A window of the issuer alone, as at N = 1 with no fork, claims nothing: its own coverage is its receipt.
         let alone = members.iter().all(|member| member.database == issuer) && owners.current.is_empty() && owners.retired.is_empty();
-        // R60 RE5(a): the placed owners of the window, whose rewrite counts only once a durable root of theirs records it. None
-        // for a window of no placed database, as at N = 1, whose claims await nothing and encode as they did.
         let mut incidents = Vec::new();
         for (index, &position) in positions.iter().enumerate() {
             let settled = [failed.as_slice(), unfinished.as_slice(), behind.as_slice(), retired_pending.as_slice(), staged_pending.as_slice()].concat();
@@ -669,12 +667,9 @@ impl Collector {
                 if !window.staged.is_empty() {
                     staged_pending.push((position, entry.erase_by));
                 }
-                if claimed.uncheckpointed_logs().next().is_some() {
-                    return Err(rtdb_history::frame_header::extension_unsupported());
-                }
                 let records = crate::progress::EraseProgressRecords::new(marking.as_ref(), &domain);
                 let claim = crate::progress::EraseProgress::RewriteClaimed {
-                    pass, owners: window.holding, clear: window.clear, retired: window.retired, staged: window.staged, checkpointed: BTreeSet::new(),
+                    pass, owners: window.holding, clear: window.clear, retired: window.retired, staged: window.staged,
                 };
                 records.write(issuer, position, &claim).await?;
                 marks.publish().await?;

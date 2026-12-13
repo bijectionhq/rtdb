@@ -559,11 +559,9 @@
    "rtdb.effects/thread-cpu",
    "rtdb.erasure/deployment",
    "rtdb.erasure/disposed-mark-lost",
-   "rtdb.erasure/erase-checkpoint-pending",
    "rtdb.erasure/erase-retired",
    "rtdb.erasure/erase-staging-held",
    "rtdb.erasure/purge-archive",
-   "rtdb.erasure/repurge-incomplete",
    "rtdb.error/busy",
    "rtdb.error/busy-basis-ahead",
    "rtdb.error/busy-erase-staging-held",
@@ -8837,8 +8835,6 @@
    "EraseProgress::Keyring",
    "EraseProgress::Landed",
    "EraseProgress::OwnerFenced",
-   "EraseProgress::PurgeCheckpointed",
-   "EraseProgress::PurgeLogged",
    "EraseProgress::RecoveryInStep",
    "EraseProgress::RewriteClaimed",
    "EraseProgress::RouterRetired",
@@ -15708,6 +15704,15 @@
     "serde.variant CutOpening::CriticalPlaced"
    ],
    "reason": "S3E"
+  },
+  {
+   "names": [
+    "error.code rtdb.erasure/erase-checkpoint-pending",
+    "error.code rtdb.erasure/repurge-incomplete",
+    "serde.variant EraseProgress::PurgeCheckpointed",
+    "serde.variant EraseProgress::PurgeLogged"
+   ],
+   "reason": "K11 E3: S3E removed the placed runtime and its purge frontier. Retire the now-unproducible checkpoint and re-purge progress and errors."
   }
  ]
 }

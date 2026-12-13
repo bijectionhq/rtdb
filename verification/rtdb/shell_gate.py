@@ -14932,24 +14932,14 @@ class ShellTests(unittest.TestCase):
             ("        if false && !IndexHead::is_control(section.family()) {",),
         )
 
-    def test_r60_a_purge_receipt_waits_for_a_durable_root_of_each_placed_owner_and_a_successor_repurges_by_purge_frontier(self):
-        for shell, law, original, mutants in (
-            ("purge-receipt", "a placed owner's completed rewrite discharges it only once a durable root of it records the rewrite's purge frontier (R60 RE5(a))",
-             "let rooted = |pass: &[u8; 16]| !evidence.awaits_checkpoint(pass, database) || evidence.checkpointed(pass, database);",
-             ("let rooted = |pass: &[u8; 16]| true || evidence.checkpointed(pass, database);",
-              "let rooted = |pass: &[u8; 16]| !evidence.awaits_checkpoint(pass, database) || evidence.purge_logged.iter().any(|mark| mark.pass == *pass);")),
-            ("purge-receipt", "a placed owner's rewrite no durable root records holds the receipt (R60 RE5(a))",
-             "return Err(Owed::Checkpoint { database: *database });", ("rewrite_owed.get_or_insert(*database);",)),
-        ):
-            with self.subTest(law=law):
-                self.check_rejected_replacements(shell, law, original, mutants)
+    def test_erase_progress_refuses_unknown_fact_kinds_and_fields(self):
+        self.check_rejected_replacements(
+            "purge-receipt", "authenticated erase progress rejects unknown fact kinds and fields",
+            "#[serde(deny_unknown_fields)]\npub enum EraseProgress {",
+            ("pub enum EraseProgress {",),
+        )
 
     def test_fold_meta_a_floor_raise_is_a_control_family_that_moves_the_catalog_floor_and_never_falls(self):
-        controls = (
-            "        HistoryWindow::NAME,\n        HistoryFloorRaised::NAME,\n        StagingRootEdit::NAME,\n"
-            "        TextSamplePublished::NAME,\n        PurgeLogged::NAME,\n        FencesEnrolled::NAME,\n"
-            "        CarriesFolded::NAME,\n    ];"
-        )
         self.check_rejected_replacements(
             "fold-meta", "a control fold that raises the history floor raises the head catalog's read floor in the same fold",
             "            head = head.with_catalog(catalog);\n",

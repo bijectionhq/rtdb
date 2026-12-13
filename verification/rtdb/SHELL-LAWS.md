@@ -5080,3 +5080,11 @@ No shared descriptor source changed in S3E.
 - `text-statistics-epoch` / erasure replaces the affected text corpus before the same stage is installed moves to Replay settles exact corrections before publishing the refreshed text corpus.
 - `view-cache` / a statement binds against the admitted head and cut with no table resident moves to The statement binds against the admitted Home cut without loading tables.
 - `view-cache` / a statement opens the tables it scans at the admitted head and cut moves to The statement opens its selected stored tables at that same cut.
+
+## K11 E3 purge progress disposition
+
+| Law | Disposition | Surviving coverage |
+| --- | --- | --- |
+| `purge-receipt` RE5(a) · A placed owner's rewrite waits for a durable root that records the completion | **GONE BY DESIGN** | Home erase settlement still requires a completed attributed claim, clear staging or settled disposal, and both key regions. |
+| `purge-frontier` RE5(a) and RE5(b) · Log, checkpoint and compare placed completions and re-purge inherited files | **GONE BY DESIGN** | S3E removed the live producers and E3 retires the progress facts. Registered fork roots, source cuts and independent coverage checks still govern inherited bases. |
+| `purge-receipt` · Only authenticated supported progress facts can discharge a family member | **REBOUND** | The digest-verified progress codec denies unknown fact kinds and fields before folding them. |
