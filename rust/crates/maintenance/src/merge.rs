@@ -641,6 +641,50 @@ impl SegmentCompactor {
         }
     }
 
+    fn masked_page(
+        &self, job: &CompactionJob, input: &mut InputSegment, page: usize, path: &[u8],
+        charges: &mut Vec<Arc<MemoryReservation>>,
+    ) -> Result<Vec<PageEvent>> {
+        let batch = read_page(&mut input.data.reader, page, &self.memory)?;
+        let _decoded = self.memory.reserve(decoded_bound(batch.as_record_batch())?)?;
+        let mut events = EventBatch::new(batch.as_record_batch().clone())?.page_events()?;
+        // A fork ancestor's file shows the fork none of its assertions above the cap, as every read skips them;
+        // its erases stay, as reads apply them. This runs before every other rule, so none of them sees a
+        // capped event.
+        if let Some(cap) = input.cap {
+            events.retain(|event| !cap.hides(&event.header()));
+        }
+        // A masked input's rows outside its mask are another file's (SHARD-v2 R60 P1 §5): dropped before every
+        // other rule, erases included, so the output carries no mask and no masked-out row needs an erase witness.
+        if let Some(owned) = &input.owned {
+            events.retain(|event| owned.holds(rtdb_value::cell::Cell::At(event.header().iid.cell())));
+        }
+        if input.key.level() == 0 && needs_same_time_resolution(&events) {
+            let (resolved, reservations) = resolve_same_time(&events, &self.memory)?;
+            events = resolved;
+            charges.extend(reservations);
+        }
+        events.retain(|event| planner::matches_path(event.iid, path));
+        if let Some(mask) = &job.mask {
+            let mut retained = 0;
+            for row in 0..events.len() {
+                let event = &mut events[row];
+                let Some(op) = rtdb_fold_persisted::snapshot::masked_event_op(mask, &job.table, event.header(), || {
+                    rtdb_fold_persisted::catalog::erasure_units_of(&job.table, event, &self.memory)
+                })? else { continue };
+                if op == EventOp::Redacted && event.header().position.is_none() && event.origin().is_none() {
+                    return Err(input.redaction_input.refusal());
+                }
+                event.op = op;
+                events.swap(row, retained);
+                retained += 1;
+            }
+            events.truncate(retained);
+        }
+        charges.push(event_reservation(&self.memory, &events, 2)?);
+        Ok(events)
+    }
+
     async fn merge_tasks(&self, job: &CompactionJob, inputs: &mut [InputSegment], plan: &MergePlan, initial: MergeOutput,
         rebuild: Option<&(&Maintained, Vec<&rtdb_index::section::SectionKey>)>, cancellation: &CancellationToken) -> Result<Vec<MergeOutput>> {
         let historical_ceiling = initial.recency.map(|date| {
@@ -653,46 +697,10 @@ impl SegmentCompactor {
             let mut charges = Vec::new();
             let mut erase_times = BTreeMap::new();
             let mut pages = Vec::with_capacity(task.pages.len());
+            let path = if job.part.len() > task.path.len() { &job.part } else { &task.path };
             for page in &task.pages {
                 let input = &mut inputs[page.segment];
-                let batch = read_page(&mut input.data.reader, page.page, &self.memory)?;
-                let _decoded = self.memory.reserve(decoded_bound(batch.as_record_batch())?)?;
-                let mut events = EventBatch::new(batch.as_record_batch().clone())?.page_events()?;
-                // A fork ancestor's file shows the fork none of its assertions above the cap, as every read skips them;
-                // its erases stay, as reads apply them. This runs before every other rule, so none of them sees a
-                // capped event.
-                if let Some(cap) = input.cap {
-                    events.retain(|event| !cap.hides(&event.header()));
-                }
-                // A masked input's rows outside its mask are another file's (SHARD-v2 R60 P1 §5): dropped before every
-                // other rule, erases included, so the output carries no mask and no masked-out row needs an erase witness.
-                if let Some(owned) = &input.owned {
-                    events.retain(|event| owned.holds(rtdb_value::cell::Cell::At(event.header().iid.cell())));
-                }
-                if input.key.level() == 0 && needs_same_time_resolution(&events) {
-                    let (resolved, reservations) = resolve_same_time(&events, &self.memory)?;
-                    events = resolved;
-                    charges.extend(reservations);
-                }
-                let path = if job.part.len() > task.path.len() { &job.part } else { &task.path };
-                events.retain(|event| planner::matches_path(event.iid, path));
-                if let Some(mask) = &job.mask {
-                    let mut retained = 0;
-                    for row in 0..events.len() {
-                        let event = &mut events[row];
-                        let Some(op) = rtdb_fold_persisted::snapshot::masked_event_op(mask, &job.table, event.header(), || {
-                            rtdb_fold_persisted::catalog::erasure_units_of(&job.table, event, &self.memory)
-                        })? else { continue };
-                        if op == EventOp::Redacted && event.header().position.is_none() && event.origin().is_none() {
-                            return Err(input.redaction_input.refusal());
-                        }
-                        event.op = op;
-                        events.swap(row, retained);
-                        retained += 1;
-                    }
-                    events.truncate(retained);
-                }
-                charges.push(event_reservation(&self.memory, &events, 2)?);
+                let events = self.masked_page(job, input, page.page, path, &mut charges)?;
                 pages.push((page.segment, events));
             }
             for (segment, events) in pages {
