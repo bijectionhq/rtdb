@@ -378,7 +378,7 @@ fn owner_time_witness(world: &World, version: u64, time: PlacedTime) -> TimeWitn
 fn owner_page_time_uses_only_a_complete_mark_or_a_timed_frame_of_that_owner() {
     let mut world = World::new();
     world.judge_time = PlacedTime::Committed(Timestamp(80));
-    let check = |version, witness| {
+    let check = |version, witness: Option<TimeWitness>| {
         let mut proof = world.certificate(version);
         proof.judge = world.timed_control_judge();
         let kind = ReadKind::PlacedOwnerPage { after: 50, owner: 2, witness: witness.map(carried) };
