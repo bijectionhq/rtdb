@@ -6845,3 +6845,7 @@ Rust regressions and the new static mutation control are written and remain unru
   The retired table's extent, matching retry and epoch-floor obligations belong to head standing and desk settlement.
 - Deployment qualification still owes inventory of legacy suspension and active quarantine rows, record reachability and expiry, private byte comparison, crash recovery at the Park CAS, and proof review of a receipt retry across a successor or pool publication.
 - The keeper-backed census Move regression now exercises Suspend, blocked serving wake, Resume and a second Suspend before adoption. Run `cargo test --locked -p rtdb-cell --lib logical_census_preserves_suspension_identity_totals_and_census_register_across_a_pool_move`.
+
+### pc-d11 Wave 3 · joined reaction edits
+
+- `cargo test --locked -p rtdb-host --test flight both_publication_verbs_commit_keyed_layout_and_program_head_at_one_cut`

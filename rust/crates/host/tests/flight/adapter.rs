@@ -2495,6 +2495,49 @@ use rtdb_adapter_server::data::service::DataRoutes;
         assert_eq!(current.layout_generation, Some(paged_cut.position));
         assert_eq!(current.lane_count, Some(4));
         assert_eq!(count(&mut client, Some(paged_cut.position)).await, 2);
+        let mut next = program(5, b"joined-program", current.witness.clone());
+        next.mutations.push(repartition(current.layout_generation, 8));
+        let request = client.request(stage(5, next));
+        client.client.admit_publication_part(request).await.unwrap();
+        let other = proto::AdmitPublicationPartRequest {
+            part_name: Bytes::from_static(b"second"),
+            ..stage(5, proto::PublicationPart {
+                mutations: vec![repartition(current.layout_generation, 1)],
+                ..Default::default()
+            })
+        };
+        let request = client.request(other.clone());
+        let competing = client.client.admit_publication_part(request).await.unwrap().into_inner();
+        let request = client.request(proto::PublishRequest {
+            target: Some(target(5)), manifest: competing.manifest, ..Default::default()
+        });
+        let error = client.client.publish(request).await.unwrap_err();
+        let refusal = decode_status_refusal(&error).unwrap();
+        assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
+        assert!(matches!(refusal.reason, Some(Reason::InvalidRequest(_))));
+        let request = client.request(lookup());
+        let unchanged = client.client.lookup_reaction_layout(request).await.unwrap().into_inner();
+        assert_eq!(unchanged.layout_generation, current.layout_generation);
+        assert_eq!(count(&mut client, None).await, 2);
+
+        let request = client.request(proto::AdmitPublicationPartRequest {
+            expected_part: Some(competing.part_digest),
+            part: Some(proto::PublicationPart::default()),
+            ..other
+        });
+        let repaired = client.client.admit_publication_part(request).await.unwrap().into_inner();
+        let request = client.request(proto::PublishRequest {
+            target: Some(target(5)), manifest: repaired.manifest, ..Default::default()
+        });
+        let Some(submit_reply::Outcome::Applied(applied)) = client.client.publish(request).await.unwrap().into_inner().outcome else {
+            panic!("expected the repaired publication to apply");
+        };
+        let repaired_cut = applied.cut.unwrap();
+        let request = client.request(lookup());
+        let after = client.client.lookup_reaction_layout(request).await.unwrap().into_inner();
+        assert_eq!(after.layout_generation, Some(repaired_cut.position));
+        assert_eq!(after.lane_count, Some(8));
+        assert_eq!(count(&mut client, Some(repaired_cut.position)).await, 3);
         running.stop().await;
     }
 
