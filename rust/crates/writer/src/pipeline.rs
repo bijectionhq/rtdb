@@ -14,7 +14,7 @@ use logkeeper_contract::Lsn;
 use rtdb_tx::transact::{
     Decision, TransactState, TransactionRecord,
 };
-use crate::speculation::SpeculativeHead;
+use crate::{runtime, speculation::SpeculativeHead};
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Version}, rtdb_budget::memory::MemoryBudget};
 use uuid::Uuid;
 
@@ -315,6 +315,7 @@ pub struct WriterCore {
     on_progress: Arc<std::sync::Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>,
     /// The shard runtime's state ([`plane::Plane`]), while the seated writer runs more than one shard (SHARD-v1 §0); `None` at N = 1.
     plane_state: Option<Box<dyn std::any::Any + Send + Sync>>,
+    seated_reads: runtime::SeatedReads,
     requested_shards: std::num::NonZeroU32,
     /// The reads pinned on this database's retention at N = 1 (SHARD-v2 ix-interface 2); at N > 1 each shard holds its own.
     read_pins: Arc<read_pins::ReadPins>,
@@ -353,6 +354,10 @@ impl WriterCore {
         if let Some(state) = self.seat.health.ready_mut() {
             state.read_sharded();
         }
+    }
+
+    pub fn bind_seated_reads(&self, reader: Arc<dyn runtime::SeatedRead>) -> Arc<runtime::SeatedReadBinding> {
+        self.seated_reads.bind(reader)
     }
 
     pub fn seated_authority(&self) -> Option<AppendAuthority> { self.seat.epoch }
@@ -415,6 +420,7 @@ impl WriterCore {
             restorable_floor: tokio::sync::watch::channel(0).0,
             on_progress: Arc::new(std::sync::Mutex::new(None)),
             plane_state: None,
+            seated_reads: runtime::SeatedReads::default(),
             requested_shards: std::num::NonZeroU32::MIN,
             read_pins: Arc::default(),
             turns,

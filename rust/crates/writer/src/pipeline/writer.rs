@@ -308,6 +308,7 @@ pub struct WriterHandle {
     applied: rtdb_log::AppliedWatch,
     restorable_floor: watch::Receiver<u64>,
     checked_read_floor: Option<u64>,
+    pub(crate) seated_reads: crate::runtime::SeatedReads,
 }
 
 #[derive(Clone)]
@@ -579,6 +580,7 @@ impl WriterHandle {
         let applied = database.watch_applied();
         let restorable_floor = database.watch_restorable_floor();
         let checked_read_floor = database.seat.checked_read_floor.map(|floor| floor.0);
+        let seated_reads = database.seated_reads.clone();
         let (input, receive) = mpsc::channel(SUBMISSION_QUEUE_CAPACITY);
         let (control, controls) = mpsc::channel(1);
         let (observations, status) = watch::channel(WriterStatus::of(&database));
@@ -614,6 +616,7 @@ impl WriterHandle {
             applied,
             restorable_floor,
             checked_read_floor,
+            seated_reads,
         }
     }
 

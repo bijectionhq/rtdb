@@ -37,6 +37,9 @@ pub use codecs::RuntimeCodecs;
 mod stream;
 pub use stream::{SeatedPrefix, SeatedStream};
 
+mod seated_read;
+pub use seated_read::{SeatedRead, SeatedReadBinding, SeatedReadCapture, SeatedReads};
+
 /// Selection evidence issued by a writer or reader after opening its checked prefix.
 #[derive(Clone)]
 pub struct AuthenticatedOpening {
@@ -166,6 +169,8 @@ impl BaseCapabilities {
     pub fn opening(&self) -> &AuthenticatedOpening { &self.opening }
 
     pub fn stream(&self) -> &Arc<WriterHandle> { &self.stream }
+
+    pub fn seated_reads(&self) -> SeatedReads { self.stream.seated_reads.clone() }
 
     pub fn open(self) -> RuntimeBundle {
         let pipeline = Arc::new(BasePipeline(self.stream));

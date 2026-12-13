@@ -152,6 +152,7 @@ pub struct Sharded {
     /// The router into the lanes' queues.
     erase_runs: Arc<crate::multi::erase_runs::EraseRuns>,
     routes: Arc<Routes>,
+    _seated_reads: Option<Arc<rtdb_writer::runtime::SeatedReadBinding>>,
     /// Signalled by a lane after a batch that left its shard over `U`.
     due: Arc<Notify>,
     /// The newest root of each shard other than home, which home's next root lists.
@@ -1886,7 +1887,7 @@ impl ShardedCore for WriterCore {
             database: self.options().database, home: Arc::clone(&home), log, factory, catalogs: self.catalogs().clone(), gates: Mutex::new(BTreeMap::from([(ShardId::HOME, home_gate)])), flush,
             writers: BTreeMap::from([(ShardId::HOME, home_writer)]), staging: None, first_split_scan: None, first_split_catalog: None,
             queues: BTreeMap::new(), lanes: BTreeMap::new(),
-            erase_runs: Arc::default(), routes, due: home.roots_due(),
+            erase_runs: Arc::default(), routes, due: home.roots_due(), _seated_reads: None,
             roots: BTreeMap::new(), born: BTreeMap::new(), policy: None,
             memory: Arc::clone(&self.options().memory), arming: self.arming_clock(), limits: self.options().limits,
             reclaim: Arc::clone(&self.options().reclaim),
@@ -1989,6 +1990,13 @@ impl ShardedCore for WriterCore {
                 home.leave_restoring();
             }
         }
+        let reader = sharded.writers[&ShardId::HOME].reader();
+        sharded._seated_reads = Some(self.bind_seated_reads(Arc::new(crate::database_runtime::LiveForkRead {
+            database: sharded.database,
+            home,
+            reader,
+            logs: Arc::clone(&sharded.own),
+        })));
         sharded.flush_due().notify_one();
         self.install_plane(Box::new(sharded));
         if resume_loss {

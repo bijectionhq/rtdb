@@ -16246,13 +16246,15 @@ class ShellTests(unittest.TestCase):
             ("fork evidence is issued through the parent's selected lifecycle",
              "runtime.lifecycle.live_fork_certificate(cut)", "base.lifecycle.live_fork_certificate(cut)"),
             ("the live fork returns no certificate before Place and checks the owner roster again after Mark",
-             "let reads = stream.shard_reads().await?.ok_or_else", "let reads = Some(reads).ok_or_else"),
+             "let after = self.home.placement();", "let after = before;"),
+            ("the selected lifecycle captures its seat and rejects a withdrawn binding after certification",
+             "if !capture.is_current() {", "if false {"),
             ("the retained fork opens sealed evidence with the retained catalog's roster",
              "logs.as_ref(), database, placement, cut", "logs.as_ref(), database, other, cut"),
             ("the retained fork opens sealed evidence with the retained catalog's roster",
              "let logs = crate::shard_databases(storage, database, log).await?;", "let logs = stream.certificate_logs().await?;"),
             ("the retained fork refuses a log outside the runtime's authenticated database",
-             "if self.stream.database_id() != *request.log.database().as_bytes() {", "if false {"),
+             "if self.database.as_bytes() != request.log.database().as_bytes() {", "if false {"),
         ):
             self.check_rejected_replacements("r79-certified-fork", law, original, (replacement,))
 

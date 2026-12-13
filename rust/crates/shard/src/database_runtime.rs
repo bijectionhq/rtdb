@@ -8,10 +8,11 @@ use rtdb_history::evidence::PlacedEvidence;
 use rtdb_log::{log_error, restorable_floor::RestorableFloor};
 use rtdb_value::{coord::{DatabaseId, Version}, error::Result};
 use rtdb_writer::{
-    Parked, Restored, WriterHandle,
+    Parked, Restored,
     runtime::{
         BaseCapabilities, FloorFrameRead, ForkComposition, ForkDeadlineRequest, ForkImageRequest, ForkRequest, LifecyclePipeline,
-        LiveForkCertificate, OwnerFeed, OwnerFeedLease, ReadPipeline, RegisteredForkFloor, RetainedForkCertificate, RuntimeBundle, RuntimeFactory,
+        LiveForkCertificate, OwnerFeed, OwnerFeedLease, ReadPipeline, RegisteredForkFloor, RetainedForkCertificate, RuntimeBundle,
+        RuntimeFactory, SeatedReads,
     },
 };
 use rtdb_tx::floor::FloorRaise;
@@ -20,6 +21,7 @@ use logkeeper_contract::Lsn;
 
 mod birth_deadlines;
 mod fork_certificate;
+pub(crate) use fork_certificate::LiveForkRead;
 
 pub(crate) use birth_deadlines::require_placed_birth_layouts;
 
@@ -46,9 +48,9 @@ impl RuntimeFactory for ShardRuntimeFactory {
 
     fn open(&self, base: BaseCapabilities) -> Result<RuntimeBundle> {
         let database = DatabaseId(base.opening().database());
-        let stream = base.stream().clone();
+        let seated = base.seated_reads();
         let mut bundle = base.open();
-        bundle.lifecycle = Arc::new(ShardLifecycle { base: bundle.lifecycle, read: bundle.read.clone(), stream });
+        bundle.lifecycle = Arc::new(ShardLifecycle { base: bundle.lifecycle, read: bundle.read.clone(), database, seated });
         if let Some(ports) = self.owner_feeds.as_ref() {
             bundle.read = Arc::new(PlacedRead {
                 feed: AddressedOwnerFeed {
@@ -118,7 +120,8 @@ impl OwnerFeed for AddressedOwnerFeed {
 struct ShardLifecycle {
     base: Arc<dyn LifecyclePipeline>,
     read: Arc<dyn ReadPipeline>,
-    stream: Arc<WriterHandle>,
+    database: DatabaseId,
+    seated: SeatedReads,
 }
 
 #[async_trait]
@@ -158,11 +161,17 @@ impl LifecyclePipeline for ShardLifecycle {
     }
 
     async fn live_fork_certificate(&self, cut: Version) -> Result<LiveForkCertificate> {
-        fork_certificate::live(&self.stream, cut).await
+        let Some(capture) = self.seated.capture() else { return Ok(LiveForkCertificate::InspectRetained); };
+        let evidence = capture.reader().fork_certificate(cut).await?;
+        if !capture.is_current() {
+            return Err(rtdb_value::error::Anomaly::from_code(crate::errors::CERTIFICATE_REQUIRED,
+                "The fork's placed parent is no longer seated").with_context("cut", cut.0.into()));
+        }
+        Ok(LiveForkCertificate::Checked(evidence))
     }
 
     async fn retained_fork_certificate(&self, request: RetainedForkCertificate<'_>) -> Result<Option<PlacedEvidence>> {
-        if self.stream.database_id() != *request.log.database().as_bytes() {
+        if self.database.as_bytes() != request.log.database().as_bytes() {
             return Err(rtdb_value::error::Anomaly::from_code(rtdb_log::errors::LOG_SCOPE,
                 "The retained certificate belongs to another database"));
         }

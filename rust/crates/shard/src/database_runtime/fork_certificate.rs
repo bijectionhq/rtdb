@@ -1,30 +1,43 @@
 //! Issues the placed evidence carried by a registered fork birth.
 
+use std::sync::Arc;
+
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_history::{certificate::{ReadKind, Selection}, evidence::PlacedEvidence};
-use rtdb_value::{cell::CellRange, coord::Version, error::{Anomaly, Result}};
-use rtdb_writer::{WriterHandle, runtime::{LiveForkCertificate, RetainedForkCertificate}};
+use rtdb_value::{cell::CellRange, coord::Version, error::Result};
+use rtdb_writer::runtime::{RetainedForkCertificate, SeatedRead};
 use uuid::Uuid;
 
-use crate::{CertifiedRounds, WriterShards};
+use crate::{Home, ShardDatabases, ShardPort, ShardReader, multi::reads::certificate::{LogCertificateFrames, build}};
 
-pub(super) async fn live(stream: &WriterHandle, cut: Version) -> Result<LiveForkCertificate> {
-    let Some(reads) = stream.shard_reads().await? else { return Ok(LiveForkCertificate::InspectRetained); };
-    let from = reads.placement.mark_fold_state().placed_from();
-    if from == 0 || cut.0 < from {
-        return Ok(LiveForkCertificate::Checked(None));
+pub(crate) struct LiveForkRead {
+    pub(crate) database: Uuid,
+    pub(crate) home: Arc<Home>,
+    pub(crate) reader: ShardReader,
+    pub(crate) logs: Arc<dyn ShardDatabases>,
+}
+
+#[async_trait::async_trait]
+impl SeatedRead for LiveForkRead {
+    async fn fork_certificate(&self, cut: Version) -> Result<Option<PlacedEvidence>> {
+        let before = self.home.placement();
+        let from = before.mark_fold_state().placed_from();
+        if from == 0 || cut.0 < from {
+            return Ok(None);
+        }
+        if before.mark_w().unwrap_or(0) < cut.0 {
+            self.home.mark(cut, None).await?;
+        }
+        let after = self.home.placement();
+        let head = self.reader.head();
+        let placement = head.as_ref().map(|head| head.meta.shard_placement())
+            .filter(|placement| placement.mark_w() > after.mark_w()).unwrap_or(&after);
+        let incarnation = after.mark_fold_state().incarnation().marker_position();
+        let selection = Selection { tables: Vec::new(), windows: vec![CellRange::ALL] };
+        let logs = LogCertificateFrames(Arc::clone(&self.logs));
+        let certificate = build(&logs, self.database, placement, head.as_ref(), cut, &selection, &ReadKind::Coverage, incarnation).await?;
+        certificate.evidence().map(Some).map_err(rtdb_history::certificate::Invalid::anomaly)
     }
-
-    CertifiedRounds::new().mark_for(&reads, cut, None).await?;
-    let reads = stream.shard_reads().await?.ok_or_else(|| {
-        Anomaly::from_code(crate::CERTIFICATE_REQUIRED, "The fork's placed parent is no longer seated")
-            .with_context("cut", cut.0.into())
-    })?;
-    let database = Uuid::from_bytes(stream.database_id());
-    let selection = Selection { tables: Vec::new(), windows: vec![CellRange::ALL] };
-    let incarnation = reads.placement.mark_fold_state().incarnation().marker_position();
-    let evidence = reads.authenticated_evidence(database, cut, &selection, &ReadKind::Coverage, None, incarnation).await?;
-    Ok(LiveForkCertificate::Checked(Some(evidence)))
 }
 
 pub(super) async fn retained(head: HeadState, request: RetainedForkCertificate<'_>) -> Result<Option<PlacedEvidence>> {

@@ -2481,6 +2481,8 @@ entity PendingOwnerHistoryHold {
 -- The composed shared fork re-purges the inherited image before publishing its deadline roots and head.
 -- The selected parent lifecycle issues the evidence retained at fork adoption.
 -- A live placed parent authenticates coverage with the roster checked after its Mark.
+-- Live fork certification reaches the seated Home and owner logs through the selected bundle.
+-- A live fork certificate is refused if the seat binding ended during certification.
 -- A retained parent uses its opened catalog roster and sealed evidence.
 -- Each seated or followed attachment keeps its bundle generation while the authenticated catalog runtime admission stays the same.
 -- A successful change to the placed runtime replaces the bundle as a unit.
