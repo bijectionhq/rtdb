@@ -129,6 +129,13 @@ fn parse_expr(&self, form: &Edn) -> Result<Expr> {
         EdnKind::List(_) => {
             let (op, args) = form_list(form, crate::errors::MALFORMED_CALL)?;
             match op {
+                "str" => Expr::Call {
+                    function: op.into(),
+                    arguments: args.iter().map(|value| match literal::rational_text(value)? {
+                        Some(text) => Ok(Expr::Literal(Value::Utf8(text))),
+                        None => self.parse_expr(value),
+                    }).collect::<Result<_>>()?,
+                },
                 "cast" => {
                     if !(2..=3).contains(&args.len()) { return Err(error(crate::errors::RTDB_LANG_ARITY_ERROR, "cast requires an expression, target type, and optional cast options")); }
                     Expr::Cast { expr: Box::new(self.parse_expr(&args[0])?), target: crate::cast::target(&args[1], args.get(2))? }

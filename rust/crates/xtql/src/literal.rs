@@ -1,7 +1,8 @@
 use crate::{Edn, EdnKind, error};
 use bigdecimal::BigDecimal;
 use num_bigint::{BigInt, Sign};
-use num_traits::ToPrimitive;
+use num_rational::BigRational;
+use num_traits::{ToPrimitive, Zero};
 use rtdb_value::{decimal_text::DecimalValue, id::Keyword, error::Result, logical::TimeUnit, value::Value};
 use std::str::FromStr;
 
@@ -20,6 +21,53 @@ pub(crate) fn value(form: &Edn) -> Result<Value> {
         EdnKind::Tagged { tag, value: literal } => tagged(tag, literal)?,
         _ => return Err(error(crate::errors::INVALID_LITERAL, "Form is an expression rather than a literal value")),
     })
+}
+
+/// A constant rational form can be rendered directly to text without placing a ratio in a vector.
+pub(crate) fn rational_text(form: &Edn) -> Result<Option<String>> {
+    fn contains_ratio(form: &Edn) -> bool {
+        match &form.kind {
+            EdnKind::Ratio(_) => true,
+            EdnKind::List(parts) => parts.iter().any(contains_ratio),
+            _ => false,
+        }
+    }
+    if !contains_ratio(form) { return Ok(None); }
+    Ok(rational_value(form)?.map(|value| value.to_string()))
+}
+
+fn rational_value(form: &Edn) -> Result<Option<BigRational>> {
+    let value = match &form.kind {
+        EdnKind::Integer(value) => BigRational::from_integer((*value).into()),
+        EdnKind::BigInteger(value) | EdnKind::Ratio(value) => value.parse().map_err(|_| error(crate::errors::INVALID_LITERAL, "Invalid rational literal"))?,
+        EdnKind::List(parts) => {
+            let Some((operator, inputs)) = parts.split_first() else { return Ok(None); };
+            let Some(operator @ ("+" | "-" | "*" | "/")) = operator.symbol() else { return Ok(None); };
+            let Some(inputs) = inputs.iter().map(rational_value).collect::<Result<Option<Vec<_>>>>()? else { return Ok(None); };
+            let mut inputs = inputs.into_iter();
+            let divide = |left: BigRational, right: BigRational| {
+                if right.is_zero() { return Err(error(rtdb_lang::errors::DIVISION_BY_ZERO, "data exception - division by zero")); }
+                Ok(left / right)
+            };
+            match operator {
+                "+" => inputs.sum(),
+                "*" => inputs.product(),
+                "-" | "/" => {
+                    let Some(first) = inputs.next() else { return Ok(None); };
+                    if inputs.len() == 0 {
+                        if operator == "-" { -first } else { divide(BigRational::from_integer(1.into()), first)? }
+                    } else if operator == "-" {
+                        inputs.fold(first, |left, right| left - right)
+                    } else {
+                        inputs.try_fold(first, divide)?
+                    }
+                }
+                _ => unreachable!("admitted rational arithmetic operator"),
+            }
+        }
+        _ => return Ok(None),
+    };
+    Ok(Some(value))
 }
 
 fn decimal(text: &str) -> Result<Value> {

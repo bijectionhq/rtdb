@@ -16,6 +16,7 @@ serde_json.workspace = true
 uuid.workspace = true
 bigdecimal.workspace = true
 num-bigint.workspace = true
+num-rational.workspace = true
 num-traits.workspace = true
 
 [dev-dependencies]

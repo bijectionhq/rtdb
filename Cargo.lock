@@ -5881,6 +5881,7 @@ version = "0.1.0"
 dependencies = [
  "bigdecimal",
  "num-bigint",
+ "num-rational",
  "num-traits",
  "rtdb-budget",
  "rtdb-columnar",
