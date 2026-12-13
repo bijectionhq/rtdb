@@ -1855,12 +1855,6 @@ async fn typed_nearest_filters_signed_live_and_flushed_entries_at_the_requested_
 
 #[tokio::test]
 async fn typed_fuse_resumes_the_two_section_rankings_at_their_shared_cut() {
-    fuse_resumes_the_two_section_rankings(false).await;
-}
-
-#[tokio::test]
-
-async fn fuse_resumes_the_two_section_rankings(sharded: bool) {
     use rtdb_adapter_api::typed::{ranked_cursor, ranked_cursor_to_wire};
     use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_typed::{submit::{Mutation, Term}, model::{ColumnDef, ColumnType, F32, IndexDef, IndexKind, Value}, query::{Answer, Nearness, Projection, Shape}};
@@ -1909,7 +1903,7 @@ async fn fuse_resumes_the_two_section_rankings(sharded: bool) {
     let Shape::Fuse { components, .. } = &mut query.shape else { unreachable!() };
     for component in components { component.predicate = query.predicate.clone(); }
     let (read, _) = driver.adapter_read(vec![query.clone()], Some(both.basis.position()), NoEvidence, &scope, &cancel, false).await.unwrap();
-    assert_eq!(read.local_sections, !sharded);
+    assert!(read.local_sections);
     let Answer::Fused { page, served, .. } = &read.answers[0].answer else { panic!("expected fused hits") };
     assert!(page.footprint.derived.is_some());
     assert!(served[1].unwrap().exact);
