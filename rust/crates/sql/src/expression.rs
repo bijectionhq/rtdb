@@ -121,7 +121,7 @@ impl ExpressionBinder<'_, '_> {
             self.relational_expr(&order.expr, input, replacements)?
         };
         let descending = order.descending.unwrap_or(false);
-        Ok(SortExpr { expr, descending, nulls_first: order.nulls_first.unwrap_or(descending) })
+        Ok(SortExpr { expr: sql_order_key(expr)?, descending, nulls_first: order.nulls_first.unwrap_or(descending) })
     }
 
     pub(crate) fn expr(&mut self, expression: &ast::Expr, schema: &Schema, replacements: &Replacements) -> Result<Expr> {
@@ -1187,6 +1187,18 @@ impl ScalarName {
 
 fn uri_component(id: B) -> bool {
     matches!(id, B::UriScheme | B::UriUserInfo | B::UriHost | B::UriPort | B::UriPath | B::UriQuery | B::UriFragment)
+}
+
+// SQL's decimal ordering uses the double comparator, while the result retains the original value.
+pub(crate) fn sql_order_key(expr: Expr) -> Result<Expr> {
+    let legs = expr.data_type().legs();
+    let present = || legs.iter().filter(|ty| **ty != LogicalType::Null);
+    if present().any(|ty| matches!(ty, LogicalType::Scalar(ScalarType::Decimal { .. })))
+        && present().all(|ty| matches!(ty, LogicalType::Scalar(scalar) if rtdb_lang::types::is_numeric_scalar(scalar)))
+    {
+        return Expr::cast(expr, CastTarget::fixed(LogicalType::Scalar(ScalarType::F64)));
+    }
+    Ok(expr)
 }
 
 pub(crate) fn scalar_name(fn_name: &ast::ObjectName, args: &[ast::CallArg]) -> Result<ScalarName> {

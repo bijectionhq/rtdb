@@ -337,7 +337,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
                             .ok_or_else(|| error("ORDER BY position is out of range"))?
                             .expression();
                         let descending = order.descending.unwrap_or(false);
-                        Ok(SortExpr { expr, descending, nulls_first: order.nulls_first.unwrap_or(descending) })
+                        Ok(SortExpr { expr: crate::expression::sql_order_key(expr)?, descending, nulls_first: order.nulls_first.unwrap_or(descending) })
                     } else {
                         self.expression_binder().relational_sort_expr(order, &mut input, &BTreeMap::new())
                     }
@@ -736,7 +736,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
                     self.expression_binder().expr_bound(&expression.expr, &mut expression_input, &order_replacements)?
                 };
                 let descending = expression.descending.unwrap_or(false);
-                order.push(SortExpr { expr, descending, nulls_first: expression.nulls_first.unwrap_or(descending) });
+                order.push(SortExpr { expr: crate::expression::sql_order_key(expr)?, descending, nulls_first: expression.nulls_first.unwrap_or(descending) });
             }
             let order_uses_projection = order.iter().all(|sort| {
                 matches!(&sort.expr, Expr::Column { id, .. } if fields.iter().any(|field| field.id == *id))
