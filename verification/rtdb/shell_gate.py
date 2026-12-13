@@ -6311,9 +6311,10 @@ class ShellTests(unittest.TestCase):
         )
         proof = "control disposes only a database whose head proves its drop, and only the registers of the claim's pool and of pools the database left"
         for original, replacement in (
-            ("Ok(_) => Ok(DropProof::Proven),", "Ok(_) | Err(_) => Ok(DropProof::Proven),"),
+            ("Ok(_) => Ok(DropProof::Proven { selected_predecessor }),",
+             "Ok(_) | Err(_) => Ok(DropProof::Proven { selected_predecessor }),"),
             ("let Some(head) = heads.head(pool, db).await? else { return Ok(DropProof::Unproven) };",
-             "let Some(head) = heads.head(pool, db).await? else { return Ok(DropProof::Proven) };"),
+             "let Some(head) = heads.head(pool, db).await? else { return Ok(DropProof::Proven { selected_predecessor: None }) };"),
             ("DropProof::Disposed => Ok(()),\n            DropProof::Unproven => Err(",
              "DropProof::Disposed | DropProof::Unproven => Ok(()),\n            _ => Err("),
             ("if bound_pool != *pool && self.names_as_its_own(&bound_pool, name, db).await? {", "if false {"),
@@ -21031,23 +21032,48 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
 
     def test_terminal_contention_keeps_live_and_moved_heads_indeterminate(self):
-        conflict = (
-            "if recorded.as_ref().is_none_or(|recorded| recorded.digest() != evidence_digest) {\n"
-            "                return self.settle_terminal_seal(db, evidence_digest).await;"
+        conflict = "Some(_) => return self.settle_terminal_evidence_conflict(db, predecessor, evidence_digest).await,"
+        live = (
+            "Standing::Ended(decision) => self.finish_terminal_winner(db, version, &decision, evidence_digest).await,\n"
+            "            Standing::Live { .. } => Err(terminal_unsettled(db)),"
         )
         for law, original, mutant in (
             ("a live head leaves a contended terminal seal indeterminate",
-             "Standing::Live { .. } => Err(terminal_unsettled(db)),",
-             "Standing::Live { .. } => Err(ended(db)),"),
+             live, live.replace("Err(terminal_unsettled(db))", "Err(ended(db))")),
             ("a conflicting terminal evidence record reopens the head",
-             conflict, conflict.replace("self.settle_terminal_seal(db, evidence_digest).await", "Err(ended(db))")),
+             conflict, "Some(_) => return Err(ended(db)),"),
+            ("a different digest at the unchanged live predecessor refuses as retryable Busy",
+             "Standing::Live { .. } if version == predecessor => Err(Anomaly::from_code(",
+             "Standing::Live { .. } => Err(Anomaly::from_code("),
+            ("a different digest at the unchanged live predecessor refuses as retryable Busy",
+             "rtdb_log::errors::LOG_BUSY, format!(\"{db}: another terminal seal is prepared",
+             "rtdb_log::errors::LOG_UNKNOWN, format!(\"{db}: another terminal seal is prepared"),
             ("a moved projection leaves a terminal seal indeterminate",
              "TerminalDecision::Moved { .. } => Err(terminal_unsettled(db)),",
              "TerminalDecision::Moved { .. } => Err(ended(db)),"),
             ("the terminal End CAS refuses a keeper retry at a later predecessor",
-             "version.0.checked_add(1) != Some(next.version.0)", "next.version.0 < version.0"),
+             "predecessor.0.checked_add(1) != Some(next.version.0)", "next.version.0 < predecessor.0"),
+            ("a successor or split End without a predecessor is indeterminate",
+             "terminal_predecessor.ok_or(RegisterError::Ambiguous)?",
+             "terminal_predecessor.unwrap_or(HeadVersion(next.version.0 - 1))"),
+            ("the checked terminal plan passes its predecessor to one tagged CAS",
+             "Condition::Matches(register.tag.clone()), Some(predecessor),",
+             "Condition::Matches(register.tag.clone()), None,"),
         ):
             self.check_rejected_replacements("seal-evidence", law, original, (mutant,))
+
+    def test_terminal_cutover_and_disposal_preserve_selected_evidence(self):
+        for shell, law, original, mutant in (
+            ("seal-evidence", "activation refuses legacy evidence keys and unexpired receipts missing an End version",
+             'terminal["end_version"].as_u64().is_none_or(|version| version <= 1)', "false"),
+            ("seal-evidence", "the writer checks both inventories before activating lifecycle",
+             "records.require_versioned_terminal_evidence(&cell).await?;", ""),
+            ("seal-evidence", "terminal standing reads evidence selected by the committed End head",
+             "evidence.database != db || !recorded.matches_head(&head.value)", "false"),
+            ("terminal-disposal", "proven database disposal clears unselected staging and retains the End's evidence",
+             "selected.as_ref().is_none_or(|selected| selected.as_str() != key)", "true"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
 
     def test_terminal_fence_is_kept_from_the_parked_register(self):
         self.check_rejected_replacements(

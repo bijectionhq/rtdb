@@ -217,6 +217,14 @@
       "require": {
         "only a settled key-home tombstone confirms a lineage retirement": "pub async fn retired\\(&self, lineage: LineageId\\) -> Result<bool> \\{\\s*Ok\\(matches!\\(self\\.home\\(\\)\\.commit\\(&path\\(lineage\\), Change::Keep\\)\\.await\\?\\.held, Held::Retired\\)\\)\\s*\\}[\\s\\S]*?pub async fn delete\\(&self, lineage: LineageId\\) -> Result<\\(\\)> \\{\\s*let slot = self\\.leases\\.slot\\(lineage\\);\\s*let _guard = slot\\.lock\\(\\)\\.await;\\s*slot\\.clear\\(\\);\\s*self\\.home\\(\\)\\.commit\\(&path\\(lineage\\), Change::Retire\\)\\.await\\.map\\(drop\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/agent/disposal.rs"
+      ],
+      "require": {
+        "proven database disposal clears unselected staging and retains the End's evidence": "(?s)async fn drop_proven\\(.*?terminal_predecessor\\(head\\.version\\.0\\)\\?.*?match LogEnded::read\\(self\\.shared\\(\\), cell, db\\.0, &head\\.value\\)\\.await \\{\\s*Ok\\(_\\) => Ok\\(DropProof::Proven \\{ selected_predecessor \\}\\).*?async fn dispose_registers\\(.*?if let Some\\(elsewhere\\) = named_elsewhere \\{\\s*return Err.*?self\\.forget_unselected_terminal_evidence\\(cell, db, selected_predecessor\\)\\.await\\?;.*?async fn forget_unselected_terminal_evidence\\(.*?ControlFamily::TerminalSealEvidence\\.prefix\\(cell\\.as_str\\(\\), &\\[&db\\.to_string\\(\\)\\]\\)\\?.*?records\\.terminal_evidence_key\\(cell, db, version\\).*?if selected\\.as_ref\\(\\)\\.is_none_or\\(\\|selected\\| selected\\.as_str\\(\\) != key\\) \\{\\s*records\\.store\\(\\)\\.delete\\(key\\)\\.await\\?;"
+      }
     }
   ]
 }

@@ -320,6 +320,8 @@ rule RecordDeclaredLoss {
 
 rule SealTerminalRecord {
     -- Terminal seals and Hot moves fence the old segment permanently.
+    -- An evidence-backed successor or split End starts at a checked Cold head and passes its prepared predecessor version explicitly to the head register CAS.
+    -- Without that version the write stays indeterminate, and a newer annex version cannot accept the prepared End.
     when: TerminalRecordSealed(log, seat)
     requires: not log.terminal_sealed and not log.quarantined and seat.epoch == log.active_segment.writer_epoch
 

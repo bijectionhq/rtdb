@@ -42,12 +42,70 @@ struct LogHeads(PoolLog);
 
 #[async_trait::async_trait]
 impl DatabaseHeads for LogHeads {
-    async fn head(&self, _pool: &Pool, db: Db) -> Result<Option<Head>> {
+    async fn head(&self, _pool: &Pool, db: Db) -> Result<Option<Versioned<Head>>> {
         match self.0.database(db.0).head().await {
-            Ok(head) => Ok(Some(head.value)),
+            Ok(head) => Ok(Some(head)),
             Err(logkeeper_contract::Refusal::NotFound) => Ok(None),
             Err(error) => Err(log_error(error)),
         }
+    }
+}
+
+struct FinalHead(Versioned<Head>);
+
+#[async_trait::async_trait]
+impl DatabaseHeads for FinalHead {
+    async fn head(&self, _pool: &Pool, _db: Db) -> Result<Option<Versioned<Head>>> { Ok(Some(self.0.clone())) }
+}
+
+#[tokio::test]
+async fn register_disposal_collects_only_unselected_terminal_evidence() {
+    use crate::records::{ControlFamily, TerminalSealEvidenceRecord};
+    use rtdb_log::terminal_register::{ScopedTerminalRecord, TerminalDecision, TerminalRecord};
+    use rtdb_value::coord::TerminalCut;
+
+    let registers = Registers::in_memory();
+    let records = registers.control_records();
+    let cell = Cell::new("c");
+    let pool = Pool::new("p");
+    let node = NodeId::new("n");
+    let db = Db(Uuid::from_u128(1));
+    let neighbour = Db(Uuid::from_u128(2));
+    let successor = Db(Uuid::from_u128(3));
+    let cut = TerminalCut { position: 5, time_micros: None };
+    let decision = TerminalDecision::successor(successor, cut, [4; 32]);
+    let evidence = TerminalSealEvidenceRecord {
+        database: db, successor: successor.0, cut_position: cut.position, cut_time_micros: cut.time_micros,
+        capture_digest: [4; 32], sealed_batch: None, split_children: Vec::new(), split_source: None,
+        retain_for: 0, retain_until_micros: None,
+    };
+    let selected = REGISTER_DISPOSAL_PAGE_SIZE as u64 + 2;
+    for predecessor in 1..=selected {
+        let key = records.terminal_evidence_key(&cell, db, predecessor).unwrap();
+        records.terminal_evidence().create(&key, &evidence).await.unwrap();
+    }
+    let neighbour_key = records.terminal_evidence_key(&cell, neighbour, 1).unwrap();
+    records.terminal_evidence().create(&neighbour_key, &TerminalSealEvidenceRecord { database: neighbour, ..evidence.clone() }).await.unwrap();
+    let head = FinalHead(test_head(&pool, selected + 1, Head::End {
+        end: logkeeper_contract::Lsn(cut.position), root: None, chain: [0; 32], basis: logkeeper_contract::RootBasis::Empty,
+        cause: EndCause::Terminal { last: None, memo: decision.memo().unwrap().encode().into_bytes() },
+        last_masking: logkeeper_contract::Lsn(0),
+    }));
+    registers.shared().terminals().put_terminal(&cell, db, None, &ScopedTerminalRecord {
+        pool: pool.clone(), name: "orders".into(), record: TerminalRecord::Dropped(decision), retain_until: None,
+    }).await.unwrap();
+    let marker = DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
+    registers.timers().arm(&marker, "node").await.unwrap();
+    let claim = claimed(&registers, &marker, &node).await;
+    let requester = DisposalRequester { pool: &pool, node: &node };
+    let prefix = ControlFamily::TerminalSealEvidence.prefix(cell.as_str(), &[&db.to_string()]).unwrap();
+    let key = claim.marker.key();
+    for _ in 0..2 {
+        registers.fire_register_disposal(&cell, &requester, &EveryOwner, &head, 0, &key).await.unwrap();
+        let remaining = records.terminal_evidence().list_all(&prefix).await.unwrap();
+        assert_eq!(remaining, vec![records.terminal_evidence_key(&cell, db, selected).unwrap().into_string()]);
+        assert_eq!(records.read_terminal_evidence(&cell, db, selected + 1).await.unwrap(), evidence);
+        assert!(records.terminal_evidence().read(&neighbour_key).await.unwrap().is_some());
     }
 }
 

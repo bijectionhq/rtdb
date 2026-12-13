@@ -130,8 +130,10 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     let cell = Cell::new(identity.scope().cell.to_string());
     let node = NodeId::new(identity.node().to_string());
     let registers = Registers::new(store.clone());
+    let records = registers.control_records();
+    records.require_versioned_terminal_evidence(&cell).await?;
     let runtime = database_runtime::install();
-    let logs = LogkeeperLogs::over(&identity, &storage.domain, log, heads, registers.control_records(), limits, scale, keeper_verifier,
+    let logs = LogkeeperLogs::over(&identity, &storage.domain, log, heads, records, limits, scale, keeper_verifier,
         segment_keys, Arc::clone(&storage.key_home), None, runtime.frame_facts(), &effects)?;
     if let Err(error) = logs.refresh_keepers().await {
         tracing::warn!(code = %error.code.name, "The keeper hints could not be read at startup; the follower retries");

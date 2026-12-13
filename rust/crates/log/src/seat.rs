@@ -799,7 +799,7 @@ mod tests {
                 attempts.clone(), keys.clone(), KeeperSet::new(keepers.members()), scope.cell.clone(),
                 scope.pool.clone(), LogConfig::new(quiet), keepers.identities(), Arc::new(NoRoots),
             ).unwrap());
-            judge.bind_log(&log, scope.clone(), Some(|_| Ok(None)));
+            judge.bind_log(&log, scope.clone(), Arc::new(NoRoots), Some(|_| Ok(None)));
             let db = crate::PoolLog::new(log, keepers.identities(), crate::CellLimits::TEST_DEFAULT, scope.clone())
                 .with_scoped_heads(judge).database(uuid::Uuid::from_u128(51));
             (db, attempts)

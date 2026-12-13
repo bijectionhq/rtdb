@@ -250,7 +250,7 @@ async fn seal_with_hold(
         expected_end: through,
         memo: decision.memo().unwrap().encode().into_bytes(),
     });
-    log.seal(parked.version, end).await.unwrap();
+    log.heads.seal(&log.db, parked.version, end).await.unwrap();
     let scoped = ScopedTerminalRecord {
         pool: Pool::new("pool"),
         name: name.into(),
@@ -1707,7 +1707,7 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
     let through = parked.value.recorded();
     let children = vec![(Db(Uuid::from_u128(34)), [1; 32]), (Db(Uuid::from_u128(35)), [2; 32])];
     let successors = children.iter().map(|(child, digest)| (log.sibling(child.0).db, *digest)).collect();
-    log.seal(parked.version, Next::End(Ending::Split { successors, expected_end: through })).await.unwrap();
+    log.heads.seal(&log.db, parked.version, Next::End(Ending::Split { successors, expected_end: through })).await.unwrap();
     let decision = TerminalDecision {
         cause: TerminalCause::Split { children, source: None },
         expected: TerminalCut { position: through.0, time_micros: Some(130) },
@@ -1923,7 +1923,7 @@ async fn a_split_parent_answers_typed_snapshot_reads_from_its_pinned_floor_withi
     let through = parked.value.recorded();
     let children = vec![(Db(Uuid::from_u128(42)), [1; 32]), (Db(Uuid::from_u128(43)), [2; 32])];
     let successors = children.iter().map(|(child, digest)| (log.sibling(child.0).db, *digest)).collect();
-    log.seal(parked.version, Next::End(Ending::Split { successors, expected_end: through })).await.unwrap();
+    log.heads.seal(&log.db, parked.version, Next::End(Ending::Split { successors, expected_end: through })).await.unwrap();
     let retain_until = Timestamp(1_000_000_000);
     registers.shared().terminals().put_terminal(&Cell::new("cell"), db, None, &ScopedTerminalRecord {
         pool: pool.clone(),

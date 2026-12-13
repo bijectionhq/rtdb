@@ -61,6 +61,20 @@ Cell.SealTerminal admits the requested head and cause as typed terminal evidence
 It checks the time carried by the observation of the requested physical position.
 Replay reads the retained decision through the lifecycle desk, and replies are checked against the admitted request.
 
+Terminal evidence is create-only at the database and Cold predecessor version.
+The terminal CAS uses that exact predecessor, and the committed End selects the evidence used for replay.
+Disposal collects other staged evidence for the database and preserves the selected record.
+
+### Terminal evidence activation
+
+Quiesce pre-cutover writers before activating this format.
+Inventory database-only terminal evidence across the cell and unexpired terminal receipts in each pool.
+Control, writer and follower startup reject database-only evidence, and writer startup also rejects unexpired terminal receipts that have no End version.
+If the inventory contains retained terminal decisions, use an offline store operation to verify the committed End and match its position and successor memo or ordered split children against the legacy evidence.
+Copy each verified winner into the format-2 record at `(database, end_version - 1)` and populate `end_version` on its unexpired receipts after verifying that each receipt refers to that decision.
+Re-read the new records and receipts before removing the old keys.
+Evidence staged without a matching verified committed End cannot be migrated as a winner.
+
 ## Pool membership as a log
 
 A pool's published membership is three register families, not one record.

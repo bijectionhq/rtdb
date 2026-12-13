@@ -38,10 +38,12 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
     if !identity.scope().is_control() {
         return Err(Anomaly::from_code(rtdb_cell::errors::CONTROL_POOL, "The control process needs a certificate of the cell's control pool"));
     }
+    let cell = Cell::new(identity.scope().cell.to_string());
+    let records = ControlRecords::new(store.clone());
+    records.require_versioned_terminal_evidence(&cell).await?;
     let listener = network.bind(listen.into()).await?;
     let bound = listener.local_addr();
     let addr = peer::advertised(&bound, advertise_host.as_deref())?;
-    let cell = Cell::new(identity.scope().cell.to_string());
     let peer_wall = Arc::clone(effects.wall());
     let dialer = Dialer::new(network.clone(), identity.clone(), ACT_TIMEOUT, Arc::clone(&peer_wall))?;
     let registers = Registers::new(store.clone());
@@ -54,7 +56,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
         "control".into(),
         MemberRole::Control { addr },
         MembershipConfig::new(Duration::from_secs(15), Duration::from_secs(5))?,
-        ControlRecords::new(store.clone()),
+        records,
         Arc::new(StatelessDrain),
     )?);
     let runtime = crate::database_runtime::install();

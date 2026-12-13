@@ -5,7 +5,9 @@
         "rust/crates/log/src/scoped_head.rs"
       ],
       "require": {
-        "the terminal End CAS refuses a keeper retry at a later predecessor": "fn put_if[\\s\\S]*?TERMINAL_PREDECESSOR\\.try_with\\(\\|\\(db, version\\)\\| \\{\\s*next\\.db\\.same_database\\(db\\) && version\\.0\\.checked_add\\(1\\) != Some\\(next\\.version\\.0\\)\\s*\\}\\)\\.unwrap_or\\(false\\) \\{\\s*return Err\\(RegisterError::Lost\\);\\s*\\}[\\s\\S]*?self\\.write_head\\(key, encode_with_birth\\(epoch, cut, &bytes, birth, next\\.version\\), condition\\)\\.await"
+        "the terminal End CAS refuses a keeper retry at a later predecessor": "(?s)fn put_head<'a>.*?if predecessor\\.0\\.checked_add\\(1\\) != Some\\(next\\.version\\.0\\) \\{\\s*return Err\\(RegisterError::Lost\\);.*?current\\.db == next\\.db && current\\.version == predecessor && matches!\\(&current\\.head, Head::Cold\\(_\\)\\).*?self\\.write_head\\(key, encode_with_birth\\(epoch, cut, &bytes, birth, next\\.version\\), condition\\)\\.await",
+        "a successor or split End without a predecessor is indeterminate": "(?s)fn put_if<'a>[^\\n]*\\{\\s*self\\.put_head\\(key, bytes, condition, None\\).*?let prepared_end = matches!\\(&next\\.head, Head::End \\{ cause: EndCause::Terminal \\{ memo, \\.\\. \\}, \\.\\. \\} if !memo\\.is_empty\\(\\)\\)\\s*\\|\\| matches!\\(&next\\.head, Head::End \\{ cause: EndCause::Split \\{ \\.\\. \\}, \\.\\. \\}\\);\\s*if prepared_end \\{\\s*let predecessor = terminal_predecessor\\.ok_or\\(RegisterError::Ambiguous\\)\\?;",
+        "the checked terminal plan passes its predecessor to one tagged CAS": "(?s)async fn seal_terminal_at\\(.*?if observed\\.head\\.version != predecessor \\|\\| observed\\.head\\.pool != db\\.pool.*?check_seal_inputs\\(db, &observed\\.head, &next, verifier, bound\\.roots\\.as_ref\\(\\)\\)\\?;.*?check_planned\\(db, &ended, verifier\\)\\?;.*?self\\.put_head\\(\\s*&register\\.key, record\\.bytes\\(\\)\\.into\\(\\), Condition::Matches\\(register\\.tag\\.clone\\(\\)\\), Some\\(predecessor\\),\\s*\\)\\.await"
       }
     },
     {
@@ -21,7 +23,7 @@
         "rust/crates/cell/src/lifecycle/pool_heads.rs"
       ],
       "require": {
-        "terminal standing reads evidence selected by the committed End head": "standing_of\\(&observed\\.head, self\\.sealed_evidence\\(db, &observed\\.head\\)\\.await\\?\\)\\?[\\s\\S]*?async fn sealed_evidence\\(&self, db: Db, head: &Versioned<Head>\\)[\\s\\S]*?self\\.records\\.read_terminal_evidence\\(&self\\.cell, db, head\\.version\\.0\\)\\.await\\?;\\s*Ok\\(Some\\(evidence\\.digest\\(\\)\\)\\)",
+        "terminal standing reads evidence selected by the committed End head": "(?s)standing_of\\(&observed\\.head, self\\.sealed_evidence\\(db, &observed\\.head\\)\\.await\\?\\)\\?.*?async fn sealed_evidence\\(&self, db: Db, head: &Versioned<Head>\\).*?self\\.records\\.read_terminal_evidence\\(&self\\.cell, db, head\\.version\\.0\\)\\.await\\?;.*?if evidence\\.database != db \\|\\| !recorded\\.matches_head\\(&head\\.value\\) \\{.*?Ok\\(Some\\(evidence\\.digest\\(\\)\\)\\)",
         "an unknown exact End only replays its own successor version": "let attempted = if !exact && observed\\.last_seal <= expected \\{ observed\\.head\\.version \\} else \\{ expected \\};\\s*match after_unknown_seal\\(&next, attempted, &observed\\.head\\)[\\s\\S]*?AfterUnknown::Landed if !exact \\|\\| expected\\.0\\.checked_add\\(1\\) == Some\\(observed\\.head\\.version\\.0\\) => \\{\\s*return Ok\\(observed\\.head\\);"
       }
     },
@@ -30,7 +32,7 @@
         "rust/crates/log/src/database_scope.rs"
       ],
       "require": {
-        "a successor or split End never rebases the exact evidence predecessor": "pub async fn seal_terminal_at\\([\\s\\S]*?let terminal = matches!\\(&next, Next::End\\(Ending::Terminal \\{ memo, \\.\\. \\}\\) if !memo\\.is_empty\\(\\)\\)\\s*\\|\\| matches!\\(&next, Next::End\\(Ending::Split \\{ \\.\\. \\}\\)\\);\\s*if !terminal \\|\\| self\\.scoped_heads\\.is_none\\(\\) \\{[\\s\\S]*?\\}\\s*let sealed = crate::scoped_head::TERMINAL_PREDECESSOR\\.scope\\(\\s*\\(self\\.db\\.clone\\(\\), version\\), self\\.heads\\.seal\\(&self\\.db, version, next\\),\\s*\\)\\.await\\?;\\s*self\\.confirm_terminal_head\\(sealed\\)\\.await"
+        "a successor or split End never rebases the exact evidence predecessor": "(?s)pub async fn seal\\(.*?if crate::scoped_head::requires_terminal_predecessor\\(&next\\) \\{\\s*return Err\\(WriteError::unknown\\(logkeeper_contract::UnknownCause::Register\\)\\);.*?pub async fn seal_terminal_at\\(.*?let registers = self\\.scoped_heads\\.as_ref\\(\\)\\s*\\.ok_or_else\\(\\|\\| WriteError::unknown\\(logkeeper_contract::UnknownCause::Register\\)\\)\\?;\\s*let sealed = registers\\.seal_terminal_at\\(&self\\.db, version, next, self\\.verifier\\.as_ref\\(\\)\\)\\.await\\?;\\s*self\\.confirm_terminal_head\\(sealed\\)\\.await"
       }
     },
     {
@@ -38,7 +40,7 @@
         "rust/crates/cell/src/records.rs"
       ],
       "require": {
-        "terminal evidence is written at the predecessor head version and read from the committed End": "pub fn terminal_evidence_key\\([\\s\\S]*?ControlFamily::TerminalSealEvidence\\.key\\(cell\\.as_str\\(\\), &\\[&db\\.to_string\\(\\), &predecessor\\.to_string\\(\\)\\]\\)\\s*\\}[\\s\\S]*?pub async fn read_terminal_evidence\\([\\s\\S]*?end_version\\.checked_sub\\(1\\)[\\s\\S]*?let key = self\\.terminal_evidence_key\\(cell, db, predecessor\\)\\?;\\s*self\\.terminal_evidence\\(\\)\\.read\\(&key\\)\\.await\\?"
+        "terminal evidence is written at the predecessor head version and read from the committed End": "(?s)fn terminal_predecessor\\(end_version: u64\\).*?end_version\\.checked_sub\\(1\\)\\.filter\\(\\|predecessor\\| \\*predecessor != 0\\).*?pub fn terminal_evidence_key\\(.*?ControlFamily::TerminalSealEvidence\\.key\\(cell\\.as_str\\(\\), &\\[&db\\.to_string\\(\\), &predecessor\\.to_string\\(\\)\\]\\)\\s*\\}.*?pub async fn read_terminal_evidence\\(.*?let predecessor = terminal_predecessor\\(end_version\\)\\?;\\s*let key = self\\.terminal_evidence_key\\(cell, db, predecessor\\)\\?;\\s*self\\.terminal_evidence\\(\\)\\.read\\(&key\\)\\.await\\?"
       }
     },
     {
@@ -55,9 +57,20 @@
       ],
       "require": {
         "a live head leaves a contended terminal seal indeterminate": "async fn settle_terminal_seal\\([\\s\\S]*?let \\(version, _, standing\\) = self\\.heads\\.read_standing\\(db\\)\\.await\\?;\\s*match standing \\{\\s*Standing::Ended\\(decision\\) => self\\.finish_terminal_winner\\(db, version, &decision, evidence_digest\\)\\.await,\\s*Standing::Live \\{ \\.\\. \\} => Err\\(terminal_unsettled\\(db\\)\\),",
-        "a conflicting terminal evidence record reopens the head": "if let CasOutcome::Conflict = self\\.records\\.terminal_evidence\\(\\)\\.create\\(&key, &evidence\\)\\.await\\? \\{\\s*let recorded = self\\.records\\.terminal_evidence\\(\\)\\.read\\(&key\\)\\.await\\?\\.map\\(\\|tagged\\| tagged\\.value\\);\\s*if recorded\\.as_ref\\(\\)\\.is_none_or\\(\\|recorded\\| recorded\\.digest\\(\\) != evidence_digest\\) \\{\\s*return self\\.settle_terminal_seal\\(db, evidence_digest\\)\\.await;",
+        "a conflicting terminal evidence record reopens the head": "(?s)if let CasOutcome::Conflict = self\\.records\\.terminal_evidence\\(\\)\\.create\\(&key, &evidence\\)\\.await\\? \\{\\s*let recorded = self\\.records\\.terminal_evidence\\(\\)\\.read\\(&key\\)\\.await\\?\\.map\\(\\|tagged\\| tagged\\.value\\);\\s*match recorded \\{\\s*Some\\(recorded\\) if recorded\\.digest\\(\\) == evidence_digest => \\{\\}\\s*Some\\(_\\) => return self\\.settle_terminal_evidence_conflict\\(db, predecessor, evidence_digest\\)\\.await,\\s*None => return self\\.settle_terminal_seal\\(db, evidence_digest\\)\\.await,",
         "a moved projection leaves a terminal seal indeterminate": "fn terminal_outcome\\([\\s\\S]*?TerminalDecision::Dropped \\{ \\.\\. \\} \\| TerminalDecision::Lost \\{ \\.\\. \\} => Err\\(ended\\(db\\)\\),\\s*TerminalDecision::Moved \\{ \\.\\. \\} => Err\\(terminal_unsettled\\(db\\)\\),",
-        "terminal admission checks the observed standing before preparation and rechecks after park": "let \\(version, lsn, current\\) = self\\.heads\\.read_standing\\(db\\)\\.await\\?;[\\s\\S]*?require_terminal_standing\\(db, &current, &decision\\)\\?;[\\s\\S]*?self\\.heads\\.prepare_terminal_seal\\(db, version, &evidence\\)\\.await\\?[\\s\\S]*?if predecessor != version \\{\\s*let \\(parked_version, _, parked_standing\\) = self\\.heads\\.read_standing\\(db\\)\\.await\\?;\\s*if parked_version != predecessor \\{[\\s\\S]*?\\}\\s*require_terminal_standing\\(db, &parked_standing, &decision\\)\\?;"
+        "terminal admission checks the observed standing before preparation and rechecks after park": "let \\(version, lsn, current\\) = self\\.heads\\.read_standing\\(db\\)\\.await\\?;[\\s\\S]*?require_terminal_standing\\(db, &current, &decision\\)\\?;[\\s\\S]*?self\\.heads\\.prepare_terminal_seal\\(db, version, &evidence\\)\\.await\\?[\\s\\S]*?if predecessor != version \\{\\s*let \\(parked_version, _, parked_standing\\) = self\\.heads\\.read_standing\\(db\\)\\.await\\?;\\s*if parked_version != predecessor \\{[\\s\\S]*?\\}\\s*require_terminal_standing\\(db, &parked_standing, &decision\\)\\?;",
+        "a different digest at the unchanged live predecessor refuses as retryable Busy": "(?s)async fn settle_terminal_evidence_conflict\\(.*?let \\(version, _, standing\\) = self\\.heads\\.read_standing\\(db\\)\\.await\\?;\\s*match standing \\{\\s*Standing::Live \\{ \\.\\. \\} if version == predecessor => Err\\(Anomaly::from_code\\(\\s*rtdb_log::errors::LOG_BUSY,.*?\\.with_context\\(\\\"predecessor\\\", predecessor\\.into\\(\\)\\)\\),\\s*Standing::Live \\{ \\.\\. \\} => Err\\(terminal_unsettled\\(db\\)\\),\\s*Standing::Ended\\(decision\\) => self\\.finish_terminal_winner\\(db, version, &decision, evidence_digest\\)\\.await,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/records/terminal_evidence_cutover.rs",
+        "rust/crates/host/src/process.rs"
+      ],
+      "require": {
+        "activation refuses legacy evidence keys and unexpired receipts missing an End version": "(?s)fn require_versioned_terminal_evidence\\(.*?if let Some\\(key\\) = page\\.iter\\(\\)\\.find\\(\\|key\\| !key\\.as_str\\(\\)\\[prefix\\.as_str\\(\\)\\.len\\(\\)\\.\\.\\]\\.contains\\('/'\\)\\) \\{\\s*return Err\\(Anomaly::from_code\\(FORMAT_UNSUPPORTED,.*?fn require_versioned_terminal_receipts\\(.*?if issued <= expired_through \\{ continue; \\}.*?terminal\\[\\\"end_version\\\"\\]\\.as_u64\\(\\)\\.is_none_or\\(\\|version\\| version <= 1\\).*?return Err\\(Anomaly::from_code\\(FORMAT_UNSUPPORTED,",
+        "the writer checks both inventories before activating lifecycle": "(?s)async fn start_node\\(.*?records\\.require_versioned_terminal_evidence\\(&cell\\)\\.await\\?;\\s*records\\.require_versioned_terminal_receipts\\(&pool\\)\\.await\\?;.*?let lifecycle_logs = logs\\.lifecycle_logs\\(\\);"
       }
     },
     {

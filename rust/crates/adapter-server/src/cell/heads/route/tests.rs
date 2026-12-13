@@ -281,11 +281,12 @@ impl Fixture {
         let scoped_heads = Arc::new(ScopedHeadRegisters::new(head_registers.clone()));
         let segment_keys = Arc::new(MemorySegmentKeys::new());
         let roots = Arc::new(WatchRoots::default());
+        let root_fetch = root_fetch.unwrap_or_else(|| roots.clone());
         let log = Arc::new(Log::new(
             keepers.clone(), scoped_heads.clone(), segment_keys.clone(), KeeperSet::new(memory.members()),
-            cell_id(), pool_id(), LogConfig::new(Q), memory.identities(), root_fetch.unwrap_or_else(|| roots.clone()),
+            cell_id(), pool_id(), LogConfig::new(Q), memory.identities(), Arc::clone(&root_fetch),
         ).unwrap());
-        scoped_heads.bind_log(&log, Scope { cell: cell_id(), pool: pool_id() }, Some(|_| Ok(None)));
+        scoped_heads.bind_log(&log, Scope { cell: cell_id(), pool: pool_id() }, root_fetch, Some(|_| Ok(None)));
         let feed = Arc::new(rtdb_cell::pool_feed::PoolFeed::new(source));
         let logs: Arc<dyn PoolLogs> = Arc::new(OneLog { log: Arc::clone(&log), scoped_heads: Arc::clone(&scoped_heads), verifier: memory.identities() });
         let heads = NodeHeads::new(HeadAccess::new(
@@ -1855,7 +1856,8 @@ async fn heads_refuses_a_retired_head_without_refusing_other_databases() {
     let ended = fixture.create("ended", 3).await;
     let cold = fixture.log.head(&address(ended)).await.unwrap().unwrap();
     let terminal = Ending::Terminal { expected_end: Lsn(0), memo: Bytes::from_static(b"memo") };
-    fixture.log.seal(&address(ended), cold.version, Next::End(terminal)).await.unwrap();
+    fixture.logs.of(&Pool::new("pool")).await.unwrap().database(ended.0)
+        .seal_terminal_at(cold.version, Next::End(terminal)).await.unwrap();
     let hidden = fixture.create("hidden", 4).await;
     let unknown = Db(Uuid::from_u128(5));
 

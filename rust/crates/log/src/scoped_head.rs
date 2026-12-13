@@ -2,7 +2,9 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use bytes::Bytes;
 use logkeeper::{Condition, FencedPrefix, Log, RegisterError, Objects, Tag, head_key};
+use logkeeper::seal_plan::{Planned, Recovered, check_planned, check_seal_inputs, successor};
 use logkeeper_contract::{BatchSeal, BoxFuture, CheckpointEvidence, DbRef, Digest32, EndCause, Head, HeadRecord, HeadSlot, HeadVersion, Lsn, Predecessor, ReadResult, RootBasis, Scope, SegmentReads, Refusal, SegmentId, SegmentRef, UnbornFenceReceipt, Versioned};
+use logkeeper_contract::{Ending, IdentityVerifier, Next, RootFetch, Sealed, UnknownCause, WriteError, WriteResult};
 use logkeeper_proto::{CasOutcome, settle};
 use rtdb_history::frame_facts::{AlignedFacts, FenceTime, FrameFacts, LineKind, LinePosition};
 use rtdb_history::lineage::RestoreMark;
@@ -26,8 +28,9 @@ const HEADER_SIZE: usize = 16;
 /// Maximum CAS attempts for a single head register update before returning `Refusal::Busy` (I04-46).
 const MAX_HEAD_CAS_ATTEMPTS: usize = 16;
 
-tokio::task_local! {
-    pub(crate) static TERMINAL_PREDECESSOR: (DbRef, HeadVersion);
+pub(crate) fn requires_terminal_predecessor(next: &Next) -> bool {
+    matches!(next, Next::End(Ending::Terminal { memo, .. }) if !memo.is_empty())
+        || matches!(next, Next::End(Ending::Split { .. }))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -390,6 +393,7 @@ impl HeadCensus {
 struct BoundLog {
     client: Weak<Log>,
     scope: Scope,
+    roots: Arc<dyn RootFetch>,
     root_time: Option<RootTime>,
 }
 
@@ -403,8 +407,47 @@ impl ScopedHeadRegisters {
         self
     }
 
-    pub fn bind_log(&self, log: &Arc<Log>, scope: Scope, root_time: Option<RootTime>) {
-        let _ = self.source.set(BoundLog { client: Arc::downgrade(log), scope, root_time });
+    pub fn bind_log(&self, log: &Arc<Log>, scope: Scope, roots: Arc<dyn RootFetch>, root_time: Option<RootTime>) {
+        let _ = self.source.set(BoundLog { client: Arc::downgrade(log), scope, roots, root_time });
+    }
+
+    /// Plans the End under Logkeeper's law and writes it once at the prepared Cold predecessor.
+    pub(crate) async fn seal_terminal_at(
+        &self, db: &DbRef, predecessor: HeadVersion, next: Next, verifier: &dyn IdentityVerifier,
+    ) -> WriteResult<Sealed> {
+        let unknown = || WriteError::unknown(UnknownCause::Register);
+        let bound = self.source.get().ok_or_else(unknown)?;
+        if bound.scope.cell != db.cell || bound.scope.pool != db.pool {
+            return Err(Refusal::NotInScope.into());
+        }
+        let observed = self.read(db, None).await?;
+        if observed.head.version != predecessor || observed.head.pool != db.pool {
+            return Err(Refusal::HeadMoved { current: Box::new(observed.head) }.into());
+        }
+        if !matches!(&observed.head.value, Head::Cold(_)) || !requires_terminal_predecessor(&next) {
+            return Err(Refusal::InvalidBasis.into());
+        }
+        let register = observed.register.as_ref().ok_or_else(unknown)?;
+        let mut record = HeadRecord::decode(&register.raw).ok_or(Refusal::Corrupted)?;
+        let root = check_seal_inputs(db, &observed.head, &next, verifier, bound.roots.as_ref())?;
+        let Planned::Commit(ended) = successor(&observed.head, next, Recovered::NotRun, root)? else {
+            return Err(Refusal::Corrupted.into());
+        };
+        check_planned(db, &ended, verifier)?;
+        record.version = HeadVersion(predecessor.0.checked_add(1).ok_or(Refusal::Exhausted)?);
+        record.nonce = Uuid::new_v4().as_u128();
+        record.head = ended;
+        match self.put_head(
+            &register.key, record.bytes().into(), Condition::Matches(register.tag.clone()), Some(predecessor),
+        ).await {
+            Ok(_) => Ok(Sealed::Settled(record.into())),
+            Err(RegisterError::Lost) => {
+                let current = self.read(db, None).await.map_err(|_| unknown())?.head;
+                Err(Refusal::HeadMoved { current: Box::new(current) }.into())
+            }
+            Err(RegisterError::Ambiguous) => Err(unknown()),
+            Err(error) => Err(read_error(error).into()),
+        }
     }
 
     pub(crate) fn scope_move(&self, db: DbRef, version: HeadVersion) -> ReadResult<ScopedHeadGuard> {
@@ -1259,6 +1302,14 @@ impl Objects for ScopedHeadRegisters {
     }
 
     fn put_if<'a>(&'a self, key: &'a str, bytes: Bytes, condition: Condition) -> BoxFuture<'a, Result<Tag, RegisterError>> {
+        self.put_head(key, bytes, condition, None)
+    }
+}
+
+impl ScopedHeadRegisters {
+    fn put_head<'a>(
+        &'a self, key: &'a str, bytes: Bytes, condition: Condition, terminal_predecessor: Option<HeadVersion>,
+    ) -> BoxFuture<'a, Result<Tag, RegisterError>> {
         Box::pin(async move {
             let mut next = match HeadSlot::decode(&bytes).ok_or_else(malformed)? {
                 HeadSlot::Head(record) => record,
@@ -1268,12 +1319,13 @@ impl Objects for ScopedHeadRegisters {
                 }
             };
             if key != head_key(&next.db) { return Err(malformed()); }
-            // Logkeeper can retry a seal over a newer annex. Terminal evidence is bound to
-            // the predecessor supplied by this call, so the register must refuse that retry.
-            if TERMINAL_PREDECESSOR.try_with(|(db, version)| {
-                next.db.same_database(db) && version.0.checked_add(1) != Some(next.version.0)
-            }).unwrap_or(false) {
-                return Err(RegisterError::Lost);
+            let prepared_end = matches!(&next.head, Head::End { cause: EndCause::Terminal { memo, .. }, .. } if !memo.is_empty())
+                || matches!(&next.head, Head::End { cause: EndCause::Split { .. }, .. });
+            if prepared_end {
+                let predecessor = terminal_predecessor.ok_or(RegisterError::Ambiguous)?;
+                if predecessor.0.checked_add(1) != Some(next.version.0) {
+                    return Err(RegisterError::Lost);
+                }
             }
             if condition == Condition::Absent && next.version != HeadVersion(1) { return Err(malformed()); }
             let turn = self.restore_turn(&next.db);
@@ -1306,6 +1358,16 @@ impl Objects for ScopedHeadRegisters {
                 }
                 Ok((head, epoch, cut, last_seal))
             }).transpose()?;
+            if let Some(predecessor) = terminal_predecessor {
+                if !prepared_end { return Err(malformed()); }
+                if prior.as_deref().is_some_and(|bytes| bytes.starts_with(RESTORE_TAG))
+                    || !before.as_ref().is_some_and(|(current, ..)| {
+                        current.db == next.db && current.version == predecessor && matches!(&current.head, Head::Cold(_))
+                    })
+                {
+                    return Err(RegisterError::Lost);
+                }
+            }
             if matches!(&next.head, Head::End { cause: logkeeper_contract::EndCause::Lost { .. }, .. }) {
                 let (current, ..) = before.as_ref().ok_or_else(malformed)?;
                 // Logkeeper may retry an End over a newer annex after losing its first CAS.
@@ -1461,13 +1523,45 @@ mod tests {
             },
             ..current
         };
-        let refused = TERMINAL_PREDECESSOR.scope(
-            (db.clone(), predecessor), registers.put_if(&key, end.bytes().into(), Condition::Matches(tag.clone())),
+        let refused = registers.put_head(
+            &key, end.bytes().into(), Condition::Matches(tag.clone()), Some(predecessor),
         ).await;
         assert_eq!(refused, Err(RegisterError::Lost));
-        TERMINAL_PREDECESSOR.scope(
-            (db, HeadVersion(2)), registers.put_if(&key, end.bytes().into(), Condition::Matches(tag)),
+        registers.put_head(
+            &key, end.bytes().into(), Condition::Matches(tag), Some(HeadVersion(2)),
         ).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_terminal_end_without_a_predecessor_is_indeterminate() {
+        let registers = ScopedHeadRegisters::new(Arc::new(MemoryRegisters::new()));
+        let db = DbRef { cell: CellId::new("c").unwrap(), pool: logkeeper_testkit::test_pool("p"), db: DbId(1) };
+        let key = head_key(&db);
+        let cold = HeadRecord {
+            db: db.clone(),
+            feed_key: logkeeper_contract::FeedKey::for_database(db.db),
+            version: HeadVersion(1),
+            nonce: 1,
+            annex: HeadAnnex::default().encode(),
+            head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
+        };
+        let tag = registers.put_if(&key, cold.bytes().into(), Condition::Absent).await.unwrap();
+        for cause in [
+            EndCause::Terminal { last: None, memo: Bytes::from_static(b"memo") },
+            EndCause::Split { successors: vec![(DbRef { db: DbId(2), ..db.clone() }, [1; 32])] },
+        ] {
+            let end = HeadRecord {
+                version: HeadVersion(2),
+                nonce: 2,
+                head: Head::End {
+                    end: Lsn(0), root: None, chain: EMPTY_CHAIN, basis: RootBasis::Empty, cause, last_masking: Lsn(0),
+                },
+                ..cold.clone()
+            };
+            assert_eq!(registers.put_if(&key, end.bytes().into(), Condition::Matches(tag.clone())).await,
+                Err(RegisterError::Ambiguous));
+            assert_eq!(registers.read(&db, None).await.unwrap().head, cold.clone().into());
+        }
     }
 
     #[tokio::test]

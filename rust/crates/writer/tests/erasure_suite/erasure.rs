@@ -1534,7 +1534,7 @@ async fn retained_end(
         ..TerminalDecision::successor(Db(OTHER), TerminalCut { position: through.0, time_micros: None }, [7; 32])
     };
     let end = Next::End(rtdb_log::terminal::decision(Lsn(through.0), decision.memo().unwrap().encode()));
-    let ended = log.seal(parked.version, end).await.unwrap().into_head();
+    let ended = log.heads.seal(&log.db, parked.version, end).await.unwrap().into_head();
     let registers = Registers::in_memory();
     let cell_name = CellName::new(scope.cell.as_str());
     let terminals = registers.terminals();

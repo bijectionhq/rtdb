@@ -652,8 +652,10 @@ impl LifecycleActs {
         let key = self.records.terminal_evidence_key(&self.cell, db, predecessor)?;
         if let CasOutcome::Conflict = self.records.terminal_evidence().create(&key, &evidence).await? {
             let recorded = self.records.terminal_evidence().read(&key).await?.map(|tagged| tagged.value);
-            if recorded.as_ref().is_none_or(|recorded| recorded.digest() != evidence_digest) {
-                return self.settle_terminal_seal(db, evidence_digest).await;
+            match recorded {
+                Some(recorded) if recorded.digest() == evidence_digest => {}
+                Some(_) => return self.settle_terminal_evidence_conflict(db, predecessor, evidence_digest).await,
+                None => return self.settle_terminal_seal(db, evidence_digest).await,
             }
         }
         let standing = self.heads.derive(db, self.standing_disposition(db)).await?;
@@ -679,6 +681,19 @@ impl LifecycleActs {
         match standing {
             Standing::Ended(decision) => self.finish_terminal_winner(db, version, &decision, evidence_digest).await,
             Standing::Live { .. } => Err(terminal_unsettled(db)),
+        }
+    }
+
+    async fn settle_terminal_evidence_conflict(
+        &self, db: Db, predecessor: u64, evidence_digest: [u8; 32],
+    ) -> Result<LifecycleOutcome> {
+        let (version, _, standing) = self.heads.read_standing(db).await?;
+        match standing {
+            Standing::Live { .. } if version == predecessor => Err(Anomaly::from_code(
+                rtdb_log::errors::LOG_BUSY, format!("{db}: another terminal seal is prepared at head {predecessor}; retry"),
+            ).with_context("predecessor", predecessor.into())),
+            Standing::Live { .. } => Err(terminal_unsettled(db)),
+            Standing::Ended(decision) => self.finish_terminal_winner(db, version, &decision, evidence_digest).await,
         }
     }
 

@@ -324,6 +324,9 @@ impl DatabaseLog {
     }
 
     pub async fn seal(&self, version: HeadVersion, next: Next) -> WriteResult<Sealed> {
+        if crate::scoped_head::requires_terminal_predecessor(&next) {
+            return Err(WriteError::unknown(logkeeper_contract::UnknownCause::Register));
+        }
         if let Next::Move { to } = &next {
             if to != &self.db.pool { return Err(Refusal::InvalidBasis.into()); }
             let _move = self.scoped_heads.as_ref().map(|registers| registers.scope_move(self.db.clone(), version)).transpose()?;
@@ -334,14 +337,9 @@ impl DatabaseLog {
 
     /// Seals a successor or split End at the predecessor that holds its prepared evidence.
     pub async fn seal_terminal_at(&self, version: HeadVersion, next: Next) -> WriteResult<Sealed> {
-        let terminal = matches!(&next, Next::End(Ending::Terminal { memo, .. }) if !memo.is_empty())
-            || matches!(&next, Next::End(Ending::Split { .. }));
-        if !terminal || self.scoped_heads.is_none() {
-            return Err(Refusal::InvalidBasis.into());
-        }
-        let sealed = crate::scoped_head::TERMINAL_PREDECESSOR.scope(
-            (self.db.clone(), version), self.heads.seal(&self.db, version, next),
-        ).await?;
+        let registers = self.scoped_heads.as_ref()
+            .ok_or_else(|| WriteError::unknown(logkeeper_contract::UnknownCause::Register))?;
+        let sealed = registers.seal_terminal_at(&self.db, version, next, self.verifier.as_ref()).await?;
         self.confirm_terminal_head(sealed).await
     }
 

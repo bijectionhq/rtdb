@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use logkeeper_contract::Head;
+use logkeeper_contract::{EndCause, Head, Versioned};
 use rtdb_log::{KeeperTime, PoolLog, Verdict, WitnessedDeadline, log_error};
 use rtdb_log::ended::LogEnded;
 use rtdb_store::register::{Cell, Db, Domain, Millis, NodeId, Pool};
@@ -204,8 +204,8 @@ const REGISTER_DISPOSAL_PAGE_SIZE: usize = 128;
 
 /// What a database's head proves to the control process before it disposes the database's registers.
 enum DropProof {
-    /// The head is a drop's `End`.
-    Proven,
+    /// The head proves the drop and identifies any selected terminal evidence.
+    Proven { selected_predecessor: Option<u64> },
     /// The head is a decided `End` whose terminal register and name binding an earlier disposal already forgot.
     Disposed,
     /// The head is absent, live, or ended otherwise.
@@ -217,7 +217,7 @@ enum DropProof {
 #[async_trait::async_trait]
 pub(crate) trait DatabaseHeads: Send + Sync {
     /// `db`'s committed head in `pool`; `None` when the pool holds no head for it.
-    async fn head(&self, pool: &Pool, db: Db) -> Result<Option<Head>>;
+    async fn head(&self, pool: &Pool, db: Db) -> Result<Option<Versioned<Head>>>;
 }
 
 /// [`DatabaseHeads`] read from the cell's head registers (`head/<domain>/…`), which the control role reads.
@@ -235,7 +235,7 @@ impl HeadRegisters {
 
 #[async_trait::async_trait]
 impl DatabaseHeads for HeadRegisters {
-    async fn head(&self, pool: &Pool, db: Db) -> Result<Option<Head>> {
+    async fn head(&self, pool: &Pool, db: Db) -> Result<Option<Versioned<Head>>> {
         let unreadable = |what: String| rtdb_value::error::Anomaly::from_code(crate::errors::REGISTER_DISPOSAL, what);
         let address = logkeeper_contract::DbRef {
             cell: logkeeper_contract::CellId::new(self.cell.as_str()).ok_or_else(|| unreadable(format!("{} is not a cell name", self.cell)))?,
@@ -245,7 +245,7 @@ impl DatabaseHeads for HeadRegisters {
         let Some((bytes, _)) = self.objects.get_tagged(&logkeeper::head_key(&address)).await? else { return Ok(None) };
         let record = rtdb_log::scoped_head::decode_head_record(&bytes).filter(|record| record.db.same_database(&address))
             .ok_or_else(|| unreadable(format!("{db}'s head register in {pool} is not a settled head")))?;
-        Ok((record.db.pool == address.pool).then_some(record.head))
+        Ok((record.db.pool == address.pool).then(|| record.into()))
     }
 }
 
@@ -290,7 +290,7 @@ impl Registers {
             return Err(rtdb_value::error::Anomaly::from_code(crate::errors::REGISTER_DISPOSAL_PENDING, "The database's drop record is still retained"));
         }
         match self.drop_proven(heads, cell, pool, db).await? {
-            DropProof::Proven => self.dispose_registers(cell, pool, db).await,
+            DropProof::Proven { selected_predecessor } => self.dispose_registers(cell, pool, db, selected_predecessor).await,
             DropProof::Disposed => Ok(()),
             DropProof::Unproven => Err(rtdb_value::error::Anomaly::from_code(crate::errors::REGISTER_DISPOSAL,
                 format!("{db}'s head in {pool} does not prove its drop; its registers are not disposed"))),
@@ -300,13 +300,23 @@ impl Registers {
     /// Whether `db`'s head in `pool`, as `heads` reads it, proves the database ended by a drop
     /// ([`LogEnded::read`]: a drop's `End`, or a terminal decision's `End` its terminal register records as dropped). A
     /// decided `End` whose terminal register and name binding are already gone was disposed by an earlier request, whose
-    /// last steps forget them.
+    /// last steps forget them. The decided End still selects its evidence for retained receipts.
     async fn drop_proven(&self, heads: &dyn DatabaseHeads, cell: &Cell, pool: &Pool, db: Db) -> Result<DropProof> {
         let Some(head) = heads.head(pool, db).await? else { return Ok(DropProof::Unproven) };
-        match LogEnded::read(self.shared(), cell, db.0, &head).await {
-            Ok(_) => Ok(DropProof::Proven),
+        let selected_predecessor = match &head.value {
+            Head::End { cause: EndCause::Terminal { memo, .. }, .. } if !memo.is_empty() => true,
+            Head::End { cause: EndCause::Split { .. }, .. } => true,
+            _ => false,
+        };
+        let selected_predecessor = if selected_predecessor {
+            Some(crate::records::terminal_predecessor(head.version.0)?)
+        } else {
+            None
+        };
+        match LogEnded::read(self.shared(), cell, db.0, &head.value).await {
+            Ok(_) => Ok(DropProof::Proven { selected_predecessor }),
             Err(error) if error.is(&Kind::Incorrect(IncorrectKind::NotEnded)) => {
-                let disposed = matches!(head, Head::End { .. })
+                let disposed = matches!(head.value, Head::End { .. })
                     && self.shared().terminals().terminal(cell, db).await?.is_none()
                     && self.control_records().named(cell, db).await?.is_none();
                 Ok(if disposed { DropProof::Disposed } else { DropProof::Unproven })
@@ -318,7 +328,7 @@ impl Registers {
     /// Disposes the registers of `db`, proven dropped in `pool`: its name, route, fork and timer registers in `pool` and in
     /// every pool it has left, then its cell-scope binding. A pool that still names `db` as its own is never touched, and
     /// the cell-scope binding then stays.
-    async fn dispose_registers(&self, cell: &Cell, pool: &Pool, db: Db) -> Result<()> {
+    async fn dispose_registers(&self, cell: &Cell, pool: &Pool, db: Db, selected_predecessor: Option<u64>) -> Result<()> {
         let records = self.control_records();
         let prefix = crate::records::ControlFamily::NameIndex.prefix(cell.as_str(), &[&db.to_string()])?;
         let mut after: Option<String> = None;
@@ -352,6 +362,7 @@ impl Registers {
         }
         crate::fences::FenceEnrollments::new(records.store().clone(), cell.clone())
             .remove_disposed(rtdb_value::coord::DatabaseId::from_uuid(db.0)).await?;
+        self.forget_unselected_terminal_evidence(cell, db, selected_predecessor).await?;
         if let Some(route) = records.read_route(cell, db).await?
             && route.value.pool == *pool
         {
@@ -376,6 +387,24 @@ impl Registers {
         records.forget_attached_fork(pool, db).await?;
         records.forget_named(cell, db).await?;
         self.shared().terminals().forget_decision(cell, db).await
+    }
+
+    async fn forget_unselected_terminal_evidence(&self, cell: &Cell, db: Db, selected: Option<u64>) -> Result<()> {
+        let records = self.control_records();
+        let prefix = crate::records::ControlFamily::TerminalSealEvidence.prefix(cell.as_str(), &[&db.to_string()])?;
+        let selected = selected.map(|version| records.terminal_evidence_key(cell, db, version)).transpose()?;
+        let evidence = records.terminal_evidence();
+        let mut after = None;
+        loop {
+            let page = evidence.list_page(&prefix, after.as_deref(), REGISTER_DISPOSAL_PAGE_SIZE).await?;
+            for key in &page {
+                if selected.as_ref().is_none_or(|selected| selected.as_str() != key) {
+                    records.store().delete(key).await?;
+                }
+            }
+            if page.len() < REGISTER_DISPOSAL_PAGE_SIZE { return Ok(()); }
+            after = page.into_iter().last();
+        }
     }
 
     /// Whether `pool` still binds `name` to `db` as a database it holds (bound, or dropped there), rather than one that
@@ -441,7 +470,7 @@ pub(super) fn drop_end() -> Head {
 #[cfg(test)]
 #[async_trait::async_trait]
 impl DatabaseHeads for Dropped {
-    async fn head(&self, _pool: &Pool, _db: Db) -> Result<Option<Head>> { Ok(Some(drop_end())) }
+    async fn head(&self, pool: &Pool, _db: Db) -> Result<Option<Versioned<Head>>> { Ok(Some(test_head(pool, 2, drop_end()))) }
 }
 
 /// Test heads that answer one head for every database.
@@ -451,7 +480,19 @@ struct Every(Option<Head>);
 #[cfg(test)]
 #[async_trait::async_trait]
 impl DatabaseHeads for Every {
-    async fn head(&self, _pool: &Pool, _db: Db) -> Result<Option<Head>> { Ok(self.0.clone()) }
+    async fn head(&self, pool: &Pool, _db: Db) -> Result<Option<Versioned<Head>>> {
+        Ok(self.0.clone().map(|head| test_head(pool, 2, head)))
+    }
+}
+
+#[cfg(test)]
+fn test_head(pool: &Pool, version: u64, value: Head) -> Versioned<Head> {
+    Versioned {
+        value,
+        version: logkeeper_contract::HeadVersion(version),
+        annex: bytes::Bytes::new(),
+        pool: logkeeper_testkit::test_pool(pool.as_str()),
+    }
 }
 
 /// Test owners in which every node ranks first for every shard.

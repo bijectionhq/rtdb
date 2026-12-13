@@ -404,10 +404,13 @@ fn a_split_freezes_the_fired_root_and_fences_an_inflight_row_deadline_publicatio
     let before_split = log.compare_row_deadline_roots(cold.clone(), roots).await.unwrap();
     assert_eq!(RowDeadlineHead::from_head(&log.head().await.unwrap()), Ok(RowDeadlineHead::Open(roots)));
 
-    log.seal(cold.version, Next::End(Ending::Split {
+    let split = Next::End(Ending::Split {
         successors: vec![(child.db, [4; 32]), (logs.database(uuid::Uuid::from_u128(9)).db, [5; 32])],
         expected_end: Lsn(0),
-    })).await.unwrap();
+    });
+    assert!(matches!(log.seal(before_split.version, split.clone()).await, Err(WriteError::Unknown(_))));
+    assert_eq!(log.head().await.unwrap(), before_split);
+    log.seal_terminal_at(before_split.version, split).await.unwrap();
     let late = RowDeadlineRoots { slots: None, fired: Some([3; 32]) };
     assert!(matches!(log.compare_row_deadline_roots(before_split, late).await,
         Err(WriteError::Definite(Refusal::Ended { .. } | Refusal::HeadMoved { .. }))));
@@ -455,7 +458,7 @@ fn the_version_ceiling_rises_monotonically_by_cas_and_is_final_on_an_ended_head(
     assert_eq!(ended_version_ceiling(&log.head().await.unwrap()), Err(Refusal::InvalidBasis), "an open head's ceiling may still rise");
 
     let open = log.head().await.unwrap();
-    log.seal(open.version, Next::End(Ending::Split {
+    log.seal_terminal_at(open.version, Next::End(Ending::Split {
         successors: vec![(logs.database(uuid::Uuid::from_u128(8)).db, [4; 32]), (logs.database(uuid::Uuid::from_u128(9)).db, [5; 32])],
         expected_end: Lsn(0),
     })).await.unwrap();

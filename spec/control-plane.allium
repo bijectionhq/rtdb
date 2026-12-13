@@ -744,13 +744,17 @@ rule TerminalSealWritesEvidenceBeforeEnd {
     -- That predecessor must hold the full history at home, with no shard roots listed for a never-placed database.
     -- LifecycleActs stages create-only TerminalSealEvidenceRecord under the database and that predecessor's head version, and brackets the exact-version End CAS with cover and exact due reports.
     -- An annex change moves the predecessor just as a seal does.
+    -- The predecessor travels explicitly to the conditional write, and a successor or split End without it leaves the order indeterminate.
     -- Only a committed terminal End selects the evidence at its own predecessor, so losing evidence cannot block a later version's terminal seal.
     -- The terminal order's expected time is checked against the observation that reports its recorded physical end.
     -- An evidence conflict or lost End CAS reopens the committed head to settle the order.
     -- A matching recorded End replays its original decision, and a different recorded End can refuse the order as ended.
-    -- A live head or a source-pool move projection leaves the terminal order indeterminate even when evidence was staged.
+    -- When another digest occupies the same predecessor and the re-read head is still live at that exact version, the competing order returns retryable Busy with the predecessor version.
+    -- A lost End CAS with a live head or a source-pool move projection leaves the terminal order indeterminate even when evidence was staged.
     -- ReplayTerminal reads the committed head and verifies the selected TerminalSealEvidenceRecord by content digest without mutating state or writing a receipt.
     -- A terminal receipt retains the End version so that rendering reads the same evidence.
+    -- Activation requires the inventory to have no database-only evidence or unexpired terminal receipts without an End version.
+    -- An offline re-key opens the verified committed End before moving any retained evidence and receipts.
     when: TerminalSealed(db)
     requires: db.standing != ended and db.standing != suspended
 
@@ -1862,6 +1866,7 @@ rule DisposeRegistersOnlyForTheClaimingShardOwner {
     -- A request for an invitation no longer armed (settled, or re-timed by a renewal of its claim) is refused as not the claim's owner, so the requester re-routes, and disposal waits while the drop record is retained.
     -- The claim and its shard are the requesting node's own writes, so they prove who asks, never that the database ended: the control replica disposes only a database whose head in the claim's pool proves its drop, and refuses a live, moved, lost or absent one.
     -- It disposes the registers of the claim's pool and of every pool the database has left; a pool that still names the database as its own keeps all of them, and so does the cell-scope binding, and the request is refused.
+    -- Control collects unselected staged terminal evidence for this database and preserves any predecessor key selected by its committed End for retained replay.
     -- A decided End whose terminal register and cell-scope binding are already gone was disposed by an earlier request, which forgets them last, and a repeated request does nothing.
     when: RegisterDisposalRequested(request)
     requires: request.invitation_armed

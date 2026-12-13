@@ -536,13 +536,17 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
         local_compaction, agent, history_policy, pool_class, max_nodes, follower_read_target, database_runtime: runtime_options,
     } = sections;
     let registers = Registers::new(store.clone());
+    let cell = rtdb_store::register::Cell::new(identity.scope().cell.to_string());
+    let pool = rtdb_cell::peer::own_pool(&identity.scope())?;
+    let records = registers.control_records();
+    records.require_versioned_terminal_evidence(&cell).await?;
+    records.require_versioned_terminal_receipts(&pool).await?;
     let runtime = database_runtime::install();
-    let logs = LogkeeperLogs::over(&identity, &domain.storage.domain, log, heads, registers.control_records(), limits, scale, keeper_verifier, segment_keys,
+    let logs = LogkeeperLogs::over(&identity, &domain.storage.domain, log, heads, records, limits, scale, keeper_verifier, segment_keys,
         Arc::clone(&domain.storage.key_home), domain.storage.recovery_history.clone(), runtime.frame_facts(), &effects)?;
     if let Err(error) = logs.refresh_keepers().await {
         tracing::warn!(code = %error.code.name, "The keeper hints could not be read at startup; the node retries before placing a segment");
     }
-    let pool = rtdb_cell::peer::own_pool(&identity.scope())?;
     let lifecycle_logs = logs.lifecycle_logs();
     let own_log = lifecycle_logs.pools.of(&pool).await?;
     let extension = runtime.connect_node(PoolRuntime {
@@ -550,7 +554,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
     }, runtime_options)?;
     let access = rtdb_cell::head_access::HeadAccess::new(
         registers.clone(), logs.clone(), Some((pool, logs.pool_feed())),
-        rtdb_store::register::Cell::new(identity.scope().cell.to_string()),
+        cell,
     );
     let heads = rtdb_adapter_server::cell::heads::route::NodeHeads::new(access, runtime.cut_verifier(), runtime.frame_facts());
     configuration = configuration.with_adapter_heads(Arc::clone(&heads));

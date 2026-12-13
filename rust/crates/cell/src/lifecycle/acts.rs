@@ -1510,16 +1510,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn competing_evidence_at_a_live_head_is_indeterminate() {
+    async fn competing_evidence_at_the_same_predecessor_is_busy() {
         let (trace, acts, records, _) = harness((4, 10, Standing::default()));
         let db = Db(Uuid::from_u128(50));
         let first = terminal_evidence(db);
         let key = records.terminal_evidence_key(&Cell::new("c1"), db, 4).unwrap();
         records.terminal_evidence().create(&key, &first).await.unwrap();
-        let competitor = TerminalSealEvidenceRecord { successor: Uuid::from_u128(52), ..first };
+        let competitor = TerminalSealEvidenceRecord { successor: Uuid::from_u128(52), ..first.clone() };
 
-        assert_eq!(acts.seal_terminal(db, competitor).await.unwrap_err().code, rtdb_log::errors::LOG_UNKNOWN);
+        let busy = acts.seal_terminal(db, competitor).await.unwrap_err();
+        assert_eq!(busy.code, rtdb_log::errors::LOG_BUSY);
+        assert_eq!(busy.context.get("predecessor").and_then(serde_json::Value::as_u64), Some(4));
         assert_eq!(*trace.standing.lock(), (4, 10, Standing::default()));
+        assert_eq!(records.terminal_evidence().read(&key).await.unwrap().unwrap().value, first);
     }
 
     #[tokio::test]

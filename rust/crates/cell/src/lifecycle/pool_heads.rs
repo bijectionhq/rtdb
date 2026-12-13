@@ -22,8 +22,10 @@ use logkeeper_contract::{
     RetireUnbornOutcome, Sealed, Versioned, WriteError,
 };
 use rtdb_log::terminal_memo::TerminalMemo;
+use rtdb_log::terminal_register::{TerminalCause, TerminalDecision as RecordedTerminalDecision};
 use rtdb_log::{DatabaseLog, PoolLog, log_error};
 use rtdb_store::register::{Cell, Db, Pool};
+use rtdb_value::coord::TerminalCut;
 use rtdb_value::error::{Anomaly, HEAD_MOVED, Result};
 
 use super::acts::SealOutcome;
@@ -190,6 +192,21 @@ impl PoolHeads {
             return Ok(None);
         }
         let evidence = self.records.read_terminal_evidence(&self.cell, db, head.version.0).await?;
+        let cause = if evidence.is_split() {
+            TerminalCause::Split { children: evidence.split_children.clone(), source: evidence.split_source }
+        } else {
+            TerminalCause::Successor(Db(evidence.successor))
+        };
+        let recorded = RecordedTerminalDecision {
+            cause,
+            expected: TerminalCut { position: evidence.cut_position, time_micros: evidence.cut_time_micros },
+            capture_digest: evidence.capture_digest,
+            retain_for: evidence.retain_for,
+        };
+        if evidence.database != db || !recorded.matches_head(&head.value) {
+            return Err(Anomaly::from_code(crate::errors::TERMINAL_EVIDENCE_UNSETTLED,
+                "The versioned terminal evidence disagrees with the committed End"));
+        }
         Ok(Some(evidence.digest()))
     }
 
@@ -303,6 +320,9 @@ impl PoolHeads {
                 Ok(Sealed::Settled(head)) => return Ok(head),
                 Ok(Sealed::Hot { .. }) => {
                     return Err(Anomaly::from_code(crate::errors::SEAL, "An End seal installed a Hot head"));
+                }
+                Err(WriteError::Definite(Refusal::HeadMoved { .. })) if exact => {
+                    return Err(head_moved(db, "the terminal predecessor no longer admits the End"));
                 }
                 Err(WriteError::Definite(refusal)) => return Err(log_error(refusal)),
                 Err(WriteError::Unknown(unknown)) => {

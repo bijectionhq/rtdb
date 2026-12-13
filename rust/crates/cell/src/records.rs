@@ -46,6 +46,7 @@ pub use restore::{RestoreReceipt, RestoredCut};
 mod routes;
 pub mod suspension;
 mod terminal_principal_revocations;
+mod terminal_evidence_cutover;
 pub use names::{Departure, RouteClaim};
 pub use routes::{
     ClosedRoutePool, ROUTE_JOURNAL_RETAINED, RouteChange, RouteChanges, RouteEntry, RouteEvent, RouteJournalBounds, RouteJournalPage, RoutePosition,
@@ -570,6 +571,12 @@ impl ParkedSeal {
 
 fn is_zero_u64(v: &u64) -> bool { *v == 0 }
 
+pub(crate) fn terminal_predecessor(end_version: u64) -> Result<u64> {
+    end_version.checked_sub(1).filter(|predecessor| *predecessor != 0).ok_or_else(|| {
+        Anomaly::from_code(crate::errors::TERMINAL_SEAL, "The terminal End has no predecessor version")
+    })
+}
+
 /// Create-only terminal-seal evidence written before the `End{Terminal}` or `End{Split}` seal
 /// (`ControlFamily::TerminalSealEvidence`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -791,9 +798,7 @@ impl ControlRecords {
 
     /// Reads the evidence staged at the exact predecessor of a committed terminal End.
     pub async fn read_terminal_evidence(&self, cell: &Cell, db: Db, end_version: u64) -> Result<TerminalSealEvidenceRecord> {
-        let predecessor = end_version.checked_sub(1).ok_or_else(|| {
-            Anomaly::from_code(crate::errors::TERMINAL_SEAL, "The terminal End has no predecessor version")
-        })?;
+        let predecessor = terminal_predecessor(end_version)?;
         let key = self.terminal_evidence_key(cell, db, predecessor)?;
         self.terminal_evidence().read(&key).await?.map(|tagged| tagged.value).ok_or_else(|| {
             Anomaly::from_code(crate::errors::TERMINAL_EVIDENCE_UNSETTLED, "The terminal decision's evidence is not readable yet; retry")
