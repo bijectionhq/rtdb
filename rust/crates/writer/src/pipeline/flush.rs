@@ -117,7 +117,7 @@ impl FlushCut {
         let through = rtdb_value::coord::Lsn(through.0);
         let (root, image) = write_root(catalog, since, through, &publication.store).await?;
         publication.keys.publish().await?;
-        let root_publish = RootPublish { frontier, through, root: root.digest, codec: CATALOG_CODEC, chain, fold: image.fold_digest()?, t_through, reader_lease_floor, writer_history_floor };
+        let root_publish = RootPublish { frontier, through, root: root.digest, codec: CATALOG_CODEC, chain, fold: image.fold_digest(through)?, t_through, reader_lease_floor, writer_history_floor };
         Ok((root_publish, image))
     }
 }

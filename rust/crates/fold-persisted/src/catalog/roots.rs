@@ -91,8 +91,10 @@ pub struct ForkPin {
 
 /// The head of a database no flush has published yet.
 pub fn empty(database: Uuid, catalogs: &Catalogs) -> HeadState {
-    catalogs.following(HeadState::empty(database_id(database), DbHead::genesis(*database.as_bytes()).with_limits(catalogs.fold_meta_limits),
-        &catalogs.store, Arc::clone(&catalogs.cache), TrieConfig::default(), catalogs.lineage_keys.clone()))
+    let head = HeadState::empty(database_id(database), DbHead::genesis(*database.as_bytes()).with_limits(catalogs.fold_meta_limits),
+        &catalogs.store, Arc::clone(&catalogs.cache), TrieConfig::default(), catalogs.lineage_keys.clone());
+    let catalog = head.catalog().using_head_codec(catalogs.head_codec());
+    catalogs.following(head.with_catalog(Arc::new(catalog)))
 }
 
 /// A published root that cannot be installed: the caller quarantines the database id. A root whose admitted schema
@@ -173,18 +175,18 @@ pub async fn open(root: ObjectRef, root_publish: &RootPublish, catalogs: &Catalo
         .map_err(|_| refused(&"a published position exceeds the transaction id range"))?;
     let flushed = TransactionKey { tx_id, system_time: root_publish.t_through };
     let head = HeadState::install_with(root, &catalogs.store, Arc::clone(&catalogs.cache),
-        LiveIndex::new(Some(flushed), TrieConfig::default()), catalogs.lineage_keys.clone(),
+        LiveIndex::new(Some(flushed), TrieConfig::default()), catalogs.lineage_keys.clone(), catalogs.head_codec(),
         |catalog| catalogs.open_image(catalog)).await
         .map_err(|error| match error.category() {
             // Unavailable storage refuses nothing deterministically: the caller retries the install.
             AnomalyCategory::Unavailable | AnomalyCategory::Busy => error,
             // The image's head admits a schema this build cannot read ([`DbHead::restore`] checks it first).
-            _ if error.is(&Kind::Unsupported(UnsupportedKind::BehindSchema)) => error,
+            _ if error.is(&Kind::Unsupported(UnsupportedKind::BehindSchema)) || error.code == crate::errors::FORMAT_UNSUPPORTED => error,
             _ => refused(&error),
         })?
         .with_limits(catalogs.fold_meta_limits);
-    if head.catalog().top_digest().map_err(|error| refused(&error))? != root_publish.root
-        || head.catalog().fold_digest().map_err(|error| refused(&error))? != root_publish.fold
+    if head.catalog().top_digest(root_publish.through).map_err(|error| refused(&error))? != root_publish.root
+        || head.catalog().fold_digest(root_publish.through).map_err(|error| refused(&error))? != root_publish.fold
     {
         return Err(refused(&"the installed catalog does not match its publication"));
     }
@@ -212,12 +214,13 @@ pub async fn open_fork(
 async fn open_inherited_catalog(database: Uuid, parent: Uuid, pin: ForkPin, birth_time: Timestamp, catalogs: &Catalogs) -> Result<HeadState> {
     let refused = |detail: &dyn std::fmt::Display| install_refused(detail);
     let name = root_name(database_id(parent), pin.root_lsn);
-    let catalog = BoundedCatalog::install(ObjectRef { name, digest: pin.root }, catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache)).await
+    let catalog = BoundedCatalog::install(ObjectRef { name, digest: pin.root }, catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache), catalogs.head_codec()).await
         .map_err(|error| match error.category() {
             AnomalyCategory::Unavailable | AnomalyCategory::Busy => error,
+            _ if error.is(&Kind::Unsupported(UnsupportedKind::BehindSchema)) || error.code == crate::errors::FORMAT_UNSUPPORTED => error,
             _ => refused(&error),
         })?;
-    if catalog.top_digest().map_err(|error| refused(&error))? != pin.root {
+    if catalog.top_digest(pin.root_lsn).map_err(|error| refused(&error))? != pin.root {
         return Err(refused(&"the parent's root does not match the digest the fork pinned"));
     }
     let parent_meta = catalogs.open_image(&catalog)?.ok_or_else(|| refused(&"the parent's root records no head"))?;
@@ -272,7 +275,7 @@ async fn open_projected_birth(database: Uuid, fork: &crate::durable_roots::ForkR
     let tx_id = i64::try_from(fork.at).map(TxId).map_err(|_| refused("the fork position exceeds the transaction id range"))?;
     let owner = fork.catalog_owner();
     let mut catalog = BoundedCatalog::install(
-        fork.catalog_root(), catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache),
+        fork.catalog_root(), catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache), catalogs.head_codec(),
     ).await?;
     let mut meta = catalogs.open_image(&catalog)?.ok_or_else(|| refused("the fork root records no head"))?;
     let edge = ForkEdge { predecessor: database_id(fork.parent), through: Lsn(fork.at), evidence: fork.root };
@@ -372,6 +375,9 @@ pub async fn write_root(
 ) -> Result<(ObjectRef, BoundedCatalog)> {
     let sealed = catalog.with_sealed_sketches(store.as_ref()).await?;
     let delta = sealed.write_delta(since, through)?;
+    if sealed.requires_catalog_extension() {
+        delta.life_edges(sealed.head_codec())?;
+    }
     for (key, bytes) in delta.objects()? {
         store.put_unit(&UnitName::new(key)?, &FIXED, bytes).await?;
     }
@@ -420,7 +426,7 @@ mod tests {
         let head = empty(database, &catalogs);
         let base = catalogs.checkpoint(head.catalog(), &head.meta)?;
         let installed = head.catalog().with_head_image_with(&head.meta, &crate::BaseHead, &base_inventory())?;
-        assert_eq!(base.top_digest()?, installed.top_digest()?);
+        assert_eq!(base.top_digest(rtdb_value::coord::Lsn(0))?, installed.top_digest(rtdb_value::coord::Lsn(0))?);
 
         let placed = crate::history::test_head::admit_for_routing(&head.meta)?;
         let kind = Kind::Unsupported(UnsupportedKind::BehindSchema);

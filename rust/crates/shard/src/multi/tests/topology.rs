@@ -564,7 +564,7 @@ async fn restore_fork_and_dprime_install_home_prefix_anchors_at_home() {
     assert_home(&restored, Version(3));
     let (root, _) = write_root(&crate::PlacedHead::checkpoint_catalog(restored.catalog(), &restored.meta).unwrap(), home.catalog(), Lsn(3), &database.store).await.unwrap();
     let keys = restored.snapshot().lineage_keys().object_names().clone();
-    let installed = BoundedCatalog::install(root, Arc::clone(&database.store), keys, PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
+    let installed = BoundedCatalog::install(root, Arc::clone(&database.store), keys, PageCache::new(MemoryBudget::new(1 << 20)), &crate::PlacedHead).await.unwrap();
     assert!(installed.anchor_table().rows().contains_key(&unit));
 
     let placement = home.meta.shard_placement();
@@ -584,7 +584,7 @@ async fn restore_fork_and_dprime_install_home_prefix_anchors_at_home() {
         assert_home(&child, Version(2));
         let (root, _) = write_root(&crate::PlacedHead::checkpoint_catalog(child.catalog(), &child.meta).unwrap(), child.catalog(), Lsn(2), &database.store).await.unwrap();
         let keys = child.snapshot().lineage_keys().object_names().clone();
-        let installed = BoundedCatalog::install(root, Arc::clone(&database.store), keys, PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
+        let installed = BoundedCatalog::install(root, Arc::clone(&database.store), keys, PageCache::new(MemoryBudget::new(1 << 20)), &crate::PlacedHead).await.unwrap();
         assert!(installed.anchor_table().rows().contains_key(&unit));
         assert!(!installed.anchor_table().rows().contains_key(&numeric));
         assert!(child.meta.shard_placement().unit_scopes().anchor(&numeric).is_none());
@@ -602,9 +602,9 @@ async fn a_fork_child_s_catalog_at_one_shard_is_the_parent_s_image_byte_for_byte
     let listings = Vec::new();
     assert!(listings.is_empty(), "a database of one shard has no owner but home");
     let image = child_catalog(parent.head().catalog(), &listings, SpaceId([9; 32]), RootLsn(1)).await.unwrap().catalog;
-    assert_eq!(image.top_digest().unwrap(), parent.head().catalog().top_digest().unwrap(),
+    assert_eq!(image.top_digest(rtdb_value::coord::Lsn(0)).unwrap(), parent.head().catalog().top_digest(rtdb_value::coord::Lsn(0)).unwrap(),
         "N = 1: the child's catalog is the parent's image, byte for byte (R60 §8)");
-    assert!(!image.writes_masked_format().unwrap() && image.pending_merges().is_empty() && image.composed_merges().is_empty()
+    assert!(!image.requires_catalog_extension() && image.pending_merges().is_empty() && image.composed_merges().is_empty()
         && !image.holds_masked_files(), "N = 1: a never-placed child never composes or masks (R60 P1 §8, BYTES)");
     assert!(birth_owner_databases(&alone.home.placement()).is_empty(), "N = 1: a birth references no owner database (§6)");
 }

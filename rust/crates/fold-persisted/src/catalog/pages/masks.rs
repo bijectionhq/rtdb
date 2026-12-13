@@ -1,15 +1,4 @@
-//! The owned-cells masks and merges of a catalog (SHARD-v2 R60 P1 §5): the one persisted format that holds them.
-//!
-//! - A leaf's masks live in a **mask page** of their own, which the table page names beside the leaf page, after its
-//!   leaves and only where some leaf holds a mask ([`super::encode_table`]). A leaf page keeps its bytes, and a file's
-//!   lifetime (`WireLife`) never carries a mask, so a composition that masks home's files rewrites their mask pages and
-//!   table pages alone.
-//! - The merges a home catalog holds pending or composed, and how many files each table reads masked, follow the top
-//!   page's other parts ([`MaskedTail`]). A top page carries them only under [`super::PAGE_FORMAT_MASKED`], which it is
-//!   written in exactly when it holds a merge or a masked table: a binary that predates the format refuses the root, and a
-//!   collector that cannot read it aborts rather than deletes.
-//!
-//! A database never placed holds no mask and no merge, so it writes [`super::PAGE_FORMAT`]'s bytes as before.
+//! File visibility masks stored in leaf mask pages.
 
 use std::collections::BTreeMap;
 
@@ -40,53 +29,6 @@ pub(in crate::catalog) struct MergeImage {
 
 impl MergeImage {
     pub(in crate::catalog) fn is_empty(&self) -> bool { self.pending.is_empty() && self.composed.is_empty() }
-}
-
-/// What a [`super::PAGE_FORMAT_MASKED`] top page records after its other parts: the merges, and the count of masked files
-/// of each table by oid, every count nonzero.
-#[derive(Debug, Default, Serialize, Deserialize)]
-pub(super) struct MaskedTail {
-    pending: Vec<(u64, WireCells)>,
-    composed: Vec<(u64, u64)>,
-    masked: Vec<(u32, u64)>,
-}
-
-impl MaskedTail {
-    /// The tail of `merges` and of the tables' masked counts, `None` when it would record nothing: the top page is then
-    /// written in the format it had before masks.
-    pub(super) fn of(merges: &MergeImage, masked: Vec<(u32, u64)>) -> Option<Self> {
-        if merges.is_empty() && masked.is_empty() { return None; }
-        Some(Self {
-            pending: merges.pending.iter().map(|(place, moved)| (place.0, wire_cells(moved))).collect(),
-            composed: merges.composed.iter().map(|(place, at)| (place.0, at.0)).collect(),
-            masked,
-        })
-    }
-
-    /// The merges and masked counts this tail records, refused where it is not canonical.
-    pub(super) fn into_parts(self) -> Result<(MergeImage, Vec<(u32, u64)>)> {
-        let ordered = |versions: &mut dyn Iterator<Item = u64>| {
-            let versions: Vec<u64> = versions.collect();
-            versions.windows(2).all(|pair| pair[0] < pair[1])
-        };
-        if !ordered(&mut self.pending.iter().map(|(place, _)| *place)) || !ordered(&mut self.composed.iter().map(|(place, _)| *place))
-            || !self.masked.windows(2).all(|pair| pair[0].0 < pair[1].0) || self.masked.iter().any(|(_, count)| *count == 0)
-            || (self.pending.is_empty() && self.composed.is_empty() && self.masked.is_empty())
-        {
-            return Err(corrupt("A masked top page's merges are malformed"));
-        }
-        let mut merges = MergeImage::default();
-        for (place, moved) in self.pending {
-            let moved = cells_of(moved)?;
-            if moved.is_empty() { return Err(corrupt("A pending merge moves no cell")); }
-            merges.pending.insert(Version(place), moved);
-        }
-        merges.composed = self.composed.into_iter().map(|(place, at)| (Version(place), Version(at))).collect();
-        if merges.pending.keys().any(|place| merges.composed.contains_key(place)) {
-            return Err(corrupt("A merge is both pending and composed"));
-        }
-        Ok((merges, self.masked))
-    }
 }
 
 /// One masked live file of a leaf, as its mask page stores it.

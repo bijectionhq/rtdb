@@ -709,7 +709,7 @@ async fn sketched(db: &WriterHandle) -> bool {
 async fn image_digest(db: &WriterHandle) -> [u8; 32] {
     let head = db.applied_head().await.unwrap();
     head.catalog().with_head_image_with(&head.meta, &rtdb_fold_persisted::BaseHead,
-        &rtdb_fold_persisted::catalog::roots::base_inventory()).unwrap().top_digest().unwrap()
+        &rtdb_fold_persisted::catalog::roots::base_inventory()).unwrap().top_digest(rtdb_value::coord::Lsn(0)).unwrap()
 }
 
 #[tokio::test]

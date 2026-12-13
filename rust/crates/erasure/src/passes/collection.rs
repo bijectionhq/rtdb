@@ -360,17 +360,17 @@ where F: Future<Output = Result<bool>> + Send,
 {
     for DbRoot { db, root } in roots {
         let names = storage.object_names(*db).await?;
-        let pages = reachable_pages(*root, storage.store().clone(), names.clone(), Arc::clone(cache));
+        let pages = reachable_pages(*root, storage.store().clone(), names.clone(), Arc::clone(cache), storage.head_codec());
         futures::pin_mut!(pages);
         while let Some(key) = pages.next().await {
             if !visit(key?).await? { return Ok(false); }
         }
         if !historical {
-            if !BoundedCatalog::visit_staging_objects(*root, storage.store().clone(), names.clone(), cache, &mut visit).await? {
+            if !BoundedCatalog::visit_staging_objects(*root, storage.store().clone(), names.clone(), cache, storage.head_codec(), &mut visit).await? {
                 return Ok(false);
             }
         }
-        let files = BoundedCatalog::reachable_files(*root, storage.store().clone(), names, Arc::clone(cache));
+        let files = BoundedCatalog::reachable_files(*root, storage.store().clone(), names, Arc::clone(cache), storage.head_codec());
         futures::pin_mut!(files);
         while let Some(descriptor) = files.next().await {
             let descriptor = descriptor?;
@@ -610,7 +610,7 @@ impl<'a> BranchProbes<'a> {
     async fn pages(&self, root: CatalogRoot) -> Result<impl futures::Stream<Item = Result<ObjectKey>> + Send + 'static> {
         let storage = self.storage;
         Ok(reachable_index_pages(root_ref(root.0, rtdb_value::coord::Lsn(root.1), root.2), storage.store().clone(),
-            storage.object_names(root.0).await?, Arc::clone(&self.cache)))
+            storage.object_names(root.0).await?, Arc::clone(&self.cache), storage.head_codec()))
     }
 
     async fn catalog_matches(&self, (owner, through, digest): CatalogRoot, historical: bool, matches: impl Fn(&ObjectKey) -> bool + Send + Sync) -> Result<bool> {

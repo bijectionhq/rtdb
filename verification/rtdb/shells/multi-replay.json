@@ -39,7 +39,7 @@
         "rust/crates/fold-persisted/src/catalog/roots.rs"
       ],
       "require": {
-        "open checks the published catalog and fold digests after installation": "(?s)fn open\\(root: ObjectRef, root_publish: &RootPublish.*?HeadState::install_with\\(.*?\\|catalog\\| catalogs\\.open_image\\(catalog\\)\\).*?if head\\.catalog\\(\\)\\.top_digest\\(\\)\\.map_err\\(\\|error\\| refused\\(&error\\)\\)\\? != root_publish\\.root\\s*\\|\\| head\\.catalog\\(\\)\\.fold_digest\\(\\)\\.map_err\\(\\|error\\| refused\\(&error\\)\\)\\? != root_publish\\.fold\\s*\\{\\s*return Err",
+        "open checks the published catalog and fold digests after installation": "(?s)fn open\\(root: ObjectRef, root_publish: &RootPublish.*?HeadState::install_with\\(.*?\\|catalog\\| catalogs\\.open_image\\(catalog\\)\\).*?if head\\.catalog\\(\\)\\.top_digest\\(root_publish\\.through\\)\\.map_err\\(\\|error\\| refused\\(&error\\)\\)\\? != root_publish\\.root\\s*\\|\\| head\\.catalog\\(\\)\\.fold_digest\\(root_publish\\.through\\)\\.map_err\\(\\|error\\| refused\\(&error\\)\\)\\? != root_publish\\.fold\\s*\\{\\s*return Err",
         "root metadata stops at the position its publication covers": "if !root_publish\\.covers_version\\(head\\.meta\\.head\\(\\)\\.basis\\.version\\(\\)\\) \\{\\s*return Err\\(refused\\(&\"the installed fold metadata runs past the position its root covers\"\\)\\);\\s*\\}\\s*Ok\\(catalogs\\.following\\(head\\)\\)"
       }
     },
@@ -49,7 +49,7 @@
       ],
       "require": {
         "catalog install resolves the exact published root through the shared cache": "cache\\.installed_image\\(\\&store,\\s+PageRef\\s+\\{\\s+name:\\s+root\\.name,\\s+digest:\\s+root\\.digest\\s+\\}\\)\\.await\\?",
-        "a root cache miss opens the exact published root through the checked top reader": "(?s)fn read\\(store: \\&PageStore, root: PageRef\\).*?let \\(mut top, mut weight\\) = store\\.read_top\\(root\\)\\.await\\?;"
+        "a root cache miss opens the exact published root through the checked top reader": "(?s)fn checked_top\\(&self, root: PageRef\\).*?let \\(top, mut weight\\) = self\\.read_top\\(root\\)\\.await\\?;.*?fn read\\(store: \\&PageStore, root: PageRef\\).*?store\\.checked_top\\(root\\)\\.await\\?;"
       }
     },
     {
@@ -67,7 +67,7 @@
         "rust/crates/fold-persisted/src/catalog/pages/codec.rs"
       ],
       "require": {
-        "the verified top matches its physical catalog space and top-page name": "fn decode_top_at\\(bytes: &\\[u8\\], root: PageRef\\).*?\\{\\s*let top = decode_top\\(bytes\\)\\?;\\s*if !is_top\\(&root\\.name\\) \\|\\| !known_format\\(top\\.format\\) \\|\\| top\\.database_id != root\\.name\\.space\\.bytes\\(\\) \\{",
+        "the verified top matches its physical catalog space and top-page name": "fn decode_top_at\\(bytes: &\\[u8\\], root: PageRef\\).*?\\{\\s*let top = decode_top\\(bytes\\)\\?;\\s*if !is_top\\(&root\\.name\\) \\|\\| top\\.database_id != root\\.name\\.space\\.bytes\\(\\) \\{",
         "publication deltas check their top's digest and physical scope before walking its dependencies": "fn delta_top\\([^\\n]*\\{\\s*delta_bytes\\(pages, page\\)\\?\\.map\\(\\|bytes\\| decode_top_at\\(bytes, page\\)\\)\\.transpose\\(\\)"
       }
     },
@@ -76,7 +76,9 @@
         "rust/crates/fold-persisted/src/catalog/pages/root.rs"
       ],
       "require": {
-        "checkpoint opening selects the installed placed interpreter from admitted schema families only": "let Some\\(snapshots\\) = self\\.head_sections\\(\\)\\? else \\{ return Ok\\(None\\) \\};[\\s\\S]*?let admitted = IndexHead::checkpoint_admissions\\(&snapshots, inventory\\)\\?;\\s*let extension = if crate::catalog::placed\\(admitted\\.schemas\\(\\)\\) \\{ extension \\} else \\{ &crate::BaseHead \\};\\s*let mut head = extension\\.open\\(&snapshots, inventory, frontier\\)\\?;"
+        "checkpoint opening selects the installed placed interpreter from admitted schema families only": "let Some\\(snapshots\\) = self\\.head_sections\\(\\)\\? else \\{ return Ok\\(None\\) \\};[\\s\\S]*?let admitted = IndexHead::checkpoint_admissions\\(&snapshots, inventory\\)\\?;\\s*let extension = if crate::catalog::placed\\(admitted\\.schemas\\(\\)\\) \\{ extension \\} else \\{ &crate::BaseHead \\};\\s*let mut head = extension\\.open\\(&snapshots, inventory, frontier\\)\\?;",
+        "the authenticated admission selects the catalog reference interpreter": "let \\(top, mut weight\\) = self\\.read_top\\(root\\)\\.await\\?;[\\s\\S]*?let sections = head_sections\\(&head, &schema_page\\)\\?;[\\s\\S]*?crate::catalog::placed\\(admission\\.schemas\\(\\)\\)[\\s\\S]*?open_catalog_refs\\(self\\.codec, scope, top\\.extension_refs\\.as_deref\\(\\), placed_admission\\)\\?;",
+        "the required section and admission must agree before the placed codec opens it": "\\(false, None\\) => Ok\\(CatalogRefs::default\\(\\)\\),\\s*\\(true, None\\) => Err\\(retired_layout\\(\\)\\),\\s*\\(false, Some\\(_\\)\\) => Err\\(corrupt\\([^\\n]*\\),\\s*\\(true, Some\\(bytes\\)\\) => codec\\.catalog_extension\\(\\)\\.ok_or_else\\(required_extension\\)\\?\\.open\\(scope, bytes\\)"
       }
     },
     {

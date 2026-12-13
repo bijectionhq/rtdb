@@ -67,7 +67,7 @@ async fn a_replayed_fork_pin_holds_the_authenticated_version_instead_of_its_root
     publication.keys.publish().await.unwrap();
     let publish = rtdb_fold_persisted::catalog::publish::RootPublish {
         frontier: version, through: physical, root: root.digest, codec: crate::flush::CATALOG_CODEC,
-        chain: [0; 32], fold: image.fold_digest().unwrap(), t_through: receipt.system_time,
+        chain: [0; 32], fold: image.fold_digest(physical).unwrap(), t_through: receipt.system_time,
         reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
     };
     writer.flush_read().put_root_object(writer.authority().unwrap(), publish, 0).await.unwrap();

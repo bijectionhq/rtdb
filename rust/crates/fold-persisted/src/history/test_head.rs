@@ -140,6 +140,8 @@ impl HeadArm for TestRouting {
 pub struct TestRoutingCodec;
 
 impl crate::HeadExtension for TestRoutingCodec {
+    fn catalog_extension(&self) -> Option<&'static dyn crate::catalog::CatalogExtension> { Some(&TestCatalogCodec) }
+
     fn decisions<'a>(&self, arm: &'a PlacedArm) -> &'a dyn HeadDecisions {
         arm.downcast_ref::<TestRouting>().map_or(&crate::BaseHead as &dyn HeadDecisions, |routing| routing)
     }
@@ -171,5 +173,85 @@ impl crate::HeadExtension for TestRoutingCodec {
 
     fn merge_finished(&self, head: &DbHead, place: Version) -> bool {
         TestRouting::of(head).finished_merge == Some(place)
+    }
+}
+
+struct TestCatalogCodec;
+
+type TestReference = ([u8; 32], u64, [u8; 32]);
+type TestRange = Option<(u64, Option<u64>)>;
+type TestListing = (u32, Vec<TestRange>, TestReference, u64, u64);
+type TestMasks = std::collections::BTreeMap<u32, (u64, std::collections::BTreeMap<Vec<u8>, TestReference>)>;
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct TestCatalog {
+    scope: ([u8; 32], [u8; 32], u64, u64),
+    places: Option<Vec<TestRange>>,
+    roots: Vec<TestListing>,
+    pending: std::collections::BTreeMap<Version, rtdb_value::cell::CellMask>,
+    composed: std::collections::BTreeMap<Version, Version>,
+    masks: TestMasks,
+}
+
+fn test_scope(scope: crate::catalog::CatalogScope) -> ([u8; 32], [u8; 32], u64, u64) {
+    (scope.space.0, scope.version_line.0, scope.through.0, scope.frontier.0)
+}
+
+fn test_ref(root: rtdb_value::object::ObjectRef) -> TestReference {
+    (root.name.space.bytes(), root.name.seq, root.digest)
+}
+
+fn from_test_ref((space, seq, digest): TestReference) -> rtdb_value::object::ObjectRef {
+    use rtdb_value::object::{ObjectName, ObjectRef, ObjectSpace};
+    ObjectRef { name: ObjectName { space: ObjectSpace::from_bytes(space), seq }, digest }
+}
+
+fn test_ranges(places: &[PlaceRange]) -> Vec<TestRange> {
+    places.iter().map(|place| place.cell_bounds().map(|(start, end)| (start, u64::try_from(end).ok()))).collect()
+}
+
+fn from_test_ranges(places: Vec<TestRange>) -> Vec<PlaceRange> {
+    places.into_iter().map(|place| match place {
+        Some((start, end)) => PlaceRange::of_cells(start, end.map_or(1 << 64, u128::from)),
+        None => PlaceRange::Home,
+    }).collect()
+}
+
+impl crate::catalog::CatalogExtension for TestCatalogCodec {
+    fn encode(&self, scope: crate::catalog::CatalogScope, refs: &crate::catalog::CatalogRefs) -> Result<bytes::Bytes> {
+        let wire = TestCatalog {
+            scope: test_scope(scope),
+            places: refs.places.as_deref().map(test_ranges),
+            roots: refs.roots.iter().map(|root| (root.shard.0, test_ranges(&root.places), test_ref(root.root), root.frontier.0, root.through.0)).collect(),
+            pending: refs.pending.clone(),
+            composed: refs.composed.clone(),
+            masks: refs.masks.iter().map(|(&oid, masks)| (oid, (masks.count,
+                masks.pages.iter().map(|(prefix, &reference)| (prefix.clone(), test_ref(reference))).collect(),
+            ))).collect(),
+        };
+        Ok(bytes::Bytes::from(bincode::serialize(&wire).unwrap()))
+    }
+
+    fn open(&self, scope: crate::catalog::CatalogScope, bytes: &[u8]) -> Result<crate::catalog::CatalogRefs> {
+        use crate::catalog::{CatalogMasks, CatalogRefs, ShardRoot};
+        use rtdb_value::coord::Lsn;
+        let wire: TestCatalog = bincode::deserialize(bytes).map_err(|error| {
+            rtdb_value::error::Anomaly::from_code(crate::errors::CORRUPT_PAGE, error.to_string())
+        })?;
+        if wire.scope != test_scope(scope) {
+            return Err(rtdb_value::error::Anomaly::from_code(crate::errors::CORRUPT_PAGE, "The fixture names another root"));
+        }
+        Ok(CatalogRefs {
+            places: wire.places.map(from_test_ranges),
+            roots: wire.roots.into_iter().map(|(shard, places, root, frontier, through)| ShardRoot {
+                shard: ShardId(shard), places: from_test_ranges(places), root: from_test_ref(root),
+                frontier: Version(frontier), through: Lsn(through),
+            }).collect(),
+            pending: wire.pending,
+            composed: wire.composed,
+            masks: wire.masks.into_iter().map(|(oid, (count, masks))| (oid, CatalogMasks {
+                count, pages: masks.into_iter().map(|(prefix, page)| (prefix, from_test_ref(page))).collect(),
+            })).collect(),
+        })
     }
 }

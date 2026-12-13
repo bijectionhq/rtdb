@@ -7,7 +7,9 @@ pub(super) struct WireRef { pub(super) database_id: Digest, pub(super) seq: u64,
 
 impl WireRef {
     pub(super) fn of(page: PageRef) -> Self { Self { database_id: page.name.space.bytes(), seq: page.name.seq, digest: page.digest } }
-    pub(super) fn into_ref(self) -> PageRef {
+    pub(super) fn into_ref(self) -> PageRef { self.to_ref() }
+
+    pub(super) fn to_ref(&self) -> PageRef {
         PageRef { name: ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes(self.database_id), seq: self.seq }, digest: self.digest }
     }
 }
@@ -36,20 +38,51 @@ pub(super) struct TopPage {
     /// anchors a unit, so a database never placed writes the bytes it wrote before.
     #[serde(skip)]
     pub(super) anchors: Option<WireRef>,
-    /// The merges and masked counts of a [`PAGE_FORMAT_MASKED`] page (SHARD-v2 R60 P1 §5), present exactly in that format.
     #[serde(skip)]
-    pub(super) masked: Option<MaskedTail>,
+    pub(super) extension_refs: Option<Bytes>,
+}
+
+/// Legacy format 27 always writes both absent flags when it writes a tail.
+#[derive(Default, Serialize, Deserialize)]
+pub(super) struct TopTail {
+    pub(super) frontier: Option<u64>,
+    retired_places: Option<()>,
+    retired_roots: Option<()>,
+}
+
+impl TopTail {
+    pub(super) fn with_frontier(frontier: Option<Version>) -> Self {
+        Self { frontier: frontier.map(|version| version.0), ..Self::default() }
+    }
+
+    pub(super) fn is_empty(&self) -> bool { self.frontier.is_none() }
 }
 
 impl TopPage {
-    /// Projects the authenticated top into the references needed by the page walk and delta graph.
-    pub(super) fn dependencies(mut self) -> Result<TopDependencies> {
-        let roots = self.shard_roots()?.into_iter().map(|listed| listed.root).collect();
+    pub(super) fn scope(&self, through: Lsn) -> super::super::CatalogScope {
+        super::super::CatalogScope {
+            space: SpaceId(self.database_id),
+            version_line: SpaceId(self.version_line),
+            through,
+            frontier: Version(self.tail.frontier.unwrap_or(self.at)),
+        }
+    }
+
+    pub(super) fn require_mask_tables(&self, masks: &BTreeMap<u32, super::super::CatalogMasks>) -> Result<()> {
+        let oids: BTreeSet<_> = self.tables.iter().map(|table| table.oid).collect();
+        if oids.len() != self.tables.len() || masks.keys().any(|oid| !oids.contains(oid)) {
+            return Err(corrupt("The catalog repeats a table or names masks for an absent table"));
+        }
+        Ok(())
+    }
+
+    /// The checked neutral references needed for the page and delta walks.
+    pub(super) fn dependencies(self, roots: Vec<ObjectRef>) -> TopDependencies {
         let meta = match self.head {
             TopMeta::Inline(_) => Vec::new(),
             TopMeta::Paged(pages) => pages.into_iter().map(WireRef::into_ref).collect(),
         };
-        Ok(TopDependencies {
+        TopDependencies {
             roots,
             meta,
             census: self.census.map(WireRef::into_ref),
@@ -57,23 +90,8 @@ impl TopPage {
             stats: self.stats.map(WireRef::into_ref),
             anchors: self.anchors.map(WireRef::into_ref),
             sketches: self.sketches.into_iter().map(|sketch| sketch.page.into_ref()).collect(),
-            tables: self.tables.into_iter().map(|table| table.page.into_ref()).collect(),
-        })
-    }
-
-    /// The shard roots home's root lists, in shard order.
-    pub(super) fn shard_roots(&mut self) -> Result<Vec<ShardRoot>> {
-        let roots: Vec<ShardRoot> = self.tail.shards.take().unwrap_or_default().into_iter()
-            .map(WireShardRoot::into_root).collect::<Result<_>>()?;
-        if !roots.windows(2).all(|pair| pair[0].shard < pair[1].shard) {
-            return Err(corrupt("The root of roots lists its shards out of order or twice"));
+            tables: self.tables.into_iter().map(|table| (table.oid, table.page.into_ref())).collect(),
         }
-        Ok(roots)
-    }
-
-    /// The places the page's shard owns, `None` for all of them.
-    pub(super) fn places(&mut self) -> Result<Option<Vec<rtdb_format::log_record::shard::PlaceRange>>> {
-        self.tail.places.take().map(|places| places.into_iter().map(WirePlace::into_range).collect::<Result<Vec<_>>>()).transpose()
     }
 }
 
@@ -85,7 +103,7 @@ pub(super) struct TopDependencies {
     pub(super) stats: Option<PageRef>,
     pub(super) anchors: Option<PageRef>,
     pub(super) sketches: Vec<PageRef>,
-    pub(super) tables: Vec<PageRef>,
+    pub(super) tables: Vec<(u32, PageRef)>,
 }
 
 /// The catalog's name-bearing page: each table's oid with its name, slug and column types, and the head's register
@@ -153,43 +171,39 @@ pub(super) enum TopMeta { Inline(Vec<u8>), Paged(Vec<WireRef>) }
 #[derive(Serialize, Deserialize)]
 pub(super) struct MetaPage { pub(super) bytes: Vec<u8> }
 
-/// A table page: its leaf pages by IID partition prefix, then, only where some leaf masks a file, the mask page of each
-/// such leaf by the same prefix (SHARD-v2 R60 P1 §5), so a table no merge composed keeps the bytes it had before masks.
+/// A table page contains its leaf references in prefix order.
 #[derive(Serialize, Deserialize)]
 pub(super) struct TablePage {
     pub(super) leaves: Vec<(Vec<u8>, WireRef)>,
-    #[serde(skip)]
-    pub(super) masks: Vec<(Vec<u8>, WireRef)>,
 }
 
 impl TablePage {
-    pub(super) fn of(leaves: &OrdMap<Vec<u8>, PageRef>, masks: &OrdMap<Vec<u8>, PageRef>) -> Self {
-        let wire = |pages: &OrdMap<Vec<u8>, PageRef>| pages.iter().map(|(prefix, page)| (prefix.clone(), WireRef::of(*page))).collect();
-        Self { leaves: wire(leaves), masks: wire(masks) }
+    pub(super) fn of(leaves: &OrdMap<Vec<u8>, PageRef>) -> Self {
+        Self { leaves: leaves.iter().map(|(prefix, page)| (prefix.clone(), WireRef::of(*page))).collect() }
+    }
+
+    pub(super) fn require_masks(&self, masks: &BTreeMap<Vec<u8>, ObjectRef>) -> Result<()> {
+        for prefix in masks.keys() {
+            if self.leaves.binary_search_by(|(leaf, _)| leaf.cmp(prefix)).is_err() {
+                return Err(corrupt("A catalog mask names a prefix absent from its table page"));
+            }
+        }
+        Ok(())
     }
 }
 
-/// A table page's bytes: its leaves, then its mask pages only where it names one.
 pub(super) fn encode_table(page: &TablePage) -> Bytes {
-    let mut bytes = bincode::serialize(page).expect("catalog pages are plain data and always encode");
-    if !page.masks.is_empty() {
-        bincode::serialize_into(&mut bytes, &page.masks).expect("catalog pages are plain data and always encode");
-    }
-    Bytes::from(bytes)
+    Bytes::from(bincode::serialize(page).expect("catalog pages are plain data and always encode"))
 }
 
-/// The table page [`encode_table`] wrote: mask pages, where present, each of a leaf the page names, in prefix order.
 pub(super) fn decode_table(bytes: &[u8]) -> Result<TablePage> {
     let mut rest = bytes;
-    let mut page: TablePage = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
+    let page: TablePage = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
     if !rest.is_empty() {
-        page.masks = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
-        let leaves: BTreeSet<&Vec<u8>> = page.leaves.iter().map(|(prefix, _)| prefix).collect();
-        if !rest.is_empty() || page.masks.is_empty() || !page.masks.windows(2).all(|pair| pair[0].0 < pair[1].0)
-            || page.masks.iter().any(|(prefix, _)| !leaves.contains(prefix))
-        {
-            return Err(corrupt("A table page's mask pages are malformed"));
-        }
+        return Err(super::super::extension::retired_layout());
+    }
+    if !page.leaves.windows(2).all(|pair| pair[0].0 < pair[1].0) {
+        return Err(corrupt("A table page's leaf prefixes are not in canonical order"));
     }
     Ok(page)
 }
@@ -288,7 +302,7 @@ pub(super) fn delta_top(pages: &BTreeMap<ObjectName, &Bytes>, page: PageRef) -> 
 /// Interprets a digest-checked top page in the physical catalog scope that names it.
 pub(super) fn decode_top_at(bytes: &[u8], root: PageRef) -> Result<TopPage> {
     let top = decode_top(bytes)?;
-    if !is_top(&root.name) || !known_format(top.format) || top.database_id != root.name.space.bytes() {
+    if !is_top(&root.name) || top.database_id != root.name.space.bytes() {
         return Err(corrupt("The catalog root belongs to another database id or page format"));
     }
     Ok(top)
@@ -308,12 +322,11 @@ pub(super) fn decode<T: for<'de> Deserialize<'de>>(bytes: &[u8]) -> Result<T> {
 pub(super) fn encode_top(page: &TopPage) -> Result<Bytes> {
     let fault = |error: bincode::Error| Anomaly::from_code(crate::errors::PAGE_ENCODE, error.to_string());
     let mut bytes = bincode::serialize(page).map_err(fault)?;
-    // A masked page writes every part, whatever it records, then its merges (SHARD-v2 R60 P1 §5).
-    if let Some(masked) = &page.masked {
-        bincode::serialize_into(&mut bytes, &page.tail).map_err(fault)?;
+    if let Some(refs) = &page.extension_refs {
+        bincode::serialize_into(&mut bytes, &page.tail.frontier).map_err(fault)?;
         bincode::serialize_into(&mut bytes, &page.pruning_frontiers).map_err(fault)?;
         bincode::serialize_into(&mut bytes, &page.anchors).map_err(fault)?;
-        bincode::serialize_into(&mut bytes, masked).map_err(fault)?;
+        bincode::serialize_into(&mut bytes, refs.as_ref()).map_err(fault)?;
         return Ok(Bytes::from(bytes));
     }
     if !page.tail.is_empty() || !page.pruning_frontiers.is_empty() || page.anchors.is_some() {
@@ -332,26 +345,33 @@ pub(super) fn encode_top(page: &TopPage) -> Result<Bytes> {
 /// frontiers, that record nothing and that nothing follows are not canonical.
 pub(super) fn decode_top(bytes: &[u8]) -> Result<TopPage> {
     let mut rest = bytes;
+    let format: u32 = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
+    if format == RETIRED_MASKED_FORMAT {
+        return Err(super::super::extension::retired_layout());
+    }
+    if !matches!(format, PAGE_FORMAT | PAGE_FORMAT_EXTENSION) {
+        return Err(Anomaly::from_code(crate::errors::FORMAT_UNSUPPORTED, "The catalog uses an unsupported top page format"));
+    }
+    let mut rest = bytes;
     let mut page: TopPage = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
-    if page.format == PAGE_FORMAT_MASKED {
-        page.tail = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
+    if format == PAGE_FORMAT_EXTENSION {
+        page.tail.frontier = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
         page.pruning_frontiers = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
         page.anchors = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
-        page.masked = Some(bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?);
-        if !rest.is_empty() || page.tail.places.as_ref().is_some_and(Vec::is_empty) || page.tail.shards.as_ref().is_some_and(Vec::is_empty)
+        let length: u64 = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
+        if rest.is_empty() || u64::try_from(rest.len()).ok() != Some(length)
             || !page.pruning_frontiers.windows(2).all(|pair| pair[0].0 < pair[1].0)
         {
-            return Err(corrupt("A masked top page is malformed"));
+            return Err(corrupt("The catalog extension has invalid framing"));
         }
+        page.extension_refs = Some(Bytes::copy_from_slice(rest));
         return Ok(page);
     }
-    if page.format != PAGE_FORMAT {
-        return Err(corrupt("The catalog root uses a retired page format"));
-    }
     if !rest.is_empty() {
-        page.tail = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
-        if page.tail.places.as_ref().is_some_and(Vec::is_empty) || page.tail.shards.as_ref().is_some_and(Vec::is_empty) {
-            return Err(corrupt("A top page's tail is malformed"));
+        page.tail.frontier = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
+        for _ in 0..2 {
+            let retired: Option<()> = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
+            if retired.is_some() { return Err(super::super::extension::retired_layout()); }
         }
         if rest.is_empty() {
             if page.tail.is_empty() { return Err(corrupt("An empty top-page tail is not canonical")); }

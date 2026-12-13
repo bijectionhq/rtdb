@@ -23,7 +23,9 @@ pub struct ErasureCatalogRoot {
     pub through: Lsn,
 }
 
-pub trait HeadExtension: Send + Sync {
+pub trait HeadExtension: std::any::Any + Send + Sync {
+    fn catalog_extension(&self) -> Option<&'static dyn crate::catalog::CatalogExtension> { None }
+
     fn decisions<'a>(&self, _arm: &'a PlacedArm) -> &'a dyn HeadDecisions { &BaseHead }
 
     /// The ownership generation of the opaque register, when this extension has established one.

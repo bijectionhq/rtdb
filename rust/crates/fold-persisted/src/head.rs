@@ -152,14 +152,17 @@ impl HeadState {
 
     /// The head of a published image: the catalog installed from `root`, the head its register snapshots record, and `live`.
     pub async fn install(root: ObjectRef, store: &Arc<UnitStore>, cache: Arc<PageCache>, live: LiveIndex, lineage_keys: LineageKeys) -> Result<Self> {
-        Self::install_with(root, store, cache, live, lineage_keys, BoundedCatalog::head_image).await
+        Self::install_with(root, store, cache, live, lineage_keys, &crate::BaseHead, |catalog| {
+            catalog.head_image_with(&crate::BaseHead, &crate::catalog::roots::base_inventory())
+        }).await
     }
 
     pub(crate) async fn install_with(
         root: ObjectRef, store: &Arc<UnitStore>, cache: Arc<PageCache>, live: LiveIndex, lineage_keys: LineageKeys,
+        codec: &'static dyn crate::HeadExtension,
         open_head: impl FnOnce(&BoundedCatalog) -> Result<Option<DbHead>>,
     ) -> Result<Self> {
-        let catalog = BoundedCatalog::install(root, store.clone(), lineage_keys.object_names().clone(), cache).await?;
+        let catalog = BoundedCatalog::install(root, store.clone(), lineage_keys.object_names().clone(), cache, codec).await?;
         let meta = open_head(&catalog)?
             .ok_or_else(|| Anomaly::from_code(crate::errors::HEAD_INSTALL, "The catalog root records no head"))?;
         let view = TrieCatalog::default().with_cataloged_retirements(catalog.retired_tables());
@@ -1018,11 +1021,11 @@ mod tests {
 
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let (_, both) = flushed_head(&store);
-        let before = both.catalog().with_sealed_sketches(store.as_ref()).await.unwrap().top_digest().unwrap();
+        let before = both.catalog().with_sealed_sketches(store.as_ref()).await.unwrap().top_digest(rtdb_value::coord::Lsn(0)).unwrap();
         let event = flush(docs(), 2, 10);
         let verdict = both.apply_catalog_event(Version(5), &event).await.unwrap();
         assert!(matches!(verdict, CatalogApplyOutcome::Unchanged(CatalogRefusal(Decision::AlreadyApplied))));
-        assert_eq!(both.catalog().with_sealed_sketches(store.as_ref()).await.unwrap().top_digest().unwrap(), before);
+        assert_eq!(both.catalog().with_sealed_sketches(store.as_ref()).await.unwrap().top_digest(rtdb_value::coord::Lsn(0)).unwrap(), before);
         assert_eq!(both.catalog().at(), Version(4));
         assert_eq!(both.snapshot().trie_entries(&docs()).len(), 1);
     }
@@ -1143,8 +1146,8 @@ mod tests {
         };
         assert!(!sketches(&applied).is_empty());
         assert_eq!(sketches(&replayed), sketches(&applied));
-        assert_eq!(replayed.catalog().with_sealed_sketches(store.as_ref()).await.unwrap().top_digest().unwrap(),
-            applied.catalog().with_sealed_sketches(store.as_ref()).await.unwrap().top_digest().unwrap());
+        assert_eq!(replayed.catalog().with_sealed_sketches(store.as_ref()).await.unwrap().top_digest(rtdb_value::coord::Lsn(0)).unwrap(),
+            applied.catalog().with_sealed_sketches(store.as_ref()).await.unwrap().top_digest(rtdb_value::coord::Lsn(0)).unwrap());
 
         media.retire(&key).await.unwrap();
         replayed.make_event_resident(&rewrite).await
@@ -1289,7 +1292,14 @@ mod tests {
         assert_eq!(after_taint.meta.census_fold().moment_time(), Timestamp(35_000));
         assert!(after_taint.catalog().merge_composed(Version(4)));
         let again = after_taint.composed(Version(4), Version(7), &giver_tainted).await.unwrap();
-        assert_eq!(again.catalog().top_digest().unwrap(), after_taint.catalog().top_digest().unwrap(), "a composed merge folds once");
+        let checkpoint = |head: &HeadState| {
+            use crate::history::test_head::{TestRoutingCodec, admit_for_routing};
+            let codec: &'static dyn crate::HeadExtension = &TestRoutingCodec;
+            let meta = admit_for_routing(&head.meta).unwrap();
+            head.catalog().with_head_image_with(&meta, codec, &codec.inventory().unwrap()).unwrap()
+                .top_digest(rtdb_value::coord::Lsn(5)).unwrap()
+        };
+        assert_eq!(checkpoint(&again), checkpoint(&after_taint), "a composed merge folds once");
 
         let (_, giver_flushed) = flushed_head(&store);
         let renamed = Arc::new(giver_flushed.catalog().with_catalog_id(SpaceId([4; 32])));

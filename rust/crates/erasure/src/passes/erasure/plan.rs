@@ -391,7 +391,7 @@ impl<'a> ErasePlan<'a> {
             if seen.contains(&database) || members.iter().any(|member| member.database == database) { continue; }
             // The shard's catalog is published under home's keys and read through home's successors, as home's flush
             // wrote it; its chain is home's, then home's own, so the erase of any database of home's family reaches it.
-            let catalog = BoundedCatalog::install(root, store.clone(), self.storage.object_names(home.database).await?, Arc::clone(&cache)).await?;
+            let catalog = BoundedCatalog::install(root, store.clone(), self.storage.object_names(home.database).await?, Arc::clone(&cache), self.storage.head_codec()).await?;
             let chain: Vec<Uuid> = std::iter::once(home.database).chain(home.chain.iter().copied()).collect();
             let successors = LineageSuccessors::resolved(Arc::clone(store), self.storage.units().clone(), home.database, &home.chain);
             let catalog = catalog.with_successors(Arc::new(successors));
@@ -408,7 +408,7 @@ impl<'a> ErasePlan<'a> {
             Some(ColdRoot::Fork(fork)) => (fork.catalog_root(), Lsn(fork.at), (fork.catalog_owner() == fork.parent).then_some(fork.parent)),
             Some(ColdRoot::Empty { .. }) | None => return Ok(None),
         };
-        let catalog = BoundedCatalog::install(root, store.clone(), self.storage.object_names(database).await?, cache).await?;
+        let catalog = BoundedCatalog::install(root, store.clone(), self.storage.object_names(database).await?, cache, self.storage.head_codec()).await?;
         let recorded: Vec<Uuid> = self.storage.open_head(&catalog)?.map(|meta| meta.ancestors().iter()
             .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect()).unwrap_or_default();
         let ancestors: Vec<_> = born_of.into_iter().chain(recorded).collect();
@@ -442,7 +442,7 @@ impl<'a> ErasePlan<'a> {
         let published = self.retained_roots(member.database).await?;
         for root in birth.iter().map(|birth| birth.fork().catalog_root()).chain(published) {
             if root == member.root { continue; }
-            let installed = BoundedCatalog::install(root, self.storage.store().clone(), self.storage.object_names(member.database).await?, Arc::clone(&cache)).await?;
+            let installed = BoundedCatalog::install(root, self.storage.store().clone(), self.storage.object_names(member.database).await?, Arc::clone(&cache), self.storage.head_codec()).await?;
             let successors = Arc::new(LineageSuccessors::resolved(Arc::clone(self.storage.store()), self.storage.units().clone(), member.database, &member.chain));
             catalogs.push(Arc::new(installed.with_successors(successors)));
         }

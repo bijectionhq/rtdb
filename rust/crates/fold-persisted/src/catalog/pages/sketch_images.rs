@@ -12,7 +12,7 @@ use rtdb_blob::key::ObjectKey;
 use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp}, rtdb_value::object::{ObjectName, ObjectRef, ObjectSpace}};
 use serde::{Deserialize, Serialize};
 
-use super::{BoundedCatalog, PageRef, PageStore, RootImage, WireRef, corrupt, decode, decode_top, encode, page_key};
+use super::{BoundedCatalog, PageRef, PageStore, RootImage, WireRef, corrupt, decode, encode, page_key};
 use crate::catalog::TableCatalog;
 
 /// One table's sketch page as this replica holds it.
@@ -183,7 +183,7 @@ impl SketchImages {
     /// sketches each adopted page holds, by oid.
     async fn adopted(&self, store: &PageStore, root: ObjectRef)
         -> Result<(Self, Vec<(u32, BTreeMap<String, Vec<u8>>)>)> {
-        let top = decode_top(&store.fetch(PageRef { name: root.name, digest: root.digest }).await?)?;
+        let super::root::CheckedTop { top, .. } = store.checked_top(PageRef::from(root)).await?;
         let named: BTreeMap<u32, PageRef> = top.sketches.into_iter().map(|sketch| (sketch.oid, sketch.page.into_ref())).collect();
         let mut next = self.clone();
         let mut hlls_by_oid = Vec::new();

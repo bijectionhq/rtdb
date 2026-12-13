@@ -8,6 +8,8 @@ use parking_lot::Mutex;
 use rtdb_blob::key::ObjectKey;
 use {rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, lru::Lru}, rtdb_value::object::ObjectRef, rtdb_keys::lineage::ObjectNameKey, rtdb_value::error::Result};
 
+use crate::{HeadExtension, catalog::CatalogMasks};
+
 use super::{LeafPage, PageRef, TableCat, TopPage,
     census_pages::CensusPage, corrupt, decode, decode_table, decode_top_at, masks::MaskPage, root::InstalledImage, stored_key,
     tables::{TableBody, TableSlot}};
@@ -17,11 +19,12 @@ use super::{LeafPage, PageRef, TableCat, TopPage,
 pub(super) struct PageStore {
     pub(super) objects: Arc<UnitStore>,
     pub(super) names: ObjectNameKey,
+    pub(super) codec: &'static dyn HeadExtension,
 }
 
 impl PageStore {
     pub(super) fn cache_key(&self, page: PageRef) -> CacheKey {
-        CacheKey { page, lineage: self.names.name(&page.digest) }
+        CacheKey { page, lineage: self.names.name(&page.digest), codec: self.codec.type_id() }
     }
 
     pub(super) fn key(&self, page: PageRef) -> Result<ObjectKey> { stored_key(page, &self.names) }
@@ -41,6 +44,7 @@ impl PageStore {
         let bytes = self.fetch(slot.page).await?;
         let mut weight = bytes.len();
         let page = decode_table(&bytes)?;
+        page.require_masks(&slot.masks)?;
         let mut cat = TableCat {
             leaves: OrdMap::new(), flushed: slot.scalars.flushed, last_write: slot.scalars.last_write,
             last_erase: slot.scalars.last_erase, floor: slot.scalars.floor,
@@ -55,16 +59,18 @@ impl PageStore {
             cat.leaves.insert(prefix.clone(), Arc::new(leaf.into_leaf(table)?));
             leaves.insert(prefix, reference);
         }
-        // Each masked leaf's masks (SHARD-v2 R60 P1 §5), from the mask page the table page names beside it.
         let mut masks = OrdMap::new();
-        for (prefix, wire) in page.masks {
-            let reference = wire.into_ref();
+        for (prefix, reference) in slot.masks.iter() {
+            let reference = PageRef::from(*reference);
             let raw = self.fetch(reference).await?;
             weight = weight.saturating_add(raw.len());
             let mask: MaskPage = decode(&raw)?;
-            let leaf = cat.leaves.get_mut(&prefix).ok_or_else(|| corrupt("A table page names a mask page of no leaf"))?;
+            let leaf = cat.leaves.get_mut(prefix).ok_or_else(|| corrupt("A table page names a mask page of no leaf"))?;
             mask.restore(Arc::make_mut(leaf))?;
-            masks.insert(prefix, reference);
+            masks.insert(prefix.clone(), reference);
+        }
+        if cat.masked_files() as u64 != slot.scalars.masked {
+            return Err(corrupt("A table's mask pages disagree with its masked file count"));
         }
         let body = Arc::new(TableBody { cat, leaves, masks });
         cache.insert_table(self.cache_key(slot.page), &body, weight);
@@ -81,24 +87,24 @@ impl std::fmt::Debug for PageStore {
 /// leaf pages. Leaf pages are named by their table page and never fetched, and a table page is read from `cache` when
 /// resident, so the walk holds one table page's references at a time.
 /// `names` is the key of the lineage `root` belongs to.
-pub fn reachable_pages(root: ObjectRef, store: Arc<UnitStore>, names: ObjectNameKey, cache: Arc<PageCache>)
+pub fn reachable_pages(root: ObjectRef, store: Arc<UnitStore>, names: ObjectNameKey, cache: Arc<PageCache>, codec: &'static dyn HeadExtension)
     -> impl futures::Stream<Item = Result<ObjectKey>> + Send + 'static
 {
-    walk_pages(root, store, names, cache, true)
+    walk_pages(root, store, names, cache, codec, true)
 }
 
 /// The catalog pages needed to find a root's files, independently of its sketches.
-pub fn reachable_index_pages(root: ObjectRef, store: Arc<UnitStore>, names: ObjectNameKey, cache: Arc<PageCache>)
+pub fn reachable_index_pages(root: ObjectRef, store: Arc<UnitStore>, names: ObjectNameKey, cache: Arc<PageCache>, codec: &'static dyn HeadExtension)
     -> impl futures::Stream<Item = Result<ObjectKey>> + Send + 'static
 {
-    walk_pages(root, store, names, cache, false)
+    walk_pages(root, store, names, cache, codec, false)
 }
 
-fn walk_pages(root: ObjectRef, store: Arc<UnitStore>, names: ObjectNameKey, cache: Arc<PageCache>, sketches: bool)
+fn walk_pages(root: ObjectRef, store: Arc<UnitStore>, names: ObjectNameKey, cache: Arc<PageCache>, codec: &'static dyn HeadExtension, sketches: bool)
     -> impl futures::Stream<Item = Result<ObjectKey>> + Send + 'static
 {
-    let store = PageStore { objects: store, names };
-    let walk = ReachWalk { roots: vec![root], ready: Vec::new(), census: Vec::new(), tables: Vec::new().into_iter() };
+    let store = PageStore { objects: store, names, codec };
+    let walk = ReachWalk { roots: vec![root], seen_roots: Default::default(), ready: Vec::new(), census: Vec::new(), tables: Vec::new().into_iter() };
     futures::stream::try_unfold(walk, move |walk| {
         let (store, cache) = (store.clone(), Arc::clone(&cache));
         async move { walk.step(&store, &cache, sketches).await }
@@ -108,9 +114,10 @@ fn walk_pages(root: ObjectRef, store: Arc<UnitStore>, names: ObjectNameKey, cach
 struct ReachWalk {
     /// The roots still to walk: the one asked for, then each shard root a root of roots lists.
     roots: Vec<ObjectRef>,
+    seen_roots: std::collections::BTreeSet<(rtdb_value::object::ObjectName, [u8; 32])>,
     ready: Vec<PageRef>,
     census: Vec<PageRef>,
-    tables: std::vec::IntoIter<PageRef>,
+    tables: std::vec::IntoIter<(PageRef, Option<CatalogMasks>)>,
 }
 
 impl ReachWalk {
@@ -122,21 +129,33 @@ impl ReachWalk {
                 self.census.extend(body.children().into_iter().map(|(_, page)| page));
                 return Ok(Some((store.key(page)?, self)));
             }
-            if let Some(table) = self.tables.next() {
-                self.ready = match cache.table(&store.cache_key(table)) {
-                    Some(body) => body.leaves.values().chain(body.masks.values()).copied().collect(),
-                    None => {
+            if let Some((table, masks)) = self.tables.next() {
+                self.ready = match (masks, cache.table(&store.cache_key(table))) {
+                    (None, Some(body)) if body.masks.is_empty() => body.leaves.values().copied().collect(),
+                    (masks, _) => {
                         let page = decode_table(&store.fetch(table).await?)?;
-                        page.leaves.into_iter().chain(page.masks).map(|(_, page)| page.into_ref()).collect()
+                        let mut refs = Vec::new();
+                        if let Some(masks) = masks {
+                            page.require_masks(&masks.pages)?;
+                            for mask in masks.pages.into_values() {
+                                let mask = PageRef::from(mask);
+                                store.fetch(mask).await?;
+                                refs.push(mask);
+                            }
+                        }
+                        refs.extend(page.leaves.into_iter().map(|(_, page)| page.into_ref()));
+                        refs
                     }
                 };
                 self.ready.push(table);
                 continue;
             }
             let Some(root) = self.roots.pop() else { return Ok(None); };
-            let root = PageRef { name: root.name, digest: root.digest };
-            let (top, _) = store.read_top(root).await?;
-            let dependencies = top.dependencies()?;
+            if !self.seen_roots.insert((root.name, root.digest)) { continue; }
+            let root = PageRef::from(root);
+            let super::root::CheckedTop { top, refs, .. } = store.checked_top(root).await?;
+            let mut masks = refs.masks;
+            let dependencies = top.dependencies(refs.roots.into_iter().map(|listed| listed.root).collect());
             self.roots.extend(dependencies.roots);
             self.ready.extend(dependencies.meta);
             self.census.extend(dependencies.census);
@@ -147,7 +166,7 @@ impl ReachWalk {
                 self.ready.extend(dependencies.sketches);
             }
             self.ready.push(root);
-            self.tables = dependencies.tables.into_iter();
+            self.tables = dependencies.tables.into_iter().map(|(oid, table)| (table, masks.remove(&oid))).collect::<Vec<_>>().into_iter();
         }
     }
 }
@@ -173,6 +192,7 @@ pub const DEFAULT_SKETCH_FETCHES: usize = 16;
 pub(super) struct CacheKey {
     pub(super) page: PageRef,
     pub(super) lineage: [u8; 32],
+    codec: std::any::TypeId,
 }
 
 const HELD_TABLES: usize = 4096;

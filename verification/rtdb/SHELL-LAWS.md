@@ -453,3 +453,15 @@ S3-R7 and reconciliation C.1 assign these moves to the B4 pre-lands.
 
 The shell binds the source of the characterization controls.
 Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
+
+## Revision R catalog format 29
+
+| Law | Disposition | Binding |
+| --- | --- | --- |
+| The publication digest, physical catalog name and installed image match. | MOVED | `multi-replay` checks the same exact root through the delta and store paths, compares the publication digests at its physical position, and requires authenticated schema admission before the reference codec opens. |
+| Mask and merge state live in a format a reader must understand before using the graph. | MOVED | `owned-mask` checks the section framing, the admitted-format discriminator, and the typed refusal when a required section cannot be opened. |
+| Collection reaches each mask page and the file it qualifies. | MOVED | `owned-mask` follows the checked association from the top through the table and leaf prefix, including with a warm cache. `reverse-birth` and `shared-reach` bind the same installed codec on collection paths. |
+| The base structural golden fails for a placed encoding, any merge, or any file mask. | MOVED | `owned-mask` binds the structural regression to the same discriminator as format selection and retains the independent merge and file checks. |
+| The top's anchor table remains a checked reach dependency. | MOVED | `anchor-table-compaction` binds the top projection and the page walk. |
+| Checkpoint compaction uses the exact catalog read floor. | KEPT | `expiry-folded-total` still binds compaction before recording checkpoint sections. |
+| Format 28 masked tails and format-27 typed roster tails are readable. | GONE BY DESIGN | Revision R catalog hard cutover reserves both legacy placed layouts. The same durable facts are represented in the format-29 section. |

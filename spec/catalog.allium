@@ -4,6 +4,12 @@
 -- A root publication records a logical version frontier and the physical log position it covers.
 -- Installation and publication-delta checking both authenticate the top's digest and physical catalog name.
 -- The checked checkpoint's admitted schema families select the placed interpreter before any placed registers are opened.
+-- Authenticated placement admission requires one nonempty critical reference section in format 29.
+-- Its scope includes the physical catalog space, logical version line, covered physical position, and version frontier.
+-- The selected interpreter validates the owner references, merge roster, and table mask associations.
+-- Catalog walks follow the checked exact references, including the mask pages attached to each table leaf.
+-- A malformed or unavailable reference section prevents an absence verdict for reclamation.
+-- Format 27 retains its ordinary byte layout, and legacy placed layouts in formats 27 and 28 are refused.
 -- Replaying an unapplied Home RootPublish opens its authenticated owner listing through the selected placed runtime.
 -- This replay step replaces the listing and retains the replayed Home image until the common publication fold checks it.
 -- Staging reach follows the staging directory of each authenticated root, including every owner root listed by Home.

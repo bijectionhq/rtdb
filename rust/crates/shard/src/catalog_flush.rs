@@ -365,7 +365,7 @@ impl CatalogFlush {
             inventory.write_retirement(database, &retirement).await?;
             inventory.write_root_register(database, epoch, prior, Some((through.0, root.digest))).await?;
             let root_publish = RootPublish {
-                frontier, through, root: root.digest, codec: CATALOG_CODEC, chain: [0; 32], fold: image.fold_digest()?,
+                frontier, through, root: root.digest, codec: CATALOG_CODEC, chain: [0; 32], fold: image.fold_digest(through)?,
                 t_through: meta.head().system_time, reader_lease_floor: Timestamp::MIN, writer_history_floor: history_floor.0,
             };
             // The head goes on from the published image, with the root's own publication folded, as a replay of the

@@ -1,5 +1,6 @@
 mod anchor_table;
 mod erasure_behind;
+mod extension;
 mod page_view;
 mod pages;
 mod placed;
@@ -17,6 +18,7 @@ mod trie_catalog;
 mod unit_filter;
 mod unit_set;
 
+pub use extension::{CatalogExtension, CatalogMasks, CatalogRefs, CatalogScope};
 pub use page_view::{page_overlay, page_view};
 pub use placed::{placed, selects_placed};
 pub use pages::{

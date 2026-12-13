@@ -58,7 +58,7 @@ impl FootprintInventory {
         if let Some(catalog) = catalog {
             let Ok(names) = self.0.object_names(database).await else { return Ok(bytes.map(FootprintBound::Lower)); };
             let cache = self.0.page_cache();
-            let keys = catalog::reachable_index_pages(catalog, store.clone(), names.clone(), cache.clone());
+            let keys = catalog::reachable_index_pages(catalog, store.clone(), names.clone(), cache.clone(), self.0.head_codec());
             let mut keys = std::pin::pin!(keys);
             let mut seen = BTreeSet::new();
             while let Some(key) = keys.next().await {
@@ -70,7 +70,7 @@ impl FootprintInventory {
                 }
                 if seen.len() == MAX_INVENTORY_OBJECTS { return Ok(bytes.map(FootprintBound::Lower)); }
             }
-            let files = catalog::BoundedCatalog::reachable_files(catalog, store.clone(), names, cache.clone());
+            let files = catalog::BoundedCatalog::reachable_files(catalog, store.clone(), names, cache.clone(), self.0.head_codec());
             let mut files = std::pin::pin!(files);
             while let Some(file) = files.next().await {
                 let Ok(file) = file else { return Ok(bytes.map(FootprintBound::Lower)); };

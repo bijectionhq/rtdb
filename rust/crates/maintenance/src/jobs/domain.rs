@@ -252,7 +252,7 @@ impl DomainJobs {
         if CollectionRecords::new(self.store.as_ref()).is_disposed(db_id).await? { return Ok(None); }
         let name = root.top_page(db_id);
         let names = self.object_names(db_id).await?;
-        match BoundedCatalog::install(ObjectRef { name, digest: root.digest }, Arc::clone(&self.store), names, Arc::clone(&self.page_cache)).await {
+        match BoundedCatalog::install(ObjectRef { name, digest: root.digest }, Arc::clone(&self.store), names, Arc::clone(&self.page_cache), self.head_codec).await {
             Ok(catalog) => {
                 let (store, units) = (Arc::clone(&self.store), self.units.clone());
                 let successors = match self.open_head(&catalog)? {

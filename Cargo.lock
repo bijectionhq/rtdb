@@ -5484,6 +5484,7 @@ name = "rtdb-shard"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "bincode",
  "bytes",
  "futures",
  "imbl",

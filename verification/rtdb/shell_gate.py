@@ -16216,10 +16216,10 @@ class ShellTests(unittest.TestCase):
              "        next.root.merges.composed.insert(place, at);\n        Ok(next)\n    }\n\n    /// A birth", "        Ok(next)\n    }\n\n    /// Atomically"),
             ("the composition moves the merge from pending to composed in the same fold (SHARD-v2 R60 P1 §3)",
              "        next.root.merges.pending.remove(&place);\n        next.root.merges.composed.insert(place, at);\n        Ok(next)\n    }\n\n    /// A birth", "        next.root.merges.composed.insert(place, at);\n        Ok(next)\n    }\n\n    /// A birth"),
-            ("the masked format is chosen exactly when the image holds a merge or a masked table, so N = 1 keeps its bytes (SHARD-v2 R60 P1 §8)",
-             "format: if masked.is_some() { PAGE_FORMAT_MASKED } else { PAGE_FORMAT }", "format: PAGE_FORMAT"),
-            ("a top page holding a mask or a merge is written in the masked format (SHARD-v2 R60 P1 §5)",
-             "bincode::serialize_into(&mut bytes, masked).map_err(fault)?;", ""),
+            ("the encoder writes format 29 only with placed admission and refuses placed references without it",
+             "format: if extension_refs.is_some() { PAGE_FORMAT_EXTENSION } else { PAGE_FORMAT }", "format: PAGE_FORMAT"),
+            ("the critical catalog section is length framed inside the top digest",
+             "bincode::serialize_into(&mut bytes, refs.as_ref()).map_err(fault)?;", ""),
             ("every read of a masked file skips each event at a cell outside its mask, erases included (SHARD-v2 R60 P1 §5)",
              "self.fork_cap.is_some_and(|cap| cap.hides(header)) || !self.owns(&header.iid)",
              "self.fork_cap.is_some_and(|cap| cap.hides(header)) || (header.op != rtdb_value::time::EventOp::Erase && !self.owns(&header.iid))"),
@@ -16269,12 +16269,15 @@ class ShellTests(unittest.TestCase):
     def test_collection_walks_the_mask_pages_of_a_composed_root(self):
         """SHARD-v2 R60 P1 §5-§6: the page walk and the table load follow the mask pages a table page names."""
         shell = "owned-mask"
-        walk = "collection's page walk reaches every mask page a table page names, resident or read from the store (SHARD-v2 R60 P1 §6)"
+        walk = "collection follows each authenticated mask association and the exact leaf references"
         for law, original, replacement in (
-            (walk, "Some(body) => body.leaves.values().chain(body.masks.values()).copied().collect(),",
-             "Some(body) => body.leaves.values().copied().collect(),"),
-            (walk, "page.leaves.into_iter().chain(page.masks).map(|(_, page)| page.into_ref()).collect()",
-             "page.leaves.into_iter().map(|(_, page)| page.into_ref()).collect()"),
+            (walk, "(table, masks.remove(&oid))", "(table, None)"),
+            ("mask pages for a reached table are validated and included even with a warm cache",
+             "(None, Some(body)) if body.masks.is_empty()", "(_, Some(body))"),
+            ("mask pages for a reached table are validated and included even with a warm cache",
+             "refs.push(mask);", "let _ = mask;"),
+            ("mask pages for a reached table are validated and included even with a warm cache",
+             "store.fetch(mask).await?;", ""),
             ("a table read from the store restores each leaf's masks from the mask page beside it (SHARD-v2 R60 P1 §5)",
              "            mask.restore(Arc::make_mut(leaf))?;\n", "            let _ = (mask, leaf);\n"),
         ):
@@ -16283,15 +16286,15 @@ class ShellTests(unittest.TestCase):
     def test_a_never_placed_database_never_composes_or_masks(self):
         """SHARD-v2 R60 P1 §8, BYTES: the N = 1 structural law covers the masked format, merges and masks."""
         shell = "owned-mask"
-        law = "the N = 1 structural law refuses a root in the masked format, holding a merge, or reading a file masked (SHARD-v2 R60 P1 §8, BYTES)"
+        law = "the N = 1 structural law refuses a root in the critical placed format, holding a merge, or reading a file masked (SHARD-v2 R60 P1 §8, BYTES)"
         for original, replacement in (
-            ("if catalog.writes_masked_format()? || !catalog.pending_merges().is_empty()", "if !catalog.pending_merges().is_empty()"),
+            ("if catalog.requires_catalog_extension() || !catalog.pending_merges().is_empty()", "if !catalog.pending_merges().is_empty()"),
             (" || !catalog.composed_merges().is_empty() {", " {"),
             ("catalog.masked_files(&table) != 0 || catalog.tries(&table).await?.files().iter().any(|file| file.serving_cells.is_some())", "catalog.masked_files(&table) != 0"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
-        self.check_rejected_replacements(shell, "the masked-format predicate is the encoder's own choice (SHARD-v2 R60 P1 §8)",
-            "Ok(MaskedTail::of(&self.root.merges, self.tables.masked(&self.schema)?).is_some())", ("Ok(false)",))
+        self.check_rejected_replacements(shell, "the critical-format predicate uses the same admitted schema decision as encoding",
+            "{ self.root.placed_admission }", ("{ false }",))
 
     def test_fork_certificate_issuance_uses_the_selected_parent(self):
         for law, original, replacement in (
@@ -22789,12 +22792,17 @@ class ShellTests(unittest.TestCase):
     def test_catalog_opening_binds_scope_and_admission_before_interpretation(self):
         for law, original, mutants in (
             ("the verified top matches its physical catalog space and top-page name",
-             "!is_top(&root.name) || !known_format(top.format) || top.database_id != root.name.space.bytes()",
-             ("!known_format(top.format) || top.database_id != root.name.space.bytes()",
-              "!is_top(&root.name) || !known_format(top.format)")),
+             "!is_top(&root.name) || top.database_id != root.name.space.bytes()",
+             ("top.database_id != root.name.space.bytes()", "!is_top(&root.name)")),
             ("publication deltas check their top's digest and physical scope before walking its dependencies",
              "delta_bytes(pages, page)?.map(|bytes| decode_top_at(bytes, page)).transpose()",
              ("delta_bytes(pages, page)?.map(|bytes| decode_top(bytes)).transpose()",)),
+            ("the authenticated admission selects the catalog reference interpreter",
+             "crate::catalog::placed(admission.schemas())",
+             ("top.extension_refs.is_some()", "true")),
+            ("the required section and admission must agree before the placed codec opens it",
+             "(false, Some(_)) => Err(corrupt(\"A critical catalog section has no placed schema admission\")),",
+             ("(false, Some(_)) => Ok(CatalogRefs::default()),",)),
             ("checkpoint opening selects the installed placed interpreter from admitted schema families only",
              "crate::catalog::placed(admitted.schemas())",
              ("!self.shards.is_empty()", "true")),
@@ -29267,7 +29275,7 @@ class ShellTests(unittest.TestCase):
              "roots.extend(image.root.listed_roots());\n            if !image.root.staging_image()?.visit_reachable_objects(&pages, &mut visit).await? { return Ok(false); }",
              ("if !image.root.staging_image()?.visit_reachable_objects(&pages, &mut visit).await? { return Ok(false); }",)),
             ("every collector reaches a root's files through the one reachable_files (SHARD-v2 §2, K11)",
-             "let files = BoundedCatalog::reachable_files(*root, storage.store().clone(), names, Arc::clone(cache));",
+             "let files = BoundedCatalog::reachable_files(*root, storage.store().clone(), names, Arc::clone(cache), storage.head_codec());",
              ("let files = futures::stream::empty();",)),
             ("no object a root of the database still reaches is retired or collected (SHARD-v2 §2, K11)",
              "} else if sharded && family.own_roots_reach(db, &key).await? {",
@@ -29295,8 +29303,8 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(
             shell, "collection keeps no file reach of its own beside reachable_files (SHARD-v2 §2, K11)",
-            "let files = BoundedCatalog::reachable_files(*root, storage.store().clone(), names, Arc::clone(cache));",
-            ("let files = BoundedCatalog::reachable_files(*root, storage.store().clone(), names, Arc::clone(cache));\n"
+            "let files = BoundedCatalog::reachable_files(*root, storage.store().clone(), names, Arc::clone(cache), storage.head_codec());",
+            ("let files = BoundedCatalog::reachable_files(*root, storage.store().clone(), names, Arc::clone(cache), storage.head_codec());\n"
              "        let own: Vec<_> = catalog.tries(table).await?.descriptors().to_vec();",))
 
     def test_home_s_flush_mail_is_pulled_by_its_seat_and_answered_by_a_covering_root(self):

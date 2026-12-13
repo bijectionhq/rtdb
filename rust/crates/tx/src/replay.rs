@@ -311,7 +311,7 @@ impl Committed {
     pub fn names_newest_root(&self) -> Result<bool> {
         let (Some((_, newest)), Some(root)) = (&self.root_publishes, &self.root_catalog) else { return Ok(false) };
         let head = self.transactions.head();
-        Ok(root.top_digest()? == newest.root_publish.root && self.checkpoint_image(head.catalog(), &head.meta)?.is_unchanged_since(root))
+        Ok(root.top_digest(newest.root_publish.through)? == newest.root_publish.root && self.checkpoint_image(head.catalog(), &head.meta)?.is_unchanged_since(root))
     }
 
     /// Certify an unchanged complete prefix without moving it into replay.
@@ -1284,7 +1284,7 @@ impl Committed {
                             }
                         };
                         // An image naming a sketch page the root does not name as it does has no digest, and differs.
-                        if image.top_digest().ok() != Some(root_publish.root) || image.fold_digest().ok() != Some(root_publish.fold) {
+                        if image.top_digest(root_publish.through).ok() != Some(root_publish.root) || image.fold_digest(root_publish.through).ok() != Some(root_publish.fold) {
                             return Err(invalid("The publication names a catalog root other than the applied one"));
                         }
                         if let Some((_, newest)) = self.root_publishes.as_ref().filter(|_| republished)

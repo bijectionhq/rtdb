@@ -4,13 +4,12 @@
 
 use std::sync::Arc;
 
-use {rtdb_value::object::{ObjectName, ObjectRef, ObjectSpace}, rtdb_value::coord::SpaceId};
+use {rtdb_value::object::{ObjectRef}, rtdb_value::coord::SpaceId};
 use rtdb_format::log_record::shard::{PlaceRange, ShardId};
 use rtdb_value::{error::{Anomaly, Result}, coord::{Lsn, Version}, id::TableRef};
-use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
-use super::{BoundedCatalog, TOP_PAGE_SEQ, WireRef, corrupt, is_top};
+use super::{BoundedCatalog, TOP_PAGE_SEQ, is_top};
 
 /// The id the pages and roots of `shard`'s catalog are named under, in the database whose catalog id is `database_id`.
 /// Home's is the database's own, so a database of one shard names every page as it did before shards. Every other
@@ -49,87 +48,6 @@ pub fn exact_read_root<'a>(candidates: impl IntoIterator<Item = &'a ShardRoot>, 
     candidates.into_iter().filter(|root| root.serves_exact_read(v)).max_by_key(|root| (root.frontier, root.through))
 }
 
-/// A place range as a top page records it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) enum WirePlace {
-    Home,
-    Prefixes { start: [u8; 4], end: Option<[u8; 4]> },
-    /// SHARD-v2 R57, additive: a range of eight-byte cells.
-    Cells { start: [u8; 8], end: Option<[u8; 8]> },
-}
-
-impl WirePlace {
-    pub(super) fn of(place: &PlaceRange) -> Self {
-        match place {
-            PlaceRange::Home => Self::Home,
-            PlaceRange::Prefixes { start, end } => Self::Prefixes { start: *start, end: *end },
-            PlaceRange::Cells { start, end } => Self::Cells { start: *start, end: *end },
-        }
-    }
-
-    pub(super) fn into_range(self) -> Result<PlaceRange> {
-        match self {
-            Self::Home => Ok(PlaceRange::Home),
-            Self::Prefixes { start, end } if end.is_none_or(|end| start < end) => Ok(PlaceRange::Prefixes { start, end }),
-            Self::Cells { start, end } if end.is_none_or(|end| start < end) => Ok(PlaceRange::Cells { start, end }),
-            Self::Prefixes { .. } | Self::Cells { .. } => Err(corrupt("A top page records an empty place range")),
-        }
-    }
-}
-
-/// A [`ShardRoot`] as home's top page records it.
-#[derive(Serialize, Deserialize)]
-pub(super) struct WireShardRoot {
-    shard: u32,
-    places: Vec<WirePlace>,
-    root: WireRef,
-    frontier: u64,
-    through: u64,
-}
-
-impl WireShardRoot {
-    pub(super) fn of(root: &ShardRoot) -> Self {
-        Self {
-            shard: root.shard.0, places: root.places.iter().map(WirePlace::of).collect(),
-            root: WireRef { database_id: root.root.name.space.bytes(), seq: root.root.name.seq, digest: root.root.digest },
-            frontier: root.frontier.0, through: root.through.0,
-        }
-    }
-
-    /// The entry, refused unless it names a shard other than home, owning some place, by a top page named at its
-    /// `through`. The root is of the shard's catalog or, in a fork child, of the parent's shard it inherited, so its
-    /// catalog id is not checked here.
-    pub(super) fn into_root(self) -> Result<ShardRoot> {
-        let shard = ShardId(self.shard);
-        let name = ObjectName { space: ObjectSpace::from_bytes(self.root.database_id), seq: self.root.seq };
-        if shard == ShardId::HOME || self.places.is_empty() {
-            return Err(corrupt("The root of roots lists home, or a shard owning no place"));
-        }
-        if !is_top(&name) || name.seq & !TOP_PAGE_SEQ != self.through {
-            return Err(corrupt("The root of roots names a shard root that is not a top page at its position"));
-        }
-        Ok(ShardRoot {
-            shard, places: self.places.into_iter().map(WirePlace::into_range).collect::<Result<_>>()?,
-            root: ObjectRef { name, digest: self.root.digest }, frontier: Version(self.frontier), through: Lsn(self.through),
-        })
-    }
-}
-
-/// What a top page carries after its positional fields, each present only where it says something: the image's
-/// version frontier where it differs from its root's covered position, the places its shard owns where that is not all
-/// of them, and, on home's root, every other shard's root. A page with none of them ends after its positional fields,
-/// as every top page did before shards.
-#[derive(Default, Serialize, Deserialize)]
-pub(super) struct TopTail {
-    pub(super) frontier: Option<u64>,
-    pub(super) places: Option<Vec<WirePlace>>,
-    pub(super) shards: Option<Vec<WireShardRoot>>,
-}
-
-impl TopTail {
-    pub(super) fn is_empty(&self) -> bool { self.frontier.is_none() && self.places.is_none() && self.shards.is_none() }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -161,19 +79,7 @@ mod tests {
         assert_eq!(exact_read_root(&roots, Version(9)), None, "every root covers a version above the read");
     }
 
-    #[test]
-    fn a_shard_root_entry_round_trips_and_is_refused_for_home_no_place_or_another_position() {
-        let entry = root(1, 30, 9);
-        assert_eq!(WireShardRoot::of(&entry).into_root().unwrap(), entry);
-        let home = ShardRoot { shard: ShardId::HOME, ..entry.clone() };
-        assert!(WireShardRoot::of(&home).into_root().is_err());
-        let moved = ShardRoot { through: Lsn(8), ..entry.clone() };
-        assert!(WireShardRoot::of(&moved).into_root().is_err());
-        let leaf = ShardRoot { root: ObjectRef { name: ObjectName { seq: 9, ..entry.root.name }, ..entry.root }, ..entry.clone() };
-        assert!(WireShardRoot::of(&leaf).into_root().is_err());
-        let nowhere = ShardRoot { places: Vec::new(), ..entry };
-        assert!(WireShardRoot::of(&nowhere).into_root().is_err());
-    }
+
 }
 
 impl BoundedCatalog {
@@ -224,7 +130,7 @@ impl BoundedCatalog {
     /// Installs `root`, another catalog of this one's database (a shard's root its root of roots lists, SHARD-v1 §8),
     /// through this catalog's store, lineage key and page cache, following the successors this one follows.
     pub async fn install_listed(&self, root: ObjectRef) -> Result<Self> {
-        let installed = Self::install(root, Arc::clone(&self.store.objects), self.store.names.clone(), Arc::clone(&self.cache)).await?;
+        let installed = Self::install(root, Arc::clone(&self.store.objects), self.store.names.clone(), Arc::clone(&self.cache), self.store.codec).await?;
         Ok(installed.with_successors(Arc::clone(&self.successors)))
     }
 

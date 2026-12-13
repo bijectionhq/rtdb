@@ -663,7 +663,7 @@ async fn shards_flush_into_their_own_catalogs_and_home_publishes_the_root_of_roo
     assert_eq!(newest.root_publish.chain, expected, "home's RootPublish carries the frame chain at its beacon");
     assert_ne!(expected, [0; 32]);
     assert_eq!(reopened.transactions.head().catalog().shard_roots(), &[root.clone()][..]);
-    assert_eq!(reopened.transactions.head().catalog().top_digest().unwrap(), runtime.home_writer.head().catalog().top_digest().unwrap(),
+    assert_eq!(reopened.transactions.head().catalog().top_digest(rtdb_value::coord::Lsn(0)).unwrap(), runtime.home_writer.head().catalog().top_digest(rtdb_value::coord::Lsn(0)).unwrap(),
         "home's writer and a replay of its log hold one catalog");
     // Shard 1's state at the cut is its listed root plus its own database's frames above it.
     let through = reopened.stream.version(end).unwrap();
@@ -1202,9 +1202,9 @@ async fn a_receiver_that_flushed_beside_home_s_files_merges_back_and_every_row_i
     let place = merged.handoff.place;
     assert!(writer.sharded().unwrap().writer(ShardId::HOME).unwrap().composed(place), "home composed the merge at its Adopted");
     assert_eq!(super::visible_docs(&writer).await, 2, "home reads each row once: the stale copy of the rewritten row is masked");
-    let digest = writer.head().catalog().top_digest().unwrap();
+    let digest = writer.head().catalog().top_digest(rtdb_value::coord::Lsn(0)).unwrap();
     assert_eq!(replayed_docs(&mut writer).await, 2, "a restart replays the Adopted into the same rows");
-    assert_eq!(writer.head().catalog().top_digest().unwrap(), digest, "and the same catalog");
+    assert_eq!(writer.head().catalog().top_digest(rtdb_value::coord::Lsn(0)).unwrap(), digest, "and the same catalog");
 
     writer.split_shard(ShardId::HOME, ShardId(2), shard_one_places(), None).await.unwrap();
     writer.shard_transact(&placed_put(4, 4, "after the second split", MOVED)).await.unwrap();

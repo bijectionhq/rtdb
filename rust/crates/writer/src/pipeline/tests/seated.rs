@@ -2595,7 +2595,7 @@ async fn records_after_a_cuts_tip_replay_once_onto_its_root_after_failover() {
         assert_eq!(head.meta.definition_at(&super::table(), head.cut().system_time).and_then(|definition| definition.ttl_micros),
             Some(1_000_000));
     }
-    assert_eq!(super::base_checkpoint(&reopened.head()).fold_digest().unwrap(), super::base_checkpoint(&third.head()).fold_digest().unwrap(),
+    assert_eq!(super::base_checkpoint(&reopened.head()).fold_digest(rtdb_value::coord::Lsn(0)).unwrap(), super::base_checkpoint(&third.head()).fold_digest(rtdb_value::coord::Lsn(0)).unwrap(),
         "a writer opened from the cut's root folds what the one that published it did");
 }
 

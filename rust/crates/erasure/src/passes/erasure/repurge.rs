@@ -40,7 +40,7 @@ impl Collector {
         let store = Arc::clone(self.storage.store());
         let domain = self.storage.domain_name().to_owned();
         let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
-        let catalog = BoundedCatalog::install(inherited.root.clone(), store.clone(), self.storage.object_names(inherited.keys).await?, cache).await?;
+        let catalog = BoundedCatalog::install(inherited.root.clone(), store.clone(), self.storage.object_names(inherited.keys).await?, cache, self.storage.head_codec()).await?;
         rtdb_fold_persisted::ledger::retirement::require_lineage_basis(&store, &domain, inherited.keys, catalog.at().0).await?;
         let successors = LineageSuccessors::resolved(Arc::clone(&store), self.storage.units().clone(), inherited.keys, &inherited.chain);
         let catalog = Arc::new(catalog.with_successors(Arc::new(successors)));

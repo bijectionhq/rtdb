@@ -11,6 +11,8 @@ use rtdb_format::log_record::shard::ShardId;
 use rtdb_history::{Entry, admission::SchemaInventory};
 use rtdb_value::{coord::Version, error::Result, schema::Schema};
 
+mod catalog_refs;
+
 pub struct PlacedHead;
 
 impl PlacedHead {
@@ -34,12 +36,16 @@ impl PlacedHead {
     }
 
     pub fn checkpoint_catalog(catalog: &BoundedCatalog, head: &DbHead) -> Result<BoundedCatalog> {
-        let extension: &dyn HeadExtension = &Self;
+        let extension: &'static dyn HeadExtension = &Self;
         catalog.with_head_image_with(head, extension, &extension.inventory()?)
     }
 }
 
 impl HeadExtension for PlacedHead {
+    fn catalog_extension(&self) -> Option<&'static dyn rtdb_fold_persisted::catalog::CatalogExtension> {
+        Some(&catalog_refs::PlacedCatalog)
+    }
+
     fn decisions<'a>(&self, arm: &'a PlacedArm) -> &'a dyn HeadDecisions {
         arm.downcast_ref::<PlacementView>()
             .map_or(&rtdb_fold_persisted::BaseHead as &dyn HeadDecisions, PlacementView::decisions)

@@ -33,7 +33,7 @@ pub(super) async fn retire_root_objects(
     store: &Arc<UnitStore>, retirement: &rtdb_unit_store::retirement::ObjectRetirement,
     domain: &str, names: ObjectNameKey, cache: Arc<PageCache>, db: Uuid,
     witnessed: Option<Timestamp>, head: &Versioned<Head>, facts: &dyn rtdb_history::frame_facts::FrameFacts,
-    codec: &dyn rtdb_fold_persisted::HeadExtension,
+    codec: &'static dyn rtdb_fold_persisted::HeadExtension,
 ) -> Result<usize> {
     let restorable = RestorableFloor::from_head(head).map_err(rtdb_log::log_error)?;
     let records = CollectionRecords::new(store.as_ref());
@@ -51,7 +51,7 @@ pub(super) async fn retire_root_objects(
     if super::coverage::StoredGenerations::read(store.as_ref(), domain, db).await?.stored() != Coverage::Known {
         return Ok(0);
     }
-    let catalog = BoundedCatalog::install(root_ref(db, newest.root_publish.through, newest.root_publish.root), store.clone(), names, cache).await?;
+    let catalog = BoundedCatalog::install(root_ref(db, newest.root_publish.through, newest.root_publish.root), store.clone(), names, cache, codec).await?;
     let meta = catalog.head_image_with(codec, &codec.inventory()?)?;
     let restorable_time = [
         restorable.time_micros.map_or(Timestamp::MIN, Timestamp),

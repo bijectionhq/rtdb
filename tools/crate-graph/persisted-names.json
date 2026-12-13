@@ -9251,6 +9251,9 @@
    "CastTimezone::Explicit",
    "CastTimezone::Local",
    "CastTimezone::Session",
+   "CatalogRange::Cells",
+   "CatalogRange::Home",
+   "CatalogRange::Prefixes",
    "Cause::owner_lost",
    "Cause::restore",
    "Cell::At",
@@ -10904,9 +10907,6 @@
    "WindowId::RowNumber",
    "WindowSide::Early",
    "WindowSide::Late",
-   "WirePlace::Cells",
-   "WirePlace::Home",
-   "WirePlace::Prefixes",
    "WireReply::Built",
    "WireReply::Failed",
    "WireReply::NotOffered",
@@ -15442,6 +15442,14 @@
     "proto.message rtdb.fold.FounderRevisionFloor"
    ],
    "reason": "Bijection round 66 and escrow-delete post-review principle (d): the retired escrow issuer opening was the sole production source of the founder revision floor. Reserve its entire root snapshot scope and field numbers."
+  },
+  {
+   "names": [
+    "serde.variant WirePlace::Cells",
+    "serde.variant WirePlace::Home",
+    "serde.variant WirePlace::Prefixes"
+   ],
+   "reason": "Revision R: format 29 retires the format-27 typed places and root tails and the format-28 masked top; the placed codec owns the canonical reference section."
   }
  ]
 }

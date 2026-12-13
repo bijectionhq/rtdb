@@ -2,14 +2,14 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use bytes::Bytes;
 use imbl::OrdMap;
-use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_value::object::ObjectName};
+use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_value::object::{ObjectName, ObjectRef}};
 use serde::{Deserialize, Serialize};
 
 use super::{
     BoundedCatalog, CatalogRefusal, Decision, LeafPage, PageCache, PageRef, RootImage, TableCat, TablePage,
     PageStore, TableRetirement, TableTries, WireRef, corrupt, encode, encode_table, masks::MaskPage,
 };
-use crate::catalog::TableCatalog;
+use crate::catalog::{CatalogMasks, TableCatalog};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Scalars {
@@ -39,6 +39,7 @@ pub(super) struct TableBody {
 pub(super) struct TableSlot {
     pub(super) scalars: Scalars,
     pub(super) page: PageRef,
+    pub(super) masks: Arc<BTreeMap<Vec<u8>, ObjectRef>>,
     pub(super) body: Option<Arc<TableBody>>,
 }
 
@@ -68,7 +69,7 @@ impl TopTables {
                 floor: Version(wire.floor), retired: wire.retired.map(|(at, as_of)| TableRetirement { at: Version(at), as_of }),
                 l0: wire.l0, retiring: wire.retiring, pruned_through: None, masked: 0,
             };
-            Ok((table, TableSlot { scalars, page: wire.page.into_ref(), body: None }))
+            Ok((table, TableSlot { scalars, page: wire.page.into_ref(), masks: Arc::default(), body: None }))
         }).collect::<Result<_>>()?;
         Ok(Self(tables))
     }
@@ -104,23 +105,22 @@ impl TopTables {
         Ok(())
     }
 
-    /// The count of masked files of each table that reads any masked, by oid in order: what a masked top page records.
-    pub(super) fn masked(&self, schema: &TableCatalog) -> Result<Vec<(u32, u64)>> {
-        let mut masked = self.0.iter().filter(|(_, slot)| slot.scalars.masked > 0).map(|(table, slot)| Ok((
+    pub(super) fn masks(&self, schema: &TableCatalog) -> Result<BTreeMap<u32, CatalogMasks>> {
+        self.0.iter().filter(|(_, slot)| slot.scalars.masked > 0).map(|(table, slot)| Ok((
             schema.entry(table).map(|entry| entry.oid)
                 .ok_or_else(|| Anomaly::from_code(crate::errors::UNREGISTERED_TABLE, format!("The catalog table {table} has no oid")))?,
-            slot.scalars.masked,
-        ))).collect::<Result<Vec<_>>>()?;
-        masked.sort_unstable_by_key(|(oid, _)| *oid);
-        Ok(masked)
+            CatalogMasks { count: slot.scalars.masked, pages: slot.masks.as_ref().clone() },
+        ))).collect()
     }
 
-    /// Restores the masked counts a masked top page records.
-    pub(super) fn restore_masked(&mut self, masked: Vec<(u32, u64)>, tables_by_oid: &BTreeMap<u32, TableRef>) -> Result<()> {
-        for (oid, count) in masked {
+    pub(super) fn restore_masks(
+        &mut self, masks: BTreeMap<u32, CatalogMasks>, tables_by_oid: &BTreeMap<u32, TableRef>,
+    ) -> Result<()> {
+        for (oid, masks) in masks {
             let slot = tables_by_oid.get(&oid).and_then(|table| self.get_mut(table))
-                .ok_or_else(|| corrupt("A masked count names no catalog table"))?;
-            slot.scalars.masked = count;
+                .ok_or_else(|| corrupt("A mask projection names no catalog table"))?;
+            slot.scalars.masked = masks.count;
+            slot.masks = Arc::new(masks.pages);
         }
         Ok(())
     }
@@ -154,7 +154,7 @@ impl TopTables {
                     .ok_or_else(|| Anomaly::from_code(crate::errors::DELTA, "A mask page has no masked leaf"))?;
                 pages.push((page.name, encode(&mask)?));
             }
-            pages.push((slot.page.name, encode_table(&TablePage::of(&body.leaves, &body.masks))));
+            pages.push((slot.page.name, encode_table(&TablePage::of(&body.leaves))));
         }
         Ok(())
     }
@@ -162,7 +162,10 @@ impl TopTables {
     fn lookup_resident(&self, table: &TableRef, store: &PageStore, cache: &PageCache) -> ResidentTable {
         let Some(slot) = self.0.get(table) else { return ResidentTable::Absent; };
         if let Some(body) = &slot.body { return ResidentTable::Hit(Arc::clone(body)); }
-        match cache.table(&store.cache_key(slot.page)) {
+        match cache.table(&store.cache_key(slot.page)).filter(|body| {
+            body.cat.masked_files() as u64 == slot.scalars.masked
+                && body.masks.iter().map(|(prefix, page)| (prefix, page.edge())).eq(slot.masks.iter().map(|(prefix, page)| (prefix, *page)))
+        }) {
             Some(body) => ResidentTable::Hit(body),
             None => ResidentTable::Miss,
         }
@@ -187,8 +190,8 @@ impl TopTables {
     pub(super) fn ensure_table(&mut self, table: &TableRef, root: &mut RootImage) {
         if self.0.contains_key(table) { return; }
         let body = TableBody { cat: TableCat::default(), leaves: OrdMap::new(), masks: OrdMap::new() };
-        let page = root.name_bytes(&encode_table(&TablePage::of(&body.leaves, &body.masks)));
-        self.0.insert(table.clone(), TableSlot { scalars: Scalars::default(), page, body: Some(Arc::new(body)) });
+        let page = root.name_bytes(&encode_table(&TablePage::of(&body.leaves)));
+        self.0.insert(table.clone(), TableSlot { scalars: Scalars::default(), page, masks: Arc::default(), body: Some(Arc::new(body)) });
     }
 
     pub(super) fn edit_scalars(&mut self, table: &TableRef, edit: impl FnOnce(Scalars) -> Scalars) {
@@ -222,7 +225,7 @@ impl TopTables {
             });
             masks.insert(prefix.clone(), kept.unwrap_or_else(|| root.name_page(&mask)));
         }
-        let page = root.name_bytes(&encode_table(&TablePage::of(&leaves, &masks)));
+        let page = root.name_bytes(&encode_table(&TablePage::of(&leaves)));
         let slot = self.0.get_mut(table).expect("ensured table");
         slot.scalars = Scalars {
             flushed: cat.flushed, last_write: cat.last_write, last_erase: cat.last_erase, floor: cat.floor, retired: cat.retired,
@@ -230,6 +233,7 @@ impl TopTables {
             masked: cat.masked_files() as u64,
         };
         slot.page = page;
+        slot.masks = Arc::new(masks.iter().map(|(prefix, page)| (prefix.clone(), page.edge())).collect());
         slot.body = Some(Arc::new(TableBody { cat, leaves, masks }));
     }
 }
@@ -336,7 +340,7 @@ impl BoundedCatalog {
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct TopTable {
-    oid: u32,
+    pub(super) oid: u32,
     flushed: u64,
     last_write: u64,
     last_erase: Option<u64>,

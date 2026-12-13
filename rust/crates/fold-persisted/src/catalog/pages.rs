@@ -27,13 +27,7 @@
 //! the page's plaintext.
 //! Every page a publish writes is sealed under that root's own publication keyring, so no page is ever re-sealed.
 //!
-//! A database of more than one shard keeps one catalog per shard (SHARD-v1 §8). Each shard's pages and roots are named
-//! under its catalog id, [`shard_catalog_id`]: home's is the database id, so a database of one shard names every page
-//! as before, and every other shard's is derived from the database id and the shard. Home's root is the root of roots:
-//! beside its own image it lists each other shard's newest root ([`ShardRoot`]), and a shard's top page records the
-//! places it owns. Both, and an image's version frontier where it differs from its root's covered position, follow the
-//! top page's positional fields only where present (`shards::TopTail`), so a database of one shard writes the bytes
-//! it wrote before shards.
+//! A placed catalog binds its runtime's critical reference section to the same top-page digest.
 
 use rtdb_unit_store::unit_store::UnitStore;
 use std::{collections::{BTreeMap, BTreeSet, HashSet}, sync::Arc};
@@ -72,20 +66,15 @@ pub use shards::{ShardRoot, exact_read_root, shard_catalog_id};
 
 use read::{PageCache, PageStore};
 use root::RootImage;
-use shards::{TopTail, WirePlace, WireShardRoot};
 use sketch_images::{SketchImages, SketchPage, TopSketch};
-use masks::{MaskPage, MaskedTail};
+use masks::MaskPage;
 use tables::{Scalars, TableBody, TableSlot, TopTable, TopTables};
 
 pub const LEAF_PAGE_SEQ: u64 = 1 << 63;
 pub const TOP_PAGE_SEQ: u64 = 3 << 62;
 const PAGE_FORMAT: u32 = 27;
-/// The format of a top page that holds an owned-cells mask or a merge (SHARD-v2 R60 P1 §5): every part follows its
-/// positional fields, whatever it records, then the [`MaskedTail`]. A binary that predates it refuses the root.
-const PAGE_FORMAT_MASKED: u32 = 28;
-
-/// Whether a top page of `format` is one this binary reads.
-fn known_format(format: u32) -> bool { matches!(format, PAGE_FORMAT | PAGE_FORMAT_MASKED) }
+const RETIRED_MASKED_FORMAT: u32 = 28;
+const PAGE_FORMAT_EXTENSION: u32 = 29;
 
 fn hex(bytes: &[u8]) -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() }
 
@@ -172,6 +161,7 @@ pub struct CatalogDelta {
     pub pages: Vec<(ObjectName, Bytes)>,
     pub top: Digest,
     names: ObjectNameKey,
+    placed_admission: bool,
 }
 
 impl CatalogDelta {
@@ -184,7 +174,7 @@ impl CatalogDelta {
     }
 
     /// Direct edges of the pages written by this delta, authenticated by their recorded parent references.
-    pub fn life_edges(&self) -> Result<BTreeMap<ObjectName, Vec<ObjectRef>>> {
+    pub fn life_edges(&self, codec: &dyn crate::HeadExtension) -> Result<BTreeMap<ObjectName, Vec<ObjectRef>>> {
         let Some(root) = self.root() else { return Ok(BTreeMap::new()) };
         let pages: BTreeMap<_, _> = self.pages.iter().map(|(name, bytes)| (*name, bytes)).collect();
         if pages.len() != self.pages.len() {
@@ -192,9 +182,13 @@ impl CatalogDelta {
         }
         let top = delta_top(&pages, PageRef { name: root.name, digest: root.digest })?
             .ok_or_else(|| corrupt("A catalog delta does not contain its root"))?;
-        let TopDependencies { roots, meta, census, schema, stats, anchors, sketches, tables } = top.dependencies()?;
+        let scope = top.scope(Lsn(root.name.seq & !TOP_PAGE_SEQ));
+        let super::CatalogRefs { roots, masks, .. } = root::open_catalog_refs(codec, scope, top.extension_refs.as_deref(), self.placed_admission)?;
+        top.require_mask_tables(&masks)?;
+        let TopDependencies { roots, meta, census, schema, stats, anchors, sketches, tables } =
+            top.dependencies(roots.into_iter().map(|listed| listed.root).collect());
         let mut edges = BTreeMap::new();
-        let root_children = tables.iter().chain(&meta).chain(&census).chain(&schema).chain(&stats).chain(&anchors)
+        let root_children = tables.iter().map(|(_, page)| page).chain(&meta).chain(&census).chain(&schema).chain(&stats).chain(&anchors)
             .chain(&sketches).copied().map(PageRef::edge).chain(roots).collect();
         edges.insert(root.name, root_children);
         if let Some(census) = census {
@@ -220,11 +214,16 @@ impl CatalogDelta {
                 edges.insert(page.name, Vec::new());
             }
         }
-        for table in tables {
+        for (oid, table) in tables {
             let Some(bytes) = delta_bytes(&pages, table)? else { continue };
             let page = decode_table(bytes)?;
+            let masks = if let Some(masks) = masks.get(&oid) {
+                page.require_masks(&masks.pages)?;
+                masks.pages.values().copied().map(PageRef::from).collect::<Vec<_>>()
+            } else {
+                Vec::new()
+            };
             let leaves: Vec<_> = page.leaves.into_iter().map(|(_, leaf)| leaf.into_ref()).collect();
-            let masks: Vec<_> = page.masks.into_iter().map(|(_, mask)| mask.into_ref()).collect();
             edges.insert(table.name, leaves.iter().chain(&masks).copied().map(PageRef::edge).collect());
             for leaf in leaves {
                 let Some(page): Option<LeafPage> = delta_page(&pages, leaf)? else { continue };
@@ -306,6 +305,12 @@ impl FoldImage {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct PageRef { name: ObjectName, digest: Digest }
+
+impl From<ObjectRef> for PageRef {
+    fn from(reference: ObjectRef) -> Self {
+        Self { name: reference.name, digest: reference.digest }
+    }
+}
 
 impl PageRef {
     fn edge(self) -> ObjectRef {
@@ -440,10 +445,18 @@ impl BoundedCatalog {
     /// `names` keys the names of the top pages this catalog writes: its lineage's [`ObjectNameKey`].
     pub fn empty(database_id: SpaceId, schema: TableCatalog, store: Arc<UnitStore>, names: ObjectNameKey, cache: Arc<PageCache>) -> Self {
         // A seeded schema's page is named by the first step or fold metadata, so a delta from this image writes it.
-        Self { store: PageStore { objects: store, names }, root: RootImage::empty(database_id), schema: Arc::new(schema),
+        Self { store: PageStore { objects: store, names, codec: &crate::BaseHead }, root: RootImage::empty(database_id), schema: Arc::new(schema),
             sketches: SketchImages::default(), tables: TopTables::default(), cache,
             successors: Arc::new(super::NoSuccessors), absorbed: None }
     }
+
+    pub(crate) fn using_head_codec(&self, codec: &'static dyn crate::HeadExtension) -> Self {
+        let mut next = self.clone();
+        next.store.codec = codec;
+        next
+    }
+
+    pub(crate) fn head_codec(&self) -> &'static dyn crate::HeadExtension { self.store.codec }
 
     pub fn empty_fork_image(&self) -> Self {
         let mut empty = Self::empty(self.database_id(), self.schema.for_filtered_fork(), Arc::clone(&self.store.objects), self.store.names.clone(), Arc::clone(&self.cache));
@@ -493,7 +506,7 @@ impl BoundedCatalog {
         let tables: BTreeSet<&TableRef> = self.tables.keys().chain(next.tables.keys()).collect();
         for table in tables {
             let (was, is) = (self.tables.get(table), next.tables.get(table));
-            if was.map(|slot| slot.page) == is.map(|slot| slot.page) { continue; }
+            if was.map(|slot| (slot.page, &slot.masks)) == is.map(|slot| (slot.page, &slot.masks)) { continue; }
             let was_body = if was.is_some() { self.load_resident(table).await? } else { None };
             let is_body = if is.is_some() { next.load_resident(table).await? } else { None };
             let (was_pages, is_pages) = (table_pages(was, was_body.as_deref()), table_pages(is, is_body.as_deref()));

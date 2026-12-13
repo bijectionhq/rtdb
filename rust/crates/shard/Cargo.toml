@@ -11,6 +11,7 @@ publish.workspace = true
 test-support = []
 
 [dependencies]
+bincode.workspace = true
 prost.workspace = true
 serde.workspace = true
 imbl.workspace = true
