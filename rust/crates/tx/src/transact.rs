@@ -940,7 +940,7 @@ impl GuardedWrite {
     pub fn decode_canonical_request(bytes: &[u8]) -> Result<Self> {
         let (anchor, payload) = split_anchor(bytes);
         let (cover, payload) = split_custody_edep(payload)?;
-        if payload.first() == Some(&0) { return Err(invalid_record()); }
+        if matches!(payload.first(), Some(0 | 0xff)) { return Err(invalid_record()); }
         let mut request = crate::family::proto::GuardedWrite::decode(payload)
             .map_err(|error| Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, error.to_string()))
             .and_then(|message| crate::family::request::guarded_write_of(message).map_err(|error| {
@@ -996,7 +996,7 @@ const CUSTODY_EDEP_CANONICAL: &[u8] = b"\xffrtdb.custody-edep.v1\0";
 
 fn split_custody_edep(bytes: &[u8]) -> Result<(Option<u64>, &[u8])> {
     let Some(stamped) = bytes.strip_prefix(CUSTODY_EDEP_CANONICAL) else {
-        return if bytes.first() == Some(&0xff) { Err(invalid_record()) } else { Ok((None, bytes)) };
+        return Ok((None, bytes));
     };
     let (version, payload) = stamped.split_first_chunk().ok_or_else(invalid_record)?;
     Ok((Some(u64::from_be_bytes(*version)), payload))

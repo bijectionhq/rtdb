@@ -28768,7 +28768,7 @@ class ShellTests(unittest.TestCase):
             ("R123 a fork or a successor joins the client cover at the new stream's first version",
              'let first = state.stream.version(first_lsn)?;\n                state.transactions.fold_control(|head| head.with_edep_at(first, fork.custody_edep))?;', ('let first = state.stream.version(first_lsn)?;', 'state.transactions.fold_control(|head| head.with_edep_at(Version(1), fork.custody_edep))?;')),
             ('R123 a created database joins the optional cover at genesis',
-             'head.meta = Arc::new(meta.with_edep_at(Version(1), custody_edep)?);', ('head.meta = Arc::new(meta);',)),
+             'head.meta = Arc::new(meta.with_edep_at(Version(1), *custody_edep)?);', ('head.meta = Arc::new(meta);',)),
             ('R123 a composed birth selects every source at the certified cut',
              'let stamps = owners.into_iter().filter_map(|owner| owner.edep_at(cut));', ('let stamps = owners.into_iter().filter_map(|owner| owner.edep_at(Version(u64::MAX)));',)),
             ('R123 a placed restore rewinds before it joins the client stamp',

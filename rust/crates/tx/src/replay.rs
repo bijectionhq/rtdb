@@ -330,7 +330,7 @@ impl Committed {
                 if let Some(lost) = lost {
                     meta = meta.succeeding_loss(*lost.as_bytes());
                 }
-                head.meta = Arc::new(meta.with_edep_at(Version(1), custody_edep)?);
+                head.meta = Arc::new(meta.with_edep_at(Version(1), *custody_edep)?);
                 let mut state = Self::over(head, catalogs, receipt_retention, Lsn(1), None).await?;
                 state.born_with_window(*window)?;
                 Ok(state)

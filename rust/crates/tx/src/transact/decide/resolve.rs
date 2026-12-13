@@ -52,8 +52,8 @@ pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, 
     candidate.resolve_family(&resolution.erase, &key.key, scoped_attempt)?;
     let Decided { mut metadata, mut effects } = candidate.into_decided();
     effects.extend(super::router::erase_models(view, &resolution.erase.units, Version(position))?);
-    let cover = view.head.snapshot().lineage_erasures().custody_edep(resolution.erase.issuer, resolution.erase.position);
-    metadata.set_custody_edep(cover, &effects);
+    let dependency = view.head.snapshot().lineage_erasures().custody_edep(resolution.erase.issuer, resolution.erase.position);
+    metadata.set_custody_edep(dependency, &effects);
     let receipt = Receipt {
         key: key.key.clone(),
         basis: cut.basis,
@@ -66,8 +66,8 @@ pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, 
         cancelled_deadlines: Vec::new(),
         not_after: None,
     };
-    let payload = cover_payload([ADMISSION_DOMAIN, &resolution.admission()].concat(), cover)?;
-    let request = CanonicalRequest(payload);
+    let payload = [ADMISSION_DOMAIN, &resolution.admission()].concat();
+    let request = CanonicalRequest(bind_custody_edep(payload, dependency));
     let tx = ResolvedTransact {
         fingerprint,
         receipt,
@@ -93,4 +93,24 @@ pub(in crate::transact) fn retry_receipt(view: &View<'_>, resolution: &FamilyRes
         return Err(crate::ledger::conflicting_key_with(&stored.receipt));
     }
     Ok(Some(replay(&stored.receipt)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn internal_resolution_requests_keep_their_payload_with_or_without_a_dependency() -> Result<()> {
+        let admission = proto::ResolutionAdmission {
+            issuer: Some(vec![1; 16]), position: Some(2), units: vec![vec![3; 32]],
+        }.encode_to_vec();
+        let payload = [ADMISSION_DOMAIN, &admission].concat();
+        for dependency in [None, Some(4)] {
+            let request = CanonicalRequest(bind_custody_edep(payload.clone(), dependency));
+            assert_eq!(request.custody_edep()?, dependency);
+            assert_eq!(request.payload()?, payload.as_slice());
+            assert!(request.decode().is_err(), "An internal resolution cannot decode as a client request");
+        }
+        Ok(())
+    }
 }

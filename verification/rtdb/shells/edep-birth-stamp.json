@@ -13,7 +13,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "R123 a created database joins the optional cover at genesis": "(?s)head\\.meta\\s+=\\s+Arc::new\\(meta\\.with_edep_at\\(Version\\(1\\),\\s+custody_edep\\)\\?\\);"
+        "R123 a created database joins the optional cover at genesis": "(?s)head\\.meta\\s+=\\s+Arc::new\\(meta\\.with_edep_at\\(Version\\(1\\),\\s+\\*custody_edep\\)\\?\\);"
       }
     },
     {
