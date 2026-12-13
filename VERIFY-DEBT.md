@@ -6453,16 +6453,19 @@ Rust regressions and the new static mutation control are written and remain unru
 
 ### Revision R aligned succession and cold restore receipts
 
-- Written and unrun: `cargo test --locked -p rtdb-adapter-server an_aligned_loss_successor_restore_chain_opens_its_exact_birth_without_an_extension` covers the ordinary signed successor in both interpreters and refuses an unrelated child or first version.
-- Written and unrun: `cargo test --locked -p rtdb-adapter-server a_single_log_cold_restore_opens_exact_without_an_extension` binds the existing wire numbers to the expected receipt and exercises an Exact aligned marker, including its wrong-version control.
+- `an_aligned_loss_successor_restore_chain_opens_its_exact_birth_without_an_extension` passed in the Adapter Server crate run at `19a813c803`, including refusal of an unrelated child or first version.
+- `a_single_log_cold_restore_opens_exact_without_an_extension` and `a_rewind_advances_the_epoch_and_proves_the_requested_cut` passed in focused Adapter Server runs at `32ea9055bc`.
+  The signed fixture includes the checkpoint predecessor through position 8, the marker at position 9, and the wrong-cut and wrong-epoch controls.
 - Updated and unrun: `cargo test --locked -p rtdb-shard-proof only_a_signed_loss_successor_cut_above_its_log_position_names_a_first_version` compares the two verified encodings and rejects a genesis with no independent start above its physical position.
 ### S3E P8 placed held-answer redemption
 
 - S3E replaced `placed_manifest_without_writer_custody_is_an_invalid_read_witness` with `a_followed_reader_refuses_a_placed_held_manifest`, which passed in the Database lib run at `1abe3ce1ab`.
-- Written and unrun from `rust/`: `cargo test --locked -p rtdb-host --features hosted,shard --test placed_typed_reads a_follower_refuses_a_placed_held_manifest`.
-  This replaces the retired certified follower redemption regression and checks that the same writer-issued held Count redeems at the writer and fails with the typed refusal at the follower.
-- Run the `held-across-owners` mutation controls during qualification.
-  The full shell self-test and `dev/lint-vocabulary.sh` remain owed under the implementation-only rule.
+- S3E removed the historical `placed_typed_reads` target and the `shard` feature from Host.
+  The pre-land command `cargo test --locked -p rtdb-host --features hosted,shard --test placed_typed_reads a_follower_refuses_a_placed_held_manifest` remains unrun.
+  It checks that the same writer-issued held Count redeems at the writer and fails with the typed refusal at the follower.
+- S3E retired `held-across-owners`.
+  The surviving shared-follower and whole-answer custody mutations passed at `32ea9055bc`.
+  The full shell self-test and `dev/lint-vocabulary.sh` ran during qualification, with unrelated failures recorded in the qualification status.
 ### Live D21D mixed-layout erasure rewrite
 
 - `cargo test --locked -p rtdb-maintenance --lib a_mixed_layout_erasure_rewrite_publishes_and_the_database_stays_on_track` remains unrun.
@@ -6614,6 +6617,7 @@ Rust regressions and the new static mutation control are written and remain unru
   The Log and History crate runs at `7962a7747b` passed the two empty v15 scope slots, the restore opening `restored_record_opening_binds_header_digest_hides_record_salt_and_rejects_extra_bytes`, and the aligned frame admission regressions.
   Verify the original Mark protocol with the idle-owner mutation controls below and the same-pool writer and hosted tests above.
 - The following 14 focused mutation tests passed in the deletion lane and passed again in qualification at `7962a7747b`.
+  Thirteen unchanged test names passed at `32ea9055bc`, and the ordered-lease successor `test_home_stage_lease_admits_renews_and_lapses_at_ordered_time` passed at the same revision.
 
   ```sh
   cd verification/rtdb &&
