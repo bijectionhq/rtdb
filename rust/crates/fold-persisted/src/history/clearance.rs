@@ -10,7 +10,7 @@ use super::DbHead;
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct TotalClearance {
-    placement: u64,
+    placement_epoch: Option<u64>,
     index: ClearanceIndex,
     admitted: Option<Admitted>,
     /// SHARD-v2 R85: the exact contributions a `Place` moved off this owner, by the `Place`'s version, kept for the receiver's
@@ -34,21 +34,21 @@ impl DbHead {
     /// The owner image a reader may judge: recorded at the current placement, with no received contribution still owed.
     pub fn total_clearance(&self) -> &ClearanceIndex {
         let held = &self.index.total_clearance;
-        if held.placement == self.shard_placement().version() && held.receiving.is_empty() { &held.index } else { EMPTY.get_or_init(Default::default) }
+        if held.placement_epoch == self.placement_epoch() && held.receiving.is_empty() { &held.index } else { EMPTY.get_or_init(Default::default) }
     }
 
     /// The owner image a commit maintains: recorded at the current placement, received contributions owed or not, so the
     /// edits between a receiving `Place` and its carry are not lost (SHARD-v2 R85). Never a reader's answer.
     pub fn maintained_total_clearance(&self) -> &ClearanceIndex {
         let held = &self.index.total_clearance;
-        if held.placement == self.shard_placement().version() { &held.index } else { EMPTY.get_or_init(Default::default) }
+        if held.placement_epoch == self.placement_epoch() { &held.index } else { EMPTY.get_or_init(Default::default) }
     }
 
     pub(super) fn total_clearance_mut(&mut self) -> &mut ClearanceIndex {
-        let placement = self.shard_placement().version();
+        let placement_epoch = self.placement_epoch();
         let held = &mut self.index_mut().total_clearance;
-        if held.placement != placement {
-            *held = TotalClearance { placement, ..TotalClearance::default() };
+        if held.placement_epoch != placement_epoch {
+            *held = TotalClearance { placement_epoch, ..TotalClearance::default() };
         }
         held.admitted = None;
         &mut held.index
@@ -58,11 +58,11 @@ impl DbHead {
     pub fn record_total_clearance(
         &mut self, index: ClearanceIndex, admitted: Option<(Arc<LineageErasures>, ClearanceIndex)>,
     ) {
-        let placement = self.shard_placement().version();
+        let placement_epoch = self.placement_epoch();
         let held = &mut self.index_mut().total_clearance;
         let (handed, receiving) = (std::mem::take(&mut held.handed), std::mem::take(&mut held.receiving));
         *held = TotalClearance {
-            placement, index, admitted: admitted.map(|(mask, index)| Admitted { mask, index }), handed, receiving,
+            placement_epoch, index, admitted: admitted.map(|(mask, index)| Admitted { mask, index }), handed, receiving,
         };
     }
 
@@ -76,12 +76,12 @@ impl DbHead {
     pub fn hand_total_clearance(
         &mut self, before: u64, place: u64, receives: bool, fresh: bool, moved: impl Fn(&SectionKey, [u8; 16]) -> bool,
     ) -> Result<()> {
-        let placement = self.shard_placement().version();
-        if placement == before {
+        let placement_epoch = self.placement_epoch();
+        if placement_epoch == before {
             return Ok(());
         }
         let held = &mut self.index_mut().total_clearance;
-        if held.placement != before {
+        if held.placement_epoch != before {
             if !fresh {
                 if receives {
                     held.receiving.insert(place, false);
@@ -89,10 +89,10 @@ impl DbHead {
                 return Ok(());
             }
             let (handed, receiving) = (std::mem::take(&mut held.handed), std::mem::take(&mut held.receiving));
-            *held = TotalClearance { placement: before, handed, receiving, ..TotalClearance::default() };
+            *held = TotalClearance { placement_epoch: before, handed, receiving, ..TotalClearance::default() };
         }
         let given = held.index.split_off(moved)?;
-        held.placement = placement;
+        held.placement_epoch = placement_epoch;
         held.admitted = None;
         held.handed.insert(place, given);
         if receives {
@@ -133,9 +133,9 @@ impl DbHead {
     pub fn receive_total_clearance(
         &mut self, place: u64, given: Option<&ClearanceIndex>, owned: impl Fn(&SectionKey, [u8; 16]) -> bool,
     ) -> Result<bool> {
-        let placement = self.shard_placement().version();
+        let placement_epoch = self.placement_epoch();
         let held = &self.index.total_clearance;
-        let Some(&fresh) = held.receiving.get(&place).filter(|_| held.placement == placement) else { return Ok(false) };
+        let Some(&fresh) = held.receiving.get(&place).filter(|_| held.placement_epoch == placement_epoch) else { return Ok(false) };
         let Some(given) = given else { return Ok(false) };
         let mut taken = given.clone();
         let received = taken.split_off(owned)?;
@@ -149,7 +149,7 @@ impl DbHead {
     /// Apply exact and whole-entity versions and unit attachments through their update indexes.
     pub(crate) fn mask_total_clearance(&self, erasures: &Arc<LineageErasures>) -> Result<ClearanceIndex> {
         let held = &self.index.total_clearance;
-        if held.placement == self.shard_placement().version() && held.receiving.is_empty()
+        if held.placement_epoch == self.placement_epoch() && held.receiving.is_empty()
             && let Some(admitted) = &held.admitted
             && Arc::ptr_eq(&admitted.mask, erasures)
         {
@@ -181,6 +181,26 @@ mod tests {
     use super::*;
     use rtdb_index::{projection::VersionId, section::{Sign, SignedEntry, Summary}};
     use rtdb_value::{id::TableRef, index_key::ordered_place, labels::ReaderScopeToken};
+
+    #[test]
+    fn total_clearance_stops_answering_at_a_different_placement_epoch() -> Result<()> {
+        use crate::history::{PlacedRange, ShardPlacement};
+        use rtdb_format::log_record::shard::ShardId;
+
+        let mut head = DbHead::genesis([1; 16]);
+        let key = SectionKey { table: TableRef::new("app", "charges"), identity: [2; 32], generation: 1 };
+        let mut clearance = ClearanceIndex::default();
+        clearance.section_mut(key.clone());
+        head.record_total_clearance(clearance, None);
+        assert!(head.total_clearance().keys().any(|held| held == &key));
+
+        let mut placement = ShardPlacement::default();
+        placement.place(&[PlacedRange::Prefixes { start: 1, end: Some(2) }], ShardId(2), 1, 5)?;
+        let after = head.with_shard_placement(placement);
+        assert!(after.total_clearance().keys().next().is_none());
+        assert!(after.maintained_total_clearance().keys().next().is_none());
+        Ok(())
+    }
 
     #[test]
     fn a_committed_clearance_view_is_reused_only_for_its_erasure_capture() -> Result<()> {

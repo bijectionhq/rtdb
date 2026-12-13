@@ -5882,3 +5882,7 @@ Rust regressions are written and remain unrun under resume item 31.
 ## Head register H5 restore
 
 - Run `cargo test --locked -p rtdb-fold-persisted --lib a_checkpoint_keeps_routed_receipts_below_the_placements_epoch`, `cargo test --locked -p rtdb-fold-persisted --lib custody_edep`, `cargo test --locked -p rtdb-shard --test placed_head a_raised_floor_prunes_the_mark_fold_trail_and_keeps_its_root`, and the named history-floor and Mark fold shell mutants.
+
+## Head register H6 merge and adoption
+
+- Run `cargo test --locked -p rtdb-fold-persisted --lib total_clearance_stops_answering_at_a_different_placement_epoch` and `cargo test --locked -p rtdb-shard --lib adoption`.
