@@ -191,7 +191,7 @@ impl Mover {
         let seats = self.residency.seats();
         let now = crate::wall_millis(self.wall.as_ref());
         let marker = crate::due_queue::DueMarker::scope_job(seats.pool().clone(), 0, db, due);
-        if !seats.registers().timers().holds_job_claim(&marker, claimant, now).await? {
+        if marker.db() != Some(db) || !seats.registers().timers().holds_job_claim(&marker, claimant, now).await? {
             return Err(Anomaly::from_code(crate::errors::DUE_EXECUTOR, "The peer holds no claim for this scope job"));
         }
         let hold = self.residency.use_holding_for(DatabaseId::from(db.0), WakeKind::Demand)?.ok_or_else(not_held)?;
@@ -199,8 +199,9 @@ impl Mover {
     }
 
     pub(crate) async fn scope_job_at_seat(
-        &self, db: Db, owner: rtdb_maintenance::jobs::CatalogSeat, due: crate::due::ScopeJobDue,
+        &self, db: Db, owner: rtdb_maintenance::jobs::CatalogSeat, due: crate::due::PlacedScopeJobDue,
     ) -> Result<crate::due_runner::node_executor::ScopeJobLeft> {
+        let due = crate::due::ScopeJobDue::Placed(due);
         match self.request_at_seat(db, owner, |seat| Request::RunOwnerScopeJob { db, seat, due }).await? {
             Answer::ScopeJob(left) => Ok(left),
             Answer::Refused(error) => Err(error),

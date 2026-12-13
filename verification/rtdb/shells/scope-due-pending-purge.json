@@ -33,7 +33,7 @@
         "rust/crates/cell/src/due_runner.rs"
       ],
       "require": {
-        "scope arming uses advance": "let marker = DueMarker::scope_job\\(pool\\.clone\\(\\), crate::due_queue::pacing_millis\\(at_micros\\), issuer, scope\\);\\s*registers\\.timers\\(\\)\\.advance\\(&marker, armed_by, &payload\\)\\.await"
+        "scope arming uses advance": "let marker = DueMarker::scope_job\\(pool\\.clone\\(\\), crate::due_queue::pacing_millis\\(at_micros\\), issuer, scope\\);\\s*if marker\\.db\\(\\) != Some\\(issuer\\) \\{\\s*return Err\\([^;]*;\\s*\\}\\s*registers\\.timers\\(\\)\\.advance\\(&marker, armed_by, &payload\\)\\.await"
       }
     }
   ]

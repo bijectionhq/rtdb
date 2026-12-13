@@ -60,7 +60,8 @@ pub(crate) enum Request {
     Start(NonZeroU32),
     Placement(PlaneRequest),
     /// Runs the scoped-erase job a due names on its owner's writer (SHARD-v2 §5.1 R56).
-    ScopeJob { due: rtdb_writer::due::ScopeJobDue, jobs: crate::ScopeJobs },
+    ScopeJob { due: rtdb_writer::due::PlacedScopeJobDue, jobs: crate::ScopeJobs },
+    CloseHoldFences,
     /// Declares owners lost while home survives and restores the database in place to their cut (SHARD-v2 R60 §2, S4).
     DeclareOwnersLost(Vec<crate::OwnerLoss>),
     /// Rewinds the database of shards in place to an exact version of home's line (SHARD-v2 R60 §4).
@@ -76,6 +77,7 @@ pub(crate) enum Answer {
     Started,
     Placement(PlaneAnswer),
     ScopeJob(crate::JobsReport),
+    HoldFencesStanding(bool),
     OwnersLost(OwnerLossBatch),
     RestoredToVersion(crate::RestoredShards),
 }
@@ -585,6 +587,7 @@ impl Plane for ShardPlane {
             Request::DeclareOwnersLost(losses) => Answer::OwnersLost(core.declare_owners_lost(losses).await?),
             Request::RestoreToVersion(version, retry_digest, custody_edep) => Answer::RestoredToVersion(core.restore_shards_to(version, retry_digest, custody_edep).await?),
             Request::ScopeJob { due, jobs } => Answer::ScopeJob(core.run_fired_scope_job(&due, &jobs).await?),
+            Request::CloseHoldFences => Answer::HoldFencesStanding(core.close_hold_fences().await?),
         };
         Ok(Box::new(answer))
     }
@@ -639,7 +642,10 @@ pub trait WriterShards {
 
     /// Runs `due`, a scoped-erase job its owner owes (SHARD-v2 §5.1 R56), over `jobs`, on the owner's writer: what the due runner
     /// asks when the due fires. A database of one shard owes none and answers an empty report.
-    async fn run_scope_job(&self, due: rtdb_writer::due::ScopeJobDue, jobs: crate::ScopeJobs) -> Result<crate::JobsReport>;
+    async fn run_scope_job(&self, due: rtdb_writer::due::PlacedScopeJobDue, jobs: crate::ScopeJobs) -> Result<crate::JobsReport>;
+
+    /// Visits the legal-hold fences issued by this writer and reports whether any stand.
+    async fn close_issued_hold_fences(&self) -> Result<bool>;
 }
 
 async fn ask(writer: &WriterHandle, request: Request) -> Result<Answer> {
@@ -728,12 +734,22 @@ impl WriterShards for WriterHandle {
         }
     }
 
-    async fn run_scope_job(&self, due: rtdb_writer::due::ScopeJobDue, jobs: crate::ScopeJobs) -> Result<crate::JobsReport> {
+    async fn run_scope_job(&self, due: rtdb_writer::due::PlacedScopeJobDue, jobs: crate::ScopeJobs) -> Result<crate::JobsReport> {
         if !self.plane_running() {
             return Ok(crate::JobsReport::default());
         }
         match ask(self, Request::ScopeJob { due, jobs }).await? {
             Answer::ScopeJob(report) => Ok(report),
+            _ => Err(no_runtime()),
+        }
+    }
+
+    async fn close_issued_hold_fences(&self) -> Result<bool> {
+        if !self.plane_running() {
+            return Ok(false);
+        }
+        match ask(self, Request::CloseHoldFences).await? {
+            Answer::HoldFencesStanding(standing) => Ok(standing),
             _ => Err(no_runtime()),
         }
     }

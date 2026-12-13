@@ -636,8 +636,15 @@ impl Residency {
 
     pub(super) async fn run_scope_job(&self, hold: InUse, due: &crate::due::ScopeJobDue) -> Result<crate::due_runner::node_executor::ScopeJobLeft> {
         let seat = hold.attachment.upgrade().ok_or_else(not_held)?;
-        let opener = self.databases.opener();
-        crate::due_runner::scope_ground::run(seat.writer(), opener, hold.db_id.uuid(), due).await
+        match due {
+            crate::due::ScopeJobDue::HoldFenceClose(_) => {
+                crate::due_runner::node_executor::close_issued_hold_fences(seat.writer()).await
+            }
+            crate::due::ScopeJobDue::Placed(due) => {
+                let opener = self.databases.opener();
+                crate::due_runner::scope_ground::run(seat.writer(), opener, hold.db_id.uuid(), due).await
+            }
+        }
     }
 
     pub(crate) fn domain_jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> {

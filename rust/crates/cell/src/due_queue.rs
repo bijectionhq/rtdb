@@ -106,9 +106,8 @@ pub enum DueKind {
     /// confirmation, targeted at the owner that owes it, its payload in the body (SHARD-v2 R52, R53). Reach the owner's
     /// writer, waking a cold database, unless the owner's witness is recorded already.
     AfterErase,
-    /// `scope_job/<issuer>.<job>`: a scoped-erase job the owner of an anchor table owes (the stale-freeze clear,
-    /// the post-purge compaction), targeted at the owner, its payload in the body (SHARD-v2 §5.1 R56). Reach the owner's
-    /// writer, waking a cold database, no sooner than the instant it was armed for.
+    /// `scope_job/<issuer>.<job>`: a hold close owed by the issuer, or a scoped-erase job owed by an anchor owner.
+    /// The payload is in the body; reach the writer no sooner than the instant it was armed for.
     ScopeJob,
 }
 
@@ -223,10 +222,21 @@ impl DueMarker {
 
     /// One item per issuer, job, erase and owner stream (R87 C.3).
     pub(crate) fn scope_job(pool: Pool, at: Millis, issuer: Db, scope: &crate::due::ScopeJobDue) -> Self {
-        use crate::due::OwedScope;
-        let job = match scope.job { OwedScope::FreezeClear => 'z', OwedScope::Compaction => 'c', OwedScope::HoldFenceClose => 'h' };
-        let owner = scope.owner.0;
-        Self { pool, at, kind: DueKind::ScopeJob, id: format!("{issuer}.{job}{:016x}-s{owner:08x}-{}", scope.erase, scope.database.simple()) }
+        use crate::due::{HoldFenceClose, OwedScope, ScopeJobDue};
+
+        let id = match scope {
+            ScopeJobDue::HoldFenceClose(HoldFenceClose(issuer)) => {
+                format!("{}.h0000000000000000-s00000000-{}", Db(*issuer), issuer.simple())
+            }
+            ScopeJobDue::Placed(scope) => {
+                let job = match scope.job {
+                    OwedScope::FreezeClear => 'z',
+                    OwedScope::Compaction => 'c',
+                };
+                format!("{issuer}.{job}{:016x}-s{:08x}-{}", scope.erase, scope.owner.0, scope.database.simple())
+            }
+        };
+        Self { pool, at, kind: DueKind::ScopeJob, id }
     }
 
     /// Whether this marker and its decoded payload name the same job.
@@ -1179,7 +1189,7 @@ impl DueRegisters<'_> {
         index.value.keys().map(|item| DueMarker::from_index(pool, id, item).ok_or_else(|| invalid_key(item))).collect()
     }
 
-    pub(crate) async fn armed_scope_jobs(&self, pool: &Pool, issuer: Db) -> Result<Vec<crate::due::ScopeJobDue>> {
+    pub(crate) async fn armed_scope_jobs(&self, pool: &Pool, issuer: Db) -> Result<Vec<crate::due::PlacedScopeJobDue>> {
         let subject = issuer.to_string();
         let Some(index) = read_env::<MarkerIndex>(self.store, &subject_key(pool, &subject)?, DUE_FORMAT).await? else {
             return Ok(Vec::new());
@@ -1190,7 +1200,9 @@ impl DueRegisters<'_> {
             if marker.kind != DueKind::ScopeJob { continue; }
             let due: crate::due::ScopeJobDue = entry.body.name.as_deref().and_then(|name| serde_json::from_str(name).ok())
                 .filter(|due| marker.names_scope_job(issuer, due)).ok_or_else(|| invalid_key(&item))?;
-            jobs.push(due);
+            if let crate::due::ScopeJobDue::Placed(due) = due {
+                jobs.push(due);
+            }
         }
         Ok(jobs)
     }
@@ -1480,6 +1492,7 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
+    use crate::due::{PlacedScopeJobDue, ScopeJobDue};
     use crate::registers::Registers;
     use rtdb_blob::{
         BlobMeta, BlobStore, CreateOutcome, ListContinuation, ListPage, NamespaceId, ReadContext, ReplaceOutcome,
@@ -1846,16 +1859,53 @@ mod tests {
         let node = NodeId::new("n");
         let timers = registers.timers();
         let shard = rtdb_format::log_record::shard::ShardId(1);
-        let job = crate::due::ScopeJobDue::compaction(shard, db(4).0, 5);
+        let job = ScopeJobDue::Placed(PlacedScopeJobDue::compaction(shard, db(4).0, 5));
         let marker = DueMarker::scope_job(pool.clone(), 20, issuer, &job);
         timers.advance(&marker, node.as_str(), &serde_json::to_string(&job).unwrap()).await.unwrap();
         let work = timers.due(&pool, &marker.prefix(), 20, 1).await.unwrap().pop().unwrap();
         timers.retime(&work, 100, Attempt::Claim { by: &node }).await.unwrap().unwrap();
 
         assert!(timers.holds_job_claim(&marker, &node, 21).await.unwrap());
-        let other = DueMarker::scope_job(pool, 20, issuer, &crate::due::ScopeJobDue::compaction(shard, db(4).0, 6));
+        let other = ScopeJobDue::Placed(PlacedScopeJobDue::compaction(shard, db(4).0, 6));
+        let other = DueMarker::scope_job(pool, 20, issuer, &other);
         assert!(!timers.holds_job_claim(&other, &node, 21).await.unwrap());
         assert!(!timers.holds_job_claim(&marker, &node, 100).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn hold_close_rearms_the_existing_scope_marker_and_keeps_the_member_payload() {
+        use crate::due::{DueReporter, HoldFenceClose};
+        use crate::peer::Request;
+
+        let registers = Registers::in_memory();
+        let pool = Pool::new("p");
+        let issuer = db(3);
+        let timers = registers.timers();
+        let reporter = crate::due_runner::CellDueReporter::new(registers.clone(), pool.clone(), "n");
+        let payload = r#"{"job":"HoldFenceClose","owner":0,"database":"00000000-0000-0000-0000-000000000003","erase":0}"#;
+        let prior = DueMarker {
+            pool: pool.clone(),
+            at: 20,
+            kind: DueKind::ScopeJob,
+            id: "00000000000000000000000000000003.h0000000000000000-s00000000-00000000000000000000000000000003".to_owned(),
+        };
+        timers.advance(&prior, "old", payload).await.unwrap();
+
+        reporter.arm_hold_fence_close(HoldFenceClose(issuer.0)).await.unwrap();
+        reporter.arm_hold_fence_close(HoldFenceClose(issuer.0)).await.unwrap();
+
+        let now = DueMarker { at: 0, ..prior };
+        assert_eq!(timers.markers_of(&pool, now.subject()).await.unwrap(), [now.clone()]);
+        assert_eq!(timers.marker_name(&now).await.unwrap().as_deref(), Some(payload));
+        assert!(timers.armed_scope_jobs(&pool, issuer).await.unwrap().is_empty());
+
+        let due = ScopeJobDue::HoldFenceClose(HoldFenceClose(issuer.0));
+        assert!(now.names_scope_job(issuer, &due));
+        assert!(!now.names_scope_job(issuer, &ScopeJobDue::HoldFenceClose(HoldFenceClose(db(4).0))));
+        let request = Request::RunScopeJob { db: issuer, due };
+        let wire = format!(r#"{{"RunScopeJob":{{"db":"{}","due":{payload}}}}}"#, issuer.0);
+        assert_eq!(serde_json::from_str::<Request>(&wire).unwrap(), request);
+        assert_eq!(serde_json::to_string(&request).unwrap(), wire);
     }
 
     #[tokio::test]
@@ -2049,17 +2099,17 @@ mod tests {
 
     #[tokio::test]
     async fn compaction_rearming_lists_predecessor_and_successor_keys_under_the_issuer() {
-        use crate::due::ScopeJobDue;
         use rtdb_format::log_record::shard::ShardId;
 
         let registers = Registers::in_memory();
         let pool = Pool::new("p");
         let timers = registers.timers();
         let issuer = db(8);
-        let giver = ScopeJobDue::compaction(ShardId(1), db(9).0, 17);
-        let receiver = ScopeJobDue::compaction(ShardId(2), db(10).0, 17);
-        let freeze = ScopeJobDue::freeze_clear(ShardId(2), db(10).0);
+        let giver = PlacedScopeJobDue::compaction(ShardId(1), db(9).0, 17);
+        let receiver = PlacedScopeJobDue::compaction(ShardId(2), db(10).0, 17);
+        let freeze = PlacedScopeJobDue::freeze_clear(ShardId(2), db(10).0);
         for (issuing_database, due) in [(issuer, giver), (issuer, receiver), (issuer, freeze), (db(99), giver)] {
+            let due = ScopeJobDue::Placed(due);
             let marker = DueMarker::scope_job(pool.clone(), 500, issuing_database, &due);
             timers.advance(&marker, "owner", &serde_json::to_string(&due).unwrap()).await.unwrap();
         }
@@ -2075,11 +2125,12 @@ mod tests {
         let pool = Pool::new("p");
         let issuer = db(7);
         let owner_db = db(8);
-        let due = crate::due::ScopeJobDue::compaction(rtdb_format::log_record::shard::ShardId(1), owner_db.0, 9);
-        let current = DueMarker::scope_job(pool.clone(), 20, issuer, &due);
+        let due = PlacedScopeJobDue::compaction(rtdb_format::log_record::shard::ShardId(1), owner_db.0, 9);
+        let payload = ScopeJobDue::Placed(due);
+        let current = DueMarker::scope_job(pool.clone(), 20, issuer, &payload);
         let legacy = DueMarker { at: 10, id: format!("{issuer}.c0000000000000009-s00000001-0000000000000002-{owner_db}"), ..current.clone() };
         timers.arm_named(&legacy, "old", None).await.unwrap();
-        timers.advance(&current, "new", &serde_json::to_string(&due).unwrap()).await.unwrap();
+        timers.advance(&current, "new", &serde_json::to_string(&payload).unwrap()).await.unwrap();
         let entry = timers.entry(&legacy).await.unwrap().unwrap();
         let work = DueWork { marker: legacy.clone(), shard: entry.shard, generation: entry.generation };
         assert!(DueWork::parse(&pool, &work.shard, &work.key()).is_err());
@@ -2095,14 +2146,13 @@ mod tests {
 
     #[tokio::test]
     async fn a_scope_advance_beats_a_pending_purge_retime_without_resetting_failures() {
-        use crate::due::ScopeJobDue;
         use rtdb_format::log_record::shard::ShardId;
 
         let registers = Registers::in_memory();
         let pool = Pool::new("p");
         let timers = registers.timers();
         let issuer = db(8);
-        let due = ScopeJobDue::compaction(ShardId(1), db(9).0, 17);
+        let due = ScopeJobDue::Placed(PlacedScopeJobDue::compaction(ShardId(1), db(9).0, 17));
         let payload = serde_json::to_string(&due).unwrap();
         let marker = DueMarker::scope_job(pool.clone(), 500, issuer, &due);
         timers.advance(&marker, "close", &payload).await.unwrap();

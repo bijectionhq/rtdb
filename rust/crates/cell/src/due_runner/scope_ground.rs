@@ -13,7 +13,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_shard::PurgeReceipts;
 use rtdb_value::{error::Result, unit_digest::UnitAnchorKey};
-use rtdb_writer::{DatabaseOpener, due::ScopeJobDue};
+use rtdb_writer::{DatabaseOpener, due::PlacedScopeJobDue};
 use uuid::Uuid;
 
 /// The purge receipts of one database's erases, read from its erase ledger and progress records alone (SHARD-v2 §2, R1).
@@ -42,7 +42,7 @@ impl PurgeReceipts for LedgerReceipts {
 
 /// Runs an exact due at the currently held Home seat.
 pub(crate) async fn run(
-    writer: &rtdb_writer::WriterHandle, opener: &DatabaseOpener, issuer: Uuid, due: &ScopeJobDue,
+    writer: &rtdb_writer::WriterHandle, opener: &DatabaseOpener, issuer: Uuid, due: &PlacedScopeJobDue,
 ) -> Result<super::node_executor::ScopeJobLeft> {
     use rtdb_shard::{ScopeJobs, WriterShards as _};
 
@@ -125,7 +125,7 @@ pub(crate) async fn after_settlement_input(
                     rtdb_writer::errors::INCOMPLETE, "The current anchor owner has no stream database",
                 ))?.database()
             };
-            let due = ScopeJobDue::compaction(shard, database, erase);
+            let due = PlacedScopeJobDue::compaction(shard, database, erase);
             reporter.arm_scope_job(issuer, due, now).await?;
         }
     }

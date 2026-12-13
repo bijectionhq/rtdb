@@ -39,7 +39,7 @@
         "rust/crates/shard/src/multi/writer/scope_jobs.rs"
       ],
       "require": {
-        "H.2.5 the due is a scope job of the issuer's Home, armed now (\u00a72.10-H.2.5)": "self\\.reporter\\.arm_scope_job\\(issuer,\\s*ScopeJobDue::hold_fence_close\\(issuer\\),\\s*0\\)\\.await"
+        "H.2.5 the due is a scope job of the issuer's Home, armed now (\u00a72.10-H.2.5)": "self\\.reporter\\.arm_hold_fence_close\\(HoldFenceClose\\(issuer\\)\\)\\.await"
       }
     },
     {
@@ -47,8 +47,17 @@
         "rust/crates/cell/src/due_runner/node_executor.rs"
       ],
       "require": {
-        "H.2.5 the pool fires the due at the issuer's Home, woken where parked, again after rho while an instance stands (\u00a72.10-H.2.5)": "if\\s*due\\.job\\s*==\\s*OwedScope::HoldFenceClose\\s*\\{\\s*return\\s*self\\.fire_hold_fence_close\\(issuer,\\s*due\\)\\.await;\\s*\\}",
-        "H.2.5 a firing that leaves an instance standing fires again after rho (\u00a72.10-H.2.5)": "ScopeJobLeft::Waiting\\s*=>\\s*\\{\\s*let\\s*now\\s*=\\s*self\\.work\\.scope_now\\(issuer\\)\\.await\\?;\\s*FireOutcome::Later\\s*\\{\\s*at:\\s*crate::due_queue::pacing_millis\\(now\\.0\\.saturating_add\\(HOLD_FENCE_CLOSE_EVERY_MICROS\\)\\)\\s*\\}"
+        "H.2.5 the pool fires the due at the issuer's Home, woken where parked, again after rho while an instance stands (\u00a72.10-H.2.5)": "ScopeJobDue::HoldFenceClose\\(due\\)\\s*=>\\s*self\\.fire_hold_fence_close\\(db,\\s*\\*due\\)\\.await",
+        "H.2.5 a firing that leaves an instance standing fires again after rho (\u00a72.10-H.2.5)": "ScopeJobLeft::Waiting\\s*=>\\s*\\{\\s*let\\s*now\\s*=\\s*self\\.work\\.scope_now\\(issuer\\)\\.await\\?;\\s*FireOutcome::Later\\s*\\{\\s*at:\\s*crate::due_queue::pacing_millis\\(now\\.0\\.saturating_add\\(HOLD_FENCE_CLOSE_EVERY_MICROS\\)\\)\\s*\\}",
+        "H.2.5 the hold close binds its issuer before waking and visits the issuer's writer": "async fn fire_hold_fence_close\\(&self, issuer: Db, due: HoldFenceClose\\)[\\s\\S]*?if issuer != Db\\(due\\.0\\) \\{\\s*return Err\\([\\s\\S]*?acts\\.wake\\(issuer, false, SeatKind::Erasure\\)\\.await\\?;\\s*\\}\\s*let ran = self\\.work\\.hold_fence_close\\(due\\)\\.await;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/plane.rs"
+      ],
+      "require": {
+        "H.2.5 the due runs Home's own firing on the front (\u00a72.10-H.2.5)": "Request::CloseHoldFences\\s*=>\\s*Answer::HoldFencesStanding\\(core\\.close_hold_fences\\(\\)\\.await\\?\\)"
       }
     },
     {
@@ -56,7 +65,31 @@
         "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
-        "H.2.5 the due runs Home's own firing on the front (\u00a72.10-H.2.5)": "if due\\.job == rtdb_writer::due::OwedScope::HoldFenceClose \\{\\s*let standing = custody::close_hold_fences\\(self\\)\\.await\\?;\\s*return Ok\\(crate::JobsReport \\{ waiting: standing, \\.\\.Default::default\\(\\) \\}\\);"
+        "H.2.5 the serialized writer delegates hold closure to the custody owner": "async fn close_hold_fences\\(&mut self\\) -> Result<bool> \\{\\s*custody::close_hold_fences\\(self\\)\\.await\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/agent/mover.rs"
+      ],
+      "require": {
+        "H.2.5 a forwarded hold close requires a live claim in the addressed issuer's pool": "if marker\\.db\\(\\) != Some\\(db\\) \\|\\| !seats\\.registers\\(\\)\\.timers\\(\\)\\.holds_job_claim\\(&marker, claimant, now\\)\\.await\\? \\{[\\s\\S]*?self\\.residency\\.run_scope_job\\(hold, due\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/due.rs"
+      ],
+      "require": {
+        "H.2.5 the hold close uses the existing scope-job payload with fixed owner and erase": "ScopeJobDue::HoldFenceClose\\(HoldFenceClose\\(issuer\\)\\) => \\{\\s*Self \\{ job: ScopeJobKind::HoldFenceClose, owner: ShardId::HOME, database: issuer, erase: 0 \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/due_queue.rs"
+      ],
+      "require": {
+        "H.2.5 the hold close retains the issuer's h-token queue identity": "ScopeJobDue::HoldFenceClose\\(HoldFenceClose\\(issuer\\)\\) => \\{\\s*format!\\(\"\\{\\}\\.h0000000000000000-s00000000-\\{\\}\", Db\\(\\*issuer\\), issuer\\.simple\\(\\)\\)"
       }
     }
   ]

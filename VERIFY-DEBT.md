@@ -5570,6 +5570,20 @@ The revocation test module includes deterministic provider delays across both sc
 - `cargo test --locked -p rtdb-host --features shard --test cell a_custody_duty_fires_at_the_receiver_after_source_erase_and_closure`
 - `dev/lint-vocabulary.sh` (invokes Cargo).
 
+## Seam B3 issuer hold-close dispatch
+
+The private scope marker, report and member request retain their existing encodings.
+The written Rust regressions and affected scope tests are unrun.
+
+- `cargo test --locked -p rtdb-writer --lib due::tests`
+- `cargo test --locked -p rtdb-cell --lib due_queue::tests`
+- `cargo test --locked -p rtdb-cell --test lifecycle_cutover hold_close_wakes_only_its_issuer_and_retries_without_placed_due_dispatch`
+- `cargo test --locked -p rtdb-cell --test lifecycle_cutover a_scoped_erase_job_fires_at_its_owner_and_a_compaction_waits_for_its_erase_s_purge_receipt`
+- `cargo test --locked -p rtdb-cell --test lifecycle_cutover a_live_remote_scope_owner_revisits_instead_of_settling_the_claim`
+- `cargo test --locked -p rtdb-shard --lib scope_jobs`
+- `cargo test --locked -p rtdb-shard --lib home_due_closes_only_its_own_dead_hold_instances`
+- `dev/lint-vocabulary.sh` (invokes Cargo).
+
 ## P9 hosted escrow receipt identity
 
 - `cargo test --locked -p rtdb-adapter-server --lib escrow_recovery_refuses_a_substituted_receipt_identity`

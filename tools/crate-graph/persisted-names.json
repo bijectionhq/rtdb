@@ -10185,9 +10185,6 @@
    "OwedAfterErase::OwnerFence",
    "OwedAfterErase::PurgeLog",
    "OwedAfterErase::RouterRetirement",
-   "OwedScope::Compaction",
-   "OwedScope::FreezeClear",
-   "OwedScope::HoldFenceClose",
    "OwnerEvidence::Fenced",
    "OwnerEvidence::Sealed",
    "OwnerView::Patched",
@@ -10723,6 +10720,9 @@
    "ScalarType::Uuid",
    "ScanAccess::Full",
    "ScanAccess::Points",
+   "ScopeJobKind::Compaction",
+   "ScopeJobKind::FreezeClear",
+   "ScopeJobKind::HoldFenceClose",
    "ScopedHoldCommand::Release",
    "ScopedHoldCommand::Retain",
    "SeatAction::Status",
@@ -15138,6 +15138,14 @@
     "error.code rtdb.multi/log"
    ],
    "reason": "Give each general Logkeeper refusal a distinct name so its typed code and detail survive the judge boundary."
+  },
+  {
+   "names": [
+    "serde.variant OwedScope::Compaction",
+    "serde.variant OwedScope::FreezeClear",
+    "serde.variant OwedScope::HoldFenceClose"
+   ],
+   "reason": "B3 extracts the issuer-only hold obligation. ScopeJobKind now owns the same FreezeClear, Compaction and HoldFenceClose wire names, in the same order, inside the unchanged scope-job payload."
   }
  ]
 }

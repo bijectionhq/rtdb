@@ -24,7 +24,7 @@ use crate::databases::WriterDatabases;
 use rtdb_writer::reclaim::DomainReclaim as _;
 use rtdb_shard::WriterShards as _;
 use crate::decide::{Outcome, Place};
-use crate::due::{AfterErase, AppDue, DuePurpose, DueTarget, OwedAfterErase, OwedScope, RowDeadlineDue, ScopeJobDue};
+use crate::due::{AfterErase, AppDue, DuePurpose, DueTarget, HoldFenceClose, OwedAfterErase, OwedScope, PlacedScopeJobDue, RowDeadlineDue, ScopeJobDue};
 use crate::due_queue::SegmentSubject;
 use crate::head_access::SlotHolders;
 use crate::lifecycle::acts::LifecycleActs;
@@ -85,17 +85,19 @@ pub trait PoolDueWork: Send + Sync {
     /// and while the owner's witness is not recorded. Route a remote owner through its current seat.
     async fn after_erase(&self, issuer: Db, after: &AfterErase) -> Result<()>;
     /// Reads the owner's open freezes at its durable end.
-    async fn scope_freeze_debt(&self, issuer: Db, due: &ScopeJobDue) -> Result<rtdb_shard::FreezeDebt>;
+    async fn scope_freeze_debt(&self, issuer: Db, due: &PlacedScopeJobDue) -> Result<rtdb_shard::FreezeDebt>;
     /// Witnessed lower bound for judging when the next scope visit is due.
     async fn scope_now(&self, issuer: Db) -> Result<rtdb_value::timestamp::Timestamp>;
     /// Reads the scoped job's purge premise from the issuer's durable ledger and progress records.
-    async fn scope_purge_ready(&self, issuer: Db, due: &ScopeJobDue) -> Result<bool>;
+    async fn scope_purge_ready(&self, issuer: Db, due: &PlacedScopeJobDue) -> Result<bool>;
     /// Reads the current owner's sealed head and its authoritative root from Home's durable listing.
-    async fn scope_compaction_debt(&self, issuer: Db, due: &ScopeJobDue) -> Result<rtdb_shard::CompactionDebt>;
+    async fn scope_compaction_debt(&self, issuer: Db, due: &PlacedScopeJobDue) -> Result<rtdb_shard::CompactionDebt>;
     /// Runs the scoped-erase job `due` on the writer of `issuer` this node holds, at the shard that owes it (SHARD-v2 §5.1 R56):
     /// answers what it left to a later fire ([`ScopeJobLeft`]): nothing, work that comes due at an instant of the keeper-witnessed
     /// clock, or work with no instant of its own. Refused retryably where no writer is held here.
-    async fn scope_job(&self, issuer: Db, due: &ScopeJobDue) -> Result<ScopeJobLeft>;
+    async fn scope_job(&self, issuer: Db, due: &PlacedScopeJobDue) -> Result<ScopeJobLeft>;
+    /// Closes the issuer's legal-hold fences at its currently held writer.
+    async fn hold_fence_close(&self, issuer: HoldFenceClose) -> Result<ScopeJobLeft>;
     /// Runs an application-contributed [`AppDue`] entry.
     async fn run_app_due(&self, _db: Db, _app: &AppDue) -> Result<FireOutcome> {
         Ok(FireOutcome::Done)
@@ -113,6 +115,10 @@ pub enum ScopeJobLeft {
     Waiting,
     /// The owner runs on another node and progresses its own work.
     Elsewhere,
+}
+
+pub(crate) async fn close_issued_hold_fences(writer: &rtdb_writer::WriterHandle) -> Result<ScopeJobLeft> {
+    Ok(if writer.close_issued_hold_fences().await? { ScopeJobLeft::Waiting } else { ScopeJobLeft::Nothing })
 }
 
 /// Encoded subject payload carried by [`DuePurpose::Fence`] and [`DuePurpose::Orphan`].
@@ -487,7 +493,7 @@ impl PoolDueWork for NodePoolDueWork {
         Ok(())
     }
 
-    async fn scope_freeze_debt(&self, issuer: Db, due: &ScopeJobDue) -> Result<rtdb_shard::FreezeDebt> {
+    async fn scope_freeze_debt(&self, issuer: Db, due: &PlacedScopeJobDue) -> Result<rtdb_shard::FreezeDebt> {
         rtdb_shard::read_freeze_debt(self.databases.opener(), self.log.database(issuer.0), due).await
     }
 
@@ -495,7 +501,7 @@ impl PoolDueWork for NodePoolDueWork {
         Ok(KeeperTime::new(&self.log.database(issuer.0)).witness().await?.lower())
     }
 
-    async fn scope_purge_ready(&self, issuer: Db, due: &ScopeJobDue) -> Result<bool> {
+    async fn scope_purge_ready(&self, issuer: Db, due: &PlacedScopeJobDue) -> Result<bool> {
         if due.job != OwedScope::Compaction {
             return Ok(true);
         }
@@ -505,15 +511,15 @@ impl PoolDueWork for NodePoolDueWork {
         rtdb_database::purge_landed(&site, due.erase).await
     }
 
-    async fn scope_compaction_debt(&self, issuer: Db, due: &ScopeJobDue) -> Result<rtdb_shard::CompactionDebt> {
+    async fn scope_compaction_debt(&self, issuer: Db, due: &PlacedScopeJobDue) -> Result<rtdb_shard::CompactionDebt> {
         rtdb_shard::read_compaction_debt(self.databases.opener(), self.log.database(issuer.0), due).await
     }
 
-    async fn scope_job(&self, issuer: Db, due: &ScopeJobDue) -> Result<ScopeJobLeft> {
+    async fn scope_job(&self, issuer: Db, due: &PlacedScopeJobDue) -> Result<ScopeJobLeft> {
         let local = self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held());
         let left = match (&local, &self.family_peers) {
             (Some(seated), _) => super::scope_ground::run(seated.seat.writer(), self.databases.opener(), issuer.0, due).await?,
-            (None, Some(peers)) => peers.scope_job_at_home(issuer, due).await?,
+            (None, Some(peers)) => peers.scope_job_at_home(issuer, &ScopeJobDue::Placed(*due)).await?,
             (None, None) => return Err(scope_job_pending("the due has no route to the current Home writer")),
         };
         if left != ScopeJobLeft::Elsewhere || due.owner == ShardId::HOME {
@@ -539,6 +545,16 @@ impl PoolDueWork for NodePoolDueWork {
             else { return Ok(left) };
         let owner = rtdb_maintenance::jobs::CatalogSeat { shard: due.owner, epoch, node: node.to_owned() };
         peers.scope_job_at_seat(issuer, owner, *due).await
+    }
+
+    async fn hold_fence_close(&self, due: HoldFenceClose) -> Result<ScopeJobLeft> {
+        let issuer = Db(due.0);
+        let local = self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held());
+        match (local, &self.family_peers) {
+            (Some(seated), _) => close_issued_hold_fences(seated.seat.writer()).await,
+            (None, Some(peers)) => peers.scope_job_at_home(issuer, &ScopeJobDue::HoldFenceClose(due)).await,
+            (None, None) => Err(scope_job_pending("the hold close has no route to the issuer's writer")),
+        }
     }
 
     async fn collect(&self, db: Db) -> Result<rtdb_erasure::Collected> {
@@ -683,7 +699,7 @@ impl PoolDueWork for NodePoolDueWork {
 /// A due handler supplied by the database runtime.
 #[async_trait::async_trait]
 pub trait DueExtension: Send + Sync {
-    async fn fire(&self, executor: &NodeDueExecutor, issuer: Db, due: &ScopeJobDue) -> Result<FireOutcome>;
+    async fn fire(&self, executor: &NodeDueExecutor, issuer: Db, due: &PlacedScopeJobDue) -> Result<FireOutcome>;
 }
 
 /// The existing placed scoped-erase handler.
@@ -691,7 +707,7 @@ pub struct PlacedScopeJobs;
 
 #[async_trait::async_trait]
 impl DueExtension for PlacedScopeJobs {
-    async fn fire(&self, executor: &NodeDueExecutor, issuer: Db, due: &ScopeJobDue) -> Result<FireOutcome> {
+    async fn fire(&self, executor: &NodeDueExecutor, issuer: Db, due: &PlacedScopeJobDue) -> Result<FireOutcome> {
         executor.fire_placed_scope_job(issuer, due).await
     }
 }
@@ -816,13 +832,10 @@ impl NodeDueExecutor {
     /// reaches a writer does, under a transient erase-only seat that parks again once the job ran. A compaction whose erase has not
     /// purged waits before anything is woken. A job with work left asks again at the instant it comes due on the
     /// keeper-witnessed clock, or at the escalation ceiling where it has none.
-    async fn fire_scope_job(&self, issuer: Db, due: &ScopeJobDue) -> Result<FireOutcome> {
+    async fn fire_scope_job(&self, issuer: Db, due: &PlacedScopeJobDue) -> Result<FireOutcome> {
         match self.classify_head(issuer).await? {
             HeadFireState::EndDropped | HeadFireState::EndMoved | HeadFireState::OtherEnd => return Ok(FireOutcome::Superseded),
             HeadFireState::Hot | HeadFireState::Cold | HeadFireState::Suspended => {}
-        }
-        if due.job == OwedScope::HoldFenceClose {
-            return self.fire_hold_fence_close(issuer, due).await;
         }
         let extension = self.extension.ok_or_else(|| Anomaly::from_code(
             crate::errors::EXTENSION_UNSUPPORTED, "The due work requires its runtime extension",
@@ -830,7 +843,7 @@ impl NodeDueExecutor {
         extension.fire(self, issuer, due).await
     }
 
-    async fn fire_placed_scope_job(&self, issuer: Db, due: &ScopeJobDue) -> Result<FireOutcome> {
+    async fn fire_placed_scope_job(&self, issuer: Db, due: &PlacedScopeJobDue) -> Result<FireOutcome> {
         use rtdb_shard::{CompactionDebt, FreezeDebt};
         let compaction = due.job == OwedScope::Compaction;
         let already_clean = if compaction {
@@ -906,14 +919,20 @@ impl NodeDueExecutor {
 
     /// §2.10-H.2.5: the issuer's Home runs its `HoldFenceClose` firing, woken for it under a transient erase-only seat where it is
     /// parked; while an instance of the issuer still stands, the due fires again after ρ. An ended issuer holds none (H.19 U7),
-    /// so its due is superseded above.
-    async fn fire_hold_fence_close(&self, issuer: Db, due: &ScopeJobDue) -> Result<FireOutcome> {
-        // No purge receipt gates this job: the Home is woken for it at once (the instance it judges is the debt).
+    /// so its due is superseded.
+    async fn fire_hold_fence_close(&self, issuer: Db, due: HoldFenceClose) -> Result<FireOutcome> {
+        if issuer != Db(due.0) {
+            return Err(Anomaly::from_code(crate::errors::DUE_KEY, "The hold close issuer differs from its due database"));
+        }
+        match self.classify_head(issuer).await? {
+            HeadFireState::EndDropped | HeadFireState::EndMoved | HeadFireState::OtherEnd => return Ok(FireOutcome::Superseded),
+            HeadFireState::Hot | HeadFireState::Cold | HeadFireState::Suspended => {}
+        }
         let acts = &self.acts;
         if acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).is_none() {
             acts.wake(issuer, false, SeatKind::Erasure).await?;
         }
-        let ran = self.work.scope_job(issuer, due).await;
+        let ran = self.work.hold_fence_close(due).await;
         let transient = self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).is_some_and(|seated| seated.transient_erase());
         let left = if transient {
             let parking = self.acts.park(issuer).await;
@@ -1037,7 +1056,10 @@ impl DueExecutor for NodeDueExecutor {
                 Ok(FireOutcome::Done)
             }
             DuePurpose::AfterErase(after) => self.fire_after_erase(db, after).await,
-            DuePurpose::ScopeJob { due, .. } => self.fire_scope_job(db, due).await,
+            DuePurpose::ScopeJob { due, .. } => match due {
+                ScopeJobDue::Placed(due) => self.fire_scope_job(db, due).await,
+                ScopeJobDue::HoldFenceClose(due) => self.fire_hold_fence_close(db, *due).await,
+            },
             DuePurpose::Collect { .. } => {
                 let collected = self.work.collect(db).await?;
                 Ok(if collected.pending == 0 { FireOutcome::Done } else { FireOutcome::NotYet })

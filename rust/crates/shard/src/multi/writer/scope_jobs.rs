@@ -26,7 +26,7 @@ use rtdb_format::log_record::shard::FreezeAttempt;
 use rtdb_format::log_record::shard::{SLOT_WINDOW_MAX, ShardId};
 use rtdb_tx::anchors::AnchorCommit;
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
-use rtdb_writer::due::{DueReporter, OwedScope, ScopeJobDue};
+use rtdb_writer::due::{DueReporter, HoldFenceClose, OwedScope, PlacedScopeJobDue};
 use uuid::Uuid;
 
 use super::ShardWriter;
@@ -49,7 +49,7 @@ impl ScopeDues {
     /// Arms `issuer`'s `HoldFenceClose` due, now (§2.10-H.2.2, H.19 U6): its Home judges every instance it added, woken where it
     /// is parked. Arming it again arms the same due.
     pub(crate) async fn arm_hold_fence_close(&self, issuer: Uuid) -> Result<()> {
-        self.reporter.arm_scope_job(issuer, ScopeJobDue::hold_fence_close(issuer), 0).await
+        self.reporter.arm_hold_fence_close(HoldFenceClose(issuer)).await
     }
 }
 
@@ -111,7 +111,7 @@ enum ScopeOwnerHead {
 
 /// Folds the current owner's sealed log over the root Home lists, without taking a seat.
 async fn read_scope_owner(
-    opener: &rtdb_writer::DatabaseOpener, log: rtdb_log::DatabaseLog, due: &ScopeJobDue,
+    opener: &rtdb_writer::DatabaseOpener, log: rtdb_log::DatabaseLog, due: &PlacedScopeJobDue,
 ) -> Result<ScopeOwnerHead> {
     use logkeeper_contract::{Head, Refusal};
     use crate::multi::{remote::{peers::fold_participant, topology::ReadTail}, own::own_log::ShardDatabases};
@@ -168,7 +168,7 @@ async fn read_scope_owner(
 }
 
 pub async fn read_compaction_debt(
-    opener: &rtdb_writer::DatabaseOpener, log: rtdb_log::DatabaseLog, due: &ScopeJobDue,
+    opener: &rtdb_writer::DatabaseOpener, log: rtdb_log::DatabaseLog, due: &PlacedScopeJobDue,
 ) -> Result<CompactionDebt> {
     match read_scope_owner(opener, log, due).await? {
         ScopeOwnerHead::Superseded => Ok(CompactionDebt::Superseded),
@@ -178,7 +178,7 @@ pub async fn read_compaction_debt(
 }
 
 pub async fn read_freeze_debt(
-    opener: &rtdb_writer::DatabaseOpener, log: rtdb_log::DatabaseLog, due: &ScopeJobDue,
+    opener: &rtdb_writer::DatabaseOpener, log: rtdb_log::DatabaseLog, due: &PlacedScopeJobDue,
 ) -> Result<FreezeDebt> {
     match read_scope_owner(opener, log, due).await? {
         ScopeOwnerHead::Superseded => Ok(FreezeDebt::Superseded),
@@ -232,11 +232,11 @@ impl ShardWriter {
 
     /// The due of `job` at `owner`, as this writer's placement map names the owner now: the database its stream lives in, home's
     /// where it has none. `None` where this writer arms no due.
-    fn scope_due(&self, job: OwedScope, owner: ShardId, erase: Version) -> Option<(Uuid, ScopeJobDue)> {
+    fn scope_due(&self, job: OwedScope, owner: ShardId, erase: Version) -> Option<(Uuid, PlacedScopeJobDue)> {
         let dues = self.scope_dues.as_ref()?;
         let placement = self.head().meta.shard_placement();
         let database = placement.stream_of(owner).map_or(dues.issuer, |stream| stream.database());
-        Some((dues.issuer, ScopeJobDue { job, owner, database, erase: erase.0 }))
+        Some((dues.issuer, PlacedScopeJobDue { job, owner, database, erase: erase.0 }))
     }
 
     /// Arms `job` at `owner`, no sooner than `at` on the keeper-witnessed clock: idempotent, and a due armed again keeps its
@@ -316,7 +316,7 @@ impl ShardWriter {
     ///   The runtime checks the root Home lists over the folded compaction.
     ///
     /// Nothing is owed in a database that registers no unit: one never placed.
-    pub async fn run_scope_job(&mut self, due: &ScopeJobDue, jobs: &ScopeJobs) -> Result<JobsReport> {
+    pub async fn run_scope_job(&mut self, due: &PlacedScopeJobDue, jobs: &ScopeJobs) -> Result<JobsReport> {
         let mut report = JobsReport::default();
         if due.owner != self.shard || !self.head().meta.shard_placement().registers_units() {
             return Ok(report);
@@ -341,8 +341,6 @@ impl ShardWriter {
                     self.catch_up().await?;
                 }
             }
-            // §2.10-H.2.5: Home's front runs it (`ShardedCore::close_hold_fences`); no shard writer owes it.
-            OwedScope::HoldFenceClose => {}
         }
         Ok(report)
     }

@@ -225,6 +225,11 @@ Lending resumes after the parent has zero debt and more than one eighth of its m
 | K12 | Derived erases use the Home lane and the same turn and attempt protocol. |
 | PO-1, PO-2, PO-3 and N = 1 | Placed-only freeze qualifiers use their lazy admission family. The path requires scoped registration. |
 
+The pool's legal-hold close invitation is identified by the issuer database and retains its `scope_job` queue and member encoding.
+A parked issuer is woken under an erasure seat, and its serialized writer asks its runtime to judge the fences it issued.
+While a fence stands, the pool rearms at the keeper-witnessed lower bound plus the hold renewal interval.
+Freeze clearing and post-purge compaction carry placed owner and stream identity.
+
 Local split, split-to-pool and merge request their Place arm from Home before borrowing any lane (R87 E.14).
 The control request returns the FIFO wait to its caller, so the writer continues dispatching writes and earlier parked erases can complete.
 Home grants a versionless position for the handoff.

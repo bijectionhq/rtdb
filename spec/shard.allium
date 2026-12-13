@@ -1051,7 +1051,9 @@ entity ShardAppendAtCut {
 -- Once a closed unit's purge receipt landed its anchor is reduced to {cell, digest, closed, plan history} in the live row, and the owner's next root names an anchor-table page holding the tombstone alone: the job writes that root before it answers wherever the owner's current root still holds an older row; a fork member compacts its inherited reference after its own purge.
 -- R87 §2.13.3 SJ1: a compaction due is specific to its erase.
 -- Its retry key and predecessor judgment both name that erase, so a stale compaction cannot compact an anchor now closed by another erase.
--- Rust: shard writer::scope_jobs (ScopeJobs, run_scope_job, arm_folded_scope_jobs, clear_stale_freezes, compact_purged, listed_compaction_debt), writer due::ScopeJobDue (each job is a due of the issuer targeted at its current stream), tx AnchorCommit::{Clear, Compact}, UnitScopes::tombstones; the shells are scoped-erase and anchor-table-compaction.
+-- Rust: shard writer::scope_jobs (ScopeJobs, run_scope_job, arm_folded_scope_jobs, clear_stale_freezes, compact_purged, listed_compaction_debt), writer due::PlacedScopeJobDue, tx AnchorCommit::{Clear, Compact}, UnitScopes::tombstones.
+-- Each job is a due of the issuer targeted at its current stream.
+-- The shells are scoped-erase and anchor-table-compaction.
 invariant AnAnchorIsKeptHonestByItsOwner {
     for anchor in AnchorAtCut:
         anchor.stale_freezes_left_past_x8 = 0

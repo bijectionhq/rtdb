@@ -21,7 +21,7 @@ use super::{
     *,
 };
 use crate::{CompactionDebt, PurgeReceipts, ScopeDues, ScopeJobs, owner::writer::compaction_debt};
-use rtdb_writer::due::{DuePurpose, DueReporter, DueSet, OwedScope, ReportPosition, ScopeJobDue};
+use rtdb_writer::due::{DuePurpose, DueReporter, DueSet, OwedScope, ReportPosition, PlacedScopeJobDue};
 
 /// Folds `change` into `writer`'s own anchor table, as an owner that had folded the records of it holds it.
 fn inject(writer: &mut ShardWriter, unit: &UnitAnchorKey, change: AnchorChange) {
@@ -203,7 +203,7 @@ async fn s2_an_owner_whose_root_holds_no_purged_unit_writes_no_root() {
     inject(&mut home, &unit, AnchorChange::Register { place: rtdb_value::id::Place::Home });
     inject(&mut home, &unit, AnchorChange::Erasing { plan: [7; 32], since_micros: 1, attempt: AnchorAttempt::Unqualified });
     inject(&mut home, &unit, AnchorChange::Close { plan: [7; 32], at: 9, attempt: AnchorAttempt::Unqualified });
-    let due = ScopeJobDue::compaction(ShardId::HOME, uuid::Uuid::nil(), 9);
+    let due = PlacedScopeJobDue::compaction(ShardId::HOME, uuid::Uuid::nil(), 9);
     let report = home.run_scope_job(&due, &jobs_over(Arc::new(Purges { landed: BTreeSet::from([9]) }))).await.unwrap();
     assert_eq!((report.compacted, report.waiting), (1, false));
     assert!(anchor_of(&home, &unit).unwrap().compacted, "the live row is compacted");
@@ -279,14 +279,14 @@ async fn k12_a_fork_member_derives_the_family_erase_and_compacts_its_anchor_afte
 
 /// A due reporter that records what is armed, in order, as the pool's would arm it.
 #[derive(Default)]
-struct Armed(Mutex<Vec<(uuid::Uuid, ScopeJobDue, i64)>>);
+struct Armed(Mutex<Vec<(uuid::Uuid, PlacedScopeJobDue, i64)>>);
 
 impl Armed {
-    fn jobs(&self) -> Vec<(uuid::Uuid, ScopeJobDue, i64)> { self.0.lock().unwrap().clone() }
+    fn jobs(&self) -> Vec<(uuid::Uuid, PlacedScopeJobDue, i64)> { self.0.lock().unwrap().clone() }
 }
 
 impl DueReporter for Armed {
-    fn armed_scope_jobs(&self, issuer: uuid::Uuid) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Vec<ScopeJobDue>>> + Send + '_>> {
+    fn armed_scope_jobs(&self, issuer: uuid::Uuid) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Vec<PlacedScopeJobDue>>> + Send + '_>> {
         Box::pin(async move { Ok(self.jobs().into_iter().filter_map(|(db, due, _)| (db == issuer).then_some(due)).collect()) })
     }
 
@@ -295,7 +295,7 @@ impl DueReporter for Armed {
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + 'a>> {
         Box::pin(async move {
             for purpose in &set.entries {
-                if let DuePurpose::ScopeJob { due, at_micros } = purpose {
+                if let DuePurpose::ScopeJob { due: rtdb_writer::due::ScopeJobDue::Placed(due), at_micros } = purpose {
                     self.0.lock().unwrap().push((database, *due, *at_micros));
                 }
             }
@@ -417,8 +417,8 @@ fn jobs_over(purges: Arc<Purges>) -> ScopeJobs { ScopeJobs { receipts: purges } 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn r56_a_fired_job_runs_what_it_owes_and_answers_whether_work_is_left() {
     let jobs = jobs_over(Arc::new(Purges::default()));
-    let freeze = ScopeJobDue::freeze_clear(ShardId::HOME, uuid::Uuid::nil());
-    let compact = ScopeJobDue::compaction(ShardId::HOME, uuid::Uuid::nil(), 9);
+    let freeze = PlacedScopeJobDue::freeze_clear(ShardId::HOME, uuid::Uuid::nil());
+    let compact = PlacedScopeJobDue::compaction(ShardId::HOME, uuid::Uuid::nil(), 9);
     let (_never, mut alone) = super::executor::placed(1, super::executor::plain, Arc::new(NoClaims)).await;
     let mut lone = alone.remove(0);
     assert!(!lone.head().meta.shard_placement().registers_units(), "a database never placed registers nothing");

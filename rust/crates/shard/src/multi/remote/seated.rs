@@ -91,7 +91,7 @@ type WriterJob = Box<dyn for<'a> FnOnce(&'a mut ShardWriter) -> Pin<Box<dyn Futu
 enum Command {
     ScopeJob {
         epoch: u64,
-        due: rtdb_writer::due::ScopeJobDue,
+        due: rtdb_writer::due::PlacedScopeJobDue,
         answer: oneshot::Sender<Result<JobsReport>>,
     },
     RetireIndexStage {
@@ -152,7 +152,7 @@ impl ShardHandle {
         futures::future::try_join_all(answers).await.map_err(|_| gone())
     }
 
-    pub async fn run_scope_job(&self, epoch: u64, due: rtdb_writer::due::ScopeJobDue) -> Result<JobsReport> {
+    pub async fn run_scope_job(&self, epoch: u64, due: rtdb_writer::due::PlacedScopeJobDue) -> Result<JobsReport> {
         let (answer, received) = oneshot::channel();
         self.commands.send(Command::ScopeJob { epoch, due, answer }).map_err(|_| gone())?;
         received.await.map_err(|_| gone())?

@@ -148,7 +148,7 @@ pub use multi::topology::{
     stream_shard, successor_node,
 };
 /// Keys of durable scope work addressed to an owner (R87 C.3).
-pub use rtdb_writer::due::{DueTarget, OwedScope, ScopeJobDue};
+pub use rtdb_writer::due::{DueTarget, OwedScope, PlacedScopeJobDue};
 pub use multi::first_split::{FileScan, FirstSplitFiles, FirstSplitScan, HomeFiles, REGISTRATION_BATCH, STAGED_PAGE};
 pub use owner::writer::{
     CompactionDebt, FreezeDebt, FREEZE_CLEAR_AFTER, JobsReport, PurgeReceipts, read_compaction_debt, read_freeze_debt,
