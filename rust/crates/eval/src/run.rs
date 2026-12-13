@@ -774,7 +774,7 @@ impl<'a> ProgramRun<'a> {
         let scalar = dispatch.scalar_id();
         use rtdb_lang::ScalarId as S;
         let strict_args = match scalar {
-            S::Power | S::Log | S::Substring | S::Replace | S::StringToArray => args,
+            S::Power | S::Log | S::Substring | S::Replace | S::StringToArray | S::Like | S::Ilike => args,
             S::FormatType => &args[..1],
             _ => &[],
         };

@@ -451,7 +451,14 @@ fn eval_like_impl(args: &[Value], case_insensitive: bool, ctx: &EvalContext<'_>)
     };
     let escape = match args.get(2) {
         None => None,
-        Some(Value::Utf8(e)) => e.chars().next(),
+        Some(Value::Utf8(escape)) => {
+            let mut chars = escape.chars();
+            let first = chars.next();
+            if chars.next().is_some() {
+                return Err(str_err("LIKE escape must contain at most one character"));
+            }
+            first
+        }
         _ => return Err(str_err("LIKE escape must be text")),
     };
     let re = compile_like_regex(pat, escape, case_insensitive)?;

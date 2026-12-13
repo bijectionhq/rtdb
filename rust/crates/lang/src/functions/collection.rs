@@ -56,7 +56,7 @@ fn nth_type(args: &[LogicalType]) -> Result<LogicalType> {
 fn eval_nth(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     let [list, index] = args else { return Err(col_err("NTH expects 2 arguments")); };
     if is_null(list) || is_null(index) { return Ok(Value::Null); }
-    let Some(view) = list.list_view() else { return Err(col_err("NTH requires list operand")); };
+    let Some(view) = list.list_view() else { return Ok(Value::Null); };
     let Some(idx) = integer(index) else { return Err(col_err("NTH index must be integer")); };
     if idx < 0 || (idx as usize) >= view.len() {
         return Ok(Value::Null);
