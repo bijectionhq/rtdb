@@ -493,7 +493,7 @@ impl Cell {
         }
     }
 
-    /// Every head CAS that applied to `db`'s head register, in version order, and every one that lost its condition.
+    /// The CAS attempts for confirmed head records of `db`, in version order.
     pub fn head_cases(&self, db: Db) -> HeadCases {
         let cases = self.head_cases.lock().unwrap();
         let of = |records: &[HeadRecord]| -> Vec<HeadRecord> {
@@ -778,18 +778,18 @@ impl Objects for HeadRegisters {
 
     fn put_if<'a>(&'a self, key: &'a str, bytes: bytes::Bytes, condition: Condition) -> BoxFuture<'a, std::result::Result<Tag, RegisterError>> {
         Box::pin(async move {
-            let record = rtdb_log::scoped_head::decode_head_record(&bytes).expect("a head register holds a head record");
-            match self.store.put_if(key, bytes, condition).await {
-                Ok(tag) => {
-                    self.cases.lock().unwrap().applied.push(record);
-                    Ok(tag)
+            // Only confirmed head records belong in the trace. The same register also
+            // holds pending restores and fences for databases discarded before birth.
+            let record = rtdb_log::scoped_head::decode_head_record(&bytes);
+            let result = self.store.put_if(key, bytes, condition).await;
+            if let Some(record) = record {
+                match &result {
+                    Ok(_) => self.cases.lock().unwrap().applied.push(record),
+                    Err(RegisterError::Lost) => self.cases.lock().unwrap().lost.push(record),
+                    Err(_) => {}
                 }
-                Err(RegisterError::Lost) => {
-                    self.cases.lock().unwrap().lost.push(record);
-                    Err(RegisterError::Lost)
-                }
-                Err(error) => Err(error),
             }
+            result
         })
     }
 }
