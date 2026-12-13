@@ -14,10 +14,6 @@ pub const CATALOG_ALLOCATION_BOUND: Code = Code::new(
     "rtdb.query/catalog-allocation-bound",
     Kind::Fault(FaultKind::Internal),
 );
-pub const CATALOG_INSPECTION_UNAVAILABLE: Code = Code::new(
-    "rtdb.query/catalog-inspection-unavailable",
-    Kind::Unavailable(UnavailableKind::Unavailable),
-);
 pub const CATALOG_RUNTIME_UNAVAILABLE: Code = Code::new(
     "rtdb.query/catalog-runtime-unavailable",
     Kind::Unavailable(UnavailableKind::Unavailable),

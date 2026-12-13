@@ -1,13 +1,16 @@
+use async_trait::async_trait;
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_columnar::BoxBatchCursor;
 use rtdb_format::SystemColumn;
 use rtdb_value::ordered::StructFields;
-use crate::{ColumnId, Expr};
+use crate::{ColumnId, Expr, Scan};
 use rtdb_value::{
     error::{Anomaly, Result},
     id::TableRef,
     logical::{ListKind, LogicalType, ScalarType, TimeUnit},
 };
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Identifier { pub text: String, pub quoted: bool }
@@ -33,12 +36,23 @@ pub enum PlaceDemand {
     EveryPlace,
 }
 
+/// Passive port producing batches for a virtual-relation family.
+#[async_trait]
+pub trait VirtualRelation: Send + Sync {
+    async fn open(
+        &self,
+        id: VirtualRelationId,
+        scan: &Scan,
+        memory: &Arc<MemoryBudget>,
+        batch_rows: usize,
+    ) -> Result<BoxBatchCursor>;
+}
+
 /// Fixed RTDB provider families in [`VirtualCatalog`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum VirtualRelationFamily {
     Catalog,
     StorageInventory,
-    LogInspection,
     Auth,
     Metrics,
 }
@@ -308,8 +322,6 @@ virtual_relations! {
     MetricsTimers => ("xt", "metrics_timers", Metrics, Home, "name:s tags:tags count:l mean_time:duration? p75_time:duration? p95_time:duration? p99_time:duration? p999_time:duration? max_time:duration?"),
     MetricsGauges => ("xt", "metrics_gauges", Metrics, Home, "name:s tags:tags value:f"),
     MetricsCounters => ("xt", "metrics_counters", Metrics, Home, "name:s tags:tags count:f"),
-    SourceLogMsgs => ("xt", "source_log_msgs", LogInspection, Home, "msg_id:l log_offset:l log_timestamp:instant msg_type:s msg:s tx_ops:s?"),
-    ReplicaLogMsgs => ("xt", "replica_log_msgs", LogInspection, Home, "msg_id:l log_offset:l log_timestamp:instant msg_type:s msg:s"),
 }
 
 /// A validated user column name that cannot shadow any RTDB [`SystemColumn`] or [`rtdb_format::Period`].

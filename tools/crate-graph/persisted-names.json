@@ -1254,10 +1254,8 @@
    "rtdb.plan/duplicate-column-id",
    "rtdb.plan/duplicate-record-field",
    "rtdb.plan/effect-in-expression",
-   "rtdb.plan/inspection-bound",
    "rtdb.plan/invalid-relation",
    "rtdb.plan/invalid-row-count",
-   "rtdb.plan/missing-log-bounds",
    "rtdb.plan/missing-parameter",
    "rtdb.plan/name-resolution",
    "rtdb.plan/parameter-type",
@@ -1303,7 +1301,6 @@
    "rtdb.query/cancelled",
    "rtdb.query/candidate-iid",
    "rtdb.query/catalog-allocation-bound",
-   "rtdb.query/catalog-inspection-unavailable",
    "rtdb.query/catalog-layout",
    "rtdb.query/catalog-runtime",
    "rtdb.query/catalog-runtime-unavailable",
@@ -11007,7 +11004,6 @@
    "VerticalReference::wgs84_ellipsoid",
    "VirtualRelationFamily::Auth",
    "VirtualRelationFamily::Catalog",
-   "VirtualRelationFamily::LogInspection",
    "VirtualRelationFamily::Metrics",
    "VirtualRelationFamily::StorageInventory",
    "Volatility::Immutable",
@@ -15070,6 +15066,15 @@
     "serde.variant TrailKind::Tenancy"
    ],
    "reason": "Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12"
+  },
+  {
+   "names": [
+    "error.code rtdb.plan/inspection-bound",
+    "error.code rtdb.plan/missing-log-bounds",
+    "error.code rtdb.query/catalog-inspection-unavailable",
+    "serde.variant VirtualRelationFamily::LogInspection"
+   ],
+   "reason": "X-RT-4 retires the removed source and replica log inspection relations and their unavailable provider."
   }
  ]
 }

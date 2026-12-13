@@ -194,7 +194,6 @@ impl Node {
                     Arc::clone(&self.runtime),
                     cancellation.clone(),
                 ))),
-                log_inspection: None,
                 metrics: Some(Arc::clone(&self.runtime.metrics)),
             });
         }

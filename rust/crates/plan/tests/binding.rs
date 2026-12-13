@@ -234,7 +234,6 @@ fn table_bindings_resolve_sources_by_qualified_name_on_construction_and_decode()
         ("public", "pg_type", TableSource::Stored),
         ("pg_catalog", "pg_type", TableSource::Virtual(VirtualRelationId::PgType)),
         ("xt", "txs", TableSource::Stored),
-        ("xt", "source_log_msgs", TableSource::Virtual(VirtualRelationId::SourceLogMsgs)),
     ] {
         let binding = TableBinding::new(QualifiedTable {
             database: "xtdb".into(), table: TableRef::new(schema, table),

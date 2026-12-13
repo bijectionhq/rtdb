@@ -298,7 +298,7 @@ The source regressions in `tests/scan.rs` retain a capped live view across block
 
 == System catalog source
 
-Virtual relations resolve through `VirtualCatalog` (`TableSource::Virtual`) and execute through `catalog_relation` and the `VirtualRelation` / `LogInspection` ports.
+Virtual relations resolve through `VirtualCatalog` (`TableSource::Virtual`) and execute through `catalog_relation` and the `VirtualRelation` port.
 Their rows derive from the captured table registry, column types, database names, and shared PostgreSQL descriptors.
 The column ordinals in `information_schema.columns` and `pg_attribute` assign names beginning with an underscore first, then sort names within each group in UTF-16 code unit order.
 `pg_roles` emits login names before grant-only roles and orders names within each group the same way.
@@ -311,17 +311,15 @@ Its rows identify the table, object, owner, kind, declaration name, generation, 
 `file_size` is the published object's recorded size in bytes, or null when the record has no size.
 `CatalogRelationCursor` computes its allocation bound by borrowing live segments and counting trie catalog entries in place.
 `xt.live_tables` and `xt.live_columns` borrow the same segments to produce rows.
-Auth, log-inspection, and metric virtual relations require their explicit `VirtualProviders` entry; an absent provider reports an unavailable anomaly when that relation is scanned.
+Auth and metric virtual relations require their explicit `VirtualProviders` entry.
+An absent provider reports an unavailable anomaly when that relation is scanned.
 `CatalogRows` retains each provider result's allocation lease while catalog conversion reserves its own rows.
 Primary role membership uses the runtime's current primary watermark independently of the outer query basis.
 The native node source tests retain the upstream catalog fixture identities.
 Catalog schema enumeration and parser metadata allocations remain within the resource qualifications above.
 
-== Bounded inspection sources
+== Result cursors
 
-Inspection scans extract literal or positional-parameter bounds from conjunctions of comparisons and retain the ordinary row filter.
-Direct-column projections translate bound column identities through aliases.
-Log tables require both `msg_id` bounds.
 The runtime supplies passive finite cursors; each returned page owns its reservation, and projection acquires its own reservation before cloning selected values.
 `QueryCursor::from_rows` adopts pre-reserved scalar rows for shared SHOW execution and validates the complete retained row capacity before publishing the cursor.
 

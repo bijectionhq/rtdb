@@ -7,7 +7,6 @@ mod relation;
 mod physical;
 mod statement;
 mod control;
-mod inspection;
 mod patch;
 pub mod parameters;
 pub mod side_index;
@@ -30,7 +29,6 @@ pub use physical::{
 };
 pub use statement::*;
 pub use control::*;
-pub use inspection::*;
 pub use patch::{PatchDateTime, PatchEndpoint};
 pub use parameters::{BoundParameters, Fixed, ParameterIndex, ParameterSlot};
 pub use side_index::{AccessClaim, ClaimContext, ClaimProvider, ClaimShape, attach_claims, select_claim};

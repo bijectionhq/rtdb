@@ -38,20 +38,12 @@ pub const EFFECT_IN_EXPRESSION: Code = Code::new(
     "rtdb.plan/effect-in-expression",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const INSPECTION_BOUND: Code = Code::new(
-    "rtdb.plan/inspection-bound",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const INVALID_RELATION: Code = Code::new(
     "rtdb.plan/invalid-relation",
     Kind::Fault(FaultKind::Internal),
 );
 pub const INVALID_ROW_COUNT: Code = Code::new(
     "rtdb.plan/invalid-row-count",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
-pub const MISSING_LOG_BOUNDS: Code = Code::new(
-    "rtdb.plan/missing-log-bounds",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
 pub const MISSING_PARAMETER: Code = Code::new(

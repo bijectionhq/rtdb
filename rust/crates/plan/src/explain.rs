@@ -453,10 +453,7 @@ fn scan_names<'work>(scan: &Scan, work: &'work ExplainWork) -> Result<WorkValue<
 
 fn access_path(source: TableSource, path: ScanPath) -> &'static str {
     match source {
-        TableSource::Virtual(id) => match id.family() {
-            crate::VirtualRelationFamily::LogInspection => "inspection",
-            _ => "system",
-        },
+        TableSource::Virtual(_) => "system",
         TableSource::Stored => path.name(),
     }
 }
@@ -1046,7 +1043,6 @@ mod rendering_tests {
                 }),
             }, "side-index"),
             ("pg_catalog", "pg_type", ScanAccess::default(), "system"),
-            ("xt", "source_log_msgs", ScanAccess::default(), "inspection"),
         ] {
             let table = crate::TableBinding::new(crate::QualifiedTable {
                 database: "xtdb".into(), table: rtdb_value::id::TableRef::new(schema, table),

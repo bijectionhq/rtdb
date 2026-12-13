@@ -1,7 +1,7 @@
 //! Capture-sourced virtual-relation providers for RTDB:
 //! - the catalog family (tables, columns, types, indexes, live tables/columns),
 //! - the storage-inventory family (`xt.trie_stats`, `xt.live_trie_artefacts`), and
-//! - dispatch to external virtual-relation ports (auth users/roles, log inspection, metrics).
+//! - dispatch to external virtual-relation ports (auth users/roles, metrics).
 
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 use std::sync::Arc;
@@ -27,7 +27,7 @@ use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_lang::pg_catalog::{name_oid, table_oid};
 use rtdb_pg_codec::PgType;
 use rtdb_plan::{
-    InspectionRequest, LogBoundSpec, LogInspection, Scan, TableBinding, VirtualCatalog,
+    Scan, TableBinding, VirtualCatalog,
     VirtualRelation, VirtualRelationFamily, VirtualRelationId, virtual_instant_type,
 };
 use rtdb_value::{
@@ -36,13 +36,12 @@ use rtdb_value::{
     logical::{LogicalType, ScalarType},
 };
 
-use crate::{context::{Execution, QueryContext}, invalid};
+use crate::{context::QueryContext, invalid};
 
 /// Non-capture virtual-relation providers wired at host assembly.
 #[derive(Clone, Default)]
 pub struct VirtualProviders {
     pub auth: Option<Arc<dyn VirtualRelation>>,
-    pub log_inspection: Option<Arc<dyn LogInspection>>,
     pub metrics: Option<Arc<dyn CatalogMetrics>>,
 }
 
@@ -325,9 +324,8 @@ pub fn catalog_name_order(left: &str, right: &str) -> std::cmp::Ordering {
 pub(crate) async fn open_virtual_scan(
     scan: &Scan,
     id: VirtualRelationId,
-    execution: &Execution,
+    context: &Arc<QueryContext>,
 ) -> Result<BoxBatchCursor> {
-    let context = &execution.context;
     match id.family() {
         VirtualRelationFamily::Catalog
         | VirtualRelationFamily::StorageInventory
@@ -342,38 +340,6 @@ pub(crate) async fn open_virtual_scan(
                 )));
             };
             provider.open(id, scan, &context.memory, context.options.batch_rows).await
-        }
-        VirtualRelationFamily::LogInspection => {
-            struct ExecutionParams<'a>(&'a rtdb_eval::parameters::BoundParameters);
-            impl rtdb_plan::access::IdentityParameters for ExecutionParams<'_> {
-                fn known(&self, index: usize) -> Option<&rtdb_value::value::Value> {
-                    self.0.known_value(index)
-                }
-                fn arrow_cell(&self, index: usize) -> Option<rtdb_columnar::ArrowCell<'_>> {
-                    self.0.arrow_cell(index)
-                }
-            }
-            let bounds = LogBoundSpec::bind(scan)?.resolve(&ExecutionParams(&execution.parameters))?;
-            let request = match id {
-                VirtualRelationId::SourceLogMsgs => InspectionRequest::SourceLog {
-                    bounds,
-                    tx_ops: scan.columns.iter().any(|field| field.name == "tx_ops"),
-                },
-                VirtualRelationId::ReplicaLogMsgs => InspectionRequest::ReplicaLog { bounds },
-                _ => unreachable!("non-log virtual relation in LogInspection family"),
-            };
-            let Some(provider) = context.catalog.virtual_providers.log_inspection.as_ref() else {
-                return Err(Anomaly::from_code(crate::errors::CATALOG_INSPECTION_UNAVAILABLE, "Log inspection provider was not supplied"));
-            };
-            provider
-                .open_inspection(
-                    &scan.table.name.database,
-                    request,
-                    &scan.columns,
-                    &context.memory,
-                    context.options.batch_rows,
-                )
-                .await
         }
     }
 }
@@ -882,9 +848,7 @@ fn catalog_pages(
             | VirtualRelationId::PgIndex => {}
             VirtualRelationId::PgUser
             | VirtualRelationId::PgRoles
-            | VirtualRelationId::PgAuthMembers
-            | VirtualRelationId::SourceLogMsgs
-            | VirtualRelationId::ReplicaLogMsgs => {
+            | VirtualRelationId::PgAuthMembers => {
                 Err(Anomaly::from_code(crate::errors::CATALOG_TABLE, "Virtual relation dispatched to wrong provider"))?;
                 unreachable!()
             }

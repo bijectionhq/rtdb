@@ -31,7 +31,6 @@ fn context(with_runtime: bool, document: Option<StructFields<Value>>) -> Arc<Que
         let runtime = Arc::new(Runtime(Arc::clone(&memory)));
         catalog = catalog.with_virtual_providers(rtdb_query::VirtualProviders {
             auth: Some(Arc::clone(&runtime) as Arc<dyn VirtualRelation>),
-            log_inspection: None,
             metrics: Some(runtime),
         });
     }
