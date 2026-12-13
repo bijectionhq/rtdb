@@ -9006,6 +9006,13 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_tenure_rows_lose_the_home_epoch_seed(self):
+        self.check_rejected_replacements(
+            "home-resume", "of_frames seeds the home epoch from the opening fold's last tenure row before replay (R87 step 0a)",
+            "        resume.home_epoch = meta.shard_placement().mark_fold_state().tenures().last().map_or(0, |row| row.home_epoch);\n",
+            ("",),
+        )
+
     def test_a_resumed_home_has_no_second_way_to_rebuild_its_shipped_globals(self):
         self.check_forbidden_replacements(
             "home-resume", "a resumed home rebuilds its shipped globals only from its log's frames, never by a later restore",

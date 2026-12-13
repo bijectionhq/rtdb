@@ -5980,3 +5980,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - Prove that each conservative stamp minimum is joined by maximum at the fold, including an idle Beacon, and becomes a committed floor inherited by successors.
 - Bind the segment identifier to the frame commitment and check it again against the actual segment when opening the frame.
 - Preserve the key-home settlement law when a delayed create follows a lineage retirement or a regional write returns ambiguously.
+
+### R87 step 0a Home resume after checkpointing tenure
+
+- status: todo
+- files: `rust/crates/shard/src/multi/home/resume.rs`, `verification/rtdb/RTDB/Multi/HomeResume.lean`, `spec/shard.allium`.
+- obligation: Show that the epoch used for Home resume includes the last tenure row of the opening placement fold even if the replay suffix carries no Lease or Mark.
+- maps-to: R87 step 0a, SHARD-v2 §7 V9′, `home-resume`.
+- mutation-controls: tenure rows lose the home_epoch seed.

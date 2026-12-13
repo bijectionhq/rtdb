@@ -955,7 +955,7 @@ mod tests {
     use std::{num::NonZeroU32, time::Duration};
 
     use logkeeper::{LogConfig, MemoryRegisters};
-    use logkeeper_contract::{CellId, Ending, NoRoots, NodeId, PoolId, Scope};
+    use logkeeper_contract::{CellId, NoRoots, NodeId, Scope};
     use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
     use rtdb_format::log_record::{Record, shard::{AdoptedTail, ShardId, ShardRecord}};
     use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
@@ -1042,40 +1042,60 @@ mod tests {
         assert_eq!(owner.first_version, Version(0));
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn r88_receiver_reads_and_copies_a_foreign_givers_tail_after_resuming_its_seat() {
-        let cell = Cell::new();
-        cell.create(DATABASE).await;
-        let core = cell.writer(DATABASE, 1).await;
-        let cell_id = CellId::new("cell").unwrap();
-        let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell_id.clone()).unwrap();
-        let registers = Arc::new(MemoryRegisters::new());
-        let keys = Arc::new(MemorySegmentKeys::new());
-        let open = |node: u8, name| {
+    struct CrossPoolSeats {
+        core: rtdb_writer::WriterCore,
+        cell_id: CellId,
+        keepers: MemoryKeepers,
+        registers: Arc<MemoryRegisters>,
+        keys: Arc<MemorySegmentKeys>,
+    }
+
+    impl CrossPoolSeats {
+        async fn new() -> Self {
+            let cell = Cell::new();
+            cell.create(DATABASE).await;
+            let core = cell.writer(DATABASE, 1).await;
+            let cell_id = CellId::new("cell").unwrap();
+            let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell_id.clone()).unwrap();
+            Self { core, cell_id, keepers, registers: Arc::new(MemoryRegisters::new()), keys: Arc::new(MemorySegmentKeys::new()) }
+        }
+
+        fn open(&self, node: u8, name: &str) -> PoolLog {
             let pool = logkeeper_testkit::test_pool(name);
             let tier = LogTier::new(
-                keepers.port([node; 32], NodeId(node.into()), cell_id.clone(), pool.clone()), registers.clone(),
-                Placement::Static(keepers.members()), cell_id.clone(), pool.clone(),
-                1000, LogConfig::new(Duration::from_secs(1)), keepers.identities(), keys.clone(), Arc::new(NoRoots),
+                self.keepers.port([node; 32], NodeId(node.into()), self.cell_id.clone(), pool.clone()), self.registers.clone(),
+                Placement::Static(self.keepers.members()), self.cell_id.clone(), pool.clone(),
+                self.keepers.quiet_ms(), LogConfig::new(Duration::from_millis(self.keepers.quiet_ms())), self.keepers.identities(),
+                self.keys.clone(), Arc::new(NoRoots),
             ).unwrap();
-            PoolLog::new(tier.log().unwrap(), keepers.identities(), CellLimits::TEST_DEFAULT, Scope { cell: cell_id.clone(), pool })
+            PoolLog::new(tier.log().unwrap(), self.keepers.identities(), CellLimits::TEST_DEFAULT, Scope { cell: self.cell_id.clone(), pool })
                 .with_scoped_heads(tier.scoped_heads())
-        };
-        let source = open(1, "source");
-        let databases = |seat: PoolLog| {
+        }
+
+        fn databases(&self, source: &PoolLog, seat: PoolLog) -> LogShardDatabases {
             let mut databases = LogShardDatabases::new(
-                source.database(DATABASE), Arc::new(Pools { birth: source.clone(), seat }), Arc::clone(core.unit_store()),
-                core.segment_log().protection().unwrap(), Arc::new(std::time::Instant::now),
-                core.options().limits.unpublished_bytes, archive_source(&core), core.options().erase_ledger_bytes,
+                source.database(DATABASE), Arc::new(Pools { birth: source.clone(), seat }), Arc::clone(self.core.unit_store()),
+                self.core.segment_log().protection().unwrap(), Arc::new(std::time::Instant::now),
+                self.core.options().limits.unpublished_bytes, archive_source(&self.core), self.core.options().erase_ledger_bytes,
             );
             databases.registering = false;
             databases
-        };
+        }
+
+        async fn wait_for_writer_silence(&self) {
+            tokio::time::advance(Duration::from_millis(self.keepers.quiet_ms())).await;
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn r88_receiver_reads_and_copies_a_foreign_givers_tail_after_resuming_its_seat() {
+        let fixture = CrossPoolSeats::new().await;
+        let source = fixture.open(1, "source");
         let giver = Uuid::from_u128(41);
         let receiver = Uuid::from_u128(42);
-        let home = databases(source.clone());
+        let home = fixture.databases(&source, source.clone());
         let giver_log = home.create(giver).await.unwrap();
-        home.create(receiver).await.unwrap();
+        let old_writer = home.create(receiver).await.unwrap();
         let coordinates = FrameCoordinates {
             stream: FrameStream::Shard { shard: NonZeroU32::new(1).unwrap(), epoch: 1, home_epoch: 1 },
             offset: 5, ordinal: 0,
@@ -1083,31 +1103,65 @@ mod tests {
         giver_log.append(vec![LoggedFrame::record(coordinates, Record::Beacon)]).await.unwrap();
 
         let source_head = source.database(receiver).head().await.unwrap();
-        let source_segment = source_head.value.segment().unwrap();
-        source.maintenance.fence(&source_segment).await.unwrap();
+        fixture.wait_for_writer_silence().await;
 
-        let destination = open(3, "target");
+        let destination = fixture.open(3, "target");
         let target_pool = destination.scope.pool.clone();
         assert_eq!(destination.database(receiver).head().await.unwrap(), source_head);
-        let receiving = databases(destination);
+        let receiving = fixture.databases(&source, destination);
         let seated = receiving.take_over(receiver).await.unwrap();
         let active = home.log_of(receiver).await.unwrap();
         assert_eq!(active.db.pool, target_pool);
         assert_eq!(active.head().await.unwrap().version.0, source_head.version.0 + 1);
+        let receiver_coordinates = FrameCoordinates {
+            stream: FrameStream::Shard { shard: NonZeroU32::new(2).unwrap(), epoch: 1, home_epoch: 1 },
+            ..coordinates
+        };
+        let stale = FrameCoordinates { offset: 6, ..receiver_coordinates };
+        let refused = old_writer.append(vec![LoggedFrame::record(stale, Record::Beacon)]).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_log::errors::WRITER_FENCED);
+
         let foreign = receiving.reader(giver).await.unwrap();
         let frames = own_tail(foreign.as_ref(), ShardId(1), Version(0), Version(6)).await.unwrap();
         assert_eq!(frames.iter().map(|frame| frame.version).collect::<Vec<_>>(), vec![Version(6)]);
         let tail = copied_within(&frames, 1 << 20).unwrap();
         assert!(matches!(&tail, AdoptedTail::Copied(copies) if copies.len() == 1));
         let adopted = Record::Shard(ShardRecord::Adopted { place: 6, from: ShardId(1), root: None, giver_cover: None, tail });
-        let coordinates = FrameCoordinates {
-            stream: FrameStream::Shard { shard: NonZeroU32::new(2).unwrap(), epoch: 1, home_epoch: 1 },
-            ..coordinates
-        };
-        seated.append(vec![LoggedFrame::record(coordinates, adopted.clone())]).await.unwrap();
+        seated.append(vec![LoggedFrame::record(receiver_coordinates, adopted.clone())]).await.unwrap();
         let reader = home.reader(receiver).await.unwrap();
         let copied = own_tail(reader.as_ref(), ShardId(2), Version(0), Version(6)).await.unwrap();
         assert_eq!(copied.len(), 1);
         assert_eq!(copied[0].record, adopted);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn r88_only_one_of_two_racing_destination_pools_installs_a_writer() {
+        let fixture = CrossPoolSeats::new().await;
+        let source = fixture.open(1, "source");
+        let left = fixture.open(2, "left");
+        let right = fixture.open(3, "right");
+        let left_pool = left.scope.pool.clone();
+        let right_pool = right.scope.pool.clone();
+        let left = fixture.databases(&source, left);
+        let right = fixture.databases(&source, right);
+        let database = Uuid::from_u128(43);
+        let home = fixture.databases(&source, source.clone());
+        let _old_writer = home.create(database).await.unwrap();
+        let source_log = source.database(database);
+        let source_head = source_log.head().await.unwrap();
+        fixture.wait_for_writer_silence().await;
+
+        // Memory keeper calls yield during the fence, so both moves read the source head before either can install.
+        let (left, right) = tokio::join!(left.take_over(database), right.take_over(database));
+        let (writer, pool, loser) = match (left, right) {
+            (Ok(writer), Err(loser)) => (writer, left_pool, loser),
+            (Err(loser), Ok(writer)) => (writer, right_pool, loser),
+            _ => panic!("exactly one destination must install a writer"),
+        };
+        assert_eq!(loser.code, rtdb_log::errors::HEAD_MOVED);
+        let installed = source_log.head().await.unwrap();
+        assert_eq!(installed.version.0, source_head.version.0 + 1);
+        assert_eq!(installed.pool, pool);
+        assert_eq!(writer.installed_epoch(), Some(WriterEpoch(installed.version.0)));
     }
 }

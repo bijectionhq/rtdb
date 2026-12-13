@@ -66,6 +66,7 @@ impl HomeResume {
         let mut resume = Self::after(Version(0), None);
         let mut marks = Vec::new();
         let mut cross = Vec::new();
+        resume.home_epoch = meta.shard_placement().mark_fold_state().tenures().last().map_or(0, |row| row.home_epoch);
         for (lsn, frame) in frames {
             let version = frame.version(*lsn)?;
             resume.last = resume.last.max(version);
@@ -204,6 +205,15 @@ mod tests {
     fn lease(lease_v: Version, tenure_from: Option<Version>) -> ShardRecord {
         ShardRecord::Lease { lease_v: lease_v.0, lease_t: 90, lease_r: 10, issued: vec![MarkIssued { shard: ShardId(1), version: 18 }],
             home_epoch: 7, tenure_from: tenure_from.map(|version| version.0) }
+    }
+
+    #[test]
+    fn home_resume_seeds_the_epoch_from_checkpointed_tenure() {
+        let prepare = ShardRecord::Prepare { shard: ShardId(1), database: Uuid::from_u128(2), capacity: 16 };
+        let prepared = DbHead::genesis([1; 16]).fold_shard_record(&prepare, 2).unwrap();
+        let checkpoint = prepared.fold_shard_control(&lease(Version(30), Some(Version(11))), 10).unwrap();
+        let (resume, _) = HomeResume::of_frames(&[], checkpoint).unwrap();
+        assert_eq!(resume.home_epoch, 7);
     }
 
     #[tokio::test]

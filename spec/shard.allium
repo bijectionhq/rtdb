@@ -151,6 +151,7 @@ entity LeaseUnderCeiling {
 -- Replay folds Control in append order into placement and takes the sequencer's starting bound over both streams.
 -- A Control Lease records durable version, time and reservation bounds and raises its named issued bounds.
 -- The first Lease or explicit Control Mark of an epoch opens tenure at its stated first grant.
+-- Before replaying the suffix, Home seeds its resume epoch from the last tenure row of the opening placement fold, or zero when no row exists.
 -- A Control Mark binds its granted top and carries the fold over the latest durable Lease and home's placement prefix.
 -- A certificate may name a signed Control Mark or a legacy Home Mark at its fold's w.
 -- Home data witnesses, timed batch lookup, and per-owner tails select the versioned stream.
