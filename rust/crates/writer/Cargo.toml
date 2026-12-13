@@ -37,6 +37,7 @@ rtdb-maintenance.workspace = true
 logkeeper-contract.workspace = true
 rtdb-log.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 sha2.workspace = true
 tempfile.workspace = true
 tokio.workspace = true
@@ -53,7 +54,6 @@ logkeeper-proto.workspace = true
 logkeeper.workspace = true
 logkeeper-testkit.workspace = true
 rtdb-log = { workspace = true, features = ["test-fixtures"] }
-serde_json.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 
