@@ -37,19 +37,6 @@ impl RecoveryHistory {
         Ok(())
     }
 
-    /// Reads a complete recovery object. A retired name has no readable body.
-    pub async fn read(&self, key: &ObjectKey) -> Result<Option<Bytes>> {
-        self.require_unversioned(key).await?;
-        Ok(self.bucket.get(key.as_str()).await.map_err(|error| unavailable(key, &error))?
-            .map(|(bytes, _)| bytes).filter(|bytes| !bytes.is_empty()))
-    }
-
-    /// Lists the names underneath this directory, including retired names.
-    pub async fn list(&self, prefix: &ObjectKey) -> Result<Vec<String>> {
-        self.require_unversioned(prefix).await?;
-        self.bucket.list(&format!("{prefix}/")).await.map_err(|error| unavailable(prefix, &error))
-    }
-
     /// Ships already sealed history. A lost or ambiguous put counts only on exact readback.
     pub async fn ship(&self, key: &ObjectKey, sealed: Bytes) -> Result<()> {
         if sealed.is_empty() {

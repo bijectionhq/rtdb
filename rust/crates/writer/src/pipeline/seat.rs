@@ -498,11 +498,7 @@ impl SeatLifecycle<'_> {
         }
         self.database.recover_archive_prefix(opened).await?;
         self.database.catch_up(through).await?;
-        if matches!(&cold, ColdRoot::Fork(fork) if matches!(fork.cut, rtdb_fold_persisted::durable_roots::ForkCut::DeclaredLoss { .. })) {
-            self.database.erasure_work().replay_recovered_ledgers().await?;
-        } else {
-            self.database.erasure_work().refresh_ledgers().await?;
-        }
+        self.database.erasure_work().refresh_ledgers().await?;
         self.database.seat.witnessed.resume(self.database.state().witnessed.clone());
         if self.database.state().epoch > writer_epoch.epoch {
             return Err(rtdb_log::no_writer());

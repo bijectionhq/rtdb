@@ -42,52 +42,6 @@ async fn head(node: &Node, db: Db) -> Head {
     node.log().database(db.0).head().await.expect("the database has a head").value
 }
 
-#[tokio::test]
-async fn a_rebuild_of_an_older_prefix_replays_the_closed_unit_from_recovery() {
-    use rtdb_fold_core::erasure::EraseInflight;
-    use rtdb_fold_persisted::ledger::erase_ledger::{BulkImport, EraseLedger, ErasureReader, MaskingMarks};
-    use rtdb_keys::keyrings::PublicationKeys;
-    use rtdb_keys::memory::{ManualLeaseClock, memory_keyrings};
-    use rtdb_keys::names::LineageId;
-    use rtdb_log::{recovery_history::RecoveryHistory, terminal_register::Registers};
-    use rtdb_unit_store::{publication::UploadTag, unit_store::PlaintextTier};
-    use rtdb_value::timestamp::Timestamp;
-
-    let issuer = uuid::Uuid::from_u128(115);
-    let clock = Arc::new(ManualLeaseClock::default());
-    let keys = memory_keyrings(clock.clone()).await.unwrap();
-    let history = RecoveryHistory::new(Arc::new(keyhome::MemoryKeyBucket::new("recovery-history")));
-    let open = |name| {
-        let media = rtdb_blob::memory::MemoryBlobStore::new(name);
-        let (opened, _) = media.open_with_retirement(&rtdb_blob::StorageRoot::root()).unwrap();
-        let (store, _) = UnitStore::open_provider(opened, keys.clone(), PlaintextTier::Off).unwrap();
-        Arc::new(store.with_recovery_history(history.clone()))
-    };
-    let serving = open("serving");
-    let masks = MaskingMarks::new(Registers::in_memory(), "test".into(), clock.clone());
-    let ledger = EraseLedger::new(serving.clone(), serving.as_ref().clone(), "test".into(), issuer, Some(masks));
-    let publication = Arc::new(PublicationKeys::new(keys.clone(), LineageId(issuer.into_bytes())));
-    let sealing = serving.sealing(publication, UploadTag::erase_job(serving.clone(), issuer, 0));
-    let closed = [19; 32];
-    ledger.write_bulk(&sealing, BulkImport {
-        position: 9, id: [4; 32], t_e: Timestamp(60), erase_by: Timestamp(95),
-        scope: vec![issuer], shards: Vec::new(), inflight: EraseInflight::DEFAULT,
-        digests: &[closed], excluded: &[], edep_cover: None,
-    }).await.unwrap();
-    ledger.publish_and_mark(9).await.unwrap();
-
-    let rebuilt = open("rebuilt-prefix");
-    let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), clock);
-    let reader = ErasureReader::new(rebuilt, "test".into(), issuer, Some(marks.clone()));
-    assert_eq!(marks.read(issuer).await.unwrap().erase, None);
-    assert!(!reader.current().closes(&closed));
-
-    let applied = reader.replay_recovery(&[issuer], 64 << 10).await.unwrap();
-    assert!(applied.closes(&closed));
-    assert_eq!(marks.read(issuer).await.unwrap().erase, Some(9));
-    assert!(reader.replay_recovery(&[issuer], 64 << 10).await.unwrap().closes(&closed));
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn a_custody_duty_fires_at_the_receiver_after_source_erase_and_closure() {
     use rtdb_cell::{

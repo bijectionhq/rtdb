@@ -15,6 +15,7 @@ use crate::publication::{TagOrigin, UploadTag, WriterEpoch};
 
 use async_trait::async_trait;
 use bytes::Bytes;
+use sha2::{Digest, Sha256};
 use rtdb_keys::keyrings::Keyring;
 use rtdb_log::recovery_history::RecoveryHistory;
 use rtdb_seal::layout::Paging;
@@ -177,8 +178,6 @@ struct Leased {
 
 /// What a cached or peer-served copy opened to.
 enum Opened { Verified(Leased), Mismatched }
-
-mod recovery_closure;
 
 /// The publication a writer seals under, and the origin tag it records each upload with.
 #[derive(Clone)]
@@ -510,7 +509,8 @@ impl UnitStore {
     /// in both regions before the erase ledger can advance its masking mark.
     pub async fn publish_erase_closure(&self, issuer: uuid::Uuid, position: u64, names: impl IntoIterator<Item = ObjectKey>) -> Result<()> {
         let mut rings = std::collections::BTreeMap::<KeyringId, std::collections::BTreeMap<u16, String>>::new();
-        let mut closure = Vec::new();
+        let mut closure = Sha256::new();
+        closure.update(b"rtdb/erase-closure/v1\0");
         for key in names.into_iter().collect::<std::collections::BTreeSet<_>>() {
             if KeyFamily::of(&key)? != KeyFamily::EraseLedger {
                 return Err(Error::InvalidKey(key.to_string()));
@@ -520,7 +520,9 @@ impl UnitStore {
             let seal = UnitHeader::parse(&key, &sealed)?.seal;
             self.open_sealed(&key, &sealed).await?;
             if let Some(history) = &self.recovery_history {
-                closure.push(recovery_closure::Part { key: key.to_string(), digest: sha256(&sealed) });
+                closure.update((key.as_str().len() as u64).to_be_bytes());
+                closure.update(key.as_str().as_bytes());
+                closure.update(sha256(&sealed));
                 history.ship(&key, sealed).await?;
             }
             match rings.entry(seal.ring()).or_default().entry(seal.object) {
@@ -532,8 +534,8 @@ impl UnitStore {
         for (ring, names) in rings {
             self.keys.publish_names(ring, &names).await?;
         }
-        if let Some(history) = &self.recovery_history {
-            self.publish_recovery_closure(history, issuer, position, closure).await?;
+        if self.recovery_history.is_some() {
+            self.keys.settle_recovery_closure(issuer.into_bytes(), position, closure.finalize().into()).await?;
         }
         Ok(())
     }

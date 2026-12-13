@@ -95,15 +95,6 @@ impl ErasureWork<'_> {
         self.refresh_ledgers_reading(rtdb_fold_persisted::ledger::erase_ledger::AncestorMarks::Fresh).await
     }
 
-    /// Admits closures published to recovery history after the masking marks in a loss basis.
-    pub(crate) async fn replay_recovered_ledgers(&mut self) -> Result<()> {
-        let ancestors = self.database.state().transactions.head().meta.ancestors().iter()
-            .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
-        let chain = self.database.chain_of(ancestors).await?;
-        self.database.erasure_reader.replay_recovery(&chain, self.database.options.erase_ledger_bytes).await?;
-        self.refresh_ledgers_now().await
-    }
-
     /// Holds the fork family's closure before a write decision: re-reads afresh the masking mark of every other
     /// database of this database's lineage chain, its ancestors and the lost ids it succeeds, and their ledgers where a
     /// mark moved, so the decision reads every erase by unit the family root acknowledged before it (its entry is

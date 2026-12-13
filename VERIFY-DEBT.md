@@ -76,10 +76,6 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
-- Recovery closure replay: `cargo test --locked -p rtdb-host --features hosted --test cell a_rebuild_of_an_older_prefix`,
-  `cargo test --locked -p rtdb-keys erasure_closure_settlement_waits` and `cargo test --locked -p rtdb-log segment_shipping`.
-
-
 - Recovery erasure closure settlement: `cargo test --locked -p rtdb-keys erasure_closure_settlement_waits` and the RTDB cell
   Terraform policy suite. Replay of closures newer than a restored prefix and TLC remain owed.
 
