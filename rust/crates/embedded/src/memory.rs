@@ -9,13 +9,14 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+use rtdb_history::basis::{BasisSelector, History, OpenedBasis, RestoreLink, basis_ahead};
 use rtdb_history::fork_filter::{ForkFilter, admit_fork_filter};
 use rtdb_history::row_deadline::{RowAddress, Slots};
 use rtdb_crypto::row_iid::RowIidKey;
 use rtdb_value::hash::Digest;
 use rtdb_value::{
     coord::{Cut, DatabaseId, LogCut, LogId, TimedCut, Version},
-    error::{Anomaly, BusyKind, IncorrectKind, Kind, Overload},
+    error::{Anomaly, IncorrectKind, Kind, Overload},
     labels::{DecisionVisibility, ReaderScope, RowAccess, Visibility},
     timestamp::Timestamp,
     unit_digest::UnitDigest,
@@ -442,30 +443,29 @@ impl MemoryDatabase {
         Ok(())
     }
 
-    fn retained_entry(&self, position: u64) -> Result<&Entry> {
+    fn open_retained(&self, selector: BasisSelector) -> Result<OpenedBasis<&Arc<State>>> {
         self.require_live()?;
-        if position < self.retention.floor {
-            use rtdb_value::error::{Code, CUT_RETIRED, NotFoundKind};
-            let code = Code::new(CUT_RETIRED, Kind::NotFound(NotFoundKind::CutRetired));
-            return Err(Anomaly::from_code(code, "The read cut is below the floor in force")
-                .with_context("position", position.into()).with_context("floor", self.retention.floor.into()));
-        }
-        if let Some(&(cap, marker)) = self.restores.iter().rev().find(|&&(cap, marker)| cap < position && position < marker) {
-            return Err(Anomaly::cut_undone(self.id, marker, cap, self.history.get(&cap).and_then(|entry| entry.state.time).map(|time| time.0)));
-        }
-        self.history.get(&position).ok_or_else(|| {
-            let kind = Kind::Busy(BusyKind::BasisAhead);
-            Anomaly::from_code(kind.code(), "The memory database does not hold this cut")
+        let history = History::new(Cut::new(self.id, self.head), Version(self.retention.floor), None);
+        let restores = self.restores.iter().rev().map(|&(cap, marker)| RestoreLink {
+            cap: Version(cap),
+            cap_time: self.history.get(&cap).and_then(|entry| entry.state.time),
+            marker: Version(marker),
+        });
+        history.open_basis(selector, restores, |cut| {
+            let entry = self.history.get(&cut.position()).ok_or_else(basis_ahead)?;
+            Ok((entry.state.time, &entry.state))
         })
     }
 
     fn retained(&self, position: u64) -> Result<&State> {
-        Ok(self.retained_entry(position)?.state.as_ref())
+        Ok(self.open_retained(BasisSelector::Exact(Version(position)))?.into_coverage().as_ref())
     }
 
     /// Create a child at the retained cut, materializing only the selected inheritance before publishing its birth.
     pub fn fork(&self, id: [u8; 16], at: u64, token_key: [u8; 32], inherit: Option<&ForkFilter>) -> Result<Self> {
-        let retained = &self.retained_entry(at)?.state;
+        let basis = self.open_retained(BasisSelector::Exact(Version(at)))?;
+        let at = basis.cut().position();
+        let retained = basis.into_coverage();
         let mut family = self.erasures.lock().expect("memory erase ledger");
         let mut state = Arc::clone(retained);
         if state.generation_floors != self.state.generation_floors {
@@ -499,7 +499,9 @@ impl MemoryDatabase {
     }
 
     pub fn restore(&mut self, cap: u64, time: Timestamp) -> Result<TimedCut> {
-        let retained = self.retained(cap)?;
+        let basis = self.open_retained(BasisSelector::Exact(Version(cap)))?;
+        let cap = basis.cut().position();
+        let retained = basis.into_coverage().as_ref();
         if let Some(after) = retained.reaction_history_after().filter(|after| after.0 < self.retention.floor) {
             self.retained(after.0)?;
         }

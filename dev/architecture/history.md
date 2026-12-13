@@ -46,7 +46,10 @@ The private cold restore claim checks the annex at the exact base it would repla
 Fork replay installs an exact registered birth catalog until the child publishes its own replacement.
 A catalog owned by another database has a reverse reference that names the exact physical root.
 An unflushed loss successor checks the lost child's registered birth before opening a new edge or reusing its projected catalog.
-Embedded fork and restore select admitted entries from the in-memory history map.
+Embedded read, fork and restore use the passive `History::open_basis` decision with the admitted in-memory history map.
+The returned `OpenedBasis` binds the selected database and version and its recorded time to borrowed coverage from the same observation.
+Exact opening tests the version floor and strict restore interval before opening the retained entry.
+A caller can supply a separate time floor, which judges the selected version's recorded time.
 
 Each owner folds an optional custody-sequencer version independently of the RTDB history version.
 A transaction with a qualifying committed write, erase or closure carries `rtdb.fold.CustodyEdep` as a lazy owner section.

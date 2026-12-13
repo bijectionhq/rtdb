@@ -3533,6 +3533,8 @@ fn a_merged_lane_pin_covers_its_oldest_constituent_frontier() {
 
 #[test]
 fn embedded_fork_and_restore_refuse_an_unregistered_cut() {
+    use rtdb_value::error::BusyKind;
+
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
     let head = db.cut();
@@ -3541,6 +3543,30 @@ fn embedded_fork_and_restore_refuse_an_unregistered_cut() {
     assert!(matches!(refused, Err(error) if error.is(&Kind::Busy(BusyKind::BasisAhead))));
     assert!(db.restore(missing, Timestamp(2)).unwrap_err().is(&Kind::Busy(BusyKind::BasisAhead)));
     assert_eq!(db.cut(), head);
+}
+
+#[test]
+fn embedded_basis_fork_and_restore_agree_on_surviving_restore_endpoints() {
+    use rtdb_value::error::ConflictKind;
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    let cap = db.cut().basis.version();
+    apply(&mut db, 2, vec![put(1, "undone", b"unit/one")]);
+    let undone = db.cut().basis.version();
+    let marker = db.restore(cap.0, Timestamp(3)).unwrap();
+    let open = |db: &MemoryDatabase, version| db.open_retained(BasisSelector::Exact(version))
+        .map(|basis| (basis.cut(), basis.recorded_time()));
+
+    assert_eq!(open(&db, cap).unwrap(), (Cut::new([1; 16], cap.0), Some(Timestamp(1))));
+    assert_eq!(open(&db, marker.basis.version()).unwrap(), (marker.basis, Some(Timestamp(3))));
+    assert_eq!(db.open_retained(BasisSelector::Head).unwrap().cut(), marker.basis);
+    let kind = Kind::Conflict(ConflictKind::CutUndone);
+    assert_eq!(open(&db, undone).unwrap_err().kind, kind);
+    assert!(matches!(db.fork([2; 16], undone.0, [8; 32], None), Err(error) if error.kind == kind));
+    assert_eq!(db.restore(undone.0, Timestamp(4)).unwrap_err().kind, kind);
+    assert_eq!(db.cut(), marker);
+    assert_eq!(db.fork([2; 16], cap.0, [8; 32], None).unwrap().cut().basis.version(), cap);
 }
 
 #[test]

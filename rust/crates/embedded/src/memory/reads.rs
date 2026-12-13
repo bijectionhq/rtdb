@@ -45,8 +45,10 @@ impl MemoryDatabase {
         if !SubjectScan::selects_routes(routes) {
             return Err(invalid());
         }
-        let ceiling = ceiling.unwrap_or(self.head);
-        let held = self.retained(ceiling)?;
+        let selected = ceiling.map_or(BasisSelector::Head, |version| BasisSelector::Exact(Version(version)));
+        let basis = self.open_retained(selected)?;
+        let ceiling = basis.cut().position();
+        let held = basis.into_coverage().as_ref();
         let member = DatabaseId(self.id);
         let epoch = {
             let family = self.erasures.lock().expect("memory erase ledger");
@@ -138,10 +140,11 @@ impl MemoryDatabase {
             [query @ Query { shape: Shape::CountContributors(request), .. }] => Some((query, request)),
             _ => None,
         };
-        let state = self.retained(at).map_err(|error| {
+        let basis = self.open_retained(BasisSelector::Exact(Version(at))).map_err(|error| {
             if held.is_some() { AnswerReadToken::invalid() } else { error }
         })?;
-        let cut = self.timed_cut(at, state);
+        let cut = TimedCut { basis: basis.cut(), system_time: basis.recorded_time().unwrap_or(Timestamp::MIN) };
+        let state = basis.into_coverage().as_ref();
         let (erased, carries) = {
             let family = self.erasures.lock().expect("memory erase ledger");
             let id = DatabaseId(self.id);

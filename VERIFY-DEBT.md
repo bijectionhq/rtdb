@@ -6551,3 +6551,9 @@ Implementation only under owner items 31 and 33. The following commands and reca
 - Run `cargo test --locked -p rtdb-erasure --lib progress::tests::retired_progress_cannot_supply_a_rewrite_or_settlement_fact` for authentic retired fact kinds and a retired field with both empty and populated values.
 - Run `cargo test --locked -p rtdb-erasure --lib progress::tests::a_claims_window_and_a_settled_disposal_read_back_and_an_older_claim_decodes_without_a_window` for the Home claim bytes and disposal evidence.
 - Run `cargo test --locked -p rtdb-erasure --lib receipt::tests` for the surviving family receipt, including staging, disposal and recovery outcomes.
+
+## pc-d1 retained basis opening
+
+- Written and unrun: `cargo test --locked -p rtdb-history --lib basis::tests`.
+- Written and unrun: `cargo test --locked -p rtdb-embedded --lib embedded_basis_fork_and_restore_agree_on_surviving_restore_endpoints`.
+- Recheck the existing missing-entry and retirement fixtures with `cargo test --locked -p rtdb-embedded --lib embedded_fork_and_restore_refuse_an_unregistered_cut` and the embedded read and retention suites during qualification.

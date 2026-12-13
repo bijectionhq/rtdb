@@ -37,7 +37,11 @@
 -- The format 6 parent manifest records the keeper-witnessed upper time bound at publication of a fork or declared-loss birth.
 -- Birth publication retains the first bound across retries and after the parent's fork edge closes.
 -- A parent record without a bound cannot serve as timed birth evidence.
--- Embedded fork and restore use entries of the admitted in-memory history at or above the restorable floor.
+-- An embedded read, fork or restore opens its version through History on one admitted in-memory prefix.
+-- The result carries the admitted database and version, its recorded time when present and the retained entry it covers.
+-- The exact opening refuses versions strictly below the version floor or strictly inside a restore link.
+-- The restore cap and marker remain eligible.
+-- A time floor compares against the selected recorded time, using the minimum timestamp for a known untimed cut.
 -- Exact evidence for a surviving restore cut opens a frame at its signed batch position.
 -- Its authenticated frame coordinates yield the cut version, and its hiding digest matches the receipt's digest.
 -- An Exact floor carries the same signed position-to-version binding for a home frame.

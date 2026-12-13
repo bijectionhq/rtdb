@@ -100,7 +100,15 @@
         "rust/crates/embedded/src/memory.rs"
       ],
       "require": {
-        "embedded fork and restore use admitted history entries": "fn retained_entry\\([\\s\\S]*?self\\.history\\.get\\(&position\\)\\.ok_or_else[\\s\\S]*?Ok\\(self\\.retained_entry\\(position\\)\\?\\.state\\.as_ref\\(\\)\\)[\\s\\S]*?let retained = &self\\.retained_entry\\(at\\)\\?\\.state;[\\s\\S]*?let retained = self\\.retained\\(cap\\)\\?;"
+        "embedded fork and restore use admitted history entries": "fn open_retained\\([\\s\\S]*?history\\.open_basis\\(selector, restores, \\|cut\\| \\{\\s*let entry = self\\.history\\.get\\(&cut\\.position\\(\\)\\)\\.ok_or_else\\(basis_ahead\\)\\?;[\\s\\S]*?pub fn fork\\([\\s\\S]*?let basis = self\\.open_retained\\(BasisSelector::Exact\\(Version\\(at\\)\\)\\)\\?;\\s*let at = basis\\.cut\\(\\)\\.position\\(\\);\\s*let retained = basis\\.into_coverage\\(\\);[\\s\\S]*?pub fn restore\\([\\s\\S]*?let basis = self\\.open_retained\\(BasisSelector::Exact\\(Version\\(cap\\)\\)\\)\\?;\\s*let cap = basis\\.cut\\(\\)\\.position\\(\\);\\s*let retained = basis\\.into_coverage\\(\\)\\.as_ref\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/embedded/src/memory/reads.rs"
+      ],
+      "require": {
+        "an embedded read uses the cut and time from the opened basis": "let basis = self\\.open_retained\\(BasisSelector::Exact\\(Version\\(at\\)\\)\\)\\.map_err\\([\\s\\S]*?let cut = TimedCut \\{ basis: basis\\.cut\\(\\), system_time: basis\\.recorded_time\\(\\)\\.unwrap_or\\(Timestamp::MIN\\) \\};\\s*let state = basis\\.into_coverage\\(\\)\\.as_ref\\(\\);"
       }
     },
     {
