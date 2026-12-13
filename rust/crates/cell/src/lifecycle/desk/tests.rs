@@ -822,7 +822,7 @@ async fn an_extension_is_authorized_and_canonicalized_before_receipt_lookup() {
     };
     let key = ReceiptKey { issued_at_millis: 1_000, principal: "operator".into(), key: "extension".into() };
 
-    let unsupported = super::super::extension::unsupported().code;
+    let unsupported = crate::errors::EXTENSION_UNSUPPORTED;
     assert_eq!(desk.admit(&caller, &key, 1_000, request(FIXTURE_FAMILY, b"1")).await.unwrap_err().code, unsupported);
     let desk = desk.with_extension(Some(&FixtureExtension));
     assert_eq!(desk.admit(&caller, &key, 1_000, request("unknown/v1", b"1")).await.unwrap_err().code, unsupported);

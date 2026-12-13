@@ -25,6 +25,8 @@ pub const DATABASE_ID: Code = Code::new("rtdb.multi/database_id", Kind::Incorrec
 pub const DUE_CONFIG: Code = Code::new("rtdb.multi/due-config", Kind::Incorrect(IncorrectKind::Invalid));
 pub const DUE_EXECUTOR: Code = Code::new("rtdb.cell/due-executor", Kind::Fault(FaultKind::Internal));
 pub const DUE_KEY: Code = Code::new("rtdb.directory/due-key", Kind::Incorrect(IncorrectKind::Invalid));
+pub const EXTENSION_UNSUPPORTED: Code =
+    Code::new("rtdb.cell/extension-unsupported", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const FEED_KEY: Code = Code::new("rtdb.multi/feed-key", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FOOTPRINT_ROOT: Code = Code::new("rtdb.multi/footprint-root", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const FORK: Code = Code::new("rtdb.multi/fork", Kind::Incorrect(IncorrectKind::Invalid));

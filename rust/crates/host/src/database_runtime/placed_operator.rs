@@ -286,6 +286,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn an_unknown_operator_extension_family_uses_the_cell_refusal() {
+        let payload = ExtensionPayload::new("other/v1", b"{}".to_vec());
+        let error = decode::<serde_json::Value>(&payload, SHARD_TOPOLOGY).unwrap_err();
+        assert_eq!(error.code, rtdb_cell::errors::EXTENSION_UNSUPPORTED);
+    }
+
+    #[test]
     fn owner_loss_keeps_the_declared_loss_right_and_complete_keeper_evidence() {
         let db = Db(uuid::Uuid::from_u128(1));
         let successor = Db(uuid::Uuid::from_u128(2));

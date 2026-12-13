@@ -5546,3 +5546,10 @@ Each row names a commit whose `Verify:` trailer cites removed crates or tests; t
   Exercise the first Split after H1 in the hosted test, including reselecting the placed runtime from the authenticated catalog after Prepare.
   Run `dev/lint-vocabulary.sh` and the shell mutation self-test on the rebound laws during the final verification pass.
 - res-base H0 and record tag 59, implementation only: run `cargo test --locked -p rtdb-fold-persisted never_placed_reservation_checkpoint_keeps_pre_h10_ids`, `cargo test --locked -p rtdb-fold-persisted history::reservation::tests`, `cargo test --locked -p rtdb-fold-persisted a_single_log_checkpoints_a_reservation_without_a_placement`, `cargo test --locked -p rtdb-format log_record::`, `cargo test --locked -p rtdb-tx a_single_log_reservation_does_not_switch_aligned_replay`, `cargo test --locked -p rtdb-writer local_reservation_defers_a_candidate_until_the_holder_settles_and_replays_its_receipt`, `cargo test --locked -p rtdb-writer n1_frames_keyring_names_and_units_equal_the_pre_shard_build`, `cargo test --locked -p rtdb-shard a_never_placed_database_with_reservations_stays_base`, `cargo test --locked -p rtdb-shard multi::tests::reservations`, `dev/lint-vocabulary.sh`, `python3 -B tools/crate-graph/persisted.py --check` with native Cargo metadata, and `python3 -B verification/rtdb/shell_gate.py --selftest`. For the moved reservation laws, run `java -cp "$TLA2TOOLS_JAR" tlc2.TLC -config "$cfg" verification/tla/ReservationBookR40.tla` for the configurations in `verification/cases/tla-ReservationBookR40.json`.
+
+## Named Cell extension refusal (minors I-b2-1)
+
+- `cargo test --locked -p rtdb-cell --lib an_extension_is_authorized_and_canonicalized_before_receipt_lookup`
+- `cargo test --locked -p rtdb-host --features shard --lib an_unknown_operator_extension_family_uses_the_cell_refusal`
+- `cargo test --locked -p rtdb-host --features shard --test cell a_custody_duty_fires_at_the_receiver_after_source_erase_and_closure`
+- `dev/lint-vocabulary.sh` (invokes Cargo).

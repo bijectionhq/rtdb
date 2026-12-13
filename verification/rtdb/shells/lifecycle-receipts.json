@@ -115,6 +115,46 @@
       "require": {
         "an installed order is opened and admitted before any writer wake, then returns an opaque outcome inside the common writer turn": "async fn execute_extension[\\s\\S]*?self\\.extension\\.as_ref\\(\\)\\.ok_or_else\\(unsupported\\)\\?;\\s*let order = extension\\.open\\(payload\\)\\?;\\s*order\\.validate\\(\\)\\?;[\\s\\S]*?self\\.on_writer\\(db, \\|_\\| async move \\{\\s*order\\.execute\\(ExtensionWriter::seated\\(db, seats\\)\\?\\)\\.await\\s*\\}\\)\\.await\\?;\\s*Ok\\(LifecycleOutcome::Extension\\(answer\\)\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/errors.rs"
+      ],
+      "require": {
+        "Cell declares a named typed refusal for an unsupported extension": "pub const EXTENSION_UNSUPPORTED: Code =\\s*Code::new\\(\"rtdb\\.cell/extension-unsupported\", Kind::Unsupported\\(UnsupportedKind::Unsupported\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/extension.rs"
+      ],
+      "require": {
+        "the shared extension refusal uses the named Cell code": "pub fn unsupported\\(\\) -> Anomaly \\{\\s*Anomaly::from_code\\(crate::errors::EXTENSION_UNSUPPORTED,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/control.rs"
+      ],
+      "require": {
+        "admin dispatch refuses a missing interpreter with the shared extension refusal": "Request::Extension\\(payload\\) => \\{\\s*self\\.admin_extension\\.ok_or_else\\(unsupported\\)\\?\\.execute\\(self, payload\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/due_runner/node_executor.rs"
+      ],
+      "require": {
+        "the due runner uses the named Cell code when its extension is missing": "let extension = self\\.extension\\.ok_or_else\\(\\|\\| Anomaly::from_code\\(\\s*crate::errors::EXTENSION_UNSUPPORTED,[^)]*\\)\\)\\?;\\s*extension\\.fire\\(self, issuer, due\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/database_runtime/placed_operator.rs"
+      ],
+      "require": {
+        "the host refuses an unknown operator extension family with the shared refusal": "let \\(family, bytes\\) = payload\\.parts\\(\\);\\s*if family != FAMILY \\{\\s*return Err\\(unsupported\\(\\)\\);\\s*\\}"
+      }
     }
   ]
 }

@@ -2135,7 +2135,9 @@ entity ScopeDueAdvance {
 -- The host selects the database runtime when it assembles a process.
 -- In a one-log installation the ordinary listener, operator verbs and due worker remain available.
 -- The placed installation registers its peer protocols, operator and lifecycle extension, placed due handler and register families with that assembly.
--- A critical Cell operator or lifecycle extension order with no installed interpreter is refused before receipt lookup, writer wake, or dispatch.
+-- A critical Cell operator or lifecycle extension order with no installed interpreter is refused with rtdb.cell/extension-unsupported before receipt lookup, writer wake, or dispatch.
+-- An installed interpreter refuses an unknown extension family with the same code.
+-- A due operation that requires an uninstalled extension is refused with the same code.
 -- The desk resolves the extension's verb and rebuild scope, admits the caller and target, and hashes the extension identity and canonical payload with the name, pool, and database.
 -- The settled receipt retains the opaque extension outcome under the same retry key.
 -- A sibling forwards an admitted extension act under the ordinary same-pool member and current-writer checks.

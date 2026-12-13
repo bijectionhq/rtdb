@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_store::register::Db;
-use rtdb_value::error::{Anomaly, Kind, Result, UnsupportedKind};
+use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 
 use super::{desk::LifecycleVerb, seats::Seats};
@@ -42,7 +42,7 @@ mod base64_payload {
 }
 
 pub fn unsupported() -> Anomaly {
-    Anomaly::from_code(Kind::Unsupported(UnsupportedKind::Unsupported).code(),
+    Anomaly::from_code(crate::errors::EXTENSION_UNSUPPORTED,
         "This installation does not serve the requested Cell extension")
 }
 

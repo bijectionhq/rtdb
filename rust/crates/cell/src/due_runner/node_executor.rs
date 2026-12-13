@@ -825,7 +825,7 @@ impl NodeDueExecutor {
             return self.fire_hold_fence_close(issuer, due).await;
         }
         let extension = self.extension.ok_or_else(|| Anomaly::from_code(
-            rtdb_writer::errors::SHARD_UNSUPPORTED, "The due work requires its runtime extension",
+            crate::errors::EXTENSION_UNSUPPORTED, "The due work requires its runtime extension",
         ))?;
         extension.fire(self, issuer, due).await
     }

@@ -458,6 +458,7 @@
    "rtdb.cell/answer-egress",
    "rtdb.cell/db-exists",
    "rtdb.cell/due-executor",
+   "rtdb.cell/extension-unsupported",
    "rtdb.cell/genesis-database-conflict",
    "rtdb.cell/grant-root-change",
    "rtdb.cell/grant-root-write",
