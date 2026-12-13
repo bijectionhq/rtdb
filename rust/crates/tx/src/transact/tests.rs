@@ -1658,9 +1658,11 @@ fn fence_premises_round_trip_and_bind_the_retry_and_the_publication_part() {
 
 #[test]
 fn r123_xact_cover_folds_at_the_logical_cut_on_coordinator_and_terminal_replay() -> Result<()> {
+    use crate::family::{proto, typed};
+    use rtdb_typed::{model::TableName, submit::{Branch, DeleteValidTime, Mutation, Submit, Write}};
     use rtdb_fold_persisted::history::edep_cover::{EdepCoverSection, EdepCoverStamp, EdepEntry, SurvivorPrefix};
     use rtdb_format::log_record::{Record, shard::{CopyKind, HolderSlots, ShardRecord, ShareKind, XactOutcome}};
-    use rtdb_value::{coord::{Cut, TimedCut, Version}, schema::{Framed, Schema}};
+    use rtdb_value::{coord::{Cut, DatabaseId, LogId, TimedCut, Version}, place::row_key, schema::Schema};
 
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
@@ -1674,21 +1676,40 @@ fn r123_xact_cover_folds_at_the_logical_cut_on_coordinator_and_terminal_replay()
     );
     let first = stamp(0)?;
     let next = stamp(0x8000_0000)?;
+    let log = LogId::of(DatabaseId([1; 16]));
+    let table = TableName::new("app", "notes").unwrap();
+    let principal = [6; 32];
+    let retry_key = vec![5; 16];
+    let request = GuardedWrite::adapter(principal, Submit {
+        database_id: log.bytes(), retry_key: retry_key.clone(), guards: Vec::new(),
+        ops: vec![Mutation::Delete { table: table.clone(), place: b"home".to_vec(), id: b"a".to_vec() }],
+        alternative: None, within: None,
+    }).with_edep_cover(Some(next.clone()))?;
+    let submission = request.adapter.as_ref().unwrap();
+    let fingerprint = crate::adapter::ordered_fingerprint(submission, &submission.submit).unwrap();
+    let write = Write::Delete { table, key: row_key(b"home", b"a"), valid: DeleteValidTime::All };
+    let frame = proto::SubmitFrame {
+        database_id: Some(log.bytes().to_vec()), predecessor_position: Some(2), predecessor_time: Some(20),
+        position: Some(3), time: Some(30), observed: Some(30), principal: Some(principal.to_vec()),
+        retry_key: Some(retry_key), fingerprint: Some(fingerprint.to_vec()),
+        outcome: Some(proto::submit_frame::Outcome::Writes(proto::submit_frame::Writes {
+            branch: Some(typed::branch(Branch::Primary)), writes: vec![typed::write(&write)], ..Default::default()
+        })),
+        ..Default::default()
+    }.encode_to_vec();
+    let effects = vec![Effect::Delete { table: TableRef::new("app", "notes"), id: EntityId::String("a".into()), valid: Interval::ALL }];
+    let mut metadata = Metadata::default();
+    metadata.set_edep_cover(Some(&next), &effects);
     let tx = TransactionRecord::Tx(ResolvedTransact {
-        fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), receipt_namespace: None,
-        effects: vec![Effect::Delete { table: TableRef::new("app", "notes"), id: EntityId::String("a".into()), valid: Interval::ALL }],
-        admitted_at: Timestamp(30), commit_ts: Timestamp(30), request: Some(CanonicalRequest(cover_payload(request(b"key").0, Some(&next))?)), adapter_frame: None,
-        receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
+        fingerprint, receipt: Receipt { basis: Basis::new([1; 16], 3), ..receipt(&request.key) },
+        metadata, receipt_namespace: Some(principal), effects,
+        admitted_at: Timestamp(30), commit_ts: Timestamp(30), request: Some(request.canonical_request()?),
+        adapter_frame: Some(frame), receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     });
     let holder = ShardId(1);
     let slots = HolderSlots { held_at: Version(2), terminal_at: Version(5) };
-    let mut coordinator = tx.to_share(ShardId::HOME, ShareKind::Coordinator)?;
-    let mut participant = tx.to_share(holder, ShareKind::Holder(slots))?;
-    assert!(coordinator.sections.is_empty());
-    assert!(participant.sections.is_empty());
-    let section = Framed::encode(&EdepCoverSection(next.clone()))?.into_untyped();
-    coordinator.sections.push(section.clone());
-    participant.sections.push(section.clone());
+    let coordinator = tx.to_share(ShardId::HOME, ShareKind::Coordinator)?;
+    let participant = tx.to_share(holder, ShareKind::Holder(slots))?;
     assert_eq!(
         TransactionRecord::from_share(participant.as_ref())?.to_share(holder, ShareKind::Holder(slots))?,
         participant,
