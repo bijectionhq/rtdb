@@ -9,7 +9,6 @@ use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
 use super::writer::WriteView;
-use rtdb_log::segment_log::SeatedLog;
 use rtdb_unit_store::{publication::{UploadTag, WriterEpoch as PublicationEpoch}, unit_store::LineageStore};
 use rtdb_value::coord::{Cut, Version, WriterEpoch};
 use std::sync::Arc;
@@ -331,9 +330,7 @@ where
     records.drop_prepared_segment(log, segment, extent, coverage).await
 }
 
-/// Where a database family's seal archives lie and what seals their packs (SEALREC-v1, R79 §3.2 "Sources of seals" 4): the
-/// store, the storage domain and the family's units. Home's writer feeds its own database's archive through it, and every owner
-/// writer of a placed database feeds its own database's, with the one code ([`ArchiveFeed::keep_packs`]).
+/// The store, domain, and lineage keys for the Home log's original seals.
 #[derive(Clone)]
 pub struct ArchiveSource {
     pub store: Arc<UnitStore>,
@@ -342,23 +339,9 @@ pub struct ArchiveSource {
 }
 
 impl ArchiveSource {
-    /// Reads the original seal from the log or its archive when the covering segment has been trimmed.
-    pub async fn frame(&self, log: &DatabaseLog, at: Lsn) -> Result<Option<SealedFrame>> {
-        if let Some(segment) = log.segment_holding(at).await.map_err(log_error)?
-            && let Some(frame) = segment_frame(log, &segment, at).await?
-        {
-            return Ok(Some(frame));
-        }
-        archived_frame(self.store.as_ref(), &self.domain, log.database(), at).await
-    }
-
-    pub async fn archived_frame(&self, database: Uuid, at: Lsn) -> Result<Option<SealedFrame>> {
-        archived_frame(self.store.as_ref(), &self.domain, database, at).await
-    }
-
     /// The feed of `database`'s archive, its packs sealed under publications tagged with the writer epoch `epoch`, as a writer's
     /// own publications are.
-    pub fn feed(&self, database: Uuid, epoch: WriterEpoch) -> ArchiveFeed {
+    fn feed(&self, database: Uuid, epoch: WriterEpoch) -> ArchiveFeed {
         ArchiveFeed {
             tag: UploadTag::writer(Arc::clone(&self.store), database, PublicationEpoch::new(epoch.0)),
             source: self.clone(),
@@ -370,7 +353,7 @@ impl ArchiveSource {
 /// One database's seal archive feed under one writer epoch (R79 §3.2): what keeps the packs of the segments that writer
 /// appended to.
 #[derive(Clone)]
-pub struct ArchiveFeed {
+struct ArchiveFeed {
     source: ArchiveSource,
     database: Uuid,
     tag: UploadTag,
@@ -386,19 +369,13 @@ pub fn packs_due(before: u64, through: u64, segment_base: u64) -> (bool, bool) {
 }
 
 impl ArchiveFeed {
-    pub async fn original_frame(&self, log: &DatabaseLog, at: Lsn) -> Result<Option<SealedFrame>> {
-        self.source.frame(log, at).await
-    }
-
-    pub fn database(&self) -> Uuid { self.database }
-
     fn archive(&self) -> Archive<'_> {
         Archive::new(self.source.store.as_ref(), &self.source.domain, self.database)
     }
 
     /// Keeps the packs of `segment` through `through` that the archive does not hold: every one where the segment is `closed`
     /// (a roll fenced it), else only full ones. `birth` says the segment's first record is the database's birth frame.
-    pub async fn keep_packs(
+    async fn keep_packs(
         &self, log: &DatabaseLog, head: &Versioned<Head>, segment: &SegmentRef, through: Lsn, closed: bool, birth: bool,
     ) -> Result<()> {
         if through < segment.genesis.base { return Ok(()); }
@@ -436,26 +413,6 @@ impl ArchiveFeed {
             archive.publish(pack).await?;
             if last == through { break; }
             first = next(last)?;
-        }
-        Ok(())
-    }
-
-    /// What an owner writer runs after each acknowledged append, before its reply (R79 §3.2): the packs [`packs_due`] makes due
-    /// on `seat`, whose head moved from `before` to `through`, exactly as home's writer keeps its own after each commit. An owner
-    /// database is born on an empty root, never forked, so no segment of it opens with a birth frame.
-    pub async fn keep_committed(&self, seat: &SeatedLog, before: Lsn, through: Lsn) -> Result<()> {
-        let stand = seat.stand();
-        let segment_base = stand.segment.genesis.predecessor_end().0;
-        let (rolled, full) = packs_due(before.0, through.0, segment_base);
-        if !rolled && !full { return Ok(()); }
-        let head = seat.log.head().await.map_err(log_error)?;
-        if rolled {
-            for (segment, next_segment) in stand.tail.iter().zip(stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment))) {
-                self.keep_packs(&seat.log, &head, segment, next_segment.genesis.predecessor_end(), true, false).await?;
-            }
-        }
-        if full {
-            self.keep_packs(&seat.log, &head, &stand.segment, through, false, false).await?;
         }
         Ok(())
     }

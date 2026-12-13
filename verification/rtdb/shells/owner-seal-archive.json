@@ -16,7 +16,7 @@
         "rust/crates/writer/src/pipeline/writer/append.rs"
       ],
       "require": {
-        "home and owners keep packs through one feed, due by one rule (R79 \u00a73.2)": "self\\.archive_feed\\(epoch\\)\\.keep_packs\\(log,\\s+head,\\s+segment,\\s+through,\\s+closed,\\s+self\\.birth_segment\\(segment\\)\\)\\.await[\\s\\S]*?pub\\s+async\\s+fn\\s+keep_committed\\(\\&self,\\s+seat:\\s+\\&SeatedLog,\\s+before:\\s+Lsn,\\s+through:\\s+Lsn\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{[\\s\\S]*?packs_due\\(before\\.0,\\s+through\\.0,\\s+segment_base\\)",
+        "the Home writer keeps eligible packs through the archive feed": "self\\.archive_feed\\(epoch\\)\\.keep_packs\\(log,\\s+head,\\s+segment,\\s+through,\\s+closed,\\s+self\\.birth_segment\\(segment\\)\\)\\.await",
         "home's writer decides due packs by the shared rule (R79 \u00a73.2)": "let\\s+\\(rolled,\\s+full\\)\\s+=\\s+super::super::cut_evidence::packs_due\\(before,\\s+through\\.0,\\s+segment_base\\);"
       }
     }

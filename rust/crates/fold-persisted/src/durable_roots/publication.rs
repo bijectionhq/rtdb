@@ -1,4 +1,4 @@
-//! Store placed root objects under the publishing writer’s upload tag.
+//! Store Home root objects under the publishing writer’s upload tag.
 
 use rtdb_unit_store::unit_store::UnitStore;
 use logkeeper_contract::{Checkpoint, Lsn, RootBasis, root_digest};

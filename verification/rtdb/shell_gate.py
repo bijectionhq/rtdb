@@ -13381,12 +13381,11 @@ class ShellTests(unittest.TestCase):
             ("custody_edep: report.evidence().cover, evidence: CutEvidence::SingleLog(Box::new(todo!())),",))
 
 
-    def test_owners_feed_their_seal_archive_before_replying(self):
-        """R79 §3.2 "Sources of seals" 4: every owner writer feeds its own database's seal archive with home's code."""
+    def test_the_home_writer_feeds_its_seal_archive_before_replying(self):
         for law, original, mutants in (
-            ("home and owners keep packs through one feed, due by one rule (R79 §3.2)",
-             "let (rolled, full) = packs_due(before.0, through.0, segment_base);",
-             ("let (rolled, full) = (false, false);",)),
+            ("the Home writer keeps eligible packs through the archive feed",
+             "self.archive_feed(epoch).keep_packs(log, head, segment, through, closed, self.birth_segment(segment)).await",
+             ("Ok(())",)),
             ("home's writer decides due packs by the shared rule (R79 §3.2)",
              "let (rolled, full) = super::super::cut_evidence::packs_due(before, through.0, segment_base);",
              ("let (rolled, full) = (before <= segment_base, false);",)),
