@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -326,16 +327,18 @@ impl NodeDriver {
     }
 
     /// Applies attach and detach commands until the node shuts down.
-    pub async fn run(mut self) -> Result<()> {
-        let node = &self.node;
-        self.catalog.run(
-            &node.run.token,
-            |name, serving| node.factory.open(name, serving, &node.run.token),
-            same_serving_attachment,
-        ).await;
-        self.node.shutdown();
-        self.catalog.close(closed);
-        Ok(())
+    pub fn run(mut self) -> impl Future<Output = Result<()>> + Send {
+        async move {
+            let node = &self.node;
+            self.catalog.run(
+                &node.run.token,
+                |name, serving| node.factory.open(name, serving, &node.run.token),
+                same_serving_attachment,
+            ).await;
+            self.node.shutdown();
+            self.catalog.close(closed);
+            Ok(())
+        }
     }
 }
 
