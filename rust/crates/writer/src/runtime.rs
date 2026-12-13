@@ -251,11 +251,32 @@ pub trait WritePipeline: Send + Sync {
     async fn turns(&self) -> Result<Arc<dyn TurnAuthority>>;
 }
 
-pub struct ForkRequest<'a> {
-    pub log: &'a DatabaseLog,
-    pub observed: &'a HeadObservation,
-    pub archive: &'a Archive<'a>,
-    pub version: Version,
+pub enum ForkRequest<'a> {
+    Position {
+        log: &'a DatabaseLog,
+        observed: &'a HeadObservation,
+        archive: &'a Archive<'a>,
+        version: Version,
+    },
+    Certified(CertifiedFork<'a>),
+}
+
+pub struct CertifiedFork<'a> {
+    pub storage: &'a crate::DatabaseOpener,
+    pub log: DatabaseLog,
+    pub parent: CertifiedForkParent,
+    pub child: Uuid,
+    pub proof: &'a CarriedVersionCut,
+    pub time: Timestamp,
+    pub window: Duration,
+    pub filter: Option<ForkFilter>,
+    pub staging: WritingForkStaging,
+}
+
+#[derive(Clone, Copy)]
+pub enum CertifiedForkParent {
+    Live,
+    Retained { birth_time: Timestamp },
 }
 
 pub struct RegisteredForkFloor<'a> {
@@ -275,6 +296,13 @@ pub enum ForkImageRequest {
         staging: WritingForkStaging,
         birth_time: Timestamp,
     },
+    Checked {
+        child: Uuid,
+        cut: rtdb_value::coord::TimedCut,
+        window: Duration,
+        filter: Option<ForkFilter>,
+        staging: WritingForkStaging,
+    },
     Ordinary {
         child: Uuid,
         from: ForkFrom,
@@ -282,14 +310,6 @@ pub enum ForkImageRequest {
         window_cap: Duration,
         selection: Option<(ForkFilter, rtdb_value::coord::TimedCut)>,
         staging: Option<WritingForkStaging>,
-    },
-    Certified {
-        child: Uuid,
-        proof: CarriedVersionCut,
-        time: Timestamp,
-        window: Duration,
-        filter: Option<ForkFilter>,
-        staging: WritingForkStaging,
     },
 }
 
@@ -321,6 +341,7 @@ pub enum LiveForkCertificate {
 pub enum ForkComposition {
     LogPosition(Lsn),
     RequiresCertificate,
+    Image(ColdImage),
 }
 
 #[async_trait]
@@ -447,8 +468,11 @@ impl LifecyclePipeline for BasePipeline {
     }
 
     async fn fork(&self, request: ForkRequest<'_>) -> Result<ForkComposition> {
-        let stream = aligned_fork_stream(request.log, &request.observed.head.value).await?;
-        Ok(ForkComposition::LogPosition(stream.own_lsn(request.version)?))
+        let ForkRequest::Position { log, observed, version, .. } = request else {
+            return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "An aligned runtime cannot compose a certified fork"));
+        };
+        let stream = aligned_fork_stream(log, &observed.head.value).await?;
+        Ok(ForkComposition::LogPosition(stream.own_lsn(version)?))
     }
 
     async fn check_registered_fork_floor(&self, _: RegisteredForkFloor<'_>) -> Result<()> { Ok(()) }
@@ -462,11 +486,11 @@ impl LifecyclePipeline for BasePipeline {
                     None => self.0.shared_birth(child, &origin, window, Some(staging)).await,
                 }
             }
+            ForkImageRequest::Checked { child, cut, window, filter, staging } => {
+                self.0.fork_image_at_checked_cut(child, cut, window, filter, staging).await
+            }
             ForkImageRequest::Ordinary { child, from, window, window_cap, selection, staging } => {
                 self.0.fork_image(child, from, window, window_cap, selection, staging).await
-            }
-            ForkImageRequest::Certified { child, proof, time, window, filter, staging } => {
-                self.0.certified_fork_image(child, proof, time, window, filter, staging).await
             }
         }
     }

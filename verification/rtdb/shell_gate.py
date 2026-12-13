@@ -21553,7 +21553,7 @@ class ShellTests(unittest.TestCase):
             ("the aligned bundle invokes aligned turn admission directly",
              "self.0.base_turns().await", ("self.0.turns().await",)),
             ("a seated or certified fork image goes through the selected lifecycle",
-             "runtime.lifecycle.fork_image(ForkImageRequest::Certified {", ("writer.certified_fork_image(ForkImageRequest::Certified {",)),
+             "runtime.lifecycle.fork(ForkRequest::Certified(CertifiedFork {", ("writer.certified_fork(ForkRequest::Certified(CertifiedFork {",)),
         ):
             self.check_rejected_replacements("database-runtime", law, original, mutants)
 
@@ -21619,13 +21619,13 @@ class ShellTests(unittest.TestCase):
              "None if base.opening().admits_placed_family() => Err(Anomaly::from_code(",
              ("None if false => Err(Anomaly::from_code(",)),
             ("fork decisions use the selected lifecycle pipeline",
-             "runtime.lifecycle.fork(ForkRequest {",
-             ("rtdb_shard::fork(ForkRequest {",)),
+             "runtime.lifecycle.fork(ForkRequest::Position {",
+             ("rtdb_shard::fork(ForkRequest::Position {",)),
         ):
             self.check_rejected_replacements("database-runtime", law, original, mutants)
         for law, original, mutant in (
             ("an unsized runtime delegates its fork position to base",
-             "return self.base.fork(request).await;", "return Err(seat_withdrawn());"),
+             "return self.base.fork(ForkRequest::Position { log, observed, archive, version }).await;", "return Err(seat_withdrawn());"),
             ("the placed factory checks seat readiness before opening",
              "base.require_placed_opening()?;", "let _ = base.require_placed_opening();"),
             ("a cold fork image uses the selected lifecycle",
@@ -21672,8 +21672,8 @@ class ShellTests(unittest.TestCase):
              "fn cut_lsn(&self, version: Version) -> Result<Lsn>",
              "fn cut_lsn(&self, version: u64) -> Result<Lsn>"),
             ("fork checks project a version through the observed parent's stream map",
-             "pub archive: &'a Archive<'a>,\n    pub version: Version,",
-             "pub archive: &'a Archive<'a>,\n    pub version: u64,"),
+             "archive: &'a Archive<'a>,\n        version: Version,",
+             "archive: &'a Archive<'a>,\n        version: u64,"),
         ):
             self.check_rejected_replacements("cut-coordinate-ports", law, original, (mutant,))
 
@@ -22296,9 +22296,11 @@ class ShellTests(unittest.TestCase):
             ("the unplaced fork compares the batch with an LSN from the parent stream map",
              "if at > *end {", ("if cut.position > end.0 {",)),
             ("the placed fork shares the writer's staging path and composes at the certified cut",
-             "plane.compose_certified_fork(db, child, &proof).await?", ("plane.compose_fork(db, child, ForkFrom::Position(proof.basis().position())).await?",)),
-            ("the placed fork shares the writer's staging path and composes at the certified cut",
-             "composed.cut.basis != proof.basis()", ("composed.at != proof.basis().position()",)),
+             "expected.is_some_and(|expected| expected != composed.cut)", ("expected.is_some_and(|expected| expected.basis != composed.cut.basis)",)),
+            ("the certified fork authenticates the current incarnation before staging",
+             "if wanted.0 != cut || current != Some(wanted) {", ("if wanted.0 != cut {",)),
+            ("a retained fork checks the cut time on the listed owner history",
+             "if resolved != exact {", ("if resolved.basis != exact.basis {",)),
             ("the adoption certificate agrees with the request's incarnation and version",
              "require_incarnation(runtimes, certificate.as_ref(), cut, incarnation)?;", ("",)),
             ("the fork reply binds the signed parent version and incarnation",

@@ -1302,20 +1302,8 @@ impl Seats {
             None => None,
         };
         let from = ForkFrom::Position(cut_position);
-        let cold = self.write_fork_staging(child, |staging| async move {
-            match self.held(parent) {
-                Some(serving) => serving.writer().fork_image(child.0, from, Some(window), window, selection, Some(staging)).await,
-                None => {
-                    let database = self.databases.reader_database(DatabaseId::from(parent.0)).await?;
-                    let birth_time = rtdb_log::KeeperTime::new(&self.own.database(parent.0))
-                        .witness().await?.upper();
-                    let origin = database.cold_fork_point(child.0, from).await?.with_birth_time(birth_time);
-                    match &selection {
-                        Some((filter, cut)) => database.filtered_birth(child.0, &origin, window, filter, *cut, Some(staging)).await,
-                        None => database.shared_birth(child.0, &origin, window, Some(staging)).await,
-                    }
-                }
-            }
+        let cold = self.write_fork_staging(child, |staging| {
+            self.ordinary_fork_image(parent, child, from, window, selection, staging)
         }).await?;
         self.publish_birth_root(parent, child, cold.with_birth_custody_edep(custody_edep)?).await
     }

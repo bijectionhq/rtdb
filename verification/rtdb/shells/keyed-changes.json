@@ -300,7 +300,7 @@
         "rust/crates/cell/src/lifecycle/seats/fork.rs"
       ],
       "require": {
-        "the Cell publishes the certified fork birth after the selected runtime admits the image (R74)": "(?s)runtime\\.lifecycle\\.fork_image\\(ForkImageRequest::Certified \\{.*?\\}\\)\\.await\\?.*?self\\.publish_staged_fork_birth\\(parent, child, cold\\.with_birth_custody_edep"
+        "the Cell publishes the certified fork birth after the selected runtime admits the image (R74)": "(?s)runtime\\.lifecycle\\.fork\\(ForkRequest::Certified\\(CertifiedFork \\{.*?\\}\\)\\)\\.await\\?.*?self\\.publish_staged_fork_birth\\(parent, child, cold\\.with_birth_custody_edep"
       }
     },
     {

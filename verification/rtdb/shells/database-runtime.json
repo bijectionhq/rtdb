@@ -27,8 +27,8 @@
         "rust/crates/cell/src/lifecycle/seats/fork.rs"
       ],
       "require": {
-        "fork decisions use the selected lifecycle pipeline": "let runtime = self\\.open_fork_runtime\\(&log, observed\\)\\.await\\?;\\s*let at = match runtime\\.lifecycle\\.fork\\(ForkRequest \\{",
-        "a cold fork image uses the selected lifecycle": "let runtime = self\\.databases\\.opener\\(\\)\\.runtime\\(Arc::new\\(database\\)\\)\\.await\\?;\\s*runtime\\.lifecycle\\.fork_image\\(ForkImageRequest::Cold \\{"
+        "fork decisions use the selected lifecycle pipeline": "let runtime = self\\.open_fork_runtime\\(&log, observed\\)\\.await\\?;\\s*let at = match runtime\\.lifecycle\\.fork\\(ForkRequest::Position \\{",
+        "a cold fork image uses the selected lifecycle": "let runtime = opener\\.runtime\\(Arc::new\\(database\\)\\)\\.await\\?;\\s*runtime\\.lifecycle\\.fork_image\\(ForkImageRequest::Cold \\{"
       },
       "forbid": {
         "cell does not map a placed fork position directly": "rtdb_shard::(?:placed_fork_cut_lsn|mark_placed_from)\\(",
@@ -74,7 +74,7 @@
         "rust/crates/cell/src/lifecycle/seats/fork.rs"
       ],
       "require": {
-        "a seated or certified fork image goes through the selected lifecycle": "let runtime = if let Some\\(serving\\) = self\\.held\\(parent\\) \\{\\s*serving\\.runtime\\(opener\\)\\.await\\?[\\s\\S]*?runtime\\.lifecycle\\.fork_image\\(ForkImageRequest::Certified \\{[\\s\\S]*?serving\\.runtime\\(self\\.databases\\.opener\\(\\)\\)\\.await\\?;\\s*runtime\\.lifecycle\\.fork_image\\(ForkImageRequest::Ordinary \\{"
+        "a seated or certified fork image goes through the selected lifecycle": "let \\(runtime, source\\) = if let Some\\(serving\\) = self\\.held\\(parent\\) \\{\\s*\\(serving\\.runtime\\(opener\\)\\.await\\?, CertifiedForkParent::Live\\)[\\s\\S]*?runtime\\.lifecycle\\.fork\\(ForkRequest::Certified\\(CertifiedFork \\{[\\s\\S]*?serving\\.runtime\\(opener\\)\\.await\\?;\\s*runtime\\.lifecycle\\.fork_image\\(ForkImageRequest::Ordinary \\{"
       }
     },
     {
@@ -251,7 +251,7 @@
       ],
       "require": {
         "the placed factory checks seat readiness before opening": "fn open\\(&self, base: BaseCapabilities\\) -> Result<RuntimeBundle> \\{\\s*base\\.require_placed_opening\\(\\)\\?;",
-        "an unsized runtime delegates its fork position to base": "let Some\\(mark\\) = request\\.observed\\.placement_mark\\(\\) else \\{ return self\\.base\\.fork\\(request\\)\\.await; \\};"
+        "an unsized runtime delegates its fork position to base": "let Some\\(mark\\) = observed\\.placement_mark\\(\\) else \\{\\s*return self\\.base\\.fork\\(ForkRequest::Position \\{ log, observed, archive, version \\}\\)\\.await;\\s*\\};"
       }
     },
     {

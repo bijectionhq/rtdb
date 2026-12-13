@@ -11,7 +11,7 @@ use rtdb_writer::{
     Parked, Restored,
     turns::TurnAuthority,
     runtime::{
-        AdmittedWrite, AnchoredReceipt, AppliedWrite, BaseCapabilities, FloorFrameRead, FollowedOwners, ForkComposition, ForkDeadlineRequest,
+        AdmittedWrite, AnchoredReceipt, AppliedWrite, BaseCapabilities, CertifiedFork, CertifiedForkParent, FloorFrameRead, FollowedOwners, ForkComposition, ForkDeadlineRequest,
         ForkImageRequest, ForkRequest, HomeReceipt, LifecyclePipeline,
         LiveForkCertificate, OwnerFeed, OwnerFeedLease, ReadPipeline, RegisteredForkFloor, RetainedForkCertificate, RuntimeBundle,
         RuntimeFactory, SeatedAccess, WritePipeline,
@@ -237,6 +237,56 @@ struct ShardLifecycle {
     seated: SeatedAccess,
 }
 
+impl ShardLifecycle {
+    async fn certified_fork(&self, request: CertifiedFork<'_>) -> Result<rtdb_fold_persisted::durable_roots::ColdImage> {
+        use rtdb_fold_persisted::persisted::history::ForkFrom;
+        use rtdb_value::coord::TimedCut;
+
+        let CertifiedFork { storage, log, parent, child, proof, time, window, filter, staging } = request;
+        let basis = proof.basis();
+        if self.database.0 != basis.database_id() || self.database.0 != *log.database().as_bytes() {
+            return Err(rtdb_value::error::Anomaly::from_code(rtdb_log::errors::LOG_SCOPE,
+                "The certified fork belongs to another database"));
+        }
+        let cut = basis.version();
+        let wanted = crate::certified_cut(proof.certificate())?;
+        let current = match parent {
+            CertifiedForkParent::Live => match self.live_fork_certificate(cut).await? {
+                LiveForkCertificate::Checked(evidence) => evidence,
+                LiveForkCertificate::InspectRetained => return Err(seat_withdrawn()),
+            },
+            CertifiedForkParent::Retained { .. } => self.retained_fork_certificate(RetainedForkCertificate { storage, log, cut }).await?,
+        };
+        let current = current.as_ref().map(crate::certified_cut).transpose()?;
+        if wanted.0 != cut || current != Some(wanted) {
+            return Err(rtdb_value::error::Anomaly::from_code(crate::errors::CERTIFICATE_REQUIRED,
+                "The parent's current incarnation cannot certify the requested fork version"));
+        }
+
+        let exact = TimedCut { basis, system_time: time };
+        let image = match parent {
+            CertifiedForkParent::Live => ForkImageRequest::Checked { child, cut: exact, window, filter, staging },
+            CertifiedForkParent::Retained { birth_time } => {
+                let buffers = storage.buffers();
+                let retained = RegisteredRetainedRoot::newest_published(buffers.object_store().as_ref(), self.database.uuid())
+                    .await?.ok_or_else(|| rtdb_value::error::Anomaly::from_code(
+                        rtdb_fold_persisted::errors::BASIS_RETIRED, "The certified fork has no retained parent root",
+                    ))?;
+                let head = self.read.applied_head().await?;
+                let resolved = crate::multi::fork::listed_cut(&head, retained, ForkFrom::Position(basis.position()), &buffers).await?;
+                if resolved != exact {
+                    return Err(rtdb_value::error::Anomaly::from_code(rtdb_fold_persisted::errors::FORK_POSITION,
+                        "The retained cut has another version or system time"));
+                }
+                let from = ForkFrom::Exact { position: basis.position(), time };
+                let selection = filter.map(|filter| (filter, exact));
+                ForkImageRequest::Cold { child, from, window, selection, staging, birth_time }
+            }
+        };
+        self.fork_image(image).await
+    }
+}
+
 #[async_trait]
 impl LifecyclePipeline for ShardLifecycle {
     async fn flush(&self) -> Result<Option<Lsn>> { self.base.flush().await }
@@ -250,13 +300,23 @@ impl LifecyclePipeline for ShardLifecycle {
     }
 
     async fn fork(&self, request: ForkRequest<'_>) -> Result<ForkComposition> {
-        let Some(mark) = request.observed.placement_mark() else { return self.base.fork(request).await; };
-        let ForkRequest { log, archive, version, .. } = request;
+        let (log, observed, archive, version) = match request {
+            ForkRequest::Certified(request) => {
+                if crate::placed_from(&self.read.applied_head().await?.meta).is_none() {
+                    return self.base.fork(ForkRequest::Certified(request)).await;
+                }
+                return self.certified_fork(request).await.map(ForkComposition::Image);
+            }
+            ForkRequest::Position { log, observed, archive, version } => (log, observed, archive, version),
+        };
+        let Some(mark) = observed.placement_mark() else {
+            return self.base.fork(ForkRequest::Position { log, observed, archive, version }).await;
+        };
         let placed_from = crate::mark_placed_from(&mark, log.db.db.0.to_be_bytes())?;
         if placed_from <= version {
             return Ok(ForkComposition::RequiresCertificate);
         }
-        crate::placed_fork_cut_lsn(log, request.observed, version, archive).await.map(ForkComposition::LogPosition)
+        crate::placed_fork_cut_lsn(log, observed, version, archive).await.map(ForkComposition::LogPosition)
     }
 
     async fn check_registered_fork_floor(&self, request: RegisteredForkFloor<'_>) -> Result<()> {

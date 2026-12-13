@@ -23,7 +23,7 @@ use rtdb_value::coord::{Cut, DatabaseId, TimedCut, Version};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::timestamp::Timestamp;
 use rtdb_writer::runtime::{
-    DatabaseRuntimes, ForkComposition, ForkDeadlineOrigin, ForkDeadlineRequest, ForkImageRequest, ForkRequest,
+    CertifiedFork, CertifiedForkParent, DatabaseRuntimes, ForkComposition, ForkDeadlineOrigin, ForkDeadlineRequest, ForkImageRequest, ForkRequest,
     LiveForkCertificate, RegisteredForkFloor, RetainedForkCertificate, RuntimeBundle,
 };
 
@@ -194,40 +194,21 @@ impl Seats {
                 let cold = if let Some(proof) = certified {
                     let time = Timestamp(fork.cut.time_micros.ok_or_else(evidence_mismatch)?);
                     let opener = self.databases.opener();
-                    let runtime = if let Some(serving) = self.held(parent) {
-                        serving.runtime(opener).await?
+                    let (runtime, source) = if let Some(serving) = self.held(parent) {
+                        (serving.runtime(opener).await?, CertifiedForkParent::Live)
                     } else {
                         let reader = self.databases.reader_database(DatabaseId::from(parent.0)).await?;
                         reader.load_newest_root().await?;
-                        opener.runtime(Arc::new(reader)).await?
+                        let birth_time = rtdb_log::KeeperTime::new(&self.own.database(parent.0)).witness().await?.upper();
+                        (opener.runtime(Arc::new(reader)).await?, CertifiedForkParent::Retained { birth_time })
                     };
-                    runtime.lifecycle.fork_image(ForkImageRequest::Certified {
-                        child: child.0, proof: proof.clone(), time, window: fork.window,
-                        filter: fork.filter.clone(), staging: staging.clone(),
-                    }).await?
+                    let ForkComposition::Image(image) = runtime.lifecycle.fork(ForkRequest::Certified(CertifiedFork {
+                        storage: opener, log: self.log(parent), parent: source, child: child.0, proof,
+                        time, window: fork.window, filter: fork.filter.clone(), staging: staging.clone(),
+                    })).await? else { return Err(evidence_mismatch()); };
+                    image
                 } else {
-                    match self.held(parent) {
-                        Some(serving) => {
-                            let runtime = serving.runtime(self.databases.opener()).await?;
-                            runtime.lifecycle.fork_image(ForkImageRequest::Ordinary {
-                                child: child.0, from, window: Some(fork.window), window_cap: fork.window,
-                                selection: filter_arg, staging: Some(staging.clone()),
-                            }).await?
-                        }
-                        None => {
-                            let database = self.databases.reader_database(DatabaseId::from(parent.0)).await?;
-                            let birth_time = rtdb_log::KeeperTime::new(&self.own.database(parent.0))
-                                .witness()
-                                .await?
-                                .upper();
-                            database.load_newest_root().await?;
-                            let runtime = self.databases.opener().runtime(Arc::new(database)).await?;
-                            runtime.lifecycle.fork_image(ForkImageRequest::Cold {
-                                child: child.0, from, window: fork.window, selection: filter_arg,
-                                staging: staging.clone(), birth_time,
-                            }).await?
-                        }
-                    }
+                    self.ordinary_fork_image(parent, child, from, fork.window, filter_arg, staging.clone()).await?
                 };
                 self.publish_staged_fork_birth(parent, child, cold.with_birth_custody_edep(fork.custody_edep)?, selection.as_ref(), Some(staging)).await
             })
@@ -242,6 +223,28 @@ impl Seats {
             return Err(Anomaly::from_code(crate::errors::PLANNED_ENDED, format!("{child} ended")));
         }
         self.born(child, adopted).await
+    }
+
+    pub(super) async fn ordinary_fork_image(
+        &self, parent: Db, child: Db, from: ForkFrom, window: Duration, selection: Option<(ForkFilter, TimedCut)>,
+        staging: WritingForkStaging,
+    ) -> Result<RootImage> {
+        let opener = self.databases.opener();
+        match self.held(parent) {
+            Some(serving) => {
+                let runtime = serving.runtime(opener).await?;
+                runtime.lifecycle.fork_image(ForkImageRequest::Ordinary {
+                    child: child.0, from, window: Some(window), window_cap: window, selection, staging: Some(staging),
+                }).await
+            }
+            None => {
+                let database = self.databases.reader_database(DatabaseId::from(parent.0)).await?;
+                let birth_time = rtdb_log::KeeperTime::new(&self.own.database(parent.0)).witness().await?.upper();
+                database.load_newest_root().await?;
+                let runtime = opener.runtime(Arc::new(database)).await?;
+                runtime.lifecycle.fork_image(ForkImageRequest::Cold { child: child.0, from, window, selection, staging, birth_time }).await
+            }
+        }
     }
 
     async fn adopt_fork_head(
@@ -500,11 +503,11 @@ impl Seats {
             buffers.object_store().as_ref(), storage.domain_name(), parent.0,
         );
         let runtime = self.open_fork_runtime(&log, observed).await?;
-        let at = match runtime.lifecycle.fork(ForkRequest {
+        let at = match runtime.lifecycle.fork(ForkRequest::Position {
             log: &log, observed, archive: &archive, version: Version(cut.position),
         }).await? {
             ForkComposition::LogPosition(at) => at,
-            ForkComposition::RequiresCertificate => return Err(evidence_mismatch()),
+            ForkComposition::RequiresCertificate | ForkComposition::Image(_) => return Err(evidence_mismatch()),
         };
         let exact = if let Head::End { end, .. } = head {
             if at > *end {

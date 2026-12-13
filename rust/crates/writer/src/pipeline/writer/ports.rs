@@ -33,11 +33,6 @@ use crate::{
 };
 use crate::publication::StagedPart;
 
-pub(super) enum ForkImageCut {
-    Ordinary(ForkFrom),
-    Certified { proof: rtdb_history::evidence::CarriedVersionCut, time: Timestamp },
-}
-
 /// Typed immediate control and query operations executed on the writer actor task.
 pub(super) enum WriterControl {
     JobRoot(Reply<Option<JobRoot>>),
@@ -204,7 +199,8 @@ pub(super) enum AfterCutControl {
     ParkCold(Reply<ColdParked>),
     ForkImage {
         child: Uuid,
-        from: ForkImageCut,
+        from: ForkFrom,
+        expected: Option<Cut>,
         window: Option<Duration>,
         window_cap: Duration,
         selection: Option<(ForkFilter, Cut)>,
@@ -684,28 +680,27 @@ impl AfterCutControl {
                 let result = db.seat_lifecycle().park_cold().await;
                 finish(db, status, reply, result);
             }
-            Self::ForkImage { child, from, window, window_cap, selection, staging, reply } => {
+            Self::ForkImage { child, from, expected, window, window_cap, selection, staging, reply } => {
                 let result = async {
                     let plane = db.plane();
-                    let composed = match from {
-                        ForkImageCut::Certified { proof, time } => {
-                            let composed = plane.compose_certified_fork(db, child, &proof).await?;
-                            if composed.cut.basis != proof.basis() || composed.cut.system_time != time {
-                                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FORK_POSITION, "The composed fork does not match the certified cut and its requested time"));
-                            }
-                            composed
+                    let composed = if db.is_sharded() {
+                        plane.compose_fork(db, child, from).await?
+                    } else {
+                        if expected.is_some() {
+                            return Err(no_writer());
                         }
-                        ForkImageCut::Ordinary(from) if db.is_sharded() => plane.compose_fork(db, child, from).await?,
-                        ForkImageCut::Ordinary(from) => {
-                            let mut forks = db.forks();
-                            let origin = forks.fork_root(child, from).await?;
-                            let window = window.unwrap_or(origin.point.window).min(window_cap);
-                            return match selection {
-                                Some((filter, cut)) => forks.filtered_birth(child, &origin, window, &filter, cut, staging.as_ref()).await,
-                                None => forks.shared_birth(child, &origin, window, staging.as_ref()).await,
-                            };
-                        }
+                        let mut forks = db.forks();
+                        let origin = forks.fork_root(child, from).await?;
+                        let window = window.unwrap_or(origin.point.window).min(window_cap);
+                        return match selection {
+                            Some((filter, cut)) => forks.filtered_birth(child, &origin, window, &filter, cut, staging.as_ref()).await,
+                            None => forks.shared_birth(child, &origin, window, staging.as_ref()).await,
+                        };
                     };
+                    if expected.is_some_and(|expected| expected != composed.cut) {
+                        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FORK_POSITION,
+                            "The parent's composed cut has another version or system time"));
+                    }
                     match selection {
                         Some((filter, cut)) => {
                             let birth_time = db.keeper_time().await?.upper();
@@ -1069,19 +1064,17 @@ impl WriterHandle {
         selection: Option<(ForkFilter, Cut)>, staging: Option<WritingForkStaging>,
     ) -> Result<ColdImage> {
         self.call_after_cut(|reply| AfterCutControl::ForkImage {
-            child, from: ForkImageCut::Ordinary(from), window, window_cap, selection, staging, reply,
+            child, from, expected: None, window, window_cap, selection, staging, reply,
         }).await
     }
 
-    /// Orders a certified fork through the same image and staging pipeline as other forks.
-    pub async fn certified_fork_image(
-        &self, child: Uuid, proof: rtdb_history::evidence::CarriedVersionCut, time: Timestamp,
-        window: Duration, filter: Option<ForkFilter>, staging: WritingForkStaging,
+    pub(crate) async fn fork_image_at_checked_cut(
+        &self, child: Uuid, cut: Cut, window: Duration, filter: Option<ForkFilter>, staging: WritingForkStaging,
     ) -> Result<ColdImage> {
-        let selection = filter.map(|filter| (filter, Cut { basis: proof.basis(), system_time: time }));
+        let selection = filter.map(|filter| (filter, cut));
         self.call_after_cut(|reply| AfterCutControl::ForkImage {
-            child, from: ForkImageCut::Certified { proof, time }, window: Some(window), window_cap: window,
-            selection, staging: Some(staging), reply,
+            child, from: ForkFrom::Position(cut.basis.position()), expected: Some(cut),
+            window: Some(window), window_cap: window, selection, staging: Some(staging), reply,
         }).await
     }
 

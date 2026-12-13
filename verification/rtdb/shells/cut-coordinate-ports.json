@@ -21,7 +21,7 @@
     {
       "paths": ["rust/crates/writer/src/runtime.rs"],
       "require": {
-        "fork checks project a version through the observed parent's stream map": "pub struct ForkRequest<'a> \\{[^}]*?pub version: Version,[\\s\\S]*?let stream = aligned_fork_stream\\(request\\.log, &request\\.observed\\.head\\.value\\)\\.await\\?;\\s*Ok\\(ForkComposition::LogPosition\\(stream\\.own_lsn\\(request\\.version\\)\\?\\)\\)"
+        "fork checks project a version through the observed parent's stream map": "pub enum ForkRequest<'a> \\{\\s*Position \\{[^}]*?version: Version,[\\s\\S]*?let stream = aligned_fork_stream\\(log, &observed\\.head\\.value\\)\\.await\\?;\\s*Ok\\(ForkComposition::LogPosition\\(stream\\.own_lsn\\(version\\)\\?\\)\\)"
       }
     }
   ]

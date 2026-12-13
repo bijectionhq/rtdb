@@ -73,3 +73,57 @@ pub(crate) async fn exercise_unsized_birth(cell: &Cell, database: Uuid) {
     let grow = NonZeroU32::new(capacity.get() + 1).unwrap();
     assert_eq!(writer.start_shards_with(grow).await.unwrap_err().code, crate::errors::RUNTIME_RUNNING);
 }
+
+#[tokio::test]
+async fn selected_lifecycle_forks_one_certified_cut_live_and_from_retained_roots() {
+    use std::num::NonZeroU32;
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+    use rtdb_history::evidence::CarriedVersionCut;
+    use rtdb_store::{fork_upload::staging::ForkStaging, register::{Db, RegisterStore}};
+    use rtdb_writer::runtime::{CertifiedFork, CertifiedForkParent, ForkComposition, ForkRequest, LiveForkCertificate};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let writer = Arc::new(WriterHandle::fixture(cell.writer(DATABASE, 1).await));
+    let capacity = NonZeroU32::new(2).unwrap();
+    let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }];
+    writer.split_shard_to(ShardId::HOME, ShardId(1), places, None, capacity).await.unwrap();
+    let runtime = cell.storage.runtime(writer.clone()).await.unwrap();
+    cell.at(20_000_000);
+    let receipt = runtime.write.submit(runtime::AdmittedWrite::Local(put(91, 91, "after-place"))).await.unwrap().receipt;
+    let cut = receipt.basis.version();
+    let LiveForkCertificate::Checked(Some(evidence)) = runtime.lifecycle.live_fork_certificate(cut).await.unwrap() else {
+        panic!("the placed parent supplies a live certificate");
+    };
+    let proof = CarriedVersionCut::carried(receipt.basis, evidence);
+    let stage = RegisterStore::in_memory();
+    let window = Duration::from_secs(60);
+
+    for (child, parent) in [(CHILD, CertifiedForkParent::Live),
+        (SIBLING, CertifiedForkParent::Retained { birth_time: Timestamp(21_000_000) })]
+    {
+        let runtime = match parent {
+            CertifiedForkParent::Live => runtime.clone(),
+            CertifiedForkParent::Retained { .. } => {
+                let reader = Arc::new(cell.storage.reader_database(DATABASE).await.unwrap());
+                reader.load_newest_root().await.unwrap();
+                cell.storage.runtime(reader).await.unwrap()
+            }
+        };
+        let stages = ForkStaging::new(&stage, cell.storage.domain_name(), Db(child)).unwrap();
+        let staging = stages.start(stages.prepare(Uuid::new_v4(), 60_000).await.unwrap()).await.unwrap();
+        let request = |time| ForkRequest::Certified(CertifiedFork {
+            storage: &cell.storage, log: cell.logs.observer(DATABASE), parent, child, proof: &proof, time,
+            window, filter: None, staging: staging.clone(),
+        });
+        let wrong_time = runtime.lifecycle.fork(request(Timestamp(receipt.system_time.0 + 1))).await.err().unwrap();
+        assert_eq!(wrong_time.code, rtdb_fold_persisted::errors::FORK_POSITION);
+        let ForkComposition::Image(image) = runtime.lifecycle.fork(request(receipt.system_time)).await.unwrap() else {
+            panic!("a certified fork returns its staged image");
+        };
+        let rtdb_fold_persisted::durable_roots::ColdRoot::Fork(fork) = image.decode().unwrap() else { panic!("a fork root") };
+        assert_eq!(fork.parent, DATABASE);
+        assert!(matches!(fork.cut, ForkCut::Exact { position, time, .. } if position == cut.0 && time == receipt.system_time));
+        staging.finish().await.unwrap();
+    }
+}

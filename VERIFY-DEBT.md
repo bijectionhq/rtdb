@@ -6245,3 +6245,6 @@ Implementation only under owner items 31 and 33. The following commands and reca
 
 - HR-1 pending custody. Run `cargo test --locked -p rtdb-shard --lib a_pending_merge_reads_its_receipt_from_the_giver_until_composition`.
   Qualify the fail-closed lookup for a malformed live receipt directory alongside the populated retry-key seek.
+- S2 review R4 and C6. Run `cargo test --locked -p rtdb-shard --lib selected_lifecycle_forks_one_certified_cut_live_and_from_retained_roots` and `cargo test --locked -p rtdb-host --features shard,hosted --test shard_lifecycle_guard fork`.
+  The fixture assumes the first live certified image leaves a root and owner evidence sufficient for the retained reader at the same cut.
+  s2 judgement. Certified evidence supplies the version and incarnation. The owner's retained version line supplies the time. Recheck both before child publication.
