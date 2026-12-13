@@ -2805,6 +2805,27 @@ async fn n1_idle_floor_advances_across_two_reads_and_only_on_demand() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn n1_idle_floor_waits_for_the_keepers_to_pass_the_line_time() {
+    let cell = Cell::new();
+    let world = Mem::new();
+    let (handle, cold) = born(&cell, &world).await;
+    let writer = crate::WriterHandle::new(wake(&cell, &handle, cold).await);
+    world.set_time(2_000_000);
+    let commit = writer.transact(put(1, 1, "initial")).await.unwrap();
+    let position = Version(commit.basis.position());
+    assert_eq!(commit.system_time, Timestamp(2_000_000));
+    assert!(writer.applied_head().await.unwrap().meta.witnessed_lo().unwrap_or(Timestamp::MIN) < commit.system_time);
+
+    tokio::time::advance(Duration::from_secs(1)).await;
+    assert_eq!(writer.advance_idle_owner_time(position, Version(u64::MAX)).await.unwrap(), None);
+    assert_eq!(writer.replayed_head().await.unwrap().0, position);
+
+    world.set_time(2_000_001);
+    let (_, witness) = n1_idle_floor_read(&writer, &handle, position.0).await;
+    assert!(witness > commit.system_time);
+}
+
+#[tokio::test(start_paused = true)]
 async fn n1_idle_floor_bounds_a_commit_after_home_failover() {
     let cell = Cell::new();
     let world = Mem::new();

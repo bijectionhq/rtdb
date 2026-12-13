@@ -66,7 +66,12 @@
     {
       "paths": [
         "rust/crates/tx/src/decide.rs",
+        "rust/crates/tx/src/transact/decide.rs",
+        "rust/crates/shard/src/owner/writer.rs",
         "rust/crates/shard/src/multi/home/grants.rs",
+        "rust/crates/shard/src/multi/writer/cross_attempt.rs",
+        "rust/crates/writer/src/pipeline.rs",
+        "rust/crates/writer/src/speculation.rs",
         "rust/crates/writer/src/pipeline/writer/decisions.rs"
       ],
       "forbid": {

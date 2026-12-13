@@ -1972,7 +1972,7 @@ impl Writes<'_> {
             return Ok(None);
         }
         let sample = self.database.db_log.sample_idle_time().await?;
-        if sample.lower() <= head.meta.witnessed_lo().unwrap_or(Timestamp::MIN)
+        if sample.lower() <= head.meta.witnessed_lo().unwrap_or(Timestamp::MIN).max(head.cut().system_time)
             || sample.lower() >= Timestamp(i64::MAX - 1)
         {
             return Ok(None);

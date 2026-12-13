@@ -640,6 +640,8 @@ class ShellTests(unittest.TestCase):
              "let ask = [GrantRequest::observed(Timestamp::MIN, false)];\n            let grant = self.take("),
             ("X.19 Home resumes at or above the checked marker time",
              ".chain(meta.shard_placement().xact_cutover().map(|(_, time)| time))", ""),
+            ("the grant takes the maximum of the seed upper bound and its admitted floors",
+             "commit_ts.max(witnessed.upper()).max(witnessed.lower())", "commit_ts.max(witnessed.lower())"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         self.check_forbidden_replacements(
@@ -664,6 +666,11 @@ class ShellTests(unittest.TestCase):
             "exact-before-fence", "a decision cannot judge post-append position evidence",
             "let commit_ts = witnessed.max(witnessed_lo).max(state.commit_ts);",
             ("let commit_ts = stamps.durable_by(p).map(Timestamp).unwrap_or(witnessed);",),
+        )
+        self.check_forbidden_replacements(
+            "exact-before-fence", "a decision cannot judge post-append position evidence",
+            "TimeWindow { not_before: None, before }).fit(time)",
+            ("TimeWindow { not_before: None, before }).fit(stamps.durable_by(p).map(Timestamp).unwrap_or(time))",),
         )
         self.check_rejected_replacements(
             "terminal-disposal", "only a settled key-home tombstone confirms a lineage retirement",
@@ -21606,6 +21613,10 @@ class ShellTests(unittest.TestCase):
 
     def test_frame_reads_check_the_signed_opening_and_do_not_reseal(self):
         for law, original, replacement in (
+            ("the public opening must verify under the signed root at its original position",
+             "opening.header.segment() != segment.id || commit != record.plain_commit", "commit != record.plain_commit"),
+            ("certificate openings must name the segment whose seal they open",
+             "self.header.segment() == genesis.id() && genesis.well_formed()", "genesis.well_formed()"),
             ("readback checks the signed opening before decrypting",
              "if commitment::verify_opening(segment, at, record, batch).is_err() { return Err(fault().await); }", ""),
             ("the decrypted salt and payload must recompute the commitment",
@@ -23685,6 +23696,14 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             shell, law, "if records.iter().all(|record| crate::segment_log::commitment::StoredFrame::bound_segment(&record.bytes).is_none()) => {}",
             ("=> {}",),
+        )
+        self.check_rejected_replacements(
+            shell, law, f"{expired}\n                if records.iter().all(",
+            ("Err(WriteError::Definite(Refusal::Expired) | WriteError::Unknown(_))\n                if records.iter().all(",),
+        )
+        self.check_rejected_replacements(
+            shell, "the seat rejects sealed frames bound to another segment before sending",
+            "if segment != writer.segment().id {", ("if false {",),
         )
         self.check_rejected_replacements(
             shell, law, "Ok(pending) => pending.await,", ("Ok(pending) => return pending.await,",),
@@ -31500,6 +31519,14 @@ class ShellTests(unittest.TestCase):
     def test_n1_idle_floor_mutants(self):
         shell = "n1-idle-floor"
         for law, original, mutant in (
+            ("A reported idle time advances the HeadWitness and the current line time",
+             ".unwrap_or(Timestamp::MIN).max(head.cut().system_time)", ".unwrap_or(Timestamp::MIN)"),
+            ("the Beacon verifies its fresh segment round and the maximum of the signed minima",
+             "&& fresh.check(genesis, at, true, verifier)", ""),
+            ("the Beacon verifies its fresh segment round and the maximum of the signed minima",
+             "filter_map(|round| round.stamps.earliest())", "filter_map(|round| round.stamps.time_floor())"),
+            ("a fresh idle round proves keepers have yet to accept the Beacon position",
+             "all(|stamp| stamp.accepted < at)", "all(|stamp| stamp.accepted <= at)"),
             ("An idle time witness comes from a committed checkpointed Beacon",
              "frame.opening.header.idle_witness().zip(home.meta.witnessed_lo())",
              "sample.lower().zip(home.meta.witnessed_lo())"),

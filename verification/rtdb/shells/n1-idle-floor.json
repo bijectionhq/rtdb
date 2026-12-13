@@ -38,6 +38,7 @@
       ],
       "require": {
         "Owner read demand drives the ordered one-second Beacon": "Submission::IdleOwnerTime \\{ after, through, reply \\} => \\{\\s*if !reply\\.is_closed\\(\\) \\{\\s*let result = Box::pin\\(database\\.writes\\(\\)\\.advance_idle_owner_time\\(after, through\\)\\)\\.await;",
+        "A reported idle time advances the HeadWitness and the current line time": "if sample\\.lower\\(\\) <= head\\.meta\\.witnessed_lo\\(\\)\\.unwrap_or\\(Timestamp::MIN\\)\\.max\\(head\\.cut\\(\\)\\.system_time\\)\\s*\\|\\| sample\\.lower\\(\\) >= Timestamp\\(i64::MAX - 1\\)\\s*\\{\\s*return Ok\\(None\\);",
         "The ordered reader append checkpoints the Beacon before replying": "const IDLE_INTERVAL: std::time::Duration = std::time::Duration::from_secs\\(1\\);[\\s\\S]*?now\\(\\) - writer\\.idle_since < IDLE_INTERVAL[\\s\\S]*?let mut write = self\\.reserve_control\\(epoch, Record::Beacon\\)\\?;[\\s\\S]*?self\\.commit_one\\(epoch, write\\)\\.await\\?;[\\s\\S]*?flush\\.publish_current_root\\(epoch\\)\\.await\\?;\\s*Ok\\(Some\\(at\\)\\)"
       },
       "forbid": {
@@ -57,6 +58,7 @@
         "rust/crates/history/src/frame_header.rs"
       ],
       "require": {
+        "a fresh idle round proves keepers have yet to accept the Beacon position": "if fresh \\{\\s*self\\.through == at && self\\.segment == \\*genesis && nonce\\.is_some_and\\(\\|nonce\\| \\*nonce != \\[0; 32\\]\\)\\s*&& self\\.stamps\\.stamps\\.iter\\(\\)\\.all\\(\\|stamp\\| stamp\\.accepted < at\\)",
         "the Beacon verifies its fresh segment round and the maximum of the signed minima": "self\\.segment\\(\\) == genesis\\.id\\(\\)\\s*&& fresh\\.check\\(genesis, at, true, verifier\\)[\\s\\S]*?appends\\.iter\\(\\)\\.all\\(\\|round\\| round\\.check\\(genesis, at, false, verifier\\)\\)[\\s\\S]*?filter_map\\(\\|round\\| round\\.stamps\\.earliest\\(\\)\\)\\.max\\(\\) == Some\\(lo\\.0\\)"
       }
     }
