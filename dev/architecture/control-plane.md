@@ -286,8 +286,9 @@ Pool readers can discover control replicas through a read grant on the reserved 
 
 At cell genesis, the control process commissions the deployment's declared databases under its certified control tenure.
 The Terraform cell root keeps one UUID per declared role and pool class in its state and receives the initial pool names from the caller.
-Each name pins its exact deployment-supplied UUID and initial data pool in a permanent cell-admin register.
+Each name pins its exact deployment-supplied UUID, initial data pool and creator access in a permanent cell-admin declaration.
 Pool nodes receive the control-only create through the lifecycle peer protocol, write an empty data database at that UUID with the default history window, and bind it through the ordinary route journal.
+An ordinary create and genesis both record the creator access in the immutable birth binding before the pool name and route publish.
 The control listener and membership run while commissioning waits for independently deployed pools to join, and control reports ready after commissioning succeeds.
 A restart recognizes an exact existing binding without dispatching another create.
 Completion survives receipt expiry and register disposal, so a dropped database is never recreated by genesis.

@@ -1088,6 +1088,7 @@ impl Node {
             window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
             class: DatabaseClass::Data,
             census: CensusRegister::ungrouped(),
+            access: rtdb_database::attached::TenantAccess::for_principal("rtdb"),
             claim: IdClaim::First,
             custody_edep: None,
         };

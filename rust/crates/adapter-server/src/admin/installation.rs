@@ -11,7 +11,9 @@ use rtdb_wire::admin::v1 as proto;
 /// decides under retry keys derived from the request.
 #[async_trait::async_trait]
 pub trait InstallationLifecycle: Send + Sync {
-    async fn create_installation(&self, request: proto::CreateInstallationRequest) -> rtdb_value::error::Result<proto::Installation>;
+    async fn create_installation(
+        &self, request: proto::CreateInstallationRequest, creator: &str,
+    ) -> rtdb_value::error::Result<proto::Installation>;
 
     async fn delete_installation(&self, request: proto::DeleteInstallationRequest) -> rtdb_value::error::Result<proto::ErasureProof>;
 }

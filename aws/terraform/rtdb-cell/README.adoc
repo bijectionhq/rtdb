@@ -160,6 +160,7 @@ It allocates each UUID once in Terraform state and names the database `genesis.<
 The fixed namespaces are `cell` and `tenant` respectively, preserving the UUID resource addresses and commissioned database names.
 Keep the Terraform state and the genesis declarations for the lifetime of the cell.
 The module passes the output's exact UUIDs, names and initial pools to the control process through `process.control.genesisDatabases`.
+Each declaration includes a tenant grant for its `creator`, which defaults to the built-in `rtdb` account.
 Terraform outputs describe what control will commission.
 The control process waits for those pools to join, creates the empty data databases with the default seven-day history window, and reports ready after every declaration has settled.
 An exact binding is idempotent, and a conflicting binding fails control startup with a typed refusal.

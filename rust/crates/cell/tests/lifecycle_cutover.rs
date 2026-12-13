@@ -447,7 +447,7 @@ async fn unnamed_attach_publishes_one_id_route_and_replays_the_same_reservation(
     };
     desk.admit(&caller, &fork, 1_000, request).await.unwrap();
     assert!(records.read_route(&cell, child).await.unwrap().is_none());
-    assert_eq!(records.binding(&cell, child).await.unwrap().unwrap().access, Some(rtdb_database::attached::TenantAccess::Hidden));
+    assert!(records.binding(&cell, child).await.unwrap().unwrap().access.is_hidden());
 
     let retry = ReceiptKey { issued_at_millis: 1_030, principal: "alice".into(), key: "attach".into() };
     let attach = LifecycleRequest::Attach {

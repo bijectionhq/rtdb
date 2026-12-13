@@ -149,7 +149,7 @@ impl PoolReads {
         let route = records.read_route(&self.cell, db).await?.ok_or(ProtectedRowUnreadable)?;
         let binding = records.binding(&self.cell, db).await?.ok_or(ProtectedRowUnreadable)?;
         if route.value.pool != *home || *home == self.pool || root == member
-            || !self.unprovisioned_access.attachment(binding.access).admits(account)
+            || !binding.access.admits(account)
             || !self.family_member_covered(root, coverage).await?
         {
             return Err(ProtectedRowUnreadable.into());

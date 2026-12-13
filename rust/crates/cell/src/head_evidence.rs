@@ -6,8 +6,8 @@ use rtdb_store::register::{Cell, Db};
 use rtdb_value::coord::Version;
 use rtdb_writer::runtime::{FloorFrameRead, VerifiedFloorFrames};
 use crate::registers::Registers;
-use rtdb_database::attached::TenantAccess;
-use crate::records::{LossStage, NamedRecord, ParkedSeal};
+use rtdb_database::serving::AttachmentAccess;
+use crate::records::{ControlRecords, LossStage, NamedRecord, ParkedSeal};
 use crate::records::NameRecord;
 use {
     rtdb_value::error::{Anomaly, Result},
@@ -203,24 +203,36 @@ pub async fn binding(
 }
 
 pub(crate) async fn binding_for(
-    registers: &Registers, cell: &Cell, db: Db, admits: impl FnOnce(&TenantAccess) -> bool,
+    registers: &Registers, cell: &Cell, db: Db, admits: impl FnOnce(&AttachmentAccess) -> bool,
     may_read: impl FnOnce(Option<&str>) -> Result<bool>,
 ) -> Result<std::result::Result<Binding, BindingRefusal>> {
     let records = registers.control_records();
-    let Some(crate::records::DatabaseBinding { birth: named, access }) = records.binding(cell, db).await? else {
+    let named = match admitted_birth(&records, cell, db, admits, may_read).await? {
+        Ok(named) => named,
+        Err(refusal) => return Ok(Err(refusal)),
+    };
+    routed_binding(&records, cell, db, named).await
+}
+
+pub(crate) async fn admitted_birth(
+    records: &ControlRecords, cell: &Cell, db: Db, admits: impl FnOnce(&AttachmentAccess) -> bool,
+    may_read: impl FnOnce(Option<&str>) -> Result<bool>,
+) -> Result<std::result::Result<NamedRecord, BindingRefusal>> {
+    let Some(crate::records::DatabaseBinding { birth, access }) = records.binding(cell, db).await? else {
         return Ok(Err(BindingRefusal::Gone(NameGone::Unknown)));
     };
-    if let Some(access) = &access {
-        if matches!(access, TenantAccess::Hidden) {
-            return Ok(Err(BindingRefusal::Gone(NameGone::Unknown)));
-        }
-        if !admits(access) {
-            return Ok(Err(BindingRefusal::Unauthorized));
-        }
+    if access.is_hidden() {
+        return Ok(Err(BindingRefusal::Gone(NameGone::Unknown)));
     }
-    if !may_read(named.name.as_deref())? {
+    if !admits(&access) || !may_read(birth.name.as_deref())? {
         return Ok(Err(BindingRefusal::Unauthorized));
     }
+    Ok(Ok(birth))
+}
+
+pub(crate) async fn routed_binding(
+    records: &ControlRecords, cell: &Cell, db: Db, named: NamedRecord,
+) -> Result<std::result::Result<Binding, BindingRefusal>> {
     let Some(route) = records.read_route(cell, db).await? else {
         let current_name = match named.name.as_deref() {
             Some(name) => match records.read_named_route(cell, name).await? {

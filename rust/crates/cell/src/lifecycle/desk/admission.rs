@@ -46,6 +46,9 @@ impl LifecycleDesk {
         let act = match &request {
             LifecycleRequest::Create { name, history_window, planned, class, census, custody_edep, .. } => {
                 let window = self.policy.resolve(*history_window)?;
+                if receipt_key.principal != caller.principal() {
+                    return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "A create receipt must belong to its creator"));
+                }
                 LifecycleAct::Create {
                     custody_edep: *custody_edep,
                     name: name.clone(),
@@ -53,6 +56,7 @@ impl LifecycleDesk {
                     window,
                     class: *class,
                     census: census.clone(),
+                    access: TenantAccess::for_principal(caller.principal()),
                     claim: IdClaim::First,
                 }
             }

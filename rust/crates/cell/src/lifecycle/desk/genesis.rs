@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use rtdb_database::attached::TenantAccess;
 use rtdb_format::census::CensusRegister;
 use rtdb_store::register::{CasOutcome, Cell, Db, Pool, Tagged};
 use rtdb_value::error::{Anomaly, Result};
@@ -8,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{IdClaim, LifecycleAct, LifecycleDesk};
 use crate::name::DatabaseName;
-use crate::records::{ControlFamily, ControlRecords, DatabaseClass, LifecycleOutcome, NameRecord};
+use crate::records::{ControlFamily, ControlRecords, DatabaseClass, LifecycleOutcome, NameRecord, NamedRecord};
 
 /// One database whose initial pool, name and id are fixed by the cell's deployment.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -17,6 +18,7 @@ pub struct GenesisDatabase {
     pub name: DatabaseName,
     pub database_id: Db,
     pub pool: Pool,
+    pub access: TenantAccess,
 }
 
 impl GenesisDatabase {
@@ -30,6 +32,12 @@ impl GenesisDatabase {
                 return Err(Anomaly::from_code(crate::errors::CONFIGURATION,
                     "Genesis databases need distinct names and distinct, non-nil database ids"));
             }
+            if !matches!(&database.access, TenantAccess::Granted { principals }
+                if principals.len() == 1 && principals.iter().all(|principal| !principal.trim().is_empty()))
+            {
+                return Err(Anomaly::from_code(crate::errors::CONFIGURATION,
+                    "A genesis database requires exactly one creating principal"));
+            }
         }
         Ok(())
     }
@@ -37,6 +45,15 @@ impl GenesisDatabase {
     pub(crate) fn conflict(&self) -> Anomaly {
         Anomaly::from_code(crate::errors::GENESIS_DATABASE_CONFLICT,
             format!("Genesis database {} ({}) conflicts with a prior binding or declaration", self.name, self.database_id))
+    }
+
+    pub(crate) fn matches_birth(&self, birth: &NamedRecord) -> bool {
+        birth.name.as_deref() == Some(self.name.as_str())
+            && birth.class == DatabaseClass::Data
+            && birth.birth_access.as_ref() == Some(&self.access)
+            && birth.provisioned.is_none()
+            && birth.fork_source.is_none()
+            && birth.succeeds.is_none()
     }
 
     pub(crate) async fn require_pending(&self, records: &ControlRecords, cell: &Cell) -> Result<()> {
@@ -60,7 +77,7 @@ struct GenesisRecord {
 
 impl LifecycleDesk {
     pub(crate) async fn genesis_database(&self, database: &GenesisDatabase) -> Result<()> {
-        let GenesisDatabase { name, database_id, pool } = database;
+        let GenesisDatabase { name, database_id, pool, access } = database;
         let key = ControlFamily::GenesisDatabase.key(self.cell.as_str(), &[name.as_str()])?;
         let register = self.records.store().family::<GenesisRecord>(ControlFamily::GenesisDatabase.declaration());
         let current = match register.read(&key).await? {
@@ -91,7 +108,13 @@ impl LifecycleDesk {
             Some(bound) if bound.database() != *database_id => return Err(database.conflict()),
             Some(NameRecord::Moved { .. }) => return Err(Anomaly::from_code(crate::errors::MOVE_IN_FLIGHT,
                 format!("Genesis database {name} is moving"))),
-            Some(_) if route.is_some() => {}
+            Some(_) if route.is_some() => {
+                if !self.records.named(&self.cell, *database_id).await?
+                    .is_some_and(|birth| database.matches_birth(&birth.value))
+                {
+                    return Err(database.conflict());
+                }
+            }
             Some(NameRecord::Dropped { .. } | NameRecord::Retiring { .. }) =>
                 return Err(Anomaly::from_code(crate::errors::PLANNED_ENDED, format!("Genesis database {name} already ended"))),
             Some(NameRecord::Bound { .. }) | None => {
@@ -106,6 +129,7 @@ impl LifecycleDesk {
                     window: self.policy.resolve(None)?,
                     class: DatabaseClass::Data,
                     census: CensusRegister::ungrouped(),
+                    access: access.clone(),
                     claim: IdClaim::Genesis,
                 }).await?;
                 if !matches!(outcome, LifecycleOutcome::Created { database, pool: ref born_pool, .. }

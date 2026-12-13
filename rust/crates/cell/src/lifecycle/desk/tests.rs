@@ -174,12 +174,16 @@ async fn genesis_finishes_a_lost_reply_and_never_recreates_a_disposed_name() {
     let pool = Pool::new("p1");
     let name = DatabaseName::parse("genesis.cell.indexer").unwrap();
     let db = Db(Uuid::from_u128(12));
-    let database = GenesisDatabase { name: name.clone(), database_id: db, pool: pool.clone() };
+    let database = GenesisDatabase { name: name.clone(), database_id: db, pool: pool.clone(), access: TenantAccess::for_principal("rtdb") };
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let dispatcher = Arc::new(FlakyDispatcher(parking_lot::Mutex::new(Vec::new())));
     let desk = LifecycleDesk::new(cell.clone(), records.clone(), HistoryPolicy::default(), 30_000,
         Arc::new(AllowAll), dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
     assert_eq!(desk.genesis_database(&database).await.unwrap_err().code, UNAVAILABLE);
+    records.create_named(&cell, db, &crate::records::NamedRecord {
+        birth_access: Some(database.access.clone()),
+        ..crate::records::NamedRecord::new(name.as_str())
+    }).await.unwrap();
     records.bind_name(&cell, &pool, name.as_str(), db, crate::records::RouteClaim::Claim).await.unwrap();
     desk.genesis_database(&database).await.unwrap();
     let route = records.read_named_route(&cell, name.as_str()).await.unwrap().unwrap();
@@ -194,6 +198,32 @@ async fn genesis_finishes_a_lost_reply_and_never_recreates_a_disposed_name() {
     assert!(records.name(&pool, name.as_str()).await.unwrap().is_none());
     let replacement = GenesisDatabase { database_id: Db(Uuid::from_u128(13)), ..database };
     assert_eq!(desk.genesis_database(&replacement).await.unwrap_err().code, crate::errors::GENESIS_DATABASE_CONFLICT);
+}
+
+#[tokio::test]
+async fn genesis_refuses_a_name_and_id_born_under_another_creator() {
+    let cell = Cell::new("c1");
+    let pool = Pool::new("p1");
+    let name = DatabaseName::parse("orders").unwrap();
+    let db = Db(Uuid::from_u128(12));
+    let database = GenesisDatabase {
+        name: name.clone(), database_id: db, pool: pool.clone(), access: TenantAccess::for_principal("alice"),
+    };
+    let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
+    records.create_named(&cell, db, &crate::records::NamedRecord {
+        birth_access: Some(TenantAccess::for_principal("bob")),
+        ..crate::records::NamedRecord::new(name.as_str())
+    }).await.unwrap();
+    records.bind_name(&cell, &pool, name.as_str(), db, crate::records::RouteClaim::Claim).await.unwrap();
+    let dispatcher = Arc::new(FlakyDispatcher(parking_lot::Mutex::new(Vec::new())));
+    let desk = LifecycleDesk::new(cell.clone(), records.clone(), HistoryPolicy::default(), 30_000,
+        Arc::new(AllowAll), dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
+
+    assert_eq!(desk.genesis_database(&database).await.unwrap_err().code, crate::errors::GENESIS_DATABASE_CONFLICT);
+    assert!(dispatcher.0.lock().is_empty());
+    let access = records.binding(&cell, db).await.unwrap().unwrap().access;
+    assert!(access.admits(Some("bob")));
+    assert!(!access.admits(Some("alice")));
 }
 
 /// K11: a drop's deadline is the keepers' lower bound plus the bound the desk was configured with, not a default.

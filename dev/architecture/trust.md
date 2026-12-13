@@ -32,6 +32,8 @@ Session admission, exact replicas, owner feeds and sealed reads use the admitted
 Client admission also checks the database attachment's tenant policy.
 The host defaults unprovisioned attachments to closed and supports explicit `openUnprovisionedAttachments: true` for installations that delegate access through their other authorization checks.
 Provisioned or hidden tenants retain their own rules even when the node opens unprovisioned attachments.
+Cell-heads reads and pool attachments use the same policy for a database birth.
+Pool readers receive the same typed Gone refusal for an absent name and a denied attachment.
 `read_footprint` grants metering only.
 `assert-reader-scope` is an explicit right to assert an opaque submit scope token on an admitted database write.
 Assigned Write access preserves the right only when the underlying capability grants it.

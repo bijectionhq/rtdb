@@ -17,7 +17,6 @@ use std::sync::{Arc, OnceLock};
 use rtdb_database::{DatabaseHandle, ReplicaRead};
 use crate::followers::{Followers, open_pool_follower};
 use crate::membership::{MemberStatus, Membership};
-use rtdb_database::attached::TenantAccess;
 use rtdb_database::serving::{AttachmentAccess, UnprovisionedAccess};
 use crate::records::{NameRecord};
 use crate::registers::Registers;
@@ -50,7 +49,6 @@ pub struct PoolReads {
     log: PoolLog,
     opener: DatabaseOpener,
     followers: Followers,
-    unprovisioned_access: UnprovisionedAccess,
     /// Set once: a process hands it at assembly, and a node once its agent exists ([`PoolReads::attach_home`]).
     home: OnceLock<Arc<dyn FollowerHome>>,
 }
@@ -58,7 +56,8 @@ pub struct PoolReads {
 impl PoolReads {
     pub fn new(parts: PoolReadsParts) -> Self {
         let PoolReadsParts { cell, pool, registers, log, opener, max_followed, unprovisioned_access, home } = parts;
-        Self { cell, pool, registers, log, opener, followers: Followers::new(max_followed), unprovisioned_access,
+        let registers = registers.with_unprovisioned_access(unprovisioned_access);
+        Self { cell, pool, registers, log, opener, followers: Followers::new(max_followed),
             home: home.map(OnceLock::from).unwrap_or_default() }
     }
 
@@ -70,18 +69,15 @@ impl PoolReads {
 
     /// The database `name` serves in this pool, if `user` may reach it.
     pub async fn admit(&self, name: &str, user: Option<&str>) -> Result<(DatabaseId, AttachmentAccess)> {
+        let unknown = || Anomaly::gone("The pool has no binding for this database");
         let db_id = self.registers.control_records().name(&self.pool, name).await?
             .and_then(|name| name.value.serving()).map(|db| DatabaseId::from(db.0))
-            .ok_or_else(|| Anomaly::gone("The pool has no binding for this database"))?;
+            .ok_or_else(unknown)?;
         let access = self.attachment_access(Db(db_id.uuid())).await?;
         if !access.admits(user) {
-            return Err(Anomaly::from_code(crate::errors::ADAPTER_ACCESS, "This principal cannot access the database"));
+            return Err(unknown());
         }
         Ok((db_id, access))
-    }
-
-    pub async fn attachment_access(&self, db: Db) -> Result<AttachmentAccess> {
-        Ok(self.unprovisioned_access.attachment(self.tenant_access(db).await?))
     }
 
     /// The birth feed key of `db_id`, which a feed-key capability must cover to reach it.
@@ -106,15 +102,19 @@ impl PoolReads {
     }
 
     /// Principal grants apply only while the published database is placed in this pool.
-    pub async fn tenant_access(&self, db: Db) -> Result<Option<TenantAccess>> {
+    pub async fn attachment_access(&self, db: Db) -> Result<AttachmentAccess> {
         let records = self.registers.control_records();
-        let Some(binding) = records.binding(&self.cell, db).await? else { return Ok(None); };
-        let Some(access) = binding.access else { return Ok(None); };
+        let Some(binding) = records.binding(&self.cell, db).await? else {
+            return Ok(AttachmentAccess::default());
+        };
+        if binding.access.is_hidden() {
+            return Ok(binding.access);
+        }
         let bound = match binding.birth.name.as_deref() {
             Some(name) => records.name(&self.pool, name).await?.and_then(|name| NameRecord::serving(&name.value)) == Some(db),
             None => records.read_route(&self.cell, db).await?.is_some_and(|route| route.value.pool == self.pool),
         };
-        Ok(Some(if bound { access } else { TenantAccess::Hidden }))
+        Ok(if bound { binding.access } else { AttachmentAccess::default() })
     }
 }
 
@@ -182,6 +182,38 @@ mod tests {
 
     use super::*;
     use crate::test_support::{cell_logs::CellLogs, hosted_cell::HostedCell};
+
+    #[tokio::test]
+    async fn pool_admission_hides_absent_unprovisioned_and_unauthorized_databases_equally() {
+        use crate::records::NamedRecord;
+        use rtdb_database::attached::TenantAccess;
+
+        let host = HostedCell::new(Arc::new(|| Timestamp(10)));
+        let scope = CellLogs::scope();
+        let cell = Cell::new(scope.cell.as_str());
+        let pool = Pool::new(scope.pool.to_string());
+        let registers = Registers::in_memory();
+        let records = registers.control_records();
+        let unprovisioned = Db(Uuid::from_u128(21));
+        let provisioned = Db(Uuid::from_u128(22));
+        records.create_named(&cell, unprovisioned, &NamedRecord::new("unprovisioned")).await.unwrap();
+        records.create_named(&cell, provisioned, &NamedRecord {
+            birth_access: Some(TenantAccess::for_principal("alice")),
+            ..NamedRecord::new("provisioned")
+        }).await.unwrap();
+        for (name, db) in [("unprovisioned", unprovisioned), ("provisioned", provisioned)] {
+            records.put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();
+        }
+        let reads = PoolReads::new(PoolReadsParts {
+            cell, pool, registers, log: host.logs().observer_pool(), opener: host.storage().clone(),
+            max_followed: 1, unprovisioned_access: UnprovisionedAccess::Deny, home: None,
+        });
+        let absent = reads.admit("absent", Some("bob")).await.unwrap_err();
+        assert!(absent.is_gone());
+        assert_eq!(reads.admit("unprovisioned", Some("bob")).await.unwrap_err(), absent);
+        assert_eq!(reads.admit("provisioned", Some("bob")).await.unwrap_err(), absent);
+        assert_eq!(reads.admit("provisioned", Some("alice")).await.unwrap().0, DatabaseId::from(provisioned.0));
+    }
 
     /// A home that no read of a database of one shard may dial.
     struct NoHome;

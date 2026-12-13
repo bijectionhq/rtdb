@@ -1122,28 +1122,39 @@ mod tests {
         let db = Db(Uuid::from_u128(21));
         let window = Duration::from_secs(3600);
 
-        let created = acts.act(LifecycleAct::Create { custody_edep: None, name: name("orders"), db, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), claim: IdClaim::First }).await.unwrap();
+        let created = acts.act(LifecycleAct::Create { access: rtdb_database::attached::TenantAccess::for_principal("alice"), custody_edep: None, name: name("orders"), db, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), claim: IdClaim::First }).await.unwrap();
         assert_eq!(
             created,
             LifecycleOutcome::Created { database: db, writer_epoch: 1, pool: Pool::new("p1"), birth_bytes: db.0.as_bytes().to_vec() }
         );
         assert_eq!(*trace.events.lock(), vec![format!("birth:{db}"), "exact:v1".into(), "hygiene".into()]);
-        assert_eq!(records.binding(&Cell::new("c1"), db).await.unwrap().unwrap().birth.name.as_deref(), Some("orders"));
+        let binding = records.binding(&Cell::new("c1"), db).await.unwrap().unwrap();
+        assert_eq!(binding.birth.name.as_deref(), Some("orders"));
+        assert!(binding.access.admits(Some("alice")));
+        assert!(!binding.access.admits(Some("bob")));
         assert_eq!(records.name(&Pool::new("p1"), "orders").await.unwrap().unwrap().value.serving(), Some(db));
         let route = records.read_named_route(&Cell::new("c1"), "orders").await.unwrap().unwrap().value;
         assert_eq!((route.pool, route.database), (Pool::new("p1"), db), "a birth claims the name's route");
         assert!(residency.get(db).is_none(), "a birth leaves no tenancy behind");
 
         trace.events.lock().clear();
-        let replayed = acts.act(LifecycleAct::Create { custody_edep: None, name: name("orders"), db, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), claim: IdClaim::First }).await.unwrap();
+        let replayed = acts.act(LifecycleAct::Create { access: rtdb_database::attached::TenantAccess::for_principal("alice"), custody_edep: None, name: name("orders"), db, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), claim: IdClaim::First }).await.unwrap();
         assert_eq!(replayed, created);
         assert_eq!(*trace.events.lock(), vec![format!("birth-replayed:{db}"), "exact:v1".into(), "hygiene".into()]);
 
-        let other = acts.act(LifecycleAct::Create { custody_edep: None, name: name("billing"), db, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), claim: IdClaim::First }).await.unwrap_err();
+        let another_creator = acts.act(LifecycleAct::Create {
+            access: rtdb_database::attached::TenantAccess::for_principal("bob"),
+            custody_edep: None, name: name("orders"), db, window, class: DatabaseClass::Data,
+            census: CensusRegister::ungrouped(), claim: IdClaim::Again,
+        }).await.unwrap_err();
+        assert_eq!(another_creator.code, crate::errors::CLAIMED_ID_TAKEN);
+        assert_eq!(records.binding(&Cell::new("c1"), db).await.unwrap().unwrap().access, binding.access);
+
+        let other = acts.act(LifecycleAct::Create { access: rtdb_database::attached::TenantAccess::for_principal("alice"), custody_edep: None, name: name("billing"), db, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), claim: IdClaim::First }).await.unwrap_err();
         assert_eq!(other.code, crate::errors::CLAIMED_ID_TAKEN);
 
         let taken = acts
-            .act(LifecycleAct::Create { custody_edep: None, name: name("orders"), db: Db(Uuid::from_u128(23)), window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), claim: IdClaim::First })
+            .act(LifecycleAct::Create { access: rtdb_database::attached::TenantAccess::for_principal("alice"), custody_edep: None, name: name("orders"), db: Db(Uuid::from_u128(23)), window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), claim: IdClaim::First })
             .await
             .unwrap_err();
         assert_eq!(taken.code.name, "rtdb/name-taken", "a name another database holds is never rebound by a birth");
@@ -1156,6 +1167,7 @@ mod tests {
         let db = Db(Uuid::from_u128(24));
         let window = Duration::from_secs(60);
         let create = |claim| LifecycleAct::Create {
+            access: rtdb_database::attached::TenantAccess::for_principal("alice"),
             custody_edep: None,
             name: name("orders"),
             db,
@@ -1180,10 +1192,10 @@ mod tests {
         let (trace, acts, records, _) = harness((4, 10, Standing::default()));
         let ledger = Db(Uuid::from_u128(25));
         let window = Duration::from_secs(60);
-        acts.act(LifecycleAct::Create { custody_edep: None, name: name("journal"), db: ledger, window, class: DatabaseClass::Ledger, census: CensusRegister::ungrouped(), claim: IdClaim::First }).await.unwrap();
+        acts.act(LifecycleAct::Create { access: rtdb_database::attached::TenantAccess::for_principal("alice"), custody_edep: None, name: name("journal"), db: ledger, window, class: DatabaseClass::Ledger, census: CensusRegister::ungrouped(), claim: IdClaim::First }).await.unwrap();
         assert_eq!(records.class(&Cell::new("c1"), ledger).await.unwrap(), DatabaseClass::Ledger);
         let reclassed = acts
-            .act(LifecycleAct::Create { custody_edep: None, name: name("journal"), db: ledger, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), claim: IdClaim::First })
+            .act(LifecycleAct::Create { access: rtdb_database::attached::TenantAccess::for_principal("alice"), custody_edep: None, name: name("journal"), db: ledger, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), claim: IdClaim::First })
             .await
             .unwrap_err();
         assert_eq!(reclassed.code, crate::errors::CLAIMED_ID_TAKEN);

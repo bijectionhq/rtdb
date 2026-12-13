@@ -196,13 +196,17 @@ impl AdapterWitnessHead {
 }
 
 /// Access to one published attachment.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AttachmentAccess {
     Open,
     Granted(crate::attached::TenantAccess),
 }
 
 impl AttachmentAccess {
+    pub fn is_hidden(&self) -> bool {
+        matches!(self, Self::Granted(crate::attached::TenantAccess::Hidden))
+    }
+
     pub fn admits(&self, principal: Option<&str>) -> bool {
         match self {
             Self::Open => true,

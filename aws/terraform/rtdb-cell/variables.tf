@@ -233,10 +233,11 @@ variable "genesis_pools" {
 }
 
 variable "genesis_databases" {
-  description = "One genesis data database per configured role and pool class. The module allocates its id and the control process creates it in that class's initial pool."
+  description = "One genesis data database per configured role and pool class. The control process creates it in that class's initial pool and grants attachment access to its creator."
   type = list(object({
     role       = string
     pool_class = string
+    creator    = optional(string, "rtdb")
   }))
   default  = []
   nullable = false
@@ -248,8 +249,12 @@ variable "genesis_databases" {
     error_message = "Each genesis database needs a role of 1 to 63 lowercase letters, digits, underscores or hyphens starting with a letter, and a release pool class."
   }
   validation {
-    condition     = length(toset(var.genesis_databases)) == length(var.genesis_databases)
+    condition     = length(toset([for database in var.genesis_databases : jsonencode([database.role, database.pool_class])])) == length(var.genesis_databases)
     error_message = "Each genesis database role and pool class pair must be distinct."
+  }
+  validation {
+    condition     = alltrue([for database in var.genesis_databases : trimspace(database.creator) != ""])
+    error_message = "Each genesis database needs one creating principal."
   }
   validation {
     condition = alltrue([for database in var.genesis_databases :

@@ -5,7 +5,7 @@ use rtdb_effects::Monotonic;
 use logkeeper_contract::{DbRef, EndCause, Head, Lsn, Refusal, Versioned};
 use rtdb_log::{DatabaseLog, KeeperTime, restorable_floor::RestorableFloor, writer_seal::WriterSeal};
 use rtdb_store::register::Cell;
-use rtdb_database::attached::TenantAccess;
+use rtdb_database::serving::AttachmentAccess;
 use crate::records::{NameRecord, suspension::{Resume, Suspension}};
 use crate::registers::Registers;
 use rtdb_log::terminal_register::TerminalEvidence;
@@ -302,7 +302,7 @@ impl HeadAccess {
     /// answers it; it wakes nothing and reads no log. A move whose route has not been rebound yet is
     /// `rtdb.multi/move-in-flight`.
     pub async fn route(
-        &self, database: Uuid, admits: impl FnOnce(&TenantAccess) -> bool, may_read: impl FnOnce(Option<&str>) -> Result<bool>,
+        &self, database: Uuid, admits: impl FnOnce(&AttachmentAccess) -> bool, may_read: impl FnOnce(Option<&str>) -> Result<bool>,
     ) -> Result<std::result::Result<(Vec<u8>, DatabaseRoute), BindingRefusal>> {
         Ok(head_evidence::binding_for(&self.registers, &self.cell, Db(database), admits, may_read).await?.map(|binding| {
             let birth_key = rtdb_log::feed_key::at_birth(&binding.feed_key, database);
@@ -346,30 +346,19 @@ impl HeadAccess {
         &self, database: Uuid, user: Option<&str>, may_read: impl FnOnce(Option<&str>) -> Result<bool>,
     ) -> Result<std::result::Result<Binding, BindingRefusal>> {
         let db = Db(database);
-        let named = self.registers.control_records().binding(&self.cell, db).await?;
-        if let Some(access) = named.as_ref().and_then(|binding| binding.access.as_ref()) {
-            if matches!(access, TenantAccess::Hidden) {
-                return Ok(Err(BindingRefusal::Gone(NameGone::Unknown)));
-            }
-            if !access.admits(user) {
-                return Ok(Err(BindingRefusal::Unauthorized));
-            }
-        }
+        let records = self.registers.control_records();
+        let named = match head_evidence::admitted_birth(&records, &self.cell, db, |access| access.admits(user), may_read).await? {
+            Ok(named) => named,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
         if let Some(terminal) = self.registers.shared().terminals().terminal(&self.cell, db).await?
             && terminal.value.record.replay().is_some()
         {
-            let name = match named.as_ref() {
-                Some(binding) => binding.birth.name.as_deref(),
-                None => Some(terminal.value.name.as_str()),
-            };
-            if !may_read(name)? {
-                return Ok(Err(BindingRefusal::Unauthorized));
-            }
-            let name = name.map(str::to_owned);
-            let feed_key = named.map_or_else(Vec::new, |binding| binding.birth.feed_key);
-            return Ok(Ok(Binding { database, name, pool: terminal.value.pool.to_string(), feed_key }));
+            return Ok(Ok(Binding {
+                database, name: named.name, pool: terminal.value.pool.to_string(), feed_key: named.feed_key,
+            }));
         }
-        self.binding(database, user, may_read).await
+        Ok(head_evidence::routed_binding(&records, &self.cell, db, named).await?.map(Binding::from))
     }
 
     /// Confirms that `database` is terminally sealed with a retained closing root and an active
@@ -619,7 +608,7 @@ impl HeadAccess {
 
     pub async fn published_birth_feed_key(&self, database: Uuid) -> Result<Option<Vec<u8>>> {
         let binding = self.registers.control_records().binding(&self.cell, Db(database)).await?;
-        Ok(binding.filter(|binding| !matches!(binding.access, Some(TenantAccess::Hidden)))
+        Ok(binding.filter(|binding| !binding.access.is_hidden())
             .map(|binding| rtdb_log::feed_key::at_birth(&binding.birth.feed_key, database)))
     }
 
@@ -633,7 +622,7 @@ impl HeadAccess {
         let Some(named) = self.registers.control_records().binding(&self.cell, db).await? else {
             return Ok(None);
         };
-        if matches!(named.access, Some(TenantAccess::Hidden)) {
+        if named.access.is_hidden() {
             return Ok(None);
         }
         let birth_key = rtdb_log::feed_key::at_birth(&named.birth.feed_key, database);

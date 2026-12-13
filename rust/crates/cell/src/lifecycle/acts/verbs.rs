@@ -14,6 +14,7 @@ use rtdb_store::register::CasOutcome;
 use rtdb_value::coord::{Lsn, Version};
 use rtdb_value::error::{Anomaly, Result};
 
+use rtdb_database::attached::TenantAccess;
 use rtdb_format::census::CensusRegister;
 
 use super::{
@@ -93,6 +94,7 @@ pub struct Created {
     pub window: Duration,
     pub class: DatabaseClass,
     pub census: CensusRegister,
+    pub access: TenantAccess,
     pub claim: IdClaim,
 }
 
@@ -111,8 +113,8 @@ impl LifecycleActs {
             LifecycleAct::RetirePool { .. } => {
                 Err(Anomaly::from_code(crate::errors::CONTROL_POOL, "Only the control lifecycle desk retires a pool"))
             }
-            LifecycleAct::Create { name, db, window, class, census, claim, custody_edep } => {
-                self.create(db, &name, Created { window, class, census, claim, custody_edep }).await
+            LifecycleAct::Create { name, db, window, class, census, access, claim, custody_edep } => {
+                self.create(db, &name, Created { window, class, census, access, claim, custody_edep }).await
             }
             LifecycleAct::Fork { child, db, parent, cut_position, filter, window, custody_edep } => {
                 self.fork(parent, db, &child, cut_position, filter, window, custody_edep).await
@@ -204,6 +206,7 @@ impl LifecycleActs {
             let bound = self.records.binding(&self.cell, db).await?;
             if bound.as_ref().is_none_or(|bound| {
                 bound.birth.name != named.name || bound.birth.class != named.class || bound.birth.fork_source != named.fork_source
+                    || (bound.birth.provisioned.is_none() && bound.birth.birth_access != named.birth_access)
             }) {
                 return Err(birth_conflict(db));
             }
@@ -222,6 +225,9 @@ impl LifecycleActs {
             name: DatabaseName::parse(name)?,
             database_id: db,
             pool: self.pool.clone(),
+            access: named.birth_access.clone().ok_or_else(|| {
+                Anomaly::from_code(crate::errors::CONFIGURATION, "A genesis birth requires creator access")
+            })?,
         };
         declaration.require_pending(&self.records, &self.cell).await?;
         let claim = self.heads.require_unclaimed(db).await;
@@ -231,8 +237,7 @@ impl LifecycleActs {
         // The birth binding precedes storage writes so a replica can distinguish an interrupted
         // genesis from a pre-existing, unrelated use of this id.
         match self.records.named(&self.cell, db).await?.map(|record| record.value) {
-            Some(bound) if bound.name == named.name && bound.class == named.class
-                && bound.provisioned.is_none() && bound.fork_source.is_none() && bound.succeeds.is_none() => Ok(()),
+            Some(bound) if declaration.matches_birth(&bound) => Ok(()),
             Some(_) => Err(declaration.conflict()),
             None => {
                 claim?;
@@ -262,8 +267,8 @@ impl LifecycleActs {
 
     /// Create: births `db` `Cold(Empty)` under its window and census register, and binds `name` to it with its class, fixed for the database's life.
     pub async fn create(&self, db: Db, name: &DatabaseName, created: Created) -> Result<LifecycleOutcome> {
-        let Created { window, class, census, claim, custody_edep } = created;
-        let named = NamedRecord { class, ..NamedRecord::new(name.as_str()) };
+        let Created { window, class, census, access, claim, custody_edep } = created;
+        let named = NamedRecord { class, birth_access: Some(access), ..NamedRecord::new(name.as_str()) };
         let born = self.execute_birth(db, BirthPlan::Created { window, census, custody_edep }, named, claim).await?;
         Ok(LifecycleOutcome::Created {
             database: db,

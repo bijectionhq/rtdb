@@ -33,10 +33,11 @@ locals {
       }, var.assignment_root == null ? {} : {
         assignmentRoot = one(data.aws_kms_public_key.assignment).public_key
       }, length(local.genesis_databases) == 0 ? {} : {
-        genesisDatabases = [for database in values(local.genesis_databases) : {
+        genesisDatabases = [for key, database in local.genesis_databases : {
           databaseId = database.database_id
           name       = database.name
           pool       = database.pool
+          access     = { state = "granted", principals = [local.genesis_declarations[key].creator] }
         }]
       })
     }

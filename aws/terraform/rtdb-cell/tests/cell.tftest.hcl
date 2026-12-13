@@ -917,7 +917,7 @@ run "commissioned_databases_publish_the_ids_and_routes_passed_to_control" {
     genesis_databases = [
       { role = "index_worker", pool_class = "cell" },
       { role = "index_worker", pool_class = "installation" },
-      { role = "maintenance", pool_class = "cell" },
+      { role = "maintenance", pool_class = "cell", creator = "maintenance-owner" },
     ]
   }
   assert {
@@ -941,7 +941,12 @@ run "commissioned_databases_publish_the_ids_and_routes_passed_to_control" {
       entry.value if entry.name == "RTDB_PROCESS"
       ])).process.control.genesisDatabases) == toset([
       for database in values(output.genesis_databases) :
-      { databaseId = database.database_id, name = database.name, pool = database.pool }
+      {
+        databaseId = database.database_id
+        name       = database.name
+        pool       = database.pool
+        access     = { state = "granted", principals = [database.name == "genesis.cell.maintenance" ? "maintenance-owner" : "rtdb"] }
+      }
     ])
     error_message = "Control receives the same UUID, name and initial pool that callers receive."
   }

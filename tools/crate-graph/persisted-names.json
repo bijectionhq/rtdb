@@ -983,7 +983,6 @@
    "rtdb.metrics/render-limit",
    "rtdb.multi/act-answer",
    "rtdb.multi/act-outcome",
-   "rtdb.multi/adapter-access",
    "rtdb.multi/adapter-starting",
    "rtdb.multi/admin-unavailable",
    "rtdb.multi/advertise",

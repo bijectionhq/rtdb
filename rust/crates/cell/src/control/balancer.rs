@@ -214,8 +214,9 @@ impl ControlPlane {
     async fn plan_move(&self, route: RouteRecord, to: Pool) -> Result<Option<BalanceWork>> {
         let records = self.desk.records();
         let cell = self.desk.cell();
-        let Some(binding) = records.binding(cell, route.database).await? else { return Ok(None) };
-        if matches!(binding.access, Some(rtdb_database::attached::TenantAccess::Hidden))
+        let directory = records.clone().with_unprovisioned_access(rtdb_database::serving::UnprovisionedAccess::Open);
+        let Some(binding) = directory.binding(cell, route.database).await? else { return Ok(None) };
+        if binding.access.is_hidden()
             || !self.desk.may_balance(&route.pool, route.database).await?
         {
             return Ok(None);

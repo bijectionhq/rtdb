@@ -19,6 +19,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use rtdb_database::attached::TenantAccess;
 use rtdb_identity::accounts::{AccountRecords, CellAccountSource};
 use rtdb_value::cell_account::{AccountEdit, AccountId, CellAccount, CellAccountPage, CellAccountState};
 use rtdb_store::register::CasOutcome;
@@ -554,6 +555,7 @@ pub enum LifecycleAct {
         window: Duration,
         class: DatabaseClass,
         census: CensusRegister,
+        access: TenantAccess,
         claim: IdClaim,
     },
     Fork {
@@ -609,8 +611,8 @@ impl LifecycleAct {
     /// This act as a retry of its receipt dispatches it: a create no longer claims its id.
     fn retried(self) -> Self {
         match self {
-            Self::Create { name, db, window, class, census, custody_edep, .. } => {
-                Self::Create { name, db, window, class, census, custody_edep, claim: IdClaim::Again }
+            Self::Create { name, db, window, class, census, custody_edep, access, .. } => {
+                Self::Create { name, db, window, class, census, custody_edep, access, claim: IdClaim::Again }
             }
             other => other,
         }

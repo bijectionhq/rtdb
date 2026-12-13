@@ -541,7 +541,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
         mut configuration, allocation_limit_bytes, memory, limits, scale, peer, client, advertise_host, peer_cache, cache_dir,
         local_compaction, agent, history_policy, pool_class, max_nodes, follower_read_target, database_runtime: runtime_options,
     } = sections;
-    let registers = Registers::new(store.clone());
+    let registers = Registers::new(store.clone()).with_unprovisioned_access(configuration.unprovisioned_attachments);
     let cell = rtdb_store::register::Cell::new(identity.scope().cell.to_string());
     let pool = rtdb_cell::peer::own_pool(&identity.scope())?;
     let records = registers.control_records();

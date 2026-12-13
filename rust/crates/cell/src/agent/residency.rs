@@ -325,10 +325,6 @@ impl Residency {
     /// This node's pool reads of databases it may not write.
     pub fn reads(&self) -> &crate::pool_reads::PoolReads { &self.reads }
 
-    async fn tenant_access(&self, db: Db) -> Result<Option<rtdb_database::attached::TenantAccess>> {
-        self.reads.tenant_access(db).await
-    }
-
     /// Wakes `db_id` here for `kind`: node admission, then the seat (`LifecycleActs::wake`, whose seat report lands
     /// before it answers), then the serving region over the seated writer. The `Standing` the seat commits decides
     /// what it admits: a quarantined or ended database seats no writer, a suspended one only a transient erase-only
@@ -336,7 +332,7 @@ impl Residency {
     pub async fn wake(&self, db_id: DatabaseId, kind: WakeKind) -> Result<(Verdict, Option<InUse>)> {
         let db = Db(db_id.uuid());
         if matches!(kind, WakeKind::Demand | WakeKind::Erasure)
-            && matches!(self.tenant_access(db).await?, Some(rtdb_database::attached::TenantAccess::Hidden))
+            && self.reads.attachment_access(db).await?.is_hidden()
         {
             return Ok((Verdict::Gone, None));
         }

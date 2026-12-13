@@ -130,7 +130,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     let pool = rtdb_cell::peer::own_pool(&identity.scope())?;
     let cell = Cell::new(identity.scope().cell.to_string());
     let node = NodeId::new(identity.node().to_string());
-    let registers = Registers::new(store.clone());
+    let registers = Registers::new(store.clone()).with_unprovisioned_access(configuration.unprovisioned_attachments);
     let records = registers.control_records();
     records.require_versioned_terminal_evidence(&cell).await?;
     let runtime = database_runtime::install();

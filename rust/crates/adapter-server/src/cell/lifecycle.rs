@@ -283,9 +283,8 @@ impl PoolLifecycle {
 
 #[async_trait::async_trait]
 impl crate::admin::installation::InstallationLifecycle for PoolLifecycle {
-    async fn create_installation(&self, request: admin::CreateInstallationRequest) -> Result<admin::Installation> {
-        // This subject scopes existing lifecycle receipts.
-        let caller = CallerScope::Pool { principal: "deployment".into(), pool: self.pool.clone() };
+    async fn create_installation(&self, request: admin::CreateInstallationRequest, creator: &str) -> Result<admin::Installation> {
+        let caller = CallerScope::Pool { principal: creator.to_owned(), pool: self.pool.clone() };
         match self.api.create_installation(&caller, &request).await {
             Ok(Done::Created(created)) => installation(request, created),
             Ok(_) => Err(admin_refusal(&unavailable())),

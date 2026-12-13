@@ -459,6 +459,9 @@ pub struct NamedRecord {
     pub loss: Option<LossRecord>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provisioned: Option<Provisioned>,
+    /// Tenant access decided with an ordinary named birth.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub birth_access: Option<TenantAccess>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fork_source: Option<ForkSource>,
     /// The pool that owns the two-phase fork's publication and discard decision.
@@ -482,6 +485,7 @@ impl NamedRecord {
             class: DatabaseClass::Data,
             loss: None,
             provisioned: None,
+            birth_access: None,
             fork_source: None,
             fork_reservation_pool: None,
             succeeds: None,
@@ -492,7 +496,7 @@ impl NamedRecord {
 /// Birth metadata together with its effective publication state and principal grants.
 pub struct DatabaseBinding {
     pub birth: NamedRecord,
-    pub access: Option<TenantAccess>,
+    pub access: rtdb_database::serving::AttachmentAccess,
 }
 
 /// The class a database is created with, recorded immutably in its [`NamedRecord`].
@@ -756,6 +760,7 @@ pub struct ControlRecords {
     store: RegisterStore,
     route_control: Option<Arc<crate::control::ControlLifecycleClient>>,
     route_appender: Option<Arc<RouteAppends>>,
+    unprovisioned_access: rtdb_database::serving::UnprovisionedAccess,
 }
 
 impl ControlRecords {
@@ -763,7 +768,14 @@ impl ControlRecords {
         Self::on(RegisterStore::new(space))
     }
 
-    pub fn on(store: RegisterStore) -> Self { Self { store, route_control: None, route_appender: None } }
+    pub fn on(store: RegisterStore) -> Self {
+        Self { store, route_control: None, route_appender: None, unprovisioned_access: Default::default() }
+    }
+
+    pub(crate) fn with_unprovisioned_access(mut self, access: rtdb_database::serving::UnprovisionedAccess) -> Self {
+        self.unprovisioned_access = access;
+        self
+    }
 
     pub(crate) fn with_route_appender(mut self, route_appender: Arc<RouteAppends>) -> Self {
         self.route_appender = Some(route_appender);
@@ -866,7 +878,8 @@ impl ControlRecords {
         let Some(mut named) = self.named(cell, db).await?.map(|named| named.value) else {
             return Ok(None);
         };
-        let mut access = named.provisioned.as_ref().map(|reservation| reservation.access.clone());
+        let mut access = named.provisioned.as_ref().map(|reservation| reservation.access.clone())
+            .or_else(|| named.birth_access.clone());
         if let Some(pool) = named.fork_reservation_pool.as_ref() {
             match self.fork_disposition(pool, db).await?.map(|disposition| disposition.value) {
                 Some(ForkDisposition::Attached { binding, .. }) => {
@@ -876,15 +889,7 @@ impl ControlRecords {
                 _ => access = Some(TenantAccess::Hidden),
             }
         }
-        Ok(Some(DatabaseBinding { birth: named, access }))
-    }
-
-    pub async fn admits(&self, cell: &Cell, db: Db, principal: Option<&str>) -> Result<bool> {
-        Ok(self
-            .binding(cell, db)
-            .await?
-            .and_then(|binding| binding.access)
-            .is_none_or(|access| access.admits(principal)))
+        Ok(Some(DatabaseBinding { birth: named, access: self.unprovisioned_access.attachment(access) }))
     }
 
     pub async fn create_named(&self, cell: &Cell, db: Db, record: &NamedRecord) -> Result<CasOutcome> {
@@ -915,6 +920,9 @@ impl ControlRecords {
             }
             if current.value.feed_key != record.feed_key {
                 return Err(Anomaly::from_code(crate::errors::FEED_KEY, "The birth feed key is immutable"));
+            }
+            if current.value.birth_access != record.birth_access {
+                return Err(Anomaly::from_code(crate::errors::CONFIGURATION, "The birth tenant access is immutable"));
             }
             if current.value.ordering != record.ordering {
                 return Err(Anomaly::from_code(crate::errors::CONFIGURATION, "The birth ordering provision is immutable"));

@@ -256,6 +256,10 @@ pub enum TenantAccess {
 }
 
 impl TenantAccess {
+    pub fn for_principal(principal: impl Into<String>) -> Self {
+        Self::Granted { principals: [principal.into()].into() }
+    }
+
     pub fn admits(&self, principal: Option<&str>) -> bool {
         matches!(self, Self::Granted { principals } if principal.is_some_and(|principal| principals.contains(principal)))
     }

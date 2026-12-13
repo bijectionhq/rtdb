@@ -150,6 +150,8 @@ rule RetireTokenKeyGeneration {
 -- An attachment requires its provisioned tenant grant or an explicit policy for unprovisioned databases.
 -- Missing tenant grants deny by default, including on the primary database.
 -- The operator can open unprovisioned attachments explicitly, and existing tenant grants and hidden bindings take priority.
+-- Pool reads and cell-heads reads resolve the same birth grant and unprovisioned policy.
+-- A pool denies a hidden or unauthorized database with the same Gone refusal as an absent name.
 -- An open attachment still requires the separate right or capability for the operation.
 -- The host health HTTP listener defaults to loopback when its host is omitted or null.
 -- Public startup, liveness and readiness replies carry fixed bodies without database names or attachment diagnostics.

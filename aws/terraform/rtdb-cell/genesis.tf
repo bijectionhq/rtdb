@@ -12,6 +12,7 @@ locals {
       state_key = "${database.role}/${local.genesis_namespaces[database.pool_class]}"
       name      = "genesis.${local.genesis_namespaces[database.pool_class]}.${database.role}"
       pool      = lookup(var.genesis_pools, database.pool_class, null)
+      creator   = database.creator
     } if try(database.role != null && contains(keys(local.genesis_namespaces), database.pool_class), false)
   }
 

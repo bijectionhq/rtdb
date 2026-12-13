@@ -184,6 +184,7 @@ async fn hosted_pool_retirement_orders_drain_and_close_through_control() {
             home_account: None,
             assignment_root: Some(AssignmentRoot::new(signer.slot().key().clone())),
             genesis_databases: vec![GenesisDatabase {
+                access: rtdb_database::attached::TenantAccess::for_principal(rtdb_auth::ROOT_USERNAME),
                 name: DatabaseName::parse("occupied").unwrap(),
                 database_id: target_database,
                 pool: Pool::new("pool-a"),
@@ -928,7 +929,7 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
     let media = media();
     let records = ControlRecords::new(media.registers.clone());
     let cell = Cell::new(MEMORY_CELL);
-    let name = "genesis.cell.indexer";
+    let name = rtdb_auth::ROOT_USERNAME;
     let pool = Pool::new("pool-a");
     let id = Db(uuid::Uuid::from_u128(101));
     let control = |database_id| ProcessSpec {
@@ -938,6 +939,7 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
             home_account: None,
             assignment_root: None,
             genesis_databases: vec![GenesisDatabase {
+                access: rtdb_database::attached::TenantAccess::for_principal(rtdb_auth::ROOT_USERNAME),
                 name: DatabaseName::parse(name).unwrap(),
                 database_id,
                 pool: pool.clone(),
@@ -949,7 +951,14 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
     let (control_handle, control_driver) = assemble(control(id), media.control_providers().await.unwrap()).await.unwrap();
     let control_run = tokio::spawn(control_driver.run());
     let cache = tempfile::tempdir().unwrap();
-    let (node_handle, node_driver) = assemble(node_spec(&media, cache.path()), media.providers(pool.as_str()).await.unwrap()).await.unwrap();
+    let mut node = node_spec(&media, cache.path());
+    let Role::Node(sections) = &mut node.role else { unreachable!() };
+    sections.configuration = crate::config::NodeConfiguration::from_yaml_with_environment(
+        "server: {port: 0}\nflightSql: null\nhealthz: null\ncompactor: {threads: 0}",
+        &|key| (key == "RTDB_PASSWORD").then(|| "secret".to_owned()), false, std::time::UNIX_EPOCH,
+    ).unwrap();
+    assert_eq!(sections.configuration.unprovisioned_attachments, rtdb_database::serving::UnprovisionedAccess::Deny);
+    let (node_handle, node_driver) = assemble(node, media.providers(pool.as_str()).await.unwrap()).await.unwrap();
     let node_run = tokio::spawn(node_driver.run());
     let mut lifecycle = control_handle.lifecycle();
     tokio::time::timeout(Duration::from_secs(45), lifecycle.serving()).await.unwrap().unwrap();
@@ -957,6 +966,16 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
     assert_eq!((route.database, &route.pool), (id, &pool));
     assert_eq!(records.name(&pool, name).await.unwrap().unwrap().value.serving(), Some(id));
     assert_eq!(records.named(&cell, id).await.unwrap().unwrap().value.feed_key.as_slice(), id.0.as_bytes());
+    let binding = records.binding(&cell, id).await.unwrap().unwrap();
+    assert!(binding.access.admits(Some(name)));
+    assert!(!binding.access.admits(Some("another-account")));
+    tokio::time::timeout(Duration::from_secs(10), node_handle.lifecycle().serving()).await.unwrap().unwrap();
+    let attachment = node_handle.attach(name).await.unwrap();
+    let server = attachment.session();
+    let principal = server.authenticator().verify_password(name, "secret").await.unwrap();
+    server.node().wire_query_context(attachment.catalog(), &principal, false, &tokio_util::sync::CancellationToken::new())
+        .await.unwrap();
+    drop(attachment);
     control_handle.shutdown();
     control_run.await.unwrap().unwrap();
 

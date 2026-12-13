@@ -207,11 +207,11 @@ fn sealed_restore_from_singleton(
 
 /// A principal that may read the databases named in `grants` and no others.
 pub(super) async fn reader(grants: &[&str]) -> Arc<Principal> {
-    configured_reader(grants, rtdb_auth::PolicyGrant::rights(RightSet::only(Right::Read))).await
+    configured_reader(grants, rtdb_auth::PolicyGrant::rights(RightSet::only(Right::Read).with(Right::ReadProtected))).await
 }
 
 async fn footprint_reader(grants: &[&str]) -> Arc<Principal> {
-    configured_reader(grants, rtdb_auth::PolicyGrant::rights(RightSet::only(Right::Read).with(Right::ReadFootprint))).await
+    configured_reader(grants, rtdb_auth::PolicyGrant::rights(RightSet::only(Right::Read).with(Right::ReadFootprint).with(Right::ReadProtected))).await
 }
 
 async fn configured_reader(grants: &[&str], grant: rtdb_auth::PolicyGrant) -> Arc<Principal> {
@@ -262,7 +262,7 @@ impl Fixture {
     }
 
     fn with_registers(registers: Registers) -> Self {
-        Self::with_root_fetch(registers, None)
+        Self::with_root_fetch(registers.with_unprovisioned_access(rtdb_database::serving::UnprovisionedAccess::Open), None)
     }
 
     fn with_root_fetch(registers: Registers, root_fetch: Option<Arc<dyn RootFetch>>) -> Self {
@@ -325,6 +325,36 @@ impl Fixture {
         Arc::clone(&self.heads).bind(principal, None).heads(queries.iter().map(|query| DatabaseId::from_slice(&query.database_id).unwrap().into()).collect()).await.unwrap()
     }
 
+}
+
+#[tokio::test]
+async fn default_closed_heads_hide_unprovisioned_databases_from_routes_and_sealed_reads() {
+    let fixture = Fixture::with_root_fetch(Registers::in_memory(), None);
+    let database = DatabaseId::from(fixture.bind("orders", 1).await.0);
+    let absent = DatabaseId::from(Uuid::from_u128(2));
+    let bound = fixture.heads.clone().bind(reader(&["orders"]).await, None);
+    let hidden = gone(GoneCause::Unspecified);
+    assert_eq!(bound.database_route(database).await.unwrap_err(), hidden);
+    assert_eq!(bound.database_route(absent).await.unwrap_err(), hidden);
+    assert_eq!(bound.sealed_read_scope(database.uuid()).await.unwrap_err(), hidden);
+    assert_eq!(bound.sealed_read_scope(absent.uuid()).await.unwrap_err(), hidden);
+}
+
+#[tokio::test]
+async fn database_routes_refuse_public_and_label_scoped_grants_with_the_same_typed_feature() {
+    let fixture = Fixture::new();
+    let database = DatabaseId::from(fixture.bind("orders", 1).await.0);
+    let read = RightSet::only(Right::Read);
+    let labels = rtdb_value::labels::LabelScope { read: [b"private".to_vec()].into(), ..Default::default() };
+    for grant in [
+        rtdb_auth::PolicyGrant::rights(read),
+        rtdb_auth::PolicyGrant::scoped(read.with(Right::ReadProtected), labels),
+    ] {
+        let bound = fixture.heads.clone().bind(configured_reader(&["orders"], grant).await, None);
+        assert_eq!(bound.database_route(database).await.unwrap_err(),
+            Reason::Unsupported(proto::refusal::Unsupported { feature: rtdb_auth::ROW_VISIBILITY.into() }));
+        assert_ne!(bound.sealed_read_scope(database.uuid()).await.unwrap().1, rtdb_value::labels::ReaderScope::Unrestricted);
+    }
 }
 
 #[tokio::test]

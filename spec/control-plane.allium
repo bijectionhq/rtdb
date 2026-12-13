@@ -665,12 +665,13 @@ rule ListCellAccounts {
 }
 
 rule CommissionGenesisDatabase {
-    -- R19: the deployment supplies a distinct name and non-nil database id for each genesis database, plus its initial data pool.
+    -- R19: the deployment supplies a distinct name and non-nil database id for each genesis database, plus its initial data pool and one creating principal.
     -- In the Terraform cell module, the caller supplies the initial pool of each release pool class, cell or installation.
     -- Each distinct role and class pair gets a UUID retained in Terraform state under its fixed namespace, and that namespace also fixes its commissioned database name.
     -- Only the control process under its own certified control tenure records the declaration, keyed by cell and name, before it dispatches the create.
-    -- The declaration pins the id and initial pool permanently and survives ordinary receipt expiry, drop and disposal.
+    -- The declaration pins the id, initial pool and creator permanently and survives ordinary receipt expiry, drop and disposal.
     -- The target pool's acting node binds that exact id to the name and creates an empty data database using the default history window.
+    -- The create-only birth binding records the creator's tenant grant before the name or route can publish.
     -- The ordinary route journal publishes its initial route.
     -- While a pool has no serving node, the control process waits to report ready and retries the same declaration.
     -- An already bound matching id and name is a no-op, including after a move.
@@ -714,6 +715,8 @@ rule FinishLifecycleReceipt {
 
 rule CreateRecordsClass {
     -- A create names its class (data when unset), and the create-only birth binding records it in the name-binding register before the pool name binds the database.
+    -- An ordinary create records the authenticated creator's tenant grant in the same immutable birth binding as the class.
+    -- Its receipt belongs to the creator and a replay cannot replace the birth grant.
     -- A fork child, a restore's kept fork, and a declared loss's successor are data databases.
     -- A retry of the create under the same key with another class is a key conflict.
     when: DatabaseCreated(db, requested_class)

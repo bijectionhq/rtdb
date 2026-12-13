@@ -7,7 +7,6 @@ pub const ACT_ANSWER: Code = Code::new("rtdb.multi/act-answer", Kind::Fault(Faul
 pub const ACT_OUTCOME: Code = Code::new("rtdb.multi/act-outcome", Kind::Unavailable(UnavailableKind::Unavailable));
 /// A read follower was asked to collect or erase its storage domain, which only the writing node does.
 pub const READ_ONLY_DOMAIN: Code = Code::new("rtdb.multi/read-only-domain", Kind::Unsupported(UnsupportedKind::Unsupported));
-pub const ADAPTER_ACCESS: Code = Code::new("rtdb.multi/adapter-access", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const ADVERTISE: Code = Code::new("rtdb.multi/advertise", Kind::Incorrect(IncorrectKind::Invalid));
 pub const BELOW_ROOT: Code = Code::new("rtdb.cell-logs/below-root", Kind::NotFound(NotFoundKind::NotFound));
 pub const CANCELLED: Code = Code::new("rtdb.pool_feed/cancelled", Kind::Unavailable(UnavailableKind::Unavailable));
