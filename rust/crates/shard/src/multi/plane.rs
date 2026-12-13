@@ -141,27 +141,31 @@ impl ShardPlane {
 #[async_trait]
 impl Plane for ShardPlane {
     fn frame_agreement(&self, head: &rtdb_fold_persisted::history::DbHead) -> Option<&'static dyn rtdb_writer::record_protection::FrameAgreement> {
-        head.placed().then_some(&crate::write::agreement::PlacedAgreement)
+        use rtdb_writer::runtime::RuntimeCodecs as _;
+        head.placed().then(|| super::ShardRuntimeCodecs.agreement())
     }
 
     fn placed_from(&self, head: &rtdb_fold_persisted::history::DbHead) -> Option<Version> {
-        crate::placed_from(head)
+        use rtdb_writer::runtime::RuntimeCodecs as _;
+        super::ShardRuntimeCodecs.placed_from(head)
     }
 
     fn continuing_appender(&self, head: &rtdb_fold_persisted::history::DbHead) -> Option<&'static dyn rtdb_writer::plane::ContinuingAppender> {
-        (head.placed() && self.placed_from(head).is_some())
-            .then_some(&crate::write::appender::PlacedAppender)
+        use rtdb_writer::runtime::RuntimeCodecs as _;
+        if head.placed() { super::ShardRuntimeCodecs.appender(head) } else { None }
     }
 
     fn placed_replay(&self) -> Option<&'static dyn rtdb_tx::replay::PlacedReplay> {
-        Some(&super::replay::HomeReplay)
+        use rtdb_writer::runtime::RuntimeCodecs as _;
+        Some(super::ShardRuntimeCodecs.replay())
     }
 
     async fn continue_replay(
         &self, log: &rtdb_log::segment_log::SegmentLog, catalogs: &rtdb_fold_persisted::catalog::roots::Catalogs, retention: std::time::Duration,
         at: logkeeper_contract::Lsn, through: logkeeper_contract::Lsn, kind: rtdb_log::segment_log::ExtensionKind, resume: rtdb_tx::replay::Committed,
     ) -> std::result::Result<rtdb_tx::replay::Committed, rtdb_tx::replay::ReplayError> {
-        super::replay::resume_home(log, catalogs, retention, at, through, kind, resume).await
+        use rtdb_writer::runtime::RuntimeCodecs as _;
+        super::ShardRuntimeCodecs.resume(log, catalogs, retention, at, through, kind, resume).await
     }
 
     async fn scan_first_open(

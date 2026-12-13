@@ -891,7 +891,7 @@ impl Forks<'_> {
     ) -> Result<rtdb_log::segment_log::PreparedFrame> {
         let state = self.database.state();
         let stream = state.stream;
-        match self.database.options.plane.continuing_appender(&state.transactions.head().meta) {
+        match self.database.options.database_runtimes.appender(&state.transactions.head().meta) {
             Some(appender) => {
                 let segment = log.seat().ok_or_else(rtdb_log::no_writer)?.segment().id;
                 appender.append(log, segment, at, stream, entry).await
@@ -1340,7 +1340,7 @@ impl ForkHistory<'_> {
             let view = self.database.write_view();
             let facts = self.database.db_log.facts();
             let evidence = if self.database.db_log.seat().is_none()
-                && self.database.options.plane.frame_agreement(&head.meta).is_some()
+                && self.database.options.database_runtimes.agreement(&head.meta).is_some()
             {
                 rtdb_log::sealed_frame::find_line_frame(log.database().into(), target, Lsn(1), state.head, facts, |at| {
                     let view = &view;

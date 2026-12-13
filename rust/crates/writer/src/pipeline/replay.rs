@@ -106,23 +106,14 @@ impl WriterCore {
         };
         let mut catalogs = self.catalogs.clone();
         catalogs.store = std::sync::Arc::new(catalogs.store.with_read_context(&ReadContext::new(class)));
-        let placed_replay = self.options.plane.placed_replay();
+        let placed_replay = self.options.database_runtimes.placed_replay();
         let result = match end {
             Some(end) => Committed::read_through(&self.db_log, &catalogs, self.options.adapter_receipt_retention, end, previous, placed_replay).await,
             None => Committed::read_head(&self.db_log, &catalogs, self.options.adapter_receipt_retention, previous, placed_replay).await,
         };
-        let result = match result {
-            Err(ReplayError::Extension { at, through, kind, resume }) => {
-                match self.options.plane.frame_agreement(&resume.transactions.head().meta) {
-                    Some(_) => {
-                        self.configure_frame_runtime(&resume.transactions.head().meta);
-                        self.options.plane.continue_replay(&self.db_log, &catalogs, self.options.adapter_receipt_retention, at, through, kind, *resume).await
-                    }
-                    None => Err(ReplayError::Extension { at, through, kind, resume }),
-                }
-            }
-            result => result,
-        };
+        let result = self.options.database_runtimes.resume_extension(
+            &mut self.db_log, &self.base_protection, &catalogs, self.options.adapter_receipt_retention, result,
+        ).await;
         self.write_state.writer = writer;
         let replayed = match result {
             Ok(replayed) => replayed,
@@ -167,24 +158,22 @@ impl WriterCore {
 }
 
 pub(super) struct FollowerReplay {
-    pub(super) plane: std::sync::Arc<dyn crate::plane::Plane>,
+    pub(super) runtimes: crate::runtime::DatabaseRuntimes,
     pub(super) protection: std::sync::Arc<crate::record_protection::LogRecordProtection>,
 }
 
 #[async_trait::async_trait]
 impl rtdb_tx::follower::ReplayHandover for FollowerReplay {
     fn placed_replay(&self) -> Option<&'static dyn rtdb_tx::replay::PlacedReplay> {
-        self.plane.placed_replay()
+        self.runtimes.placed_replay()
     }
 
     async fn resume(
         &self, log: &mut rtdb_log::segment_log::SegmentLog, catalogs: &rtdb_fold_persisted::catalog::roots::Catalogs,
         retention: std::time::Duration, at: Lsn, through: Lsn, kind: rtdb_log::segment_log::ExtensionKind, prefix: Committed,
     ) -> std::result::Result<Committed, ReplayError> {
-        let Some(agreement) = self.plane.frame_agreement(&prefix.transactions.head().meta) else {
-            return Err(ReplayError::Extension { at, through, kind, resume: Box::new(prefix) });
-        };
-        *log = log.clone().with_record_protection(std::sync::Arc::new(self.protection.with_agreement(agreement)));
-        self.plane.continue_replay(log, catalogs, retention, at, through, kind, prefix).await
+        self.runtimes.resume_extension(log, &self.protection, catalogs, retention,
+            Err(ReplayError::Extension { at, through, kind, resume: Box::new(prefix) }),
+        ).await
     }
 }

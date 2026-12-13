@@ -355,22 +355,17 @@ impl SeatLifecycle<'_> {
         let state = Committed::from_cold(log.database(), &database.catalogs, database.options.adapter_receipt_retention, &root).await?;
         let monotonic = Arc::clone(&database.options.monotonic);
         database.configure_frame_runtime(&state.transactions.head().meta);
-        let reader = database.db_log.clone().seated(SeatedLog {
+        let mut reader = database.db_log.clone().seated(SeatedLog {
             log: log.clone(), writer: Arc::new(Seat::reading(segment, tail, move || monotonic.now().into_std())),
             epoch: WriterEpoch(head.version.0), witnessed: Arc::clone(&database.seat.witnessed),
         });
         database.plane().scan_first_open(database, &log, Some(&reader), &state, through).await?;
         use rtdb_tx::replay::ReplayError;
         let retention = database.options.adapter_receipt_retention;
-        let state = match Committed::read_through(&reader, &database.catalogs, retention, through, Some(state), database.options.plane.placed_replay()).await {
-            Err(ReplayError::Extension { at, through, kind, resume }) => {
-                let agreement = database.options.plane.frame_agreement(&resume.transactions.head().meta)
-                    .ok_or_else(|| kind.anomaly())?;
-                let reader = reader.with_record_protection(database.stream_protection(agreement));
-                database.options.plane.continue_replay(&reader, &database.catalogs, retention, at, through, kind, *resume).await
-            }
-            result => result,
-        }.map_err(ReplayError::into_anomaly)?;
+        let runtimes = &database.options.database_runtimes;
+        let result = Committed::read_through(&reader, &database.catalogs, retention, through, Some(state), runtimes.placed_replay()).await;
+        let state = runtimes.resume_extension(&mut reader, &database.base_protection, &database.catalogs, retention, result)
+            .await.map_err(ReplayError::into_anomaly)?;
         if state.head != through { return Err(incomplete()); }
         database.seat.opening_root = Some(root);
         database.install_committed(state);

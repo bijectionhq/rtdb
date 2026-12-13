@@ -21316,6 +21316,23 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("database-runtime", law, original, mutants)
 
+    def test_runtime_replay_and_appender_use_the_authenticated_prefix(self):
+        for shell, law, original, mutants in (
+            ("database-runtime", "a replay handoff requires the catalog admission in its last verified prefix",
+             "let Some(codecs) = self.codecs_for(&resume.transactions.head().meta) else {",
+             ("let Some(codecs) = self.placed.as_ref().and_then(|factory| factory.codecs()) else {",)),
+            ("database-runtime", "writer and follower give extension replay to the same runtime registry",
+             "self.options.database_runtimes.resume_extension(",
+             ("self.options.plane.continue_replay(",)),
+            ("database-runtime", "the receipt interpreter changes only after the catalog admission folds",
+             "let receipt_replay = self.admitted_placed_replay().map_or(",
+             ("let receipt_replay = self.placed_replay.map_or(",)),
+            ("mark-fold-header", "a writer whose replay folded a Place seals every later home frame PLACED (R79 §3.1)",
+             "crate::placed_from(head).is_some().then_some(&crate::write::appender::PlacedAppender)",
+             ("Some(&crate::write::appender::PlacedAppender)", "None")),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_followed_runtime_switches_at_authenticated_catalog_admission(self):
         for law, original, mutants in (
             ("a follower replaces one cached bundle only after its own replica authenticates the admission",

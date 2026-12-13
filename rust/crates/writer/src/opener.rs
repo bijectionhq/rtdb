@@ -396,6 +396,7 @@ impl DatabaseOpener {
             legal_erasure_bound: self.settings.legal_erasure_bound,
             erase_inflight: self.settings.erase_inflight,
             shards: std::num::NonZeroU32::MIN,
+            database_runtimes: self.ports.database_runtimes.clone(),
             plane: self.ports.plane.clone().unwrap_or_else(|| Arc::new(crate::pipeline::plane::NoPlane)),
         };
         let protection = options.record_keys.protection(db_id, founder);

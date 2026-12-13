@@ -159,6 +159,7 @@ pub struct WriterOptions {
     /// no shard runtime is built; above 1, [`plane::Plane::start`] hands the seated log to home, which appends
     /// every shard's frames (stage 1).
     pub shards: std::num::NonZeroU32,
+    pub database_runtimes: crate::runtime::DatabaseRuntimes,
     /// The shard runtime this database's writer starts when it runs more than one shard (SHARD-v2 §2): the one the node
     /// seats every database with, N = 1 included, where it starts nothing.
     pub plane: Arc<dyn plane::Plane>,
@@ -638,7 +639,7 @@ impl WriterCore {
                 catalogs,
                 self.options.adapter_receipt_retention,
             ),
-        }.with_handover(Arc::new(replay::FollowerReplay { plane: self.plane(), protection: Arc::clone(&self.base_protection) }));
+        }.with_handover(Arc::new(replay::FollowerReplay { runtimes: self.options.database_runtimes.clone(), protection: Arc::clone(&self.base_protection) }));
         if self.db_log.seat().is_some() && target_head > follower.position() {
             follower.catch_up_to(target_head).await?;
         }
@@ -779,7 +780,7 @@ impl WriterCore {
 
     fn configure_frame_runtime(&mut self, head: &rtdb_fold_persisted::history::DbHead) {
         let protection: Arc<dyn rtdb_log::segment_log::commitment::RecordProtection> =
-            match self.options.plane.frame_agreement(head) {
+            match self.options.database_runtimes.agreement(head) {
                 Some(agreement) => Arc::new(self.base_protection.with_agreement(agreement)),
                 None => self.base_protection.clone(),
             };
@@ -844,7 +845,7 @@ impl WriterCore {
 
     fn install_committed(&mut self, state: Committed) {
         self.configure_frame_runtime(&state.transactions.head().meta);
-        let state = state.with_frame_facts(self.db_log.facts()).with_placed_replay(self.options.plane.placed_replay());
+        let state = state.with_frame_facts(self.db_log.facts()).with_placed_replay(self.options.database_runtimes.placed_replay());
         let head = state.head;
         let advanced = self.applied.send_if_modified(|applied| std::mem::replace(applied, head) != head);
         self.write_state.unpublished.set_live(state.transactions.head().live().live_batch_bytes());

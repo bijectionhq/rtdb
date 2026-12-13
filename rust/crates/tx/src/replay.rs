@@ -260,13 +260,18 @@ impl Committed {
 
     fn set_placed_replay(&mut self, replay: Option<&'static dyn PlacedReplay>) {
         self.placed_replay = replay;
-        self.transactions.set_receipt_replay(replay.map_or(
+        let receipt_replay = self.admitted_placed_replay().map_or(
             &crate::transact::AlignedReceiptReplay, PlacedReplay::receipt_replay,
-        ));
+        );
+        self.transactions.set_receipt_replay(receipt_replay);
+    }
+
+    fn admitted_placed_replay(&self) -> Option<&'static dyn PlacedReplay> {
+        self.placed_replay.filter(|_| self.transactions.head().meta.placed())
     }
 
     fn placed_replay_for(&self, entry: &Entry<Record>) -> Result<Option<&'static dyn PlacedReplay>> {
-        let placed = self.placed_replay.filter(|_| self.transactions.head().meta.placed());
+        let placed = self.admitted_placed_replay();
         if placed.is_none() && (matches!(entry.record, Record::Extension(_)) || entry.coordinates.stream != FrameStream::Home) {
             return Err(rtdb_format::log_record::extension_unsupported());
         }
@@ -1113,6 +1118,7 @@ impl Committed {
                     let mut head = self.transactions.head().clone();
                     head.meta = Arc::new(head.meta.admit_schemas(admission, &self.readable_schemas)?);
                     self.transactions.rebase(head)?;
+                    self.set_placed_replay(self.placed_replay);
                 }
                 // The control sections: fork pins, their release and materialization, history pins and their release,
                 // and the history window, folded at the head's cut through the index's own routing.

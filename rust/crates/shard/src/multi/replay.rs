@@ -11,7 +11,7 @@ use rtdb_fold_persisted::catalog::roots::Catalogs;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_shard_proof::record::{PlacedRecord as Record, AdoptedTail, ShardRecord};
 use rtdb_history::frame_header::FrameStream;
-use rtdb_log::segment_log::{Entry, SegmentLog, log_record_regressed};
+use rtdb_log::segment_log::{Entry, ExtensionKind, SegmentLog, log_record_regressed};
 use rtdb_tx::transact::{Receipt, TransactionRecord};
 use rtdb_value::{coord::Version, error::{Anomaly, Result as TxResult}};
 use rtdb_tx::replay::{Committed, PlacedReplay, ReplayError};
@@ -27,6 +27,30 @@ pub(super) async fn resume_home(
         return Err(ReplayError::Regressed(log_record_regressed(at)));
     }
     Committed::read_through(log, catalogs, retention, through, Some(prefix), Some(&HomeReplay)).await
+}
+
+pub(crate) struct ShardRuntimeCodecs;
+
+#[async_trait::async_trait]
+impl rtdb_writer::runtime::RuntimeCodecs for ShardRuntimeCodecs {
+    fn agreement(&self) -> &'static dyn rtdb_writer::record_protection::FrameAgreement {
+        &crate::write::agreement::PlacedAgreement
+    }
+
+    fn appender(&self, head: &rtdb_fold_persisted::history::DbHead) -> Option<&'static dyn rtdb_writer::plane::ContinuingAppender> {
+        crate::placed_from(head).is_some().then_some(&crate::write::appender::PlacedAppender)
+    }
+
+    fn placed_from(&self, head: &rtdb_fold_persisted::history::DbHead) -> Option<Version> { crate::placed_from(head) }
+
+    fn replay(&self) -> &'static dyn rtdb_tx::replay::PlacedReplay { &HomeReplay }
+
+    async fn resume(
+        &self, log: &SegmentLog, catalogs: &Catalogs, retention: Duration, at: Lsn, through: Lsn, kind: ExtensionKind,
+        prefix: Committed,
+    ) -> std::result::Result<Committed, ReplayError> {
+        resume_home(log, catalogs, retention, at, through, kind, prefix).await
+    }
 }
 
 pub(crate) struct HomeReplay;
@@ -381,6 +405,25 @@ mod tests {
 
         let repeated = state.apply(Lsn(5), lease(5, 1), 0).await.err().unwrap();
         assert_eq!(repeated.code, rtdb_tx::errors::STREAM_REGRESSED);
+    }
+
+    #[tokio::test]
+    async fn replay_installs_placed_receipt_interpretation_only_after_catalog_admission() {
+        let database = Uuid::from_u128(42);
+        let catalogs = test_catalogs();
+        let base = rtdb_fold_persisted::catalog::roots::empty(database, &catalogs);
+        let mut state = Committed::over(base, &catalogs, Duration::from_secs(60), Lsn(1), None)
+            .await.unwrap().with_placed_replay(Some(&HomeReplay));
+        let refusal = state.transactions.record_facts().require_extension().unwrap_err();
+        assert_eq!(refusal.code, rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED);
+
+        let admitted = placed_head(database, &catalogs);
+        let section = admitted.meta.admitted_schemas().section().unwrap();
+        state.apply(Lsn(1), Entry {
+            record: ContinuingRecord::Beacon, epoch: WriterEpoch(1), fork: None, witnessed: Vec::new(),
+            coordinates: FrameCoordinates::default(), sections: rtdb_history::Entry::new(vec![section]).unwrap(),
+        }, 0).await.unwrap();
+        assert!(state.transactions.record_facts().require_extension().is_ok());
     }
 
     #[tokio::test]

@@ -31,6 +31,9 @@ use uuid::Uuid;
 
 use crate::{Parked, Restored, WriterHandle, adapter_submit::SpeculativeSubmit, turns::TurnAuthority};
 
+mod codecs;
+pub use codecs::RuntimeCodecs;
+
 mod stream;
 pub use stream::{SeatedPrefix, SeatedStream};
 
@@ -90,6 +93,7 @@ impl DatabaseRuntimes {
 
 pub trait RuntimeFactory: Send + Sync {
     fn open(&self, base: BaseCapabilities) -> Result<RuntimeBundle>;
+    fn codecs(&self) -> Option<&'static dyn RuntimeCodecs> { None }
 }
 
 /// Identity of one installation. Captures retain it while they use any of the three pipelines.

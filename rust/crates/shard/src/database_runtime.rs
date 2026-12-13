@@ -17,6 +17,10 @@ use logkeeper_contract::Lsn;
 pub struct ShardRuntimeFactory;
 
 impl RuntimeFactory for ShardRuntimeFactory {
+    fn codecs(&self) -> Option<&'static dyn rtdb_writer::runtime::RuntimeCodecs> {
+        Some(&crate::multi::ShardRuntimeCodecs)
+    }
+
     fn open(&self, base: BaseCapabilities) -> Result<RuntimeBundle> {
         let mut bundle = base.open();
         bundle.lifecycle = Arc::new(ShardLifecycle { base: bundle.lifecycle });

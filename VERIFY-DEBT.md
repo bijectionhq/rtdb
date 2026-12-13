@@ -6037,3 +6037,8 @@ Rust regressions are written and remain unrun under resume item 31.
 ## S2 followed reader generation
 
 - Run `cargo test --locked -p rtdb-cell bounded_pool_reads_share_a_never_placed_follower_without_a_home_port` and the hosted `a_follower_handle_opened_at_one_shard_gains_its_port_after_a_split_exactly_once` regression.
+
+## S2 runtime codec handoff
+
+- Run `cargo test --locked -p rtdb-shard --lib replay_installs_placed_receipt_interpretation_only_after_catalog_admission`, `cargo test --locked -p rtdb-shard --lib base_replay_hands_its_authenticated_prefix_to_home_at_the_first_extension`, the retained follower replay, cold restore and ended-suffix regressions, and the never-placed frame and checkpoint goldens.
+- s2 judgement. The frozen D1 hold-recovery callers retain their old plane port while ordinary writer, follower and ended-member replay use the catalog runtime registry.

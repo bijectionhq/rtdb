@@ -22,6 +22,7 @@ pub(crate) mod reads;
 pub(crate) mod remote;
 pub(crate) mod registered_roots;
 mod replay;
+pub(crate) use replay::ShardRuntimeCodecs;
 pub(crate) mod sharded;
 pub(crate) mod topology;
 pub(crate) mod xacts;

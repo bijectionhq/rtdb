@@ -1899,7 +1899,7 @@ impl WriteView<'_> {
         }
         let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
         Ok(Authority {
-            continuing_appender: self.database.options.plane.continuing_appender(&self.database.state().transactions.head().meta),
+            continuing_appender: self.database.options.database_runtimes.appender(&self.database.state().transactions.head().meta),
             db_log: self.database.db_log.clone(),
             hold_gate: writer.hold_gate.clone(),
             row_deadline_store: self.database.options.row_deadline_store.clone(),
@@ -2025,7 +2025,7 @@ impl Writes<'_> {
         let state = self.database.state();
         let top = state.stream.version(state.head)?;
         let head = state.transactions.head();
-        if self.database.plane().placed_from(&head.meta).is_some() || after > top || through <= top {
+        if self.database.options.database_runtimes.placed_from(&head.meta).is_some() || after > top || through <= top {
             return Ok(None);
         }
         let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;

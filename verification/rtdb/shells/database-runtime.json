@@ -100,6 +100,34 @@
       "require": {
         "a follower read rejects a superseded installation generation": "let opening = applied\\.opening\\.ok_or_else\\(replica_unloaded\\)\\?;\\s*if opening\\.admits_placed_family\\(\\) != self\\.placed \\{\\s*return Err\\(Anomaly::from_code\\(Kind::Conflict\\(ConflictKind::GenerationEnded\\)\\.code\\(\\),"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/runtime/codecs.rs"
+      ],
+      "note": "Revision R and decision 15.",
+      "require": {
+        "a replay handoff requires the catalog admission in its last verified prefix": "let Some\\(codecs\\) = self\\.codecs_for\\(&resume\\.transactions\\.head\\(\\)\\.meta\\) else \\{\\s*return Err\\(ReplayError::Extension \\{ at, through, kind, resume \\}\\);\\s*\\};\\s*\\*log = log\\.clone\\(\\)\\.with_record_protection\\(Arc::new\\(protection\\.with_agreement\\(codecs\\.agreement\\(\\)\\)\\)\\);\\s*codecs\\.resume\\(log, catalogs, retention, at, through, kind, \\*resume\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/replay.rs"
+      ],
+      "require": {
+        "writer and follower give extension replay to the same runtime registry": "self\\.options\\.database_runtimes\\.resume_extension\\(\\s*&mut self\\.db_log, &self\\.base_protection, &catalogs, self\\.options\\.adapter_receipt_retention, result,\\s*\\)\\.await;[\\s\\S]*?self\\.runtimes\\.resume_extension\\(log, &self\\.protection, catalogs, retention,"
+      },
+      "forbid": {
+        "replay takes no route through the old writer plane": "\\.plane\\.(?:frame_agreement|continue_replay|placed_replay)\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "the receipt interpreter changes only after the catalog admission folds": "fn set_placed_replay\\([^\\n]*\\{\\s*self\\.placed_replay = replay;\\s*let receipt_replay = self\\.admitted_placed_replay\\(\\)\\.map_or\\([\\s\\S]*?set_receipt_replay\\(receipt_replay\\);\\s*\\}\\s*fn admitted_placed_replay\\([^\\n]*\\{\\s*self\\.placed_replay\\.filter\\(\\|_\\| self\\.transactions\\.head\\(\\)\\.meta\\.placed\\(\\)\\)\\s*\\}[\\s\\S]*?head\\.meta = Arc::new\\(head\\.meta\\.admit_schemas\\(admission, &self\\.readable_schemas\\)\\?\\);\\s*self\\.transactions\\.rebase\\(head\\)\\?;\\s*self\\.set_placed_replay\\(self\\.placed_replay\\);"
+      }
     }
   ]
 }

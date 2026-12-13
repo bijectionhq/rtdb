@@ -2462,3 +2462,6 @@ entity PendingOwnerHistoryHold {
 -- An already followed database retains its replica and switches its reader bundle when that replica has applied placed catalog admission.
 -- Readers of the earlier bundle refuse a replaced generation.
 -- Before admission a never-placed follower shares its base reader and opens no Home port.
+-- Writer and follower replay use the same runtime registry when an extension stops aligned replay.
+-- The handoff authenticates the admitted family from the replay prefix and retries the extension at that recorded position.
+-- The receipt interpreter remains aligned until the catalog admission folds.
