@@ -67,11 +67,8 @@ impl SealHistory {
         Ok(archive.cut(at).await?.filter(|frame| frame.witness.genesis.db.same_database(&log.db)))
     }
 
-    pub(crate) async fn kept_version(
-        &self, log: &DatabaseLog, version: Version, through: Lsn,
-    ) -> rtdb_value::error::Result<Option<SealedFrame>> {
-        let archive = Archive::new(self.store.as_ref(), &self.domain, log.database());
-        Ok(archive.signed_floor(version, through, log.facts()).await?.filter(|frame| frame.witness.genesis.db.same_database(&log.db)))
+    pub(crate) fn archive(&self, log: &DatabaseLog) -> Archive<'_> {
+        Archive::new(self.store.as_ref(), &self.domain, log.database())
     }
 
     pub(crate) async fn kept_birth(&self, log: &DatabaseLog) -> rtdb_value::error::Result<Option<SealedBirth>> {
@@ -309,7 +306,7 @@ impl SealHistory {
         }
         let start = (!begins_at_genesis && at != through).then_some(at);
         for boundary in start.into_iter().chain(std::iter::once(through)).filter(|&boundary| boundary != Lsn(0)) {
-            let frame = match crate::head_evidence::live_floor_frame(log, &observed, boundary).await? {
+            let frame = match rtdb_writer::runtime::live_frame(log, &observed, boundary).await? {
                 Some(frame) => frame,
                 None => self.kept_frame(log, boundary).await?.ok_or(HistoryError::Unsealable)?,
             };

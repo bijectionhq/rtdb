@@ -48,6 +48,10 @@ impl super::Extension for Extension {
         &rtdb_shard_proof::PlacedCutVerifier
     }
 
+    fn runtime_factory(&self) -> Arc<dyn rtdb_writer::runtime::RuntimeFactory> {
+        Arc::new(rtdb_shard::ShardRuntimeFactory)
+    }
+
     fn record_facts(&self) -> &'static dyn rtdb_format::log_record::RecordFacts {
         &rtdb_shard_proof::PlacedRecordFacts
     }

@@ -5974,3 +5974,8 @@ Rust regressions are written and remain unrun under resume item 31.
 ## Head register H10 checkpoint budget and equality
 
 - Run `cargo test --locked -p rtdb-fold-persisted --lib head_register_equality_distinguishes_the_retained_placement_trail` and `cargo test --locked -p rtdb-fold-persisted --lib the_placement_budget_counts_both_checkpoint_sections`.
+
+## S2 runtime opening and fork evidence
+
+- Run `cargo test --locked -p rtdb-writer --lib runtime::tests`, `cargo test --locked -p rtdb-shard --lib a_never_placed_database_with_reservations_stays_base`, and the hosted pre-Place fork, terminal parent, fork floor and sealed-history regressions.
+- s2 judgement. Decision 12 leaves evidence-only floor reads on the signed-frame fact registry so a directory or parked Move proof does not acquire a replay, key or live-runtime dependency. A runtime reader uses the same floor operation.

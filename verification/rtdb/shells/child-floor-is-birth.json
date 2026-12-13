@@ -33,7 +33,13 @@
       ],
       "note": "R104 BF0 (scale limits rev 3 §7.2, corrected fork floor).",
       "require": {
-        "fork adoption checks the post-registration keeper floor before opening the child": "self\\.check_registered_fork_floor\\(parent, &registered, cut\\)\\.await\\?;\\s*let log = self\\.log\\(child\\);[\\s\\S]*?let parent_floor = RestorableFloor::from_head\\(&observed\\.head\\)\\.map_err\\(log_error\\)\\?;\\s*source\\.check_fork_floor\\(store\\.as_ref\\(\\), cut, Version\\(parent_floor\\.position\\)\\)\\.await"
+        "fork adoption checks the post-registration keeper floor before opening the child": "self\\.check_registered_fork_floor\\(parent, &registered, cut\\)\\.await\\?;\\s*let log = self\\.log\\(child\\);[\\s\\S]*?let observed = self\\.observe\\(parent\\)\\.await\\?\\.ok_or_else\\(evidence_mismatch\\)\\?;[\\s\\S]*?let runtime = self\\.open_fork_runtime\\(&log, &observed\\)\\.await\\?;\\s*runtime\\.lifecycle\\.check_registered_fork_floor"
+      }
+    },
+    {
+      "paths": ["rust/crates/shard/src/database_runtime.rs"],
+      "require": {
+        "the selected lifecycle joins both checked floor sources": "let source = RegisteredRetainedRoot::require\\(store, log\\.database\\(\\), Lsn\\(fork\\.at\\), fork\\.root\\)\\.await\\?;\\s*let floor = RestorableFloor::from_head\\(&observed\\.head\\)\\.map_err\\(log_error\\)\\?;\\s*source\\.check_fork_floor\\(store, version, Version\\(floor\\.position\\)\\)\\.await\\?"
       }
     },
     {

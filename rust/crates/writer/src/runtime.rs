@@ -1,0 +1,354 @@
+//! Per-database pipelines and the base capabilities they compose.
+
+use std::{sync::Arc, time::Duration};
+
+use async_trait::async_trait;
+use logkeeper_contract::{Head, Lsn};
+use rtdb_fold_persisted::{
+    durable_roots::{ColdImage, ColdRoot, retained::RegisteredForkBirth},
+    history::DbHead,
+    persisted::history::ForkFrom,
+};
+use rtdb_history::{
+    evidence::CarriedVersionCut, fork_filter::ForkFilter, frame_header::FrameCoordinates,
+};
+use rtdb_log::{AppliedWatch, DatabaseLog, log_error, scoped_head::HeadObservation};
+use rtdb_store::fork_upload::staging::WritingForkStaging;
+use rtdb_tx::{floor::FloorRaise, transact::{GuardedWrite, Receipt}};
+use rtdb_unit_store::{seal_archive::Archive, unit_store::UnitStore};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
+use uuid::Uuid;
+
+use crate::{Parked, Restored, WriterHandle, turns::TurnAuthority};
+
+/// Selection evidence issued by a writer or reader after opening its checked prefix.
+pub struct AuthenticatedOpening {
+    database: [u8; 16],
+    admits_placed_family: bool,
+}
+
+impl AuthenticatedOpening {
+    pub(crate) fn from_head(database: [u8; 16], head: &DbHead) -> Self {
+        Self { database, admits_placed_family: head.placed() }
+    }
+
+    pub fn database(&self) -> [u8; 16] { self.database }
+
+    pub fn admits_placed_family(&self) -> bool { self.admits_placed_family }
+}
+
+/// The passive registry installed at composition.
+#[derive(Clone, Default)]
+pub struct DatabaseRuntimes {
+    placed: Option<Arc<dyn RuntimeFactory>>,
+}
+
+impl DatabaseRuntimes {
+    pub fn with_placed(factory: Arc<dyn RuntimeFactory>) -> Self {
+        Self { placed: Some(factory) }
+    }
+
+    /// The catalog admission established by this opening includes inherited birth admissions.
+    pub fn select(&self, opening: &AuthenticatedOpening) -> Option<Arc<dyn RuntimeFactory>> {
+        opening.admits_placed_family().then(|| self.placed.clone()).flatten()
+    }
+
+    pub fn open(&self, base: BaseCapabilities) -> Result<RuntimeBundle> {
+        match self.select(base.opening()) {
+            Some(factory) => factory.open(base),
+            None if base.opening().admits_placed_family() => Err(Anomaly::from_code(
+                rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED,
+                "This process has no runtime for the admitted catalog family",
+            )),
+            None => Ok(base.open()),
+        }
+    }
+}
+
+pub trait RuntimeFactory: Send + Sync {
+    fn open(&self, base: BaseCapabilities) -> Result<RuntimeBundle>;
+}
+
+/// Identity of one installation. Captures retain it while they use any of the three pipelines.
+#[derive(Clone, Default)]
+pub struct InstallationGeneration(Arc<()>);
+
+impl PartialEq for InstallationGeneration {
+    fn eq(&self, other: &Self) -> bool { Arc::ptr_eq(&self.0, &other.0) }
+}
+
+impl Eq for InstallationGeneration {}
+
+pub struct RuntimeBundle {
+    pub write: Arc<dyn WritePipeline>,
+    pub lifecycle: Arc<dyn LifecyclePipeline>,
+    pub read: Arc<dyn ReadPipeline>,
+    pub generation: InstallationGeneration,
+}
+
+/// A single stream on the existing ordered writer task. Opening a bundle starts no task.
+pub struct BaseCapabilities {
+    opening: AuthenticatedOpening,
+    stream: Arc<WriterHandle>,
+}
+
+impl BaseCapabilities {
+    pub async fn authenticated(stream: Arc<WriterHandle>) -> Result<Self> {
+        let opening = stream.authenticated_runtime_opening().await?;
+        Ok(Self { opening, stream })
+    }
+
+    pub fn opening(&self) -> &AuthenticatedOpening { &self.opening }
+
+    pub fn open(self) -> RuntimeBundle {
+        let pipeline = Arc::new(BasePipeline(self.stream));
+        RuntimeBundle {
+            write: pipeline.clone(),
+            lifecycle: pipeline.clone(),
+            read: pipeline,
+            generation: InstallationGeneration::default(),
+        }
+    }
+}
+
+#[async_trait]
+pub trait WritePipeline: Send + Sync {
+    async fn submit(&self, write: GuardedWrite) -> Result<Receipt>;
+    async fn receipt(&self, key: &[u8]) -> Result<Option<Receipt>>;
+    fn progress(&self) -> AppliedWatch;
+    async fn turns(&self) -> Result<Arc<dyn TurnAuthority>>;
+}
+
+pub struct ForkRequest<'a> {
+    pub log: &'a DatabaseLog,
+    pub observed: &'a HeadObservation,
+    pub archive: &'a Archive<'a>,
+    pub version: Version,
+}
+
+pub struct RegisteredForkFloor<'a> {
+    pub log: &'a DatabaseLog,
+    pub observed: &'a HeadObservation,
+    pub store: &'a UnitStore,
+    pub birth: &'a RegisteredForkBirth,
+    pub version: Version,
+}
+
+pub enum ForkImageRequest {
+    Ordinary {
+        child: Uuid,
+        from: ForkFrom,
+        window: Option<Duration>,
+        window_cap: Duration,
+        selection: Option<(ForkFilter, rtdb_value::coord::TimedCut)>,
+        staging: Option<WritingForkStaging>,
+    },
+    Certified {
+        child: Uuid,
+        proof: CarriedVersionCut,
+        time: Timestamp,
+        window: Duration,
+        filter: Option<ForkFilter>,
+        staging: WritingForkStaging,
+    },
+}
+
+pub enum ForkComposition {
+    LogPosition(Lsn),
+    RequiresCertificate,
+}
+
+#[async_trait]
+pub trait LifecyclePipeline: Send + Sync {
+    async fn flush(&self) -> Result<Option<Lsn>>;
+    async fn park(&self) -> Result<Parked>;
+    async fn raise_floor(&self, requested: Version) -> Result<FloorRaise>;
+    async fn restore(&self, time: Timestamp, keep_undone: Option<String>) -> Result<Restored>;
+    async fn fork(&self, request: ForkRequest<'_>) -> Result<ForkComposition>;
+    async fn check_registered_fork_floor(&self, request: RegisteredForkFloor<'_>) -> Result<()>;
+    async fn fork_image(&self, request: ForkImageRequest) -> Result<ColdImage>;
+}
+
+#[async_trait]
+pub trait ReadPipeline: Send + Sync {
+    async fn applied_head(&self) -> Result<rtdb_fold_persisted::head::HeadState>;
+    async fn floor_frame(
+        &self, log: &DatabaseLog, head: &HeadObservation, archive: Option<&Archive<'_>>, version: Version,
+    ) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>>;
+}
+
+struct BasePipeline(Arc<WriterHandle>);
+
+#[async_trait]
+impl WritePipeline for BasePipeline {
+    async fn submit(&self, write: GuardedWrite) -> Result<Receipt> { self.0.transact(write).await }
+
+    async fn receipt(&self, key: &[u8]) -> Result<Option<Receipt>> {
+        match self.0.tx_status(key).await {
+            Err(error) if error.code == rtdb_tx::errors::UNKNOWN_TRANSACTION => Ok(None),
+            result => result.map(Some),
+        }
+    }
+
+    fn progress(&self) -> AppliedWatch { self.0.watch_applied() }
+
+    async fn turns(&self) -> Result<Arc<dyn TurnAuthority>> { self.0.turns().await }
+}
+
+#[async_trait]
+impl LifecyclePipeline for BasePipeline {
+    async fn flush(&self) -> Result<Option<Lsn>> { self.0.flush().await }
+
+    async fn park(&self) -> Result<Parked> { self.0.park().await }
+
+    async fn raise_floor(&self, requested: Version) -> Result<FloorRaise> { self.0.raise_floor(requested.0).await }
+
+    async fn restore(&self, time: Timestamp, keep_undone: Option<String>) -> Result<Restored> {
+        self.0.restore_to(time, keep_undone).await
+    }
+
+    async fn fork(&self, request: ForkRequest<'_>) -> Result<ForkComposition> {
+        let stream = aligned_fork_stream(request.log, &request.observed.head.value).await?;
+        Ok(ForkComposition::LogPosition(stream.own_lsn(request.version)?))
+    }
+
+    async fn check_registered_fork_floor(&self, _: RegisteredForkFloor<'_>) -> Result<()> { Ok(()) }
+
+    async fn fork_image(&self, request: ForkImageRequest) -> Result<ColdImage> {
+        match request {
+            ForkImageRequest::Ordinary { child, from, window, window_cap, selection, staging } => {
+                self.0.fork_image(child, from, window, window_cap, selection, staging).await
+            }
+            ForkImageRequest::Certified { child, proof, time, window, filter, staging } => {
+                self.0.certified_fork_image(child, proof, time, window, filter, staging).await
+            }
+        }
+    }
+}
+
+#[async_trait]
+impl ReadPipeline for BasePipeline {
+    async fn applied_head(&self) -> Result<rtdb_fold_persisted::head::HeadState> { self.0.applied_head().await }
+
+    async fn floor_frame(
+        &self, log: &DatabaseLog, head: &HeadObservation, archive: Option<&Archive<'_>>, version: Version,
+    ) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
+        floor_frame(log, head, archive, version).await
+    }
+}
+
+fn unreadable_stream() -> Anomaly {
+    Anomaly::from_code(crate::errors::STREAM_COORDINATES, "The parent's stream map is unreadable; retry")
+}
+
+async fn aligned_fork_stream(log: &DatabaseLog, head: &Head) -> Result<FrameCoordinates> {
+    let root = match head {
+        Head::Cold(image) => Some(&image.root),
+        Head::End { root, .. } => root.as_ref(),
+        Head::Hot { .. } => None,
+    };
+    if let Some(root) = root {
+        return match ColdRoot::decode(root)? {
+            ColdRoot::Root(root) => FrameCoordinates::aligned_at(Lsn(root.root_publish.through.0), root.root_publish.frontier)
+                .map_err(|_| unreadable_stream()),
+            ColdRoot::Fork(_) | ColdRoot::Empty { .. } => Ok(FrameCoordinates::default()),
+        };
+    }
+    let Some(segment) = head.segment() else { return Ok(FrameCoordinates::default()) };
+    let newest = log.segments.query(&segment).await.map_err(log_error)?.commit;
+    if newest < segment.genesis.base {
+        return Ok(FrameCoordinates::default());
+    }
+    let page = log.segments.read(&segment, newest, 1).await.map_err(log_error)?;
+    let (_, record) = page.records.first().filter(|(at, _)| *at == newest).ok_or_else(unreadable_stream)?;
+    let batch = log.segments.plain_batch(&segment, newest).await.map_err(log_error)?;
+    let proof = rtdb_log::segment_log::commitment::verify_opening(&segment, newest, record, &batch)?;
+    let header = &proof.opening().header;
+    if header.requires_extension() {
+        return Err(Anomaly::from_code(rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED,
+            "The aligned fork path cannot open an extension frame"));
+    }
+    header.coordinates()?.require_aligned()
+}
+
+/// Evidence-only clients can resolve a floor even when the protected suffix is unavailable.
+/// The already installed fact registry interprets each seal-verified frame arm.
+pub async fn floor_frame(
+    log: &DatabaseLog, head: &HeadObservation, archive: Option<&Archive<'_>>, version: Version,
+) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
+    let value = &head.head.value;
+    let mut through = value.recorded();
+    if let Head::Hot { genesis, .. } = value {
+        let segment = logkeeper_contract::SegmentRef::new(genesis.clone());
+        if let Some(seal) = log.segments.latest_seal(&segment).await.map_err(log_error)? {
+            through = seal.last;
+        }
+        if let Some(frame) = rtdb_log::sealed_frame::find_line_frame(log.database().into(), version, Lsn(1), through, log.facts(), |at| {
+            live_frame(log, head, at)
+        }).await? {
+            return Ok(Some(frame));
+        }
+    }
+    match archive {
+        Some(archive) => Ok(archive.signed_floor(version, through, log.facts()).await?
+            .filter(|frame| frame.witness.genesis.db.same_database(&log.db))),
+        None => Ok(None),
+    }
+}
+
+/// Read the seal at its physical position without deciding its version-line role.
+pub async fn live_frame(
+    log: &DatabaseLog, head: &HeadObservation, at: Lsn,
+) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
+    if let Some(segment) = log.segment_holding_from(&head.head.value, at).await.map_err(log_error)? {
+        match log.frame_batch(&segment, at).await {
+            Ok(batch) => return batch.take(at).map(Some),
+            Err(error) if matches!(error.category(), rtdb_value::error::AnomalyCategory::NotFound | rtdb_value::error::AnomalyCategory::Unavailable) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_fold_persisted::{
+        catalog::roots::{admit_placed_birth, host_inventory},
+        history::ReservationSnapshot,
+    };
+    use rtdb_format::log_record::{Record, reservation::ReservationRecord};
+    use rtdb_history::admission::SchemaAdmitted;
+    use rtdb_value::schema::Schema;
+
+    struct Installed;
+
+    impl RuntimeFactory for Installed {
+        fn open(&self, base: BaseCapabilities) -> Result<RuntimeBundle> { Ok(base.open()) }
+    }
+
+    #[test]
+    fn only_a_placed_catalog_family_selects_the_runtime() {
+        let runtimes = DatabaseRuntimes::with_placed(Arc::new(Installed));
+        let database = [1; 16];
+        let inventory = host_inventory();
+        let head = DbHead::genesis(database);
+        for (family, id) in [
+            (ReservationSnapshot::NAME, ReservationSnapshot::ID),
+            (ReservationRecord::NAME, ReservationRecord::ID),
+            (Record::NAME, Record::ID),
+        ] {
+            let admitted = head.admit_schemas(SchemaAdmitted::from_single(family, id), &inventory).unwrap();
+            assert!(runtimes.select(&AuthenticatedOpening::from_head(database, &admitted)).is_none(), "{family}");
+        }
+        let birth = admit_placed_birth(&head).unwrap();
+        assert!(runtimes.select(&AuthenticatedOpening::from_head(database, &birth)).is_some());
+    }
+
+    #[test]
+    fn installation_generation_tracks_the_bundle_identity() {
+        let opened = InstallationGeneration::default();
+        assert!(opened == opened.clone());
+        assert!(opened != InstallationGeneration::default());
+    }
+}

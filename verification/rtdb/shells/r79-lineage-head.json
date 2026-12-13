@@ -47,8 +47,13 @@
         "rust/crates/cell/src/lifecycle/seats/fork.rs"
       ],
       "require": {
-        "a fork adopts the birth root together with its authenticated parent cut (R79 §6)": "let certificate = self\\.parent_certificate\\(parent, cut\\)\\.await\\?;\\s*require_incarnation\\(certificate\\.as_ref\\(\\), cut, incarnation\\)\\?;\\s*let image = registered\\.image\\(\\);\\s*match log\\.adopt_fork_with_evidence\\(image\\.root\\.clone\\(\\), image\\.basis\\.clone\\(\\), roots, certificate\\.as_ref\\(\\)\\)\\.await",
-        "a fork's anti-downgrade reads the first placed version only through the re-admitted Mark (SHARD-v2 seam F1)": "let placed_from = observed\\.placement_mark\\(\\)\\.map\\(\\|mark\\| rtdb_shard::mark_placed_from\\(&mark, log\\.db\\.db\\.0\\.to_be_bytes\\(\\)\\)\\)\\.transpose\\(\\)\\?;\\s*if placed_from\\.is_some_and\\(\\|first\\| first <= Version\\(cut\\.position\\)\\) \\{\\s*return Err\\(evidence_mismatch\\(\\)\\);"
+        "a fork adopts the birth root together with its authenticated parent cut (R79 §6)": "let certificate = self\\.parent_certificate\\(parent, cut\\)\\.await\\?;\\s*require_incarnation\\(certificate\\.as_ref\\(\\), cut, incarnation\\)\\?;\\s*let image = registered\\.image\\(\\);\\s*match log\\.adopt_fork_with_evidence\\(image\\.root\\.clone\\(\\), image\\.basis\\.clone\\(\\), roots, certificate\\.as_ref\\(\\)\\)\\.await"
+      }
+    },
+    {
+      "paths": ["rust/crates/shard/src/database_runtime.rs"],
+      "require": {
+        "a fork's anti-downgrade reads the first placed version only through the re-admitted Mark (SHARD-v2 seam F1)": "let placed_from = observed\\.placement_mark\\(\\)\\.map\\(\\|mark\\| crate::mark_placed_from\\(&mark, log\\.db\\.db\\.0\\.to_be_bytes\\(\\)\\)\\)\\.transpose\\(\\)\\?;\\s*if placed_from\\.is_some_and\\(\\|first\\| first <= version\\) \\{\\s*return Ok\\(ForkComposition::RequiresCertificate\\);"
       }
     },
     {

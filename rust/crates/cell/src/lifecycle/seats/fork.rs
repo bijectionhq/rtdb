@@ -12,7 +12,6 @@ use rtdb_fold_persisted::persisted::history::ForkFrom;
 use rtdb_fold_persisted::durable_roots::{ColdImage as RootImage, ColdRoot};
 use rtdb_fold_persisted::durable_roots::retained::{RegisteredForkBirth, RegisteredRetainedRoot};
 use rtdb_history::fork_filter::ForkFilter;
-use rtdb_history::frame_header::FrameCoordinates;
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_log::writer_seal::WriterSeal;
 use rtdb_log::{log_error, write_error};
@@ -23,6 +22,7 @@ use rtdb_store::register::Db;
 use rtdb_value::coord::{Cut, DatabaseId, TimedCut, Version};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::timestamp::Timestamp;
+use rtdb_writer::runtime::{ForkComposition, ForkRequest, RegisteredForkFloor, RuntimeBundle};
 
 use super::Seats;
 use crate::decide::{self, Place};
@@ -54,10 +54,6 @@ fn require_incarnation(
         }
         _ => Err(evidence_mismatch()),
     }
-}
-
-fn unreadable_stream() -> Anomaly {
-    Anomaly::from_code(crate::errors::STREAM_COORDINATES, "The parent's stream map is unreadable; retry")
 }
 
 impl Seats {
@@ -299,12 +295,11 @@ impl Seats {
         if observed.placement_mark().is_none() {
             return Ok(());
         }
-        let fork = registered.fork();
-        let store = self.databases.opener().buffers();
-        let store = store.object_store();
-        let source = RegisteredRetainedRoot::require(store.as_ref(), parent.0, Lsn(fork.at), fork.root).await?;
-        let parent_floor = RestorableFloor::from_head(&observed.head).map_err(log_error)?;
-        source.check_fork_floor(store.as_ref(), cut, Version(parent_floor.position)).await
+        let buffers = self.databases.opener().buffers();
+        let runtime = self.open_fork_runtime(&log, &observed).await?;
+        runtime.lifecycle.check_registered_fork_floor(RegisteredForkFloor {
+            log: &log, observed: &observed, store: buffers.object_store().as_ref(), birth: registered, version: cut,
+        }).await
     }
 
     pub(super) async fn registered_fork_image(&self, child: Db, root: &[u8], basis: &RootBasis) -> Result<RegisteredForkBirth> {
@@ -657,28 +652,18 @@ impl Seats {
     ) -> Result<()> {
         let log = self.log(parent);
         let head = &observed.head.value;
-        let placed_from = observed.placement_mark().map(|mark| rtdb_shard::mark_placed_from(&mark, log.db.db.0.to_be_bytes())).transpose()?;
-        if placed_from.is_some_and(|first| first <= Version(cut.position)) {
-            return Err(evidence_mismatch());
-        }
         let asked = WriterSeal::decode(seal).ok_or_else(evidence_mismatch)?;
         let storage = self.databases.opener();
         let buffers = storage.buffers();
-        let catalog = match head {
-            Head::End { root: Some(_), .. } => storage.sealed_reader_at_head(log.clone(), observed.head.clone()).await?,
-            Head::End { root: None, .. } => storage.ended_member_reader(log.clone(), observed.head.clone()).await?,
-            Head::Hot { .. } | Head::Cold(_) => storage.reader_at_head(
-                log.clone(), observed.head.clone(), buffers.object_store().as_ref(), None,
-            ).await?,
-        };
-        let version = Version(cut.position);
-        let at = if catalog.applied_head().await?.meta.placed() {
-            let archive = rtdb_unit_store::seal_archive::Archive::new(
-                buffers.object_store().as_ref(), storage.domain_name(), parent.0,
-            );
-            rtdb_shard::placed_fork_cut_lsn(&log, observed, version, &archive).await?
-        } else {
-            self.parent_cut_lsn(parent, head, version).await?
+        let archive = rtdb_unit_store::seal_archive::Archive::new(
+            buffers.object_store().as_ref(), storage.domain_name(), parent.0,
+        );
+        let runtime = self.open_fork_runtime(&log, observed).await?;
+        let at = match runtime.lifecycle.fork(ForkRequest {
+            log: &log, observed, archive: &archive, version: Version(cut.position),
+        }).await? {
+            ForkComposition::LogPosition(at) => at,
+            ForkComposition::RequiresCertificate => return Err(evidence_mismatch()),
         };
         let exact = if let Head::End { end, .. } = head {
             if at > *end {
@@ -795,39 +780,18 @@ impl Seats {
         }
     }
 
-    /// The record `db`'s cut at `version` ends at, through the stream map `head` shows.
-    async fn parent_cut_lsn(&self, db: Db, head: &Head, version: Version) -> Result<Lsn> {
-        self.stream_of(db, head).await?.own_lsn(version)
-    }
-
-    async fn stream_of(&self, db: Db, head: &Head) -> Result<FrameCoordinates> {
-        let root = match head {
-            Head::Cold(image) => Some(&image.root),
-            Head::End { root, .. } => root.as_ref(),
-            Head::Hot { .. } => None,
+    async fn open_fork_runtime(
+        &self, log: &rtdb_log::DatabaseLog, observed: &rtdb_log::scoped_head::HeadObservation,
+    ) -> Result<RuntimeBundle> {
+        let storage = self.databases.opener();
+        let buffers = storage.buffers();
+        let reader = match &observed.head.value {
+            Head::End { root: Some(_), .. } => storage.sealed_reader_at_head(log.clone(), observed.head.clone()).await?,
+            Head::End { root: None, .. } => storage.ended_member_reader(log.clone(), observed.head.clone()).await?,
+            Head::Hot { .. } | Head::Cold(_) => storage.reader_at_head(
+                log.clone(), observed.head.clone(), buffers.object_store().as_ref(), None,
+            ).await?,
         };
-        if let Some(root) = root {
-            return match ColdRoot::decode(root)? {
-                ColdRoot::Root(root) => FrameCoordinates::aligned_at(Lsn(root.root_publish.through.0), root.root_publish.frontier)
-                    .map_err(|_| unreadable_stream()),
-                ColdRoot::Fork(_) | ColdRoot::Empty { .. } => Ok(FrameCoordinates::default()),
-            };
-        }
-        let Some(segment) = head.segment() else { return Ok(FrameCoordinates::default()) };
-        let log = self.log(db);
-        let newest = log.segments.query(&segment).await.map_err(log_error)?.commit;
-        if newest < segment.genesis.base {
-            return Ok(FrameCoordinates::default());
-        }
-        let page = log.segments.read(&segment, newest, 1).await.map_err(log_error)?;
-        let (_, record) = page.records.first().filter(|(at, _)| *at == newest).ok_or_else(unreadable_stream)?;
-        let batch = log.segments.plain_batch(&segment, newest).await.map_err(log_error)?;
-        let proof = rtdb_log::segment_log::commitment::verify_opening(&segment, newest, record, &batch)?;
-        let header = &proof.opening().header;
-        if header.requires_extension() {
-            return Err(Anomaly::from_code(rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED,
-                "The aligned fork path cannot open an extension frame"));
-        }
-        header.coordinates()?.require_aligned()
+        storage.runtime(Arc::new(reader)).await
     }
 }

@@ -126,6 +126,7 @@ pub struct PoolPorts {
     pub head_extension: Option<&'static dyn rtdb_fold_persisted::HeadExtension>,
     pub frame_facts: Option<&'static dyn rtdb_history::frame_facts::FrameFacts>,
     pub record_facts: Option<&'static dyn rtdb_format::log_record::RecordFacts>,
+    pub database_runtimes: crate::runtime::DatabaseRuntimes,
     /// The writer's sole upward call to report its whole `DueSet` and arm row deadlines (Pass C T16, Amendment 7).
     pub due_reporter: Option<Arc<dyn crate::due::DueReporter>>,
     /// Where each database's writer advances its masking mark, which its descendants read in place of its ledgers;
@@ -187,6 +188,11 @@ pub struct DatabaseOpener {
 }
 
 impl DatabaseOpener {
+    pub async fn runtime(&self, stream: Arc<WriterHandle>) -> Result<crate::runtime::RuntimeBundle> {
+        let base = crate::runtime::BaseCapabilities::authenticated(stream).await?;
+        self.ports.database_runtimes.open(base)
+    }
+
     pub fn frame_facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts {
         self.ports.frame_facts.unwrap_or(&rtdb_history::frame_facts::AlignedFacts)
     }

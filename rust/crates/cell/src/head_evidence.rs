@@ -10,7 +10,7 @@ use crate::records::{LossStage, NamedRecord, ParkedSeal};
 use crate::records::NameRecord;
 use {
     rtdb_value::error::{Anomaly, Result},
-    rtdb_log::{fence_backed::FenceBacked, sealed_frame::{SealedBirth, SealedFrame, find_line_frame}, writer_seal::WriterSeal},
+    rtdb_log::{fence_backed::FenceBacked, sealed_frame::{SealedBirth, SealedFrame}, writer_seal::WriterSeal},
 };
 
 use crate::seal_history::SealHistory;
@@ -101,38 +101,9 @@ pub(crate) async fn restorable_floor(
 pub(crate) async fn exact_floor_frame(
     log: &DatabaseLog, head: &HeadObservation, history: Option<&SealHistory>, version: Version,
 ) -> Result<SealedFrame> {
-    let value = &head.head.value;
-    let mut through = value.recorded();
-    if let Head::Hot { genesis, .. } = value {
-        let segment = logkeeper_contract::SegmentRef::new(genesis.clone());
-        if let Some(seal) = log.segments.latest_seal(&segment).await.map_err(log_error)? {
-            through = seal.last;
-        }
-        if let Some(frame) = find_line_frame(log.database().into(), version, Lsn(1), through, log.facts(), |at| {
-            live_floor_frame(log, head, at)
-        }).await? {
-            return Ok(frame);
-        }
-    }
-    if let Some(history) = history
-        && let Some(frame) = history.kept_version(log, version, through).await?
-    {
-        return Ok(frame);
-    }
-    Err(floor_unavailable())
-}
-
-pub(crate) async fn live_floor_frame(
-    log: &DatabaseLog, head: &HeadObservation, at: Lsn,
-) -> Result<Option<SealedFrame>> {
-    if let Some(segment) = log.segment_holding_from(&head.head.value, at).await.map_err(log_error)? {
-        match log.frame_batch(&segment, at).await {
-            Ok(batch) => return batch.take(at).map(Some),
-            Err(error) if matches!(error.category(), rtdb_value::error::AnomalyCategory::NotFound | rtdb_value::error::AnomalyCategory::Unavailable) => {}
-            Err(error) => return Err(error),
-        }
-    }
-    Ok(None)
+    let archive = history.map(|history| history.archive(log));
+    rtdb_writer::runtime::floor_frame(log, head, archive.as_ref(), version).await?
+        .ok_or_else(floor_unavailable)
 }
 
 pub async fn observe(pool: &PoolLog, db: Db) -> Result<HeadObservation> {

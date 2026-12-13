@@ -78,6 +78,7 @@ trait Extension: Send + Sync {
     fn heads(&self) -> &'static dyn HeadExtension;
     fn cut_verifier(&self) -> &'static dyn CutVerifier;
     fn frame_facts(&self) -> &'static dyn FrameFacts;
+    fn runtime_factory(&self) -> Arc<dyn rtdb_writer::runtime::RuntimeFactory>;
     fn record_facts(&self) -> &'static dyn RecordFacts;
     fn operator_commands(&self) -> &'static [OperatorCommand];
     fn admin(&self) -> &'static dyn AdminExtension;
@@ -153,6 +154,9 @@ impl Installation {
         };
         ports.plane = Some(plane);
         ports.head_extension = self.heads;
+        ports.database_runtimes = self.extension.as_ref().map_or_else(Default::default, |extension| {
+            rtdb_writer::runtime::DatabaseRuntimes::with_placed(extension.runtime_factory())
+        });
         ports.frame_facts = Some(self.frame_facts());
         ports.record_facts = Some(self.extension.as_ref().map_or(&AlignedRecordFacts, |extension| extension.record_facts()));
         ports

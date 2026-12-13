@@ -38,6 +38,8 @@ mod head_extension;
 pub use head_extension::PlacedHead;
 mod lifecycle;
 pub use lifecycle::{feed_boundary, home_holds_history, placed_fork_cut_lsn, placed_from};
+mod database_runtime;
+pub use database_runtime::ShardRuntimeFactory;
 pub use errors::{CERTIFICATE_REQUIRED, SHARD_STALE, SPAN_BUSY};
 pub use rtdb_writer::errors::SHARD_UNSUPPORTED;
 mod multi;

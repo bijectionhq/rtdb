@@ -64,6 +64,7 @@ pub(super) enum WriterControl {
     SettleShardErase { receipt: Receipt, reply: Reply<Receipt> },
     TxStatusScoped { key: Vec<u8>, labels: LabelScope, receipt_namespace: [u8; 32], reply: Reply<Receipt> },
     AppliedHead(Reply<HeadState>),
+    AuthenticatedRuntimeOpening(Reply<crate::runtime::AuthenticatedOpening>),
     PinRead { at: Version, reply: Reply<(super::super::read_pins::ReadPin, HeadState)> },
     AnswerCustody {
         capture: Box<dyn FnOnce(&super::super::WriterCore) -> Result<Box<dyn std::any::Any + Send>> + Send>,
@@ -307,6 +308,18 @@ impl WriterControl {
             }
             Self::AppliedHead(reply) => {
                 let result = Ok(db.head());
+                finish(db, status, reply, result);
+            }
+            Self::AuthenticatedRuntimeOpening(reply) => {
+                let result = db.require_locally_clear().and_then(|()| {
+                    let prefix = db.seat.health.ready().ok_or_else(|| Anomaly::from_code(
+                        crate::errors::CUT_NOT_APPLIED,
+                        "The runtime can only open over an authenticated database prefix",
+                    ))?;
+                    Ok(crate::runtime::AuthenticatedOpening::from_head(
+                        db.database_id(), &prefix.transactions.head().meta,
+                    ))
+                });
                 finish(db, status, reply, result);
             }
             Self::ReplayedHead(reply) => {
@@ -891,6 +904,10 @@ impl WriterHandle {
 
     pub async fn applied_head(&self) -> Result<HeadState> {
         self.call_control(WriterControl::AppliedHead).await
+    }
+
+    pub(crate) async fn authenticated_runtime_opening(&self) -> Result<crate::runtime::AuthenticatedOpening> {
+        self.call_control(WriterControl::AuthenticatedRuntimeOpening).await
     }
 
     pub async fn replayed_head(&self) -> Result<(Version, HeadState)> {

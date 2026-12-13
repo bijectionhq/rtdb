@@ -21474,6 +21474,34 @@ class ShellTests(unittest.TestCase):
             ("if end_position == target.cut.position", "if true"),
         )
 
+    def test_database_runtime_authentication_and_fork_dispatch(self):
+        for law, original, mutants in (
+            ("only the authenticated opening selects the factory",
+             "opening.admits_placed_family().then(|| self.placed.clone()).flatten()",
+             ("self.placed.clone()", "None")),
+            ("the placed decision comes from an admitted catalog family",
+             "admits_placed_family: head.placed()",
+             ("admits_placed_family: !head.admitted_schemas().is_empty()", "admits_placed_family: true")),
+            ("a factory without the placed implementation refuses placed openings",
+             "None if base.opening().admits_placed_family() => Err(Anomaly::from_code(",
+             ("None if false => Err(Anomaly::from_code(",)),
+            ("fork decisions use the selected lifecycle pipeline",
+             "runtime.lifecycle.fork(ForkRequest {",
+             ("rtdb_shard::fork(ForkRequest {",)),
+        ):
+            self.check_rejected_replacements("database-runtime", law, original, mutants)
+        self.check_forbidden_replacements(
+            "database-runtime", "runtime contracts expose no downcast or writer core",
+            "pub trait RuntimeFactory: Send + Sync {",
+            ("pub trait RuntimeFactory: Send + Sync + Any {",
+             "pub trait RuntimeFactory: Send + Sync { fn core(&self) -> &mut WriterCore;"),
+        )
+        self.check_rejected_replacements(
+            "child-floor-is-birth", "the selected lifecycle joins both checked floor sources",
+            "source.check_fork_floor(store, version, Version(floor.position)).await?",
+            ("source.check_fork_floor(store, version, Version(0)).await?",),
+        )
+
     def test_cut_evidence_keeps_versions_typed_at_the_log_and_stream_ports(self):
         for law, original, mutant in (
             ("fork birth evidence authenticates a logical version",
@@ -21486,8 +21514,8 @@ class ShellTests(unittest.TestCase):
              "fn cut_lsn(&self, version: Version) -> Result<Lsn>",
              "fn cut_lsn(&self, version: u64) -> Result<Lsn>"),
             ("fork checks project a version through the observed parent's stream map",
-             "fn parent_cut_lsn(&self, db: Db, head: &Head, version: Version) -> Result<Lsn>",
-             "fn parent_cut_lsn(&self, db: Db, head: &Head, version: u64) -> Result<Lsn>"),
+             "pub archive: &'a Archive<'a>,\n    pub version: Version,",
+             "pub archive: &'a Archive<'a>,\n    pub version: u64,"),
         ):
             self.check_rejected_replacements("cut-coordinate-ports", law, original, (mutant,))
 
@@ -22087,7 +22115,7 @@ class ShellTests(unittest.TestCase):
             ("the first placement Mark is admitted by the placed verifier before it is retained and after it is read (SHARD-v2 seam F1)",
              "AdmittedMark::admit(proof, database).and_then(|admitted| admitted.evidence())", ("proof.evidence()",)),
             ("a fork's anti-downgrade reads the first placed version only through the re-admitted Mark (SHARD-v2 seam F1)",
-             "first <= Version(cut.position)", ("first < Version(cut.position)",)),
+             "first <= version", ("first < version",)),
             ("the birth certificate is verified at the signed parent's exact cut (R79 §6)",
              "verify_wire(certificate, parent, point.cut.basis.position(), &coverage(), &ReadKind::Coverage, parent_state)?;",
              ("verify_wire(certificate, child, point.cut.basis.position(), &coverage(), &ReadKind::Coverage, parent_state)?;",)),
@@ -22101,7 +22129,7 @@ class ShellTests(unittest.TestCase):
             ("the fork wire admits exactly one parent proof and opens a certificate at its version",
              "certified_version_cut(cut, certificate, verifier)", ("certified_version_cut(&proto::Cut { position: 0, ..cut.clone() }, certificate, verifier)",)),
             ("the unplaced fork compares the batch with an LSN from the parent stream map",
-             "self.parent_cut_lsn(parent, head, Version(cut.position)).await?", ("Lsn(cut.position)",)),
+             "ForkComposition::LogPosition(at) => at,", ("ForkComposition::LogPosition(_) => Lsn(cut.position),",)),
             ("the unplaced fork compares the batch with an LSN from the parent stream map",
              "if at > *end {", ("if cut.position > end.0 {",)),
             ("the placed fork shares the writer's staging path and composes at the certified cut",

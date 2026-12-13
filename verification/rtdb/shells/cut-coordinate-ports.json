@@ -19,9 +19,9 @@
       }
     },
     {
-      "paths": ["rust/crates/cell/src/lifecycle/seats/fork.rs"],
+      "paths": ["rust/crates/writer/src/runtime.rs"],
       "require": {
-        "fork checks project a version through the observed parent's stream map": "fn parent_cut_lsn\\(&self, db: Db, head: &Head, version: Version\\) -> Result<Lsn> \\{\\s*self\\.stream_of\\(db, head\\)\\.await\\?\\.own_lsn\\(version\\)"
+        "fork checks project a version through the observed parent's stream map": "pub struct ForkRequest<'a> \\{[^}]*?pub version: Version,[\\s\\S]*?let stream = aligned_fork_stream\\(request\\.log, &request\\.observed\\.head\\.value\\)\\.await\\?;\\s*Ok\\(ForkComposition::LogPosition\\(stream\\.own_lsn\\(request\\.version\\)\\?\\)\\)"
       }
     }
   ]

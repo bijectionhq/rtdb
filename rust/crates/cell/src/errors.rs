@@ -157,7 +157,6 @@ pub const STANDING_NON_ERASE_RECORD: Code = Code::new("rtdb.multi/standing-non-e
 pub const STANDING_STATE: Code = Code::new("rtdb.multi/standing-state", Kind::Conflict(ConflictKind::StandingState));
 pub const STANDING_STEP: Code = Code::new("rtdb.multi/standing-step", Kind::Fault(FaultKind::Internal));
 pub const STORAGE_UNAVAILABLE: Code = Code::new("rtdb.census/storage-unavailable", Kind::Unavailable(UnavailableKind::Unavailable));
-pub const STREAM_COORDINATES: Code = Code::new("rtdb.multi/stream-coordinates", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const SWEEP_UNWRITTEN: Code = Code::new("rtdb.multi/sweep-unwritten", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const TAKEOVER: Code = Code::new("rtdb.multi/takeover", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const TERMINAL_EVIDENCE: Code = Code::new("rtdb.multi/terminal-evidence", Kind::Incorrect(IncorrectKind::Invalid));

@@ -254,3 +254,12 @@ The public `rtdb.data.v1.CutCertificate` identifies the opening before the clien
 `critical_placed` is field 17 and carries the R79 judge, trail, owner and reuse proofs.
 Clients construct their evidence state with the `CutVerifier` the composition installs for this arm (`rtdb_shard_proof::PlacedCutVerifier`, installed by host); the adapter server checks its heads, restore chain and lifecycle replies with the same installed verifier.
 An uninstalled critical opening returns the typed `rtdb.adapter/unsupported-cut-extension` anomaly before any watermark advances.
+
+### Per-database opening
+
+The per-database contract lives in `rtdb-writer::runtime`, which is already below the shard implementation and can be named by Cell and hosted assembly without an inverse dependency.
+The writer issues the selection evidence from its authenticated replay prefix, including bootstrap from a checked birth root.
+Host registers the shard factory beside its evidence interpreters during S2.
+Fork coordinate selection and the registered fork's floor check use the lifecycle pipeline.
+The ordered writer and owner-follower installs continue through their existing entry points until S3.
+Floor evidence keeps the seal-only read available to directory and Move clients.

@@ -1,0 +1,31 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/writer/src/runtime.rs"],
+      "note": "SHARD revision R decisions 5, 16 and 17.",
+      "require": {
+        "only the authenticated opening selects the factory": "pub fn select\\(&self, opening: &AuthenticatedOpening\\) -> Option<Arc<dyn RuntimeFactory>> \\{\\s*opening\\.admits_placed_family\\(\\)\\.then\\(\\|\\| self\\.placed\\.clone\\(\\)\\)\\.flatten\\(\\)\\s*\\}",
+        "the placed decision comes from an admitted catalog family": "Self \\{ database, admits_placed_family: head\\.placed\\(\\) \\}",
+        "a factory without the placed implementation refuses placed openings": "None if base\\.opening\\(\\)\\.admits_placed_family\\(\\) => Err\\(Anomaly::from_code\\(\\s*rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED,"
+      },
+      "forbid": {
+        "runtime contracts expose no downcast or writer core": "\\b(?:Any|WriterCore|Plane|WriterShards)\\b"
+      }
+    },
+    {
+      "paths": ["rust/crates/writer/src/pipeline/writer/ports.rs"],
+      "require": {
+        "opening evidence comes from the authenticated replay prefix": "Self::AuthenticatedRuntimeOpening\\(reply\\) => \\{\\s*let result = db\\.require_locally_clear\\(\\)\\.and_then\\(\\|\\(\\)\\| \\{\\s*let prefix = db\\.seat\\.health\\.ready\\(\\)[\\s\\S]*?AuthenticatedOpening::from_head\\(\\s*db\\.database_id\\(\\), &prefix\\.transactions\\.head\\(\\)\\.meta,"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/lifecycle/seats/fork.rs"],
+      "require": {
+        "fork decisions use the selected lifecycle pipeline": "let runtime = self\\.open_fork_runtime\\(&log, observed\\)\\.await\\?;\\s*let at = match runtime\\.lifecycle\\.fork\\(ForkRequest \\{"
+      },
+      "forbid": {
+        "cell does not map a placed fork position directly": "rtdb_shard::(?:placed_fork_cut_lsn|mark_placed_from)\\("
+      }
+    }
+  ]
+}

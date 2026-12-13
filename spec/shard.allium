@@ -2440,3 +2440,9 @@ entity PendingOwnerHistoryHold {
 -- A refused or voided decision contributes no shares.
 -- A copied share consumes its holder's reaction custody.
 -- The DedicatedTurnEdit section owns reservation events under decision 16.1.
+
+-- Seam revision R selects a database runtime from checked admission of a placed lazy family in its catalog, including admissions inherited at birth.
+-- Base reservation families and ShardOperation admission alone leave the database on the aligned runtime.
+-- A fork compares a log proof at the physical position supplied by the selected lifecycle pipeline.
+-- An admitted placed parent selects the signed Home anchor for a cut before Place and requires certified evidence starting at Place.
+-- Fork registration compares the source root and observed parent floors before adopting the child.
