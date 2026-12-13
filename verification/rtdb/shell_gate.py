@@ -19393,23 +19393,8 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    def test_canonical_escrow_recovery_rejects_receipt_substitution(self):
+    def test_anchored_receipt_recovery_rejects_substitution(self):
         for law, original, mutants in (
-            ("successor redemption recovery opens the original receipt without entering Submit ordering",
-             "let key = rtdb_typed::submit::receipt_key(&holder, &submit.retry_key);",
-             ("let key = rtdb_typed::submit::receipt_key(&self.receipt_principal(), &submit.retry_key);",)),
-            ("successor redemption recovery opens the original receipt without entering Submit ordering",
-             "rtdb_tx::adapter::submit_fingerprint(submit, fences, custody_edep)",
-             ("rtdb_tx::adapter::submit_fingerprint(submit, fences, None)",)),
-            ("successor redemption recovery opens the original receipt without entering Submit ordering",
-             "attachment.recover_adapter_receipt_at(&key, anchor, fingerprint, &self.cancellation)",
-             ("attachment.tx_status_at(&key, anchor)",)),
-            ("successor redemption recovery opens the original receipt without entering Submit ordering",
-             "self.reply_to_recovered_external_receipt(database, &key, incarnation, receipt, kind).await",
-             ("self.adapter_submit_ordered(receipt).await",)),
-            ("Exact successor recovery reopens the retained frame and reconfirms the Store before replying",
-             "if confirmed.state().meta.fence_incarnation() != incarnation {",
-             ("if false {",)),
             ("recovery compares the exact unexpired adapter receipt at the requested anchor",
              "if stored.fingerprint != fingerprint {", ("if false {",)),
             ("recovery compares the exact unexpired adapter receipt at the requested anchor",
@@ -19424,28 +19409,6 @@ class ShellTests(unittest.TestCase):
             ("recovery checks the same exact receipt on the fresh placed owner",
              "state.anchored_tx_status(set, key, namespace, anchor, wanted)",
              ("state.anchored_tx_status(set, key, namespace, anchor, rtdb_tx::transact::ReceiptMatch::Key)",)),
-            ("Exact successor recovery reopens the retained frame and reconfirms the Store before replying",
-             "proto::SealKind::Exact => Some(attachment.reopen_adapter_frame(receipt.clone(), &self.cancellation)",
-             ("proto::SealKind::Exact => Some(attachment.adapter_cut_evidence(receipt.basis.position(), &self.cancellation)",)),
-            ("Exact successor recovery reopens the retained frame and reconfirms the Store before replying",
-             ".await.map_err(|error| refusal_of(&error))?.ok_or_else(escrow_receipt_unknown)?),",
-             (".await.map_err(|error| refusal_of(&error))?.unwrap()),",)),
-            ("Exact successor recovery reopens the retained frame and reconfirms the Store before replying",
-             "reservation_guard: None, extension: receipt.extension,",
-             ("reservation_guard: None, extension: None,",)),
-            ("Exact successor recovery reopens the retained frame and reconfirms the Store before replying",
-             "confirmed.check_not_undone(basis.position())",
-             ("confirmed.check_not_undone(confirmed.cut().basis.position())",)),
-            ("Exact successor recovery reopens the retained frame and reconfirms the Store before replying",
-             "self.bound_scope().await?;\n        answer",
-             ("answer",)),
-            ("recovery opens evidence only for the requested database and anchored receipt identity",
-             "require_escrow_receipt_identity(database, key, &receipt)?;", (";",)),
-            ("recovery opens evidence only for the requested database and anchored receipt identity",
-             "receipt.key.as_slice() != key || receipt.basis.database != database || receipt.basis.version() == Version(0)",
-             ("receipt.basis.database != database || receipt.basis.version() == Version(0)",
-              "receipt.key.as_slice() != key || receipt.basis.version() == Version(0)",
-              "receipt.key.as_slice() != key || receipt.basis.database != database")),
             ("anchored status carries the recorded coordinator opening into and out of the database port",
              "Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, extension, cancelled_deadlines, not_after }",
              ("Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, extension: None, cancelled_deadlines, not_after }",)),
@@ -19455,7 +19418,7 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("external-escrow-authenticated-tenure", law, original, mutants)
 
-    def test_holder_recovery_enforces_its_grant_request_and_disclosure(self):
+    def test_holder_submit_enforces_its_grant_and_disclosure(self):
         for law, original, mutants in (
             ("EscrowHold requires a signed capability for the exact attached database",
              "Coverage::Cell => needed != Right::EscrowHold,", ("Coverage::Cell => true,",)),
@@ -19464,19 +19427,9 @@ class ShellTests(unittest.TestCase):
              ("attachment.feed_key()",)),
             ("EscrowHold requires a signed capability for the exact attached database",
              "} else if needed == Right::EscrowHold {", ("} else if false {",)),
-            ("the recovery RPC routes under database EscrowHold and rechecks the serving attachment",
-             ".writer(&admitted, &body.database, body.writer_epoch, Right::EscrowHold, WriterPurpose::Serving)",
-             (".writer(&admitted, &body.database, body.writer_epoch, Right::Write, WriterPurpose::Serving)",)),
-            ("the recovery entry scopes the original request to the authenticated holder and refuses speculation",
-             "self.recover_external_redemption(self.receipt_principal(), &submit, &fences, order.custody_edep, kind)",
-             ("self.recover_external_redemption([1; 32], &submit, &fences, order.custody_edep, kind)",
-              "self.recover_external_redemption(self.receipt_principal(), &submit, &fences, None, kind)")),
-            ("the recovery entry scopes the original request to the authenticated holder and refuses speculation",
-             "if order.basis.is_some() {\n                return Err(Reason::InvalidRequest",
-             ("if false {\n                return Err(Reason::InvalidRequest",)),
-            ("the holder's recovered receipt omits bound fit groups and private capacity diagnostics",
+            ("the holder's Submit receipt omits bound fit groups and private capacity diagnostics",
              "applied.fit_denials.clear();", (";",)),
-            ("the holder's recovered receipt omits bound fit groups and private capacity diagnostics",
+            ("the holder's Submit receipt omits bound fit groups and private capacity diagnostics",
              "reason: Reason::CapacityExceeded(Default::default()), site: None",
              ("reason: Reason::CapacityExceeded(Default::default()), site: Some(proto::SubmitSite::Primary)",)),
         ):

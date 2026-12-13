@@ -67,31 +67,6 @@ pub struct Submitted {
     pub end_session: bool,
 }
 
-pub(crate) fn recovered_escrow_receipt(
-    database: DatabaseId, seal: proto::SealKind, result: Outcome<SubmitResult>,
-    verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
-) -> Result<proto::SubmitReply, Status> {
-    use proto::submit_reply::Outcome;
-    let database_id = to_wire(database);
-    let outcome = match result {
-        Ok(SubmitResult::Applied(applied)) => {
-            data::applied(&applied, &database_id, verifier)?;
-            fields::seal_kind(applied.sealed.as_ref(), seal)?;
-            Outcome::Applied(applied)
-        }
-        Ok(SubmitResult::Refused { recorded_at: Some(cut), reason, .. }) => {
-            data::recorded_refusal(&cut, &database_id)?;
-            Outcome::Refusal(proto::Refusal::recorded(cut, reason))
-        }
-        Err(reason) => Outcome::Refusal(proto::Refusal::new(reason, RefusalEffect::NotApplied)),
-        Ok(_) => Outcome::Refusal(proto::Refusal::new(
-            proto::refusal::Reason::EscrowDenied(typed_wire::escrow::escrow_denied_to_wire(rtdb_typed::escrow::Refusal::ReceiptUnknown)),
-            RefusalEffect::NotApplied,
-        )),
-    };
-    Ok(proto::SubmitReply { database_id, outcome: Some(outcome), refusal_site: None })
-}
-
 impl SubmitSession {
     /// The session bound to the writer captured at its admission.
     pub fn new(

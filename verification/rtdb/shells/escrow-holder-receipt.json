@@ -2,19 +2,10 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/service.rs"
-      ],
-      "require": {
-        "the recovery RPC routes under database EscrowHold and rechecks the serving attachment": "(?s)async fn recover_escrow_receipt\\(.*?self\\.require_features\\(request\\.metadata\\(\\)\\)\\?;.*?let admitted = Admitted::of\\(&request\\)\\?;.*?\\.writer\\(&admitted, &body\\.database, body\\.writer_epoch, Right::EscrowHold, WriterPurpose::Serving\\)\\.await\\?\\s*\\{.*?client\\.recover_escrow_receipt\\(relayed\\(&metadata, body\\)\\).*?call\\.recover_escrow_receipt\\(decoded\\).*?self\\.check\\(&admitted, call\\.database\\(\\), RefusalEffect::NotApplied\\)\\?;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "the recovery entry scopes the original request to the authenticated holder and refuses speculation": "(?s)async fn recover_escrow_receipt\\(.*?if request\\.database != database\\s*\\{.*?if order\\.basis\\.is_some\\(\\) \\{\\s*return Err\\(Reason::InvalidRequest.*?let fences = std::mem::take\\(&mut transaction\\.fences\\);.*?\\.recover_external_redemption\\(self\\.receipt_principal\\(\\), &submit, &fences, order\\.custody_edep, kind\\)\\.await\\s*\\.map\\(redact_holder_result\\)",
-        "the holder's recovered receipt omits bound fit groups and private capacity diagnostics": "(?s)fn redact_holder_result\\(.*?SubmitResult::Applied\\(mut applied\\) => \\{\\s*applied\\.fit_denials\\.clear\\(\\);.*?reason: Reason::CapacityExceeded\\(_\\).*?reason: Reason::CapacityExceeded\\(Default::default\\(\\)\\), site: None",
+        "the holder's Submit receipt omits bound fit groups and private capacity diagnostics": "(?s)fn redact_holder_result\\(.*?SubmitResult::Applied\\(mut applied\\) => \\{\\s*applied\\.fit_denials\\.clear\\(\\);.*?reason: Reason::CapacityExceeded\\(_\\).*?reason: Reason::CapacityExceeded\\(Default::default\\(\\)\\), site: None",
         "EscrowHold requires a signed capability for the exact attached database": "(?s)pub\\(crate\\) fn bind<D: Serves>\\(.*?if let Some\\(capability\\) = principal\\.capability\\(\\).*?if !capability\\.rights\\(\\)\\.contains\\(needed\\).*?let attachment = database\\.serving\\(\\);.*?Coverage::Cell => needed != Right::EscrowHold,\\s*Coverage::Database \\{ id, \\.\\. \\} => \\*id == attachment\\.database_id\\(\\),\\s*Coverage::KeyRanges \\{ ranges \\} => \\{\\s*needed != Right::EscrowHold\\s*&& attachment\\.feed_key\\(\\).*?\\} else if needed == Right::EscrowHold \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_auth::errors::CAPABILITY,"
       }
     }

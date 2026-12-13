@@ -156,7 +156,6 @@ The claim binds the database log, Store incarnation, declared bound identity, ac
 The writer checks the signed incarnation at the deciding predecessor.
 Issue authorizes the attested holder and bounds the new lease by the attestation.
 Hold and Recover have distinct authority, and recovery acts as the stable issuer only for the signed generation.
-With `typed.external-escrow-recovery-replay`, a recovery proof on the original redemption opens its holder-scoped receipt through ordered status.
 This recovery form accepts a Covering seal request and returns the original receipt or a typed unknown-receipt outcome.
 Receipt recovery confirms the signed current incarnation both before and after the anchored status lookup.
 With `typed.external-escrow-settle-due`, an overdue linked charge leaves an otherwise failing capacity request pending settlement.

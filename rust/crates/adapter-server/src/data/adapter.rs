@@ -1082,105 +1082,6 @@ impl WriteCall {
         }
     }
 
-    pub(crate) async fn recover_escrow_receipt(
-        &self, request: crate::protocol::DecodedSubmit,
-    ) -> Result<proto::SubmitReply, Status> {
-        let database = self.database_id();
-        let kind = request.seal;
-        let result = async {
-            if request.database != database {
-                return Err(crate::protocol::database::rebound(database));
-            }
-            let order = request.order.ok_or(Reason::AppendEnvelopeExceeded(proto::Empty {}))?;
-            if order.basis.is_some() {
-                return Err(Reason::InvalidRequest(proto::Empty {}));
-            }
-            if order.turn?.attempt.is_some() || order.reserve_dedicated_turn_before.is_some() {
-                return Err(Reason::InvalidRequest(proto::Empty {}));
-            }
-            let mut transaction = order.transaction.map_err(|_| Reason::InvalidRequest(proto::Empty {}))?;
-            let fences = std::mem::take(&mut transaction.fences);
-            let mut submit = transaction.bind(rtdb_value::coord::LogId::of(database));
-            submit.resolve_literal_unions();
-            self.recover_external_redemption(self.receipt_principal(), &submit, &fences, order.custody_edep, kind).await
-                .map(redact_holder_result)
-        }.await;
-        verbs::recovered_escrow_receipt(database, kind, result, self.cut_verifier)
-    }
-
-    /// Reads the original holder's exact decision under the caller's admitted recovery authority.
-    async fn recover_external_redemption(
-        &self, holder: [u8; 32], submit: &rtdb_typed::submit::Submit, fences: &rtdb_tx::transact::FencePremises,
-        custody_edep: Option<u64>, kind: proto::SealKind,
-    ) -> Outcome<SubmitResult> {
-        use rtdb_typed::escrow::Action;
-        use rtdb_value::{coord::LogId, id::Place};
-
-        self.bound_scope().await?;
-        let database = self.database_id();
-        let order = submit.external_escrow().ok_or(Reason::InvalidRequest(proto::Empty {}))?;
-        let movement = order.movement();
-        let original = fences.expected_incarnation.ok_or(Reason::InvalidRequest(proto::Empty {}))?;
-        if submit.database_id != LogId::of(database).bytes() || original.database != database
-            || !matches!(movement.request.action, Action::Redeem { .. })
-            || movement.selected_owner(&fences.claims, Some(original)).is_none()
-        {
-            return Err(Reason::InvalidRequest(proto::Empty {}));
-        }
-        let attachment = self.attachment();
-        let head = attachment.admitted_feed_head().await.map_err(|error| refusal_of(&error))?;
-        let incarnation = head.state().meta.fence_incarnation();
-        let placement = head.shard_placement();
-        let anchor = if placement.is_absent() {
-            Place::Home
-        } else {
-            rtdb_tx::typed::spread::reach(head.state().snapshot(), submit).anchor(placement).ok_or_else(escrow_receipt_unknown)?
-        };
-        let key = rtdb_typed::submit::receipt_key(&holder, &submit.retry_key);
-        let fingerprint = rtdb_tx::adapter::submit_fingerprint(submit, fences, custody_edep)
-            .map_err(|_| Reason::InvalidRequest(proto::Empty {}))?;
-        let receipt = attachment.recover_adapter_receipt_at(&key, anchor, fingerprint, &self.cancellation)
-            .await.map_err(|error| {
-                if error.code == rtdb_tx::errors::UNKNOWN_TRANSACTION {
-                    escrow_receipt_unknown()
-                } else {
-                    refusal_of(&error)
-                }
-            })?;
-        self.reply_to_recovered_external_receipt(database, &key, incarnation, receipt, kind).await
-    }
-
-    /// Opens the ordinary retained receipt only after recovery authorization and canonical request matching.
-    async fn reply_to_recovered_external_receipt(
-        &self, database: DatabaseId, key: &[u8], incarnation: rtdb_typed::fence::FenceIncarnation,
-        receipt: rtdb_database::transaction::OrderedReceipt, kind: proto::SealKind,
-    ) -> Outcome<SubmitResult> {
-        use rtdb_typed::submit::AdapterReceipt;
-
-        require_escrow_receipt_identity(database, key, &receipt)?;
-        if receipt.erasure.is_some() {
-            return Err(Reason::RetryUnverifiable(proto::refusal::RetryUnverifiable { position: receipt.basis.position() }));
-        }
-        let attachment = self.attachment();
-        let exact = match kind {
-            proto::SealKind::Exact => Some(attachment.reopen_adapter_frame(receipt.clone(), &self.cancellation)
-                .await.map_err(|error| refusal_of(&error))?.ok_or_else(escrow_receipt_unknown)?),
-            proto::SealKind::Covering => None,
-        };
-        let basis = receipt.basis;
-        let answer = self.submit_receipt(database, &AdapterReceipt {
-            basis, system_time: receipt.system_time, adapter: receipt.adapter,
-            reservation_guard: None, extension: receipt.extension,
-        }, exact, kind).await;
-        let confirmed = attachment.admitted_feed_head().await.map_err(|error| refusal_of(&error))?;
-        if confirmed.state().meta.fence_incarnation() != incarnation {
-            return Err(Reason::IncarnationChanged(proto::Empty {}));
-        }
-        confirmed.check_not_undone(basis.position()).map_err(|error| refusal_of(&error))?;
-        self.bound_scope().await?;
-        answer
-    }
-
     async fn add_conflict_reservation(
         &self, epoch: u64, principal: [u8; 32], retry_key: &[u8], receipt: &rtdb_typed::submit::AdapterReceipt,
         within: Option<rtdb_typed::submit::HistoryWindow>, reserve_dedicated_turn_before: Option<Timestamp>, reply: &mut SubmitResult,
@@ -1377,10 +1278,6 @@ fn escrow_denied(refusal: rtdb_typed::escrow::Refusal) -> Reason {
     Reason::EscrowDenied(typed_wire::escrow::escrow_denied_to_wire(refusal))
 }
 
-fn escrow_receipt_unknown() -> Reason {
-    escrow_denied(rtdb_typed::escrow::Refusal::ReceiptUnknown)
-}
-
 fn redact_holder_result(result: SubmitResult) -> SubmitResult {
     match result {
         SubmitResult::Applied(mut applied) => {
@@ -1393,13 +1290,6 @@ fn redact_holder_result(result: SubmitResult) -> SubmitResult {
             SubmitResult::Refused { recorded_at, reason, site: None, effect },
         other => other,
     }
-}
-
-fn require_escrow_receipt_identity(database: DatabaseId, key: &[u8], receipt: &rtdb_database::transaction::OrderedReceipt) -> Outcome<()> {
-    if receipt.key.as_slice() != key || receipt.basis.database != database || receipt.basis.version() == Version(0) {
-        return Err(escrow_receipt_unknown());
-    }
-    Ok(())
 }
 
 /// The data ports of a writer call: each checks the call's scope before it drives the catalog attachment.
@@ -1578,7 +1468,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn holder_receipt_recovery_removes_private_capacity_evidence() {
+    fn holder_submit_omits_private_capacity_evidence() {
         let recorded_at = Some(proto::Cut { position: 11, ..Default::default() });
         let result = SubmitResult::Refused {
             recorded_at: recorded_at.clone(),
@@ -1601,26 +1491,6 @@ mod tests {
         assert_eq!(applied.cut, recorded_at);
         assert!(applied.took_alternative);
         assert!(applied.fit_denials.is_empty());
-    }
-
-    #[test]
-    fn escrow_recovery_refuses_a_substituted_receipt_identity() {
-        use rtdb_database::transaction::OrderedReceipt;
-        use rtdb_tx::transaction_api::settlement::Outcome;
-        use rtdb_value::coord::Cut;
-
-        let database = DatabaseId([1; 16]);
-        let key = [2; 32];
-        let mut receipt = OrderedReceipt {
-            key: key.to_vec(), basis: Cut::new(database.0, 3), system_time: Timestamp(4),
-            outcome: Outcome::Then, replayed: true, erasure: None, adapter: None,
-            extension: None, cancelled_deadlines: Vec::new(), not_after: None,
-        };
-        assert!(require_escrow_receipt_identity(database, &key, &receipt).is_ok());
-        assert_eq!(require_escrow_receipt_identity(database, &[3; 32], &receipt), Err(escrow_receipt_unknown()));
-        assert_eq!(require_escrow_receipt_identity(DatabaseId([4; 16]), &key, &receipt), Err(escrow_receipt_unknown()));
-        receipt.basis = Cut::new(database.0, 0);
-        assert_eq!(require_escrow_receipt_identity(database, &key, &receipt), Err(escrow_receipt_unknown()));
     }
 
     #[test]

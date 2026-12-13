@@ -4831,9 +4831,7 @@ service Data {
   rpc Place(PlaceRequest) returns (PlaceReply);
   rpc PlaceCensus(PlaceCensusRequest) returns (PlaceCensusReply);
   rpc Submit(stream SubmitRequest) returns (stream SubmitReply);
-  // Reads the authenticated holder's retained Redeem decision using the original
-  // Submit body, retry key and incarnation. This method never orders a mutation.
-  rpc RecoverEscrowReceipt(SubmitRequest) returns (SubmitReply);
+  // Retired RPC: RecoverEscrowReceipt.
   // Retired RPC: ReadEscrowCharge.
   rpc AdmitPublicationPart(AdmitPublicationPartRequest) returns (AdmitPublicationPartReply);
   rpc Publish(PublishRequest) returns (SubmitReply);
