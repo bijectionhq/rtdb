@@ -219,14 +219,12 @@ rule ReadTotal {
 -- An ordered typed write carries numeric source changes and the complete predecessor source image when bootstrapping a place.
 -- Replay uses the recorded numeric transition of the maintained projection even when an already loaded erasure mask hides its source payload.
 -- A retraction ends a source's live contribution but preserves the cuts at which its values could have been sampled.
--- Checkpoint reopen and place handoff retain those histories, and a restore clips them at its cap before reseeding the live image.
+-- Checkpoint reopen retains those histories, and a restore clips them at its cap before reseeding the live image.
 -- Older checkpoints have aggregate samples without source histories.
 -- The R51 numeric fold subtracts each erased contribution over the covered interval of original samples on the named axis.
 -- Underflow anywhere in that interval refuses the correction without publishing a partial change.
 -- The numeric fold shares the other partitions, folds the signed live transition at the erase cut, and persists the corrected sample values and original clocks.
 -- Owner correction evidence binds the database, ordered version, and clock of the erase and names the corrected projection and place.
--- A placed owner authors the complete-place correction from its routed share and pinned predecessor only when it holds the whole place at the granted cut.
--- A correction to an owner's partial carries its source transition alone, with an empty map of place label partitions (SHARD-v2 R57 §3.1, R51).
 -- The owner applies that transition to its own partial and owes the signed correction to the anchor for publication.
 -- Apply attaches the authenticated owner's section once and validates it against that share's erase subjects at the same timed cut.
 -- Source-backed evidence resolves exact retired versions against the predecessor and carries the ordinary source changes at each corrected place in the same cut.
@@ -237,7 +235,6 @@ rule ReadTotal {
 -- The evidence owns the complete signed statistics transition of its named projection and place, while signed postings still fold normally.
 -- A restore keeps the original clocks of surviving axis samples and records the new clock when it seeds the live image.
 -- Pre-clock checkpoints supply only the versions of their original samples.
--- A handoff carries the same place keys to its receiving owner.
 -- A replayed complete-place text transition requires a sole owner of its locality.
 -- A source-backed SQL erase folds the same version-local corrections, using the canonical SQL locality or retained exact row identity.
 -- The SQL exact fallback remains for aggregate-only checkpoints.
@@ -262,8 +259,7 @@ rule ReadTotal {
 -- Define can name the existing application fields that lie outside unit coverage for grouped carries.
 -- Only a fresh table generation may establish this declaration.
 -- Evolving definitions and stages use the committed declaration, and a redefine with a different declaration refuses.
--- Grouped carries use structural place visibility where governed and a total with no capacity bound, on a Home or a placed table.
--- On a placed table each owner holds the grouped residue of the places whose cells it owns: an owner settles a transfer once per (event, place), a handoff moves the residue of a place with its last cell (absorbed under the giver and Place version where the receiver holds other cells) together with the settle-once ledger, and a read or answer guard combines every owner's partial at one pinned cut before overflow applies.
+-- Grouped carries use structural place visibility where governed and a total with no capacity bound.
 -- An inherited mask's record carries each grouped row's payload-free group and coefficients, captured at its owner before the mask applies, and the owner of the row's cell at the record's cut settles it: into the erase residue while unexpired, into the expiry residue of an expiry-folding total once expired.
 -- The admitted carry has no row identifier, source version, filter payload or unit.
 -- An exact unit erase moves the current unexpired contribution to the signed erasure summary of the projection and logical place at the erase cut.
@@ -401,7 +397,6 @@ rule RankLearnedVectorsAtCut {
 rule FuseRankedSections {
     -- One projection window supplies text ranks and another supplies vector ranks.
     -- Each window uses the same pinned cut and selected places.
-    -- In a sharded read the selected place is bound to its owner at that cut, including for row hydration.
     -- Both windows use the read admission's erasure masks.
     -- Fusion adds the reciprocal ranks of shared row versions and returns the vector serving evidence for that cut.
     -- Equal scores are ordered by ascending place bytes, then id bytes within the place, then effective valid-time start.
@@ -530,7 +525,6 @@ rule RefuseStageHeld {
 
 rule RefuseDefineWhileBuilding {
     -- Coverage counts retained files, durable live segments and speculative writes at the decision basis.
-    -- A placed table uses the conjunction of every owner's section evidence at the pinned basis.
     -- Missing owner evidence refuses retryably.
     -- An evolving definition naming a new projection needs both a matching live stage and complete coverage.
     -- An IndexBuilding refusal exposes that coverage and writes no stage, definition or row.
@@ -570,7 +564,6 @@ rule DescribeStages {
 -- Each SQL claim selects signed ranges under the canonical place keys that its admitted partition serves.
 -- A ranked vector claim uses only the committed router and calibration for its selected place and generation.
 -- The SQL score corpus admits every selected place under one visibility partition budget.
--- Ranked SQL across shards uses the owners' pinned declarations, label statistics and routers.
 -- SQL side-index preparation takes an explicit owner and history-time lease and returns an applied receipt.
 -- SQL activation of a populated generation requires the live stage for the full declaration and coverage from every owner.
 -- Awaiting coverage leaves the stage, active definition and transaction effects unchanged.
@@ -606,15 +599,11 @@ rule DescribeStages {
 -- A SQL release checks every new projection's signed-section coverage at the same decision basis as its guards.
 -- An uncovered projection is staged for backfill without applying the release's other changes.
 -- The release remains retryable until coverage is complete, at which point its declaration and ordinary changes commit together.
--- A SQL declaration on a placed table stages as global metadata every owner folds.
 -- The registry stores one versioned typed definition encoding per table identity.
 -- The writer, maintenance planner and retained row lookup share its key and decoder.
 -- Each maintenance projection pass evaluates stage expiry once using its injected process clock.
 -- Activation requires complete section coverage and pinned admission of declarations, statistics and routers across all owners.
--- A placed SQL declaration activates when the signed sections cover it across all owners at the decision basis.
--- A scan of a placed table's SQL sections reads every captured owner under one pinned cut and refuses an owner whose pin is missing or expired.
 -- Each owner contributes only the places it owned at the cut, and an ordered SQL claim merges the owners' streams in index order.
--- Placed SQL BM25 admits epochs under one budget across all selected places.
 -- If epochs are ineligible, unavailable or over budget, including for patterns, historical windows, inspected reads and overlays, BM25 sums the exact signed corpus at the same captured cut.
 -- Lowering the system-time cap keeps that capture's owner pins.
 
@@ -641,9 +630,7 @@ rule UnstageOmittedIndexes {
 }
 
 rule SettleRouterPurge {
-    -- I3 and I8 require a retirement from every database the erase reached for every model named by the unit erase:
-    -- the issuer and each shard database, since a shard that ever held a place keeps the copy it held.
-    -- Only the current owner of a place stages or activates its generation, and the generations follow the place when it moves.
+    -- I3 and I8 require a retirement from the issuing database for every model named by the unit erase.
     -- The erase adds the model version to the ordinary erase subjects and taints the generation in the same commit.
     -- The model leaves the data pages and log under the ordinary erase audit and punctures.
     -- Every learned section of a tainted generation, including entries of surviving row versions, is removed by the page patch and masked from reads and new files.

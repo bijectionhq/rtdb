@@ -16,27 +16,22 @@
 -- MemoryDatabase Submit in rtdb-embedded uses rtdb-typed's publication premise over retained occupancy at the ordered predecessor.
 -- A place whose first surviving put is above the census cut fails the assertion, while another put at an already occupied place leaves it true.
 -- If the census evidence no longer names a retained incarnation, table generation or erase state, the writer refuses the witness as invalid.
--- At a placed database the deciding writer holds every owner at the ordered predecessor, owners that could create an absent place included, certifies that their cells tile the whole cell space there, and judges the premise once over their postings merged by cell custody.
 -- An R81 held census page witnesses only its passed range at that page's cut.
 -- Submit and Publish require the same live named hold enrollment and evaluate first surviving puts in that range at the ordered predecessor.
 -- New occupancy in an unpassed range is outside that witness's premise, and new occupancy in its passed range after the page cut fails the assertion.
 -- The caller may use the existing reservation on a conflicting range before re-reading and publishing its changes.
--- At a placed database the deciding writer judges that range witness once over every owner held at the ordered predecessor: each owner must still keep the same named hold, their cells must tile the whole cell space there, and their postings of the passed range merge by cell custody before first surviving puts are compared.
 -- R84 tenure claims in either arm use the ordered predecessor's register before any mutation in the batch.
 -- A claim requires enrollment for this writer open, a confirmation in this incarnation, and the exact nonzero value it names.
 -- A raise joins at the greater value and a sealed range dominates every slot of each lineage it contains.
 -- A repeated raise or seal keeps the recorded change position.
 -- R79 Exact Applied opens the original committed frame under its owner's Exact seal.
--- A cross-owner reply opens the coordinator's Xact at the following version and binds the transaction version and participants.
--- A placed acknowledgement without a covering authenticated owner roster remains provisional and raises no head watermark.
 -- A zero-query evidenced head read can refresh the roster and judge the retained acknowledgement.
 -- Only an authenticated contradictory owner row or segment range is an acknowledgement integrity contradiction.
--- Applied tag 14 carries the placed Exact opening as opaque bytes, with the original field number and payload bytes.
--- The placed verifier admits the opening against the certified version and signed coordinator frame.
+-- Applied tag 14 is reserved; a reply carrying the retired evidence arm is refused before advancing a client floor.
 -- Retained receipts preserve their extension bytes and the installed runtime checks the opening against the receipt basis.
 -- The selected record facts supply the boundary of the retained opening.
 -- A reader without those facts refuses a retained extension with RECORD_EXTENSION_UNSUPPORTED.
--- Replay and receipt reads require a strictly ordered participant set containing the coordinator and an opening version equal to the receipt basis.
+-- Receipt evidence opens the signed Home frame at the receipt basis.
 -- A database's selected runtime judges receipt ownership and the base route belongs to the single local owner.
 -- A copied decision rechecks the owner’s binding predecessor before staging, as classified by the installed receipt interpreter.
 -- Covering acknowledgements carry neither the frame nor the Xact opening.
@@ -186,7 +181,6 @@ rule CommitTransaction {
 }
 
 -- A complete row, count or group answer can carry an authenticated observation for an answer guard.
--- A placed read may issue that observation from the combined answer at its pinned cut.
 -- At ordering, every owner contributes its witness part at the same predecessor, and any required re-evaluation uses that cut.
 -- Ordering authenticates the observation against the retained cut and effective read scope.
 -- The signed dependency determines which observations can have changed, including expiry before the assigned time.
@@ -205,9 +199,7 @@ rule CommitTransaction {
 -- A continuation over several valid slices breaks tied ranks by valid start within the row key and replays after that logical slice.
 -- For an unindexed family, a flagged ranked observation re-enumerates its member places at the predecessor.
 -- Embedded ordering compares the same signed text, flat-vector and fused ranks as its serving reader.
--- In a database of shards, a flagged signed section or ranked observation replays over every owner of its places at the one pinned predecessor, each owner's signed entries and rows kept to the places it held there before any merge, so a replay across owners answers as at one log.
 -- An owner of a place absent from the pin, or an unindexed family across owners, is missing evidence: the guard refuses InvalidReadWitness, never unchanged.
--- A placed database records a signed-replay answer at issuance, its record divided across the owners the read pinned.
 -- An admitted staged text document may affect the corpus before the residual result filter.
 -- A newer put or delete covers the earlier slice even when the newer payload is outside the reader's scope.
 -- Re-evaluation uses the predecessor and the assigned time, and conflicts only when the logical answer differs.
@@ -236,7 +228,6 @@ rule CommitTransaction {
 -- Each carry names the original event's row iid, system time, transaction version, event ordinal and deadline, authenticated at the ordered predecessor.
 -- The owner of that row's cell settles the event once, including when a replacement ends it before a sweep.
 -- For an admitted projection with uncovered group or measure inputs, the carry retains the ordered group and exact signed coefficients of the predecessor event.
--- A receiver of the cell obtains an earlier owner's settled contributions only through the carry handoff.
 -- An ordered family erase resolution uses the exact versions it ends to perform the same transfer.
 -- Inherited mask evidence includes a selected source version ended by a whole-row or exact-version erase.
 -- A predicate proof compares an issuer's erase to its basis using the receiving history's reflected version.
@@ -260,8 +251,7 @@ rule CommitTransaction {
 -- RequireUnique names an ordered index tuple at one logical place in the selected arm.
 -- The tuple's key encodes its logical place and indexed values in order, as in an equality seek, before the posting's row identity and any valid-time suffix.
 -- Its signed predecessor count loses the old holders ended or replaced in the batch and gains matching live rows from the final overlay.
--- The count is admitted only alongside complete signed section coverage, tiled by all owners at the same predecessor for placed tables.
--- A tuple in a split logical place reads every current cell owner of that place, including the owner that receives the former holder at a handoff.
+-- The count is admitted only alongside complete signed section coverage at the same predecessor.
 -- A writer takeover still judges against the signed predecessor of the current placement.
 -- More than one final holder produces Duplicate with the table and index supplied by the submission and no holder details.
 -- An uncleared tuple domain produces ConstraintAboveWriter before reading holders.
@@ -272,7 +262,7 @@ rule CommitTransaction {
 -- A clear unique verdict selects the primary arm.
 -- Unavailable evidence or an invalid condition provides no verdict and refuses the submission.
 -- The resulting receipt identifies the arm that commits, and a refusal of the condition identifies the condition site.
--- A declared total's bound (SHARD-v2 R59, R45) uses signed per-operation changes at the deciding predecessor.
+-- A declared total's bound uses signed per-operation changes at the deciding predecessor.
 -- Every actual positive client debit names its exact group and one explicit disposition.
 -- The write grant authorizes OweDebt.
 -- A declared maximum is an integer from zero through Int64 maximum, inclusive.
@@ -312,11 +302,6 @@ rule CommitTransaction {
 -- A decision records its receipt anchor in the receipt row identity.
 -- Typed Submit checks the retained identity under its retry key before classifying a fresh decision's route.
 -- After the Home lookup, each owner seeks only the range for that retry key in the receipt rows.
--- A placed receipt follows its recorded anchor when the range moves.
--- A pending merge reads the giver until Home composes the moved cells.
--- A receipt decided before the first Place remains at its Home identity across that Place.
--- A placed cross-owner receipt identifies its coordinator and participant set for opening the decision frame.
--- When that coordinator's frame is unavailable, the original Xact evidence is unavailable even if a different stream holds the receipt's version.
 -- Receipt retries bind the admitted token and, for Publish, the admitted assertion and exact manifest that determine it.
 -- A writer the bound is above is never refused on fit: its debit commits, taking what is free and owing the rest as the parent's debt, and no fit or full bit reaches it.
 -- A debt lapses the lease of every block at its cut, so a refund's headroom is spent only once re-lent, and the lend pays the debt first: a later cleared spend is refused until the bounded quantity is back under the maximum, as after a lowering.
@@ -498,25 +483,13 @@ rule FailSessionTransaction {
 -- at its head before it applies the record, so every replica holds the same entries.
 -- A table defined anew starts a generation whose sections hold every version put since, so every index is sought;
 -- dropping the table leaves its sections unread, and an evolving definition that removes an index stops reading it.
--- A table defined with place_by is placed across the owners of a sharded database by the place its keys carry (SHARD-v2):
--- its definition declares the one catalog placement SQL PLACE BY declares, PlaceBy over the key's _place component (presence-only: place_by names no column), for the table and for
--- each of its index tables, and every row and index entry of it lies at the place its key names. A table defined without
--- place_by stays at Home, unplaced, as every table was before placement.
--- A typed submission over placed tables is coordinated by the owner of its anchor, the least place it writes that is not
--- Home, and the owners of the other places it writes are the participants of a cross-shard transaction (SHARD-v2 §4):
--- it is decided through the typed judge at the granted time over the reads of every owner at the version below its own,
--- and every refusal of that decision (Expired, ProtectedRowUnreadable, Erased) ends in a Refuse every participant copies.
--- A definition, a drop or a named global with remote placed effects has a Home-coordinated Xact and a Home receipt (R114).
--- The global and each owner's effects fold at the one decision version.
--- Erase by unit scopes from first placement, with its copies written where their source rows lie (SHARD-v2 §5.1, R33).
--- An unscoped erase still refuses if it discovers a hold copy at another owner.
--- A read of a placed table at N > 1 reads every owner at one pinned cut, at the cut's one system time, and keeps from each owner only the places it owned at the cut, before anything merges.
--- A total takes each owner's wide partial, combines them exactly, and applies its overflow policy once, to the combination.
--- An ordered or spatial read merges the owners' sections in the index's own order, and its cursor binds the state of every owner it read.
--- The typed change feed of a placed table merges its owners' touches by version into one line, each version once, bounded by the version every shard is complete through, with the placement changes of the window beside them; its cursor is a version only.
+-- A table defined with place_by stores rows and indexes at the logical place carried by their keys.
+-- Its definition uses the same catalog placement SQL PLACE BY declares, PlaceBy over the key's _place component.
+-- The presence-only place_by names no column; the key selects the place for the table and each index.
+-- A table defined without place_by stores its keys at Home.
 -- Typed tables are served by the gRPC service rtdb.data.v1.Data on the pool's one listener, routed by path.
 -- R87 R91: Place on a typed base-row storage key derives its cell from the same placer the writer uses.
--- The response uses one captured catalog to answer the cell and an advisory owner hint, including for a key the writer has never seen.
+-- The response uses one captured catalog to answer the cell, including for a key the writer has never seen.
 -- A write or guard still checks ownership at its own ordered cut.
 -- A database request names its database's current name, and the writer epoch it is bound to, in typed request fields.
 -- A Submit call is one session: its first request binds the session's database and writer epoch, and a later request
@@ -544,7 +517,6 @@ value TypedPredicate {
     -- Absent selects at the ordered predecessor and evaluates the data residual at the assigned commit time.
     -- Unchanged selects at its retained basis and requires both the registry intervals and the selected data predicate to stay unchanged.
     -- The absence of admitted destinations produces an empty data dependency.
-    -- A placed assertion requires the common cut and evidence of the owners of its registry and data cells.
     table: String
     places: Set<String>
     families: Set<String>
@@ -631,7 +603,6 @@ entity TypedSubmit {
 -- Data.Abandon acknowledges the released stock for the exact manifest.
 -- Hosted single-log part admission accepts protected payloads under their staged allocation keys.
 -- Hosted part admission refuses a part that itself carries an erase.
--- Owners in the shard plane require ordered staged-key custody before admitting protected parts.
 
 entity TypedSubmitSession {
     -- The database name and writer epoch the session's first request named.
@@ -720,7 +691,6 @@ rule RefuseWriteExpiredAtItsCommit {
 }
 
 rule RefuseDeadlineOnAbsentRow {
-    -- In a placed table, a deadline edit routes to its row's owner even when the submit contains only deadline edits.
     -- A set or a move arms a row deadline only on a row present at the batch's commit time: live then in the batch's
     -- own overlay (Row::live_at), so a row the batch puts or adds to counts, and one never put, one the batch removes
     -- in any order, or one expired at the commit does not.
@@ -734,7 +704,7 @@ rule RefuseDeadlineOnAbsentRow {
 
 -- A set or move can name its deadline as the assigned commit time plus a signed microsecond offset, saturating as for a put's commit term.
 -- The canonical request, including a staged part, carries the offset to ordering.
--- The shared Submit judge resolves it only for the selected arm, after the append time is assigned at N = 1 or fixed by the grant at N > 1.
+-- The shared Submit judge resolves it only for the selected arm, after the append time is assigned.
 -- A negative resulting instant is refused as an invalid row deadline.
 -- A relative move guards the same existing event as an absolute move.
 -- The receipt records the absolute arming, which each owner uses when settling its slots.
@@ -746,11 +716,6 @@ rule RefuseDeadlineOnAbsentRow {
 
 rule RecordDeadlinesCancelledByRowRemoval {
     -- See control-plane.NoDeadlineOutlivesItsRow.
-    -- An owner-scoped duty (R63) is enrolled by one guarded submit at custody, writing its wake row, opaque payload row and wake deadline.
-    -- Both rows name the same owner place and distinct keys of one dedicated placed table, with a fresh opaque duty id.
-    -- Its wake has no payload, erasure units or expiry, and its payload row carries every applicable source erasure unit and has no deadline.
-    -- A collector completes the duty and its durable effects in one guarded submit at custody, deleting both rows.
-    -- The guard depends on the wake observed at an admitted cut, so concurrent completions of that wake can apply at most once.
     -- A selected typed mutation that deletes a row, erases its visible version or drops its table cancels every prior slot of each affected row, including fired, unclaimed slots.
     -- A valid-time tombstone is a deadline removal only when it covers the batch's assigned commit instant.
     -- A remove followed by a recreation ends the prior row's slots before the batch's own deadline edits arm any new ones.
@@ -935,8 +900,6 @@ rule RefuseIncompatibleDefinition {
 -- R73: Data Submit carries enrollment, withdrawal and a guarded cursor advance as selected-branch reaction edits.
 -- Part admission holds reaction edits as bytes.
 -- At one owner, Publish joins those edits and its terminal edits into the same selected-branch decision as inline Submit.
--- Across owners, part admission requires a durable deadline index, and Publish requires unrestricted read authority over the joined edits.
--- Across owners, Publish settles its manifest and the joined edits in one Xact whose participants include every custody owner.
 -- The embedded decision uses the same reaction registry and slot transitions and publishes them with its rows and receipt.
 -- The enrollment receipt names the inclusive start version for matching changes, including changes in the enrollment commit.
 -- The owner applies the selected branch's enrollments and withdrawals before matching its resolved row changes.
@@ -944,8 +907,6 @@ rule RefuseIncompatibleDefinition {
 -- R74: Repartition is available only in the selected Publish or PublishPages arm and is that arm's sole reaction edit for its enrollment.
 -- The assembled manifest and terminal intent bind the command, expected generation, desired count and witnessed guard.
 -- A prospective disposition does not move the layout while a part is staged or a branch is refused.
--- Both input arms refuse placed multi-lane enrollment or repartition before staging or ordinary judgment.
--- Place and placed fork refuse inherited counts above one without publishing the placement or birth.
 -- The common witnessed guard compares the observed layout to the ordered predecessor even when the publication keeps the same count.
 -- A stale layout witness refuses AssertFailed with its common-guard ordinal.
 -- A changed declared reaction key is Incorrect(KeyColumnChanged), before effects or postings, including changes to untouched predecessor slices.
@@ -956,7 +917,7 @@ rule RefuseIncompatibleDefinition {
 -- R87 R94: an optional common guard names a definition version or a named global's Home generation.
 -- The deciding writer resolves the guard at the ordered predecessor of its own decision.
 -- A stale or absent generation refuses GlobalChanged before staging a record.
--- GlobalChanged carries the zero-based ordinal in the assembled common guard sequence, including placed Submit and Publish.
+-- GlobalChanged carries the zero-based ordinal in the assembled common guard sequence.
 -- Submit orders ordinary guards before expect_global.
 -- Publish uses the order of its manifest parts followed by its terminal part, applying that same rule within each part.
 -- The PostgreSQL wire protocol reports GlobalChanged as SQLSTATE 55000, object_not_in_prerequisite_state.
@@ -967,8 +928,7 @@ rule RefuseIncompatibleDefinition {
 -- A subscription from the applied head first acknowledges that cut.
 -- A cursor from an old incarnation or below the retained floor refuses and requires a fresh open.
 -- Only unrestricted readers can subscribe.
--- Home delivery is driven by the serving Home's applied progress at every shard count.
--- At N > 1 a committed R114 global contributes at the Xact's decision version.
+-- Home delivery follows the serving log's applied progress.
 -- A successor Home resumes the same cursor in the same incarnation.
 -- A staged SetGlobal must belong to a Home part and Stage does not install it.
 -- Publish installs selected Home globals, selected rows, and its receipt at the same version under the ordinary SetGlobal authority.
@@ -1000,3 +960,31 @@ rule RefuseIncompatibleDefinition {
 -- It retires one counter, re-arms its immutable amount, or parks the amount with a cause.
 -- A failed settlement leaves its counter discoverable and does not change any other counter.
 -- Retained revisions rewind with restore and retired histories expire with the retained history floor.
+
+-- The named-global subscription reads the aligned applied stream, carrying its version and incarnation.
+-- Restoring removes named generations above the surviving cut and changes the cursor incarnation at the marker.
+-- The aligned publication exposes the applied version and its generation history in one immutable value.
+-- A declared row bound keeps the parent's max, free and debt and the Home block's spent and headroom.
+-- The committed bounded row change and the matching change to the bound's rows land in one decision.
+-- Lowering max records debt and never retroactively refuses committed spent quantity.
+-- A bound uses its recorded parent identifier and ends with the definition that declares it.
+-- An empty account is deleted.
+-- An inherited root carrying the retired unplaced bound-parent layout refuses as unsupported.
+-- The minting prefix uses the declared row's logical cell.
+
+entity BoundRowsAtCut {
+    cut: history/Cut
+    max: Integer
+    free: Integer
+    debt: Integer
+    spent: Integer
+    headroom: Integer
+    delta: Integer
+    refused: Boolean
+}
+
+invariant ABoundHeldInRowsConservesAndRefusesExactly {
+    for bound in BoundRowsAtCut:
+        bound.spent + bound.headroom + bound.free = bound.max + bound.debt
+        bound.refused implies bound.spent + bound.delta > bound.max
+}

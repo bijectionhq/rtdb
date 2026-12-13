@@ -175,7 +175,7 @@ guarantee DefiniteOutcome {
     -- An anomaly's code and message are diagnostic, and its context only fills the typed answer's payload: neither chooses a decision.
     -- Only an anomaly's kind crosses a process or is persisted: rtdb.error.v1 carries no code (field 2 is reserved), and an anomaly decoded from it, from the cell peer protocol, from a stored receipt or recorded refusal, or from any serde carriage holds its kind's own code, rtdb.error/<family>-<leaf> (a route's or an overload dimension's own code for those kinds).
     -- Any code text RTDB writes to a carriage or to pgwire's anomaly code field is that kind's own name; an older record's code text is never read back.
-    -- A decision that may read a refusal from another process reads its leaf: a shard reads home's ShardStale, ShardLate and ShardAnchorElsewhere, and a register disposal reads a control replica's NotOwner, so each decides the same in process and across a network.
+    -- A decision that can read a refusal from another process reads its leaf, as when a register disposal reads a control replica's NotOwner.
     for s in SystemState:
         s.every_outcome_states_apply_status
 }
@@ -201,7 +201,7 @@ guarantee ExactLineage {
 }
 
 guarantee LocationTransparency {
-    -- Pool moves, node restarts, follower attachment and shard placement preserve database identity, cut semantics, continuation validity and census continuity.
+    -- Pool moves, node restarts and follower attachment preserve database identity, cut semantics, continuation validity and census continuity.
     for s in SystemState:
         s.store_env.conditional_cas_atomic and s.log_env.prefix_durable
             implies s.location_transparent
@@ -227,4 +227,4 @@ guarantee BoundedResources {
 }
 
 -- The default database name and configured single-root account name are rtdb.
--- A placed Flight SQL session binds its database through the x-rtdb-database request header.
+-- A Flight SQL session binds its database through the x-rtdb-database request header.

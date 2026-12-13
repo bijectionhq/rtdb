@@ -1,10 +1,9 @@
 -- allium: 3
--- R79 evidenced zero-query head reads also open the judge's owner rows, segment index and tenures for Exact acknowledgements.
+-- An evidenced read opens the Exact frame at the admitted aligned cut.
 -- Read subsystem: capture, basis, visibility (Snapshot, visible, names), continuations,
 -- readiness verdicts, CandidatesNarrowResolution, Undone reads, typed-table reads and feed, read consistency and
 -- followed reads at a min cut or an exact position,
--- completeness across shards, and the read surface (CapturedRead, QueryContinuation, QueryClaim).
--- The sharded read law (owner-scoped waits, cut certificates) is specified in shard.allium.
+-- and the read surface (CapturedRead, QueryContinuation, QueryClaim).
 -- Row identities derived in a read use the captured table name, placement class and recorded lineage.
 -- Names no RTDB.Query item; RTDB.Query imports RTDB.Read.Snapshot, visible and names (X2'(d')).
 -- SQL query settings belong to a statement query and apply throughout its nested queries, subject to explicit table extents.
@@ -29,23 +28,20 @@
 -- ReadFences under Read observes one committed head and returns its incarnation, sealed ranges and current confirmations in the selected namespace.
 -- Point entries are named with their last-change version and page in ascending key order strictly after the cursor.
 -- The stamp floor and highest retained stamp come from the same head as the point entries.
--- Data.Place opens a cell and an advisory owner from the catalog without reading the addressed row.
+-- Data.Place opens a cell and its unit prefix from one catalog capture without reading the addressed row.
 -- For an exact sys.unit_bindings key, a Write grant on its logical place admits this address lookup.
 -- Other placement requests require the ordinary database Read admission.
 -- R77 PlaceCensus admits one typed table under its writer's epoch and authority over every row of that table.
 -- An initial page selects the confirmed head or a retained exact cut, and a continuation binds the database, table, authority, incarnation, retained inventory and that same cut.
 -- Each page returns distinct occupied places in ascending byte order, starting strictly after the last place in the continuation.
--- An unplaced hosted page merges sorted occupancy runs with at most its limit plus one distinct place in the frontier.
+-- A hosted page merges sorted occupancy runs with at most its limit plus one distinct place in the frontier.
 -- Exhausting the frontier in one run still requires coverage from every remaining run.
 -- A change to the captured inventory or lineage mask requires a fresh census.
 -- The final page mints the whole selection's publication witness under the derived read-token key, even for an empty selection.
 -- Hosted and embedded Data serving share capture and plaintext delivery admission.
 -- rtdb-embedded supplies MemoryDatabase's retained state and admitted reader scope to the shared typed paging and token evidence logic.
 -- A fork's census covers inherited puts through the fork cut under its inheritance filter and its own puts through the census cut.
--- At a placed database the census pins every owner of the database at one cut, whose cells must tile the whole cell space by each owner's own pinned map, or the census refuses incomplete.
--- The census page carries the R123 cover observed in the retained occupancy read, including the Home and pinned-owner registers and their admitted masks.
--- Each owner contributes only the postings of the cells it owns at the cut, and one place's postings at several owners merge into one extent whose first surviving put is the earliest of any owner's.
--- A placed continuation and witness also bind every owner's cells at the cut, its retained files, the committed family mask's closed units and each owner's erases at or below the cut.
+-- The census page carries the maximum cover observed across the retained Home register and the admitted mask.
 -- R81 PlaceCensus with pin_id binds the caller's live R76 named feed pin, including its original enrollment and lower version H.
 -- A renewal preserves the enrollment, and release, lapse or replacement invalidates its continuations and range witnesses.
 -- A held traversal opens at the head or at a retained cut at or above H, and each continuation captures the confirmed head at or above the prior page cut.
@@ -56,7 +52,6 @@
 -- A continuation binds the table generation, incarnation, authority, hold enrollment, erase state and prior frontier, and a flush or compaction does not invalidate it.
 -- Each page emits a witness of its own interval, including a final page with zero places.
 -- Readers can release each page's results after consumption, and the census carries no result set or pinned snapshot between calls.
--- At a placed database each held page pins a fresh census cut at which every owner's own durable head keeps the named hold exactly as home recorded it, or the page refuses incomplete.
 -- Each owner's admitted runs are visited one at a time, filtered to the cells that owner holds at the page's cut, and merged into the one bounded page frontier; the cursor binds no owner's file inventory.
 
 use "./history.allium" as history
@@ -154,7 +149,6 @@ entity ReadSession {
     sealed_mine: Boolean
     readiness: Readiness
     current_read: CapturedRead?
-    -- SHARD-v1: shard reader checks current shard epoch at the read's version.
     shard_epoch_current: Boolean
 
     invariant TrackedReadAlwaysCarriesClaim {
@@ -193,7 +187,6 @@ entity TypedRead {
     -- The primary path records erasure subjects from admitted page inputs without a second data seek.
     -- A Rows page with an unresolved continuation has no answer witness.
     -- Live row histories check the header allowance before collecting candidates for a key.
-    -- A placed primary range is read at every owner of its cells under the read's one pinned cut, each owner seeking its own bounded window with a page allowance of its own.
     -- The page takes the owners' merged keys only up to the least frontier of an owner whose window stopped early, at most the window, so no trailing owner's key sorts before a returned one.
     -- Each merged key is read from every owner that returned it, keeping the versions that owner owned at the cut.
     -- A query is sought at its places alone: every row at each place, or the rows named by an ordered index's entries at the cut.
@@ -307,21 +300,13 @@ entity TypedRead {
     -- Its erasure premise names the unit digests and opaque version identities of admitted data and registry inputs.
     -- A closed unit or erased version invalidates the premise only if it intersects these dependencies.
     -- Hosted guards and live registrations check the premise under the current admitted family mask before replay.
-    -- Across owners, home holds the authenticated manifest and each pinned owner holds an extent of the dependency record at the same cut.
-    -- A read served entirely by home's log uses that log's custody even when other tables in the database have been placed.
-    -- The manifest names the database each extent was written to, so an extent stays found after its owner moves.
-    -- Before a retired owner database is disposed of, home adopts its extents under the same address; redemption reads an extent where the manifest names it or else from home, and the adopted copy lapses with home's floor and leaves with its manifest.
-    -- Each extent is framed as a part, so no extent is ever read as a whole record or judged alone.
-    -- Redemption joins every named extent under the authoritative floor and checks the record's own erasure premise against every current owner's committed masks.
-    -- A missing extent or an erase intersecting the premise refuses the entire handle as InvalidReadWitness; an unrelated erase leaves it redeemable.
+    -- A missing record or an erase intersecting its premise refuses the handle as InvalidReadWitness; an unrelated erase leaves it redeemable.
     -- The guard refuses a lapsed handle as InvalidReadWitness and preserves answer equality after re-evaluation.
     -- Collection releases held records below the authoritative floor.
     -- A restore retires prior-incarnation records.
     -- A family erase retires the single-log held records intersecting the erase under its purge work.
-    -- A placed Publish opens its answer guards at rest through home's custody, judging the record's premise against every owner head and the authoritative floor.
-    -- A reader without seated writer custody refuses a placed held-answer manifest as InvalidReadWitness.
+    -- Readers, including hosted followers, refuse a retired placed held-answer manifest as InvalidReadWitness.
     -- A follower can still redeem a whole record held by one log.
-    -- The family erase judges each placed record whole through its manifest and retires only an intersecting record, the manifest first and then every extent it names.
     -- The recorded answer compares its digest after a candidate change and retains the signed ranges and clocks of the observation.
     -- The summary inputs used to update live counts, groups and totals are absent from the recorded answer dependency.
     -- Projection, visibility and erase invalidations require a new read.
@@ -337,12 +322,10 @@ entity TypedRead {
     -- A bitemporal membership index uses its selector's valid selection, or the admitted cut's valid instant when omitted.
     -- The union admits each destination once before applying one residual, ranking, pagination or aggregation.
     -- The membership table's reader scope applies independently of the data table's scope.
-    -- For a placed read, the registry and its nominated data owners are held at the admitted frame position and line time.
-    -- Owner discovery admits the registry rows under the reader's registry scope at each discovery owner's admitted head before any grant nominates a destination, so a hidden grant opens no owner.
+    -- The registry rows are admitted under the reader's registry scope at the same retained cut as the data read.
     -- R123 discovery records each registry owner's identity and admitted dependency before opening its posting section.
     -- A refusal returns the examined registry owners and their dependencies, including the owner whose section refused, and joins them into its cover.
     -- An empty result still holds the registry owners until answer projection.
-    -- Each owner contributes signed sections and row versions only for the cells it owns at the frame.
     -- The operand names a Binary or Id column in the ordered index whose value names a logical place in the family.
     -- A null, empty, oversized or out-of-family destination admits no member.
     -- The explicit place limit does not bound the number of admitted members.
@@ -363,14 +346,6 @@ entity TypedRead {
     -- In the embedded engine an answer holds only digests of the units in its admitted dependency and purges the hold when one of those units is erased.
     -- For each owner part, the data places and each registry place are admitted under their respective table routes at the common judging cut.
     -- If the registry place spans several owners, each part attributes a changed member row to the owner of its cell.
-    -- The ordered guard judges those owner parts together at its predecessor, with the signed changes grouped by version before the unchanged matcher runs.
-    -- A membership change in any selector conflicts with a witnessed guard and wakes a witnessed interest, even when the union of destinations stays equal or no data row changed.
-    -- A registry edit outside every selected interval, family or valid window does not invalidate the membership dependency.
-    -- A placed membership witness is redeemed at the certified line cut.
-    -- A witness naming a dynamic place family pins every owner of the family window and every membership group owner at one certified version and line time.
-    -- For a placed union witness, every registry and selector discovery stays pinned until the combined owner cut is pinned and checked held at the certified line cut.
-    -- A witness feed observes registry-owner progress even when its row cursor has not advanced.
-    -- A data change at a family place outside the admitted membership has no effect on that witness.
     -- For epoch-scored text the matcher evaluates the signed candidate ranges and the authenticated epoch changes independently.
     -- An exact-corpus text witness centers its stability box from the admitted corpus and candidate order, even when no row matches.
     -- A ranked continuation binds the ordering position to the same query and overlay and pins the exact retained cut before routing.
@@ -419,8 +394,8 @@ entity TypedRead {
     -- A scoped reader sees a copy only when its admitted read labels include the copy's hold ID.
     -- The copy's place determines routing.
     -- These postings are carried with the held copy at the source row's owner.
-    -- Every index entry of a held copy lies with it at the source row's cell, and every handoff, share and replay keeps them at one owner.
-    -- A held copy written before its record wrote source-unit postings has none, and a handoff derives none for it.
+    -- Every index entry of a held copy uses the same logical cell as its source row.
+    -- An older held copy from before source-unit postings has none.
     -- Closing a stored attachment masks the held version at read admission.
     -- A generation closed in the decision that made the copy is present in the canonical image alone.
     -- R42 and R66 answer records that depend on held images bind their stored attachments under the hold ID visibility rule.
@@ -559,7 +534,7 @@ entity SealedSnapshotRead {
 -- For live, replicated and sealed typed reads, report_work adds one QueryWork per query in request order.
 -- PendingRowDues applies the captured row declaration and label to the winning image under the admitted erasure mask before selecting visible page entries for a restricted reader.
 -- PendingRowDues still checks masked row liveness at HOME for an unrestricted reader.
--- Unrestricted visibility requires no label or declaration check, and a shard custodian can supply its due without an owner row image.
+-- Unrestricted visibility requires no label or declaration check. A due need not include its row image.
 -- The restricted reader receives neither hidden due addresses nor raw history progress.
 -- Only disclosed due positions advance the sealed continuation and watermark.
 -- ReactionDebt uses the same database and visibility admission and refuses a restricted scope before opening the slot root.
@@ -632,7 +607,6 @@ entity KeyedReactionLayout {
     -- Each lane's revision starts at the generation and changes only at an advance.
     -- LookupReactionLayout requires the enroller and unrestricted read authority and opens the by-ID layout even before any matching posting.
     -- Its sealed witness binds the database, incarnation, principal, unrestricted scope, enrollment, cut and layout.
-    -- A placed database admits only count one and has no layout witness or repartition.
     generation: Integer
     count: Integer
 }
@@ -640,7 +614,6 @@ entity KeyedReactionLayout {
 entity KeyedReactionFiring {
     -- A keyed address binds table, enrollment, generation, canonical lane start and exact place within its database.
     -- Exact lookup authenticates one pending UUID and the current layout and progress at the same deadline root.
-    -- Every certified placed custodian agrees on the full-domain lane, and exactly one holds its pending UUID.
     -- An old address cannot open a current firing even while the old event remains physically pending.
     -- One old wake converts at its exact place against the latest committed layout.
     -- Each current lane seeks the newest posting after each window's own frontier, then takes the newest qualifying posting for that lane.
@@ -675,7 +648,7 @@ entity TypedFeedPage {
     -- A time floor includes every version at that timestamp unless a positional raise excludes it.
     -- Retained-history projection starts at the boundary's writer receipt before materializing its images.
     -- A keyed owner projection opens point histories for the admitted lane receipts, with each constituent window sought at its own frontier.
-    -- A never-placed hosted history admits the keyed owner window on its applied line under the current family mask, floor and restore bounds.
+    -- Hosted history admits the keyed owner window on its applied line under the current family mask, floor and restore bounds.
     -- Each posting seek starts at its exclusive constituent frontier or the later transport resume, preserving the transport's inclusive receipt when it is later.
     -- A hosted lane cursor orders a whole commit after every signed receipt in that commit.
     -- The owner stops at the last examined receipt when a further matching receipt would exceed its page allowance.
@@ -688,22 +661,16 @@ entity TypedFeedPage {
     -- The ordinary point-image and mask projection applies at each selected receipt.
     -- Marker admission uses the receipt's existing visibility evidence and never exposes the row's IID.
     -- The boundary receipt stays eligible there because higher interest ids can still need that same event.
-    -- For a positioned placed feed, each signed owner page bounds the candidate window inside its final commit.
-    -- Narrowing a hash-ranged feed uses the selected windows clipped from the authenticated tiling.
-    -- A placed feed reads each row touch from its original cell owner or, once that owner retires and its history is carried, from the cell's current owner at the touch's original position.
-    -- A position inside the page can use a signed address adopted after the page's upper bound.
-    -- The merged page uses the earliest incomplete receipt across owners, tables and scopes.
     -- When there is no event to deliver at a partial frontier, the hosted feed resumes internally.
     -- A public intra-commit cursor always names the last delivered event and interest.
     -- Event pages preserve writer order and deliver erasure markers before their replacement images.
     -- For an erase with a recorded version, range replacement images and visibility use the erasing version, including at a time shared with later writes.
-    -- A live typed feed in a fork family retains its admitted ancestor mask across pages and idle waits, including when its tables are placed.
+    -- A live typed feed in a fork family retains its admitted ancestor mask across pages and idle waits.
     -- A put masked directly by a closed attachment covers its original valid-time slice with an erased image, whether it comes from live memory, a flushed page or a compacted page.
     -- On a governed table, a reader without table-wide row authority sees both fresh and persisted redactions as ordinary deletes over their original valid-time slices.
     -- This projection applies before SQL scan and as-of resolution, point histories, ordered history resolution and feed image or marker selection.
     -- Label-restricted SQL point lookups take the visibility-aware primary scan, and the header-only fast path also defers to the primary scan when applying the mask requires stored attachments.
     -- A restricted feed predecessor covers its redacted slice without returning an image or turning the following delete into an erased address.
-    -- Each owner of a placed page uses the shared closure, and delivery rechecks it after the owners' pages have been merged.
     -- An ancestor mask advance ends a live stream with incomplete history before a local apply or owner resolution is required.
     -- A historical event with an admitted address retains its receipt when an erase replaces its images with an address-only event.
     -- After the interest's place and visibility checks, an erased address contains only the table and writer receipt.
@@ -713,8 +680,6 @@ entity TypedFeedPage {
     -- When the erased family mask covers a replaced image, a reader with table-wide row authority gets an address-only delete under R61 marker admission, on both whole-commit and event pages.
     -- The range and keyed readers take predecessors from the row history already loaded for the delete's receipt.
     -- The public capability typed.delete-before-image advertises this behavior for locally retained predecessors.
-    -- For a placed delete, the original receipt and predecessor version bind their respective cell owners against the placement trail.
-    -- Adopted history carries the former owner's predecessor and preserves its original writer address where retained.
     -- R18 uses the predecessor's recorded version and R52 uses the current committed family mask.
     -- The writer signs address slots with the same event identities as the corresponding images.
     -- When no key survives, whole-commit pages can use a signed address slot under the same interest admission as an event page.
@@ -897,7 +862,7 @@ entity TypedChangeFeed {
 
 entity IndexedSealedChangesWindow {
     -- SealedChanges admits indexed PlaceSet and PlaceSetUnion selections at its retained complete cursor under the request's scope.
-    -- The terminal seal requires a Cold root whose cells, streams and shard histories are all held by home (SHARD-v2 §2, R46).
+    -- The terminal seal requires a Cold root whose complete retained history is held on Home's log.
     -- The indexed read certifies that property again before opening registry history.
     -- The hosted and embedded windows compare the same ordered, scoped, erasure-masked membership projections at every complete cut, for at most 64 further positions per window.
     -- Each selector contributes its admitted ordered member stream before destinations are deduplicated across the union.
@@ -1038,7 +1003,6 @@ entity FollowedRead {
     -- A replica without the live floor source cannot admit the read; a granted capture uses the member's current durable masks.
     -- The typed answer's delivery grant rechecks that its captured family closure is still current.
     -- Unsharded change pages take the same mask before reading their history and recheck it before delivery.
-    -- Across shards every owner part, fresh, pinned, ranked, witnessed, certified or followed, reads under the committed family mask and the owner's own folded erases, with no wait on a resolution (SHARD-v2 R52).
     -- A put masked solely by a closed attachment retains its valid-time tombstone and can contribute an admitted receipt-only change slot.
     -- A live unsharded typed feed holds the inherited masks it observed before its first page.
     -- A committed inherited mask absent from that admission ends the stream with IncompleteHistory so the caller can rebuild its view from a fresh read.
@@ -1102,7 +1066,7 @@ entity FollowedRead {
 
 rule CaptureReadAtCut {
     -- Capturing a read refuses any cut strictly inside (cap, marker) of an in-place restore with Undone{marker, cap},
-    -- requires the cut at or above restorable_floor and complete across shards, and attaches QueryClaim when tracked.
+    -- requires the cut at or above restorable_floor and covered by the retained log, and attaches QueryClaim when tracked.
     when: ReadCaptured(session, target_cut, statement_instant, tracked, footprint, key_gen, census_ver, census_digest)
     requires: target_cut.value >= session.snapshot.restorable_floor.value
         and session.snapshot.complete_shards
@@ -1297,38 +1261,80 @@ surface ReadSurface {
 -- Legal-hold copies and their erasure attachments have their own lifecycle.
 
 
-entity OnDemandMark {
-    -- R79 §3.6: epoch-free principals share the certification rounds of one database.
-    -- A placed head read takes its cut from home.
-    -- Home appends no Mark when its newest durable Mark already covers the requested cut.
-    epoch_free: Boolean
-    rounds_held_by_principal: Integer
-    requested_version: Integer
-    durable_mark_through: Integer
-    appended_mark: Boolean
-
-    invariant AtMostOneEpochFreeRound {
-        epoch_free implies rounds_held_by_principal <= 1
-    }
-
-    invariant CoveredReadAppendsNothing {
-        requested_version <= durable_mark_through implies not appended_mark
-    }
-}
-
 -- Data.ReadGlobalGenerations admits unrestricted database read authority at the serving writer.
 -- It selects one committed cut, either the confirmed head or the exact retained cut named by the caller.
 -- Every named record returns its generation from the fold at that cut, or absence if undefined there.
--- A placed cut reads the retained Home register at that version under the admitted pin.
+-- A retained cut reads the Home register at that version.
 -- The reply binds the database incarnation at the cut and includes the ordinary authenticated cut evidence.
 -- A capability reply's pool seal authenticates the records, generations, exact cut, incarnation and cut evidence together.
 
 -- D5 evidence carries the maximum admitted custody-sequencer version, including observed zero.
 -- No examined input gives no observation.
--- The critical placed arm is admitted by the installed extension.
+-- The critical placed dependency arm refuses typed before any client floor changes.
 -- Clients refuse an unsupported critical placed dependency before exposing a witness invalidation, place census, family member page, owner counter page or refusal to the caller.
 -- This includes refusal details carried by gRPC status and each examined registry owner within a refusal.
--- Registry-owner observations require the critical placed arm.
--- The evidence arm agrees with the cut opening, including on an aligned owner of a placed database.
--- A relay with a placed contribution returns placed evidence for its combined observation.
 -- Refusals include each examined registry owner and the observation accumulated before refusal.
+
+-- A requested single-log evidence reply carries an opened Exact Home frame.
+-- The Exact opening tag and bytes are unchanged.
+-- The strict scan proves its completed window under the pool's signed bindings to the exact cut and original query.
+-- A resumed strict scan keeps its authenticated window and cursor on the Home line.
+-- A family member page fixes its ceiling and evaluates the caller's signed delegation and the member audience, catalog and labels before reading at that cut.
+-- Base owner evidence joins the retained register at its certified cut with the current admitted family mask.
+-- The reader observes the examined dependency before releasing either a page or a refusal.
+-- Data capabilities advertise units.home-prefix with both of its minting fields.
+-- Capabilities.home_unit_prefix supplies the standalone Home prefix.
+-- PlaceReply.unit_prefix is derived from the same declared cell that supplies PlaceReply.cell.
+-- Numeric zero and the all-ones value remain numeric cell coordinates.
+
+-- A single Home tile at epoch zero covers the whole cell space.
+-- An owner scope contains one table and one cell window.
+-- A conflicting owner hint keeps the existing typed Moved refusal.
+-- The durable Home head bounds a complete page and an Exact Home frame authenticates the selected cut.
+-- A retained time witness lies at or below the page cut, after its applicable incarnation marker and outside undone intervals.
+-- A sealed idle Beacon may supply time when the applied prefix and a checkpoint cover it.
+-- The verifier checks the time witness before advancing any client floor.
+-- A checked owner reader caught up on a hot Home can request an idle Beacon on the writer's queue.
+-- A remote requester reaches the same queue through the authenticated same-pool Mark service.
+-- The writer appends no idle Beacon without owner read demand.
+-- An authenticated positioned page may finish the current commit.
+-- A bounded feed caps progress at the requested version and ends when its complete page at that cut is delivered.
+-- The archive rechecks its family closure and named pin before delivering the page.
+
+entity CertifiedOwnerPage {
+    after: Integer
+    through: Integer
+    applied: Integer
+    judge_time: Integer?
+    witness_version: Integer?
+    witness_time: Integer?
+    time: Integer?
+    idle_beacon: Boolean
+    checkpoint_covers_beacon: Boolean
+    positioned: Boolean
+
+    invariant WithinOwnerTenure {
+        after <= through and through <= applied
+        (after == through) implies positioned
+    }
+
+    invariant IdleTimeOnlyPageUsesMark {
+        idle_beacon implies checkpoint_covers_beacon and time != null
+    }
+
+    invariant AuthenticatedTimeLowerBound {
+        (time != null) implies
+            (time == judge_time)
+            or (witness_version != null and witness_version <= through and time == witness_time)
+    }
+}
+
+-- Changes and SealedChanges with an owner scope can use an authorized scope whose logical pool differs from the ingress destination.
+-- The target offers owner relay when it has the correct pool watch and archive reader.
+-- The target rechecks the logical database route, member, caller scope and current family closure.
+-- Live interests are admitted under the cell's grant roots using the connection key.
+-- Coverage and labels are judged against the logical database and its birth feed key.
+-- An owner scope cannot carry a writer epoch.
+-- A requested named pin binds on the Home head and is checked around delivery.
+-- A loss successor verifies its authenticated aligned birth before opening the inherited history.
+-- A registered read pin retains its cut until expiry or release and constrains trimming.

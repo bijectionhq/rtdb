@@ -5,7 +5,6 @@
 -- Writer open starts fence enrollment without holding ordinary grants.
 -- The open accepts no fence claim until its cell read and the matching directory enrollment have landed.
 -- A fence claim refused for pending open enrollment leaves no retry receipt.
--- A sharded home records current-open enrollment as a gating global shared with each owner.
 -- At the ordered predecessor that record can advance the edition of an existing lineage tag without changing its lineage.
 -- Each open enrollment replaces all claim-admissible tags and leaves omitted scopes closed until a new ordered lineage mutation admits them.
 -- The durable enrollment edition survives omission so recovery can still find the affected database.
@@ -15,7 +14,6 @@
 -- Writer subsystem: admission, resolution, in-memory staging (abstract IID-order invariant),
 -- flush cut by bytes and max_age, generic guard admission at the order point, Fenced reaction,
 -- and derivation-work capacity under BoundedResources.
--- The shard runtime (SHARD-v1 and SHARD-v2 intra-database shard writers) is specified in shard.allium.
 -- Contains no Store-writer fence; RTDB's sole write fence is log.SingleWriterEpochAtOrderPoint.
 -- The single-log writer supplies its own reservation authority.
 -- A single-log cursor pin takes its cut and time from the local history and holds them through the ordered pin register.
@@ -41,8 +39,8 @@
 -- An erasure receipt still waits for home to settle the erase ledger before it is returned at ingress.
 -- A cold park archives Exact evidence through the proposed cut while the seated segment is still readable.
 -- The park invalidates the segment lease before asking the keepers to fence and returns a parked root only if the fence recovers the archived end.
--- A park that flushes pending writes or merges placed owners reports maintenance debt before installing the cold head.
--- A reader's demand at the end of a never-placed Home's owner page can enter the ordered writer queue and reserve one existing Beacon.
+-- A park that flushes pending writes reports maintenance debt before installing the cold head.
+-- A reader's demand at the end of the Home owner page can enter the ordered writer queue and reserve one existing Beacon.
 -- A one-second idle interval must elapse after seating, committing a write or appending the previous idle Beacon.
 -- The writer samples the seated segment with a fresh Stamp round when processing idle demand.
 -- The Beacon carries the signed round and the unfolded append groups, with the maximum of their minimum keeper times.
@@ -53,7 +51,7 @@
 -- No decision judges durable_by, Appended stamps, or any other quantity obtained after the append.
 -- Decisions and grants never order a logical commit instant against a keeper reading from another round.
 -- A Beacon's time is checkpointed before an owner reader can advertise it.
--- The next grant takes the maximum of the predecessor time, folded HeadWitness and any placed Mark floor before assigning its strictly greater time.
+-- The next grant takes the maximum of the predecessor time and folded HeadWitness before assigning its strictly greater time.
 
 entity PublicationStage {
     durable: Boolean
@@ -105,7 +103,7 @@ rule ReleaseAbandonedPublication {
 }
 
 -- A directory leaf binds one cell range and part name to its bounded body pages, digest and charge.
--- Home is an explicit unsplit cell, and a placed row is checked against its full cell coordinate.
+-- Home is an explicit unsplit cell, and a row with a logical place is checked against its full cell coordinate.
 -- Both mutation arms and the condition's adds contribute row addresses to the check.
 -- The charge includes the canonical cell address, part name and body.
 -- The charge includes each unit digest in the part descriptor and its unit-prefixed key in the custody tree.
@@ -122,11 +120,10 @@ rule ReleaseAbandonedPublication {
 -- Before installing the protected Stage after page I/O, it repeats the closure check and refuses an intervening closure.
 -- The authenticated protected part descriptor keeps the database erase mark, the closing copies folded above that mark, and the observed lineage mark at its attach grant.
 -- The part's existing staging charge includes its decision fold set.
--- A handoff carries the descriptor and Publish supplies each owner's part-specific fold sets to settlement.
 -- Replacement and settlement update the directory, unit custody and stock balance in one root edit.
--- A scoped erase participant finds staged parts by the closed digests in the reverse custody index.
+-- A scoped erase finds staged parts by closed digest in the reverse custody index.
 -- It verifies each hit against the part descriptor and releases a part's charge and all of its custody entries once.
--- The participant orders the prepared root edit with the closure and carries the retired payload references into purge custody.
+-- The writer orders the prepared root edit with the closure and carries the retired payload references into purge custody.
 -- The actor accepts Stage, Publish and Abandon between append groups after any earlier flush cut completes.
 -- Stage growth is charged under the deployment's database staging stock at the ordered writer.
 -- An ingress call cannot choose the database's staging-stock ceiling.
@@ -170,7 +167,7 @@ rule ReleaseAbandonedPublication {
 -- Recovery and reclaim retry custody until both regions hold the puncture or the keyring's retirement.
 -- A single-log unit erase or family resolution removes matching parts and settles their staged keys before its ledger mark.
 -- The page keyring publishes before the root edit can enter the ordered log.
--- The single-log entrypoint refuses a request that belongs to the shard participant plane.
+-- The single-log entrypoint refuses the retired participant request with its typed refusal.
 
 use "./history.allium" as history
 use "./log.allium" as log
@@ -186,17 +183,15 @@ use "./read.allium" as read
 -- The dedicated single-log writer orders a hosted conflict's redemption in its own turn journal.
 -- The live turn and its first grant survive replay and checkpointing in the base reservation register.
 -- The single-log writer rebuilds its reservation book from its recorded sequence floor.
--- A resumed placed Home supplies the durable lease's reservation bound as its issued floor.
 -- A retry of the same authenticated conflict returns its original sequence, lapse and lease charge.
 -- A grant is disclosed only after its redemption record is durable.
 -- At the single-log authority, an appending attempt ends the turn in the same frame as the transaction.
 -- Within the same incarnation a recorded retry returns its original receipt even after its turn has ended or lapsed.
 -- Embedded retries check the authenticated request fingerprint with its erasure dependency stamp before reservation admission.
 -- A single-log restore ends earlier turns and releases their stock at the restore marker.
--- The single-log writer replays a surviving comparable receipt before checking a prior incarnation's ticket (SHARD-v2 R60).
+-- The writer replays a surviving comparable receipt before checking a prior incarnation's ticket.
 -- On a receipt miss the old ticket receives ReservationRestored, of the CutUndone kind and naming the restore marker, with key-relative MAY_HAVE_APPLIED.
 -- The single-log writer refuses a prior incarnation's deciding conflict with ReservationRestored before replaying any grant, and a conflict of the restored incarnation redeems fresh above the marker.
--- A placed database's restore lapses every live turn at its own record and fences every sequence issued before it, so every owner and every home that takes over refuses a pre-restore ticket with ReservationRestored and issues above the fence.
 -- A successor database refuses a ticket or conflict of the database it succeeded with ReservationSucceeded, naming itself and the cut it was born at.
 -- A deferred Submit waits outside the ordering task and starts its next decision on the new predecessor.
 -- A turn lapses at the earlier of the caller's deadline and the configured attempt lease.
@@ -292,8 +287,8 @@ entity WriterState {
     census_read_fence_micros: Integer
 
     invariant TimeWindowFilledAtGrant {
-        -- SHARD-v2 §6 V11, R55: a submission carries an admitted window [not_before, before), never an instant.
-        -- The aligned writer and placed Home use the same sequencer to assign the instant at grant, non-decreasing in version with ties ordered by version.
+        -- A submission carries an admitted window [not_before, before) for assignment at grant.
+        -- The sequencer assigns the instant at grant, non-decreasing in version with ties ordered by version.
         -- The floor of every timed ask covers its own floor, both witnessed bounds, and the census commit timestamp.
         -- The before fence refuses a writing decision for expiry exactly when the granted instant reaches or exceeds before.
         -- An early or late grant carries the typed verdict, and every acceptance-relative term of the decision is filled from the granted instant.
@@ -317,7 +312,7 @@ entity WriterState {
     }
 
     invariant CommitTimeRespectsCensusAndWitness {
-        -- Assigned transaction commit times increase strictly in emission, with ties lawful to decode, replay and look up under SHARD-v2 V11.
+        -- Assigned transaction commit times increase strictly in emission, with ties lawful to decode, replay and look up.
         -- Each assigned instant covers both witnessed bounds and every census as_of fence issued before the grant.
         last_commit_time_micros >= census_read_fence_micros
     }
@@ -508,3 +503,42 @@ invariant SpeculativeReadObservesDecided {
 -- A displaced root reservation discards the uninstalled plan and a retry judges the winning predecessor.
 -- An ambiguous success resolves through the retained receipt and preserves the exact event identities in its committed root.
 -- The due runner converts only the exact old slot and recomputes when a competing append or due wins the root CAS.
+
+-- The one writer admits unpublished bytes against the whole database limit.
+-- The cell and the writer require the configured Logkeeper quota to cover that limit on open.
+-- The writer refuses a configuration below the limit with quota-below-unpublished.
+-- The runtime factory is selected only through authenticated catalog admission.
+-- The hosted installation provides only the aligned writer and refuses retired catalog admission, including admission inherited at birth.
+-- Fork registration compares the source root and observed parent floor before adopting the child.
+-- A fork compares its signed log proof with the position supplied by the checked aligned lifecycle.
+-- The fork of a parked parent uses the witnessed birth time acquired for that operation.
+-- A certified fork request requiring a retired interpreter refuses typed.
+-- An aligned Exact submission returns the original authenticated frame once the receipt is durable.
+-- An aligned erase acknowledges after the ordered masking mark and its staged-part discard.
+-- Publication keeps its admitted dependency cover in the canonical retry identity.
+-- Home publishes the root and retains or drops covered segments through the checked physical seat.
+-- An ordered restore authenticates the signed predecessor and publishes its marker under the held family restore party.
+-- A birth takes the parent's aligned deadline state at the registered cut.
+-- The writer refreshes fence enrollments independently of live grants.
+-- A custody claim can use an enrollment only after the ordered fence update that it names has folded.
+
+entity OpenDatabaseQuota {
+    database: String
+    cell_quota: Integer
+    unpublished: Integer
+}
+
+invariant ALogkeeperQuotaBackstopsTheLimit {
+    for database in OpenDatabaseQuota:
+        database.cell_quota >= database.unpublished
+}
+
+entity CensusFencedAppend {
+    checked_fence_time: Integer
+    earliest_commit_time: Integer
+    appended: Boolean
+
+    invariant NoDecisionBelowTheCheckedCensusFence {
+        appended implies earliest_commit_time >= checked_fence_time
+    }
+}

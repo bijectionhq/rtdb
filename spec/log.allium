@@ -1,10 +1,9 @@
 -- allium: 3
 -- Continuing log frames and copied adopted tails use the same sectioned entry encoding.
--- A shard operation is one typed section, occupying its own entry.
--- Copying refuses a shard operation mixed with other sections or supplied as a Beacon's section with rtdb.shard/copied-frame-ambiguous.
+-- Replay refuses a retired operation even when it appears in an authenticated Home frame.
 -- Log subsystem: RTDB's segment log over the LogContract premise.
 -- Owns segments, seals, head feed, declared loss (lost_end), restorable floor, terminal records,
--- the single RTDB segment write fence (SeatWriter over writer epoch and handoff), and SHARD-v1 aligned/multiplexed framing.
+-- the single RTDB segment write fence (SeatWriter over writer epoch and handoff), and authenticated aligned framing.
 -- In-process memory media pin keeper signing keys generated for that cell and reuse them across keeper restarts within the cell.
 -- In-process memory media supply regional AWS Availability Zone IDs for keeper placement and segment genesis members.
 -- A keeper scope refusal maps to permission denied, and a writer that observes it withdraws its seat.
@@ -70,7 +69,7 @@
 -- Certification read errors such as Conflict, NotFound and Forbidden leave the cut undecided and take the retryable Unreachable path.
 -- A definite refusal of the cut judge ends the takeover after the refused conditional put and leaves the published head unchanged.
 -- Each general Logkeeper refusal kind has a distinct code name that decodes to the same typed code and detail.
--- A reader without the placed frame interpreter receives JudgeRefused with FRAME_EXTENSION_UNSUPPORTED after authenticating the frame.
+-- A reader authenticates the frame and receives JudgeRefused with FRAME_EXTENSION_UNSUPPORTED for a retired critical opening.
 -- Recovery without a writer capability ends its roll on JudgeRefused and returns that refusal to its caller.
 -- Ordinary readers continue to use the published head.
 -- A sealed Control Mark contributes no batch time when recovering the recorded cut.
@@ -370,3 +369,6 @@ invariant DeclaredLossCoversSuffix {
     for log in SegmentLog:
         log.lost_end != null implies log.lost_end.value >= log.sealed_through.value
 }
+
+-- The aligned line has owner ordinal zero and keeps the original frame and segment encodings.
+-- The ordinary head annex writes no placed version ceiling.

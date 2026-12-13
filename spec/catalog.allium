@@ -1,38 +1,23 @@
 -- allium: 3
 -- A fork records the predecessor catalog space, the version it inherits, and the root evidence.
--- Catalog pages and roots are named in the catalog space of their database and shard.
+-- Catalog pages and roots are named in the database's catalog space.
 -- A root publication records a logical version frontier and the physical log position it covers.
--- Installation and publication-delta checking both authenticate the top's digest and physical catalog name.
--- The checked checkpoint's admitted schema families select the placed interpreter before any placed registers are opened.
--- Authenticated placement admission requires one nonempty critical reference section in format 29.
--- An image with placed references and no authenticated placement admission is refused as an unsupported format.
--- Retained Home replay and collection select their runtime from authenticated admission, including when the owner listing is empty.
--- Its scope includes the physical catalog space, logical version line, covered physical position, and version frontier.
--- The selected interpreter validates the owner references, merge roster, and table mask associations.
--- Catalog walks follow the checked exact references, including the mask pages attached to each table leaf.
--- A malformed or unavailable reference section prevents an absence verdict for reclamation.
--- Format 27 retains its ordinary byte layout, and legacy placed layouts in formats 27 and 28 are refused.
--- Replaying an unapplied Home RootPublish opens its authenticated owner listing through the selected placed runtime.
--- This replay step replaces the listing and retains the replayed Home image until the common publication fold checks it.
--- Staging reach follows the staging directory of each authenticated root, including every owner root listed by Home.
--- The staging walk decodes its own register while other checkpoint sections remain opaque.
--- A retained erase walk deduplicates catalog dependencies by physical name and digest and opens each through the referring catalog.
--- Retirement pairs root dependencies by their stable listing slot and compares both exact references, including when a publication changes the digest at the same physical position.
--- Maintenance receives the selected owner's catalog digest, version frontier and physical log position.
--- The installed catalog codec supplies the file partition a flush uses for a partitioned table.
--- A Home table uses the empty partition.
--- The installed catalog codec determines whether the image can prune history against its local frontier.
--- The installed codec joins represented owners to their exact current epochs before collection can certify the history floor.
--- Opening an image uses the installed head codec for checkpoint sections and the separate anchor page.
--- A base checkpoint codec refuses a placed lazy family or placed head arm.
+-- Installation and publication-delta checking authenticate the top's digest and physical catalog name.
+-- Format 27 retains its ordinary byte layout.
+-- Format 29 and the retired placement reference layouts in formats 27 and 28 refuse as unsupported.
+-- An authenticated checkpoint with a retired lazy family refuses before any register opens.
 -- At first open, replay checks the readable inventory of a tail admission before folding it.
--- A base reader refuses a placed family outside its inventory with BehindSchema, including when that admission survives only in the tail.
+-- An unavailable family fails BehindSchema even when its admission survives only in the tail.
+-- The reservation register and shared operation family follow their own schema admission.
+-- Staging reach follows the staging directory of each authenticated root it visits.
+-- The staging walk decodes its own register while other checkpoint sections remain opaque.
+-- Retirement compares the current top page and its reachable pages, files and staging objects with the previous image.
+-- Maintenance receives the current catalog digest, version frontier and physical log position.
+-- A flush supplies the original empty partition for a Home table.
+-- Local history pruning uses the retained catalog's safe floor.
 -- A complete-table pruning publication folds a horizon into the table's catalog root evidence.
--- A newly introduced set of files from a fork or a shard merge invalidates inherited pruning evidence.
+-- New files admitted from a fork invalidate inherited pruning evidence.
 -- Catalog admission requires each live file's trie key and retains its parsed data-through version.
--- A composed birth includes every contributing file's data-through in its cap floor.
--- Home contributes cells absent from the other owners' shares and every cell of a table placed at Home.
--- The child owns all places and inherits no shard roots.
 -- A fork or restore read judges an inherited file by its admitted data-through version.
 -- Every new data segment carries a filter of the erased-unit digests attached to its written put versions.
 -- Flush and compaction build that filter from their final output pages, including retained historical versions.
@@ -42,7 +27,6 @@
 -- keyed by (trie, definition_generation) with OwnerView coverage (staged -> published -> retired),
 -- and artefact-job planning from catalog state.
 -- Trie keys require base-four partition digits, and artefact packs require bounded, disjoint primary members with shared recency.
--- SHARD-v1 merge re-admission is specified in shard.allium.
 
 use "./history.allium" as history
 
@@ -79,7 +63,7 @@ value TrieEntry {
     key: TrieKey
     state: TrieState
     admitted_at: history/Version
-    producer_shard: history/StreamId
+    producer_stream: history/StreamId
     -- The logical version line of the physical source coordinates survives every reference and readmission.
     source_catalog: Bytes
     owner_view: OwnerView
@@ -129,7 +113,7 @@ rule InsertL0Trie {
             key: entry.key,
             state: live,
             admitted_at: entry.admitted_at,
-            producer_shard: entry.producer_shard,
+            producer_stream: entry.producer_stream,
             source_catalog: entry.source_catalog,
             owner_view: entry.owner_view,
             data_size_bytes: entry.data_size_bytes
@@ -151,7 +135,7 @@ rule SupersedeTries {
                 key: out.key,
                 state: live,
                 admitted_at: out.admitted_at,
-                producer_shard: out.producer_shard,
+                producer_stream: out.producer_stream,
                 source_catalog: out.source_catalog,
                 owner_view: out.owner_view,
                 data_size_bytes: out.data_size_bytes

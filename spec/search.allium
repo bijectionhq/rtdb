@@ -52,7 +52,6 @@ entity SearchIndex {
 -- A current read at or after an admitted boundary takes exact statistics until a table write rebuilds the affected partition.
 -- A source-backed SQL erase corrects only the retained epochs that sample its erased source contributions.
 -- It resolves placement with the canonical locality or the checkpoint's exact row identity directory.
--- With complete numeric checkpoints, replay for a placed SQL exact erase does not read the erased row to rediscover its place.
 -- Erasure of an aggregate-only SQL checkpoint still reads the masked signed corpus until the next publication.
 -- An unsharded inherited mask folds its captured ancestor suffix and numeric source corrections in the same authenticated entry as its census.
 -- It corrects existing samples and the live image at the held row cut without advancing that cut.
@@ -97,7 +96,7 @@ invariant PartitionLimitUsesExactStatistics {
     -- SQL binds a stored column with an active signed search declaration and a literal or bound text probe.
     -- A current committed read admits the same per-label statistics epochs as the typed section reader.
     -- The read sums its admitted visibility partitions across all selected owners under one budget of 64.
-    -- Historical windows, private writes, inspected reads, unavailable epochs and patterns on placed tables use exact admitted signed statistics at the pinned cut.
+    -- Historical windows, private writes, inspected reads and unavailable epochs use exact admitted signed statistics at the pinned cut.
     for inp in ScoreInputs:
         not inp.text_statistics_partition_limit or inp.exact_statistics
 }

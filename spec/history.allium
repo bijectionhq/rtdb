@@ -5,35 +5,30 @@
 -- The dedicated turn edit has its own base section in rtdb.fold.DedicatedTurnEdit.
 -- The record ending a turn can share a frame with the transaction the turn admitted.
 -- The retired reservation operation tag 59 refuses at the rtdb.format.ShardOperation boundary.
--- The live ShardOperation tags are critical opaque operation fields in the base reader.
+-- The retired operation tags carry opaque bytes for authentication and typed refusal.
 -- The base checks the operation family, schema and exact length-delimited outer field and carries its original bytes.
 -- The frame chain commits to those bytes, which carry no separate stored digest.
--- An admitted and authenticated operation with no installed interpreter refuses before releasing plaintext, applying or puncturing the operation or caching a successful verdict.
--- An uninstalled interpreter refuses with RECORD_EXTENSION_UNSUPPORTED and the refusal does not record equivocation or withdraw the writer.
--- Every read rechecks the operation, so a later installed reader can still quarantine the same bytes.
--- When the interpreter is installed, malformed placed contents follow commitment-fault quarantine.
--- The database log's installed record facts open retained critical operations and check them at their recorded positions.
+-- An authenticated operation that requires a retired record interpreter refuses before releasing plaintext, applying or puncturing the operation, or caching a successful verdict.
+-- The refusal uses RECORD_EXTENSION_UNSUPPORTED and does not record equivocation or withdraw the writer.
+-- A read rechecks the operation after a prior refusal.
 -- Positioned admission uses those same facts to refuse an uninstalled critical operation before opening its opaque bytes.
 -- Authenticated admission and retained decode share the positioned operation rules.
 -- The dedicated register checkpoints its live turns, redemptions, sequence floor and restore fence in rtdb.fold.DedicatedTurnSnapshot.
 -- A finished turn cannot be reissued after reopening a checkpoint because the checkpoint retains its sequence floor.
 -- An absent reservation register emits no checkpoint section.
--- The placed snapshot and trail carry the placement register independently.
 -- Checkpoints carrying the retired ShardPlacementSnapshot family refuse at the restore boundary.
 -- The current history pin and retention checkpoint identities carry cursor enrollments.
 -- A text sample without corrections omits the corrections field and restores an empty list.
 -- History subsystem: positions, cuts, log fold, recovery (image capture, install, cursor, base selection),
--- restore chains, derived-salt openings, signed births, and intra-database shard stream coordinates.
+-- restore chains, derived-salt openings, signed births and single-log coordinates.
 -- A log opening binds the segment identifier as part of the signed frame header.
 -- A single-log owner page that presents an idle Beacon as its time evidence verifies the signed keeper positions against their segment headers and the trusted cell identities.
 -- The Beacon time is the maximum of the minimum keeper times of its signed rounds.
--- The shard records that fold into the head (global metadata, placement) are specified in shard.allium.
 -- Imports neither log nor storage; restorable_floor and head enter selection as parameters.
 -- The history kernel supplies fork selection, feed pin policy and physical erasure time bounds to both the durable fold and the portable typed engine.
 -- Fork and restore admit an exact physical catalog identity from the retained-root inventory K11 walks: the root register or an open fork edge.
 -- A stored root object or checkpoint alone cannot authorize installing that catalog.
 -- Restore admits the catalog by the publication's physical identity and checks its coverage on the version line.
--- The placed Home checkpoint can be one LSN later than the beacon naming the catalog.
 -- A cold fork chooses from published inventory entries; a checked cold head may name a catalog still registered as pending.
 -- Fork birth installs only the exact registered birth image until a published root of the child replaces it.
 -- An inherited birth catalog has an exact reverse reference under its owner.
@@ -50,7 +45,6 @@
 -- Root collection and pool adoption resolve archived floor evidence by the signed version.
 -- For adoption the physical floor frame must lie at or below the moved log cut.
 -- SealsAfter accepts physical endpoints and authenticates their versions before judging an undone interval.
--- A sharded restore receipt publishes the selected version cut and the physical home log position of its committed marker.
 -- R84 fence floors are persisted with the head's registers only after a fence scope exists.
 -- Restore keeps entries and seals from the head and clears all confirmations.
 -- Birth joins the latest source listings independently of the data cut and clears confirmations and enrollment bits.
@@ -68,26 +62,14 @@
 
 -- The coordinate flag 0x04 is reserved, and a frame with that flag is refused before its coordinate payload is decoded.
 -- The restore or control commitment or canonical birth follows the coordinates.
--- Home frames at and after first Place carry PLACED.
--- A composed loss successor uses GENESIS | PLACED for its singleton signed birth.
--- The placed interpreter opens the child, predecessor, surviving cut, physical birth position, F′, and exact composed catalog digest.
--- F′ is strictly above the physical birth position and surviving cut.
--- Replay accepts this genesis only against the authenticated composed birth catalog and its recorded first version.
 -- Base loss births and ordinary forks keep the existing Birth encoding.
 -- The critical v10 extension arm carries its tag, hiding digest, and the original signed header bytes.
 -- The common digest chain spans aligned and extension frames.
--- The aligned writer retains the v10 encoding of a database whose catalog has never admitted a placed family.
+-- The writer retains the v10 aligned encoding with no critical extension fields.
 -- Log reads authenticate envelope framing, the segment, the seal and the commitment before interpreting the frame arm.
--- A reader without the placed interpreter refuses an authenticated opaque frame with FRAME_EXTENSION_UNSUPPORTED.
+-- A reader refuses an authenticated frame with a retired critical opening as FRAME_EXTENSION_UNSUPPORTED.
 -- That refusal releases no plaintext, punctures no key and records no writer equivocation.
--- A base-only reader's FRAME_EXTENSION_UNSUPPORTED refusal is never recorded or cached as verified clean.
--- A later installed reader must be able to judge and quarantine the same bytes.
--- An installed interpreter still quarantines a writer whose authenticated placed header is malformed.
--- Base replay hands the position of the refused frame and the authenticated applied prefix to the runtime selected by the catalog.
--- A takeover classifies both Home and owner-stream frame times and skips Control frames.
--- A private cold restore of a parked Home with every owner merged retains Exact source and singleton marker evidence at its successor epoch.
--- This private restore retains that evidence on either side of the first Place.
--- Restore receipts that carry a CutCertificate choose its arm at the certified cut.
+-- A restore receipt opens the signed Home frames for its surviving cut and its own marker.
 -- In frame header format 10 the idle Beacon uses variant bit 0x40 on a continuing single-log Home frame and opens the lower bound carried by its signed rounds.
 -- Rounds name their segment by ID, using the frame's genesis or a single membership header per earlier segment in the opening.
 -- Each certificate is carried once in the opening and referenced by its SHA-256 digest.
@@ -95,8 +77,6 @@
 -- Its time is evidence for an owner page and contributes no recorded transaction time.
 -- An idle Beacon's folded HeadWitness survives reopening, failover and a restore to an earlier data cut.
 -- A fork or checkpointed loss successor copies the witnessed floor from its registered predecessor root, including when its data selection is capped below that root.
--- The projected catalog for a composed loss successor retains the Home witness from the adopted root.
--- Its birth digest also binds the placed schema admissions recorded in the child's own catalog.
 -- A declared-loss successor that starts from an unflushed inherited birth retains the already registered birth floor.
 
 -- The database identity is encoded as exactly 16 bytes on the adapter wire.
@@ -151,7 +131,6 @@ value RootImage {
     cut: Cut
     fold_digest: Bytes
     image_complete: Boolean
-    shard_roots: Map<StreamId, Cut>
     restore_head: RestoreLink?
 }
 
@@ -172,22 +151,14 @@ entity HistoryFold {
     head: Cut
     fold_digest: Bytes
     restores: List<RestoreLink>
-    stream_versions: Map<StreamId, Version>
-    multiplexed: Boolean
-    -- Host registers folded beside the index head (Pass B §3.4): the SHARD-v1 placement map's version.
-    placement_version: Version
     -- The version of the last frame folded that carried no transaction; the head cut stays at the last transaction.
     last_control: Version?
-    -- On a shard other than home, the version of home's last global transaction whose metadata the head folded (SHARD-v1 V6).
-    last_global: Version?
     -- The census declaration in force at the head and the one the index head's live rows are counted under (Pass B §3.4, TB-37).
     census_declared: Integer
     census_counted: Integer
     -- D5: each owner records its first custody dependency and later strict increases along the retained version line.
     -- A stamped commit joins the admitted client dependency at its version.
     -- Restore and fork take the retained register at their selected cap, and a floor raise keeps its predecessor value.
-    -- A split copies the giver's register at Place, and ordinary merge joins the giver's register through its authenticated end.
-    -- A composed birth joins its selected inherited owners at the certified cut.
     -- Every later increase is greater than every earlier retained value.
     owner_edep: Map<Version, Integer>
 
@@ -202,12 +173,6 @@ entity HistoryFold {
         -- A predecessor version resolves to the retained restore opening at its log position or to the authenticated loss birth at F′.
         for link in restores:
             link.cap < link.marker
-    }
-
-    invariant StreamVersionsStrictlyIncrease {
-        -- Within each intra-database stream, appended versions strictly increase and at N = 1 aligned offset is zero.
-        for s in stream_versions.keys:
-            stream_versions[s].value <= head.version.value
     }
 }
 
@@ -255,21 +220,17 @@ entity IncarnationFloor {
 
 entity RaisedFloor {
     -- A database's history floor raised by one act (rtdb.data.v1 RaiseFloor, wave 46 R1): a HistoryFloorRaised control record at the batch it raises to, with that batch's system time, folded into the retention register and, in the same fold, into the head catalog's read floor.
-    -- For a placed database with CutoverChecked, the exact version check also refuses cuts below that marker while its fixed history floor is being published (shard.allium, R87 Z8).
     -- Hosted RaiseFloor orders the decoded cut on the bound database and accepts a reply only for that database and requested cut.
     -- From the record on, a read below the raised time or at an exact version below the raised version is refused, on the writer, on every follower that applied the record and on every later writer.
     -- An exact version before the raised version remains retired when both batches have the same system time.
-    -- For a placed read, the raised version gates the admitted global cut.
-    -- A participating owner's local batch can lie below that version when the owner has no later batch at the admitted cut.
     -- A sealed database's pinned floor is the restorable floor its seal left, which the raise already moved.
     -- The act then raises the head annex's restorable floor and publishes a root at the head, which records that floor as its writer history floor; collection then reaps the roots, files and log segments below it, compaction drops the versions below it, and the Changes feed pushes one RestorableFloorsAdvanced for it (read.allium).
-    -- The annex records the floor's version; the raise is judged at the log position of the floor's frame, home's last frame at or below it when home's log is multiplexed, so a cold image must cover that position and no pending deadline append may lie at or below it.
+    -- The annex records the floor's version. The cold image must cover the physical position of its frame, with no pending deadline append at or below it.
     -- Clamping rule: a raise never passes a cut something still reads. It goes to the lowest of the requested cut and the cut each holder keeps: a live history pin (a feed Hold among them) from its cursor, or its batch where it has none; a live scoped hold from its floor's batch; a read pinned on the database from its batch; a pending fork's pinned cut; a linked fork child's birth cut. A disposed, unlinked child holds nothing. The answer names the holder that clamped it.
     -- A pending fork's pin records a physical root identity, and its authenticated logical frontier clamps the raise.
-    -- At more than one shard (SHARD-v2 R60 RC5) the raise also goes no higher than the durable root of an owner whose listed root does not cover it, since a declared loss of that owner may cut the database back to that root: the owners the writer runs are flushed first, an owner seated elsewhere is posted the flush that lifts the hold, and the answer names the owner's root (OwnerRoot) and the shard, none for home.
     -- A raise to or below the floor in force changes nothing and logs nothing.
     -- A repeat or the successor writer's takeover flush finishes a recorded raise whose annex or published root is still below the raised floor.
-    -- A raise past the head is refused; a database of multiple shards completes the gating global after every shard has acknowledged the raise.
+    -- A raise past the head is refused.
     -- An in-place restore keeps the raised floor: the retention register is monotone across a restore, and every restorable cut lies at or above it.
     -- A fork child starts with no raised floor of its own: its birth catalog carries the parent's read floor.
     database: DatabaseId
@@ -305,7 +266,7 @@ entity RaisedFloor {
 entity RetainedHistory {
     -- RetainedFloor reads the live admission floor and the certified collection boundary from the same head observation.
     -- A signed collected_before certifies that every history copy strictly below it is unreadable: each segment key has been deleted and settled in both regions, and every RTDB-held root, held copy and lease below it has been released.
-    -- An owner reports its settled physical prefix up to the first retained archive opening, and SHARD maps that prefix to Home's version line.
+    -- The owner reports its settled physical prefix up to the first retained archive opening.
     -- A withdrawn segment drop holds the collection boundary at the start of its unsettled extent, including when another segment's settled extent overlaps it.
     -- Keeper byte removal is best effort.
     -- The signed RetainedFloor serves as the completion receipt when collected_before reaches the admitted raise.
@@ -353,10 +314,9 @@ entity FeedPin {
     -- R45. Ordering counts one member per live key in the database's shared pin register under the keeper witness.
     -- A new ordinary or cursor pin needs a free slot, and a renewal or acknowledgement retains that key's slot.
     -- A full quota refuses CapacityExceeded without count or pin details.
-    -- R76. On a database of shards the hold is certified across every owner before it answers.
     -- Before it is ordered, after is bounded by the retained certified cut home certifies and takes its time from the version line; no owner's reader is needed, a seated owner's included, since a hold is admitted by every owner's durable floor and never by the cursor read cover (R62 is a cursor read's).
     -- An owner refuses CutRetired to take a hold below the history it already retired, and a new hold so refused is released again.
-    -- Once ordered, every owner the placement covers keeps the whole set of live named holds as a durable floor of its own: home's record is home's floor, and every other owner, co-located or seated on another node, appends what it lacks and releases what the set no longer names in its own stream (home's floor mail, which seats pull) before the hold answers; an owner that does not in time refuses it Busy (rtdb.shard/floor-untaken) and a repeat finishes it.
+    -- An ordered named hold keeps its retained cut on the database's own stream.
     -- No owner trims its own log above the lowest cursor of a named hold it keeps, and its compaction horizon and collection read the same register, past any read lease's maximum.
     -- At a seated owner every such path reads its own durable floor: its trim, the horizon of any job at its catalog, its restorable floor raise, and the root image its flush records, whose pins bound the retirement of its roots; its scoped compaction rewrites only the anchors of purged units, which erasure reaches as it reaches any history.
     -- A receiver keeps the set before its Adopted, so the floor follows the data across a move; a merge gives the places back to home, whose record is the floor.
@@ -460,8 +420,7 @@ rule CursorStepsFrame {
     when: FrameObserved(cursor, frame)
     requires: frame.position.value == cursor.expected_position.value
         and frame.prev_chain_digest == cursor.expected_chain
-        and (not cursor.fold.stream_versions.contains(frame.stream)
-             or frame.version.value > cursor.fold.stream_versions[frame.stream].value)
+        and frame.version.value > cursor.fold.head.version.value
 
     ensures:
         cursor.decision = advance
@@ -470,7 +429,6 @@ rule CursorStepsFrame {
         cursor.fold.head.version.value = max(cursor.fold.head.version.value, frame.version.value)
         cursor.fold.head.position = frame.position
         cursor.fold.head.chain_digest = frame.chain_digest
-        cursor.fold.stream_versions[frame.stream] = frame.version
 }
 
 rule CursorRefusesBrokenChain {
@@ -490,28 +448,16 @@ rule CursorRefusesBrokenChain {
 }
 
 -- A frame evidence service projects the line, batch clock, restore commitment, or fence time only from an opening authenticated at its signed position.
--- The signed frame arm selects the interpreter.
--- A composition missing the interpreter for a critical arm refuses FrameExtensionUnsupported before using the fact.
+-- The aligned frame decoder refuses a retired critical arm as FrameExtensionUnsupported before using its authenticated facts.
 -- A Home anchor has ordinal zero.
 -- Other Home frames can order a floor search, while frames off the Home line contribute their signed version to physical-boundary undo checks.
 -- A parked move independently re-derives the Home anchor in its signed floor evidence.
--- A catalog-admitted parent below its first Place resolves the signed Home anchor at the fork's requested version over live and archived evidence.
--- A newer Control frame neither supplies the fork position nor prevents that pre-Place fork.
+-- A parent resolves the requested fork version to its signed Home frame over live and archived evidence.
 -- The head takeover compare-and-set recovers its cut time from the authenticated predecessor prefix before publishing the new head.
 -- The fence walk skips Control, Idle, untimed, and off-Home frames.
 -- A terminal resolves its original at the physical position obtained from its signed offset.
 -- The original must classify as Pending in the fenced segment or match the preceding cut's pending witness.
 -- The recovered time and the hiding digest at the fenced cut publish in the same head observation.
-
-rule AlignedReplaySwitchesToMultiplexed {
-    -- SHARD-v1 stage 2: a home-scope aligned replay switches to multiplexed on meeting another stream or cross-shard/stage-2 record.
-    when: MultiplexedFrameEncountered(fold, frame)
-    requires: not fold.multiplexed and frame.stream.id != 0
-
-    ensures:
-        fold.multiplexed = true
-        fold.stream_versions[frame.stream] = frame.version
-}
 
 rule RecordInPlaceRestore {
     -- RestoreChain admits a typed database and an optional positive starting marker.
@@ -521,7 +467,6 @@ rule RecordInPlaceRestore {
     -- When the oldest entry names F′, the chain ends at that database's authenticated Exact singleton birth.
     -- Only that birth holds F′, and it identifies the predecessor incarnation.
     -- The aligned interpreter reads F′ from a SucceedsLoss birth with a surviving start cut whose aligned version is strictly above its physical log position.
-    -- The placed interpreter delegates aligned frames and reads F′ from the authenticated critical genesis of a composed successor.
     -- A restore requested by time selects the last surviving version at or before that time.
     -- At the inherited floor's time a later surviving version wins over the inherited cut.
     -- R123b: a restore to the current head appends one Beacon at the next assigned version when it carries a client stamp.
@@ -582,7 +527,7 @@ rule RecordInPlaceRestore {
 -- Both exact-erasure positions carry the bound column coordinates captured from the row's unmasked predecessor history.
 -- Synthetic positions are admitted to keyed postings and excluded from the ordinary writer slot stream.
 -- A route can attest multiple declared-column coordinates, each in a different namespace from its row-id coordinate.
--- A never-placed writer authors put coordinates from the written row under the active enrollments and their ordered column definitions.
+-- The writer authors put coordinates from the written row under the active enrollments and their ordered column definitions.
 -- The matching delete uses the row's earlier put in the same arm or the last retained unmasked put of its generation.
 -- A keyed route carries the lineage-keyed logical place, row-id hash and storage IID, with no row key, label or image.
 -- A carried owner share retains exactly the routes for the writer receipts it keeps.
@@ -613,7 +558,6 @@ rule TransactionEntryLeadsWithItsMetadata {
     -- A definition takes effect at the transaction's start, so the head folds the definitions section ahead of the batch's rows.
     -- The leader builds the sections from the staged write that resolved them, so a hold names its publication row by the oid and iid that write keyed it at.
     -- A replay takes the metadata back from the sections, stages the record under the carried floor, and refuses the entry when its staging builds other sections.
-    -- A cross-shard share carries its transaction's whole record, its metadata included.
     -- A record is the tx outcome/retry family's protobuf message, owned by the tx subsystem, with no version byte: the batch section embeds it and its schema identity is derived over the record's descriptor, so a change to the record is a new schema the leader admits before it writes one.
     -- Opening admits the current transaction batch identity for every database.
     -- Every appended batch uses that identity, including batches with no anchor effects or global metadata.
@@ -690,7 +634,7 @@ rule RootImageRecordsTheHeadsRegisterSnapshots {
     -- Both roots of a staging edit decode under the current staging root rules.
     -- A current checkpoint reaches its directory pages, the body pages named by its part references, and retained receipt pages.
     -- A historical birth reference excludes its source's unpublished staging objects.
-    -- A register with an absent state writes no snapshot while absent and restores absent from an image without one: a database of one shard records no placement snapshot, and an image recording the absent placement map is refused.
+    -- An absent optional register writes no snapshot and restores absent. A retired placement snapshot is refused.
     -- A head awaiting its census recount takes no snapshot, so no image is written for it; a head admitting a schema this build cannot read is refused as behind it before any other snapshot is decoded.
     when: RootImageInstalled(fold, image)
     requires: image.image_complete
@@ -721,7 +665,17 @@ invariant UndoneIntervalExcluded {
 
 invariant BirthOffsetZero {
     -- A created, empty-loss or filtered genesis is sealed at aligned offset 0.
-    -- A shared birth can seal at a positive offset fixed by its inherited version frontier, or by the recorded start for a placed loss successor.
+    -- A shared birth can seal at a positive offset fixed by its inherited version frontier or by the recorded start for a loss successor.
     for fold in HistoryFold:
         fold.birth.kind == created or fold.birth.kind == forked or fold.birth.kind == declared_loss
 }
+
+-- The database records one aligned stream and preserves the existing single-log checkpoint, annex and operation encodings.
+-- A Reservation is an aligned record and does not establish a placement.
+-- Unflagged lineage manifests keep their existing bytes.
+-- Before adopting a loss successor the writer authenticates the retained tail beyond the surviving point and refuses a retired record or critical frame.
+-- A custody dependency recorded by a birth joins the new stream at its first version.
+-- Restore rewinds the register to the surviving cut and joins the admitted client cover when the marker lands.
+-- Mask covers follow the admitted lineage and remain outside the restored register.
+-- Unstamped births and restores omit the optional cover.
+-- A root with no named generations emits no GlobalGenerations section.

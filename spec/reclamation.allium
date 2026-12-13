@@ -61,7 +61,7 @@ entity ReclamationState {
     erased_through: history/Version
     disposed: Boolean
     generation_series_destroyed: Boolean
-    -- Exact census (Amendments 1 & 2, SHARD-v1 per-shard merge):
+    -- Exact census (Amendments 1 & 2):
     census_register: CensusRegister
     census_as_of_micros: Integer
     quarantined: Boolean
@@ -153,7 +153,7 @@ rule CollectBelowARaisedFloor {
     -- An acknowledged explicit raise has a durable collection due.
     -- A parked or suspended writer is woken under the erasure purpose when the raise still owes a complete-table rewrite or a covered log drop.
     -- After driving the writer work the timer can continue on a parked head through the release and lease checks.
-    -- Completion requires a complete pruned image, release of superseded copies, a gap-free prefix of admitted drops whose regional settlements and key leases have finished, and the minimum of the certified frontiers of active and retired shard storage.
+    -- Completion requires a complete pruned image, release of superseded copies, and a gap-free prefix of admitted drops whose regional settlements and key leases have finished.
     -- A clean pass records a candidate on the observed head.
     -- A later pass may certify that candidate only after the remaining issued leases have expired by a keeper witness.
     when: CollectionPassRan(state, candidates)
@@ -218,7 +218,6 @@ rule FamilyErasureReclaimUsesDurableOwnerInventory {
 
 rule UpdateCensusAtCommitTime {
     -- Amendment 1: every census moment advances by delta_S * commit_ts (keeper-witnessed commit time, never bitemporal system_time);
-    -- across SHARD-v1 splits, historical moments stay on the giver and start at 0 on the receiver; merges sum both quantities and moments.
     when: CensusDeltaApplied(state, delta_qty, commit_ts_micros)
     requires: not state.quarantined and commit_ts_micros >= state.census_as_of_micros
 
@@ -265,7 +264,7 @@ entity DisposalSettled {
     -- The collector persists the tile's maximum witnessed lease deadline before removing the tombstone.
     -- It publishes the permanent, create-only receipt after the tombstone, roots and final retirement have gone.
     -- A restarted collector can finish publication from the prepared receipt.
-    -- DisposalProgress and retired shard storage report Gone only from this receipt after its deadline is witnessed Past.
+    -- DisposalProgress reports Gone from this receipt after its deadline is witnessed Past.
     database: history/DatabaseId
     end_position: Integer
     lease_deadline_micros: Integer
