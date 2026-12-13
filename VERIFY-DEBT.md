@@ -5569,3 +5569,8 @@ The revocation test module includes deterministic provider delays across both sc
 - `cargo test --locked -p rtdb-host --features shard --lib an_unknown_operator_extension_family_uses_the_cell_refusal`
 - `cargo test --locked -p rtdb-host --features shard --test cell a_custody_duty_fires_at_the_receiver_after_source_erase_and_closure`
 - `dev/lint-vocabulary.sh` (invokes Cargo).
+
+## P9 hosted escrow receipt identity
+
+- `cargo test --locked -p rtdb-adapter-server --lib escrow_recovery_refuses_a_substituted_receipt_identity`
+- Exercise both Covering and Exact recovery with a restore during evidence assembly, including a placed coordinator receipt.

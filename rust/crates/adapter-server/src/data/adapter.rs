@@ -1079,13 +1079,12 @@ impl WriteCall {
         let key = rtdb_typed::submit::receipt_key(&principal, &submit.retry_key);
         let receipt = attachment.tx_status_at(&key, anchor).await.map_err(|error| {
             if error.code == rtdb_tx::errors::UNKNOWN_TRANSACTION {
-                Reason::EscrowDenied(proto::refusal::EscrowDenied {
-                    kind: proto::refusal::escrow_denied::Kind::ReceiptUnknown as i32,
-                })
+                escrow_receipt_unknown()
             } else {
                 refusal_of(&error)
             }
         })?;
+        require_escrow_receipt_identity(database, &key, &receipt)?;
         if receipt.erasure.is_some() {
             return Err(Reason::RetryUnverifiable(proto::refusal::RetryUnverifiable { position: receipt.basis.position() }));
         }
@@ -1097,16 +1096,18 @@ impl WriteCall {
                 .await.map_err(|error| refusal_of(&error))?,
             proto::SealKind::Covering => None,
         };
+        let basis = receipt.basis;
+        let answer = self.submit_receipt(database, &AdapterReceipt {
+            basis, system_time: receipt.system_time, adapter: receipt.adapter,
+            reservation_guard: None, xact_opening: receipt.xact_opening,
+        }, exact, kind).await;
         let confirmed = attachment.admitted_feed_head().await.map_err(|error| refusal_of(&error))?;
         if confirmed.state().meta.fence_incarnation() != incarnation {
             return Err(Reason::IncarnationChanged(proto::Empty {}));
         }
-        confirmed.check_not_undone(receipt.basis.position()).map_err(|error| refusal_of(&error))?;
+        confirmed.check_not_undone(basis.position()).map_err(|error| refusal_of(&error))?;
         self.bound_scope().await?;
-        self.submit_receipt(database, &AdapterReceipt {
-            basis: receipt.basis, system_time: receipt.system_time, adapter: receipt.adapter,
-            reservation_guard: None, xact_opening: receipt.xact_opening,
-        }, exact, kind).await
+        answer
     }
 
     async fn add_conflict_reservation(
@@ -1310,6 +1311,19 @@ fn tenure_denied() -> Reason {
     Reason::EscrowDenied(proto::refusal::EscrowDenied {
         kind: proto::refusal::escrow_denied::Kind::Unauthorized as i32,
     })
+}
+
+fn escrow_receipt_unknown() -> Reason {
+    Reason::EscrowDenied(proto::refusal::EscrowDenied {
+        kind: proto::refusal::escrow_denied::Kind::ReceiptUnknown as i32,
+    })
+}
+
+fn require_escrow_receipt_identity(database: DatabaseId, key: &[u8], receipt: &rtdb_database::transaction::OrderedReceipt) -> Outcome<()> {
+    if receipt.key.as_slice() != key || receipt.basis.database != database || receipt.basis.version() == Version(0) {
+        return Err(escrow_receipt_unknown());
+    }
+    Ok(())
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1537,6 +1551,26 @@ mod tests {
     use rtdb_budget::memory::MemoryBudget;
 
     use super::*;
+
+    #[test]
+    fn escrow_recovery_refuses_a_substituted_receipt_identity() {
+        use rtdb_database::transaction::OrderedReceipt;
+        use rtdb_tx::transaction_api::settlement::Outcome;
+        use rtdb_value::coord::Cut;
+
+        let database = DatabaseId([1; 16]);
+        let key = [2; 32];
+        let mut receipt = OrderedReceipt {
+            key: key.to_vec(), basis: Cut::new(database.0, 3), system_time: Timestamp(4),
+            outcome: Outcome::Then, replayed: true, erasure: None, adapter: None,
+            xact_opening: None, cancelled_deadlines: Vec::new(), not_after: None,
+        };
+        assert!(require_escrow_receipt_identity(database, &key, &receipt).is_ok());
+        assert_eq!(require_escrow_receipt_identity(database, &[3; 32], &receipt), Err(escrow_receipt_unknown()));
+        assert_eq!(require_escrow_receipt_identity(DatabaseId([4; 16]), &key, &receipt), Err(escrow_receipt_unknown()));
+        receipt.basis = Cut::new(database.0, 0);
+        assert_eq!(require_escrow_receipt_identity(database, &key, &receipt), Err(escrow_receipt_unknown()));
+    }
 
     #[test]
     fn feed_caps_at_the_next_placement_trail_leaf() {
