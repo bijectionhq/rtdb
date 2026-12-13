@@ -6760,3 +6760,10 @@ Rust regressions and the new static mutation control are written and remain unru
 - Written and unrun: `cargo test --locked -p rtdb-log --lib home_search_refuses_opaque_frames_after_authenticating_them`.
 - Updated and unrun: `cargo test --locked -p rtdb-log --lib a_signed_frame_binds_its_version_to_its_own_log_position`.
 - Recheck the focused static mutations for a physical LSN substituted for the signed version, skipped endpoint survival, and swallowed frame interpreter refusal during final qualification.
+## S3E retired due selection
+
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib a_retired_erase_key_does_not_strand_a_home_deadline_on_rebuild_or_repair`.
+  The fixture seeds the predecessor PurgeLog time-index key alongside a Home deadline in bucket `0111`.
+  It exercises cold rebuild, repair, armed-deadline paging and firing, and checks that the retired generation stays unclaimed.
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib time_index_distinguishes_retired_erase_keys_from_malformed_keys`.
+  Recheck the existing direct payload controls with `cargo test --locked -p rtdb-cell --lib retired_payloads_refuse_before_relocation_move_wait_or_claim` and `cargo test --locked -p rtdb-cell --lib retired_scope_and_router_markers_refuse_at_queue_selection`.

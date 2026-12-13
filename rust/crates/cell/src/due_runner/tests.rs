@@ -216,6 +216,64 @@ async fn retired_payloads_refuse_before_relocation_move_wait_or_claim() {
 }
 
 #[tokio::test]
+async fn a_retired_erase_key_does_not_strand_a_home_deadline_on_rebuild_or_repair() {
+    use crate::{due_queue::Invitation, records::ControlFamily};
+    use rtdb_fold_persisted::row_deadlines::{DueTarget, RowDeadlineTimer};
+
+    let exec = Arc::new(MockExecutor::default());
+    let (registers, runner) = runner(exec.clone());
+    let pool = Pool::new("p");
+    let issuer = Db(Uuid::from_u128(8));
+    let retired = DueMarker {
+        pool: pool.clone(), at: 0, kind: DueKind::AfterErase,
+        id: format!("{issuer}.0000000000000011-p-s00000001-0000000000000007"),
+    };
+    let payload = serde_json::json!({
+        "position": 17, "owed": "PurgeLog", "owner": DueTarget::Shard(1), "placed": 7, "database": issuer.0,
+    });
+    registers.timers().arm_named(&retired, "n", Some(&payload.to_string())).await.unwrap();
+
+    let row = RowDeadlineTimer {
+        target: DueTarget::Unsharded,
+        table: TableRef::new("public", "seats"), row_key: b"seat".to_vec(), role: "hold".into(), at_micros: 0,
+        event_id: Uuid::from_u128(1),
+    };
+    let home = DueMarker::of_row_deadline(pool.clone(), issuer, &row);
+    let bucket = retired.prefix();
+    assert_eq!(bucket.as_str(), "0111");
+    assert_eq!(home.prefix(), bucket);
+    row_deadlines::arm(&registers, &pool, issuer, &row, "n").await.unwrap();
+
+    let restarted = Registers::new(registers.shared().objects().space().clone());
+    let store = restarted.shared().objects();
+    let prefix = ControlFamily::DueTimeIndex.prefix(pool.as_str(), &[bucket.as_str()]).unwrap().into_string();
+    let keys = store.list(&prefix, None, 3).await.unwrap();
+    assert_eq!(keys.len(), 2);
+    assert!(keys[0].starts_with(&format!("{prefix}00000000000000000000/after_erase/{}/", retired.id)));
+
+    let timers = restarted.timers();
+    let rebuilt = timers.rebuild(&pool, &bucket).await.unwrap();
+    assert_eq!(rebuilt.len(), 1);
+    assert_eq!(rebuilt[0].marker, home);
+    let repaired = timers.repair_page(&pool, &bucket, None, None).await.unwrap();
+    assert_eq!(repaired.work, rebuilt);
+    assert!(repaired.through.is_none());
+    assert_eq!(timers.due(&pool, &bucket, 0, 1).await.unwrap(), rebuilt);
+
+    let page = timers.armed_row_deadlines(&pool, (0, 0), None, 1, 1, |_, _| true).await.unwrap();
+    assert!(page.deadlines.is_empty());
+    let next = timers.armed_row_deadlines(&pool, (0, 0), page.resume.as_ref(), 1, 1, |_, _| true).await.unwrap();
+    assert_eq!(next.deadlines[0].timer, row);
+
+    runner.fire_work(&rebuilt[0], false).await.unwrap();
+    assert_eq!(*exec.row_fires.lock(), vec![row.event_id]);
+    assert_eq!(timers.invitation(&home).await.unwrap(), Invitation::Absent);
+    assert_eq!(timers.invitation(&retired).await.unwrap(), Invitation::Armed { claim: None });
+    assert_eq!(store.list(&prefix, None, 3).await.unwrap(), [keys[0].clone()]);
+    assert!(timers.rebuild(&pool, &bucket).await.unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn a_shard_hand_off_mid_fire_neither_double_fires_nor_loses_the_due() {
     let exec = Arc::new(MockExecutor::default());
     let old_owner = Arc::new(Owner(Mutex::new(true)));

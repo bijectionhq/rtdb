@@ -545,14 +545,15 @@ class ShellTests(unittest.TestCase):
 
 
     def test_retired_scope_mail_cannot_enter_the_due_queue(self):
-        parse = "let work = DueWork::parse(pool, shard, &key)?;"
+        malformed = "return Ok(DueSelection::Retired { at });\n        }\n        Err(invalid_key(key))"
         self.check_rejected_replacements(
             "scope-mail-deleted", "D4 a malformed due stops the runner instead of being skipped",
-            parse, ("let Ok(work) = DueWork::parse(pool, shard, &key) else { continue; };",),
+            malformed, (malformed.replace("Err(invalid_key(key))", "Ok(DueSelection::Retired { at })"),),
         )
+        select = "let selected = DueWork::select(pool, shard, key)?;"
         self.check_forbidden_replacements(
             "scope-mail-deleted", "D4 retired scope mail has no Rust entry point",
-            parse, ("let work = post_scope_job(pool, shard, &key)?;",),
+            select, ("let selected = post_scope_job(pool, shard, key)?;",),
         )
 
     def test_retained_job_roots_and_due_targets_keep_home_coordinates(self):
@@ -19477,6 +19478,20 @@ class ShellTests(unittest.TestCase):
              "        if marker.kind == DueKind::ScopeJob && !marker.is_scope_job() { return None; }\n", ""),
             ("Retired erase jobs refuse during queue selection",
              "        if marker.kind == DueKind::AfterErase && !marker.is_after_erase() { return None; }\n", ""),
+            ("Recognized retired time-index keys are reported as unsupported and never admitted",
+             "code = %crate::errors::EXTENSION_UNSUPPORTED, %key", "code = %crate::errors::DUE_KEY, %key"),
+            ("Rebuild continues through retired invitations",
+             "                work.extend(DueWork::select(pool, shard, key)?.ready());",
+             "                work.push(DueWork::select(pool, shard, key)?.ready().ok_or_else(|| invalid_key(key))?);"),
+            ("Paged repair advances using durable keys and keeps admitted work",
+             "        for key in &keys {\n            work.extend(DueWork::select(pool, shard, key)?.ready());\n        }",
+             "        for key in &keys {\n            work.push(DueWork::select(pool, shard, key)?.ready().ok_or_else(|| invalid_key(key))?);\n        }"),
+            ("Paged repair advances using durable keys and keeps admitted work",
+             "let through = keys.last().cloned().filter(|_| keys.len() == REPAIR_PAGE);",
+             "let through = None;"),
+            ("Range refresh keeps the first admitted deadline",
+             "if let Some(work) = DueWork::select(pool, shard, key)?.ready() {\n                    return Ok(Some(work.marker.at));\n                }",
+             "return Ok(DueWork::select(pool, shard, key)?.ready().map(|work| work.marker.at));"),
             ("A decoded row deadline and erase follow-up must pass Home admission",
              "    row_deadlines::require_home_target(timer.target)?;\n", ""),
             ("A decoded row deadline and erase follow-up must pass Home admission",

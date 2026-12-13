@@ -624,6 +624,9 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
 - `sql-pinned-capture` binds the checked pool opener in `cell/src/followers.rs`.
   It and `database-runtime` reject removal of the shared handle's runtime check before delivery in `cell/src/pool_reads.rs`.
 - `s3e-typed-refusals` binds retired scope and erase key refusal during queue selection in `cell/src/due_queue.rs`.
+  Rebuild and paged repair skip the typed retired outcome, advance over durable keys, and admit surviving work.
+  The controls restore the abort independently in rebuild and repair, drop repair paging, change the reported refusal code, or stop summary refresh at a retired key.
+  `scope-mail-deleted` retains D4's malformed-key refusal and rejects treating corruption as retired work.
   It rejects moving generation-bound payload admission after relocation in `cell/src/due_runner/firing.rs` and binds explicit row-target refusal before direct firing or fired-index cleanup.
 - `shard-due-route` binds Home's matching event, fired-index record, and checked head CAS in `cell/src/due_runner/row_deadlines.rs`.
   Split-only routing and the missing-slot fault retire with their controls.
@@ -5257,7 +5260,7 @@ No shared descriptor source changed in S3E.
 | --- | --- | --- |
 | `erase-follow-up-dues` R52/R53 · Placed owner, kind and placement coordinates | **GONE BY DESIGN** | The existing Home router due still binds one issuer and original erase position, and replays against its own witness before any wake. |
 | `owner-mask-fence` R52/R53 · The placed mask-fence due has its own token | **GONE BY DESIGN** | Strict D1 still checks publication through the issuer's settled hold fence. |
-| `scope-mail-deleted` D4 · Online retirement of obsolete scoped-erase timers | **GONE BY DESIGN** | The queue selector directly refuses retired timers before claiming work. There is no startup migration. |
+| `scope-mail-deleted` D4 · Startup deletion of obsolete scoped-erase timers | **GONE BY DESIGN** | The selector records typed unsupported invitations and leaves their generations intact. Malformed keys still refuse the scan. The continued scan is covered by `s3e-typed-refusals`. |
 | `hold-close-due` H.2.5 and `s3e-typed-refusals` · Only admitted work wakes or reaches a writer | **REBOUND** | Hold close keeps the Home payload, key, claimant and issuer binding. Retired erase due kinds and marker tokens refuse before the runner can claim them. |
 
 ## PC-D15 Home retirement preparation

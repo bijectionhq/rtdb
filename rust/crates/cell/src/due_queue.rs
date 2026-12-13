@@ -452,6 +452,27 @@ pub struct DueWork {
     generation: uuid::Uuid,
 }
 
+enum DueSelection {
+    Ready(DueWork),
+    Retired { at: Millis },
+}
+
+impl DueSelection {
+    fn at(&self) -> Millis {
+        match self {
+            Self::Ready(work) => work.marker.at,
+            Self::Retired { at } => *at,
+        }
+    }
+
+    fn ready(self) -> Option<DueWork> {
+        match self {
+            Self::Ready(work) => Some(work),
+            Self::Retired { .. } => None,
+        }
+    }
+}
+
 impl DueWork {
     pub(crate) fn key(&self) -> String {
         format!("{}{:020}/{}/{}/{}", queue_prefix(&self.marker.pool, &self.shard), self.marker.at.max(0),
@@ -460,16 +481,46 @@ impl DueWork {
 
     pub(crate) fn bucket(&self) -> &DueBucket { &self.shard }
 
-    fn parse(pool: &Pool, shard: &DueBucket, key: &str) -> Result<Self> {
+    fn select(pool: &Pool, shard: &DueBucket, key: &str) -> Result<DueSelection> {
         let prefix = queue_prefix(pool, shard);
         let suffix = key.strip_prefix(&prefix).ok_or_else(|| invalid_key(key))?;
         let parts: Vec<_> = suffix.split('/').collect();
-        let [at, kind, id, generation] = parts.as_slice() else { return Err(invalid_key(key)) };
-        let marker = DueMarker::from_index(pool, id, &format!("{at}/{kind}")).ok_or_else(|| invalid_key(key))?;
-        let generation = uuid::Uuid::try_parse(generation).map_err(|_| invalid_key(key))?;
-        let work = Self { marker, shard: shard.clone(), generation };
-        if work.key() != key { return Err(invalid_key(key)); }
-        Ok(work)
+        let [time, kind, id, generation_text] = parts.as_slice() else { return Err(invalid_key(key)) };
+        let at: Millis = time.parse().map_err(|_| invalid_key(key))?;
+        let generation = uuid::Uuid::try_parse(generation_text).map_err(|_| invalid_key(key))?;
+        if format!("{:020}", at.max(0)) != *time || generation.simple().to_string() != *generation_text {
+            return Err(invalid_key(key));
+        }
+        if let Some(marker) = DueMarker::from_index(pool, id, &format!("{time}/{kind}")) {
+            return Ok(DueSelection::Ready(Self { marker, shard: shard.clone(), generation }));
+        }
+        if retired_erase_key(kind, id) {
+            tracing::warn!(code = %crate::errors::EXTENSION_UNSUPPORTED, %key, "Skipping a retired due invitation");
+            return Ok(DueSelection::Retired { at });
+        }
+        Err(invalid_key(key))
+    }
+}
+
+/// Pre-cutover erase keys are recognized only at the time-index read boundary.
+fn retired_erase_key(kind: &str, id: &str) -> bool {
+    let Some((issuer, token)) = id.split_once('.') else { return false };
+    if !hex_token(issuer, 32) { return false; }
+    let parts: Vec<_> = token.split('-').collect();
+    let shard = |owner: &str| owner.strip_prefix('s').is_some_and(|owner| hex_token(owner, 8));
+    let scoped_erase = |erase: &str| {
+        erase.strip_prefix('c').or_else(|| erase.strip_prefix('z')).is_some_and(|position| hex_token(position, 16))
+    };
+    match (kind, parts.as_slice()) {
+        ("after_erase", [position, owed, owner, placed]) =>
+            hex_token(position, 16) && matches!(*owed, "r" | "k" | "f" | "p")
+                && (*owner == "u" || shard(owner)) && hex_token(placed, 16),
+        ("scope_job", [erase, owner, database]) =>
+            scoped_erase(erase) && shard(owner) && hex_token(database, 32),
+        ("scope_job", [erase, owner, placed, database]) =>
+            (scoped_erase(erase) || erase.strip_prefix('h').is_some_and(|position| hex_token(position, 16)))
+                && (*owner == "u" || shard(owner)) && hex_token(placed, 16) && hex_token(database, 32),
+        _ => false,
     }
 }
 
@@ -917,7 +968,7 @@ impl DueRegisters<'_> {
         loop {
             let keys = self.store.list(&prefix, after.as_deref(), PAGE).await?;
             for key in &keys {
-                work.push(DueWork::parse(pool, shard, key)?);
+                work.extend(DueWork::select(pool, shard, key)?.ready());
             }
             if keys.len() < PAGE { break; }
             after = keys.into_iter().last();
@@ -945,7 +996,10 @@ impl DueRegisters<'_> {
         }
         let keys = self.store.list(&queue_prefix(pool, shard), after.as_deref(), REPAIR_PAGE).await?;
         let through = keys.last().cloned().filter(|_| keys.len() == REPAIR_PAGE);
-        let work: Vec<_> = keys.iter().map(|key| DueWork::parse(pool, shard, key)).collect::<Result<_>>()?;
+        let mut work = Vec::new();
+        for key in &keys {
+            work.extend(DueWork::select(pool, shard, key)?.ready());
+        }
         if after.is_none() && work.first().map(|work| work.marker.at) != value.next_due {
             self.refresh_summary(pool, shard, None).await?;
         }
@@ -1034,11 +1088,19 @@ impl DueRegisters<'_> {
         for (key, at) in observed.publishing.into_iter().take_while(|(_, at)| *at <= until).take(limit) {
             self.publish(pool, shard, &key, at).await?;
         }
+        let prefix = queue_prefix(pool, shard);
         let mut due = Vec::new();
-        for key in self.store.list(&queue_prefix(pool, shard), None, limit).await? {
-            let work = DueWork::parse(pool, shard, &key)?;
-            if work.marker.at > until { break; }
-            due.push(work);
+        let mut after = None;
+        while due.len() < limit {
+            let remaining = limit - due.len();
+            let keys = self.store.list(&prefix, after.as_deref(), remaining).await?;
+            for key in &keys {
+                let selected = DueWork::select(pool, shard, key)?;
+                if selected.at() > until { return Ok(Some(due)); }
+                due.extend(selected.ready());
+            }
+            if keys.len() < remaining { break; }
+            after = keys.into_iter().last();
         }
         Ok(Some(due))
     }
@@ -1050,8 +1112,7 @@ impl DueRegisters<'_> {
             let Some(mut observed) = self.summaries(pool).await? else { break; };
             let Some(summary) = observed.value.get_mut(shard) else { break; };
             if removed.is_some() && removed != summary.next_due { break; }
-            let queue = self.store.list(&queue_prefix(pool, shard), None, 1).await?;
-            let next_due = queue.first().map(|key| DueWork::parse(pool, shard, key)).transpose()?.map(|work| work.marker.at);
+            let next_due = self.first_ready_at(pool, shard).await?;
             if summary.next_due == next_due { break; }
             summary.next_due = next_due;
             summary.advance()?;
@@ -1061,6 +1122,22 @@ impl DueRegisters<'_> {
             }
         }
         Ok(())
+    }
+
+    async fn first_ready_at(&self, pool: &Pool, shard: &DueBucket) -> Result<Option<Millis>> {
+        let prefix = queue_prefix(pool, shard);
+        let mut after = None;
+        loop {
+            let limit = if after.is_none() { 1 } else { REPAIR_PAGE };
+            let keys = self.store.list(&prefix, after.as_deref(), limit).await?;
+            for key in &keys {
+                if let Some(work) = DueWork::select(pool, shard, key)?.ready() {
+                    return Ok(Some(work.marker.at));
+                }
+            }
+            if keys.len() < limit { return Ok(None); }
+            after = keys.into_iter().last();
+        }
     }
 
     async fn move_index(&self, work: &DueWork, target: DueBucket) -> Result<Option<IndexedMarker>> {
@@ -1170,9 +1247,10 @@ impl DueRegisters<'_> {
                 let complete = keys.len() < budget.min(REPAIR_PAGE);
                 for key in keys {
                     examined += 1;
-                    let work = DueWork::parse(pool, &shard, &key)?;
-                    if work.marker.at > through { break 'shard; }
+                    let selected = DueWork::select(pool, &shard, &key)?;
+                    if selected.at() > through { break 'shard; }
                     after = key;
+                    let Some(work) = selected.ready() else { continue; };
                     if work.marker.kind != DueKind::RowDeadline { continue; }
                     let Some((db, event_id)) = work.marker.row_deadline_subject() else { continue };
                     let Some(entry) = self.entry(&work.marker).await? else { continue };
@@ -1404,6 +1482,36 @@ mod tests {
     use bytes::Bytes;
 
     fn db(n: u128) -> Db { Db(uuid::Uuid::from_u128(n)) }
+
+    #[test]
+    fn time_index_distinguishes_retired_erase_keys_from_malformed_keys() {
+        let pool = Pool::new("p");
+        let shard = DueBucket("0111".into());
+        let prefix = queue_prefix(&pool, &shard);
+        let key = |at, kind, issuer, token, generation| format!("{prefix}{at}/{kind}/{issuer}.{token}/{generation}");
+        let at = "00000000000000000000";
+        let issuer = "00000000000000000000000000000008";
+        let generation = "00000000000000000000000000000001";
+        let purge = "0000000000000011-p-s00000001-0000000000000007";
+        for (kind, token) in [
+            ("after_erase", purge),
+            ("scope_job", "c0000000000000011-s00000001-00000000000000000000000000000009"),
+            ("scope_job", "z0000000000000000-s00000001-00000000000000000000000000000009"),
+            ("scope_job", "z0000000000000000-s00000001-0000000000000007-00000000000000000000000000000009"),
+        ] {
+            let stored = key(at, kind, issuer, token, generation);
+            assert!(matches!(DueWork::select(&pool, &shard, &stored).unwrap(), DueSelection::Retired { at: 0 }));
+        }
+        for stored in [
+            key("0", "after_erase", issuer, purge, generation),
+            key(at, "after_erase", "issuer", purge, generation),
+            key(at, "after_erase", issuer, purge, "generation"),
+            key(at, "after_erase", issuer, "0000000000000011-q-s00000001-0000000000000007", generation),
+            key(at, "scope_job", issuer, "h0000000000000000-s00000000-00000000000000000000000000000009", generation),
+        ] {
+            assert_eq!(DueWork::select(&pool, &shard, &stored).err().unwrap().code, crate::errors::DUE_KEY);
+        }
+    }
 
     #[test]
     fn marker_keys_round_trip_and_keep_segment_ids_distinct() {
