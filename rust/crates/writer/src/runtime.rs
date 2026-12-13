@@ -40,6 +40,9 @@ pub use stream::{SeatedPrefix, SeatedStream};
 mod seated_access;
 pub use seated_access::{SeatedRead, SeatedBinding, SeatedCapture, SeatedAccess};
 
+mod followed;
+pub use followed::{CertificateFrames, FollowedOwners, FollowedPrefix, FollowedServices, FollowedStream};
+
 /// Selection evidence issued by a writer or reader after opening its checked prefix.
 #[derive(Clone)]
 pub struct AuthenticatedOpening {
@@ -329,6 +332,10 @@ pub trait OwnerFeed: Send + Sync {
 #[async_trait]
 pub trait ReadPipeline: FloorFrameRead {
     async fn applied_head(&self) -> Result<rtdb_fold_persisted::head::HeadState>;
+
+    async fn followed_stream(&self) -> Result<Option<FollowedStream>> { Ok(None) }
+
+    async fn followed_owners(&self) -> Result<Option<FollowedOwners>> { Ok(None) }
 
     fn owner_feed(&self) -> Option<&dyn OwnerFeed> { None }
 }

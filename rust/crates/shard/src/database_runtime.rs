@@ -11,7 +11,8 @@ use rtdb_writer::{
     Parked, Restored,
     turns::TurnAuthority,
     runtime::{
-        AdmittedWrite, AppliedWrite, BaseCapabilities, FloorFrameRead, ForkComposition, ForkDeadlineRequest, ForkImageRequest, ForkRequest, LifecyclePipeline,
+        AdmittedWrite, AppliedWrite, BaseCapabilities, FloorFrameRead, FollowedOwners, ForkComposition, ForkDeadlineRequest,
+        ForkImageRequest, ForkRequest, LifecyclePipeline,
         LiveForkCertificate, OwnerFeed, OwnerFeedLease, ReadPipeline, RegisteredForkFloor, RetainedForkCertificate, RuntimeBundle,
         RuntimeFactory, SeatedAccess, WritePipeline,
     },
@@ -21,7 +22,9 @@ use rtdb_value::timestamp::Timestamp;
 use logkeeper_contract::Lsn;
 
 mod birth_deadlines;
+mod followed;
 mod fork_certificate;
+pub(crate) use followed::OwnerHistory;
 pub(crate) use fork_certificate::LiveForkRead;
 
 pub(crate) use birth_deadlines::require_placed_birth_layouts;
@@ -53,13 +56,10 @@ impl RuntimeFactory for ShardRuntimeFactory {
         let mut bundle = base.open();
         bundle.write = Arc::new(ShardWrite { base: bundle.write, seated: seated.clone() });
         bundle.lifecycle = Arc::new(ShardLifecycle { base: bundle.lifecycle, read: bundle.read.clone(), database, seated });
-        if let Some(ports) = self.owner_feeds.as_ref() {
-            bundle.read = Arc::new(PlacedRead {
-                feed: AddressedOwnerFeed {
-                    base: bundle.read, database, ports: ports.clone(), port: OnceLock::new(),
-                },
-            });
-        }
+        let feed = self.owner_feeds.as_ref().map(|ports| AddressedOwnerFeed {
+            base: bundle.read.clone(), database, ports: ports.clone(), port: OnceLock::new(),
+        });
+        bundle.read = Arc::new(PlacedRead { base: bundle.read, feed });
         Ok(bundle)
     }
 }
@@ -87,7 +87,8 @@ impl WritePipeline for ShardWrite {
 }
 
 struct PlacedRead {
-    feed: AddressedOwnerFeed,
+    base: Arc<dyn ReadPipeline>,
+    feed: Option<AddressedOwnerFeed>,
 }
 
 #[async_trait]
@@ -96,17 +97,24 @@ impl FloorFrameRead for PlacedRead {
         &self, log: &rtdb_log::DatabaseLog, head: &rtdb_log::scoped_head::HeadObservation,
         archive: Option<&rtdb_unit_store::seal_archive::Archive<'_>>, version: Version,
     ) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
-        self.feed.base.floor_frame(log, head, archive, version).await
+        self.base.floor_frame(log, head, archive, version).await
     }
 }
 
 #[async_trait]
 impl ReadPipeline for PlacedRead {
     async fn applied_head(&self) -> Result<rtdb_fold_persisted::head::HeadState> {
-        self.feed.base.applied_head().await
+        self.base.applied_head().await
     }
 
-    fn owner_feed(&self) -> Option<&dyn OwnerFeed> { Some(&self.feed) }
+    async fn followed_owners(&self) -> Result<Option<FollowedOwners>> {
+        let Some(stream) = self.base.followed_stream().await? else { return Ok(None); };
+        let owners = followed::owners(stream).await?;
+        self.base.applied_head().await?;
+        Ok(owners)
+    }
+
+    fn owner_feed(&self) -> Option<&dyn OwnerFeed> { self.feed.as_ref().map(|feed| feed as &dyn OwnerFeed) }
 }
 
 struct AddressedOwnerFeed {

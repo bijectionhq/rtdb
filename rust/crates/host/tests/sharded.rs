@@ -846,6 +846,7 @@ async fn a_follower_handle_opened_at_one_shard_gains_its_port_after_a_split_exac
         let handle = pool_reads.reader(db_id, &read).await.unwrap();
         let base = handle.follower_runtime().unwrap().unwrap();
         assert!(base.read.owner_feed().is_none());
+        assert!(base.read.followed_owners().await.unwrap().is_none());
         assert_eq!(ports.lookups.load(std::sync::atomic::Ordering::Relaxed), 0);
         assert!(!rtdb_cell::pool_reads::ensure_home_port(&handle, db_id, Some(&none)), "N = 1: nothing is placed, and no port is asked");
         assert!(handle.home_port().is_none());
@@ -858,6 +859,9 @@ async fn a_follower_handle_opened_at_one_shard_gains_its_port_after_a_split_exac
         assert!(installed.generation == same_generation.generation);
         let Err(stale) = base.read.applied_head().await else { panic!("the previous generation still serves") };
         assert!(stale.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::GenerationEnded)));
+        let owners = installed.read.followed_owners().await.unwrap().unwrap();
+        assert_eq!(owners.heads.iter().map(|(owner, ..)| owner.0).collect::<Vec<_>>(), vec![0, 1]);
+        assert!(owners.epoch.0 > 0);
         let reads = placed.serving("rtdb").placed().handle().shard_reads().await.unwrap().expect("the split database writes across shards");
         let port = reads.readers[&rtdb_format::log_record::shard::ShardId::HOME].port();
         assert!(ports.port.set(port.clone()).is_ok());

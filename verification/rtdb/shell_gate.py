@@ -21447,6 +21447,22 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("database-runtime", law, original, mutants)
 
+    def test_selected_follower_uses_one_replica_prefix(self):
+        for law, original, replacement in (
+            ("the followed bundle captures the checked prefix on the original replica task",
+             "FollowedPrefix::capture(&self.follower)", "self.other.followed_stream()"),
+            ("the replica reader revalidates the catalog generation around the prefix capture",
+             "let stream = self.replica.followed_stream().await?;\n        self.head()?;",
+             "let stream = self.replica.followed_stream().await?;"),
+            ("the placed follower folds owner streams at the captured Home prefix",
+             "history.head_through(&prefix.home, prefix.end, shard, prefix.through)",
+             "history.head_through(&prefix.home, prefix.end, shard, Version(u64::MAX))"),
+            ("the follower does not use a Mark as Home's streamed position",
+             "!matches!(PlacedRecord::open_opaque(record)?, PlacedRecord::Shard(ShardRecord::Mark { .. }))",
+             "true"),
+        ):
+            self.check_rejected_replacements("database-runtime", law, original, (replacement,))
+
     def test_database_runtime_authentication_and_fork_dispatch(self):
         for law, original, mutants in (
             ("only the authenticated opening selects the factory",

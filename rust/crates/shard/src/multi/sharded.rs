@@ -1834,21 +1834,13 @@ impl ShardedCore for WriterCore {
     async fn shard_head_through(
         &self, home: &rtdb_fold_persisted::head::HeadState, end: logkeeper_contract::Lsn, shard: ShardId, through: Version,
     ) -> Result<(rtdb_fold_persisted::head::HeadState, Version)> {
-        let stream = home.meta.shard_placement().stream_of(shard)
-            .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A placed shard's stream lives in a database of its own"))?;
-        let listed = home.catalog().shard_roots().iter().find(|root| root.shard == shard && root.frontier <= through)
-            .ok_or_else(|| Anomaly::from_code(crate::errors::SHARD_EXACT_ROOT_MISSING, "The cut has no root for a placed shard"))?;
-        let head = home.shard_root_head(listed).await?;
         let databases = self.shard_databases()?;
-        let log = databases.reader(stream.database()).await?;
-        // Home's log read through a seat that appends nothing.
-        let source = SegmentHomeLog::new(self.segment_log().clone(), Arc::clone(self.unit_store()), rtdb_value::coord::WriterEpoch(0), end)?;
-        let frames = own_tail(log.as_ref(), shard, listed.frontier, through).await?;
-        let globals = super::topology::global_records(&source, listed.frontier, through).await?;
-        let mut state = crate::write::receipt::placed_state(head, Arc::clone(&self.options().memory));
-        crate::fold_exact(&mut state, &self.buffers(), &frames, &globals, through, shard).await?;
-        let last = frames.last().map_or(listed.frontier, |frame| frame.version.max(listed.frontier));
-        Ok((state.head().clone(), last))
+        let buffers = self.buffers();
+        let history = crate::database_runtime::OwnerHistory {
+            databases: databases.as_ref(), log: self.segment_log(), store: self.unit_store(),
+            memory: &self.options().memory, buffers: &buffers,
+        };
+        history.head_through(home, end, shard, through).await
     }
 
     async fn start_shards(&mut self, config: &crate::ShardPlane) -> Result<()> {

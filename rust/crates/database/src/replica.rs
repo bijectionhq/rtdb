@@ -22,7 +22,7 @@ use std::time::Duration;
 
 use logkeeper_contract::Lsn;
 use rtdb_effects::{Monotonic, Tick};
-use rtdb_fold_persisted::{head::HeadState, ledger::erase_ledger::ErasureReader};
+use rtdb_fold_persisted::head::HeadState;
 use rtdb_log::segment_log::{AppliedWatch, SegmentLog};
 use rtdb_tx::follower::Follower;
 use rtdb_value::{
@@ -31,7 +31,7 @@ use rtdb_value::{
 };
 use rtdb_writer::{
     FollowerSeed,
-    runtime::{AuthenticatedOpening, FloorFrameRead, ReadPipeline, VerifiedFloorFrames},
+    runtime::{AuthenticatedOpening, FloorFrameRead, FollowedPrefix, FollowedServices, FollowedStream, ReadPipeline, VerifiedFloorFrames},
 };
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::task::AbortOnDropHandle;
@@ -56,15 +56,8 @@ pub struct AppliedHead {
 }
 
 impl AppliedHead {
-    fn of(follower: &Follower, erasure: &(Arc<ErasureReader>, u64), ended: bool) -> Self {
-        let (reader, ledger_bytes) = erasure;
-        let head = follower.head().map(|head| {
-            let head = head.with_lineage_erasures(reader.current());
-            match reader.read_mark() {
-                Some(ledgers) => head.with_erasure_reader(Arc::clone(reader), ledgers, *ledger_bytes),
-                None => head,
-            }
-        });
+    fn of(follower: &Follower, services: &FollowedServices, ended: bool) -> Self {
+        let head = follower.head().map(|head| services.masked(&head));
         Self {
             position: follower.position(),
             epoch: follower.epoch(),
@@ -89,12 +82,13 @@ impl AppliedHead {
 enum ReplicaCommand {
     Progress(oneshot::Sender<Result<(Basis, u64)>>),
     Promote(oneshot::Sender<Follower>),
+    Prefix(oneshot::Sender<Result<FollowedPrefix>>),
 }
 
 /// Active Object driving a single database's passive [`Follower`] over its log.
 struct Replica {
     follower: Follower,
-    erasure: (Arc<ErasureReader>, u64),
+    services: Arc<FollowedServices>,
     monotonic: Arc<dyn Monotonic>,
     applied: watch::Sender<AppliedHead>,
     positions: watch::Sender<Lsn>,
@@ -104,7 +98,7 @@ struct Replica {
 
 impl Replica {
     fn publish(&self) {
-        let snapshot = AppliedHead::of(&self.follower, &self.erasure, self.ended);
+        let snapshot = AppliedHead::of(&self.follower, &self.services, self.ended);
         let applied = snapshot.position;
         self.positions.send_if_modified(|position| {
             let moved = *position != applied;
@@ -144,6 +138,9 @@ impl Replica {
                         let result = self.progress().await;
                         self.publish();
                         let _ = reply.send(result);
+                    }
+                    Some(ReplicaCommand::Prefix(reply)) => {
+                        let _ = reply.send(FollowedPrefix::capture(&self.follower));
                     }
                 },
                 waited = next_record, if following => {
@@ -187,6 +184,7 @@ pub struct ReplicaHandle {
     applied: watch::Receiver<AppliedHead>,
     positions: watch::Receiver<Lsn>,
     db_log: SegmentLog,
+    services: Arc<FollowedServices>,
     monotonic: Arc<dyn Monotonic>,
     _task: Arc<AbortOnDropHandle<()>>,
 }
@@ -195,17 +193,16 @@ impl ReplicaHandle {
     /// Spawns a replica Active Object owning the seed's follower, masking every head it publishes with the
     /// database's erase ledgers, and starts it following the log.
     pub fn spawn(seed: FollowerSeed, monotonic: Arc<dyn Monotonic>) -> Self {
-        let FollowerSeed { follower, erasure_reader, erase_ledger_bytes } = seed;
-        let erasure = (erasure_reader, erase_ledger_bytes);
+        let FollowerSeed { follower, services } = seed;
         let ended = follower.db_log().seat().is_none();
-        let initial = AppliedHead::of(&follower, &erasure, ended);
+        let initial = AppliedHead::of(&follower, &services, ended);
         let db_log = follower.db_log().clone();
         let (positions_tx, positions_rx) = watch::channel(initial.position);
         let (applied_tx, applied_rx) = watch::channel(initial);
         let (commands_tx, commands_rx) = mpsc::channel(REPLICA_CAPACITY);
         let replica = Replica {
             follower,
-            erasure,
+            services: Arc::clone(&services),
             monotonic: Arc::clone(&monotonic),
             applied: applied_tx,
             positions: positions_tx,
@@ -218,6 +215,7 @@ impl ReplicaHandle {
             applied: applied_rx,
             positions: positions_rx,
             db_log,
+            services,
             monotonic,
             _task: Arc::new(AbortOnDropHandle::new(task)),
         }
@@ -226,6 +224,13 @@ impl ReplicaHandle {
     /// Lock-free snapshot of the replica's latest published [`AppliedHead`].
     pub fn applied(&self) -> AppliedHead {
         self.applied.borrow().clone()
+    }
+
+    async fn followed_stream(&self) -> Result<FollowedStream> {
+        let (reply, result) = oneshot::channel();
+        self.commands.send(ReplicaCommand::Prefix(reply)).await.map_err(|_| replica_closed())?;
+        let prefix = result.await.map_err(|_| replica_closed())??;
+        Ok(FollowedStream { prefix, services: self.services.clone() })
     }
 
     pub(crate) fn runtime_opening(&self) -> Result<AuthenticatedOpening> {
@@ -342,4 +347,11 @@ impl FloorFrameRead for FollowedRead {
 #[async_trait::async_trait]
 impl ReadPipeline for FollowedRead {
     async fn applied_head(&self) -> Result<HeadState> { self.head() }
+
+    async fn followed_stream(&self) -> Result<Option<FollowedStream>> {
+        self.head()?;
+        let stream = self.replica.followed_stream().await?;
+        self.head()?;
+        Ok(Some(stream))
+    }
 }

@@ -101,7 +101,7 @@ pub use multi::port::{CoordinationPort as ShardPort, ReadLeaseGrant, Registratio
 pub use multi::xacts::XactEnd;
 pub use multi::passive::marks::{MarkVector, Marks};
 pub use multi::reads::certificate::{authenticate_retained_cut, authenticate_retained_evidence, certified_cut, mark_placed_from};
-pub use owner::reads::evidence::CertificateFrames;
+pub use rtdb_writer::runtime::CertificateFrames;
 pub use due_inventory::{DueInventoryPage, InventoryCursor, OwnerCoverage, OwnerDueSource, OwnerDues, inventory_page};
 pub use placement::tiling::Answer;
 pub use write::placement::HeadFold;

@@ -533,7 +533,7 @@ pub struct ShardReads {
     /// change feed from version 0.
     pub born: BTreeMap<ShardId, Version>,
     /// The read-only log and archive source for authenticating placed cuts.
-    pub certificate_logs: Option<Arc<dyn super::evidence::CertificateFrames>>,
+    pub certificate_logs: Option<Arc<dyn crate::CertificateFrames>>,
     pub(crate) reaction_deadlines: Option<Arc<dyn super::evidence::ReactionDeadlineSource>>,
     /// The database's fork family closure, which every read of an owner is admitted under (SHARD-v2 R52,
     /// [`ShardReads::admit_family`]).

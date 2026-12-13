@@ -653,8 +653,19 @@ impl WriterCore {
         }
         Ok(FollowerSeed {
             follower,
-            erasure_reader: Arc::clone(&self.erasure_reader),
-            erase_ledger_bytes: self.options.erase_ledger_bytes,
+            services: Arc::new(runtime::FollowedServices {
+                archive: crate::cut_evidence::ArchiveSource {
+                    store: self.store.clone(), domain: self.options.domain.clone(), units: self.options.units.clone(),
+                },
+                protection: self.base_protection.clone(),
+                owner_pools: self.owner_pool_resolver().cloned(),
+                monotonic: self.monotonic(),
+                buffers: self.buffers(),
+                memory: self.options.memory.clone(),
+                unpublished_bytes: self.options.limits.unpublished_bytes,
+                erasure_reader: self.erasure_reader.clone(),
+                erase_ledger_bytes: self.options.erase_ledger_bytes,
+            }),
         })
     }
 
@@ -973,11 +984,10 @@ fn follower_unavailable() -> Anomaly {
     Anomaly::from_code(rtdb_value::errors::FOLLOWER_UNAVAILABLE, "An exclusive local Multi follower is required")
 }
 
-/// Passive follower fold and erasure-mask reader handed from a read-only seat to `rtdb_database::replica::Replica`.
+/// Passive follower fold and read services handed to the replica.
 pub struct FollowerSeed {
     pub follower: rtdb_tx::follower::Follower,
-    pub erasure_reader: Arc<rtdb_fold_persisted::ledger::erase_ledger::ErasureReader>,
-    pub erase_ledger_bytes: u64,
+    pub services: Arc<runtime::FollowedServices>,
 }
 
 fn missing_receipt() -> Anomaly {

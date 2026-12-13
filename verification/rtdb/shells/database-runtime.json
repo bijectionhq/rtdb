@@ -170,6 +170,27 @@
       "require": {
         "the aligned bundle invokes aligned turn admission directly": "async fn turns\\(&self\\) -> Result<Arc<dyn TurnAuthority>> \\{ self\\.0\\.base_turns\\(\\)\\.await \\}"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/replica.rs"
+      ],
+      "require": {
+        "the followed bundle captures the checked prefix on the original replica task": "Some\\(ReplicaCommand::Prefix\\(reply\\)\\) => \\{\\s*let _ = reply\\.send\\(FollowedPrefix::capture\\(&self\\.follower\\)\\);",
+        "the replica reader revalidates the catalog generation around the prefix capture": "async fn followed_stream\\(&self\\) -> Result<Option<FollowedStream>> \\{\\s*self\\.head\\(\\)\\?;\\s*let stream = self\\.replica\\.followed_stream\\(\\)\\.await\\?;\\s*self\\.head\\(\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/database_runtime/followed.rs"
+      ],
+      "require": {
+        "the placed follower folds owner streams at the captured Home prefix": "history\\.head_through\\(&prefix\\.home, prefix\\.end, shard, prefix\\.through\\)\\.await\\?;\\s*let reached = streamed\\.max\\(Version\\(placement\\.fenced_through\\(shard\\)\\)\\);\\s*heads\\.push\\(\\(shard, services\\.masked\\(&head\\), reached\\)\\);",
+        "the follower does not use a Mark as Home's streamed position": "!matches!\\(PlacedRecord::open_opaque\\(record\\)\\?, PlacedRecord::Shard\\(ShardRecord::Mark \\{ \\.\\. \\}\\)\\)\\s*&& let Some\\(version\\) = version\\s*\\{\\s*home_streamed = \\*version;"
+      },
+      "forbid": {
+        "the selected follower owns the base replay capture without a Plane call": "\\b(?:Plane|WriterShards|plane_call|WriterCore)\\b"
+      }
     }
   ]
 }
