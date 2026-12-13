@@ -12,7 +12,7 @@ receipt key with each other and with advances of the pool's watermark, one store
 
 Production correspondence (`shells/lifecycle-receipts.json`):
 - `rust/crates/cell/src/lifecycle/desk.rs`: `LifecycleDesk::admit` is the caller program below. Its steps are the
-  first watermark read with `ReceiptKey::check_admission` (`Step.start`), `ControlRecords::begin_receipt`
+  first watermark read with `check_receipt_admission` (`Step.start`), `ControlRecords::begin_receipt`
   (`Step.beginFresh`, `Step.beginHeld`), the confirming watermark read and `admit_receipt_step` (`Step.confirm`,
   `admitStep`), the `delete_unfinished_receipt` of a receipt the refused admission created (`Step.cleanup`), the
   dispatch (`Step.dispatch`), `ControlRecords::finish_receipt` (`Step.finishApplied`, `Step.finishLost`), the
@@ -51,7 +51,7 @@ inductive Answer (Out : Type) where
   | ok (outcome : Out)
   deriving DecidableEq
 
-/-- `ReceiptKey::check_admission`: `none` passes, otherwise the refusal. -/
+/-- `check_receipt_admission`: `none` passes, otherwise the refusal. -/
 def checks (issuedAt now maxSkew watermark : Int) : Option (Answer Out) :=
   if issuedAt ≤ watermark then some .expired
   else if now + maxSkew < issuedAt then some .skewed

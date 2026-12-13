@@ -76,7 +76,7 @@ use rtdb_cell::records::{
     ControlFamily, DatabaseClass, DropRecord, DueReportRecord, LifecycleOutcome, RestoreReceipt,
     ScopeRef, ServingScope,
 };
-use rtdb_cell::standing::SuspensionId;
+use rtdb_standing::SuspensionId;
 use rtdb_format::census::CensusRegister;
 use rtdb_cell::peer::{self, Verdict, catalog_name, node::NodeHandler};
 use rtdb_value::coord::{DatabaseId, Version};

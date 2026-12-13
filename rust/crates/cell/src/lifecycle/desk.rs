@@ -31,15 +31,16 @@ use crate::name::DatabaseName;
 
 mod genesis;
 pub use genesis::{GenesisCreator, GenesisDatabase};
+use rtdb_standing::ReceiptKey;
 use crate::records::{
     ControlRecords, DatabaseClass, DropRecord, ForkDiscard, ForkDiscardTarget, ForkDisposition, ForkPublication, ForkSource,
-    HistoryPolicy, LifecycleOutcome, MoveAuthority, ReceiptKey, ReceiptRecord, Relocation, RouteGeneration,
+    HistoryPolicy, LifecycleOutcome, MoveAuthority, ReceiptRecord, Relocation, RouteGeneration,
     TerminalSealEvidenceRecord,
 };
 use rtdb_format::census::CensusRegister;
 use rtdb_history::fork_filter::ForkFilter;
 use crate::decide::{LossEvidence, check_loss_evidence};
-use crate::standing::SuspensionId;
+use rtdb_standing::SuspensionId;
 pub use super::receipt_step::{
     ExistingReceipt, FinishReceiptStep, ReceiptAdmissionStep, admit_receipt_step, finish_receipt_step,
 };
@@ -588,7 +589,7 @@ pub enum LifecycleAct {
         retry_digest: [u8; 32],
     },
     Suspend { name: DatabaseName, db: Db, identity: SuspensionId },
-    Resume { db: Db, suspended_epoch: u64, expected_cut: TerminalCut, order: crate::standing::ResumeOrder },
+    Resume { db: Db, suspended_epoch: u64, expected_cut: TerminalCut, order: rtdb_standing::ResumeOrder },
     /// The source pool's half of a pool move: `End{Moved{to_pool}}`.
     MovePool { db: Db, to_pool: Pool, authority: MoveAuthority },
     /// The destination pool's half of a pool move: adopt what `from_pool` ended and bind `name` there.
@@ -679,11 +680,11 @@ pub enum TerminalReplay {
     /// The database is still live (no terminal decision stands).
     NoDecision,
     /// A single-successor terminal seal stands with its verified evidence record.
-    Sealed { decision: crate::standing::TerminalDecision, evidence: TerminalSealEvidenceRecord },
+    Sealed { decision: rtdb_standing::TerminalDecision, evidence: TerminalSealEvidenceRecord },
     /// A multi-child split terminal seal stands with its verified evidence record.
-    Split { decision: crate::standing::TerminalDecision, evidence: TerminalSealEvidenceRecord },
+    Split { decision: rtdb_standing::TerminalDecision, evidence: TerminalSealEvidenceRecord },
     /// The database ended otherwise (dropped, moved, or declared lost).
-    Ended(crate::standing::TerminalDecision),
+    Ended(rtdb_standing::TerminalDecision),
     /// No head exists for the database.
     Gone,
 }
@@ -707,7 +708,7 @@ pub struct HeadView {
     pub position: u64,
     pub time_micros: Option<i64>,
     pub writer_epoch: u64,
-    pub standing: crate::standing::Standing,
+    pub standing: rtdb_standing::Standing,
 }
 
 /// What a [`LifecycleRead`] answers, variant for variant.

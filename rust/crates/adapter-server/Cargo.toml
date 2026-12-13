@@ -25,6 +25,7 @@ rtdb-adapter-api.workspace = true
 rtdb-auth.workspace = true
 rtdb-budget.workspace = true
 rtdb-cell.workspace = true
+rtdb-standing.workspace = true
 rtdb-effects.workspace = true
 rtdb-format.workspace = true
 rtdb-history.workspace = true

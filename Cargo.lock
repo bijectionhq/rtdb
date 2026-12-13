@@ -3980,6 +3980,7 @@ dependencies = [
  "rtdb-net",
  "rtdb-observe",
  "rtdb-row-deadlines",
+ "rtdb-standing",
  "rtdb-store",
  "rtdb-trust",
  "rtdb-tx",
@@ -4121,6 +4122,7 @@ dependencies = [
  "rtdb-read-tiers",
  "rtdb-reclaim",
  "rtdb-row-deadlines",
+ "rtdb-standing",
  "rtdb-store",
  "rtdb-trust",
  "rtdb-tx",
@@ -4761,6 +4763,7 @@ dependencies = [
  "rtdb-session",
  "rtdb-spatial",
  "rtdb-sql",
+ "rtdb-standing",
  "rtdb-store",
  "rtdb-store-fs",
  "rtdb-text",
@@ -5581,6 +5584,22 @@ dependencies = [
  "rtdb-budget",
  "rtdb-value",
  "stacker",
+]
+
+[[package]]
+name = "rtdb-standing"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "logkeeper-contract",
+ "logkeeper-testkit",
+ "rtdb-log",
+ "rtdb-store",
+ "rtdb-value",
+ "rtdb-writer",
+ "serde",
+ "serde_json",
+ "uuid",
 ]
 
 [[package]]

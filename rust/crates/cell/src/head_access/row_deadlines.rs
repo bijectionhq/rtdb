@@ -9,7 +9,7 @@ use {
     rtdb_history::row_deadline::{Armed, FiredPending, Slot},
 };
 use crate::fired_dues::{FiredDue, FiredDuePosition, FiredSelection};
-use crate::standing::Standing;
+use rtdb_standing::Standing;
 use rtdb_database::read_progress::InflightBasis;
 use rtdb_database::read_tokens::ReadTokens;
 use rtdb_typed::submit::reaction::{ReactionDebt, ReactionDebtSelection};

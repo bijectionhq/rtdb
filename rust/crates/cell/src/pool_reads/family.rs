@@ -10,7 +10,7 @@ use rtdb_unit_store::{crypt::lineage, reclaim_ledger::CollectionRecords};
 use rtdb_value::{error::{Code, Kind, UnsupportedKind}, labels::ProtectedRowUnreadable};
 use serde::{Deserialize, Serialize};
 
-use crate::standing::Standing;
+use rtdb_standing::Standing;
 use super::*;
 
 const CROSS_POOL: Code = Code::new(

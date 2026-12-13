@@ -23,7 +23,7 @@ BANDS = {
     'Query engine': 'eval lang ordered-index plan query '
                     'query-operators query-scan resolve search spatial sql vector xtql',
     'Database serving': 'database embedded',
-    'Control plane': 'cell edge',
+    'Control plane': 'cell edge standing',
     'Data plane': 'auth session',
     'Protocols': 'adapter-api adapter-server flight-sql grpc native-api pgwire xtdb-wire',
     'Roots': 'acceptance cloud-identity conformance deploy ffi host identity-issuer metrics cli xtdb-import',
@@ -79,11 +79,11 @@ USES = {
     'query-scan': 'blob unit-store plan',
     'resolve': 'sql tx',
     'edge': 'cell identity net',  # Net supervises edge listeners and owns their sockets and TLS.
-    'cell': 'database',
+    'cell': 'database standing',
     'auth': 'net outbound trust',
     'session': 'auth database keys log tx',
     'adapter-api': 'trust',
-    'adapter-server': 'grpc trust log net tx',  # Peer relays carry NetStream.
+    'adapter-server': 'grpc trust log net standing tx',  # Peer relays carry NetStream.
     'flight-sql': 'grpc lang net outbound trust',
     'pgwire': 'net',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades.
     'grpc': 'tx',

@@ -8,7 +8,7 @@ Pass C1: `Standing::step`, the per-database seal-gating state in the head annex 
 Amendment 8).
 
 Production correspondence (`shells/standing.json`):
-- `rust/crates/cell/src/standing.rs`: `Standing`, `Service`, `StandingEvent`, `StandingRefusal`, `Standing::step`
+- `rust/crates/standing/src/lib.rs`: `Standing`, `Service`, `StandingEvent`, `StandingRefusal`, `Standing::step`
   (`step`, `liveStep`) and `Service::requires_idle_parked`.
 - `rust/crates/cell/src/lifecycle/acts.rs`: `LifecycleActs::suspend` (`BeginSuspend` then `CompleteSuspend`, sealed
   by a park, then the tenancy released) and `LifecycleActs::resume` (`BeginResume` with the caller's `expected_head`).

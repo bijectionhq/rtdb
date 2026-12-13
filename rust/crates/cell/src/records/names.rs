@@ -12,7 +12,8 @@ use uuid::Uuid;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::routes::{Admission, MoveAdmission, MoveReservation, NamedMove, Relocation, RouteState, RouteStep};
-use super::{ControlFamily, ControlRecords, NameRecord, ReceiptKey, RouteGeneration, RouteRecord};
+use rtdb_standing::ReceiptKey;
+use super::{ControlFamily, ControlRecords, NameRecord, RouteGeneration, RouteRecord};
 
 /// Whether binding a name also claims its cell route for the binding pool.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

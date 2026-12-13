@@ -161,7 +161,7 @@ async fn fire_timer(
             return Ok(records.read_route(&cell, db).await?.is_some_and(|route| route.value.pool.as_str() == observed.pool.name.as_str()));
         }
         if matches!(observed.value, Head::End { .. }) { return Ok(true); }
-        crate::standing::Standing::read_live(&log, &observed).await?.require_due_work(&log)?;
+        rtdb_standing::Standing::read_live(&log, &observed).await?.require_due_work(&log)?;
         let roots = match RowDeadlineHead::from_head(&observed) {
             Ok(RowDeadlineHead::Open(roots)) => roots,
             Ok(_) => return Ok(true),
@@ -243,7 +243,7 @@ pub(crate) async fn convert_reaction_due(
         for successor in &converted.armed {
             arm(registers, pool, db, successor, "keyed-reaction-conversion").await?;
         }
-        crate::standing::Standing::read_live(log, &observed).await?.require_due_work(log)?;
+        rtdb_standing::Standing::read_live(log, &observed).await?.require_due_work(log)?;
         match log.compare_row_deadline_roots(observed, converted.roots).await {
             Ok(_) => {
                 registers.fired_dues().forget(pool, &FiredDue { db, timer: due.clone() }).await?;
@@ -799,7 +799,7 @@ mod tests {
 
         let annex = rtdb_log::head_annex::HeadAnnex::decode(&fired_head.annex).unwrap();
         assert!(matches!(
-            crate::pool_feed::classify_head(&fired_head.value, &annex, &crate::standing::Standing::default(), None),
+            crate::pool_feed::classify_head(&fired_head.value, &annex, &rtdb_standing::Standing::default(), None),
             crate::pool_feed::FeedChangeKind::RowDue { fired_root } if Some(fired_root) == annex.row_deadlines.fired
         ));
         });
@@ -807,7 +807,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_due_row_deadline_does_not_advance_a_suspended_parked_head() {
-        use crate::standing::{Standing, SuspensionCut, SuspensionId};
+        use rtdb_standing::{Standing, SuspensionCut, SuspensionId};
 
         let pool = Pool::new("pool");
         let (cell_id, pool_id) = (CellId::new("cell").unwrap(), logkeeper_testkit::test_pool(pool.as_str()));
@@ -859,7 +859,7 @@ mod tests {
         let wall = Arc::clone(effects.wall());
         det.block_on(async move {
         use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::{ColdImage, put_birth_root}};
-        use crate::standing::{Service, Standing, SuspensionCut, SuspensionId};
+        use rtdb_standing::{Service, Standing, SuspensionCut, SuspensionId};
         use crate::test_support::hosted_cell::HostedCell;
         use rtdb_typed::submit::{Mutation, PutRow, Submit, Term};
         use rtdb_typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue};
@@ -1043,7 +1043,7 @@ mod tests {
         let after_annex = rtdb_log::head_annex::HeadAnnex::decode(&fired_head.annex).unwrap();
         assert_ne!(before_annex.row_deadlines.fired, after_annex.row_deadlines.fired);
         assert!(matches!(
-            crate::pool_feed::classify_head(&fired_head.value, &after_annex, &crate::standing::Standing::default(), before_annex.row_deadlines.fired),
+            crate::pool_feed::classify_head(&fired_head.value, &after_annex, &rtdb_standing::Standing::default(), before_annex.row_deadlines.fired),
             crate::pool_feed::FeedChangeKind::RowDue { fired_root } if Some(fired_root) == after_annex.row_deadlines.fired
         ));
         });
@@ -1256,7 +1256,7 @@ mod tests {
         let refired_head = log.head().await.unwrap();
         let refired_annex = rtdb_log::head_annex::HeadAnnex::decode(&refired_head.annex).unwrap();
         assert!(matches!(
-            crate::pool_feed::classify_head(&refired_head.value, &refired_annex, &crate::standing::Standing::default(), None),
+            crate::pool_feed::classify_head(&refired_head.value, &refired_annex, &rtdb_standing::Standing::default(), None),
             crate::pool_feed::FeedChangeKind::RowDue { fired_root } if Some(fired_root) == refired_annex.row_deadlines.fired
         ));
         });

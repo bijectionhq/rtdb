@@ -1,5 +1,6 @@
 //! Lifecycle receipt identity, admission, and recorded settlement.
 
+use rtdb_standing::ReceiptKey;
 use super::*;
 
 /// Checked evidence for the original completion of a Resume.
@@ -162,37 +163,6 @@ impl ForkRetryKey {
             principal: principal.to_owned(),
             key: hex_lower(&self.wire_bytes()),
         }
-    }
-}
-
-/// Unified retry key carrying `issued_at_millis` so receipts expire under one per-pool
-/// `expired_through` watermark (Pass C §3.2, T37).
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ReceiptKey {
-    pub issued_at_millis: i64,
-    pub principal: String,
-    pub key: String,
-}
-
-impl ReceiptKey {
-    pub fn suffix(&self) -> [String; 3] {
-        [
-            format!("{:020}", self.issued_at_millis.max(0)),
-            self.principal.clone(),
-            self.key.clone(),
-        ]
-    }
-
-    /// Admission skew check (T37): rejects keys too far in the future or already below the watermark.
-    pub fn check_admission(&self, now_millis: i64, max_future_skew_millis: i64, expired_through: i64) -> Result<()> {
-        if self.issued_at_millis <= expired_through {
-            return Err(crate::errors::receipt_expired());
-        }
-        if self.issued_at_millis > now_millis.saturating_add(max_future_skew_millis) {
-            return Err(Anomaly::from_code(crate::errors::RECEIPT_SKEW, "Retry key issued_at exceeds allowed clock skew"));
-        }
-        Ok(())
     }
 }
 

@@ -112,6 +112,7 @@ rtdb-adapter-api.workspace = true
 rtdb-blob.workspace = true
 rtdb-adapter-server.workspace = true
 rtdb-cell.workspace = true
+rtdb-standing.workspace = true
 rtdb-columnar.workspace = true
 rtdb-crypto.workspace = true
 rtdb-erasure.workspace = true

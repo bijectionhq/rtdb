@@ -13,12 +13,11 @@ use parking_lot::Mutex;
 use rtdb_budget::lru::Lru;
 use rtdb_database::DatabaseHandle;
 use rtdb_log::{PoolLog, log_error};
+use rtdb_standing::Standing;
 use rtdb_store::register::{Db, Pool};
-use rtdb_value::{coord::DatabaseId, error::Result};
+use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};
 use rtdb_writer::DatabaseOpener;
 use tokio::sync::OnceCell;
-
-use crate::standing::{Standing, StandingScope};
 
 type Slot = Arc<OnceCell<Arc<DatabaseHandle>>>;
 
@@ -58,6 +57,40 @@ impl Followers {
         let slot = Slot::default();
         followed.insert(db_id, Arc::clone(&slot), 1);
         slot
+    }
+}
+
+/// The scope check of a followed reader of a database the reading process does not write: the pool the caller's
+/// capability names, the head the database's own log reads now, the `Standing` its annex commits, and the writer epoch
+/// it names. It reads only the database's log, never a seat, so a node and a follower check alike.
+pub(crate) struct StandingScope {
+    pub(crate) pool: rtdb_store::register::Pool,
+    pub(crate) log: rtdb_log::DatabaseLog,
+}
+
+#[async_trait::async_trait]
+impl rtdb_database::ReaderScope for StandingScope {
+    async fn check(&self, writer_epoch: u64, pool: Option<&str>) -> Result<()> {
+        if pool.is_some_and(|pool| pool != self.pool.as_str()) {
+            return Err(Anomaly::from_code(rtdb_writer::errors::WORKLOAD_GRANT, "The workload grant names a different writer pool"));
+        }
+        let observed = match self.log.observe_head().await {
+            Ok(observed) => observed,
+            Err(logkeeper_contract::Refusal::NotFound) => return Err(Anomaly::gone("The database does not exist")),
+            Err(error) => return Err(rtdb_log::log_error(error)),
+        };
+        rtdb_log::checked_head(&self.log, &observed.head.value)?;
+        self.log.require_not_moving(&observed.head).await.map_err(rtdb_log::log_error)?;
+        if observed.head.pool != self.log.db.pool {
+            return Err(rtdb_log::log_error(logkeeper_contract::Refusal::NotInScope));
+        }
+        if matches!(observed.head.value, logkeeper_contract::Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. }) {
+            return Err(Anomaly::ended());
+        }
+        if matches!(observed.head.value, logkeeper_contract::Head::End { .. }) {
+            return Err(Anomaly::gone("The database has ended"));
+        }
+        Standing::read_live(&self.log, &observed.head).await?.require_reader_scope(&self.log.db, observed.writer_epoch, writer_epoch)
     }
 }
 

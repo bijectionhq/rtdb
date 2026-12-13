@@ -1,6 +1,8 @@
 //! Authorizes lifecycle orders and settles their retry receipts.
 
+use rtdb_standing::ReceiptKey;
 use super::*;
+use crate::records::check_receipt_admission;
 use rtdb_value::{names::CellName, tenant::TenantSelectors};
 
 const FORK_RESERVATION_MILLIS: i64 = 5 * 60 * 1_000;
@@ -249,7 +251,7 @@ impl LifecycleDesk {
             LifecycleRequest::Resume { db, suspended_epoch, expected_cut, retry_key, .. } => {
                 LifecycleAct::Resume {
                     db: *db, suspended_epoch: *suspended_epoch, expected_cut: *expected_cut,
-                    order: crate::standing::ResumeOrder {
+                    order: rtdb_standing::ResumeOrder {
                         key: receipt_key.clone(), fingerprint, retry_key: retry_key.clone(),
                     },
                 }
@@ -341,7 +343,7 @@ impl LifecycleDesk {
             .read(&self.records.receipt_watermark_key(pool)?)
             .await?
             .map_or(i64::MIN, |t| t.value);
-        receipt_key.check_admission(now_millis, self.max_future_skew_millis, watermark)?;
+        check_receipt_admission(receipt_key, now_millis, self.max_future_skew_millis, watermark)?;
 
         let initial = ReceiptRecord {
             request_fingerprint: fingerprint,
@@ -473,7 +475,7 @@ impl LifecycleDesk {
                     .read(&self.records.receipt_watermark_key(pool)?)
                     .await?
                     .map_or(i64::MIN, |t| t.value);
-                receipt_key.check_admission(now_millis, self.max_future_skew_millis, latest_watermark)?;
+                check_receipt_admission(receipt_key, now_millis, self.max_future_skew_millis, latest_watermark)?;
                 Err(Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "Lifecycle receipt could not be finalized or read back"))
             }
         }

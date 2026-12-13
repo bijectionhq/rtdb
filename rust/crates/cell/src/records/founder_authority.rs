@@ -7,7 +7,8 @@ use rtdb_tx::founder_authority::{FounderAuthority, FounderEdit, FounderEditOutco
 use rtdb_value::{error::{ConflictKind, IncorrectKind, Kind}, names::CellName};
 use serde::{Deserialize, Serialize};
 
-use super::{Anomaly, CasOutcome, Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Db, Pool, ReceiptKey, Register, Result};
+use rtdb_standing::ReceiptKey;
+use super::{check_receipt_admission, Anomaly, CasOutcome, Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Db, Pool, Register, Result};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -147,7 +148,7 @@ impl ControlRecords {
             }
 
             let watermark = self.founder_receipt_watermark(&next.receipt_pool).await?;
-            receipt.check_admission(now_millis, max_future_skew_millis, watermark)?;
+            check_receipt_admission(receipt, now_millis, max_future_skew_millis, watermark)?;
             if let Some(decision) = next.decisions.iter().find(|decision| &decision.key == receipt) {
                 if decision.request != request {
                     return Err(Anomaly::from_code(crate::errors::RETRY_CONFLICT, "Retry key was already used for a different founder raise"));

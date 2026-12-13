@@ -24,13 +24,14 @@ use rtdb_cell::lifecycle::pool_heads::RetireOutcome;
 use rtdb_cell::lifecycle::restore_points::{ReadableFloor, RestorableRange, RestoreMark, RestorePoints};
 use rtdb_cell::lifecycle::seats::Rolled;
 use rtdb_cell::name::DatabaseName;
+use rtdb_standing::ReceiptKey;
 use rtdb_cell::records::{
     ControlRecords, DatabaseClass, ForkDiscard, ForkDiscardFence, ForkDiscardTarget, ForkDisposition, HistoryPolicy,
-    LifecycleOutcome, NamedRecord, QuarantineEvidenceRecord, ReceiptKey, RestoreReceipt, RestoredCut, ScopeRef,
+    LifecycleOutcome, NamedRecord, QuarantineEvidenceRecord, RestoreReceipt, RestoredCut, ScopeRef,
     ServingScope, TerminalSealEvidenceRecord,
 };
 use rtdb_cell::residency::Residency;
-use rtdb_cell::standing::{Standing, SuspensionId, TerminalDecision};
+use rtdb_standing::{Standing, SuspensionId, TerminalDecision};
 use rtdb_format::census::CensusRegister;
 use rtdb_value::place::Selector;
 use rtdb_history::fork_filter::{ForkFilter, ForkFilterEntry};
@@ -120,7 +121,7 @@ impl HeadAuthority for FakeHeads {
         self.drop_evidence.lock().get(&db).cloned().ok_or_else(Anomaly::ended)
     }
 
-    async fn resume_cut(&self, _: Db, _: u64, _: rtdb_cell::standing::SuspensionCut) -> Result<rtdb_cell::lifecycle::acts::ResumeCut> { unreachable!() }
+    async fn resume_cut(&self, _: Db, _: u64, _: rtdb_standing::SuspensionCut) -> Result<rtdb_cell::lifecycle::acts::ResumeCut> { unreachable!() }
     async fn selected_loss(&self, _: Db, _: u64) -> Result<rtdb_cell::lifecycle::acts::LossOrder> { unreachable!() }
     async fn apply_seal(&self, db: Db, op: SealOp) -> Result<SealOutcome> {
         let mut heads = self.heads.lock();
@@ -136,12 +137,12 @@ impl HeadAuthority for FakeHeads {
                 assert_eq!(entry.0, expected_version);
                 assert_eq!(entry.2, identity.writer_epoch);
                 entry.0 += 1;
-                let cut = rtdb_cell::standing::SuspensionCut {
+                let cut = rtdb_standing::SuspensionCut {
                     head_position: entry.1, head_version: entry.0, time_micros: None, frame_digest: None,
                 };
-                entry.3 = entry.3.step(rtdb_cell::standing::StandingEvent::BeginSuspend { identity: identity.clone(), cut })
-                    .and_then(|standing| standing.step(rtdb_cell::standing::StandingEvent::CompleteSuspend { identity, cut }))
-                    .map_err(rtdb_cell::standing::StandingRefusal::into_anomaly)?;
+                entry.3 = entry.3.step(rtdb_standing::StandingEvent::BeginSuspend { identity: identity.clone(), cut })
+                    .and_then(|standing| standing.step(rtdb_standing::StandingEvent::CompleteSuspend { identity, cut }))
+                    .map_err(rtdb_standing::StandingRefusal::into_anomaly)?;
             }
             SealOp::Seat { next_standing, writer_epoch, .. } => {
                 entry.0 += 1;
@@ -194,8 +195,8 @@ impl HeadAuthority for FakeHeads {
             }
             SealOp::RecordQuarantine { mark } => {
                 entry.0 += 1;
-                entry.3 = entry.3.step(rtdb_cell::standing::StandingEvent::RecordQuarantine(mark))
-                    .map_err(rtdb_cell::standing::StandingRefusal::into_anomaly)?;
+                entry.3 = entry.3.step(rtdb_standing::StandingEvent::RecordQuarantine(mark))
+                    .map_err(rtdb_standing::StandingRefusal::into_anomaly)?;
             }
             SealOp::PrepareMove { .. } => {
                 let (version, lsn, writer_epoch, _) = entry;
@@ -720,7 +721,7 @@ async fn quarantine_blocks_split_terminal_seal() {
             1,
             Standing::Live {
                 service: Default::default(),
-                quarantine: Some(rtdb_cell::standing::Quarantine { evidence_digest: [5; 32], verified_through: None }),
+                quarantine: Some(rtdb_standing::Quarantine { evidence_digest: [5; 32], verified_through: None }),
             },
         ),
     );
@@ -806,11 +807,11 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_refuses_while_sus
 
     // A suspended database refuses restore.
     let suspended_db = Db(Uuid::from_u128(401));
-    let id = rtdb_cell::standing::SuspensionId { database_id: suspended_db.0, writer_epoch: 1, retry_key: b"s".to_vec() };
-    let cut = rtdb_cell::standing::SuspensionCut { head_position: 5, head_version: 2, time_micros: None, frame_digest: None };
+    let id = rtdb_standing::SuspensionId { database_id: suspended_db.0, writer_epoch: 1, retry_key: b"s".to_vec() };
+    let cut = rtdb_standing::SuspensionCut { head_position: 5, head_version: 2, time_micros: None, frame_digest: None };
     let standing = Standing::default()
-        .step(rtdb_cell::standing::StandingEvent::BeginSuspend { identity: id.clone(), cut })
-        .and_then(|s| s.step(rtdb_cell::standing::StandingEvent::CompleteSuspend { identity: id, cut }))
+        .step(rtdb_standing::StandingEvent::BeginSuspend { identity: id.clone(), cut })
+        .and_then(|s| s.step(rtdb_standing::StandingEvent::CompleteSuspend { identity: id, cut }))
         .unwrap();
     heads.heads.lock().insert(suspended_db, (2, 5, 1, standing));
     let susp_key = ReceiptKey { issued_at_millis: 4_020, principal: "alice".into(), key: "rest-susp".into() };
@@ -1223,7 +1224,7 @@ fn due_harness_on(registers: rtdb_cell::registers::Registers) -> DueHarness {
 async fn node_due_executor_classifies_heads_and_defers_suspended_rows() {
     use rtdb_cell::due::{DuePurpose, RowDeadlineDue};
     use rtdb_cell::due_runner::{DueExecutor, FireOutcome, HeadFireState};
-    use rtdb_cell::standing::{StandingEvent, SuspensionCut, SuspensionId};
+    use rtdb_standing::{StandingEvent, SuspensionCut, SuspensionId};
 
     let (_records, heads, _acts, _work, executor, runner) = due_harness();
     let cold_db = Db(Uuid::from_u128(601));

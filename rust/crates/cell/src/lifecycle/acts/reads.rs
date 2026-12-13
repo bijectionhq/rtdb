@@ -1,12 +1,13 @@
 //! The lifecycle reads [`LifecycleActs`] answers on the holding node (Pass C §3.2): no receipt, no seal; a read
 //! that needs the folded head (restore points) or a head this node may seal (a restore's time) runs under the turn.
 
+use rtdb_standing::errors::STANDING_STATE;
 use rtdb_store::register::Db;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::LifecycleActs;
 use crate::lifecycle::desk::{LifecycleRead, LifecycleReadAnswer, TerminalReplay};
-use crate::standing::{Service, Standing, TerminalDecision};
+use rtdb_standing::{Service, Standing, TerminalDecision};
 
 impl LifecycleActs {
     /// Answers one [`LifecycleRead`] dispatched by the control process's `LifecycleDesk`.
@@ -77,7 +78,7 @@ impl LifecycleActs {
             let _turn = tenancy.lock_turn().await;
             let (_, _, standing) = self.heads.read_standing(db).await?;
             match standing {
-                Standing::Ended(_) => Err(Anomaly::from_code(crate::errors::STANDING_STATE, format!("{db} has ended"))),
+                Standing::Ended(_) => Err(Anomaly::from_code(STANDING_STATE, format!("{db} has ended"))),
                 Standing::Live { service: Service::Suspending { .. } | Service::Suspended { .. }, .. } => Err(Anomaly::from_code(rtdb_writer::errors::SUSPENDED, format!("{db} is suspended; it restores nothing until it resumes"))),
                 Standing::Live { .. } => self.heads.resolve_restore_time(db, as_of_micros).await,
             }

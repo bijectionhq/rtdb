@@ -11,12 +11,13 @@ use rtdb_cell::lifecycle::desk::{
     LifecycleRequest, TerminalReplay,
 };
 use rtdb_cell::name::DatabaseName;
+use rtdb_standing::ReceiptKey;
 use rtdb_cell::records::{
     Cell, DatabaseClass, Db, DiscardedBirth, DropOrigin, ForkDiscard,
-    ForkDiscardFence, ForkDiscardTarget, LifecycleOutcome, NameRecord, Pool, ReceiptKey, ScopeRef,
+    ForkDiscardFence, ForkDiscardTarget, LifecycleOutcome, NameRecord, Pool, ScopeRef,
     ServingScope, TerminalSealEvidenceRecord,
 };
-use rtdb_cell::standing::{Service, Standing, SuspensionCut, SuspensionId};
+use rtdb_standing::{Service, Standing, SuspensionCut, SuspensionId};
 use rtdb_effects::WallClock;
 use rtdb_log::sealed_frame::SealedBirth;
 use rtdb_log::terminal_register::TerminalSource;

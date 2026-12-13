@@ -7,7 +7,8 @@ use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{ControlFamily, ControlRecords, ForkDisposition, LifecycleOutcome, ReceiptKey, RouteGeneration, RouteRecord, RouteStamp};
+use rtdb_standing::ReceiptKey;
+use super::{ControlFamily, ControlRecords, ForkDisposition, LifecycleOutcome, RouteGeneration, RouteRecord, RouteStamp};
 
 mod feed;
 pub(crate) mod appender;

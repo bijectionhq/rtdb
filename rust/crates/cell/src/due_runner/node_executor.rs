@@ -30,7 +30,7 @@ use crate::lifecycle::acts::LifecycleActs;
 use crate::lifecycle::seats::SeatKind;
 use crate::registers::Registers;
 use crate::residency::TenancyState;
-use crate::standing::{Service, Standing, TerminalDecision};
+use rtdb_standing::{Service, Standing, TerminalDecision};
 
 /// Narrow passive port for pool-level storage, disposal, reclaim and segment-fencing work invoked
 /// by [`NodeDueExecutor`].

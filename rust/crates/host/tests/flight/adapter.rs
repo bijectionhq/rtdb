@@ -1227,7 +1227,7 @@ mod pool_desk {
     #[async_trait::async_trait]
     impl rtdb_cell::control::BirthPlacement for TestPlacement {
         async fn create(
-            &self, order: &rtdb_cell::records::ReceiptKey, request: rtdb_cell::control::PlacedCreate,
+            &self, order: &rtdb_standing::ReceiptKey, request: rtdb_cell::control::PlacedCreate,
         ) -> Result<LifecycleOutcome> {
             use rtdb_cell::lifecycle::desk::{CallerScope, LifecycleRequest};
             let caller = CallerScope::Control { principal: order.principal.clone() };

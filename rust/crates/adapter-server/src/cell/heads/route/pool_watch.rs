@@ -12,7 +12,7 @@ use rtdb_cell::pool_feed::{
     Continuity, FeedChange, FeedChangeKind, FeedHorizons, FeedPageEnd, FeedPollError, FeedPosition, HeadObservation,
     PoolFeed, PoolFeedVerifier, ResetReason, SealStep, WatchTime,
 };
-use rtdb_cell::standing::TerminalDecision;
+use rtdb_standing::TerminalDecision;
 use rtdb_effects::{Monotonic, WallClock};
 use rtdb_log::feed_key::FeedInterval;
 use rtdb_history::writer_evidence::VerifiedSeal;

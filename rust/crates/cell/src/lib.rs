@@ -55,7 +55,6 @@ pub mod pool_envelope;
 pub mod pool_feed;
 pub mod seal_history;
 pub mod seat;
-pub mod standing;
 pub mod lifecycle;
 pub mod feed_keys;
 pub mod followers;

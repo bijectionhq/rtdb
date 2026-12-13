@@ -6,6 +6,7 @@
 //! sole key builders, emitting `rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>/...` with no
 //! format-version segment (each record's format lives only in its register envelope).
 
+use rtdb_standing::ReceiptKey;
 use rtdb_database::attached::TenantAccess;
 use std::collections::{BTreeSet, VecDeque};
 use std::num::NonZeroUsize;
@@ -27,7 +28,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::standing::{SuspensionCut, SuspensionId};
+use rtdb_standing::{SuspensionCut, SuspensionId};
 use crate::pool_envelope::PoolClass;
 
 pub(crate) mod control_members;
@@ -42,7 +43,7 @@ mod restore;
 pub use drop::{DropOrigin, DropRecord, MAX_DROP_CALLER_LABEL_BYTES};
 pub use fork::{DiscardedBirth, ForkDiscard, ForkDiscardFence, ForkDiscardTarget, ForkDisposition};
 pub use loss::{LostHome, LossCut, LossRecord, LossStage, SurvivingCut, UndoneInterval};
-pub use quarantine::{QuarantineBound, QuarantineEvidenceRecord, QuarantineRecord, QuarantineStatus, quarantined};
+pub use quarantine::{QuarantineBound, QuarantineEvidenceRecord, QuarantineRecord, QuarantineStatus};
 pub use restore::{RestoreReceipt, RestoredCut};
 mod routes;
 mod terminal_principal_revocations;
@@ -716,8 +717,19 @@ pub use members::{
     WriterSubmitGrouping, MEMBERSHIP_VIEW_BUCKETS, membership_view_bucket,
 };
 
+/// Admission skew check (T37): rejects keys too far in the future or already below the watermark.
+pub(crate) fn check_receipt_admission(key: &ReceiptKey, now_millis: i64, max_future_skew_millis: i64, expired_through: i64) -> Result<()> {
+    if key.issued_at_millis <= expired_through {
+        return Err(crate::errors::receipt_expired());
+    }
+    if key.issued_at_millis > now_millis.saturating_add(max_future_skew_millis) {
+        return Err(Anomaly::from_code(crate::errors::RECEIPT_SKEW, "Retry key issued_at exceeds allowed clock skew"));
+    }
+    Ok(())
+}
+
 mod receipts;
-pub use receipts::{RetryId, DropPlan, LifecycleOutcome, ResumeEvidence, ForkRetryKey, ReceiptKey, ReceiptRecord};
+pub use receipts::{RetryId, DropPlan, LifecycleOutcome, ResumeEvidence, ForkRetryKey, ReceiptRecord};
 
 /// Pool -> storage domain binding (`ControlFamily::PoolDomain`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

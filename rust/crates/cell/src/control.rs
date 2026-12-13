@@ -33,15 +33,16 @@ use crate::lifecycle::desk::{
 use crate::name::DatabaseName;
 use crate::peer::{self, Answer, Dialer, Handler};
 use crate::pool_envelope::{PoolClass, placement_pool};
+use rtdb_standing::ReceiptKey;
 use crate::records::{
     ControlFamily, ControlRecords, DatabaseClass, DropOrigin, FounderRaise, HistoryPolicy,
     JournalReply, JournalRequest, LifecycleOutcome, NameRecord, NamedRecord, Provisioned, QuarantineBound, QuarantineRecord, QuarantineStatus,
-    ReceiptKey, RetryId, RouteAppender, RouteAppends,
+    RetryId, RouteAppender, RouteAppends,
     ScopeRef, ServingScope,
 };
 use crate::registers::Registers;
 use crate::routing::{CellRouter, RouteControl};
-use crate::standing::Standing;
+use rtdb_standing::Standing;
 
 /// How many ranked candidates one act tries when they refuse or are unreachable.
 const CANDIDATES: usize = 3;
@@ -337,7 +338,7 @@ impl ControlPlane {
             let pool = self.choose_pool(&request.pool_class, db, None, None).await?;
             let watermark = records.receipt_watermarks().read(&records.receipt_watermark_key(&pool)?).await?
                 .map_or(i64::MIN, |record| record.value);
-            order.check_admission(now, MAX_FUTURE_SKEW_MILLIS, watermark)?;
+            crate::records::check_receipt_admission(&order, now, MAX_FUTURE_SKEW_MILLIS, watermark)?;
             let record = NamedRecord {
                 ordering: request.ordering,
                 class: request.class,
@@ -357,7 +358,7 @@ impl ControlPlane {
         let pool = reserved.pool;
         let watermark = records.receipt_watermarks().read(&records.receipt_watermark_key(&pool)?).await?
             .map_or(i64::MIN, |record| record.value);
-        order.check_admission(now, MAX_FUTURE_SKEW_MILLIS, watermark)?;
+        crate::records::check_receipt_admission(&order, now, MAX_FUTURE_SKEW_MILLIS, watermark)?;
         records.create_founder_authority(cell, db, &pool, self.dialer.identity()).await?;
         if !records.receipts().read(&records.receipt_key(&pool, &order)?).await?.is_some_and(|receipt| receipt.value.outcome.is_some()) {
             records.require_open_route_pool(cell, &pool).await?;

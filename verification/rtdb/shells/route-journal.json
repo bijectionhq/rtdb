@@ -269,7 +269,7 @@
       ],
       "require": {
         "the route reservation releases a terminal loser after receipt settlement": "(?s)let settlement = self\\.with_receipt\\(.*?let outcome = match settlement.*?else if matches!\\(outcome, LifecycleOutcome::Refused \\{ \\.\\. \\}\\) \\{\\s*self\\.records\\.abort_admitted_move\\(&self\\.cell, database, pool, order\\)\\.await\\?;",
-        "a move dispatch failure becomes a loser only on witnessed terminal source": "(?s)async fn execute_selected_route_move.*?Err\\(error\\) if \\(error\\.code == crate::errors::STANDING_STATE \\|\\| error\\.code == rtdb_writer::errors::WRITER_QUARANTINED\\s*\\|\\| error\\.code == rtdb_log::errors::HEAD_MOVED \\|\\| error\\.is_gone\\(\\)\\)\\s*&& self\\.move_source_ended_without_moving\\(source, database\\)\\.await\\? =>\\s*\\{\\s*Ok\\(LifecycleOutcome::Refused"
+        "a move dispatch failure becomes a loser only on witnessed terminal source": "(?s)async fn execute_selected_route_move.*?Err\\(error\\) if \\(error\\.code == STANDING_STATE \\|\\| error\\.code == rtdb_writer::errors::WRITER_QUARANTINED\\s*\\|\\| error\\.code == rtdb_log::errors::HEAD_MOVED \\|\\| error\\.is_gone\\(\\)\\)\\s*&& self\\.move_source_ended_without_moving\\(source, database\\)\\.await\\? =>\\s*\\{\\s*Ok\\(LifecycleOutcome::Refused"
       }
     }
   ]

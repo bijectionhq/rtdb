@@ -21,6 +21,7 @@ use logkeeper_contract::{
     DbId, DbRef, EndCause, Ending, FeedKey, Head, HeadVersion, Lsn, Next, Refusal, RetireUnborn,
     RetireUnbornOutcome, Sealed, Versioned, WriteError,
 };
+use rtdb_standing::errors::STANDING_STATE;
 use rtdb_log::terminal_memo::TerminalMemo;
 use rtdb_log::terminal_register::{TerminalCause, TerminalDecision as RecordedTerminalDecision};
 use rtdb_log::{DatabaseLog, PoolLog, log_error};
@@ -33,7 +34,7 @@ use super::move_fence::{MoveFence, MoveStep};
 use crate::PoolLogs;
 use crate::decide::{AfterUnknown, QuietWindow, after_unknown_seal};
 use crate::records::{ControlRecords, ForkDiscard};
-use crate::standing::{Standing, TerminalDecision};
+use rtdb_standing::{Standing, TerminalDecision};
 
 /// How many times a seal whose outcome is unknown is sent again from a head that did not move.
 const SEAL_ATTEMPTS: usize = 3;
@@ -143,7 +144,7 @@ pub(super) enum PreparedTerminal {
     Loss {
         predecessor: u64,
         database: Db,
-        cut: crate::standing::SuspensionCut,
+        cut: rtdb_standing::SuspensionCut,
         order: Box<super::acts::LossOrder>,
     },
 }
@@ -342,7 +343,7 @@ impl PoolHeads {
     pub async fn commit_standing(&self, db: Db, expected_version: u64, next: &Standing) -> Result<SealOutcome> {
         let committed = self.expect(db, expected_version).await?;
         if committed.standing.is_ended() {
-            return Err(Anomaly::from_code(crate::errors::STANDING_STATE, format!("{db} has ended")));
+            return Err(Anomaly::from_code(STANDING_STATE, format!("{db} has ended")));
         }
         committed.standing.require_annex_preserves_suspension(next)?;
         if committed.standing == *next {
@@ -377,7 +378,7 @@ impl PoolHeads {
             return if ended == decision {
                 Ok(committed.sealed())
             } else {
-                Err(Anomaly::from_code(crate::errors::STANDING_STATE, format!("{db} has ended otherwise")))
+                Err(Anomaly::from_code(STANDING_STATE, format!("{db} has ended otherwise")))
             };
         }
         if committed.version() != expected_version {
@@ -479,7 +480,7 @@ impl PoolHeads {
         let current = Standing::read_live(&log, &observed.head).await?;
         current.require_unquarantined(db)?;
         let changed = if finishing {
-            let Standing::Live { service: crate::standing::Service::Resuming { selected, .. }, .. } = &current else {
+            let Standing::Live { service: rtdb_standing::Service::Resuming { selected, .. }, .. } = &current else {
                 return Err(terminal_unsettled());
             };
             if observed.writer_epoch != selected.successor_epoch || !matches!(&observed.head.value, Head::Hot { .. }) {
@@ -494,8 +495,8 @@ impl PoolHeads {
         })
     }
 
-    pub(super) async fn record_quarantine(&self, db: Db, mark: crate::standing::Quarantine) -> Result<SealOutcome> {
-        use crate::standing::StandingEvent;
+    pub(super) async fn record_quarantine(&self, db: Db, mark: rtdb_standing::Quarantine) -> Result<SealOutcome> {
+        use rtdb_standing::StandingEvent;
 
         let key = crate::records::ControlFamily::QuarantineEvidence.key(self.cell.as_str(), &[&db.to_string()])?;
         let evidence = self.records.quarantine_evidence().read(&key).await?;
@@ -511,7 +512,7 @@ impl PoolHeads {
             let owner = self.pools.of(&at).await?.database(db.0);
             let id = fence.id()?;
             fence.standing = fence.standing.step(StandingEvent::RecordQuarantine(mark))
-                .map_err(crate::standing::StandingRefusal::into_anomaly)?;
+                .map_err(rtdb_standing::StandingRefusal::into_anomaly)?;
             let changed = match phase {
                 MoveStep::Fenced => owner.finish_move(&observed, id, fence.standing.encode()?).await,
                 MoveStep::Adopted => {
@@ -525,14 +526,14 @@ impl PoolHeads {
         }
         let current = Standing::read_live(&local, &observed.head).await?;
         let mut next = current.step(StandingEvent::RecordQuarantine(mark))
-            .map_err(crate::standing::StandingRefusal::into_anomaly)?;
-        if let Standing::Live { service: crate::standing::Service::Resuming { identity, retired_through, selected }, quarantine } = &next {
+            .map_err(rtdb_standing::StandingRefusal::into_anomaly)?;
+        if let Standing::Live { service: rtdb_standing::Service::Resuming { identity, retired_through, selected }, quarantine } = &next {
             if matches!(&observed.head.value, Head::Cold(_)) {
                 let version = observed.head.version.0.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?;
                 next = Standing::Live {
-                    service: crate::standing::Service::Suspended {
+                    service: rtdb_standing::Service::Suspended {
                         identity: identity.clone(), fence: selected.fence,
-                        cut: crate::standing::SuspensionCut { head_version: version, ..selected.cut },
+                        cut: rtdb_standing::SuspensionCut { head_version: version, ..selected.cut },
                         verified_through: selected.verified_through, non_erase_at: None, retired_through: *retired_through,
                     },
                     quarantine: *quarantine,
@@ -628,14 +629,14 @@ mod tests {
     use logkeeper_contract::{ColdImage, RootBasis};
 
     use super::*;
-    use crate::standing::{SuspensionCut, SuspensionId};
+    use rtdb_standing::{SuspensionCut, SuspensionId};
 
     fn suspended() -> Standing {
         let id = SuspensionId { database_id: uuid::Uuid::from_u128(1), writer_epoch: 4, retry_key: b"k".to_vec() };
         let cut = SuspensionCut { head_position: 9, head_version: 5, time_micros: None, frame_digest: None };
         Standing::default()
-            .step(crate::standing::StandingEvent::BeginSuspend { identity: id.clone(), cut })
-            .and_then(|suspending| suspending.step(crate::standing::StandingEvent::CompleteSuspend { identity: id, cut }))
+            .step(rtdb_standing::StandingEvent::BeginSuspend { identity: id.clone(), cut })
+            .and_then(|suspending| suspending.step(rtdb_standing::StandingEvent::CompleteSuspend { identity: id, cut }))
             .unwrap()
     }
 
@@ -655,7 +656,7 @@ mod tests {
 
     #[test]
     fn an_annex_edit_can_carry_only_the_suspension_selected_by_park() {
-        use crate::standing::{Quarantine, Service, StandingEvent};
+        use rtdb_standing::{Quarantine, Service, StandingEvent};
 
         let sealed = suspended();
         let Standing::Live { service: Service::Suspended { identity, fence, .. }, .. } = &sealed else {
@@ -664,7 +665,7 @@ mod tests {
         let serving = Standing::default();
         let suspending = serving.step(StandingEvent::BeginSuspend { identity: identity.clone(), cut: *fence }).unwrap();
         for invalid in [&suspending, &sealed] {
-            assert_eq!(serving.require_annex_preserves_suspension(invalid).unwrap_err().code, crate::errors::STANDING_STATE);
+            assert_eq!(serving.require_annex_preserves_suspension(invalid).unwrap_err().code, STANDING_STATE);
         }
 
         let amended = sealed.step(StandingEvent::RecordQuarantine(Quarantine {
@@ -675,7 +676,7 @@ mod tests {
         let other_id = SuspensionId { retry_key: b"other".to_vec(), ..identity.clone() };
         let later_fence = SuspensionCut { head_version: fence.head_version + 1, ..*fence };
         for changed in [serving.suspend_at(other_id, *fence).unwrap(), serving.suspend_at(identity.clone(), later_fence).unwrap()] {
-            assert_eq!(sealed.require_annex_preserves_suspension(&changed).unwrap_err().code, crate::errors::STANDING_STATE);
+            assert_eq!(sealed.require_annex_preserves_suspension(&changed).unwrap_err().code, STANDING_STATE);
         }
     }
 
@@ -686,7 +687,7 @@ mod tests {
         use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
         use rtdb_log::keeper::{LogTier, Placement};
         use crate::records::{MoveAuthority, QuarantineEvidenceRecord, RouteGeneration, RouteMoveAdmission, RouteStamp};
-        use crate::standing::Quarantine;
+        use rtdb_standing::Quarantine;
         use uuid::Uuid;
 
         struct TestPools(Pool, PoolLog, PoolLog);

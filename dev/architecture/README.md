@@ -19,7 +19,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | `catalog` | [catalog.allium](../../spec/catalog.allium) | `RTDB.Catalog` | [catalog.md](catalog.md) | `rtdb-fold-persisted`, `rtdb-format` |
 | `compaction` | [compaction.allium](../../spec/compaction.allium) | `RTDB.Reclaim.Compaction` | [compaction.md](compaction.md) | `rtdb-maintenance` |
 | `reclamation` | [reclamation.allium](../../spec/reclamation.allium) | `RTDB.Reclamation` | [reclamation.md](reclamation.md) | `rtdb-reclaim`, `rtdb-erasure` |
-| `control-plane` | [control-plane.allium](../../spec/control-plane.allium) | `RTDB.ControlPlane` | [control-plane.md](control-plane.md) | `rtdb-cell`, `rtdb-edge` |
+| `control-plane` | [control-plane.allium](../../spec/control-plane.allium) | `RTDB.ControlPlane` | [control-plane.md](control-plane.md) | `rtdb-cell`, `rtdb-edge`, `rtdb-standing` |
 | `trust` | [trust.allium](../../spec/trust.allium) | `RTDB.Trust` | [trust.md](trust.md) | `rtdb-crypto`, `rtdb-trust`, `rtdb-auth`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-outbound`, `rtdb-tls` |
 | `log` | [log.allium](../../spec/log.allium) | `RTDB.Log` | [log.md](log.md) | `rtdb-log` |
 | `storage` | [storage.allium](../../spec/storage.allium) | `RTDB.Storage` | [storage.md](storage.md) | `rtdb-blob`, `rtdb-seal`, `rtdb-keys`, `rtdb-unit-store`, `rtdb-read-tiers`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-s3`, `rtdb-gcs`, `rtdb-azure` |
@@ -254,9 +254,10 @@ Conformance drives `rtdb-embedded` through its typed entry points, and Adapter A
 
 ## 7. Control plane
 
-**Crates.** `rtdb-cell`, `rtdb-edge`.
+**Crates.** `rtdb-cell`, `rtdb-edge`, `rtdb-standing`.
 
 **Owns.** The cell owns database lifecycle, names, routes, members, timers and writer residency.
+`rtdb-standing` owns the head annex's seal-gating state machine, including its events, refusals and codec.
 The cell owns the class-based register records (`RegisterFamily`) and the lifecycle retry records that arm due timers.
 Its directory continuations use the cell's bound on register-derived fields.
 The cell serves archived Home cuts and handles the idle time requests that let live owner feeds advance.

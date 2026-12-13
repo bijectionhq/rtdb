@@ -1,5 +1,8 @@
 //! Dispatches admitted lifecycle orders and completes their durable transitions.
 
+use rtdb_standing::ReceiptKey;
+use rtdb_standing::errors::STANDING_STATE;
+
 use super::*;
 use super::admission::ReceiptClaim;
 use crate::records::{MoveAdmission, MoveReservation, NamedMove};
@@ -161,7 +164,7 @@ impl LifecycleDesk {
         &self, source: &Pool, name: Option<DatabaseName>, database: Db, destination: Pool, authority: MoveAuthority,
     ) -> Result<LifecycleOutcome> {
         match self.execute_admitted_pool_move(source, name, database, destination, authority).await {
-            Err(error) if (error.code == crate::errors::STANDING_STATE || error.code == rtdb_writer::errors::WRITER_QUARANTINED
+            Err(error) if (error.code == STANDING_STATE || error.code == rtdb_writer::errors::WRITER_QUARANTINED
                 || error.code == rtdb_log::errors::HEAD_MOVED || error.is_gone())
                 && self.move_source_ended_without_moving(source, database).await? =>
             {

@@ -18,7 +18,8 @@ use rtdb_cell::lifecycle::desk::{
     ActDispatcher, AllowAuthorized, CallerScope, DropScope, LifecycleAct, LifecycleDesk, LifecycleRead, LifecycleReadAnswer,
     LifecycleRequest,
 };
-use rtdb_cell::records::{DropRecord, HistoryPolicy, NameRecord, ReceiptKey, RouteGeneration};
+use rtdb_standing::ReceiptKey;
+use rtdb_cell::records::{DropRecord, HistoryPolicy, NameRecord, RouteGeneration};
 use rtdb_cell::routing::{CellRouter as Edge, Next as EdgeNext, RouteControl as Control};
 
 async fn created(node: &Node, name: &str) -> Db {

@@ -18,7 +18,7 @@ use rtdb_cell::records::{
     RestoreReceipt, TerminalSealEvidenceRecord,
 };
 use rtdb_cell::residency::Residency;
-use rtdb_cell::standing::{Standing, TerminalDecision};
+use rtdb_standing::{Standing, TerminalDecision};
 use rtdb_effects::Monotonic;
 use rtdb_format::census::CensusRegister;
 use rtdb_store::register::{Cell, Db, Pool};
@@ -78,7 +78,7 @@ impl HeadAuthority for QuietHeads {
         }))
     }
     async fn selected_drop(&self, _: Db, _: u64) -> Result<rtdb_cell::lifecycle::acts::DropEvidence> { unreachable!() }
-    async fn resume_cut(&self, _: Db, _: u64, _: rtdb_cell::standing::SuspensionCut) -> Result<rtdb_cell::lifecycle::acts::ResumeCut> { unreachable!() }
+    async fn resume_cut(&self, _: Db, _: u64, _: rtdb_standing::SuspensionCut) -> Result<rtdb_cell::lifecycle::acts::ResumeCut> { unreachable!() }
     async fn selected_loss(&self, _: Db, _: u64) -> Result<rtdb_cell::lifecycle::acts::LossOrder> { unreachable!() }
     async fn apply_seal(&self, db: Db, op: SealOp) -> Result<SealOutcome> {
         let mut map = self.standings.lock();

@@ -4,6 +4,7 @@
 
 use logkeeper_contract::{Admit, BatchSeal, Lsn, Predecessor, Refusal, SegmentGenesis, SegmentRef};
 use rtdb_log::{log_error, segment_continuity::SegmentContinuation as _, write_error};
+use rtdb_standing::quarantined;
 use rtdb_store::register::Db;
 use rtdb_value::error::{Anomaly, Result};
 
@@ -66,7 +67,7 @@ impl Seats {
             return Err(corrupt());
         }
         if evidence.held.as_deref() != Some(seal) {
-            return Err(crate::records::quarantined(db));
+            return Err(quarantined(db));
         }
         let segment = SegmentRef::new(SegmentGenesis::decode(&evidence.genesis).ok_or_else(corrupt)?);
         let held = BatchSeal::decode(seal).ok_or_else(corrupt)?;

@@ -1,5 +1,6 @@
 //! Hosted lifecycle API tests over [`LifecycleDesk`] and a mock [`ActDispatcher`].
 
+use rtdb_standing::ReceiptKey;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -10,7 +11,7 @@ use rtdb_cell::lifecycle::desk::{
     LifecycleRead, LifecycleReadAnswer, TerminalReplay,
 };
 use rtdb_cell::records::{ControlRecords, HistoryPolicy, LifecycleOutcome};
-use rtdb_cell::standing::Standing;
+use rtdb_standing::Standing;
 use rtdb_store::register::{Cell, Db, Pool, RegisterStore};
 use rtdb_value::error::Result;
 use uuid::Uuid;

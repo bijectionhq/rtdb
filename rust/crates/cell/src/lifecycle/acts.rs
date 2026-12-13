@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use rtdb_standing::errors::STANDING_STATE;
 use rtdb_format::census::CensusRegister;
 use rtdb_history::fork_filter::ForkFilter;
 use rtdb_store::register::{Cell, Db, Pool};
@@ -33,9 +34,9 @@ use rtdb_value::coord::{Lsn, TerminalCut, Version, WriterEpoch};
 use crate::lifecycle::restore_points::RestorePoints;
 use crate::lifecycle::seats::{Reopening, Rolled};
 use crate::residency::{Residency, Tenancy, TenancyState};
-use crate::standing::{
+use rtdb_standing::{
     CompletedResume, ExpectedHead, Quarantine, ResumeOrder, ResumeSelection, Service, Standing, StandingEvent, SuspensionCut, SuspensionId,
-    TerminalDecision,
+    TerminalDecision, quarantined,
 };
 
 /// The ONLY way to plan a seal (Pass C §1.6, §2, §3.3, T11a-C): every seal is bracketed by an
@@ -563,11 +564,11 @@ impl LifecycleActs {
             Standing::Live { service: Service::Serving { resumed: Some(completed), .. }, .. }
                 if completed.selected.order == order => {
                 self.report_resume(db, completed).await?;
-                return Ok(completed.outcome());
+                return Ok(resume_outcome(completed));
             }
             Standing::Live { service: Service::Resuming { selected, .. }, .. } => {
                 if selected.order != order {
-                    return Err(crate::standing::StandingRefusal::ResumeBusy { fingerprint: selected.order.fingerprint }.into_anomaly());
+                    return Err(rtdb_standing::StandingRefusal::ResumeBusy { fingerprint: selected.order.fingerprint }.into_anomaly());
                 }
                 current.require_unquarantined(db)?;
                 (current, view.version)
@@ -578,7 +579,7 @@ impl LifecycleActs {
                     return Err(Anomaly::gone("The suspension scope has been replaced"));
                 }
                 if expected_cut != (TerminalCut { position: view.position, time_micros: view.time_micros }) {
-                    return Err(crate::standing::StandingRefusal::HeadMismatch {
+                    return Err(rtdb_standing::StandingRefusal::HeadMismatch {
                         current_head: view.position, current_version: view.version, suspension_identity: identity.clone(),
                     }.into_anomaly());
                 }
@@ -596,7 +597,7 @@ impl LifecycleActs {
                     expected_head: ExpectedHead { position: view.position, version: view.version },
                     retire_through: retired_through.max(identity.writer_epoch),
                     selected,
-                }).map_err(crate::standing::StandingRefusal::into_anomaly)?;
+                }).map_err(rtdb_standing::StandingRefusal::into_anomaly)?;
                 match self.heads.apply_seal(db, SealOp::BeginResume {
                     expected_version: view.version, next_standing: resuming.clone(),
                 }).await? {
@@ -605,7 +606,7 @@ impl LifecycleActs {
                 }
             }
             Standing::Live { .. } | Standing::Ended(_) => {
-                return Err(Anomaly::from_code(crate::errors::STANDING_STATE, "Database is not suspended"));
+                return Err(Anomaly::from_code(STANDING_STATE, "Database is not suspended"));
             }
         };
         let Standing::Live { service: Service::Resuming { selected, .. }, .. } = &resuming else {
@@ -621,7 +622,7 @@ impl LifecycleActs {
                 SealOutcome::Sealed { .. } => return Err(resume_unsettled()),
                 SealOutcome::Equivocated(report) => {
                     self.record_equivocation_quarantine(db, &tenancy, &report).await?;
-                    return Err(crate::records::quarantined(db));
+                    return Err(quarantined(db));
                 }
             }
         } else {
@@ -636,11 +637,11 @@ impl LifecycleActs {
         };
         let completion_version = seated_version.checked_add(1).ok_or_else(exhausted)?;
         let next_standing = resuming.step(StandingEvent::CompleteResume { successor_epoch, completion_version })
-            .map_err(crate::standing::StandingRefusal::into_anomaly)?;
+            .map_err(rtdb_standing::StandingRefusal::into_anomaly)?;
         let Standing::Live { service: Service::Serving { resumed: Some(completed), .. }, .. } = &next_standing else {
             return Err(resume_unsettled());
         };
-        let outcome = completed.outcome();
+        let outcome = resume_outcome(completed);
         match self.heads.apply_seal(db, SealOp::FinishResume {
             expected_version: seated_version, next_standing: next_standing.clone(),
         }).await? {
@@ -665,7 +666,7 @@ impl LifecycleActs {
             if record.value.request_fingerprint != order.fingerprint {
                 return Err(resume_unsettled());
             }
-            let outcome = completed.outcome();
+            let outcome = resume_outcome(completed);
             if let Some(recorded) = record.value.outcome {
                 return if recorded == outcome { Ok(()) } else { Err(resume_unsettled()) };
             }
@@ -689,6 +690,22 @@ impl LifecycleActs {
 
 }
 
+fn resume_outcome(completed: &CompletedResume) -> LifecycleOutcome {
+    crate::records::LifecycleOutcome::Resumed {
+        identity: completed.identity.clone(),
+        successor_epoch: completed.selected.successor_epoch,
+        resumed_position: completed.selected.cut.head_position,
+        evidence: Box::new(crate::records::ResumeEvidence {
+            pool: completed.selected.pool.clone(),
+            retry_key: completed.selected.order.retry_key.clone(),
+            suspension: completed.selected.fence,
+            cut: completed.selected.cut,
+            fence_sealed: completed.selected.fence_sealed.clone(),
+            sealed: completed.selected.sealed.clone(),
+        }),
+    }
+}
+
 fn resume_unsettled() -> Anomaly {
     Anomaly::from_code(rtdb_log::errors::LOG_UNKNOWN, "The original Resume successor has not been confirmed")
 }
@@ -707,7 +724,7 @@ mod tests {
     use crate::lifecycle::desk::{DropScope, IdClaim, LifecycleAct};
     use crate::records::{DatabaseClass, ForkDiscard, ForkDisposition, MoveAdmission, MoveReservation, Relocation, RouteClaim, RouteGeneration};
     use crate::lifecycle::restore_points::RestorePoints;
-    use crate::standing::Quarantine;
+    use rtdb_standing::Quarantine;
     const UNAVAILABLE: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.test/unavailable", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable));
 
     #[derive(Default)]
@@ -1078,7 +1095,7 @@ mod tests {
 
     fn test_resume_order(number: u8) -> ResumeOrder {
         ResumeOrder {
-            key: crate::records::ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: number.to_string() },
+            key: rtdb_standing::ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: number.to_string() },
             fingerprint: [number; 32], retry_key: vec![number; 16],
         }
     }
@@ -1618,7 +1635,7 @@ mod tests {
         let prefix = ControlFamily::TerminalSealEvidence.prefix(cell.as_str(), &[&db.to_string()]).unwrap();
 
         let refused = acts.act(LifecycleAct::SealTerminal { name: name("orders"), db, evidence: evidence.clone() }).await.unwrap_err();
-        assert_eq!(refused.code, crate::standing::StandingRefusal::Quarantined.into_anomaly().code);
+        assert_eq!(refused.code, rtdb_standing::StandingRefusal::Quarantined.into_anomaly().code);
         assert!(records.terminal_evidence().scan_page(&prefix, None, 1).await.unwrap().0.is_empty());
         assert!(trace.events.lock().is_empty());
 

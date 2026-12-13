@@ -4,7 +4,7 @@ use logkeeper_contract::{Ending, HeadVersion, Lsn, Next, Versioned};
 use rtdb_value::canonical_size::document_bytes;
 use rtdb_log::{PoolLog, restorable_floor::RestorableFloor};
 use crate::records::ScopeRef;
-use crate::standing::{Quarantine, Service, StandingEvent, SuspensionCut, SuspensionId};
+use rtdb_standing::{Quarantine, Service, StandingEvent, SuspensionCut, SuspensionId};
 use crate::test_support::hosted_cell::HostedCell;
 use rtdb_tx::transact::{Cell as TxCell, Effects, Row, RowEffect, GuardedWrite, Window};
 use rtdb_value::{id::{EntityId, TableRef}, value::Value};
@@ -483,8 +483,8 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     assert!(source_seats.held(db).is_none());
     assert_eq!(source.wake(db, false, SeatKind::Serving).await.unwrap_err().code.name, rtdb_value::error::SUSPENDED);
     let expected = TerminalCut { position: cut.head_position, time_micros: cut.time_micros };
-    let resume_order = crate::standing::ResumeOrder {
-        key: crate::records::ReceiptKey { issued_at_millis: 1, principal: "fixture".into(), key: "resume".into() },
+    let resume_order = rtdb_standing::ResumeOrder {
+        key: rtdb_standing::ReceiptKey { issued_at_millis: 1, principal: "fixture".into(), key: "resume".into() },
         fingerprint: [2; 32], retry_key: vec![1; 16],
     };
     registers.control_records().begin_receipt(&from, &resume_order.key, &crate::records::ReceiptRecord {

@@ -24,6 +24,7 @@ use logkeeper_contract::{
     CheckpointEvidence, DurablePoint, Head, HeadVersion, KeyDigest, Lsn, Next, Predecessor, Refusal, RootBasis,
     SegmentRef, Sealed, Versioned, WriteError, Writer as LogWriter,
 };
+use rtdb_standing::errors::STANDING_STATE;
 use rtdb_fold_persisted::persisted::history::ForkFrom;
 use rtdb_fold_persisted::durable_roots::{ColdImage as RootImage, ColdRoot, recovery::{ResealRefused, Won}};
 use rtdb_history::fork_filter::ForkFilter;
@@ -59,7 +60,7 @@ use crate::records::{
 };
 use crate::registers::Registers;
 use crate::residency::{Opened, Residency, Seated, TenancyState};
-use crate::standing::{Service, Standing, SuspensionCut, SuspensionId};
+use rtdb_standing::{Service, Standing, SuspensionCut, SuspensionId};
 
 /// How many times a seal whose outcome is unknown is sent again from a head that did not move.
 const SEAL_ATTEMPTS: usize = 3;
@@ -119,12 +120,12 @@ pub fn seat_grant(standing: &Standing, kind: SeatKind) -> Result<SeatGrant> {
 }
 
 /// The scope a suspension names: the database and the writer epoch it suspended, which `rtdb/suspended` carries.
-fn suspension_scope(identity: &crate::standing::SuspensionId) -> crate::records::ScopeRef {
+fn suspension_scope(identity: &rtdb_standing::SuspensionId) -> crate::records::ScopeRef {
     crate::records::ScopeRef { database_id: Db(identity.database_id), writer_epoch: identity.writer_epoch }
 }
 
 /// The fence a suspension parked at, which `rtdb/suspended` carries.
-fn suspension_fence(cut: &crate::standing::SuspensionCut) -> TerminalCut {
+fn suspension_fence(cut: &rtdb_standing::SuspensionCut) -> TerminalCut {
     TerminalCut { position: cut.head_position, time_micros: cut.time_micros }
 }
 
@@ -158,7 +159,7 @@ fn not_held(db: Db) -> Anomaly {
 }
 
 fn ended(db: Db) -> Anomaly {
-    Anomaly::from_code(crate::errors::STANDING_STATE, format!("{db} has ended"))
+    Anomaly::from_code(STANDING_STATE, format!("{db} has ended"))
 }
 
 /// The anomaly a definite refusal of a `Hot` seal answers. A moved or ended head is read again by the act; a
@@ -596,7 +597,7 @@ impl Seats {
         let standing = Standing::read_live(&log, &before.head).await?;
         standing.require_unquarantined(db)?;
         if !matches!(&standing, Standing::Live { service: Service::Serving { .. }, .. }) {
-            return Err(Anomaly::from_code(crate::errors::STANDING_STATE, "The selected writer is not serving"));
+            return Err(Anomaly::from_code(STANDING_STATE, "The selected writer is not serving"));
         }
         self.park_for(db, ParkPurpose::Suspend { identity, standing }).await
     }
@@ -1237,8 +1238,8 @@ impl Seats {
         self.registers.timers().retire_database_move(guard, db).await?;
         self.registers.fired_dues().retire_database_move(guard, db).await?;
         let version = adopted.head.version.0.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?;
-        let standing = fence.standing.step(crate::standing::StandingEvent::PoolMove { next_head_version: version })
-            .map_err(crate::standing::StandingRefusal::into_anomaly)?;
+        let standing = fence.standing.step(rtdb_standing::StandingEvent::PoolMove { next_head_version: version })
+            .map_err(rtdb_standing::StandingRefusal::into_anomaly)?;
         guard.check().await?;
         destination.finish_move(&adopted, fence.id()?, standing.encode()?).await.map_err(write_error)?;
         Ok(())
@@ -1741,7 +1742,7 @@ mod terminal;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::standing::{Quarantine, StandingEvent, SuspensionCut, SuspensionId, TerminalDecision};
+    use rtdb_standing::{Quarantine, StandingEvent, SuspensionCut, SuspensionId, TerminalDecision};
 
     fn suspended() -> Standing {
         let identity = SuspensionId { database_id: uuid::Uuid::from_u128(1), writer_epoch: 4, retry_key: b"k".to_vec() };
@@ -1808,9 +1809,9 @@ mod tests {
             service: Service::Resuming {
                 identity,
                 retired_through: 4,
-                selected: Box::new(crate::standing::ResumeSelection {
-                    order: crate::standing::ResumeOrder {
-                        key: crate::records::ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "resume".into() },
+                selected: Box::new(rtdb_standing::ResumeSelection {
+                    order: rtdb_standing::ResumeOrder {
+                        key: rtdb_standing::ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "resume".into() },
                         fingerprint: [2; 32], retry_key: vec![3; 16],
                     },
                     pool: Pool::new("pool"), fence: cut, cut, successor_epoch: 8, verified_through: 0,

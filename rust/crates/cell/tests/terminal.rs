@@ -17,13 +17,14 @@ use rtdb_cell::lifecycle::pool_heads::RetireOutcome;
 use rtdb_cell::lifecycle::restore_points::RestorePoints;
 use rtdb_cell::lifecycle::seats::{Reopening, Rolled};
 use rtdb_cell::name::DatabaseName;
+use rtdb_standing::ReceiptKey;
 use rtdb_cell::records::{
     ControlFamily, ControlRecords, DatabaseClass, DropOrigin, DropRecord, ForkDiscard,
-    ForkDiscardTarget, HistoryPolicy, LifecycleOutcome, QuarantineEvidenceRecord, ReceiptKey,
+    ForkDiscardTarget, HistoryPolicy, LifecycleOutcome, QuarantineEvidenceRecord,
     RestoreReceipt, TerminalSealEvidenceRecord,
 };
 use rtdb_cell::residency::Residency;
-use rtdb_cell::standing::{Standing, TerminalDecision};
+use rtdb_standing::{Standing, TerminalDecision};
 use rtdb_format::census::CensusRegister;
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::coord::{TerminalCut, Version, WriterEpoch};
@@ -65,7 +66,7 @@ impl HeadAuthority for StubHeads {
 
     async fn locate(&self, _: Db) -> Result<Option<(u64, rtdb_cell::decide::Place)>> { Ok(None) }
     async fn selected_drop(&self, _: Db, _: u64) -> Result<rtdb_cell::lifecycle::acts::DropEvidence> { unreachable!() }
-    async fn resume_cut(&self, _: Db, _: u64, _: rtdb_cell::standing::SuspensionCut) -> Result<rtdb_cell::lifecycle::acts::ResumeCut> { unreachable!() }
+    async fn resume_cut(&self, _: Db, _: u64, _: rtdb_standing::SuspensionCut) -> Result<rtdb_cell::lifecycle::acts::ResumeCut> { unreachable!() }
     async fn selected_loss(&self, _: Db, _: u64) -> Result<rtdb_cell::lifecycle::acts::LossOrder> { unreachable!() }
     async fn apply_seal(&self, db: Db, op: SealOp) -> Result<SealOutcome> {
         let mut map = self.standings.lock();

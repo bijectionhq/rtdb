@@ -34,7 +34,7 @@ mod owner_archive;
 pub use owner_archive::{ArchiveOwnerCertificate, ArchiveOwnerCut, ArchiveOwnerProof, LiveOwner, OwnerArchive};
 pub use floors::{Incarnation, IncarnationFloor, IncarnationFloors, MAX_INCARNATIONS, MAX_RESTORE_TARGETS, Retirement};
 pub use footprint::{FootprintBound, FootprintInventory, FootprintUnknown, RetainedFootprint};
-pub use logical_census::{Census, CensusAt, CensusContents, CensusHead, HeldSuspension};
+pub use logical_census::{Census, CensusAt, CensusContents, CensusHead};
 pub use row_deadlines::{
     ARMED_DEADLINE_SCAN, DeadlineOwners, FIRED_DEADLINE_SCAN, FiredDueGate, FiredDuePage, FiredRowDue, PendingDuesRead, PendingResume, PendingRowDues, PendingRowDuesError, PendingRowPosition, PendingScope, PendingWatermark, ReactionDebtRead, SlotHolders,
 };
@@ -566,7 +566,7 @@ impl HeadAccess {
             Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. } => ServingEpoch::Ended,
             Head::End { .. } => ServingEpoch::Retired,
             _ => {
-                crate::standing::Standing::read_live(&log, &head).await?.require_reader_scope(&log.db, epoch, epoch)?;
+                rtdb_standing::Standing::read_live(&log, &head).await?.require_reader_scope(&log.db, epoch, epoch)?;
                 ServingEpoch::Current(epoch)
             }
         })

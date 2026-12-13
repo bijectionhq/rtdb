@@ -31,7 +31,7 @@ use rtdb_cell::lifecycle::desk::{LifecycleRead, LifecycleReadAnswer, TerminalRep
 use rtdb_cell::name::DatabaseName;
 use rtdb_cell::peer::Verdict;
 use rtdb_cell::records::{LifecycleOutcome, TerminalSealEvidenceRecord};
-use rtdb_cell::standing::SuspensionId;
+use rtdb_standing::SuspensionId;
 use rtdb_blob::key::ObjectKey;
 
 fn docs(rows: &[(i64, &str)]) -> BTreeMap<i64, String> {

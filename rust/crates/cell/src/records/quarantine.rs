@@ -1,5 +1,7 @@
 //! Equivocation evidence and quarantine state transitions.
 
+use rtdb_standing::quarantined;
+
 use super::*;
 
 /// Create-only quarantine evidence referenced by `Standing::Live { quarantine }` (`ControlFamily::QuarantineEvidence`).
@@ -62,10 +64,6 @@ impl QuarantineRecord {
     pub fn active(&self) -> bool {
         !matches!(self.status, QuarantineStatus::Accepted { .. })
     }
-}
-
-pub fn quarantined(db: Db) -> Anomaly {
-    Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, format!("Database {db} is quarantined after a writer equivocation"))
 }
 
 impl ControlRecords {

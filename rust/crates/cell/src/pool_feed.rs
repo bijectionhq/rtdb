@@ -43,7 +43,7 @@ use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
-use crate::standing::{Service, Standing, TerminalDecision};
+use rtdb_standing::{Service, Standing, TerminalDecision};
 
 const POSITION_TAG: &[u8] = b"rtdb/pool-feed-pos/v1\0";
 

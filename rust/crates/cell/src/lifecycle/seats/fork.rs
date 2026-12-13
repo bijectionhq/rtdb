@@ -30,7 +30,7 @@ use super::Seats;
 use crate::decide::{self, Place};
 use crate::due_queue::{DueKind, DueMarker};
 use crate::lifecycle::acts::{Born, ForkParentEvidence, PreparedFork};
-use crate::standing::Standing;
+use rtdb_standing::Standing;
 use crate::records::ParkedSeal;
 
 /// How long a fork edge stays open before its due item closes it if the preparer crashes after adopting.

@@ -8,6 +8,7 @@
 
 use std::time::Duration;
 
+use rtdb_standing::errors::STANDING_STATE;
 use rtdb_history::fork_filter::ForkFilter;
 use rtdb_store::register::{Db, Pool};
 use rtdb_store::register::CasOutcome;
@@ -34,14 +35,14 @@ use crate::records::{
 use crate::lifecycle::pool_heads::RetireOutcome;
 use crate::lifecycle::seats::SeatKind;
 use crate::residency::{Tenancy, TenancyState};
-use crate::standing::{Service, Standing, StandingEvent, TerminalDecision};
+use rtdb_standing::{Service, Standing, StandingEvent, TerminalDecision, quarantined};
 
 fn quarantined_during(verb: &str) -> Anomaly {
     Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, format!("Writer equivocated during {verb}; database quarantined"))
 }
 
 fn ended(db: Db) -> Anomaly {
-    Anomaly::from_code(crate::errors::STANDING_STATE, format!("{db} has ended"))
+    Anomaly::from_code(STANDING_STATE, format!("{db} has ended"))
 }
 
 fn terminal_unsettled(db: Db) -> Anomaly {
@@ -590,7 +591,7 @@ impl LifecycleActs {
             return Ok(outcome);
         }
         if current.is_quarantined() && scope == DropScope::Ordinary {
-            return Err(crate::records::quarantined(db));
+            return Err(quarantined(db));
         }
         self.retain_completed_resume(db, &current).await?;
         current.step(StandingEvent::End(TerminalDecision::Dropped { end_position: lsn }))
@@ -688,7 +689,7 @@ impl LifecycleActs {
         match self.execute_seal_plan(db, plan, Vec::new()).await {
             Ok(SealOutcome::Sealed { version, .. }) => terminal_outcome(db, version, &decision).map(|(_, outcome)| outcome),
             Ok(SealOutcome::Equivocated(_)) => Err(quarantined_during("terminal seal")),
-            Err(error) if error.is_gone() || [rtdb_log::errors::HEAD_MOVED, rtdb_log::errors::LOG_UNKNOWN, crate::errors::STANDING_STATE].contains(&error.code) => {
+            Err(error) if error.is_gone() || [rtdb_log::errors::HEAD_MOVED, rtdb_log::errors::LOG_UNKNOWN, STANDING_STATE].contains(&error.code) => {
                 self.settle_terminal_seal(db, evidence_digest).await
             }
             Err(error) => Err(error),
@@ -992,7 +993,7 @@ impl LifecycleActs {
             return Err(Anomaly::from_code(crate::errors::QUARANTINE_EVIDENCE, format!("{db}'s quarantine evidence is not the one its standing references")));
         }
         if evidence.held.as_deref() != Some(seal) {
-            return Err(crate::records::quarantined(db));
+            return Err(quarantined(db));
         }
         let verified_through = self.heads.verify_quarantine_bound(db, &evidence, seal).await?;
         let verified = if quarantine.verified_through == Some(verified_through) {

@@ -1,3 +1,4 @@
+use rtdb_standing::ReceiptKey;
 use rtdb_value::{error::{OutcomeEffect, Retry}, tenant::TenantSelectors};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -1070,7 +1071,7 @@ async fn a_terminal_source_settles_the_move_loser_and_releases_its_admission() {
             assert!(matches!(read, LifecycleRead::Head { db } if db == self.0));
             Ok(LifecycleReadAnswer::Head(Some(HeadView {
                 version: 3, position: 9, time_micros: None, writer_epoch: 2,
-                standing: crate::standing::Standing::Ended(crate::standing::TerminalDecision::Dropped { end_position: 9 }),
+                standing: rtdb_standing::Standing::Ended(rtdb_standing::TerminalDecision::Dropped { end_position: 9 }),
             })))
         }
 
@@ -1109,8 +1110,8 @@ async fn quarantine_winning_the_adoption_race_settles_the_move_receipt() {
         async fn read(&self, pool: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer> {
             assert_eq!(pool, &self.source);
             assert!(matches!(read, LifecycleRead::Head { db } if db == self.database));
-            let standing = crate::standing::Standing::default().step(crate::standing::StandingEvent::RecordQuarantine(
-                crate::standing::Quarantine { evidence_digest: [8; 32], verified_through: None },
+            let standing = rtdb_standing::Standing::default().step(rtdb_standing::StandingEvent::RecordQuarantine(
+                rtdb_standing::Quarantine { evidence_digest: [8; 32], verified_through: None },
             )).unwrap();
             Ok(LifecycleReadAnswer::Head(Some(HeadView { version: 3, position: 9, time_micros: None, writer_epoch: 2, standing })))
         }

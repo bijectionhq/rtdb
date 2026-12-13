@@ -1,3 +1,4 @@
+use rtdb_standing::ReceiptKey;
 use super::*;
 use std::sync::Arc;
 use crate::due::{DueSet, ReportPosition};
@@ -187,9 +188,9 @@ fn fork_retry_key_has_a_single_timestamp_and_nonce_encoding() {
 #[test]
 fn receipt_key_enforces_watermark_and_skew() {
     let key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "k1".into() };
-    assert!(key.check_admission(1_000, 30_000, 999).is_ok());
-    assert_eq!(key.check_admission(1_000, 30_000, 1_000).unwrap_err().code.name, "rtdb.multi/receipt-expired");
-    assert_eq!(key.check_admission(0, 500, 0).unwrap_err().code.name, "rtdb.multi/receipt-skew");
+    assert!(check_receipt_admission(&key, 1_000, 30_000, 999).is_ok());
+    assert_eq!(check_receipt_admission(&key, 1_000, 30_000, 1_000).unwrap_err().code.name, "rtdb.multi/receipt-expired");
+    assert_eq!(check_receipt_admission(&key, 0, 500, 0).unwrap_err().code.name, "rtdb.multi/receipt-skew");
 }
 
 #[test]

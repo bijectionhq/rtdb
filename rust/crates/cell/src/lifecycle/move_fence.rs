@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::records::MoveAuthority;
-use crate::standing::{Standing, SuspensionCut};
+use rtdb_standing::{Standing, SuspensionCut};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
