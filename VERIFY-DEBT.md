@@ -5555,6 +5555,7 @@ A single Control action deadline now covers both snapshot scans and every row re
 The revocation test module includes deterministic provider delays across both scans and row verification, and a create racing the second scan.
 
 - `cargo test --locked -p rtdb-cell --lib terminal_principal_revocations`
+- `cargo test --locked -p rtdb-value --lib principal_revocation`
 - `cargo test --locked -p rtdb-cell --lib only_a_control_certificate_of_this_cell_reaches_operator_flight`
 - `cargo test --locked -p rtdb-host --features hosted --lib control_operator_repeats_a_terminal_principal_revocation_receipt`
 - `cargo test --locked -p rtdb-adapter-api --lib every_trust_admin_rpc_travels_on_its_own_path`

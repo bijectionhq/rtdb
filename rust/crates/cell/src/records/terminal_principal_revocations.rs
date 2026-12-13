@@ -3,27 +3,15 @@
 use std::{collections::BTreeSet, num::NonZeroUsize};
 
 use rtdb_blob::{ChildCursor, ChildRequest, ChildTail};
-use rtdb_value::{error::{Anomaly, Result}, hash::Digest, ordered_hex::hex_bytes};
-use serde::{Deserialize, Serialize};
+use rtdb_value::{
+    error::{Anomaly, Result}, hash::Digest, ordered_hex::hex_bytes,
+    principal_revocation::{PrincipalRevocations, TerminalPrincipalRevocation},
+};
 use uuid::Uuid;
 
 use super::{CasOutcome, Cell, ControlFamily, ControlRecords, Register, RegisterKey, RegisterPrefix};
 
 const PAGE_LIMIT: NonZeroUsize = NonZeroUsize::new(1_000).unwrap();
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct TerminalPrincipalRevocation {
-    cell: String,
-    principal: Digest,
-    revocation_id: Uuid,
-}
-
-impl TerminalPrincipalRevocation {
-    pub fn cell(&self) -> &str { &self.cell }
-    pub fn principal(&self) -> Digest { self.principal }
-    pub fn revocation_id(&self) -> Uuid { self.revocation_id }
-}
 
 impl ControlRecords {
     fn revocations(&self) -> Register<TerminalPrincipalRevocation> {
@@ -33,11 +21,7 @@ impl ControlRecords {
     pub(crate) async fn revoke_principal(&self, cell: &Cell, principal: Digest) -> Result<TerminalPrincipalRevocation> {
         let register = self.revocations();
         let key = revocation_key(cell, principal)?;
-        let proposed = TerminalPrincipalRevocation {
-            cell: cell.as_str().to_owned(),
-            principal,
-            revocation_id: Uuid::new_v4(),
-        };
+        let proposed = TerminalPrincipalRevocation::new(cell.as_str().to_owned(), principal, Uuid::new_v4())?;
         match register.create(&key, &proposed).await? {
             CasOutcome::Applied(_) => Ok(proposed),
             CasOutcome::Conflict => read_revocation(&register, cell, &key).await,
@@ -46,7 +30,7 @@ impl ControlRecords {
 
     /// Two complete strong scans of the create-only prefix agree at the boundary between the scans.
     /// The immutable rows may be read after that boundary.
-    pub async fn terminal_principal_revocations(&self, cell: &Cell) -> Result<Vec<TerminalPrincipalRevocation>> {
+    pub async fn terminal_principal_revocations(&self, cell: &Cell) -> Result<PrincipalRevocations> {
         tokio::time::timeout(crate::control::ACT_TIMEOUT, async {
             let register = self.revocations();
             let prefix = register.prefix(cell.as_str(), &[])?;
@@ -54,10 +38,10 @@ impl ControlRecords {
             if keys != scan(&register, &prefix).await? {
                 return Err(unavailable("Terminal revocations changed during the scan"));
             }
-            let mut rows = Vec::with_capacity(keys.len());
+            let mut rows = PrincipalRevocations::empty(cell.as_str().to_owned());
             for key in keys {
                 tokio::task::consume_budget().await;
-                rows.push(read_revocation(&register, cell, &key).await?);
+                rows.observe(read_revocation(&register, cell, &key).await?)?;
             }
             Ok(rows)
         }).await.map_err(|_| unavailable("The terminal revocation snapshot exceeded its deadline"))?
@@ -101,7 +85,7 @@ async fn read_revocation(
     let row = register.read(key).await
         .map_err(|error| unavailable(format!("Cannot verify a terminal revocation: {error}")))?
         .ok_or_else(|| unavailable("An observed terminal revocation disappeared"))?.value;
-    if row.revocation_id.is_nil() || row.cell != cell.as_str() || revocation_key(cell, row.principal)? != *key {
+    if row.revocation_id().is_nil() || row.cell() != cell.as_str() || revocation_key(cell, row.principal())? != *key {
         return Err(unavailable("A terminal revocation disagrees with its authenticated cell or key"));
     }
     Ok(row)
@@ -161,7 +145,7 @@ mod tests {
             let row = control.revoke_principal(&cell, [1; 32]).await.unwrap();
             let error = control.terminal_principal_revocations(&cell).await.unwrap_err();
             assert_eq!(error.code, rtdb_store::errors::STORE);
-            assert_eq!(control.terminal_principal_revocations(&cell).await.unwrap(), [row]);
+            assert!(control.terminal_principal_revocations(&cell).await.unwrap().rows().eq([&row]));
         });
     }
 
@@ -176,7 +160,7 @@ mod tests {
             };
             let (observed, row) = tokio::join!(control.terminal_principal_revocations(&cell), create);
             assert_eq!(observed.unwrap_err().code, rtdb_store::errors::STORE);
-            assert_eq!(control.terminal_principal_revocations(&cell).await.unwrap(), [row]);
+            assert!(control.terminal_principal_revocations(&cell).await.unwrap().rows().eq([&row]));
         });
     }
 
@@ -193,8 +177,8 @@ mod tests {
         assert!(!first.revocation_id().is_nil());
         let earlier = control.revoke_principal(&cell, [1; 32]).await.unwrap();
         let separate = control.revoke_principal(&other, [2; 32]).await.unwrap();
-        assert_eq!(control.terminal_principal_revocations(&cell).await.unwrap(), [earlier, first]);
-        assert_eq!(control.terminal_principal_revocations(&other).await.unwrap(), [separate]);
+        assert!(control.terminal_principal_revocations(&cell).await.unwrap().rows().eq([&earlier, &first]));
+        assert!(control.terminal_principal_revocations(&other).await.unwrap().rows().eq([&separate]));
     }
 
     #[tokio::test]
@@ -207,7 +191,7 @@ mod tests {
             principal[..8].copy_from_slice(&(id as u64).to_be_bytes());
             expected.push(control.revoke_principal(&cell, principal).await.unwrap());
         }
-        assert_eq!(control.terminal_principal_revocations(&cell).await.unwrap(), expected);
+        assert!(control.terminal_principal_revocations(&cell).await.unwrap().rows().eq(&expected));
 
         let key = revocation_key(&cell, [0xff; 32]).unwrap();
         control.revocations().create(&key, &expected[0]).await.unwrap();

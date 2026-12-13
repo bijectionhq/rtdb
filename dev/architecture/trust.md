@@ -16,6 +16,8 @@ The pool reuses a connection within its admitted grant, origin and TLS settings 
 
 `rtdb-crypto` owns canonical SPKI public keys, deterministic signed envelopes, AES-GCM, and HKDF-SHA256 over AWS-LC.
 `rtdb-trust` owns `Right`/`RightSet`, capability proofs, root observations, and signing custody ports.
+`rtdb-value::principal_revocation` owns the passive cell-scoped terminal principal fold shared by Control observations and ordered admission.
+The fold identifies new rows at the deciding predecessor in principal order and refuses conflicting row identities.
 `rtdb-auth` owns `Principal`, native credentials, OIDC authentication and rights-based capability admission against `rtdb-trust`.
 `read_footprint` grants metering only.
 `assert-reader-scope` is an explicit right to assert an opaque submit scope token on an admitted database write.

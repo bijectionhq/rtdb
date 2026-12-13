@@ -861,9 +861,8 @@ async fn control_operator_repeats_a_terminal_principal_revocation_receipt() {
     assert!(!id.is_nil());
     assert_eq!(RootAdminClient::new(channel).revoke_principal(request).await.unwrap().into_inner(), first);
     let installed = records.terminal_principal_revocations(&cell).await.unwrap();
-    assert_eq!(installed.len(), 1);
-    assert_eq!(installed[0].principal(), [1; 32]);
-    assert_eq!(installed[0].revocation_id(), id);
+    assert_eq!(installed.rows().len(), 1);
+    assert_eq!(installed.get(&[1; 32]).unwrap().revocation_id(), id);
 
     drop(client);
     handle.shutdown();

@@ -18,6 +18,7 @@
 -- Repeats return the first committed row identity.
 -- The operator receipt identifies the Control register row.
 -- A terminal revocation observation requires two complete agreeing scans of the create-only prefix and verification of every referenced row.
+-- Control returns the verified observation in canonical principal order, bound to its cell even when empty.
 -- One Control action deadline covers the entire observation.
 -- An observation that exceeds it returns Unavailable.
 -- Fence enrollment conditionally creates a cell directory entry for the authenticated namespace, ledger and data database before a first fence append.

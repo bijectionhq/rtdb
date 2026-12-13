@@ -46,7 +46,6 @@ mod reservation_limits;
 mod routes;
 pub mod suspension;
 mod terminal_principal_revocations;
-pub use terminal_principal_revocations::TerminalPrincipalRevocation;
 pub use names::{Departure, RouteClaim};
 pub use reservation_limits::{ReservationLimitEdit, ReservationLimitRecord};
 pub use routes::{

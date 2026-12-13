@@ -2646,8 +2646,23 @@ class ShellTests(unittest.TestCase):
             ),
             (
                 "only a nonzero row identity at its exact cell and principal key can enter a snapshot",
-                "row.revocation_id.is_nil() || row.cell != cell.as_str() || revocation_key(cell, row.principal)? != *key",
-                ("row.revocation_id.is_nil() || row.cell != cell.as_str()",),
+                "row.revocation_id().is_nil() || row.cell() != cell.as_str() || revocation_key(cell, row.principal())? != *key",
+                ("row.revocation_id().is_nil() || row.cell() != cell.as_str()",),
+            ),
+            (
+                "the predecessor delta preserves installed facts and rejects conflicting or foreign evidence",
+                "if self.cell != observed.cell {",
+                ("if false {",),
+            ),
+            (
+                "the predecessor delta preserves installed facts and rejects conflicting or foreign evidence",
+                "Some(known) if known == row => {}",
+                ("Some(_) => {}",),
+            ),
+            (
+                "the snapshot draws its canonical principal order from the fold key",
+                "self.rows.entry(row.principal)",
+                ("self.rows.entry([0; 32])",),
             ),
             (
                 "writers can read and only Control can conditionally create terminal rows",

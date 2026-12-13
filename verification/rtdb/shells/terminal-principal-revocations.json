@@ -22,10 +22,19 @@
       ],
       "require": {
         "conditional creation and exact conflict readback return the winning terminal row": "let key = revocation_key\\(cell, principal\\)\\?;[\\s\\S]+?match register\\.create\\(&key, &proposed\\)\\.await\\? \\{\\s*CasOutcome::Applied\\(_\\) => Ok\\(proposed\\),\\s*CasOutcome::Conflict => read_revocation\\(&register, cell, &key\\)\\.await",
-        "both full scans must agree before reading the immutable rows": "let keys = scan\\(&register, &prefix\\)\\.await\\?;\\s*if keys != scan\\(&register, &prefix\\)\\.await\\? \\{\\s*return Err\\(unavailable\\(\"Terminal revocations changed during the scan\"\\)\\);\\s*\\}[\\s\\S]+?for key in keys \\{\\s*tokio::task::consume_budget\\(\\)\\.await;\\s*rows\\.push\\(read_revocation\\(&register, cell, &key\\)\\.await\\?\\);",
-        "one deadline covers both scans and every verification read": "tokio::time::timeout\\(crate::control::ACT_TIMEOUT, async \\{[\\s\\S]+?let keys = scan\\(&register, &prefix\\)\\.await\\?;\\s*if keys != scan\\(&register, &prefix\\)\\.await\\? \\{[\\s\\S]+?for key in keys \\{\\s*tokio::task::consume_budget\\(\\)\\.await;\\s*rows\\.push\\(read_revocation\\(&register, cell, &key\\)\\.await\\?\\);\\s*\\}\\s*Ok\\(rows\\)\\s*\\}\\)\\.await\\.map_err\\(\\|_\\| unavailable\\([^\\n]+\\)\\)\\?[\\s\\S]+?let mut cursor = None;\\s*loop \\{\\s*tokio::task::consume_budget\\(\\)\\.await;\\s*let page = register\\.list_children",
+        "both full scans must agree before reading the immutable rows": "let keys = scan\\(&register, &prefix\\)\\.await\\?;\\s*if keys != scan\\(&register, &prefix\\)\\.await\\? \\{\\s*return Err\\(unavailable\\(\"Terminal revocations changed during the scan\"\\)\\);\\s*\\}[\\s\\S]+?for key in keys \\{\\s*tokio::task::consume_budget\\(\\)\\.await;\\s*rows\\.observe\\(read_revocation\\(&register, cell, &key\\)\\.await\\?\\)\\?;",
+        "one deadline covers both scans and every verification read": "tokio::time::timeout\\(crate::control::ACT_TIMEOUT, async \\{[\\s\\S]+?let keys = scan\\(&register, &prefix\\)\\.await\\?;\\s*if keys != scan\\(&register, &prefix\\)\\.await\\? \\{[\\s\\S]+?for key in keys \\{\\s*tokio::task::consume_budget\\(\\)\\.await;\\s*rows\\.observe\\(read_revocation\\(&register, cell, &key\\)\\.await\\?\\)\\?;\\s*\\}\\s*Ok\\(rows\\)\\s*\\}\\)\\.await\\.map_err\\(\\|_\\| unavailable\\([^\\n]+\\)\\)\\?[\\s\\S]+?let mut cursor = None;\\s*loop \\{\\s*tokio::task::consume_budget\\(\\)\\.await;\\s*let page = register\\.list_children",
         "incomplete listings and unknown or repeated continuations cannot certify absence": "if page\\.unreadable != 0 \\|\\| page\\.missing_names \\|\\| !page\\.child_prefixes\\.is_empty\\(\\) \\{\\s*return Err\\(unavailable\\([^\\n]+\\)\\);\\s*\\}[\\s\\S]+?ChildTail::End => return Ok\\(keys\\),\\s*ChildTail::More\\(ChildCursor::Provider\\(token\\)\\) if seen_tokens\\.insert\\(token\\.as_str\\(\\)\\.to_owned\\(\\)\\)[\\s\\S]+?ChildTail::More\\(_\\) \\| ChildTail::Unknown => \\{\\s*return Err\\(unavailable\\([^\\n]+\\)\\);",
-        "only a nonzero row identity at its exact cell and principal key can enter a snapshot": "if row\\.revocation_id\\.is_nil\\(\\) \\|\\| row\\.cell != cell\\.as_str\\(\\) \\|\\| revocation_key\\(cell, row\\.principal\\)\\? != \\*key \\{\\s*return Err\\(unavailable\\([^\\n]+\\)\\);\\s*\\}\\s*Ok\\(row\\)"
+        "only a nonzero row identity at its exact cell and principal key can enter a snapshot": "if row\\.revocation_id\\(\\)\\.is_nil\\(\\) \\|\\| row\\.cell\\(\\) != cell\\.as_str\\(\\) \\|\\| revocation_key\\(cell, row\\.principal\\(\\)\\)\\? != \\*key \\{\\s*return Err\\(unavailable\\([^\\n]+\\)\\);\\s*\\}\\s*Ok\\(row\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/value/src/principal_revocation.rs"
+      ],
+      "require": {
+        "the predecessor delta preserves installed facts and rejects conflicting or foreign evidence": "if self\\.cell != observed\\.cell \\{\\s*return Err\\(unavailable\\([^\\n]+\\)\\);\\s*\\}[\\s\\S]+?for row in observed\\.rows\\(\\) \\{\\s*match self\\.get\\(&row\\.principal\\(\\)\\) \\{\\s*None => new_rows\\.push\\(row\\),\\s*Some\\(known\\) if known == row => \\{\\}\\s*Some\\(_\\) => return Err\\(unavailable\\([^\\n]+\\)\\),",
+        "the snapshot draws its canonical principal order from the fold key": "rows: BTreeMap<Digest, TerminalPrincipalRevocation>[\\s\\S]+?fn rows\\(&self\\) -> impl ExactSizeIterator<Item = &TerminalPrincipalRevocation> \\{\\s*self\\.rows\\.values\\(\\)[\\s\\S]+?match self\\.rows\\.entry\\(row\\.principal\\)"
       }
     },
     {
