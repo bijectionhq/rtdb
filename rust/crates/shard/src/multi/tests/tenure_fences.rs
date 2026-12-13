@@ -42,7 +42,7 @@ async fn tenure_fence_edits_fold_at_homes_version_on_live_and_replayed_owners() 
     assert!(floors.confirms(fence, incarnation));
 
     let globals = crate::multi::topology::global_records(database.log.as_ref(), Version(base.cut().basis.position()), version).await.unwrap();
-    let mut replayed = TransactState::new(base, MemoryBudget::new(1 << 20));
+    let mut replayed = crate::write::receipt::placed_state(base, MemoryBudget::new(1 << 20));
     let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&database.store), 1 << 20, rtdb_effects::system::monotonic()));
     crate::owner::actor::exact::fold_exact(&mut replayed, &buffers, &[], &globals, version, shard).await.unwrap();
     assert_eq!(replayed.head().meta.fence_floors(), floors);

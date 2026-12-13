@@ -62,7 +62,7 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "an authenticated opening must clear the original predecessor revision before it advances the floor": "(?s)super::adapter_resolve::check_record\\(tx, &self.head, head\\)\\?;.*?self.head.meta.historical_founder_revision\\(\\).*?authority.revision_floor\\(\\).advances\\(floor\\)\\?;.*?let meta = fold_issuer_revision\\(meta, tx\\)\\?;.*?fold_founder_revision\\(authority.founder\\(\\), authority.revision_floor\\(\\)\\)\\?;"
+        "an authenticated opening must clear the original predecessor revision before it advances the floor": "(?s)super::adapter_resolve::check_record\\(tx, &self.head, head, self\\.receipt_replay\\)\\?;.*?self.head.meta.historical_founder_revision\\(\\).*?authority.revision_floor\\(\\).advances\\(floor\\)\\?;.*?let meta = fold_issuer_revision\\(meta, tx\\)\\?;.*?fold_founder_revision\\(authority.founder\\(\\), authority.revision_floor\\(\\)\\)\\?;"
       }
     },
     {

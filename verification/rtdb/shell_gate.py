@@ -19340,8 +19340,8 @@ class ShellTests(unittest.TestCase):
              ".await.map_err(|error| refusal_of(&error))?.ok_or_else(escrow_receipt_unknown)?),",
              (".await.map_err(|error| refusal_of(&error))?.unwrap()),",)),
             ("Exact successor recovery reopens the retained frame and reconfirms the Store before replying",
-             "reservation_guard: None, xact_opening: receipt.xact_opening,",
-             ("reservation_guard: None, xact_opening: None,",)),
+             "reservation_guard: None, extension: receipt.extension,",
+             ("reservation_guard: None, extension: None,",)),
             ("Exact successor recovery reopens the retained frame and reconfirms the Store before replying",
              "confirmed.check_not_undone(basis.position())",
              ("confirmed.check_not_undone(confirmed.cut().basis.position())",)),
@@ -19356,8 +19356,8 @@ class ShellTests(unittest.TestCase):
               "receipt.key.as_slice() != key || receipt.basis.version() == Version(0)",
               "receipt.key.as_slice() != key || receipt.basis.database != database")),
             ("anchored status carries the recorded coordinator opening into and out of the database port",
-             "Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, xact_opening, cancelled_deadlines, not_after }",
-             ("Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, xact_opening: None, cancelled_deadlines, not_after }",)),
+             "Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, extension, cancelled_deadlines, not_after }",
+             ("Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, extension: None, cancelled_deadlines, not_after }",)),
             ("placed recovery uses the same original owner-frame opener as an Exact Submit",
              "db.plane().seal(db, receipt).await.map(|(_, frame)| frame)",
              ("db.write_view().adapter_exact_seal(&receipt).await",)),
@@ -20767,7 +20767,7 @@ class ShellTests(unittest.TestCase):
     def test_receipt_seals_follow_the_original_cut_until_its_pack_retires(self):
         for law, original, replacement in (
             ("a local frame cannot be substituted for a retained Xact opening",
-             "if receipt.xact_opening.is_some() || !matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })) {",
+             "if receipt.extension.is_some() || !matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })) {",
              "if !matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })) {"),
             ("exact submit retries use the original receipt position",
              "let seal = self.cut_evidence(self.cut_lsn(receipt.basis.version())?, None).await?;", "let seal = None;"),
@@ -20934,6 +20934,21 @@ class ShellTests(unittest.TestCase):
             "PLACED_HEAD_SNAPSHOT_NAME | PLACEMENT_TRAIL_NAME", ('PLACED_HEAD_SNAPSHOT_NAME | PLACEMENT_TRAIL_NAME | "rtdb.format.ShardOperation"',),
         )
 
+    def test_receipt_extension_keeps_the_wire_and_runtime_route(self):
+        for law, original, mutant in (
+            ("Applied carries the critical receipt extension as bytes at tag 14",
+             "optional bytes extension = 14;", "optional bytes extension = 15;"),
+            ("retained transaction framing copies the extension bytes exactly",
+             "bytes.extend(extension);", "bytes.extend([0; 32]);"),
+            ("base replay asks the installed runtime for the receipt route and counter owner",
+             "route.coordinator.unwrap_or(route.anchor_owner)", "route.coordinator.unwrap_or(ShardId::HOME)"),
+            ("the placed runtime validates the opening and derives the anchor owner even without a coordinator",
+             "let anchor_owner = self.owner(head, anchor.anchor_cell());", "let anchor_owner = ShardId::HOME;"),
+            ("the runtime installs the retained opening against the actual receipt basis",
+             "opening.retained_bytes(receipt.basis.position())?", "opening.retained_bytes(opening.version)?"),
+        ):
+            self.check_rejected_replacements("receipt-extension", law, original, (mutant,))
+
     def test_placed_frame_header_fields_are_forbidden_outside_the_extension(self):
         self.check_forbidden_replacements(
             "frame-facts", "L2 only the shard extension reads placed frame-header fields",
@@ -20978,7 +20993,7 @@ class ShellTests(unittest.TestCase):
              "PlacedTime::Committed(time)) => FrameClock::Batch(time),",
              ("PlacedTime::Committed(time) | PlacedTime::Pending(time)) => FrameClock::Batch(time),",)),
             ("r79-applied", "placed Exact Applied opens through the installed verifier",
-             "require(verifier)?.open_applied(&frame, applied.xact_opening.as_ref(), cut, database)",
+             "require(verifier)?.open_applied(&frame, applied.extension.as_deref(), cut, database)",
              ("arrive_unverified(&frame, cut, database)",)),
             ("r79-applied", "conformance checks the neutral owner of the verified opening",
              "opening.owner != address.owner", ("frame.shard() != address.owner",)),
@@ -21513,7 +21528,7 @@ class ShellTests(unittest.TestCase):
              "self.collect_after_head(log.database(), lost, Some(head), Some(log)).await",
              "self.collect_after_head(Uuid::nil(), lost, Some(head), Some(log)).await"),
             ("a retry reads the original receipt position",
-             "if receipt.xact_opening.is_some() || !matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })) {",
+             "if receipt.extension.is_some() || !matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })) {",
              "if !matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })) {"),
             ("an Xact retry opens the original decision frame on the coordinator (SHARD-v2 §4 X3)",
              "version.checked_add(1).ok_or_else(unavailable)?", "version"),
@@ -22044,7 +22059,7 @@ class ShellTests(unittest.TestCase):
     def test_r79_exact_applied_judges_the_original_commit_before_raising_the_watermark(self):
         for law, original, mutants in (
             ("the placed coordinator records its ordered participants in each retained copy (R79 §3.5)",
-             "share.with_xact_opening(receipt.xact_opening.clone())", ("share.with_xact_opening(None)",)),
+             "share.with_extension(receipt.extension.clone())", ("share.with_extension(None)",)),
             ("an Exact placed receipt opens its owner's original archive or log (R79 §3.5)",
              "reads.exact_applied_frame(core.options().database, &receipt).await?", ("None",)),
             ("an Exact placed receipt opens its owner's original archive or log (R79 §3.5)",

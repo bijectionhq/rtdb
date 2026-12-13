@@ -360,7 +360,7 @@ impl Plane for ShardPlane {
         let head = reader.head().ok_or_else(not_serving)?;
         let memory = Arc::clone(&core.options().memory);
         let mut admission = Admission::read(&memory)?;
-        let state = TransactState::new(head, memory).with_adapter_receipt_retention(core.options().adapter_receipt_retention);
+        let state = crate::write::receipt::placed_state(head, memory).with_adapter_receipt_retention(core.options().adapter_receipt_retention);
         let receipt = read_until(state.head(), &core.buffers(), &mut admission, first,
             |set| state.anchored_tx_status(set, key, namespace, anchor, wanted)).await?.0;
         Ok(Some(receipt))

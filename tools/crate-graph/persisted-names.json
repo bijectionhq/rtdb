@@ -3315,13 +3315,13 @@
    "rtdb.data.v1.Applied.cut=1",
    "rtdb.data.v1.Applied.erasures=7",
    "rtdb.data.v1.Applied.escrow=13",
+   "rtdb.data.v1.Applied.extension=14",
    "rtdb.data.v1.Applied.fences=12",
    "rtdb.data.v1.Applied.fit_denials=11",
    "rtdb.data.v1.Applied.frame=8",
    "rtdb.data.v1.Applied.row_deadlines=6",
    "rtdb.data.v1.Applied.sealed=4",
    "rtdb.data.v1.Applied.took_alternative=2",
-   "rtdb.data.v1.Applied.xact_opening=14",
    "rtdb.data.v1.ArmedRowDeadline.at_micros=4",
    "rtdb.data.v1.ArmedRowDeadline.edit_generation=3",
    "rtdb.data.v1.ArmedRowDeadline.event_id=2",
@@ -4849,9 +4849,6 @@
    "rtdb.data.v1.WorkBound.lower_bound=3",
    "rtdb.data.v1.WorkBound.unknown=4",
    "rtdb.data.v1.WorkBound.upper_bound=2",
-   "rtdb.data.v1.XactOpening.coordinator=2",
-   "rtdb.data.v1.XactOpening.participants=3",
-   "rtdb.data.v1.XactOpening.version=1",
    "rtdb.error.v1.Error.busy_code=15",
    "rtdb.error.v1.Error.current_root_version=12",
    "rtdb.error.v1.Error.diagnostics=4",
@@ -7790,7 +7787,6 @@
    "rtdb.data.v1.WatchIndexCoverageRequest",
    "rtdb.data.v1.WitnessInvalidated",
    "rtdb.data.v1.WorkBound",
-   "rtdb.data.v1.XactOpening",
    "rtdb.error.v1.Error",
    "rtdb.error.v1.ErrorDiagnostics",
    "rtdb.error.v1.Moved",
@@ -15347,6 +15343,16 @@
     "error.code rtdb.format/shard-record-unsupported"
    ],
    "reason": "SHARD-v2 seam decision 16: retire the shard-only record refusal and name the critical record-extension refusal."
+  },
+  {
+   "names": [
+    "proto.field rtdb.data.v1.Applied.xact_opening=14",
+    "proto.field rtdb.data.v1.XactOpening.coordinator=2",
+    "proto.field rtdb.data.v1.XactOpening.participants=3",
+    "proto.field rtdb.data.v1.XactOpening.version=1",
+    "proto.message rtdb.data.v1.XactOpening"
+   ],
+   "reason": "SHARD-v2 seam decision 16: the placed receipt opening codec moves out of rtdb.data.v1 and Applied tag 14 carries its original bytes."
   }
  ]
 }

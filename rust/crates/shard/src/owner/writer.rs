@@ -258,7 +258,7 @@ impl ShardWriter {
         let applied = durable.cut().basis.version();
         let progress = ShardProgress::new(applied, epoch);
         progress.publish(durable.head(), applied);
-        let mut pipeline = SpeculativeHead::new(durable, BATCH)?;
+        let mut pipeline = SpeculativeHead::new(durable.with_receipt_replay(&crate::write::receipt::PlacedReceiptReplay), BATCH)?;
         let erasures = family.current();
         pipeline.set_lineage_erasures(Arc::clone(&erasures));
         Ok(Self {

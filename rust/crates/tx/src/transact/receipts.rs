@@ -86,18 +86,18 @@ impl StoredReceipt {
             receipt_namespace: self.receipt_namespace.map(|namespace| namespace.to_vec()),
             publication_intent: self.publication_intent.map(|digest| digest.to_vec()),
         }.encode_to_vec();
-        super::outcome::with_xact_opening(&self.receipt, encoded)
+        Ok(super::outcome::with_extension(&self.receipt, encoded))
     }
 
     /// The receipt a row's body holds. Its anchor is its row's `_id`'s, never its body's, so it decodes at `Home`.
     pub(crate) fn decode(bytes: &[u8]) -> Result<Self> {
-        let (opening, bytes) = super::outcome::split_xact_opening(bytes)?;
+        let (extension, bytes) = super::outcome::split_extension(bytes)?;
         let stored: crate::family::proto::StoredReceipt = crate::family::decode(bytes)?;
         if stored.publication_intent.is_some() && stored.fingerprint.is_none() {
             return Err(invalid_record());
         }
         let mut receipt = super::outcome::receipt_of(stored.receipt)?;
-        super::outcome::install_xact_opening(&mut receipt, opening)?;
+        receipt.extension = extension;
         Ok(Self {
             receipt,
             fingerprint: ReceiptFingerprint(stored.fingerprint.map(|digest| crate::family::array(digest, "receipt fingerprint")).transpose()?),

@@ -500,7 +500,7 @@ async fn census_moments_are_preserved_through_shard_split_cross_shard_move_and_m
     let receiver_head = base.census_for_split_receiver(|place| moved_range.holds(place)).unwrap();
     let mut shard1 = ShardWriter::new(ShardWriterParts {
         shard: ShardId(1), epoch: split_handoff.epoch, home_epoch: HOME_EPOCH,
-        durable: TransactState::new(receiver_head, MemoryBudget::new(1 << 24)),
+        durable: crate::write::receipt::placed_state(receiver_head, MemoryBudget::new(1 << 24)),
         unpublished: UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 }).unwrap(),
         buffers: Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&database.store), 1 << 20, rtdb_effects::system::monotonic())),
         port: Arc::clone(&port1) as Arc<dyn ShardPort>,
@@ -553,7 +553,7 @@ async fn census_moments_are_preserved_through_shard_split_cross_shard_move_and_m
     let receiver2 = base2.census_for_split_receiver(|place| moved_range.holds(place)).unwrap();
     let mut shard2 = ShardWriter::new(ShardWriterParts {
         shard: ShardId(2), epoch: split2.epoch, home_epoch: HOME_EPOCH,
-        durable: TransactState::new(receiver2, MemoryBudget::new(1 << 24)),
+        durable: crate::write::receipt::placed_state(receiver2, MemoryBudget::new(1 << 24)),
         unpublished: UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 }).unwrap(),
         buffers: Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&database.store), 1 << 20, rtdb_effects::system::monotonic())),
         port: Arc::clone(&port2) as Arc<dyn ShardPort>,

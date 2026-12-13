@@ -200,7 +200,7 @@ mod tests {
                 branch: Branch::Primary,
             })),
             reservation_guard: None,
-            xact_opening: None,
+            extension: None,
             cancelled_deadlines: Vec::new(),
             not_after: None,
         }

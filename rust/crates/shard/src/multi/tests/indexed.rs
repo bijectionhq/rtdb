@@ -124,7 +124,7 @@ fn committed_frames(database: &Database) -> Vec<CommittedFrame> {
 fn empty_state(database: &Database) -> TransactState {
     let head = HeadState::empty(SpaceId([3; 32]), DbHead::genesis([1; 16]), &database.store, PageCache::new(MemoryBudget::new(1 << 20)),
         rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys());
-    TransactState::new(head, MemoryBudget::new(1 << 24))
+    crate::write::receipt::placed_state(head, MemoryBudget::new(1 << 24))
 }
 
 fn entries_of(state: &TransactState) -> usize {
@@ -139,7 +139,7 @@ async fn an_exact_read_folds_a_typed_write_to_an_indexed_table_with_its_entries(
     let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
     let at = write_parts(&mut home).await;
     let frames = committed_frames(&database);
-    let leader = entries_of(&TransactState::new(home.head().clone(), MemoryBudget::new(1 << 24)));
+    let leader = entries_of(&crate::write::receipt::placed_state(home.head().clone(), MemoryBudget::new(1 << 24)));
     assert!(leader > 0, "the writer's own head holds the entries it derived");
 
     let mut state = empty_state(&database);
@@ -153,7 +153,7 @@ async fn an_xact_copy_applying_a_typed_write_to_an_indexed_table_derives_its_ent
     let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
     let at = write_parts(&mut home).await;
     let mut frames = committed_frames(&database);
-    let leader = entries_of(&TransactState::new(home.head().clone(), MemoryBudget::new(1 << 24)));
+    let leader = entries_of(&crate::write::receipt::placed_state(home.head().clone(), MemoryBudget::new(1 << 24)));
 
     // The last transaction travels as a participant's copy of a cross-shard share, at the decision's version.
     let shared = frames.pop().unwrap();
@@ -1658,7 +1658,7 @@ async fn an_unselected_shard_arm_reads_no_remote_observation_and_names_no_partic
     let primary = submit(&home, 4, b"empty");
     let receipt = home.transact(&[primary]).await.remove(0).unwrap();
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { branch: Branch::Primary, .. })));
-    assert!(receipt.xact_opening.is_none());
+    assert!(receipt.extension.is_none());
     assert_eq!(peers.0.load(Ordering::Relaxed), 0);
 
     let fallback = submit(&home, 5, b"home");

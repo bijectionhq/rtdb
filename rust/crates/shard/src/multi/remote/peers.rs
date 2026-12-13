@@ -98,7 +98,7 @@ pub(crate) async fn fold_participant(
     };
     let through = frames.last().map_or(listed.frontier, |frame| frame.version.max(listed.frontier));
     let globals = global_records(home_tail, listed.frontier, through).await?;
-    let mut state = TransactState::new(head, Arc::clone(memory));
+    let mut state = crate::write::receipt::placed_state(head, Arc::clone(memory));
     fold_exact(&mut state, buffers, &frames, &globals, through, shard).await?;
     Ok((state.head().clone(), through, adoption))
 }

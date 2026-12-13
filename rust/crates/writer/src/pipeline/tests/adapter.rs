@@ -2579,11 +2579,8 @@ async fn a_single_stream_exact_lookup_cannot_open_an_xact_receipt_at_its_decisio
     let (mut writer, epoch) = writer_with_history(&cell).await;
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"v")]);
     let mut receipt = submit(&mut writer, epoch, write).await;
-    let version = receipt.basis.position();
     assert!(writer.write_view().adapter_exact_seal(&receipt).await.unwrap().is_some());
-    receipt.xact_opening = Some(rtdb_history::certificate::XactOpening {
-        version, coordinator: 1, participants: vec![0, 1],
-    });
+    receipt.extension = Some(vec![0xff]);
     assert!(writer.write_view().adapter_exact_seal(&receipt).await.unwrap().is_none());
 }
 

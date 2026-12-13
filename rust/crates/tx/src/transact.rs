@@ -61,7 +61,7 @@ pub use receipts::{Lookup, ReceiptMatch, read_until};
 pub use adapter_resolve::{probe_descendant_binding_at_owner, probe_single_log_descendant_bindings};
 pub(crate) mod state;
 pub use state::{
-    Applied, PreparedAppend, Resolved, TransactState, read_keys_for_write,
+    AlignedReceiptReplay, Applied, PreparedAppend, ReceiptReplay, ReceiptRoute, Resolved, TransactState, read_keys_for_write,
 };
 pub mod system_tables;
 
@@ -1275,9 +1275,9 @@ pub struct Receipt {
     /// Request-local evidence of the common guard that refused an adapter submission.
     #[serde(skip)]
     pub reservation_guard: Option<rtdb_typed::submit::Guard>,
-    /// The coordinator's public Xact opening, carried by the receipt's protobuf and its copies.
+    /// An opaque critical extension carried by the receipt and its retained copies.
     #[serde(skip)]
-    pub xact_opening: Option<rtdb_history::certificate::XactOpening>,
+    pub extension: Option<Vec<u8>>,
     /// The deadlines ended by this ordinary or internal transaction's removal effects.
     #[serde(default)]
     pub cancelled_deadlines: Vec<rtdb_typed::submit::CancelledDeadline>,
@@ -1789,8 +1789,8 @@ impl ResolvedTransact {
         Ok(rtdb_typed::generation_floor::purged_generations(ops))
     }
 
-    pub fn with_xact_opening(mut self, opening: Option<rtdb_history::certificate::XactOpening>) -> Self {
-        self.receipt.xact_opening = opening;
+    pub fn with_extension(mut self, extension: Option<Vec<u8>>) -> Self {
+        self.receipt.extension = extension;
         self
     }
 

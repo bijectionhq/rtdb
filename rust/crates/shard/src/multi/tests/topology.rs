@@ -43,7 +43,7 @@ pub(super) async fn parts(database: &Database, shard: ShardId, epoch: u64) -> Sh
         rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys());
     ShardWriterParts {
         shard, epoch, home_epoch: HOME_EPOCH,
-        durable: TransactState::new(head, MemoryBudget::new(1 << 24)),
+        durable: crate::write::receipt::placed_state(head, MemoryBudget::new(1 << 24)),
         unpublished: UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 }).unwrap(),
         buffers: Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&database.store), 1 << 20, rtdb_effects::system::monotonic())),
         port,

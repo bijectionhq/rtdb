@@ -21,7 +21,7 @@
         "rust/crates/adapter-api/src/evidence/certificate.rs"
       ],
       "require": {
-        "placed Exact Applied opens through the installed verifier": "let opening = frame\\.verified_opening\\(\\)\\.map_err\\(Invalid::anomaly\\)\\?;\\s+if opening\\.opening\\(\\)\\.header\\.requires_extension\\(\\) \\{\\s+return require\\(verifier\\)\\?\\.open_applied\\(&frame, applied\\.xact_opening\\.as_ref\\(\\), cut, database\\);"
+        "placed Exact Applied opens through the installed verifier": "let opening = frame\\.verified_opening\\(\\)\\.map_err\\(Invalid::anomaly\\)\\?;\\s+if opening\\.opening\\(\\)\\.header\\.requires_extension\\(\\) \\{\\s+return require\\(verifier\\)\\?\\.open_applied\\(&frame, applied\\.extension\\.as_deref\\(\\), cut, database\\);"
       }
     },
     {
@@ -29,7 +29,7 @@
         "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
-        "the placed coordinator records its ordered participants in each retained copy (R79 §3.5)": "participants: participants\\.iter\\(\\)\\.map\\(\\|shard\\| shard\\.0\\)\\.collect\\(\\),[\\s\\S]*?share\\.with_xact_opening\\(receipt\\.xact_opening\\.clone\\(\\)\\)"
+        "the placed coordinator records its ordered participants in each retained copy (R79 §3.5)": "participants: participants\\.iter\\(\\)\\.map\\(\\|shard\\| shard\\.0\\)\\.collect\\(\\),[\\s\\S]*?install_xact_opening\\(&mut receipt, opening\\)\\?;[\\s\\S]*?share\\.with_extension\\(receipt\\.extension\\.clone\\(\\)\\)"
       }
     },
     {

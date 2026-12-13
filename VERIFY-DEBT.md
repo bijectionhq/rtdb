@@ -5747,3 +5747,9 @@ The Rust regressions below are written and remain unrun under resume item 31.
 - `cargo test --locked -p rtdb-wire keyed_stale_order_keeps_its_indeterminate_effect_through_native_grpc`
 
 The advisory `dev/lint-vocabulary.sh` remains owed because it invokes Cargo metadata.
+
+## Record-family receipt carriage and adapter resolve
+
+- Run `cargo test --locked -p rtdb-shard-proof --lib exact_applied_extension_keeps_the_old_message_payload`, `cargo test --locked -p rtdb-shard --lib an_opening_free_placed_receipt_routes_to_its_anchor_owner`, `cargo test --locked -p rtdb-tx --lib placed_extension_survives_share_and_retained_receipt_encoding`, `cargo test --locked -p rtdb-adapter-server --lib an_applied_exact_seal`, and `cargo test --locked -p rtdb-writer --lib a_single_stream_exact_lookup_cannot_open_an_xact_receipt`.
+- Check a retained acknowledgement and opening-free non-home counter through actual hosted replay and an Exact retry under the original signed frame.
+- Run `python3 verification/rtdb/shell_gate.py --selftest` during the verification pass.

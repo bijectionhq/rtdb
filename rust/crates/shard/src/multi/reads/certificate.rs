@@ -226,7 +226,8 @@ impl crate::ShardReads {
         let version = receipt.basis.position();
         let unavailable = || required(Version(version));
         let logs = self.certificate_logs.as_deref().ok_or_else(unavailable)?;
-        let at = if receipt.xact_opening.is_some() {
+        let xact = crate::write::receipt::open_xact_receipt(receipt)?;
+        let at = if xact.is_some() {
             version.checked_add(1).ok_or_else(unavailable)?
         } else {
             version
@@ -236,7 +237,7 @@ impl crate::ShardReads {
         let rows = state.trail_opening(index).ok_or_else(unavailable)?.owners();
         let mut fault = None;
         for row in rows {
-            if receipt.xact_opening.as_ref().is_some_and(|opening| opening.coordinator != row.shard) { continue; }
+            if xact.as_ref().is_some_and(|opening| opening.coordinator != row.shard) { continue; }
             let owner = if row.shard == 0 { database } else { Uuid::from_bytes(row.database) };
             let frame = match logs.certificate_frame(owner, ShardId(row.shard), Version(at), Version(at), None).await {
                 Ok(Some(frame)) => frame,
@@ -247,7 +248,7 @@ impl crate::ShardReads {
                 }
             };
             let opened = rtdb_shard_proof::admit_for_decision(&frame)?;
-            let commits = match &receipt.xact_opening {
+            let commits = match &xact {
                 Some(opening) => opened.opens_xact(opening, version),
                 None => opened.opens_batch(Version(version), receipt.system_time),
             };

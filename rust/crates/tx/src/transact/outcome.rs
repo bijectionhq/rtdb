@@ -45,13 +45,13 @@ impl TransactionRecord {
                 trust_revocations: rows.map(trust_message),
             }),
         };
-        Ok(Bytes::from(with_xact_opening(&tx.receipt, message.encode_to_vec())?))
+        Ok(Bytes::from(with_extension(&tx.receipt, message.encode_to_vec())))
     }
 
     /// The record [`TransactionRecord::encode`] encoded, its adapter evidence restored from the submit frame it carries,
     /// refusing one whose canonical request does not bind its receipt's key and admission time.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let (opening, bytes) = split_xact_opening(bytes)?;
+        let (extension, bytes) = split_extension(bytes)?;
         let message: proto::TransactionRecord = family::decode(bytes)?;
         let (escrow_issuer, trust_revocations, operator_revocations) = match message.escrow_authority {
             Some(authority) => {
@@ -70,7 +70,7 @@ impl TransactionRecord {
         metadata.set_trust_revocations(trust_revocations);
         metadata.set_operator_revocations(operator_revocations);
         let mut receipt = receipt_of(message.receipt)?;
-        install_xact_opening(&mut receipt, opening)?;
+        receipt.extension = extension;
         if receipt.adapter.is_some() {
             return Err(invalid_record());
         }
@@ -169,42 +169,23 @@ impl ResolvedTransact {
 // message, so ordinary transactions and the TxBatch schema keep their existing bytes.
 const XACT_RECEIPT: &[u8] = b"\0rtdb/xact-receipt/v1\0";
 
-pub(super) fn with_xact_opening(receipt: &Receipt, encoded: Vec<u8>) -> Result<Vec<u8>> {
-    let Some(opening) = &receipt.xact_opening else { return Ok(encoded) };
-    if !opening.valid() || opening.version != receipt.basis.position() { return Err(invalid_record()); }
-    let count = u32::try_from(opening.participants.len()).map_err(|_| invalid_record())?;
+pub(super) fn with_extension(receipt: &Receipt, encoded: Vec<u8>) -> Vec<u8> {
+    let Some(extension) = &receipt.extension else { return encoded };
     let mut bytes = XACT_RECEIPT.to_vec();
-    bytes.extend(opening.version.to_be_bytes());
-    bytes.extend(opening.coordinator.to_be_bytes());
-    bytes.extend(count.to_be_bytes());
-    for participant in &opening.participants {
-        bytes.extend(participant.to_be_bytes());
-    }
+    bytes.extend(extension);
     bytes.extend(encoded);
-    Ok(bytes)
+    bytes
 }
 
-pub(super) fn split_xact_opening(bytes: &[u8]) -> Result<(Option<rtdb_history::certificate::XactOpening>, &[u8])> {
+pub(super) fn split_extension(bytes: &[u8]) -> Result<(Option<Vec<u8>>, &[u8])> {
     let Some(bytes) = bytes.strip_prefix(XACT_RECEIPT) else { return Ok((None, bytes)) };
-    let (version, bytes) = bytes.split_first_chunk().ok_or_else(invalid_record)?;
-    let (coordinator, bytes) = bytes.split_first_chunk().ok_or_else(invalid_record)?;
-    let (count, bytes) = bytes.split_first_chunk().ok_or_else(invalid_record)?;
-    let size = (u32::from_be_bytes(*count) as usize).checked_mul(4).ok_or_else(invalid_record)?;
-    let (participants, body) = bytes.split_at_checked(size).ok_or_else(invalid_record)?;
-    let opening = rtdb_history::certificate::XactOpening {
-        version: u64::from_be_bytes(*version), coordinator: u32::from_be_bytes(*coordinator),
-        participants: participants.as_chunks::<4>().0.iter().map(|id| u32::from_be_bytes(*id)).collect(),
-    };
-    if !opening.valid() { return Err(invalid_record()); }
-    Ok((Some(opening), body))
-}
-
-pub(super) fn install_xact_opening(receipt: &mut Receipt, opening: Option<rtdb_history::certificate::XactOpening>) -> Result<()> {
-    if opening.as_ref().is_some_and(|opening| opening.version != receipt.basis.position()) {
-        return Err(invalid_record());
-    }
-    receipt.xact_opening = opening;
-    Ok(())
+    // Version 1 placed its length at bytes 12..16 of the extension.
+    let header = bytes.first_chunk::<16>().ok_or_else(invalid_record)?;
+    let count = u32::from_be_bytes(header[12..].try_into().map_err(|_| invalid_record())?);
+    let end = usize::try_from(count).ok().and_then(|count| count.checked_mul(4))
+        .and_then(|length| length.checked_add(header.len())).ok_or_else(invalid_record)?;
+    let (extension, body) = bytes.split_at_checked(end).ok_or_else(invalid_record)?;
+    Ok((Some(extension.to_vec()), body))
 }
 
 /// `receipt` as the family carries it, its adapter evidence included where it has some.
@@ -237,7 +218,7 @@ pub(super) fn receipt_of(receipt: Option<proto::Receipt>) -> Result<Receipt> {
         erasure: receipt.erasure.map(Timestamp),
         adapter: receipt.adapter.map(|evidence| evidence_of(evidence, head)).transpose()?,
         reservation_guard: None,
-        xact_opening: None,
+        extension: None,
         cancelled_deadlines: receipt.cancelled_deadlines.into_iter().map(cancelled_deadline_of).collect::<Result<_>>()?,
         not_after: receipt.not_after.map(Timestamp),
     })
@@ -839,7 +820,7 @@ mod tests {
             receipt: Receipt {
                 key: b"key".to_vec(), basis: Basis::new([7; 16], 3), system_time: Timestamp(30),
                 outcome: Outcome::Otherwise { failed: vec![0, 2] }, replayed: false, erasure: Some(Timestamp(40)), adapter: None,
-                reservation_guard: None, xact_opening: None,
+                reservation_guard: None, extension: None,
                 cancelled_deadlines: Vec::new(), not_after: Some(Timestamp(50)),
             },
             metadata, effects, receipt_namespace: Some([1; 32]), admitted_at: Timestamp(20), commit_ts: Timestamp(30),
@@ -937,19 +918,17 @@ mod tests {
     }
 
     #[test]
-    fn placed_xact_opening_survives_share_and_retained_receipt_encoding() {
+    fn placed_extension_survives_share_and_retained_receipt_encoding() {
         let mut tx = record(Vec::new(), Metadata::default());
         let ordinary = TransactionRecord::Tx(tx.clone()).encode().unwrap();
         assert!(!ordinary.starts_with(XACT_RECEIPT));
-        tx.receipt.xact_opening = Some(rtdb_history::certificate::XactOpening {
-            version: tx.receipt.basis.position(), coordinator: 2, participants: vec![0, 2],
-        });
+        tx.receipt.extension = Some([9_u64.to_be_bytes().as_slice(), &2_u32.to_be_bytes(), &2_u32.to_be_bytes(), &0_u32.to_be_bytes(), &2_u32.to_be_bytes()].concat());
         let bytes = TransactionRecord::Tx(tx.clone()).encode().unwrap();
         let TransactionRecord::Tx(replayed) = TransactionRecord::decode(&bytes).unwrap();
-        assert_eq!(replayed.receipt.xact_opening, tx.receipt.xact_opening);
+        assert_eq!(replayed.receipt.extension, tx.receipt.extension);
         let row = super::super::receipts::StoredReceipt::of(tx.receipt.clone(), &tx).unwrap().encode().unwrap();
         let retained = super::super::receipts::StoredReceipt::decode(&row).unwrap();
-        assert_eq!(retained.receipt.xact_opening, tx.receipt.xact_opening);
+        assert_eq!(retained.receipt.extension, tx.receipt.extension);
     }
 
     #[test]

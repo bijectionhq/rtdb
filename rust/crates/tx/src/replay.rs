@@ -250,8 +250,15 @@ fn root_reader_pin(head: &rtdb_fold_persisted::head::HeadState, root: &RootPubli
 
 impl Committed {
     pub fn with_placed_replay(mut self, replay: Option<&'static dyn PlacedReplay>) -> Self {
-        self.placed_replay = replay;
+        self.set_placed_replay(replay);
         self
+    }
+
+    fn set_placed_replay(&mut self, replay: Option<&'static dyn PlacedReplay>) {
+        self.placed_replay = replay;
+        self.transactions.set_receipt_replay(replay.map_or(
+            &crate::transact::AlignedReceiptReplay, PlacedReplay::receipt_replay,
+        ));
     }
 
     fn placed_replay_for(&self, entry: &Entry<Record>) -> Result<Option<&'static dyn PlacedReplay>> {
@@ -460,7 +467,7 @@ impl Committed {
             return Self::open(db_log, catalogs, receipt_retention, end, placed_replay).await;
         };
         state.frame_facts = db_log.facts();
-        state.placed_replay = placed_replay;
+        state.set_placed_replay(placed_replay);
         let mut verify = (!state.records.is_empty()).then_some(state.head);
         let mut from = match verify {
             Some(head) => head,
@@ -584,7 +591,7 @@ impl Committed {
         let mut state = Self::over(head, catalogs, receipt_retention, floor, root).await
             .map_err(|error| ReplayError::failed(error, None))?;
         state.frame_facts = db_log.facts();
-        state.placed_replay = placed_replay;
+        state.set_placed_replay(placed_replay);
         state.expected_fork_filter_digest = expected_fork_filter_digest;
         // Home's log of a database of shards reads with its versions from its headers, whatever shard count the node is
         // configured with: its root lists the other shards' roots, or it retains a record only shards write

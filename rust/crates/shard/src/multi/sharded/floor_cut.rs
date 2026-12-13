@@ -70,7 +70,7 @@ pub(crate) async fn read_only_floor(core: &WriterCore, log: &DatabaseLog) -> Res
             }
             let through = frames.last().map_or(listed.frontier, |frame| frame.version.max(listed.frontier));
             let later_globals: Vec<_> = globals.iter().filter(|global| global.version > listed.frontier).cloned().collect();
-            let mut state = TransactState::new(root, Arc::clone(memory));
+            let mut state = crate::write::receipt::placed_state(root, Arc::clone(memory));
             crate::fold_exact(&mut state, &buffers, &frames, &later_globals, through, shard).await?;
             heads.push(state.head().clone());
         }

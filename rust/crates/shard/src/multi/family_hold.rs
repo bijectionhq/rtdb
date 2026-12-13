@@ -93,7 +93,7 @@ async fn certified_owner_reads(
         } else {
             global_records(&ReadTail(dbs.home_reader().await?), frontier, at).await?
         };
-        let mut state = TransactState::new(root, Arc::clone(memory));
+        let mut state = crate::write::receipt::placed_state(root, Arc::clone(memory));
         crate::fold_exact(&mut state, buffers, &frames, &globals, at, shard).await?;
         reads.push(OwnerRead { shard, database: physical, head: state.head().clone() });
     }

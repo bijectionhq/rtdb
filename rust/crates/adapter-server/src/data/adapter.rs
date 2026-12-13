@@ -1173,7 +1173,7 @@ impl WriteCall {
         let basis = receipt.basis;
         let answer = self.submit_receipt(database, &AdapterReceipt {
             basis, system_time: receipt.system_time, adapter: receipt.adapter,
-            reservation_guard: None, xact_opening: receipt.xact_opening,
+            reservation_guard: None, extension: receipt.extension,
         }, exact, kind).await;
         let confirmed = attachment.admitted_feed_head().await.map_err(|error| refusal_of(&error))?;
         if confirmed.state().meta.fence_incarnation() != incarnation {
@@ -1248,17 +1248,17 @@ impl WriteCall {
         match receipt_submit(database, receipt)? {
             SubmitResult::Applied(applied) => {
                 let cut = applied.cut.clone().ok_or(Reason::Unavailable(proto::Empty {}))?;
-                let (sealed, frame, xact_opening) = match kind {
+                let (sealed, frame, extension) = match kind {
                     proto::SealKind::Covering => (tip_evidence(self.attachment(), &self.cancellation).await, None, None),
                     proto::SealKind::Exact => {
                         let (sealed, frame) = frame_sealed_exactly(exact, &cut)?;
-                        let opening = receipt.xact_opening.as_ref().map(|opening| proto::XactOpening {
-                            version: opening.version, coordinator: opening.coordinator, participants: opening.participants.clone(),
-                        });
+                        let opening = receipt.extension.as_deref().map(|bytes| {
+                            rtdb_adapter_api::evidence::certificate::encode_applied_extension(bytes, cut.position, self.cut_verifier).map(Into::into)
+                        }).transpose().map_err(|error| refusal_of(&error))?;
                         (Some(sealed), Some(frame), opening)
                     }
                 };
-                Ok(SubmitResult::Applied(proto::Applied { sealed, frame, xact_opening, ..applied }))
+                Ok(SubmitResult::Applied(proto::Applied { sealed, frame, extension, ..applied }))
             }
             answered => Ok(answered),
         }
@@ -1617,7 +1617,7 @@ mod tests {
         let mut receipt = OrderedReceipt {
             key: key.to_vec(), basis: Cut::new(database.0, 3), system_time: Timestamp(4),
             outcome: Outcome::Then, replayed: true, erasure: None, adapter: None,
-            xact_opening: None, cancelled_deadlines: Vec::new(), not_after: None,
+            extension: None, cancelled_deadlines: Vec::new(), not_after: None,
         };
         assert!(require_escrow_receipt_identity(database, &key, &receipt).is_ok());
         assert_eq!(require_escrow_receipt_identity(database, &[3; 32], &receipt), Err(escrow_receipt_unknown()));
@@ -2032,20 +2032,18 @@ mod tests {
             };
             let (receipt, exact) = send(2, vec![put(&home), put(&remote)]).await;
             let (retry, repeated) = send(2, vec![put(&home), put(&remote)]).await;
-            assert_eq!(receipt.xact_opening, retry.xact_opening);
+            assert_eq!(receipt.extension, retry.extension);
             assert_eq!(exact, repeated);
             let adapter_receipt = AdapterReceipt {
                 basis: receipt.basis, system_time: receipt.system_time, adapter: receipt.adapter.clone(),
-                reservation_guard: None, xact_opening: receipt.xact_opening.clone(),
+                reservation_guard: None, extension: receipt.extension.clone(),
             };
             let SubmitResult::Applied(mut applied) = receipt_submit(TENANT, &adapter_receipt).unwrap() else { panic!("applied") };
             let (sealed, frame) = frame_sealed_exactly(exact.clone(), applied.cut.as_ref().unwrap()).unwrap();
-            let opening = receipt.xact_opening.unwrap();
+            let opening = receipt.extension.unwrap();
             applied.sealed = Some(sealed);
             applied.frame = Some(frame);
-            applied.xact_opening = Some(proto::XactOpening {
-                version: opening.version, coordinator: opening.coordinator, participants: opening.participants.clone(),
-            });
+            applied.extension = Some(rtdb_shard_proof::XactOpening::from_retained(&opening, receipt.basis.position()).unwrap().wire_bytes().into());
             let verifier = Some(&rtdb_shard_proof::PlacedCutVerifier as &'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier);
             assert!(crate::protocol::verbs::data::applied(&applied, &TENANT.0, verifier).is_ok());
             assert!(crate::protocol::verbs::data::applied(&applied, &TENANT.0, None).is_err());
@@ -2066,7 +2064,7 @@ mod tests {
             let retained = writer.recover_adapter_receipt_at(&key, anchor, fingerprint, &cancellation).await.unwrap();
             assert!(retained.replayed);
             assert_eq!(retained.basis, receipt.basis);
-            assert_eq!(retained.xact_opening.as_ref(), Some(&opening));
+            assert_eq!(retained.extension.as_ref(), Some(&opening));
             assert_eq!(
                 writer.reopen_adapter_frame(retained, &CancellationToken::new()).await.unwrap(),
                 exact,
@@ -2085,7 +2083,7 @@ mod tests {
             let roster = verify_ack_refresh(&refreshed, writer.database_id(), &mut ack_state).unwrap();
             assert_eq!(verify_applied(&applied, writer.database_id(), Some(roster.as_ref()), &mut ack_state).unwrap(), AckVerdict::Verified);
             let mut forged = applied.clone();
-            forged.xact_opening.as_mut().unwrap().participants.clear();
+            forged.extension = Some(bytes::Bytes::new());
             assert!(verify_applied(&forged, writer.database_id(), Some(roster.as_ref()), &mut ack_state).is_err());
             let mut request = typed_read();
             request.queries[0].predicate.as_mut().unwrap().places = vec![home.clone().into(), remote.clone().into()];

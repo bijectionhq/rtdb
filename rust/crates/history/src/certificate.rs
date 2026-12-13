@@ -234,21 +234,6 @@ pub struct Selection {
     pub windows: Vec<CellRange>,
 }
 
-/// The tenant-free opening of a coordinator's committed Xact.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct XactOpening {
-    pub version: u64,
-    pub coordinator: u32,
-    pub participants: Vec<u32>,
-}
-
-impl XactOpening {
-    pub fn valid(&self) -> bool {
-        self.version > 0 && self.participants.binary_search(&self.coordinator).is_ok()
-            && self.participants.windows(2).all(|pair| pair[0] < pair[1])
-    }
-}
-
 /// What an acknowledgement commits through.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AckCommit {

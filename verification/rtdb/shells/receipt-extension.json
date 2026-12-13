@@ -1,0 +1,40 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/proto/rtdb.data.v1.proto"
+      ],
+      "require": {
+        "Applied carries the critical receipt extension as bytes at tag 14": "message Applied \\{[\\s\\S]*?optional bytes extension = 14;\\s*reserved \"xact_opening\";"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/outcome.rs"
+      ],
+      "require": {
+        "retained transaction framing copies the extension bytes exactly": "let Some\\(extension\\) = &receipt\\.extension else \\{ return encoded \\};\\s*let mut bytes = XACT_RECEIPT\\.to_vec\\(\\);\\s*bytes\\.extend\\(extension\\);\\s*bytes\\.extend\\(encoded\\);[\\s\\S]*?let \\(extension, body\\) = bytes\\.split_at_checked\\(end\\)\\.ok_or_else\\(invalid_record\\)\\?;\\s*Ok\\(\\(Some\\(extension\\.to_vec\\(\\)\\), body\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
+      ],
+      "require": {
+        "base replay asks the installed runtime for the receipt route and counter owner": "let route = runtime\\.route\\(view, &tx\\.receipt, tx\\.anchor\\(\\)\\)\\?;[\\s\\S]*?request\\.owner_counter_settlement\\(\\)\\.map_or_else\\(\\s*\\|\\| route\\.coordinator\\.unwrap_or\\(route\\.anchor_owner\\)"
+      },
+      "forbid": {
+        "base adapter replay never reads the placed register or the extension bytes": "shard_placement\\(|\\.extension\\.as_(?:deref|ref)\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/write/receipt.rs"
+      ],
+      "require": {
+        "the placed runtime validates the opening and derives the anchor owner even without a coordinator": "let coordinator = open_xact_receipt\\(receipt\\)\\?\\.map\\(\\|opening\\| ShardId\\(opening\\.coordinator\\)\\);\\s*let anchor_owner = self\\.owner\\(head, anchor\\.anchor_cell\\(\\)\\);[\\s\\S]*?head\\.meta\\.shard_placement\\(\\)\\.owner\\(cell\\)\\.shard",
+        "the runtime installs the retained opening against the actual receipt basis": "receipt\\.extension = Some\\(opening\\.retained_bytes\\(receipt\\.basis\\.position\\(\\)\\)\\?\\);"
+      }
+    }
+  ]
+}

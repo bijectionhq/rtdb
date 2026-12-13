@@ -94,7 +94,7 @@ pub struct AdapterReceipt {
     pub adapter: Option<Evidence>,
     /// The common guard judged in an unrecorded caller conflict.
     pub reservation_guard: Option<Guard>,
-    pub xact_opening: Option<rtdb_history::certificate::XactOpening>,
+    pub extension: Option<Vec<u8>>,
 }
 
 /// The writer an adapter exchange binds to at admission: the log it appends to and its writer epoch.

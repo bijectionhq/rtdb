@@ -591,7 +591,7 @@ impl Runtime {
 
         // Home's writer declares the placed table before any shard exists, so every shard starts knowing its class.
         let link = runtime.link_for(ShardId::HOME)?;
-        let durable = TransactState::new(runtime.seed_head.clone(), MemoryBudget::new(1 << 24));
+        let durable = crate::write::receipt::placed_state(runtime.seed_head.clone(), MemoryBudget::new(1 << 24));
         let mut writer = ShardWriter::open(runtime.parts(ShardId::HOME, HOME_EPOCH.0, durable, Version(0), &link)).await?;
         let declared = writer.transact(&[declare_orders()]).await.pop()
             .unwrap_or_else(|| Err(Anomaly::from_code(testkit::DECLARE, "The declaration was not answered")))?;
@@ -609,7 +609,7 @@ impl Runtime {
         for shard in (1..config.shards).map(ShardId) {
             runtime.own_database(shard).await?;
             let link = runtime.link_for(shard)?;
-            let durable = TransactState::new(runtime.seed_head.clone(), MemoryBudget::new(1 << 24));
+            let durable = crate::write::receipt::placed_state(runtime.seed_head.clone(), MemoryBudget::new(1 << 24));
             let writer = ShardWriter::open(runtime.parts(shard, 1, durable, runtime.seed_globals, &link)).await?;
             runtime.slots.insert(shard, Slot { writer, link, status: Status::Live, own_stream: true });
         }
@@ -954,7 +954,7 @@ impl Runtime {
         let durable = match status {
             Status::Dead { .. } => writer.end(),
             Status::Live | Status::Paused { .. } => {
-                let durable = TransactState::new(writer.head().clone(), MemoryBudget::new(1 << 24));
+                let durable = crate::write::receipt::placed_state(writer.head().clone(), MemoryBudget::new(1 << 24));
                 self.zombies.push(writer);
                 durable
             }
@@ -1052,7 +1052,7 @@ impl Runtime {
             Ok(link) => link,
             Err(error) => return self.problem(format!("shard {}'s writer has no port: {error}", receiver.0)),
         };
-        let durable = TransactState::new(base, MemoryBudget::new(1 << 24));
+        let durable = crate::write::receipt::placed_state(base, MemoryBudget::new(1 << 24));
         match ShardWriter::new(self.parts(receiver, handoff.epoch, durable, globals, &link)) {
             Ok(writer) => {
                 self.note(format!("split {high:?} from shard {} to shard {} at version {}", giver.0, receiver.0, handoff.place.0));

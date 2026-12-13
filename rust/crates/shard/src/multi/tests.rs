@@ -246,7 +246,7 @@ impl Database {
         let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&self.store), 1 << 20, rtdb_effects::system::monotonic()));
         ShardWriter::open(ShardWriterParts {
             shard, epoch, home_epoch: HOME_EPOCH,
-            durable: TransactState::new(head, MemoryBudget::new(1 << 24)),
+            durable: crate::write::receipt::placed_state(head, MemoryBudget::new(1 << 24)),
             unpublished: UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 }).unwrap(),
             buffers,
             port,

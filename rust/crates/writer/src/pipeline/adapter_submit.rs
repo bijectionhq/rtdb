@@ -185,7 +185,7 @@ impl WriteView<'_> {
     /// and the frame's inclusion proof opens it under that seal. It is the Exact evidence a read at the submit's cut
     /// returns ([`Self::cut_evidence`]), so a reply and a later read carry the same seal and frame.
     pub async fn adapter_exact_seal(&self, receipt: &Receipt) -> Result<Option<SealedFrame>> {
-        if receipt.xact_opening.is_some() || !matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })) {
+        if receipt.extension.is_some() || !matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })) {
             return Ok(None);
         }
         let seal = self.cut_evidence(self.cut_lsn(receipt.basis.version())?, None).await?;

@@ -30,6 +30,10 @@ pub(crate) struct HomeReplay;
 
 #[async_trait::async_trait]
 impl PlacedReplay for HomeReplay {
+    fn receipt_replay(&self) -> &'static dyn rtdb_tx::transact::ReceiptReplay {
+        &crate::write::receipt::PlacedReceiptReplay
+    }
+
     fn only_placed(&self, entry: &Entry<Record>) -> bool {
         only_shards_hold(entry)
     }

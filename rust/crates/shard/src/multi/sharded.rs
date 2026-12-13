@@ -268,7 +268,7 @@ impl Sharded {
         let globals_through = home.stream_head(ShardId::HOME).unwrap_or(Version(0));
         let globals = super::topology::global_records(self.log.as_ref(), frontier, globals_through).await?;
         let port = Arc::new(OwnLogPort::new(shard, Arc::clone(&home), Arc::clone(&self.own), database, log));
-        let durable = TransactState::new(head, Arc::clone(&self.memory));
+        let durable = crate::write::receipt::placed_state(head, Arc::clone(&self.memory));
         let parts = self.own_parts(shard, epoch, durable, frontier, &port)?;
         let mut writer = ShardWriter::new(parts)?.with_scope_dues(self.scope_dues.clone());
         writer.reader().install_retention(trim_floor, port.log().installed_epoch()).await;
@@ -666,7 +666,7 @@ impl Sharded {
         let base = giving.head().clone();
         let handoff = split_armed(&self.home, giving, receiver, self.node.clone(), arm).await?;
         let base = super::topology::split_receiver_base(&base, catalog_id(self.database, receiver), places)?;
-        let durable = TransactState::new(base, Arc::clone(&self.memory));
+        let durable = crate::write::receipt::placed_state(base, Arc::clone(&self.memory));
         let parts = self.own_parts(receiver, handoff.epoch, durable, frontier, &port)?;
         let mut writer = ShardWriter::new(parts)?.with_scope_dues(self.scope_dues.clone());
         writer.reader().install_retention(Version(0), port.log().installed_epoch()).await;
@@ -1816,7 +1816,7 @@ impl ShardedCore for WriterCore {
         let source = SegmentHomeLog::new(self.segment_log().clone(), Arc::clone(self.unit_store()), rtdb_value::coord::WriterEpoch(0), end)?;
         let frames = own_tail(log.as_ref(), shard, listed.frontier, through).await?;
         let globals = super::topology::global_records(&source, listed.frontier, through).await?;
-        let mut state = TransactState::new(head, Arc::clone(&self.options().memory));
+        let mut state = crate::write::receipt::placed_state(head, Arc::clone(&self.options().memory));
         crate::fold_exact(&mut state, &self.buffers(), &frames, &globals, through, shard).await?;
         let last = frames.last().map_or(listed.frontier, |frame| frame.version.max(listed.frontier));
         Ok((state.head().clone(), last))

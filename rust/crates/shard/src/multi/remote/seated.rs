@@ -850,7 +850,7 @@ impl SeatedFactory {
                 blank.with_catalog(Arc::new(catalog))
             }
         };
-        Ok((TransactState::new(head, Arc::clone(&self.memory)), listed))
+        Ok((crate::write::receipt::placed_state(head, Arc::clone(&self.memory)), listed))
     }
 
     fn parts(
@@ -941,7 +941,7 @@ pub async fn start_seated(
         frontier = base.catalog().frontier();
     }
     let head = base.as_ref().unwrap_or_else(|| durable.head());
-    let durable = TransactState::new(head.clone(), Arc::clone(&factory.memory));
+    let durable = crate::write::receipt::placed_state(head.clone(), Arc::clone(&factory.memory));
     let globals_through = home_head.cut().basis.version();
     let log = databases.take_over(seat.database).await?;
     let trim_floor = databases.retained_floor(seat.database).await?;

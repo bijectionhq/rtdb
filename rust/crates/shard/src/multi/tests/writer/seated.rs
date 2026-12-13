@@ -549,7 +549,7 @@ async fn a_database_of_one_shard_builds_no_shard_runtime_and_one_of_two_hands_ho
     assert_first_placement_admits_its_schema(writer.segment_log(), head, placed.lsn).await;
     assert_eq!(writer.segment_log().head().await.unwrap(), placed.lsn);
     let head_state = runtime.home_writer.head().clone();
-    let durable = || rtdb_tx::transact::TransactState::new(head_state.clone(), Arc::clone(&writer.options().memory));
+    let durable = || crate::write::receipt::placed_state(head_state.clone(), Arc::clone(&writer.options().memory));
     let unpublished = Arc::clone(writer.unpublished_budget());
     assert!(runtime.writer_parts(ShardId(1), 1, durable(), Arc::clone(&unpublished), placed.through).is_ok());
     for refused in [ShardId::HOME, ShardId(2)] {
@@ -599,7 +599,7 @@ async fn shards_flush_into_their_own_catalogs_and_home_publishes_the_root_of_roo
     let mut runtime = writer.shard_runtime().await.unwrap();
     runtime.home.place(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1).await.unwrap();
     let empty = rtdb_fold_persisted::catalog::roots::empty(writer.options().database, writer.catalogs());
-    let durable = rtdb_tx::transact::TransactState::new(empty, Arc::clone(&writer.options().memory));
+    let durable = crate::write::receipt::placed_state(empty, Arc::clone(&writer.options().memory));
     let unpublished = rtdb_fold_persisted::catalog::UnpublishedBudget::new(writer.options().limits).unwrap();
     let port = own_shard_port(&runtime.home, databases, ShardId(1)).await;
     let parts = runtime.writer_parts(ShardId(1), 1, durable, unpublished, Version(0)).unwrap();
@@ -679,7 +679,7 @@ async fn a_shard_flush_root_records_the_restorable_floor_in_force_on_its_databas
     let mut runtime = writer.shard_runtime().await.unwrap();
     runtime.home.place(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1).await.unwrap();
     let empty = rtdb_fold_persisted::catalog::roots::empty(writer.options().database, writer.catalogs());
-    let durable = rtdb_tx::transact::TransactState::new(empty, Arc::clone(&writer.options().memory));
+    let durable = crate::write::receipt::placed_state(empty, Arc::clone(&writer.options().memory));
     let unpublished = rtdb_fold_persisted::catalog::UnpublishedBudget::new(writer.options().limits).unwrap();
     let port = own_shard_port(&runtime.home, databases, ShardId(1)).await;
     let parts = runtime.writer_parts(ShardId(1), 1, durable, unpublished, Version(0)).unwrap();
@@ -734,7 +734,7 @@ async fn a_shard_s_flush_refuses_to_publish_a_root_whose_image_is_incomplete() {
     let mut runtime = writer.shard_runtime().await.unwrap();
     runtime.home.place(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1).await.unwrap();
     let empty = rtdb_fold_persisted::catalog::roots::empty(writer.options().database, writer.catalogs());
-    let durable = rtdb_tx::transact::TransactState::new(empty, Arc::clone(&writer.options().memory));
+    let durable = crate::write::receipt::placed_state(empty, Arc::clone(&writer.options().memory));
     let unpublished = rtdb_fold_persisted::catalog::UnpublishedBudget::new(writer.options().limits).unwrap();
     let port = own_shard_port(&runtime.home, databases, ShardId(1)).await;
     let parts = runtime.writer_parts(ShardId(1), 1, durable, unpublished, Version(0)).unwrap();
@@ -1693,7 +1693,7 @@ async fn a_non_home_shard_s_flush_masks_an_erased_row_out_of_its_file_and_its_ro
     let mut runtime = writer.shard_runtime().await.unwrap();
     runtime.home.place(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1).await.unwrap();
     let empty = rtdb_fold_persisted::catalog::roots::empty(writer.options().database, writer.catalogs());
-    let durable = rtdb_tx::transact::TransactState::new(empty, Arc::clone(&writer.options().memory));
+    let durable = crate::write::receipt::placed_state(empty, Arc::clone(&writer.options().memory));
     let unpublished = rtdb_fold_persisted::catalog::UnpublishedBudget::new(writer.options().limits).unwrap();
     let port = own_shard_port(&runtime.home, databases, ShardId(1)).await;
     let parts = runtime.writer_parts(ShardId(1), 1, durable, unpublished, Version(0)).unwrap();
@@ -2022,7 +2022,7 @@ async fn a_participant_on_another_machine_is_read_over_a_flushed_root_and_the_fr
     let mut runtime = writer.shard_runtime().await.unwrap();
     runtime.home.place(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1).await.unwrap();
     let empty = rtdb_fold_persisted::catalog::roots::empty(writer.options().database, writer.catalogs());
-    let durable = rtdb_tx::transact::TransactState::new(empty, Arc::clone(&writer.options().memory));
+    let durable = crate::write::receipt::placed_state(empty, Arc::clone(&writer.options().memory));
     let unpublished = rtdb_fold_persisted::catalog::UnpublishedBudget::new(writer.options().limits).unwrap();
     let port = own_shard_port(&runtime.home, Arc::clone(&databases), ShardId(1)).await;
     let parts = runtime.writer_parts(ShardId(1), 1, durable, unpublished, Version(0)).unwrap();
@@ -2937,7 +2937,7 @@ async fn an_owner_writer_archives_its_full_packs_in_its_own_database_before_it_a
     let mut runtime = writer.shard_runtime().await.unwrap();
     runtime.home.place(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1).await.unwrap();
     let empty = rtdb_fold_persisted::catalog::roots::empty(writer.options().database, writer.catalogs());
-    let durable = rtdb_tx::transact::TransactState::new(empty, Arc::clone(&writer.options().memory));
+    let durable = crate::write::receipt::placed_state(empty, Arc::clone(&writer.options().memory));
     let unpublished = rtdb_fold_persisted::catalog::UnpublishedBudget::new(writer.options().limits).unwrap();
     let port = own_shard_port(&runtime.home, Arc::clone(&databases) as Arc<dyn ShardDatabases>, ShardId(1)).await;
     let owner = port.database();

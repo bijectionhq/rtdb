@@ -57,7 +57,7 @@ pub(crate) fn decide_hold_copies(view: &View<'_>, commit: &HoldCopyCommit, frame
     let canonical = proto::RequestKey { key: Some(key.key.clone()) }.encode_to_vec();
     let receipt = Receipt {
         key: key.key, basis: cut.basis, system_time: time, outcome: Outcome::Then, replayed: false,
-        erasure: None, adapter: None, reservation_guard: None, xact_opening: None, cancelled_deadlines: Vec::new(), not_after: None,
+        erasure: None, adapter: None, reservation_guard: None, extension: None, cancelled_deadlines: Vec::new(), not_after: None,
     };
     let tx = ResolvedTransact {
         fingerprint, receipt, metadata, effects, receipt_namespace: Some(hold_copy_namespace()),

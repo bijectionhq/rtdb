@@ -395,7 +395,7 @@ impl TransientSeat {
         }
         let shard = self.survivor.shard;
         head.meta = Arc::new(head.meta.with_shard_checkpoint(&home.meta));
-        let durable = TransactState::new(head, Arc::clone(factory.memory()));
+        let durable = crate::write::receipt::placed_state(head, Arc::clone(factory.memory()));
         let parts = factory.transient_parts(shard, epoch, home_epoch, durable, base.frontier, Arc::new(TransientPort))?;
         let mut writer = ShardWriter::new(parts)?;
         writer.note_frame(base.frontier, Lsn(base.through.0));

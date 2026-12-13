@@ -176,7 +176,7 @@ impl DatabaseHandle {
         let (receipt, seal) = self.writes.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, turn, work, speculation, fences, custody_edep, descendant_reader).await?;
         Ok((AdapterReceipt {
             basis: receipt.basis, system_time: receipt.system_time, adapter: receipt.adapter, reservation_guard: receipt.reservation_guard,
-            xact_opening: receipt.xact_opening,
+            extension: receipt.extension,
         }, seal))
     }
 
@@ -209,7 +209,7 @@ impl DatabaseHandle {
         let (receipt, seal) = self.writes.publish_publication_with_edep(admission, id, manifest, terminal.cloned(), within, visibility, seal, turn, custody_edep, descendant_reader).await?;
         Ok((AdapterReceipt {
             basis: receipt.basis, system_time: receipt.system_time, adapter: receipt.adapter, reservation_guard: receipt.reservation_guard,
-            xact_opening: receipt.xact_opening,
+            extension: receipt.extension,
         }, seal))
     }
 

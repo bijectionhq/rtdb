@@ -1574,7 +1574,7 @@ impl ShardWriter {
     ) -> Result<()> {
         for (shard, settlement) in settlements {
             let state = if *shard == self.shard {
-                TransactState::new(self.head().clone(), Arc::clone(self.pipeline.durable().memory()))
+                crate::write::receipt::placed_state(self.head().clone(), Arc::clone(self.pipeline.durable().memory()))
             } else {
                 let Some(peers) = peers else { return Err(not_running(*shard)) };
                 peers.state_at(*shard, buffers).await?.0
@@ -1591,13 +1591,14 @@ impl ShardWriter {
     ) -> Result<Decided> {
         let mut receipt = tx.receipt().clone();
         if matches!(receipt.adapter, Some(rtdb_typed::submit::Evidence::Applied { .. })) {
-            receipt.xact_opening = Some(rtdb_history::certificate::XactOpening {
+            let opening = rtdb_shard_proof::XactOpening {
                 version: receipt.basis.position(), coordinator: self.shard.0,
                 participants: participants.iter().map(|shard| shard.0).collect(),
-            });
+            };
+            crate::write::receipt::install_xact_opening(&mut receipt, opening)?;
         }
         let shares = shares.into_iter().map(|(shard, share)| {
-            let share = share.with_xact_opening(receipt.xact_opening.clone());
+            let share = share.with_extension(receipt.extension.clone());
             TransactionRecord::Tx(share).to_share(shard, roles.kind(shard)?)
         }).collect::<Result<Vec<_>>>()?;
         Ok(Decided::Writes { shares, receipt })
@@ -1622,7 +1623,7 @@ impl ShardWriter {
                 continue;
             }
             let state = if shard == self.shard {
-                TransactState::new(self.head().clone(), Arc::clone(self.pipeline.durable().memory()))
+                crate::write::receipt::placed_state(self.head().clone(), Arc::clone(self.pipeline.durable().memory()))
             } else {
                 let Some(peers) = peers else { return Err(not_running(shard)) };
                 peers.state_at(shard, buffers).await?.0

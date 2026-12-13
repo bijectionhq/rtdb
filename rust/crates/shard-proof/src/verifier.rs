@@ -71,10 +71,14 @@ impl CutVerifier for PlacedCutVerifier {
         judge::verify_exact(wire, evidence, position)
     }
 
+    fn encode_applied_extension(&self, extension: &[u8], version: u64) -> Result<Vec<u8>> {
+        Ok(crate::XactOpening::from_retained(extension, version)?.wire_bytes())
+    }
+
     fn open_applied(
-        &self, frame: &SealedFrame, xact_opening: Option<&proto::XactOpening>, cut: &proto::Cut, database: [u8; 16],
+        &self, frame: &SealedFrame, extension: Option<&[u8]>, cut: &proto::Cut, database: [u8; 16],
     ) -> Result<AppliedOpening> {
-        crate::ack::open_applied(frame, xact_opening, cut, database)
+        crate::ack::open_applied(frame, extension, cut, database)
     }
 
     fn verify_ack_refresh(

@@ -312,7 +312,7 @@ impl crate::LogShardDatabases {
         } else {
             global_records(&ReadTail(self.home_reader().await?), frontier, at).await?
         };
-        let mut state = rtdb_tx::transact::TransactState::new(base, opener.settings().memory.clone());
+        let mut state = crate::write::receipt::placed_state(base, opener.settings().memory.clone());
         crate::fold_exact(&mut state, &opener.buffers(), &frames, &globals, at, point.owner).await?;
         let head = state.head();
         if head.cut().basis.version() > at {

@@ -752,7 +752,7 @@ fn a_feed_page_never_crosses_a_trail_leaf() {
 }
 
 #[test]
-fn an_acknowledgement_is_its_commit_frame_and_a_cross_owner_one_its_xact_opening() {
+fn an_acknowledgement_is_its_commit_frame_and_a_cross_owner_one_its_extension() {
     let world = World::new();
     assert!(check(&world.certificate(55), 55, &ReadKind::Ack(AckCommit::Single { shard: 2 }), &mut ClientState::default()).is_ok());
     assert_eq!(check(&world.certificate(58), 58, &ReadKind::Ack(AckCommit::Single { shard: 2 }), &mut ClientState::default()), Err(Invalid::Ack));

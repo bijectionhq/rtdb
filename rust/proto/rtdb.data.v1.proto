@@ -1753,18 +1753,13 @@ message Applied {
   // A fence-only no-op answers from the committed head without a frame, digest or seal.
   repeated FenceState fences = 12;
   EscrowReceipt escrow = 13;
-  // The coordinator's Xact opening for a placed cross-owner Exact commit.
-  XactOpening xact_opening = 14;
+  // A critical extension of the Exact receipt.
+  optional bytes extension = 14;
+  reserved "xact_opening";
   // One 16-byte erasure id per erase in the selected arm, in ordinal order:
   // the batch position (8 bytes) then the erase's ordinal (4 bytes), big-endian,
   // then four zero bytes. erase_status answers for it.
   repeated bytes erasures = 7;
-}
-
-message XactOpening {
-  uint64 version = 1;
-  uint32 coordinator = 2;
-  repeated uint32 participants = 3;
 }
 
 message RowDeadlineCancelled {

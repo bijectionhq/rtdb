@@ -51,6 +51,7 @@ impl Committed {
 /// The database-wide replay operations supplied by the selected placed runtime.
 #[async_trait::async_trait]
 pub trait PlacedReplay: Send + Sync {
+    fn receipt_replay(&self) -> &'static dyn crate::transact::ReceiptReplay;
     fn only_placed(&self, entry: &Entry<Record>) -> bool;
     fn begin(&self, prefix: &mut Committed, entry: &Entry<Record>) -> Result<()>;
     fn admit<'a>(&self, prefix: &Committed, lsn: Lsn, entry: &'a Entry<Record>) -> Result<Option<&'a ShardRecord>>;

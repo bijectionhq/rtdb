@@ -31,6 +31,10 @@
 -- A placed acknowledgement without a covering authenticated owner roster remains provisional and raises no head watermark.
 -- A zero-query evidenced head read can refresh the roster and judge the retained acknowledgement.
 -- Only an authenticated contradictory owner row or segment range is an acknowledgement integrity contradiction.
+-- Applied tag 14 carries the placed Exact opening as opaque bytes, with the original field number and payload bytes.
+-- The placed verifier admits the opening against the certified version and signed coordinator frame.
+-- Retained receipts preserve their extension bytes and the installed runtime checks the opening against the receipt basis.
+-- A database's selected runtime judges receipt ownership and the base route belongs to the single local owner.
 -- Covering acknowledgements carry neither the frame nor the Xact opening.
 -- A Submit's claims and expected database incarnation enter its retry fingerprint.
 -- R123 binds an optional custody dependency to the same decision fingerprint.

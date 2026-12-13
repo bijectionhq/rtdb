@@ -71,9 +71,11 @@ pub trait CutVerifier: Send + Sync {
     ) -> Result<Verified>;
     /// Checks that an Exact read's frame, at the read's own cut `position`, is a sealed owner of its placed certificate.
     fn verify_exact(&self, wire: &proto::CutCertificate, evidence: &proto::ReadCutEvidence, position: u64) -> Result<()>;
+    /// Converts the retained extension to the corresponding wire payload.
+    fn encode_applied_extension(&self, extension: &[u8], version: u64) -> Result<Vec<u8>>;
     /// Opens an Exact Applied's placed frame and its coordinator receipt before roster verification.
     fn open_applied(
-        &self, frame: &SealedFrame, xact_opening: Option<&proto::XactOpening>, cut: &proto::Cut, database: [u8; 16],
+        &self, frame: &SealedFrame, extension: Option<&[u8]>, cut: &proto::Cut, database: [u8; 16],
     ) -> Result<AppliedOpening>;
     /// Authenticates an evidenced zero-query head's roster under its placed certificate's Mark (R79 §3.5).
     fn verify_ack_refresh(
@@ -160,6 +162,11 @@ pub fn placed_opening(wire: &proto::CutCertificate) -> Result<&proto::PlacedCutC
     }
 }
 
+/// Encodes the carried extension through the installed placed verifier.
+pub fn encode_applied_extension(extension: &[u8], version: u64, verifier: Option<&'static dyn CutVerifier>) -> Result<Vec<u8>> {
+    require(verifier)?.encode_applied_extension(extension, version)
+}
+
 /// The authenticated Exact Applied address and the optional opening for comparison with a placed roster.
 #[derive(Debug)]
 pub struct AppliedOpening {
@@ -184,9 +191,9 @@ pub fn exact_applied_frame(
     let frame = sealed_frame(required(&applied.sealed)?, required(&applied.frame)?)?;
     let opening = frame.verified_opening().map_err(Invalid::anomaly)?;
     if opening.opening().header.requires_extension() {
-        return require(verifier)?.open_applied(&frame, applied.xact_opening.as_ref(), cut, database);
+        return require(verifier)?.open_applied(&frame, applied.extension.as_deref(), cut, database);
     }
-    if applied.xact_opening.is_some() || frame.genesis.db.db.0.to_be_bytes() != database
+    if applied.extension.is_some() || frame.genesis.db.db.0.to_be_bytes() != database
         || AlignedFacts.line(&opening)?.version.0 != cut.position
         || AlignedFacts.clock(&opening)? != FrameClock::Batch(rtdb_value::timestamp::Timestamp(time))
     {

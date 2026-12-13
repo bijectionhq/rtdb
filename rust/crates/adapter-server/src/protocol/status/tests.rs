@@ -268,7 +268,7 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
     };
     let receipt = |evidence| AdapterReceipt {
         basis: Basis::new(database.0, 8), system_time: Timestamp(40), adapter: Some(evidence),
-        reservation_guard: None, xact_opening: None,
+        reservation_guard: None, extension: None,
     };
     let stale = rtdb_tx::transact::reservation_order_refusal(
         rtdb_tx::transact::reservation_restored(database.0, 12, 8, Some(40)),

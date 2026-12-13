@@ -94,7 +94,7 @@ impl PeerContext<'_> {
             if reader.head().is_none_or(|now| now.cut() != head.cut()) {
                 continue;
             }
-            let mut state = TransactState::new(head, Arc::clone(&self.memory));
+            let mut state = crate::write::receipt::placed_state(head, Arc::clone(&self.memory));
             fold_exact(&mut state, buffers, &forwarded.frames, &[], self.before, shard).await?;
             let cut = state.cut();
             let at = if cut.basis.position() <= self.before.0 {

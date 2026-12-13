@@ -395,7 +395,7 @@ impl SealedSubmits {
             cancelled_deadlines: vec![],
             fit_denials: vec![],
             escrow: None,
-            xact_opening: None,
+            extension: None,
         }))
     }
 }
@@ -470,7 +470,7 @@ fn an_applied_receipt_sealed_below_its_cut_is_refused() {
         cancelled_deadlines: vec![],
         fit_denials: vec![],
         escrow: None,
-        xact_opening: None,
+        extension: None,
     };
     assert!(data::applied(&applied(3), &DATABASE, None).is_ok());
     assert!(data::applied(&applied(4), &DATABASE, None).is_ok(), "a covering seal of a later batch end");
@@ -507,7 +507,7 @@ fn an_applied_exact_seal_carries_the_inclusion_proof_of_the_submits_own_frame() 
         cancelled_deadlines: vec![],
         fit_denials: vec![],
         escrow: None,
-        xact_opening: None,
+        extension: None,
     };
 
     for at in 1..=3 {
@@ -1111,7 +1111,7 @@ async fn adapter_submit_reply_carries_the_refusal_site_with_its_original_reason(
             basis: Cut::new(BOUND.0, 7),
             system_time: Timestamp(10),
             adapter: Some(Evidence::Unrecorded(Refusal::CounterBound { mutation: 0 }.at(site))),
-            reservation_guard: None, xact_opening: None,
+            reservation_guard: None, extension: None,
         };
         let request = submit(52);
         let decoded = crate::protocol::native::DecodedSubmit::decode(&request, 128).unwrap();
@@ -1143,7 +1143,7 @@ fn adapter_contract_applied_receipt_requires_time_and_frame_digest() {
         cancelled_deadlines: vec![],
         fit_denials: vec![],
         escrow: None,
-        xact_opening: None,
+        extension: None,
     };
     assert!(data::applied(&applied, &DATABASE, None).is_ok());
     let mut untimed = applied.clone();

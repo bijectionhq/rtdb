@@ -330,7 +330,7 @@ mod tests {
             replayed: false,
             erasure: None,
             adapter: None,
-            reservation_guard: None, xact_opening: None,
+            reservation_guard: None, extension: None,
             cancelled_deadlines: Vec::new(),
             not_after,
         }

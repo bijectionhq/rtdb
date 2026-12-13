@@ -64,10 +64,39 @@ pub struct Applied {
     pub staged: Option<Arc<StagedWrite>>,
 }
 
+/// The receipt route at the database's authenticated predecessor.
+pub struct ReceiptRoute {
+    pub anchor_owner: ShardId,
+    pub coordinator: Option<ShardId>,
+}
+
+pub trait ReceiptReplay: Send + Sync {
+    fn route(&self, head: &HeadState, receipt: &Receipt, anchor: Place) -> Result<ReceiptRoute>;
+    fn owner(&self, head: &HeadState, cell: rtdb_value::cell::Cell) -> ShardId;
+    fn block_holder(&self, head: &HeadState, holder: ShardId) -> ShardId;
+    fn prepared(&self, head: &HeadState) -> bool;
+}
+
+pub struct AlignedReceiptReplay;
+
+impl ReceiptReplay for AlignedReceiptReplay {
+    fn route(&self, head: &HeadState, receipt: &Receipt, _: Place) -> Result<ReceiptRoute> {
+        if head.meta.placed() || receipt.extension.is_some() {
+            return Err(rtdb_format::log_record::extension_unsupported());
+        }
+        Ok(ReceiptRoute { anchor_owner: ShardId::HOME, coordinator: None })
+    }
+
+    fn owner(&self, _: &HeadState, _: rtdb_value::cell::Cell) -> ShardId { ShardId::HOME }
+    fn block_holder(&self, _: &HeadState, _: ShardId) -> ShardId { ShardId::HOME }
+    fn prepared(&self, _: &HeadState) -> bool { false }
+}
+
 /// State folded from a single stream. A caller resolves at its fresh committed prefix.
 #[derive(Clone)]
 pub struct TransactState {
     head: HeadState,
+    receipt_replay: &'static dyn ReceiptReplay,
     memory: Arc<MemoryBudget>,
     /// The notice the latest erase folded here owes, which its writer writes before acknowledging.
     owed_notice: Option<OwedNotice>,
@@ -210,10 +239,20 @@ impl TransactState {
     pub fn new(head: HeadState, memory: Arc<MemoryBudget>) -> Self {
         Self {
             head, memory, owed_notice: None,
+            receipt_replay: &AlignedReceiptReplay,
             adapter_receipt_retention: super::ADAPTER_RECEIPT_RETENTION,
             legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
             index_reads: None,
         }
+    }
+
+    pub fn with_receipt_replay(mut self, replay: &'static dyn ReceiptReplay) -> Self {
+        self.set_receipt_replay(replay);
+        self
+    }
+
+    pub(crate) fn set_receipt_replay(&mut self, replay: &'static dyn ReceiptReplay) {
+        self.receipt_replay = replay;
     }
 
     /// Authors corrections for an already routed share over this owner's pinned predecessor.
@@ -689,7 +728,7 @@ impl TransactState {
         {
             return Err(invalid_record());
         }
-        super::adapter_resolve::check_record(tx, &self.head, head)?;
+        super::adapter_resolve::check_record(tx, &self.head, head, self.receipt_replay)?;
         if let Some(authority) = tx.escrow_issuer.as_ref().map(|opening| opening.authority())
             && let Some(floor) = self.head.meta.historical_founder_revision()
         {
@@ -734,7 +773,7 @@ impl TransactState {
         };
         let head_at = self.head.cut();
         let reads = self.index_reads.take().filter(|reads| reads.cut() == head_at).unwrap_or_else(|| ReadSet::empty(head_at));
-        if receipt.xact_opening.is_some() {
+        if receipt.extension.is_some() {
             let reads = Reads::new(&reads, &self.head);
             let view = View { head: &self.head, cut: head_at, reads: &reads };
             super::adapter_resolve::check_binding_copy(&view, &effects, receipt.system_time)?;

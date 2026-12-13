@@ -206,7 +206,7 @@ mod tests {
         let mut receipt = Receipt {
             key: request.key.clone(), basis: Cut::new([4; 16], 1), system_time: Timestamp(10),
             outcome: rtdb_tx::transaction_api::settlement::Outcome::Then, replayed: false,
-            erasure: None, adapter: None, reservation_guard: None, xact_opening: None, cancelled_deadlines: vec![], not_after: None,
+            erasure: None, adapter: None, reservation_guard: None, extension: None, cancelled_deadlines: vec![], not_after: None,
         };
         let evidence = |branch| Evidence::Applied {
             head: Head { cut: LogCut { log, through: Version(1) }, time: Some(Timestamp(10)) },

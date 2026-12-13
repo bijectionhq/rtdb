@@ -24,12 +24,13 @@
 //! Single-log evidence (CR5) is the anchor frame at `v` under its Exact seal, which must not carry `PLACED`: a placed
 //! database's answer never reaches a client as single-log evidence.
 
+use crate::XactOpening;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_adapter_api::evidence::certificate::AckVerdict;
 use rtdb_history::certificate::{
     AckCommit, CachedPage, ClientState, Invalid, KnownLoss, OwnerIdentity, PageSequence, ReadKind,
-    SINGLE_LOG_TILE, Selection, Verified, VerifiedBoundary, VerifiedOwnerPage, XactOpening,
+    SINGLE_LOG_TILE, Selection, Verified, VerifiedBoundary, VerifiedOwnerPage,
 };
 use rtdb_history::evidence::{CarriedVersionCut, EvidenceTag, PlacedEvidence};
 use rtdb_history::frame_header::{ControlKind, FrameStream};

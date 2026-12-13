@@ -716,7 +716,7 @@ impl Sharded {
         let log = self.own.take_over(successor).await?;
         let globals_through = self.home.stream_head(ShardId::HOME).unwrap_or(Version(0));
         let port = Arc::new(OwnLogPort::new(shard, Arc::clone(&self.home), Arc::clone(&self.own), successor, log));
-        let durable = TransactState::new(base, Arc::clone(&self.memory));
+        let durable = crate::write::receipt::placed_state(base, Arc::clone(&self.memory));
         let parts = self.own_parts(shard, epoch, durable, frontier, &port)?;
         let mut writer = ShardWriter::new(parts)?.with_scope_dues(self.scope_dues.clone());
         writer.adopt_base();
@@ -785,7 +785,7 @@ impl Sharded {
         let globals_through = self.home.stream_head(ShardId::HOME).unwrap_or(Version(0));
         let globals = crate::multi::topology::global_records(self.log.as_ref(), root.frontier, globals_through).await?;
         let port = Arc::new(OwnLogPort::new(shard, Arc::clone(&self.home), Arc::clone(&self.own), successor, log));
-        let durable = TransactState::new(head, Arc::clone(&self.memory));
+        let durable = crate::write::receipt::placed_state(head, Arc::clone(&self.memory));
         let parts = self.own_parts(shard, epoch, durable, root.frontier, &port)?;
         let mut writer = ShardWriter::new(parts)?.with_scope_dues(self.scope_dues.clone());
         // Every `Place` below the root's frontier was adopted before the root was written (SHARD-v2 R63). The root's `through` is a

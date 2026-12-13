@@ -4,8 +4,9 @@
 //! constructor authenticates the frame under its Exact seal. An owner database's frames and a Mark judge are critical
 //! placed frames, so this crate, not the base frame codec, is the authority that opens them for a decision.
 
+use crate::XactOpening;
 use logkeeper_contract::Lsn;
-use rtdb_history::certificate::{Invalid, SealedFrame, XactOpening};
+use rtdb_history::certificate::{Invalid, SealedFrame};
 use rtdb_history::frame_facts::{AlignedFacts, FenceTime, FrameClock, FrameFacts, LineKind, LinePosition, RestoreCommitment, VerifiedOpening};
 use rtdb_history::frame_header::{ControlCommitment, ControlKind, FrameStream, xact_control_digest};
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};

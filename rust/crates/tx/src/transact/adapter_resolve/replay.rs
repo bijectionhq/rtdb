@@ -47,8 +47,11 @@ fn recorded_issuer_opening_requires_the_log_cell_and_writer_epoch() {
 /// The checks a follower makes of an adapter record against the submit frame it carries, with no prior rows: the
 /// frame decodes and binds the request, the receipt is the frame's, and the record writes exactly the frame's keys.
 /// A record without a frame carries no adapter receipt.
-pub(in crate::transact) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_persisted::head::HeadState, head: Cut) -> Result<()> {
+pub(in crate::transact) fn check_record(
+    tx: &ResolvedTransact, view: &rtdb_fold_persisted::head::HeadState, head: Cut, runtime: &dyn super::super::ReceiptReplay,
+) -> Result<()> {
     let meta = &view.meta;
+    let route = runtime.route(view, &tx.receipt, tx.anchor())?;
     let Some(frame_bytes) = &tx.adapter_frame else {
         return if tx.receipt.adapter.is_some() || tx.escrow_issuer.is_some() || tx.metadata.trust_revocations().is_some() || tx.metadata.operator_revocations().is_some() || tx.metadata.staging().is_some() || tx.metadata.generation_floors().is_some()
             || tx.metadata.fence_edits().is_some() || tx.metadata.sets_globals() || tx.metadata.owner_counter_edit().is_some()
@@ -98,11 +101,11 @@ pub(in crate::transact) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_
         None if issuer_movement => return Err(invalid_record()),
         None => {}
     }
-    let escrow_share = receipt.xact_opening.is_some() && escrow_order.is_some();
+    let escrow_share = route.coordinator.is_some() && escrow_order.is_some();
     let global_share = tx.carries_r114_global() && request.anchor.is_home();
-    let routed = receipt.xact_opening.as_ref().filter(|_| global_share || escrow_share || submit.binding_points().next().is_some());
+    let routed = route.coordinator.filter(|_| global_share || escrow_share || submit.binding_points().next().is_some());
     let partial = routed.is_some();
-    let local_predecessor = routed.is_none_or(|opening| tx.kept_owner.is_some_and(|owner| owner.0 == opening.coordinator));
+    let local_predecessor = routed.is_none_or(|coordinator| tx.kept_owner == Some(coordinator));
 
     if predecessor < head.basis.position()
         || request.key != crate::adapter::submission_key(principal, &submit.retry_key, manifest) || receipt.key != request.key
@@ -149,7 +152,7 @@ pub(in crate::transact) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_
     }
     let due = if *principal == adapter::SWEEP_PRINCIPAL && escrow_order.is_some() {
         let deadline = submit.escrow_due_deadline().ok_or_else(invalid_record)?;
-        if meta.shard_placement().is_absent() { return Err(invalid_record()); }
+        if !runtime.prepared(view) { return Err(invalid_record()); }
         Some(deadline)
     } else {
         None
@@ -198,7 +201,7 @@ pub(in crate::transact) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_
                 adapter::Branch::Primary => submit.ops.as_slice(),
                 adapter::Branch::Alternative => &submit.alternative.as_ref().ok_or_else(invalid_record)?.on_false,
             };
-            check_binding_writes(ops, writes, &tx.effects, receipt.basis.version(), view, partial,
+            check_binding_writes(ops, writes, &tx.effects, receipt.basis.version(), view, runtime, partial,
                 tx.kept_owner.filter(|_| partial))?;
             let operations = super::super::fences::selected_fence_operations(ops);
             match (tx.metadata.fence_edits(), frame.fences()) {
@@ -303,10 +306,7 @@ pub(in crate::transact) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_
             }
             use rtdb_fold_persisted::history::CounterDecision;
             let owner = request.owner_counter_settlement().map_or_else(
-                || receipt.xact_opening.as_ref().map_or_else(
-                    || meta.shard_placement().owner(tx.anchor().anchor_cell()).shard,
-                    |opening| rtdb_format::log_record::shard::ShardId(opening.coordinator),
-                ),
+                || route.coordinator.unwrap_or(route.anchor_owner),
                 |settlement| rtdb_format::log_record::shard::ShardId(settlement.serving_owner),
             );
             let edit = tx.metadata.owner_counter_edit();
@@ -382,16 +382,15 @@ pub(in crate::transact) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_
                 let Some(owner) = tx.kept_owner.filter(|_| partial) else { return Ok(true); };
                 let snapshot = view.snapshot();
                 let class = share_placements.get(table).unwrap_or_else(|| snapshot.placement(table));
-                let placement = meta.shard_placement();
                 if escrow_blocks.as_ref() == Some(table) {
                     use rtdb_format::log_record::shard::ShardId;
                     let EntityId::Binary(key) = id else { return Err(invalid_record()); };
                     let holder = rtdb_typed::bound::block_owner_of_key(key).and_then(|owner| u32::try_from(owner).ok())
                         .ok_or_else(invalid_record)?;
-                    return Ok(crate::typed::bound_places::block_holder(placement, ShardId(holder)) == owner);
+                    return Ok(runtime.block_holder(view, ShardId(holder)) == owner);
                 }
                 let cell = super::super::row_cell(snapshot.lineage_keys(), table, class, id, cells)?;
-                Ok(placement.owner(cell).shard == owner)
+                Ok(runtime.owner(view, cell) == owner)
             };
             if escrow {
                 for write in writes {
@@ -485,7 +484,7 @@ pub(in crate::transact) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_
                     } else {
                         rtdb_value::cell::Cell::At(rtdb_value::id::Iid(event.version.iid).cell())
                     };
-                    meta.shard_placement().owner(cell).shard == owner
+                    runtime.owner(view, cell) == owner
                 }).cloned().collect();
                 (!events.is_empty()).then_some((table, place, projection, events))
             }).collect::<Vec<_>>();
@@ -639,7 +638,7 @@ fn replay_delete_span(valid: Option<ValidTime>, from_commit: rtdb_value::time::I
 
 fn check_binding_writes(
     ops: &[adapter::Mutation], writes: &[adapter::Write], effects: &[Effect], position: Version,
-    head: &rtdb_fold_persisted::head::HeadState, partial: bool,
+    head: &rtdb_fold_persisted::head::HeadState, runtime: &dyn super::super::ReceiptReplay, partial: bool,
     owner: Option<rtdb_format::log_record::shard::ShardId>,
 ) -> Result<()> {
     use rtdb_typed::erase::binding::{self, BindingDecision, BoundUnit};
@@ -722,7 +721,7 @@ fn check_binding_writes(
     }
     let expected: BTreeSet<_> = refs().filter_map(|binding| match binding.intent {
         binding::BindingIntent::Attach { unit, descendant } if owner.is_none_or(|owner| {
-            head.meta.shard_placement().owner(unit.anchor().cell()).shard == owner
+            runtime.owner(head, unit.anchor().cell()) == owner
         }) => Some((unit, descendant)),
         _ => None,
     }).collect();

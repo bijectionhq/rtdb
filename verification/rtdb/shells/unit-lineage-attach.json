@@ -14,7 +14,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
       ],
       "require": {
-        "LW replay requires the exact recorded anchor-owner verdict": "head\\.meta\\.shard_placement\\(\\)\\.owner\\(unit\\.anchor\\(\\)\\.cell\\(\\)\\)\\.shard == owner[\\s\\S]*?if recorded != expected \\{ return Err\\(invalid_record\\(\\)\\); \\}"
+        "LW replay requires the exact recorded anchor-owner verdict": "runtime\\.owner\\(head, unit\\.anchor\\(\\)\\.cell\\(\\)\\) == owner[\\s\\S]*?if recorded != expected \\{ return Err\\(invalid_record\\(\\)\\); \\}"
       }
     },
     {

@@ -14,7 +14,7 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "UB5 a binding create copy checks its own predecessor before staging": "(?s)if receipt\\.xact_opening\\.is_some\\(\\) \\{[^}]*let reads = Reads::new\\(&reads, &self\\.head\\);.*?check_binding_copy\\(&view, &effects, receipt\\.system_time\\)\\?;\\s*\\}\\s*let Staged"
+        "UB5 a binding create copy checks its own predecessor before staging": "(?s)if receipt\\.extension\\.is_some\\(\\) \\{[^}]*let reads = Reads::new\\(&reads, &self\\.head\\);.*?check_binding_copy\\(&view, &effects, receipt\\.system_time\\)\\?;\\s*\\}\\s*let Staged"
       }
     }
   ]
