@@ -6,7 +6,7 @@
       ],
       "require": {
         "a shard's job root is read under the shard's own catalog id, home's under the database's (SHARD-v2 §2, §5.1 K11)": "rtdb_fold_persisted::catalog::catalog_id\\(db_id, self\\.owner\\(\\)\\), rtdb_value::coord::Lsn\\(self\\.through\\)",
-        "a shard's root names its shard as the owner, home's names none (SHARD-v2 §2)": "owner: \\(root\\.shard != ShardId::HOME\\)\\.then_some\\(root\\.shard\\.0\\)"
+        "a shard's root names its shard as the owner, home's names none (SHARD-v2 §2)": "pub fn for_owner\\(self, owner: ShardId\\) -> Self \\{\\s*Self \\{ owner: \\(owner != ShardId::HOME\\)\\.then_some\\(owner\\.0\\), \\.\\.self \\}"
       }
     },
     {
@@ -48,6 +48,7 @@
         "rust/crates/shard/src/owner/owner_jobs.rs"
       ],
       "require": {
+        "SHARD supplies its exact listing frontier, physical position and digest to maintenance": "fn owner_job_root\\(root: &ShardRoot, horizon: Timestamp, epoch: u64\\) -> JobRoot \\{\\s*JobRoot::covering\\(root\\.frontier\\.0, root\\.through\\.0, root\\.root\\.digest, horizon, epoch\\)\\.for_owner\\(root\\.shard\\)",
         "a shard's publication is decided above both its applied cut and its catalog's last fold (engine audit A39)": "let at = Version\\(writer\\.applied_through\\(\\)\\.0\\.max\\(head\\.catalog\\(\\)\\.at\\(\\)\\.0\\)\\.saturating_add\\(1\\)\\);",
         "only an applied decision is folded into a shard's head (SHARD-v2 §2)": "if decision != Decision::Applied \\{\\s*return Ok\\(\\(decision, None\\)\\);",
         "the erase ledgers are read last, and a ledger past the plan refuses the publication before anything is folded or rooted (SHARD-v2 §5.1 K11)": "if core\\.ledger_overtaken\\(ancestors, &planned\\)\\.await\\? \\{\\s*return Err\\(rtdb_fold_persisted::ledger::erase_ledger::overtaken_refusal\\(\\)\\);\\s*\\}\\s*core\\.erasure_work\\(\\)\\.masked_under\\(&planned\\);\\s*core\\.sharded_or_refuse\\(\\)\\?\\.root_owner_job\\(owner, folded\\)\\.await\\?;",

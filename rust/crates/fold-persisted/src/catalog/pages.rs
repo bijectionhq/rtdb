@@ -432,6 +432,11 @@ impl BoundedCatalog {
         self.root.shards.iter().map(|listing| (listing.shard.0, listing.root))
     }
 
+    /// Partition for new files of a locally partitioned table.
+    pub fn publication_partition(&self) -> Vec<u8> {
+        self.root.places.as_deref().map(rtdb_format::log_record::shard::places_part).unwrap_or_default()
+    }
+
     /// `names` keys the names of the top pages this catalog writes: its lineage's [`ObjectNameKey`].
     pub fn empty(database_id: SpaceId, schema: TableCatalog, store: Arc<UnitStore>, names: ObjectNameKey, cache: Arc<PageCache>) -> Self {
         // A seeded schema's page is named by the first step or fold metadata, so a delta from this image writes it.

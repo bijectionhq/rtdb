@@ -25,7 +25,6 @@ use rtdb_unit_store::StoredUnit;
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_fold_core::temporal::time_map::{BATCH_LABELS, BATCH_POS, BATCH_T, batch_iid, batches_columns, batches_table};
 use rtdb_fold_core::temporal::table_class::{TableClass, table_class};
-use rtdb_format::log_record::shard::places_part;
 use rtdb_format::trie::{Summary, TrieConfig, TrieNode, summarize_derived};
 use {
     rtdb_value::{error::{Anomaly, Result}, time::{EventPosition, Interval}, id::{StatsSeed, TableRef}, ordered::StructFields, logical::TimeUnit, coord::Version, position::TxId, value::Value},
@@ -123,7 +122,7 @@ pub async fn flush_cut(
     // A shard flushing some places names its placed tables' level-0 files by the places' common prefix (SHARD-v1 §11
     // F7). A catalog owning every place, the one shard of a database of one shard, and every table not placed keep the
     // empty partition.
-    let places = catalog.places().map(places_part).unwrap_or_default();
+    let partition = catalog.publication_partition();
     let mut names = FreshNames::new();
     let mut publications = Vec::new();
     for (table, live) in tables {
@@ -132,7 +131,7 @@ pub async fn flush_cut(
             continue;
         }
         let table_oid = catalog.table_catalog().require_entry(table)?.oid;
-        let part = if catalog.table_catalog().placement(table).is_home() { Vec::new() } else { places.clone() };
+        let part = if catalog.table_catalog().placement(table).is_home() { Vec::new() } else { partition.clone() };
         let store = stores.publication(table);
         let mut file = write_l0(live, part, through, &store, memory, seed, &mut names).await?;
         // The table's index sections, frozen with its rows, are written beside its file and sealed with it (wave 46 I1).
@@ -672,9 +671,11 @@ mod tests {
         }).collect::<BTreeMap<_, _>>();
 
         let records = flush_cut(&frozen, Version(1), &one, &stores, &memory, head.snapshot().stats_seed()).await.unwrap();
+        assert!(one.publication_partition().is_empty());
         assert!(parts(&records, &one).values().all(Vec::is_empty), "a catalog owning every place names no partition");
 
         let shard = one.with_places(Some(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x50, 0, 0, 0]) }])).unwrap();
+        assert_eq!(shard.publication_partition(), vec![1, 0]);
         let records = flush_cut(&frozen, Version(1), &shard, &stores, &memory, head.snapshot().stats_seed()).await.unwrap();
         let parts = parts(&records, &shard);
         assert_eq!(parts[&placed], vec![1, 0]);

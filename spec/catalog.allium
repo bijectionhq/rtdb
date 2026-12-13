@@ -10,6 +10,8 @@
 -- The staging walk decodes its own register while other checkpoint sections remain opaque.
 -- A retained erase walk deduplicates catalog dependencies by physical name and digest and opens each through the referring catalog.
 -- Retirement pairs root dependencies by their stable listing slot and compares both exact references, including when a publication changes the digest at the same physical position.
+-- Maintenance receives the selected owner's catalog digest, version frontier and physical log position.
+-- A flush uses the captured catalog's file partition for a partitioned table and the empty partition for a Home table.
 -- The installed codec joins represented owners to their exact current epochs before collection can certify the history floor.
 -- Opening an image uses the installed head codec for checkpoint sections and the separate anchor page.
 -- A base checkpoint codec refuses a placed lazy family or placed head arm.

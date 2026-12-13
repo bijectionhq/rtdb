@@ -6059,6 +6059,11 @@ Rust regressions are written and remain unrun under resume item 31.
 
 - Run `cargo test --locked -p rtdb-fold-persisted --lib retirement_compares_both_digests_when_an_owner_republishes_at_the_same_position` and the existing shared-reach and merge retirement cases.
 
+## Seam R A1 maintenance and flush projections
+
+- Run `cargo test --locked -p rtdb-maintenance --lib a_shard_s_job_root_names_its_own_catalog_and_home_s_names_the_database_s`.
+- Run `cargo test --locked -p rtdb-writer --lib flush_cut` for the neutral file partition, including the placed, Home and stream-local batch cases.
+
 ## Seam R C1 signed successor fact
 
 - Run `cargo test --locked -p rtdb-shard-proof --lib only_a_signed_loss_successor_cut_above_its_log_position_names_a_first_version`.

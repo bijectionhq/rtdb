@@ -15,7 +15,7 @@
 
 use async_trait::async_trait;
 use rtdb_value::schema::Schema;
-use rtdb_fold_persisted::catalog::{PublishRecord, ShardRoot};
+use rtdb_fold_persisted::catalog::PublishRecord;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_index::section::SectionKey;
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
@@ -70,13 +70,9 @@ impl JobRoot {
         Self { through, digest, horizon, epoch, frontier: (frontier != through).then_some(frontier), owner: None }
     }
 
-    /// The job root of `root`, the newest root a shard published into its own catalog (SHARD-v2 §2, §5.1 K11), planned under the
-    /// database writer's compaction `horizon` and `epoch`. Home's entry is home's root, whose owner is `None`.
-    pub fn of_owner(root: &ShardRoot, horizon: Timestamp, epoch: u64) -> Self {
-        Self {
-            owner: (root.shard != ShardId::HOME).then_some(root.shard.0),
-            ..Self::covering(root.frontier.0, root.through.0, root.root.digest, horizon, epoch)
-        }
+    /// Addresses this publication at the catalog of its admitted owner.
+    pub fn for_owner(self, owner: ShardId) -> Self {
+        Self { owner: (owner != ShardId::HOME).then_some(owner.0), ..self }
     }
 
     /// The shard whose own catalog the root lies in: home for a root that names none.
@@ -309,21 +305,15 @@ use std::sync::Mutex;
         let home = JobRoot::covering(9, 9, [2; 32], Timestamp::MIN, 1);
         assert_eq!((home.owner, home.owner()), (None, ShardId::HOME));
         assert_eq!(home.top_page(db), root_name(database_id(db), rtdb_value::coord::Lsn(9)));
-        let shard = ShardRoot {
-            shard: ShardId(2), places: Vec::new(),
-            root: rtdb_value::object::ObjectRef { name: root_name(catalog_id(db, ShardId(2)), rtdb_value::coord::Lsn(7)), digest: [3; 32] },
-            frontier: rtdb_value::coord::Version(40), through: rtdb_value::coord::Lsn(7),
-        };
-        let owned = JobRoot::of_owner(&shard, Timestamp(5), 3);
+        let owned = JobRoot::covering(40, 7, [3; 32], Timestamp(5), 3).for_owner(ShardId(2));
         assert_eq!((owned.owner, owned.through, owned.frontier(), owned.digest, owned.epoch), (Some(2), 7, 40, [3; 32], 3));
-        assert_eq!(owned.top_page(db), shard.root.name, "a shard's root is read where its flush wrote it");
+        assert_eq!(owned.top_page(db), root_name(catalog_id(db, ShardId(2)), rtdb_value::coord::Lsn(7)));
         assert_ne!(owned.top_page(db), JobRoot { owner: None, ..owned }.top_page(db));
         assert_eq!(serde_json::from_slice::<JobRoot>(&serde_json::to_vec(&owned).unwrap()).unwrap(), owned);
         let mut legacy = serde_json::to_value(home).unwrap();
         legacy.as_object_mut().unwrap().remove("owner");
         assert_eq!(serde_json::from_value::<JobRoot>(legacy).unwrap(), home, "a request without an owner reads as home's");
-        let home_entry = ShardRoot { shard: ShardId::HOME, ..shard };
-        assert_eq!(JobRoot::of_owner(&home_entry, Timestamp(5), 3).owner, None);
+        assert_eq!(owned.for_owner(ShardId::HOME).owner, None);
     }
 
     #[test]

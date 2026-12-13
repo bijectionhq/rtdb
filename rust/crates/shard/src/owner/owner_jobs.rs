@@ -20,7 +20,7 @@
 use crate::write::placement::PlacementFold;
 use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_fold_persisted::{
-    catalog::{CatalogEvent, Decision, PublicationView, PublishRecord},
+    catalog::{CatalogEvent, Decision, PublicationView, PublishRecord, ShardRoot},
     head::HeadState,
 };
 use rtdb_format::log_record::shard::ShardId;
@@ -28,6 +28,10 @@ use rtdb_maintenance::jobs::{CatalogSeat, JobRoot, RetirementOwner};
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 
 use super::{Sharded, invalid};
+
+fn owner_job_root(root: &ShardRoot, horizon: Timestamp, epoch: u64) -> JobRoot {
+    JobRoot::covering(root.frontier.0, root.through.0, root.root.digest, horizon, epoch).for_owner(root.shard)
+}
 
 impl Sharded {
     pub(crate) fn retirement_owners(&self, home: Option<JobRoot>) -> Vec<RetirementOwner> {
@@ -37,7 +41,7 @@ impl Sharded {
                 if self.writers.contains_key(&shard) || self.lanes.contains_key(&shard) {
                     match (self.roots.get(&shard), home) {
                         (Some(root), Some(home)) => RetirementOwner::Local(
-                            JobRoot::of_owner(root, self.owner_horizon(shard, home.horizon), home.epoch),
+                            owner_job_root(root, self.owner_horizon(shard, home.horizon), home.epoch),
                         ),
                         _ => RetirementOwner::Unavailable(shard),
                     }
@@ -52,7 +56,7 @@ impl Sharded {
     pub(crate) fn owner_job_roots(&self, horizon: Timestamp, epoch: u64) -> Vec<JobRoot> {
         self.roots.iter()
             .filter(|(shard, _)| **shard != ShardId::HOME && (self.writers.contains_key(*shard) || self.lanes.contains_key(*shard)))
-            .map(|(shard, root)| JobRoot::of_owner(root, self.owner_horizon(*shard, horizon), epoch))
+            .map(|(shard, root)| owner_job_root(root, self.owner_horizon(*shard, horizon), epoch))
             .collect()
     }
 
