@@ -243,13 +243,8 @@ impl RootImage {
         };
     }
 
-    /// The head the installed image records, if one was recorded: restored from its register snapshots, the top page's
-    /// and the schema page's together, with the census rows its live rows count read back from the census pages and the
-    /// anchor table's rows from its page.
-    /// A page holding a snapshot that belongs on the other one is refused.
-    fn head(
-        &self, extension: Option<&dyn HeadExtension>, inventory: &SchemaInventory,
-    ) -> Result<Option<DbHead>> {
+    /// The authenticated register sections on the top and schema pages.
+    fn head_sections(&self) -> Result<Option<Entry>> {
         if self.head.bytes.is_empty() { return Ok(None); }
         let valueless = Entry::try_decode(&self.head.bytes)?;
         let named = Entry::try_decode(&self.schema_page.registers)?;
@@ -258,7 +253,19 @@ impl RootImage {
         {
             return Err(corrupt("A root image keeps a register snapshot on the wrong page"));
         }
-        let snapshots = Entry::new(valueless.sections().iter().chain(named.sections()).cloned().collect())?;
+        Entry::new(valueless.sections().iter().chain(named.sections()).cloned().collect()).map(Some)
+    }
+
+    fn staging_image(&self) -> Result<crate::history::StagingRoot> {
+        let Some(sections) = self.head_sections()? else { return Ok(crate::history::StagingRoot::EMPTY) };
+        crate::history::StagingRoot::restore_snapshot(&sections)
+    }
+
+    /// The head the image records, with the separate census rows and anchor table installed.
+    fn head(
+        &self, extension: Option<&dyn HeadExtension>, inventory: &SchemaInventory,
+    ) -> Result<Option<DbHead>> {
+        let Some(snapshots) = self.head_sections()? else { return Ok(None) };
         let frontier = self.fold.frontier.unwrap_or(self.at);
         let mut head = match extension {
             Some(extension) => extension.open(&snapshots, inventory, frontier)?,
@@ -481,9 +488,7 @@ impl BoundedCatalog {
         while let Some(root) = roots.pop() {
             let image = cache.installed_image(&store, PageRef { name: root.name, digest: root.digest }).await?;
             roots.extend(image.root.shards.iter().map(|listed| listed.root));
-            if let Some(head) = image.root.head(None, &crate::catalog::roots::host_inventory())? {
-                if !head.staging_root().visit_reachable_objects(&pages, &mut visit).await? { return Ok(false); }
-            }
+            if !image.root.staging_image()?.visit_reachable_objects(&pages, &mut visit).await? { return Ok(false); }
         }
         Ok(true)
     }
@@ -633,6 +638,11 @@ impl BoundedCatalog {
         &self, extension: Option<&dyn HeadExtension>, inventory: &SchemaInventory,
     ) -> Result<Option<DbHead>> {
         self.root.head(extension, inventory)
+    }
+
+    /// The staging directory recorded by the authenticated checkpoint.
+    pub fn staging_image(&self) -> Result<crate::history::StagingRoot> {
+        self.root.staging_image()
     }
 
     /// The anchor table this image's top page names (SHARD-v2 §5.1 §2): the rows of the head it last recorded, which for a

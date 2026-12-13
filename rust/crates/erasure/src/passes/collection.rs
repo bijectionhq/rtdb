@@ -873,7 +873,7 @@ impl Reclamation<'_> {
             let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
             collected.deleted += root_objects::retire_root_objects(
                 self.storage.store(), self.storage.object_retirement(), self.storage.domain_name(),
-                self.storage.object_names(db).await?, cache, db, self.witnessed_lower(db).await, head, self.storage.frame_facts(),
+                self.storage.object_names(db).await?, cache, db, self.witnessed_lower(db).await, head, self.storage.frame_facts(), self.storage.head_codec(),
             ).await?;
         }
         Ok(collected)

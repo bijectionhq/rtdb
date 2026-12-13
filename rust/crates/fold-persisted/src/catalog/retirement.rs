@@ -30,10 +30,7 @@ fn published(names: BTreeSet<ObjectName>) -> Result<BTreeSet<ObjectKey>> {
 
 /// The staging objects `catalog`'s head image reaches: its directory pages, part bodies and receipts.
 async fn staging(catalog: &BoundedCatalog, store: &UnitStore) -> Result<BTreeSet<ObjectKey>> {
-    match catalog.head_image()? {
-        Some(head) => head.staging_root().reachable_objects(&StagingPageReader::new(store)).await,
-        None => Ok(BTreeSet::new()),
-    }
+    catalog.staging_image()?.reachable_objects(&StagingPageReader::new(store)).await
 }
 
 /// What `next` retires and adds of one image, without its own top page: its pages, its published objects and the staging

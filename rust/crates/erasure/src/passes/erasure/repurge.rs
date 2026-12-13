@@ -44,7 +44,7 @@ impl Collector {
         rtdb_fold_persisted::ledger::retirement::require_lineage_basis(&store, &domain, inherited.keys, catalog.at().0).await?;
         let successors = LineageSuccessors::resolved(Arc::clone(&store), self.storage.units().clone(), inherited.keys, &inherited.chain);
         let catalog = Arc::new(catalog.with_successors(Arc::new(successors)));
-        let frontiers = catalog.head_image()?.map(|meta| meta.purge_frontiers().clone()).unwrap_or_default();
+        let frontiers = self.storage.open_head(&catalog)?.map(|meta| meta.purge_frontiers().clone()).unwrap_or_default();
 
         // Every ledger whose erase reaches the root, each once, nearest first.
         let mut issuers: Vec<Uuid> = Vec::new();
@@ -96,7 +96,7 @@ impl Collector {
         let mut members = plan.members(issuer).await?;
         let own = members.iter().find(|member| member.database == issuer)
             .ok_or_else(|| Anomaly::from_code(crate::errors::ERASE_ISSUER_UNROOTED, "The issuer of an erase to re-purge has no root"))?;
-        let own_meta = own.catalog.head_image()?
+        let own_meta = self.storage.open_head(&own.catalog)?
             .ok_or_else(|| Anomaly::from_code(crate::errors::ERASE_JOB, "A root records no fold metadata"))?;
         let lost = rtdb_unit_store::crypt::lineage::loss_links(store.as_ref(), std::iter::once(issuer).chain(own.chain.iter().copied())).await?;
         let family = family(issuer, &lost);

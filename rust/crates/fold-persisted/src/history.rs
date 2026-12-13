@@ -737,11 +737,7 @@ impl IndexHead {
             None => return Err(invalid("The admitted text statistics snapshot is absent")),
         };
         text_epochs.validate(cut.basis.version())?;
-        let staging = match snapshots.decode_section::<StagingRoot>()? {
-            Some(root) if root == StagingRoot::EMPTY => return Err(invalid("The staging root snapshot records an empty directory")),
-            Some(root) => root,
-            None => StagingRoot::EMPTY,
-        };
+        let staging = StagingRoot::restore_snapshot(snapshots)?;
         let retention: Retention = snapshot(snapshots)?;
         let row_addresses: Option<RowAddressHistory> = snapshots.decode_section()?;
         if row_addresses.as_ref().is_some_and(RowAddressHistory::is_empty) {

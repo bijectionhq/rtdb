@@ -131,7 +131,7 @@ impl<'a> EraseSwap<'a> {
         self.erase_sketch_pages(erased, &reading, &outside, &mut by_ring, &mut outcome).await?;
         let carried = self.carried(&reading, &tables).await?;
         for member in due {
-            let lineage = member.catalog.head_image()?.map(|meta| meta.lineage_id())
+            let lineage = self.storage.open_head(&member.catalog)?.map(|meta| meta.lineage_id())
                 .ok_or_else(|| Anomaly::from_code(crate::errors::ERASE_JOB, "A root records no fold metadata"))?;
             let keys = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units().keys()), lineage));
             let sealing = self.storage.units().sealing(Arc::clone(&keys), uploads.clone());

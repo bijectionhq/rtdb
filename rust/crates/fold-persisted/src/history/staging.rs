@@ -141,6 +141,14 @@ pub struct StagingRoot {
 }
 
 impl StagingRoot {
+    pub(crate) fn restore_snapshot(snapshots: &rtdb_history::Entry) -> Result<Self> {
+        match snapshots.decode_section::<Self>()? {
+            Some(root) if root == Self::EMPTY => Err(super::invalid("The staging root snapshot records an empty directory")),
+            Some(root) => Ok(root),
+            None => Ok(Self::EMPTY),
+        }
+    }
+
     pub const EMPTY: Self = Self { open: None, abandoned: None };
 
     pub fn new(
@@ -273,6 +281,24 @@ mod tests {
     use rtdb_format::cow_page::PageDigest;
     use rtdb_value::object::PhysicalObjectName;
     use rtdb_value::schema::Framed;
+
+    #[test]
+    fn staging_reach_opens_the_directory_without_opening_other_registers() -> Result<()> {
+        use rtdb_history::Entry;
+
+        let directory = RootRef {
+            address: PhysicalObjectName { database_id: uuid::Uuid::from_u128(2), sequence: 3 },
+            digest: PageDigest([4; 32]), length: 4096, height: 0, summary: vec![],
+        };
+        let staged = StagingRoot::new(Some(directory), 2048, None, None)?;
+        let unrelated = Framed::from_parts("test.uninstalled".into(), SchemaId([2; 32]), vec![0xff]);
+        let snapshots = Entry::new(vec![Framed::encode(&staged)?.into_untyped(), unrelated])?;
+        assert_eq!(StagingRoot::restore_snapshot(&snapshots)?, staged);
+
+        let empty = Framed::encode(&StagingRoot::EMPTY)?.into_untyped();
+        assert_eq!(StagingRoot::restore_snapshot(&Entry::new(vec![empty])?).unwrap_err().code, crate::errors::INVALID_FOLD);
+        Ok(())
+    }
 
     #[test]
     fn retired_staging_ids_cannot_install_either_root() -> Result<()> {

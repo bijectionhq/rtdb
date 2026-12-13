@@ -38,6 +38,7 @@ use self::patch::{PatchKind, read_metadata_patch};
 use self::plan::{ErasePlan, Erased, family};
 use self::swap::EraseSwap;
 use super::collector::Collector;
+use crate::storage::ErasureStorage;
 use rtdb_fold_persisted::ledger::erase_ledger;
 
 /// The most successors a read follows from one page: each erase of a lineage adds at most one link per database.
@@ -552,13 +553,13 @@ fn placed_owner_databases(
 /// The roots are durable, read as the erase job reads every member: an owner's own newest root, or a shard's root as home's
 /// newest root lists it.
 fn rooted_purges(
-    members: &[plan::Member], evidence: &crate::progress::EraseEvidence, units: &[[u8; 32]],
+    storage: &ErasureStorage, members: &[plan::Member], evidence: &crate::progress::EraseEvidence, units: &[[u8; 32]],
 ) -> Result<Vec<rtdb_fold_persisted::ledger::erase_ledger::PurgeMark>> {
     let mut rooted = Vec::new();
     if units.is_empty() { return Ok(rooted); }
     for mark in evidence.uncheckpointed_logs() {
         let Some(member) = members.iter().find(|member| *member.database.as_bytes() == mark.database) else { continue };
-        let Some(meta) = member.catalog.head_image()? else { continue };
+        let Some(meta) = storage.open_head(&member.catalog)? else { continue };
         let frontiers = meta.purge_frontiers();
         if units.iter().all(|unit| frontiers.get(unit).is_some_and(|at| *at >= mark.at)) {
             rooted.push(*mark);
@@ -712,7 +713,7 @@ impl Collector {
                     window.holding.intersection(&placed_owners).copied().collect()
                 };
                 let records = crate::progress::EraseProgressRecords::new(marking.as_ref(), &domain);
-                for mark in rooted_purges(&members, claimed, closed_units)? {
+                for mark in rooted_purges(&self.storage, &members, claimed, closed_units)? {
                     records.write(issuer, position, &crate::progress::EraseProgress::PurgeCheckpointed(mark)).await?;
                 }
                 let claim = crate::progress::EraseProgress::RewriteClaimed {
@@ -906,8 +907,7 @@ impl Collector {
         for member in members {
             let group = groups.entry(member.keys).or_default();
             group.0.push(*member.database.as_bytes());
-            let Some(meta) = member.catalog.head_image()? else { continue };
-            let root = meta.staging_root();
+            let root = member.catalog.staging_image()?;
             if root.carries_units(&reader, &self.storage.options().memory, &closed).await? {
                 staged.insert(*member.database.as_bytes());
             }

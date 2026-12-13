@@ -6064,3 +6064,7 @@ Rust regressions are written and remain unrun under resume item 31.
 ## Head register H10 decision projections
 
 - Run `cargo test --locked -p rtdb-fold-persisted --lib owner_segments`, `cargo test --locked -p rtdb-tx --lib staged_binding`, and the writer restore and placed erasure regressions.
+
+## Head register H10 staging reach and erasure catalog reads
+
+- Run `cargo test --locked -p rtdb-fold-persisted --lib staging_reach_opens_the_directory_without_opening_other_registers`, `cargo test --locked -p rtdb-erasure --lib collection`, and the retained-root and shared-reach shell mutants.
