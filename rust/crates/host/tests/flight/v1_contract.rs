@@ -2353,7 +2353,7 @@ async fn change_feed_revoked_capability_between_snapshot_and_delivery_delivers_n
     use rtdb_effects::WallTime;
     use rtdb_database::feeds::{ChangeImages, ChangeOrder, Changes};
     use rtdb_session::{
-        admit,
+        ServiceAdmission,
         connection::{Caller, CallerOwner},
     };
     use rtdb_trust::{
@@ -2432,7 +2432,8 @@ async fn change_feed_revoked_capability_between_snapshot_and_delivery_delivers_n
     let principal = Principal::keyed(admitted_cap, running.node.memory()).unwrap();
     let caller = Caller { owner: CallerOwner::Anonymous, principal, mac: None };
     let cancellation = tokio_util::sync::CancellationToken::new();
-    let admitted = admit(&caller, &database, Right::Read, &running.node, &cancellation).unwrap();
+    let admission = ServiceAdmission::new(running.node.clone());
+    let admitted = admission.admit_database(&caller, &database, Right::Read, &cancellation).unwrap();
     let head = database
         .serving()
         .query()
@@ -2477,7 +2478,7 @@ async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_
     use rtdb_outbound::{HttpExchange, HttpRequest, HttpResponse};
     use rtdb_database::feeds::{ChangeImages, ChangeOrder, Changes};
     use rtdb_session::{
-        admit,
+        ServiceAdmission,
         connection::{Caller, CallerOwner},
     };
 
@@ -2566,7 +2567,8 @@ async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_
     tokio::time::sleep(Duration::from_secs(1)).await;
     let caller = Caller { owner: CallerOwner::Anonymous, principal, mac: None };
     let cancellation = tokio_util::sync::CancellationToken::new();
-    let admitted = admit(&caller, &database, Right::Read, &running.node, &cancellation).unwrap();
+    let admission = ServiceAdmission::new(running.node.clone());
+    let admitted = admission.admit_database(&caller, &database, Right::Read, &cancellation).unwrap();
     let head = database
         .serving()
         .query()
