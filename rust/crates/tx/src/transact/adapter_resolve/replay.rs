@@ -212,15 +212,10 @@ pub(in crate::transact) fn check_record(
             check_binding_writes(ops, writes, &tx.effects, receipt.basis.version(), view, runtime, partial,
                 tx.kept_owner.filter(|_| partial))?;
             let operations = super::super::fences::selected_fence_operations(ops);
-            let namespace = match operator {
-                Some(adapter::Mutation::Fence(rtdb_typed::fence::FenceWrite::OperatorSeal { namespace })) => {
-                    let row = revocations.get(&namespace.0).ok_or_else(invalid_record)?;
-                    if operator_rows != Some(std::slice::from_ref(row)) { return Err(invalid_record()); }
-                    *namespace
-                }
-                Some(adapter::Mutation::ExternalEscrow(_)) if operator_rows.is_none() => return Err(invalid_record()),
-                _ => rtdb_typed::fence::FenceNamespace::of_principal(*principal),
-            };
+            if operator.is_some() && operator_rows.is_none() {
+                return Err(invalid_record());
+            }
+            let namespace = rtdb_typed::fence::FenceNamespace::of_principal(*principal);
             match (tx.metadata.fence_edits(), frame.fences()) {
                 (Some(edits), Some(states)) if !operations.is_empty()
                     && edits.operations() == operations.as_slice()

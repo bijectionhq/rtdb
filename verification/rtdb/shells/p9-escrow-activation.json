@@ -36,14 +36,6 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/fence_edits.rs"
-      ],
-      "require": {
-        "the retained operator seal requires the explicit IdEnd marker": "Kind::OperatorSealFenceRange\\(seal\\) => \\{\\s*if seal\\.id_end\\.is_none\\(\\) \\{\\s*return Err\\(invalid\\(\"An operator fence seal requires IdEnd\"\\)\\);\\s*\\}\\s*FenceWrite::OperatorSeal"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
@@ -88,22 +80,6 @@
       ],
       "require": {
         "Home replay checks the escrow scope before folding a copied transaction": "if let Some\\(transaction\\) = rtdb_tx::log_entry::copied_transaction\\(sections\\)\\? \\{\\s*return Ok\\(Some\\(\\(held, held, transaction\\)\\)\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
-      ],
-      "require": {
-        "the operator seal uses the exact terminal namespace row and keeps it in the decision": "(?s)let Some\\(revocation\\) = revocations\\.get\\(&namespace\\.0\\) else \\{.*?Refusal::ExternalEscrow\\(rtdb_typed::escrow::Refusal::Unauthorized\\).*?Some\\(\\(\\*namespace, revocation\\.clone\\(\\)\\)\\).*?metadata\\.set_operator_revocations\\(operator_evidence\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
-      ],
-      "require": {
-        "operator seal replay checks the original namespace terminal row": "(?s)let row = revocations\\.get\\(&namespace\\.0\\)\\.ok_or_else\\(invalid_record\\)\\?;\\s*if operator_rows != Some\\(std::slice::from_ref\\(row\\)\\) \\{ return Err\\(invalid_record\\(\\)\\); \\}.*?&& edits\\.namespace\\(\\) == namespace"
       }
     }
   ]

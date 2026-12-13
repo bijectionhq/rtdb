@@ -1788,8 +1788,7 @@ async fn an_ordered_fence_end_refunds_and_replays_its_exact_predecessor() -> Res
     };
     state.apply_prefetched(&buffers, 1, TransactionRecord::Tx(seed)).await?;
 
-    let mut operator_state = state.clone();
-    let mut submit = rtdb_typed::submit::Submit {
+    let submit = rtdb_typed::submit::Submit {
         database_id: LogId::of(database).bytes(), retry_key: vec![9; 16], guards: Vec::new(),
         ops: vec![rtdb_typed::submit::Mutation::Fence(FenceWrite::Raise { key, value: FenceValue::Sealed, issued_under: None })],
         alternative: None, within: None,
@@ -1828,29 +1827,5 @@ async fn an_ordered_fence_end_refunds_and_replays_its_exact_predecessor() -> Res
     assert!(replayed.replayed);
     assert_eq!(replayed.basis, receipt.basis);
 
-    submit.ops = vec![escrow::OperatorAction::Seal(namespace).mutation()];
-    let terminal = rtdb_value::principal_revocation::TerminalPrincipalRevocation::new(
-        "cell".into(), principal, uuid::Uuid::from_u128(42),
-    )?;
-    let mut observed = rtdb_value::principal_revocation::PrincipalRevocations::empty("cell".into());
-    observed.observe(terminal.clone())?;
-    let visibility = DecisionVisibility::unrestricted().with_bound_authority(rtdb_value::labels::BoundAuthority::EscrowOperator);
-    let operator = GuardedWrite::adapter_admitted(escrow::OPERATOR_PRINCIPAL, submit, visibility)
-        .with_observed_revocations(Arc::new(observed))?;
-    let append = loop {
-        match operator_state.resolve(&operator, &reads, 2, Timestamp(20), &[], &claims)? {
-            Resolved::NeedReads(keys) => reads.merge(prefetch(operator_state.head(), &buffers, &keys, predecessor, &mut budget).await?)?,
-            Resolved::Decided(append, _) => break append,
-            _ => panic!("the terminal namespace seal orders its refund"),
-        }
-    };
-    let operator_record = append.into_record();
-    let TransactionRecord::Tx(tx) = &operator_record;
-    assert_eq!(tx.metadata.operator_revocations().unwrap().rows(), [terminal]);
-    let frame = crate::adapter::SubmitFrame::decode(tx.adapter_frame().unwrap())?;
-    let rtdb_typed::judge::BatchOutcome::Writes { writes: sealed, .. } = frame.outcome() else { panic!("operator refund writes") };
-    assert_eq!(sealed, writes);
-    operator_state.apply_prefetched(&buffers, 2, operator_record).await?;
-    assert_eq!(operator_state.head().meta.fence_floors().get(fence).unwrap().value, FenceValue::Sealed);
     Ok(())
 }

@@ -33,7 +33,6 @@ fn affected_ranges(edits: &FenceEdits, before: &FenceRegister, after: &FenceRegi
             FenceUpper::To(to) => prefix(&to.bytes()),
             FenceUpper::IdEnd => successor(&prefix(&span.from().ledger.0)),
         })),
-        FenceWrite::OperatorSeal { .. } => Some(prefix_range(prefix(&[]))),
         FenceWrite::Confirm { .. } | FenceWrite::Stamp { .. } => None,
     }).collect();
     for (known, ledger, issuer) in before.ledgers() {

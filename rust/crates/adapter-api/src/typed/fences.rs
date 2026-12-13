@@ -167,9 +167,9 @@ pub fn confirm(wire: &proto::ConfirmFences) -> Result<FenceWrite, Status> {
     Ok(FenceWrite::Confirm { lineage: from, issued_under: issuer(wire.issued_under.as_ref())? })
 }
 
-pub fn mutation_to_wire(write: &FenceWrite) -> Result<proto::mutation::Op, Status> {
+pub fn mutation_to_wire(write: &FenceWrite) -> proto::mutation::Op {
     use proto::mutation::Op;
-    Ok(match write {
+    match write {
         FenceWrite::Raise { key, value, issued_under } => Op::RaiseFence(proto::RaiseFence {
             key: Bytes::copy_from_slice(&key.bytes()),
             value: Some(value_to_wire(*value)),
@@ -192,8 +192,7 @@ pub fn mutation_to_wire(write: &FenceWrite) -> Result<proto::mutation::Op, Statu
             issued_under: Some(issuer_to_wire(*issued_under)),
         }),
         FenceWrite::Stamp { stamp, ledger } => Op::LineageStamp(stamp_to_wire(stamp, *ledger)),
-        FenceWrite::OperatorSeal { .. } => return Err(invalid_request_status("Operator fence seals are internal to Cell Control")),
-    })
+    }
 }
 
 #[cfg(test)]
@@ -207,7 +206,7 @@ mod tests {
         let issued_under = FenceIssuer { store_epoch: 7, generation: NonZeroU64::MIN, lineage };
         let key = FenceKey { lineage, slot: 2 };
         let original = FenceWrite::Raise { key, value: FenceValue::at(5).unwrap(), issued_under: Some(issued_under) };
-        let encoded = proto::Mutation { op: Some(mutation_to_wire(&original).unwrap()), bound_debits: Vec::new() }.encode_to_vec();
+        let encoded = proto::Mutation { op: Some(mutation_to_wire(&original)), bound_debits: Vec::new() }.encode_to_vec();
         assert_eq!(encoded[0], 14 << 3 | 2);
         let Some(proto::mutation::Op::RaiseFence(mut wire)) = proto::Mutation::decode(encoded.as_slice()).unwrap().op
         else { panic!("raise_fence") };

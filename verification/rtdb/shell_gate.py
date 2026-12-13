@@ -19326,13 +19326,6 @@ class ShellTests(unittest.TestCase):
              "let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;\n    if let Some(stored) = stored {",
              ("let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;\n"
               "    request.admit_fresh_escrow_issue()?;\n    if let Some(stored) = stored {",)),
-            ("the retained operator seal requires the explicit IdEnd marker",
-             "if seal.id_end.is_none() {", ("if false {",)),
-            ("the operator seal uses the exact terminal namespace row and keeps it in the decision",
-             "let Some(revocation) = revocations.get(&namespace.0) else {",
-             ("let Some(revocation) = revocations.get(principal) else {",)),
-            ("operator seal replay checks the original namespace terminal row",
-             "if operator_rows != Some(std::slice::from_ref(row))", ("if false",)),
             ("replay takes the issuer cell from the log scope and epoch from the frame",
              "record.check_escrow_replay_scope(cell.map(|cell| (cell, entry.epoch)))?;", ("",)),
             ("the recorded issuer opening must match both log cell and writer epoch",

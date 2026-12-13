@@ -110,7 +110,7 @@ pub(super) fn prepare_fence_edits(
     let authority =
         authorization.filter(|auth| auth.namespace == namespace && auth.incarnation == incarnation);
     for operation in edits.operations() {
-        let ledger = operation.ledger().ok_or_else(|| authority_refusal(FenceAuthorityRefusal::MissingIssuer))?;
+        let ledger = operation.ledger();
         let tag = head.fence_floors().enrollment(namespace, ledger);
         let enrolling = tag.is_none() || operation.issuer().zip(tag)
             .is_some_and(|(issued, tag)| issued.store_epoch != tag.store_epoch);

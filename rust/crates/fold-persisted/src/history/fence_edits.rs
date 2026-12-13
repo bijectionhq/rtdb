@@ -41,11 +41,6 @@ impl FenceEdits {
         incarnation: FenceIncarnation,
         operations: Vec<FenceWrite>,
     ) -> Option<Self> {
-        if operations.iter().any(|op| matches!(op, FenceWrite::OperatorSeal { .. }))
-            && !matches!(operations.as_slice(), [FenceWrite::OperatorSeal { namespace: target }] if *target == namespace)
-        {
-            return None;
-        }
         (!operations.is_empty()).then_some(Self {
             namespace,
             incarnation,
@@ -77,10 +72,7 @@ impl FenceEdits {
             if let FenceWrite::Raise { key, .. } = operation {
                 keys.insert(*key);
             }
-            let Some(ledger) = operation.ledger() else {
-                changed |= register.seal_namespace(self.namespace, at);
-                continue;
-            };
+            let ledger = operation.ledger();
             changed |= register
                 .record_issuer(self.namespace, operation)
                 .map_err(|_| invalid("A fence edit's issuer cannot advance the local floor"))?;
@@ -178,10 +170,6 @@ pub fn encode_fence_operation(operation: &FenceWrite) -> wire::Operation {
             issued_under: Some(issuer_to_wire(*issued_under)),
         }),
         FenceWrite::Stamp { stamp, .. } => Kind::Stamp(stamp_to_wire(stamp)),
-        FenceWrite::OperatorSeal { namespace } => Kind::OperatorSealFenceRange(wire::OperatorSealFenceRange {
-            namespace: namespace.0.to_vec(),
-            id_end: Some(fence_floors::Sealed {}),
-        }),
     };
     let ledger_stamp = matches!(operation, FenceWrite::Stamp { ledger: true, .. });
     wire::Operation { kind: Some(kind), ledger_stamp }
@@ -249,12 +237,6 @@ pub fn decode_fence_operation(operation: wire::Operation) -> Result<FenceWrite> 
                 stamp: stamp_of(&stamp)?,
                 ledger: operation.ledger_stamp,
             },
-            Kind::OperatorSealFenceRange(seal) => {
-                if seal.id_end.is_none() {
-                    return Err(invalid("An operator fence seal requires IdEnd"));
-                }
-                FenceWrite::OperatorSeal { namespace: FenceNamespace(fixed(Some(&seal.namespace))?) }
-            }
         },
     )
 }

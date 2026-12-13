@@ -86,7 +86,7 @@
   "rtdb.fold.FenceEdits": {
    "crate": "rtdb-fold-persisted",
    "type": "FenceEdits",
-   "schema_id": "proto:c1a13722c78d896642eea22c79c267f7594d09f7da6c516544d992c1981f306c",
+   "schema_id": "proto:48349de79b3b5844723dc80ff101789b22d3ace6efe67eadf616bdb73f990e3e",
    "proto_scope": "rtdb.fold.FenceEdits"
   },
   "rtdb.fold.FenceFloors": {
@@ -4976,12 +4976,9 @@
    "rtdb.fold.FenceEdits.Confirm.lineage=1",
    "rtdb.fold.FenceEdits.Operation.confirm=3",
    "rtdb.fold.FenceEdits.Operation.ledger_stamp=5",
-   "rtdb.fold.FenceEdits.Operation.operator_seal_fence_range=6",
    "rtdb.fold.FenceEdits.Operation.raise=1",
    "rtdb.fold.FenceEdits.Operation.seal=2",
    "rtdb.fold.FenceEdits.Operation.stamp=4",
-   "rtdb.fold.FenceEdits.OperatorSealFenceRange.id_end=2",
-   "rtdb.fold.FenceEdits.OperatorSealFenceRange.namespace=1",
    "rtdb.fold.FenceEdits.Raise.at=2",
    "rtdb.fold.FenceEdits.Raise.issued_under=4",
    "rtdb.fold.FenceEdits.Raise.key=1",
@@ -7780,7 +7777,6 @@
    "rtdb.fold.FenceEdits",
    "rtdb.fold.FenceEdits.Confirm",
    "rtdb.fold.FenceEdits.Operation",
-   "rtdb.fold.FenceEdits.OperatorSealFenceRange",
    "rtdb.fold.FenceEdits.Raise",
    "rtdb.fold.FenceEdits.Seal",
    "rtdb.fold.FenceFloors",

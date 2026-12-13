@@ -36,31 +36,6 @@ pub fn require_escrow_activation() -> rtdb_value::error::Result<()> {
 /// Internal receipt scope assigned by the same-cell Control mTLS mount.
 pub const OPERATOR_PRINCIPAL: Identity = *b"rtdb.typed.v1/escrow-operator\0\0\0";
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub enum OperatorAction {
-    Seal(FenceNamespace),
-    Abandon {
-        bound: BoundGroup,
-        account: AccountId,
-        declaration_generation: NonZeroU64,
-        charge: ChargeRef,
-    },
-}
-
-impl OperatorAction {
-    pub fn mutation(self) -> crate::submit::Mutation {
-        use crate::{fence::FenceWrite, submit::Mutation};
-        match self {
-            Self::Seal(namespace) => Mutation::Fence(FenceWrite::OperatorSeal { namespace }),
-            Self::Abandon { bound, account, declaration_generation, charge } => Mutation::ExternalEscrow(Movement {
-                bound,
-                request: Request { account, declaration_generation, action: Action::AbandonCharge(charge) },
-            }),
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 pub struct Request {
     pub account: AccountId,
@@ -238,27 +213,6 @@ mod tests {
     use crate::fence::{FenceLineage, FenceNamespace};
     use rtdb_budget::escrow::bound::BoundRow;
     use rtdb_value::coord::{DatabaseId, Version};
-
-    #[test]
-    fn operator_abandonment_wire_round_trips_the_exact_original_charge() {
-        let database = DatabaseId([3; 16]);
-        let namespace = FenceNamespace([4; 32]);
-        let order = OperatorAction::Abandon {
-            bound: BoundGroup { table: TableName::new("app", "orders").unwrap(), index: "count".into(), scope: Vec::new() },
-            account: AccountId { issuer: namespace.0, account: [5; 32] },
-            declaration_generation: NonZeroU64::MIN,
-            charge: ChargeRef {
-                reservation: [6; 32],
-                original_claim: FenceClaim {
-                    fence: FenceId { namespace, key: FenceKey { lineage: FenceLineage::first(database), slot: 2 } },
-                    value: NonZeroU64::new(7).unwrap(),
-                },
-                original_incarnation: FenceIncarnation { database, marker: Version(8) },
-            },
-        };
-        let bytes = serde_json::to_vec(&order).unwrap();
-        assert_eq!(serde_json::from_slice::<OperatorAction>(&bytes).unwrap(), order);
-    }
 
     #[test]
     fn fresh_escrow_stays_closed_pending_ordered_revocation_admission() {

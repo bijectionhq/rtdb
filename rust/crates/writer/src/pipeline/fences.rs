@@ -315,7 +315,7 @@ impl super::WriterCore {
         let database = DatabaseId::from_uuid(seat.log.database());
         let incarnation = head.fence_incarnation();
         let enrolled: BTreeSet<_> = operations.iter().filter_map(|op| {
-            let ledger = op.ledger()?;
+            let ledger = op.ledger();
             let issued = op.issuer()?;
             let known = head.fence_floors().enrollment(namespace, ledger);
             let checked_open = self.seat.fence_open.enrolled.lock().expect("fence enrollment lock")
@@ -339,7 +339,7 @@ impl super::WriterCore {
 
         if !self.is_sharded() && self.seat.fence_open.incarnation == Some(incarnation) {
             for operation in operations {
-                let Some(ledger) = operation.ledger() else { continue };
+                let ledger = operation.ledger();
                 if current_lineage.admit(operation, enrolled.contains(&ledger)).is_ok() {
                     admit_open(&self.seat.fence_open.enrolled, namespace, ledger, current_lineage.issuer(), drain_count);
                 }

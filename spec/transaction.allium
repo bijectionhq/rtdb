@@ -326,7 +326,7 @@ rule CommitTransaction {
 -- A fresh Redeem always uses a signed assignment EscrowHold grant for the exact database and birth key.
 -- After exact authenticated receipt lookup, fresh Redeem, Principal Release and R84 namespace acts check the acting principal against the deciding predecessor's terminal revocations.
 -- Holder decisions read no Control revocation state and keep using the installed fold while Control is unavailable.
--- A fresh Issue, SettleCapacity, OperatorSealFenceRange or AbandonCharge takes one complete authenticated Control observation per deciding attempt.
+-- A fresh Issue, SettleCapacity or AbandonCharge takes one complete authenticated Control observation per deciding attempt.
 -- The writer folds the new rows in that decision ahead of its authority checks, including the proposed holder of an Issue and the operator's required terminal principals.
 -- A revocation refusal that observes new rows records its exact refusal receipt and the trust delta at the same position with zero application effects.
 -- Replay verifies the refusal against the original predecessor joined with the trust delta carried in that record.
@@ -343,7 +343,6 @@ rule CommitTransaction {
 -- A Release that carries holder authority uses holder disclosure on its reply.
 -- A linked charge can refund only with removal of the same original reservation or with an absent reservation at or past its exclusive expiry.
 -- A different version at the same address supplies no evidence for a refund.
--- An authenticated same-cell Control operator can seal the complete namespace through IdEnd when its principal is terminally revoked at the decision.
 -- An authenticated same-cell Control operator can abandon an exact standalone Held charge when both its issuer and holder are terminally revoked at the decision.
 -- AbandonCharge records the exact selected revocation rows and converts the Held units to native Home spent with zero credit.
 -- Replay checks those revocation rows and the exact native and external accounting against the predecessor.

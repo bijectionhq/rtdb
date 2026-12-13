@@ -937,9 +937,8 @@ impl Submit {
     }
 
     pub fn needs_fresh_revocations(&self) -> bool {
-        use crate::{escrow::Action, fence::FenceWrite};
+        use crate::escrow::Action;
         self.all_ops().any(|op| match op {
-            Mutation::Fence(FenceWrite::OperatorSeal { .. }) => true,
             Mutation::ExternalEscrow(movement) => matches!(movement.request.action,
                 Action::Issue { .. } | Action::SettleCapacity { .. } | Action::AbandonCharge(_)),
             _ => false,
@@ -947,9 +946,8 @@ impl Submit {
     }
 
     pub fn names_escrow_operator_action(&self) -> bool {
-        use crate::{escrow::Action, fence::FenceWrite};
+        use crate::escrow::Action;
         self.all_ops().any(|op| match op {
-            Mutation::Fence(FenceWrite::OperatorSeal { .. }) => true,
             Mutation::ExternalEscrow(movement) => matches!(movement.request.action, Action::AbandonCharge(_)),
             _ => false,
         })

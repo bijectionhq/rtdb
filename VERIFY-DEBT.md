@@ -5947,3 +5947,5 @@ Rust regressions are written and remain unrun under resume item 31.
 
 - Run `cargo test --locked -p rtdb-shard --lib a_receipt_decided_before_the_first_place_retries_at_its_recorded_anchor`, `cargo test --locked -p rtdb-shard --lib a_database_of_two_shards_answers_an_exact_submit_with_the_seal_of_its_own_append`, `cargo test --locked -p rtdb-tx --lib a_stored_receipt_survives_its_row_encoding`, and the anchored receipt lookup shell mutants.
 - head-reg judgement: The holder recovery RPC was retired by dfcd5613b8. The direct Submit retry uses the stored receipt identity, preserving the existing retained row encoding.
+
+- `refactor(fences): remove the ordered operator namespace seal` (escrow-delete). Run `cargo test --locked -p rtdb-fold-persisted retired_operator_range_seal_tag_is_refused`, `cargo test --locked -p rtdb-fold-persisted a_fence_edit_folds_its_enrollment_issuer_and_point_once`, and `cargo test --locked -p rtdb-tx an_ordered_fence_end_refunds_and_replays_its_exact_predecessor` while the external refund test exists. Rust unrun in the implementation lane.
