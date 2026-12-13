@@ -421,6 +421,21 @@ impl EncodedEvent for EventRef<'_> {
 impl PageEvent {
     pub fn page_ordinal(&self) -> usize { self.row }
 
+    /// Marks a closed assertion using its existing identity or its original address in the authenticated input.
+    pub fn redact(&mut self, data_digest: [u8; 32], page: usize) {
+        if self.position.is_none() && self.origin.is_none() {
+            use sha2::{Digest, Sha256};
+
+            self.origin = Some(EventOrigin(Sha256::new()
+                .chain_update(b"rtdb/legacy-redaction-origin/v1")
+                .chain_update(data_digest)
+                .chain_update((page as u64).to_be_bytes())
+                .chain_update((self.row as u64).to_be_bytes())
+                .finalize().into()));
+        }
+        self.op = EventOp::Redacted;
+    }
+
     pub fn put_offset(&self) -> Option<usize> { self.put_ref().map(|put| put.offset) }
 
     /// The bytes the event's document decodes to at most, which encoding its cells may hold at once.

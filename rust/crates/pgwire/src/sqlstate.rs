@@ -41,7 +41,6 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             IncorrectKind::UnindexedTx => SqlState("0B000"),
             IncorrectKind::InvalidArgText => SqlState("22P02"),
             IncorrectKind::InvalidArgBinary => SqlState("22P03"),
-            IncorrectKind::UnidentifiedRedaction => SqlState("XX000"),
             IncorrectKind::ReservedColumn => SqlState("42939"),
             IncorrectKind::LimitExceeded(LimitKind::MemoryBudget) => SqlState("XX000"),
             IncorrectKind::LimitExceeded(LimitKind::Configuration) => SqlState("53400"),

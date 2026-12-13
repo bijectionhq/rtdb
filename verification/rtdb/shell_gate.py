@@ -3241,11 +3241,11 @@ class ShellTests(unittest.TestCase):
              'registry.of(database)',
              ('registry.of(Uuid::nil())', 'registry.of(db_id)')),
             ('the throttle is judged by the earliest-deadline-first projection of the rewrites owed (K11)',
-             'witnessed.map(|now| behind.evaluate(!blocked && hits.finish_within(now, policy)))',
+             'witnessed.map(|now| behind.evaluate(hits.finish_within(now, policy)))',
              ('witnessed.map(|now| behind.evaluate(true))', 'witnessed.map(|now| behind.evaluate(false))')),
             ("only a reprioritized removal withholds the database's other jobs (K11)",
-             'if behind.reprioritized() && runnable.iter().any(|job| job.purge_deadline().is_some()) {',
-             ('if true {', 'if behind.throttled() && runnable.iter().any(|job| job.purge_deadline().is_some()) {')),
+             'Ok((hits, behind.reprioritized()))',
+             ('Ok((hits, true))', 'Ok((hits, behind.throttled()))')),
             ('a planning round evaluates the removal once, and a pruning round never does (K11)',
              'self.plan_compactions(db_id, root, |job| job.certifies_pruning, false).await',
              ('self.plan_compactions(db_id, root, |job| job.certifies_pruning, true).await',)),
@@ -3298,6 +3298,26 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
+    def test_legacy_redaction_uses_the_authenticated_input_row_address(self):
+        shell = "erasure-removal"
+        origin_law = "a redaction preserves existing identity and derives a legacy origin from the digest, page, and row"
+        for law, original, mutants in (
+            (origin_law, 'if self.position.is_none() && self.origin.is_none() {',
+             ('if self.position.is_none() {', 'if false {')),
+            (origin_law, '.chain_update(data_digest)', ('.chain_update([0; 32])',)),
+            (origin_law, '.chain_update((page as u64).to_be_bytes())', ('',)),
+            (origin_law, '.chain_update((self.row as u64).to_be_bytes())', ('',)),
+            ('a redaction origin uses the authenticated input digest and the original page',
+             'data_digest: data_object.sha256', ('data_digest: metadata_object.sha256',)),
+            ('a redaction origin uses the authenticated input digest and the original page',
+             'event.redact(input.data_digest, page);', ('event.redact(input.data_digest, row);',)),
+            ('unpositioned outputs admit an origin column whenever compaction can redact',
+             'self.include_origins |= masks_closed_units && !self.include_positions;', ('',)),
+            ('mixed-position history refuses an incompatible merge layout',
+             'if include_positions && !inputs.iter().all(InputSegment::positioned) {', ('if false {',)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_erasure_deadlines_state_the_configured_bound_and_are_judged_on_witnessed_time(self):
         shell = "erasure-removal"
         for law, original, mutants in (
@@ -3305,8 +3325,8 @@ class ShellTests(unittest.TestCase):
              'let witnessed = time.witnessed_lower(database).await;',
              ('let witnessed = Some(rtdb_value::timestamp::Timestamp::MAX);',)),
             ("with no keeper witness every closed unit is due, and the window is judged on the same witness (K11, X20)",
-             '.scan(&catalog, &erased, &self.store, &self.memory, witnessed).await?;',
-             ('.scan(&catalog, &erased, &self.store, &self.memory, Some(rtdb_value::timestamp::Timestamp::MIN)).await?;',)),
+             '.scan(catalog, erased, &self.store, &self.memory, witnessed).await?;',
+             ('.scan(catalog, erased, &self.store, &self.memory, Some(rtdb_value::timestamp::Timestamp::MIN)).await?;',)),
             ("an erase's receipt states the deadline of the bound its decision ran under (K11)",
              '.then(|| rtdb_history::erasure_time::legal_erase_by_bound(cut.system_time, legal_erasure_bound)),',
              ('.then(|| rtdb_history::erasure_time::legal_erase_by_bound(cut.system_time, rtdb_history::erasure_time::LEGAL_ERASURE_BOUND)),',)),
@@ -3659,8 +3679,8 @@ class ShellTests(unittest.TestCase):
             ("captured-erasure", "the shared encoded mask emits redacted for attachment matches",
              "EventMask::Redact => Some(EventOp::Redacted)", "EventMask::Redact => Some(EventOp::Delete)"),
             ("held-image-erasure", "K11 persists the shared operation using the held attachment selection",
-             "                        event.op = op;",
-             "                        event.op = if op == EventOp::Redacted { EventOp::Delete } else { op };"),
+             "event.redact(input.data_digest, page);",
+             "event.op = EventOp::Delete;"),
             ("captured-erasure", "redactions require their original position or origin and a nonempty slice",
              "((origin.is_none() && position.is_none()) || valid.is_empty())",
              "valid.is_empty()"),

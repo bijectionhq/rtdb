@@ -71,7 +71,6 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
             ErrorKind::ConflictPreparedQueryOutOfDate
         }
         Kind::Incorrect(IncorrectKind::KeyColumnChanged) => ErrorKind::IncorrectKeyColumnChanged,
-        Kind::Incorrect(IncorrectKind::UnidentifiedRedaction) => ErrorKind::IncorrectUnidentifiedRedaction,
         Kind::Incorrect(IncorrectKind::ReservedColumn) => ErrorKind::IncorrectReservedColumn,
         Kind::Incorrect(IncorrectKind::MemberIpv4) => ErrorKind::IncorrectMemberIpv4,
         Kind::Conflict(ConflictKind::RankedContinuationStale) => ErrorKind::ConflictRankedContinuationStale,
@@ -411,7 +410,6 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
             Kind::Conflict(ConflictKind::PreparedQueryOutOfDate)
         }
         ErrorKind::IncorrectKeyColumnChanged => Kind::Incorrect(IncorrectKind::KeyColumnChanged),
-        ErrorKind::IncorrectUnidentifiedRedaction => Kind::Incorrect(IncorrectKind::UnidentifiedRedaction),
         ErrorKind::IncorrectReservedColumn => Kind::Incorrect(IncorrectKind::ReservedColumn),
         ErrorKind::IncorrectMemberIpv4 => Kind::Incorrect(IncorrectKind::MemberIpv4),
         ErrorKind::ConflictRankedContinuationStale => Kind::Conflict(ConflictKind::RankedContinuationStale),
@@ -776,7 +774,6 @@ mod tests {
             (Kind::Conflict(ConflictKind::Expired), ErrorKind::ConflictExpired),
             (Kind::Conflict(ConflictKind::RowAbsent), ErrorKind::ConflictRowAbsent),
             (Kind::Incorrect(IncorrectKind::KeyColumnChanged), ErrorKind::IncorrectKeyColumnChanged),
-            (Kind::Incorrect(IncorrectKind::UnidentifiedRedaction), ErrorKind::IncorrectUnidentifiedRedaction),
             (Kind::Incorrect(IncorrectKind::ReservedColumn), ErrorKind::IncorrectReservedColumn),
             (Kind::Conflict(ConflictKind::LayoutGenerationStale), ErrorKind::ConflictLayoutGenerationStale),
             (Kind::Incorrect(IncorrectKind::MemberIpv4), ErrorKind::IncorrectMemberIpv4),

@@ -78,7 +78,7 @@
         "rust/crates/maintenance/src/merge.rs"
       ],
       "require": {
-        "the closed-unit predicate runs in every merge under a mask that closes a unit (X20)": "if let Some\\(mask\\) = &job\\.mask \\{\\s*let mut retained = 0;\\s*for row in 0\\.\\.events\\.len\\(\\) \\{\\s*let event = &mut events\\[row\\];\\s*let Some\\(op\\) = rtdb_fold_persisted::snapshot::masked_event_op\\(mask, &job\\.table, event\\.header\\(\\), \\|\\| \\{\\s*rtdb_fold_persisted::catalog::erasure_units_of\\(&job\\.table, event, &self\\.memory\\)\\s*\\}\\)\\? else \\{ continue \\};\\s*if op == EventOp::Redacted && event\\.header\\(\\)\\.position\\.is_none\\(\\) && event\\.origin\\(\\)\\.is_none\\(\\) \\{\\s*return Err\\(input\\.redaction_input\\.refusal\\(\\)\\);\\s*\\}\\s*event\\.op = op;\\s*events\\.swap\\(row, retained\\);\\s*retained \\+= 1;\\s*\\}\\s*events\\.truncate\\(retained\\);"
+        "the closed-unit predicate runs in every merge under a mask that closes a unit (X20)": "if let Some\\(mask\\) = &job\\.mask \\{\\s*let mut retained = 0;\\s*for row in 0\\.\\.events\\.len\\(\\) \\{\\s*let event = &mut events\\[row\\];\\s*let Some\\(op\\) = rtdb_fold_persisted::snapshot::masked_event_op\\(mask, &job\\.table, event\\.header\\(\\), \\|\\| \\{\\s*rtdb_fold_persisted::catalog::erasure_units_of\\(&job\\.table, event, &self\\.memory\\)\\s*\\}\\)\\? else \\{ continue \\};\\s*if op == EventOp::Redacted \\{\\s*event\\.redact\\(input\\.data_digest, page\\);\\s*\\} else \\{\\s*event\\.op = op;\\s*\\}\\s*events\\.swap\\(row, retained\\);\\s*retained \\+= 1;\\s*\\}\\s*events\\.truncate\\(retained\\);"
       }
     },
     {
@@ -183,9 +183,9 @@
         "rust/crates/maintenance/src/jobs/domain.rs"
       ],
       "require": {
-        "each database is evaluated against its own standing (K11)": "let database = standing_database\\(db_id, root, &catalog, self\\.head_codec\\)\\?;\\s*let witnessed = time\\.witnessed_lower\\(database\\)\\.await;[\\s\\S]*?\\(hits, Some\\(\\(database, registry\\.of\\(database\\), witnessed\\)\\)\\)",
-        "the throttle is judged by the earliest-deadline-first projection of the rewrites owed (K11)": "witnessed\\.map\\(\\|now\\| behind\\.evaluate\\(!blocked && hits\\.finish_within\\(now, policy\\)\\)\\)",
-        "only a reprioritized removal withholds the database's other jobs (K11)": "if behind\\.reprioritized\\(\\) && runnable\\.iter\\(\\)\\.any\\(\\|job\\| job\\.purge_deadline\\(\\)\\.is_some\\(\\)\\) \\{\\s*runnable\\.retain\\(\\|job\\| job\\.purge_deadline\\(\\)\\.is_some\\(\\)\\);[\\s\\S]*?runnable\\.into_iter\\(\\)\\s*\\.filter\\(\\|job\\| includes\\(job\\)\\)",
+        "each database is evaluated against its own standing (K11)": "let database = standing_database\\(db_id, root, catalog, self\\.head_codec\\)\\?;\\s*let behind = registry\\.of\\(database\\);\\s*let witnessed = time\\.witnessed_lower\\(database\\)\\.await;\\s*let hits = self\\.removal\\.purge\\.scan\\(catalog, erased, &self\\.store, &self\\.memory, witnessed\\)\\.await\\?;\\s*if evaluate && let Some\\(step\\) = judge_standing\\(&behind, &hits, witnessed, self\\.removal\\.purge\\.policy\\(\\)\\)",
+        "the throttle is judged by the earliest-deadline-first projection of the rewrites owed (K11)": "witnessed\\.map\\(\\|now\\| behind\\.evaluate\\(hits\\.finish_within\\(now, policy\\)\\)\\)",
+        "only a reprioritized removal withholds the database's other jobs (K11)": "Ok\\(\\(hits, behind\\.reprioritized\\(\\)\\)\\)[\\s\\S]*?let \\(hits, exclusive\\) = self\\.removal_standing\\(db_id, root, &catalog, &erased, evaluate\\)\\.await\\?;\\s*Ok\\(available_jobs_purging\\(&catalog, self\\.head_codec, Some\\(erased\\), root\\.compaction_horizon\\(\\), &hits, exclusive\\)\\.await\\?",
         "a planning round evaluates the removal once, and a pruning round never does (K11)": "self\\.plan_compactions\\(db_id,\\ root,\\ \\|job\\|\\ job\\.certifies_pruning,\\ false\\)\\.await"
       }
     },
@@ -236,7 +236,7 @@
         "rust/crates/maintenance/src/jobs/domain.rs"
       ],
       "require": {
-        "with no keeper witness every closed unit is due, and the window is judged on the same witness (K11, X20)": "\\.scan\\(&catalog, &erased, &self\\.store, &self\\.memory, witnessed\\)\\.await\\?;"
+        "with no keeper witness every closed unit is due, and the window is judged on the same witness (K11, X20)": "\\.scan\\(catalog, erased, &self\\.store, &self\\.memory, witnessed\\)\\.await\\?;"
       }
     },
     {
@@ -368,27 +368,28 @@
     },
     {
       "paths": [
-        "rust/crates/maintenance/src/jobs/domain.rs"
-      ],
-      "require": {
-        "a parked input is excluded while its due rewrite still counts toward the deadline": "parked\\.contains\\(&\\(db_id, root\\.owner\\(\\), \\*input\\)\\)[\\s\\S]*?blocked_due \\+= usize::from\\(job\\.purge_deadline\\(\\)\\.is_some\\(\\) \\|\\| hits\\.get\\(&input\\.name\\(\\)\\)\\.is_some\\(\\)\\);\\s*\\} else \\{\\s*runnable\\.push\\(job\\);[\\s\\S]*?judge_standing\\(&behind, &hits, witnessed, self\\.removal\\.purge\\.policy\\(\\), blocked_due != 0\\)",
-        "a witnessed deadline cannot project completion for a parked rewrite": "witnessed\\.map\\(\\|now\\| behind\\.evaluate\\(!blocked && hits\\.finish_within\\(now, policy\\)\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/maintenance/src/jobs/dispatch.rs"
-      ],
-      "require": {
-        "a worker refusal parks its exact input while other requests continue": "if let Some\\(input\\) = crate::job::RedactionInput::refused\\(&error\\) \\{\\s*self\\.jobs\\.park_redaction\\(Uuid::from_bytes\\(request\\.database_id\\), request\\.root, input, &error\\);\\s*refused\\.get_or_insert\\(error\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/maintenance/src/merge.rs"
       ],
       "require": {
-        "mixed-position history still refuses after checking legacy pages for closed redactions": "let include_positions = self\\.require_position_layout\\(job, &mut inputs, &tasks, cancellation\\)\\?;[\\s\\S]*?if !positioned \\|\\| inputs\\.iter\\(\\)\\.all\\(InputSegment::positioned\\) \\{ return Ok\\(positioned\\); \\}[\\s\\S]*?job\\.mask\\.as_ref\\(\\)\\.is_some_and\\(\\|mask\\| mask\\.has_closed_units\\(\\)\\)[\\s\\S]*?if !input\\.positioned\\(\\) \\{\\s*self\\.masked_page\\(job, input, page\\.page, path, &mut Vec::new\\(\\)\\)\\?;[\\s\\S]*?Err\\(crate::invalid\\(\\\"Positioned history cannot mix with unpositioned primary pages\\\"\\)\\)"
+        "mixed-position history refuses an incompatible merge layout": "let include_positions = inputs\\.iter\\(\\)\\.any\\(InputSegment::positioned\\);\\s*if include_positions && !inputs\\.iter\\(\\)\\.all\\(InputSegment::positioned\\) \\{\\s*return Err\\(crate::invalid\\(\"Positioned history cannot mix with unpositioned primary pages\"\\)\\);",
+        "a redaction origin uses the authenticated input digest and the original page": "let \\(data_object, metadata_object\\) = \\(input\\.data_object\\(\\), input\\.metadata_object\\(\\)\\);[\\s\\S]*?PrimaryData::cached\\(&self\\.store, &data_key, Some\\(&data_object\\),[\\s\\S]*?data_digest: data_object\\.sha256[\\s\\S]*?let batch = read_page\\(&mut input\\.data\\.reader, page, &self\\.memory\\)\\?;[\\s\\S]*?event\\.redact\\(input\\.data_digest, page\\);[\\s\\S]*?self\\.masked_page\\(job, input, page\\.page, path, &mut charges\\)\\?;",
+        "unpositioned outputs admit an origin column whenever compaction can redact": "self\\.redacted_leg \\|= masks_closed_units;\\s*self\\.include_origins \\|= masks_closed_units && !self\\.include_positions;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/event.rs"
+      ],
+      "require": {
+        "a redaction preserves existing identity and derives a legacy origin from the digest, page, and row": "pub fn redact\\(&mut self, data_digest: \\[u8; 32\\], page: usize\\) \\{\\s*if self\\.position\\.is_none\\(\\) && self\\.origin\\.is_none\\(\\) \\{\\s*use sha2::\\{Digest, Sha256\\};\\s*self\\.origin = Some\\(EventOrigin\\(Sha256::new\\(\\)\\s*\\.chain_update\\(b\"rtdb/legacy-redaction-origin/v1\"\\)\\s*\\.chain_update\\(data_digest\\)\\s*\\.chain_update\\(\\(page as u64\\)\\.to_be_bytes\\(\\)\\)\\s*\\.chain_update\\(\\(self\\.row as u64\\)\\.to_be_bytes\\(\\)\\)\\s*\\.finalize\\(\\)\\.into\\(\\)\\)\\);\\s*\\}\\s*self\\.op = EventOp::Redacted;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/maintenance/src/job.rs"
+      ],
+      "require": {
+        "the input digest comes from the data object named in the catalog descriptor": "let data_digest = descriptor\\.data\\.as_ref\\(\\)\\.and_then\\(\\|data\\| data\\.sha256\\.as_deref\\(\\)\\)\\.and_then\\(\\|bytes\\| bytes\\.try_into\\(\\)\\.ok\\(\\)\\)[\\s\\S]*?pub fn data_object\\(&self\\) -> ExpectedObject \\{\\s*ExpectedObject \\{ sha256: self\\.data_digest,"
       }
     }
   ]

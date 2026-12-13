@@ -81,7 +81,7 @@ struct InputSegment {
     data: PrimaryReader,
     cap: Option<ForkCap>,
     owned: Option<Arc<rtdb_value::cell::CellMask>>,
-    redaction_input: crate::job::RedactionInput,
+    data_digest: [u8; 32],
 }
 
 impl InputSegment {
@@ -157,11 +157,13 @@ struct OutputSchema {
 
 impl OutputSchema {
     fn with_unit_redaction(mut self, job: &CompactionJob) -> Self {
-        self.redacted_leg |= job.mask.as_ref().is_some_and(|mask| {
+        let masks_closed_units = job.mask.as_ref().is_some_and(|mask| {
             rtdb_fold_persisted::snapshot::unit_mask_columns(mask, &job.table).iter().any(|&column| {
                 self.put.as_ref().is_some_and(|fields| fields.contains_key(column))
             })
         });
+        self.redacted_leg |= masks_closed_units;
+        self.include_origins |= masks_closed_units && !self.include_positions;
         self
     }
 
@@ -585,16 +587,19 @@ impl SegmentCompactor {
                 metadata_size, &self.memory, retained_metadata, cancellation, None).await?);
             let data = data.read(&self.memory, cancellation, Ok)?;
             inputs.push(InputSegment {
-                key, data, cap: input.cap(), owned: input.trie().owned.clone(), redaction_input: input.redaction_input(),
+                key, data, cap: input.cap(), owned: input.trie().owned.clone(), data_digest: data_object.sha256,
             });
         }
         let include_origins = inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::event::EVENT_ORIGIN_FIELD).is_ok());
         if inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::event::ENTITY_KEY_FIELD).is_ok()) {
             return Err(crate::invalid("Compaction input carries the retired owned event layout"));
         }
+        let include_positions = inputs.iter().any(InputSegment::positioned);
+        if include_positions && !inputs.iter().all(InputSegment::positioned) {
+            return Err(crate::invalid("Positioned history cannot mix with unpositioned primary pages"));
+        }
         let tasks = planner::plan(&metadata, &job.part)?;
         drop(metadata);
-        let include_positions = self.require_position_layout(job, &mut inputs, &tasks, cancellation)?;
         let redacted_leg = inputs.iter().any(|input| {
             let schema = input.data.reader.schema();
             let Ok(op) = schema.field_with_name("op") else { return false };
@@ -644,27 +649,6 @@ impl SegmentCompactor {
         }
     }
 
-    fn require_position_layout(
-        &self, job: &CompactionJob, inputs: &mut [InputSegment], tasks: &[planner::Task], cancellation: &CancellationToken,
-    ) -> Result<bool> {
-        let positioned = inputs.iter().any(InputSegment::positioned);
-        if !positioned || inputs.iter().all(InputSegment::positioned) { return Ok(positioned); }
-        // A mixed layout still refuses. Identify a closed legacy assertion before returning the layout error.
-        if job.mask.as_ref().is_some_and(|mask| mask.has_closed_units()) {
-            for task in tasks {
-                let path = if job.part.len() > task.path.len() { &job.part } else { &task.path };
-                for page in &task.pages {
-                    if cancellation.is_cancelled() { return Err(crate::closed()); }
-                    let input = &mut inputs[page.segment];
-                    if !input.positioned() {
-                        self.masked_page(job, input, page.page, path, &mut Vec::new())?;
-                    }
-                }
-            }
-        }
-        Err(crate::invalid("Positioned history cannot mix with unpositioned primary pages"))
-    }
-
     fn masked_page(
         &self, job: &CompactionJob, input: &mut InputSegment, page: usize, path: &[u8],
         charges: &mut Vec<Arc<MemoryReservation>>,
@@ -696,10 +680,11 @@ impl SegmentCompactor {
                 let Some(op) = rtdb_fold_persisted::snapshot::masked_event_op(mask, &job.table, event.header(), || {
                     rtdb_fold_persisted::catalog::erasure_units_of(&job.table, event, &self.memory)
                 })? else { continue };
-                if op == EventOp::Redacted && event.header().position.is_none() && event.origin().is_none() {
-                    return Err(input.redaction_input.refusal());
+                if op == EventOp::Redacted {
+                    event.redact(input.data_digest, page);
+                } else {
+                    event.op = op;
                 }
-                event.op = op;
                 events.swap(row, retained);
                 retained += 1;
             }
@@ -949,11 +934,6 @@ mod tests {
     use rtdb_format::batch::build_event_batch;
     use rtdb_value::{id::Iid, time::Interval, value::Value};
 
-    fn redaction_input() -> crate::job::RedactionInput {
-        use rtdb_value::object::{ObjectName, ObjectSpace};
-        crate::job::RedactionInput::new(ObjectName { space: ObjectSpace::from_bytes([1; 32]), seq: 3 }, [3; 32])
-    }
-
     fn spill_region(limit: u64) -> Arc<SpillRegion> {
         SpillRegion::in_directory(&std::env::temp_dir(), limit).unwrap()
     }
@@ -1015,7 +995,7 @@ mod tests {
             (TableRef::new("public", "docs"), RecencyMode::Partition),
         ] {
             let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: ArrowFile::open(Arc::clone(&bytes), None)? };
-            let mut inputs = [InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, redaction_input: redaction_input() }];
+            let mut inputs = [InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [0; 32] }];
             let job = CompactionJob {
                 table, base: Version(4), inputs: Vec::new(), part: Vec::new(),
                 output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode,
@@ -1060,7 +1040,7 @@ mod tests {
         let schema = OutputSchema { put: None, iid_encoding: None, recency: false, include_origins: false,
             include_positions: rows.iter().any(|row| row.position.is_some()), redacted_leg: false };
         let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: ArrowFile::open(Arc::clone(&bytes), None)? };
-        let mut inputs = [InputSegment { data, key: TrieKey::l0(Version(3))?, cap, owned: None, redaction_input: redaction_input() }];
+        let mut inputs = [InputSegment { data, key: TrieKey::l0(Version(3))?, cap, owned: None, data_digest: [0; 32] }];
         let job = CompactionJob {
             table: TableRef::new("xt", "idempotency_receipts"), base: Version(4), inputs: Vec::new(), part: Vec::new(),
             output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
@@ -1082,62 +1062,6 @@ mod tests {
 
     /// The `_units` column of a typed table (`rtdb_typed::model::UNITS`), which this crate does not depend on.
     const UNITS_COLUMN: &str = "_units";
-
-    #[tokio::test]
-    async fn a_closed_legacy_assertion_refuses_its_input_before_publication() -> Result<()> {
-        use rtdb_fold_core::erasure::LineageErasures;
-        use rtdb_value::{coord::Version, error::{Anomaly, IncorrectKind}, position::TxId, time::EventPosition, unit_digest::UnitDigest};
-
-        let memory = MemoryBudget::new(8 << 20);
-        let compactor = SegmentCompactor::new(
-            rtdb_unit_store::memory::writer(),
-            Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())?),
-            Arc::clone(&memory), MergeConfig::default(),
-        )?;
-        let units = Value::list(vec![Value::Binary(b"closed".to_vec())]);
-        let fields = StructFields::from([(UNITS_COLUMN.into(), units.logical_type())]);
-        let event = StoredEvent {
-            position: None, origin: None, entity_key: None, iid: Iid::MIN, system_from: Timestamp(10),
-            commit_position: 0, valid_time: Interval::from_micros(20, 30)?, recency: None,
-            operation: StoredOperation::Put(StructFields::from([(UNITS_COLUMN.into(), units)])),
-        };
-        let batch = build_event_batch(std::slice::from_ref(&event), Some(fields.clone()), None)?;
-        let bytes: Arc<[u8]> = rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch))?.into();
-        let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: ArrowFile::open(bytes, None)? };
-        let input = redaction_input();
-        let mut inputs = [InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, redaction_input: input }];
-        let plan = MergePlan {
-            tasks: vec![planner::Task { path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0 }] }],
-            source_precedence: vec![0],
-        };
-        let mut mask = LineageErasures::default();
-        mask.close_units([UnitDigest::of(b"closed").0], Timestamp(40));
-        let job = CompactionJob {
-            table: TableRef::new("public", "docs"), base: Version(5), inputs: Vec::new(), part: Vec::new(),
-            output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
-            absorbs_erase: None, horizon: None, certifies_pruning: false, mask: Some(Arc::new(mask)), purge: Some(Timestamp(30)),
-        };
-        let schema = OutputSchema {
-            put: Some(Arc::new(fields.clone())), iid_encoding: None, recency: false,
-            include_origins: false, include_positions: false, redacted_leg: false,
-        }.with_unit_redaction(&job);
-        let initial = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema);
-        let refused = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, &CancellationToken::new())
-            .await.err().expect("the unidentified assertion refuses publication");
-        assert_eq!(refused.kind, Kind::Incorrect(IncorrectKind::UnidentifiedRedaction));
-        let carried: Anomaly = serde_json::from_slice(&serde_json::to_vec(&refused).unwrap()).unwrap();
-        assert_eq!(crate::job::RedactionInput::refused(&carried), Some(input));
-
-        let positioned = StoredEvent { position: Some(EventPosition { transaction: TxId(4), ordinal: 1 }), ..event };
-        let batch = build_event_batch(&[positioned], Some(fields), None)?;
-        let bytes: Arc<[u8]> = rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch))?.into();
-        let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: ArrowFile::open(bytes, None)? };
-        let [legacy] = inputs;
-        let mut mixed = [legacy, InputSegment { data, key: TrieKey::l0(Version(4))?, cap: None, owned: None, redaction_input: input }];
-        let refused = compactor.require_position_layout(&job, &mut mixed, &plan.tasks, &CancellationToken::new()).unwrap_err();
-        assert_eq!(crate::job::RedactionInput::refused(&refused), Some(input));
-        Ok(())
-    }
 
     #[tokio::test]
     async fn a_closed_unit_reads_as_erased_before_and_after_compaction() -> Result<()> {
@@ -1180,7 +1104,7 @@ mod tests {
         erased.close_units([UnitDigest::of(b"gone").0], Timestamp(100));
         let erased = Arc::new(erased);
         let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: ArrowFile::open(Arc::clone(&bytes), None)? };
-        let mut inputs = [InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, redaction_input: redaction_input() }];
+        let mut inputs = [InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [0; 32] }];
         let job = CompactionJob {
             table: TableRef::new("public", "docs"), base: Version(5), inputs: Vec::new(), part: Vec::new(),
             output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
@@ -1267,7 +1191,7 @@ mod tests {
         let input = crate::job::tests::input(1, rtdb_format::trie::FileClass::Current, None);
         assert!(input.admitted() < Version(5), "the input is tainted by the erase");
         let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: ArrowFile::open(Arc::clone(&bytes), None)? };
-        let mut inputs = [InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, redaction_input: redaction_input() }];
+        let mut inputs = [InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [0; 32] }];
         let job = CompactionJob {
             table, base: Version(5), inputs: vec![input], part: Vec::new(),
             output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,

@@ -6398,11 +6398,12 @@ Implementation only under owner items 31 and 33. The following commands and reca
   This replaces the retired certified follower redemption regression and checks that the same writer-issued held Count redeems at the writer and fails with the typed refusal at the follower.
 - Run the `held-across-owners` mutation controls during qualification.
   The full shell self-test and `dev/lint-vocabulary.sh` remain owed under the implementation-only rule.
-### Live D21B legacy redaction refusal
+### Live D21C legacy redaction liveness
 
-- Written and unrun: `cargo test --locked -p rtdb-maintenance a_closed_legacy_assertion_refuses_its_input_before_publication` covers the real pre-R70 input in a legacy-only and a mixed-position merge, and the carried typed refusal.
-- Written and unrun: `cargo test --locked -p rtdb-maintenance a_parked_erasure_rewrite_stays_in_the_deadline_report` and `cargo test --locked -p rtdb-wire every_decision_leaf_round_trips_on_its_own_error_kind`.
-- Qualify local and remote maintenance dispatch with a parked input and a separate runnable job in the same pass.
+- Written and unrun from `rust/`: `cargo test --locked -p rtdb-maintenance --lib a_legacy_redaction_is_rewritten_without_throttling_the_database`.
+  The fixture publishes a pre-position two-page input, checks two keeper-witnessed passes, installs the rewrite, checks that no physical rewrite remains due and verifies each redaction's digest/page/row origin in the published file.
+- Unrun from `rust/`: `cargo test --locked -p rtdb-maintenance --lib the_deadline_is_judged_on_the_time_the_keepers_witnessed`, `cargo test --locked -p rtdb-maintenance --lib a_closed_unit_reads_as_erased_before_and_after_compaction` and `cargo test --locked -p rtdb-wire every_decision_leaf_round_trips_on_its_own_error_kind`.
+- Owed at qualification: `dev/lint-vocabulary.sh` and the full `verification/rtdb/shell_gate.py --selftest`.
 
 ### Live D21B reserved attachment column
 

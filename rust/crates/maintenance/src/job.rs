@@ -33,10 +33,6 @@ pub struct CompactionInput {
 }
 
 impl CompactionInput {
-    pub(crate) fn redaction_input(&self) -> RedactionInput {
-        RedactionInput::new(self.meta.object.name, self.data_digest)
-    }
-
     fn from_file(file: &CatalogFile, fold: Option<&DbHead>) -> Result<Self> {
         Self::from_descriptor(&file.meta, &file.descriptor, (file.admitted, file.capped_at), fold)
             .map(|input| input.with_owned(file.serving_cells.clone()))
@@ -96,33 +92,6 @@ impl CompactionInput {
     /// The fork cap the merge reads this input under, if it is an ancestor's.
     pub fn cap(&self) -> Option<ForkCap> {
         self.cap
-    }
-}
-
-/// The immutable bytes refused by a masked rewrite, under their catalog name.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Deserialize, serde::Serialize)]
-pub(crate) struct RedactionInput { space: [u8; 32], seq: u64, digest: [u8; 32] }
-
-impl RedactionInput {
-    pub(crate) fn new(name: ObjectName, digest: [u8; 32]) -> Self {
-        Self { space: name.space.bytes(), seq: name.seq, digest }
-    }
-
-    pub(crate) fn name(self) -> ObjectName {
-        ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes(self.space), seq: self.seq }
-    }
-
-    pub(crate) fn refusal(self) -> Anomaly {
-        use rtdb_value::error::{IncorrectKind, Kind};
-        Anomaly::from_code(Kind::Incorrect(IncorrectKind::UnidentifiedRedaction).code(),
-            "The compaction input contains a closed assertion with no authenticated event identity")
-            .with_context("input", serde_json::json!(self))
-    }
-
-    pub(crate) fn refused(error: &Anomaly) -> Option<Self> {
-        use rtdb_value::error::{IncorrectKind, Kind};
-        if !error.is(&Kind::Incorrect(IncorrectKind::UnidentifiedRedaction)) { return None; }
-        serde_json::from_value(error.context.get("input")?.clone()).ok()
     }
 }
 

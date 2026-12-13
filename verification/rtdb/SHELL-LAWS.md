@@ -547,14 +547,14 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
 | A custody reader redeems a single-log record directly and refuses a placed manifest without seated writer custody. | NEW | `held-across-owners` binds database assembly, the recorded-body dispatch and the typed refusal before writer capture, with mutants for each. |
 | The attachment uses the writer handle's buffer pool for held-answer storage. | MOVED | `view-cache` binds the same token inputs and buffer residence through the new custody wiring and keeps its existing mutant. |
 
-## D21 post-review legacy redaction refusal
+## D21 L2 legacy redaction liveness
 
 | Law | Disposition | Binding |
 | --- | --- | --- |
-| Redaction keeps authenticated identity or refuses the source before encoding any replacement row. | NEW | `held-image-erasure` and `erasure-removal` bind the position and origin check inside the shared mask consumer. |
-| A definite worker refusal parks its exact source and its due rewrite remains in the keeper-witnessed deadline report. | NEW | `erasure-removal` binds dispatch and planning separately and checks that parked work cannot project timely completion. |
-| The deadline throttle evaluates each owner with the same keeper witness and retains erasure-first ordering. | MOVED | `erasure-removal` follows standing into the planner that also excludes parked work. |
-| Mixed-position layout still refuses, with the input-specific redaction refusal available before that layout decision. | NEW | `erasure-removal` binds the ordinary page mask for the selected legacy pages and retains the mixed-layout check. |
+| Closed-unit redaction carries an authenticated identity and the covered valid slice. | MOVED | `held-image-erasure` binds the shared mask consumer and `erasure-removal` binds preservation of existing identity, derivation from descriptor digest and original page and row, and output schema. Mutants omit coordinates, replace the digest, overwrite existing origins, or omit the origin column. |
+| An unidentified legacy redaction refuses before publication, and a definite worker refusal parks only that exact input and counts it as blocked work. | GONE BY DESIGN | The owner’s live-d21c L2′ ruling adopts SHARD’s content-derived origin from the authenticated input address. See [the compaction spec](../../spec/compaction.allium) and [the format record](../../dev/architecture/compaction.md). |
+| The deadline throttle evaluates each owner with the same keeper witness and retains erasure-first ordering. | MOVED | `erasure-removal` binds the owner's witness and standing, the projected completion of actual hits, and forwarding reprioritization to the erasure-first planner. Mutants force the projection or the planner's exclusive flag. |
+| Mixed-position layout refuses, with an input-specific redaction refusal before the layout decision. | MOVED / GONE BY DESIGN | `erasure-removal` keeps the incompatible layout check and its bypass mutant. The owner’s L2′ ruling retires the preliminary redaction refusal. |
 
 ## D21 post-review attachment column reservation
 

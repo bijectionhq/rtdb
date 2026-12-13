@@ -11,13 +11,13 @@ The catalog persists the resulting per-table horizon in its root and stops offer
 Collection still has to settle the superseded copies and the log.
 Ordinary compaction never picks an input admitted before the table's latest erase; erasure rewrites apply recorded erase masks and witness the latest erase.
 Reads, frozen flushes and compaction use one event mask for direct unit closures.
-The redaction retains the assertion's position or origin and its valid-time slice, and carries no put payload.
+The redaction retains any existing position or origin and its valid-time slice, and carries no put payload.
 Earlier compactions that wrote closed-unit puts as deletes already discarded the distinction between an erased assertion and an ordinary delete.
 The physical erasure planner evaluates deadlines and throttle standing from the keeper-witnessed lower bound for the catalog's owning database.
 The maintenance worker reads wall time only for the separate projection of live index preparation leases.
-A legacy closed assertion without a position or authenticated origin refuses the rewrite as `UnidentifiedRedaction` before publication.
-The maintenance planner parks those exact input bytes for that database and catalog owner and continues independent jobs.
-The retained file stays masked, and the keeper-witnessed deadline report treats a due parked rewrite as blocked until the input can be retired.
+Compaction rewrites a legacy closed assertion with neither position nor origin using a content-derived origin.
+The origin is stable across attempts over the same file and persists through later rewrites.
+The input remains subject to ordinary catalog admission and physical retirement, and deadline standing uses the projected completion of outstanding rewrites.
 Horizon rewrites drop versions fully superseded strictly before the safe time horizon, which stays at or below live pins and the history floor.
 An exact cut at the horizon can still see a version superseded later at the same time.
 The rewrite keeps erase markers until all older inputs have been rewritten.
@@ -32,7 +32,10 @@ Every output preserves query answers at all admitted bases (`CompactionPreserves
 ## Owner record for the private Redacted format cut
 
 The never-placed Arrow event validation changed in `acd189d5459d5be0bc0655a59c9dc5b7eb76e54f`.
-A redacted row requires a nonempty valid slice and its original position or authenticated origin.
+A redacted row requires a nonempty valid slice and a position or authenticated origin.
+The legacy redaction origin is SHA-256 over the ASCII domain `rtdb/legacy-redaction-origin/v1`, the descriptor's 32-byte input data SHA-256 and the zero-based input page and row ordinals as big-endian unsigned 64-bit integers.
+The rewrite writes the result in the existing nullable event-origin column.
+The retired `rtdb.error.v1.ErrorKind.ERROR_KIND_INCORRECT_UNIDENTIFIED_REDACTION` name and number 172 are reserved.
 A positioned redaction can omit the entity key and origin columns.
 Binaries from before the change reject files with those newly admitted redactions on follower reads, rollback, restore and worker reads.
 The E0 deployment record for this cut is zero users and a clean reinstall at cutover.
