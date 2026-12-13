@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/erasure/src/passes/erasure/content.rs"
+      ],
+      "require": {
+        "routed lookup inspects the exact matches through the selected metadata": "pub\\(super\\) async fn locate\\(&self, subjects: &ErasedSubjects\\) -> Result<ErasedPages> \\{\\s*self.pages\\(subjects, true\\).await\\s*\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/writer/src/flush_cut.rs"
       ],
       "require": {
@@ -40,9 +48,9 @@
         "rust/crates/erasure/src/passes/erasure/plan.rs"
       ],
       "require": {
-        "a filter negative skips exact data page lookup while a candidate still needs exact matching": "if !may_hold_unit_versions\\(table, file, erased, segments\\.closed_units\\)\\? \\{ return Ok\\(Some\\(BTreeSet::new\\(\\)\\)\\) \\}[\\s\\S]*?persisted::erased_pages_of\\(",
+        "a filter negative skips exact data page lookup while a candidate still needs exact matching": "if !may_hold_unit_versions\\(table, file, erased, segments\\.closed_units\\)\\? \\{ return Ok\\(Some\\(BTreeSet::new\\(\\)\\)\\) \\}[\\s\\S]*?content\\.locate\\(erased\\)\\.await\\?",
         "whole-row and derived model erases cannot be skipped by an attachment filter": "if closed_units\\.is_empty\\(\\) \\|\\| erased\\.of\\(table\\)\\.is_some\\(\\) \\|\\| !rtdb_typed::model::typed_table\\(&table\\.schema, &table\\.table\\) \\{\\s*return Ok\\(true\\);",
-        "retained forks reuse exact matches only for the same table and physical data view": "let Some\\(key\\) = data_key\\(file, &slug\\)\\? else \\{ return Ok\\(None\\) \\};\\s*let identity = \\(self\\.source, table\\.clone\\(\\), key\\);\\s*if let Some\\(pages\\) = segments\\.located\\.lock\\(\\)\\.unwrap_or_else\\(std::sync::PoisonError::into_inner\\)\\.get\\(&identity\\)\\.cloned\\(\\) \\{\\s*return Ok\\(Some\\(pages\\)\\);[\\s\\S]*?persisted::erased_pages_of\\([\\s\\S]*?\\.insert\\(identity, pages\\.clone\\(\\)\\);",
+        "retained forks reuse exact matches only for the same table and physical data view": "let Some\\(key\\) = data_key\\(file, &slug\\)\\? else \\{ return Ok\\(None\\) \\};\\s*let identity = \\(self\\.source, table\\.clone\\(\\), key\\);\\s*if let Some\\(pages\\) = segments\\.located\\.lock\\(\\)\\.unwrap_or_else\\(std::sync::PoisonError::into_inner\\)\\.get\\(&identity\\)\\.cloned\\(\\) \\{\\s*return Ok\\(Some\\(pages\\)\\);[\\s\\S]*?content\\.locate\\(erased\\)\\.await\\?[\\s\\S]*?\\.insert\\(identity, pages\\.clone\\(\\)\\);",
         "the catalog source line selects the authenticated common prefix": "fn bind\\(&self, line: SpaceId\\) -> Result<SourceCut> \\{\\s*let through = \\*self\\.through\\.get\\(&line\\)\\.ok_or_else\\(\\|\\| \\{\\s*super::corrupt\\(\"[^\"]+\"\\)\\s*\\}\\)\\?;\\s*Ok\\(SourceCut \\{ line, through \\}\\)\\s*\\}"
       }
     },

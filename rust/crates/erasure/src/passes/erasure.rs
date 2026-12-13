@@ -11,6 +11,7 @@
 //! stored, and every page no erase reached reads as stored for all of them.
 
 pub(crate) mod audit;
+mod content;
 pub(crate) mod patch;
 pub(crate) mod plan;
 mod repurge;

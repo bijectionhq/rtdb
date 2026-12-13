@@ -3317,6 +3317,8 @@ class ShellTests(unittest.TestCase):
     def test_segment_purge_matches_are_shared_by_view_and_keep_section_evidence(self):
         shell = "segment-unit-filter"
         for law, original, mutants in (
+            ("routed lookup inspects the exact matches through the selected metadata",
+             "self.pages(subjects, true).await", ("self.pages(subjects, false).await",)),
             ("retained forks reuse exact matches only for the same table and physical data view",
              "let identity = (self.source, table.clone(), key);",
              ("let identity = table.clone();", "let identity = (self.source, table.clone(), trie.base_key());", "let identity = (table.clone(), key);")),
@@ -31696,6 +31698,21 @@ class ShellTests(unittest.TestCase):
              "self.outstanding.values().all(BTreeSet::is_empty)", ("true",)),
         ):
             self.check_rejected_replacements("owner-page-mark", law, original, mutants)
+
+    def test_closed_content_reader_mutants(self):
+        for law, original, mutant in (
+            ("a metadata key loss triggers exact footer inspection and other failures propagate",
+             "self.pages(subjects, false).await", "self.pages(subjects, true).await"),
+            ("a metadata key loss triggers exact footer inspection and other failures propagate",
+             "Err(error) if error.is(&Kind::Fault(FaultKind::KeyLost))",
+             "Err(_)"),
+            ("the audit records the verdict and the examined pages of the exact selected view",
+             "held_pages + found.read + found.sealed_off", "held_pages + found.read"),
+            ("the planner delegates routed inspection while keeping view identity and checked physical ranges",
+             "let identity = (self.source, table.clone(), key);",
+             "let identity = (table.clone(), key);"),
+        ):
+            self.check_rejected_replacements("page-successors", law, original, (mutant,))
 
     def test_family_head_mutants(self):
         for law, original, mutant in (

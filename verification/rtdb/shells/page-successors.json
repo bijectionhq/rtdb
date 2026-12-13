@@ -2,6 +2,31 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/erasure/src/passes/erasure/content.rs"
+      ],
+      "require": {
+        "a metadata key loss triggers exact footer inspection and other failures propagate": "match self.locate\\(subjects\\).await \\{\\s*Err\\(error\\) if error.is\\(&Kind::Fault\\(FaultKind::KeyLost\\)\\) => self.pages\\(subjects, false\\).await,\\s*result => result,",
+        "the exact content reader keeps the selected trie, table and erase subjects": "erased_pages_of\\(\\s*self.buffers, self.memory, &CancellationToken::new\\(\\),\\s*self.slug, self.trie, subjects, self.table, routed,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/erasure/audit.rs"
+      ],
+      "require": {
+        "the audit records the verdict and the examined pages of the exact selected view": "let found = content.audit\\(&erased\\).await\\?;\\s*self.settle\\(name, !found.holding.is_empty\\(\\), held_pages \\+ found.read \\+ found.sealed_off\\).await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/erasure/plan.rs"
+      ],
+      "require": {
+        "the planner delegates routed inspection while keeping view identity and checked physical ranges": "let identity = \\(self.source, table.clone\\(\\), key\\);[\\s\\S]*?let found = content.locate\\(erased\\).await\\?;[\\s\\S]*?let pages = segments.storage.units\\(\\).header_of\\(key\\).await\\?.pages_covering\\(key, &ranges\\)\\?;"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/erasure/src/passes/erasure.rs"
       ],
       "require": {

@@ -11,11 +11,11 @@ use rtdb_fold_core::erasure::ErasedSubjects;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::cache::BufferPool;
 use {rtdb_budget::memory::MemoryBudget, rtdb_keys::names::UnitSeal, rtdb_value::{error::Result, id::TableRef}};
-use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{
     SUCCESSOR_CHAIN, condemned_by, corrupt, data_key, data_object, sealed_object,
+    content::FileContent,
     patch::read_metadata_patch,
     plan::{ErasePlan, Erased, Member, SourceCut, SourceCuts, in_subtree},
 };
@@ -154,22 +154,15 @@ impl<'a> ContentAudit<'a> {
         if let Some(known) = self.known(&name) { return Ok(known) }
         if !self.admit() { return Ok(Read::Unread) }
         let trie = CatalogTrie::published(file)?;
+        let content = FileContent::new(&self.buffers, &self.memory, slug, &trie, table);
         let held_pages = if held {
-            let found = rtdb_fold_persisted::persisted::held_versions_of(
-                &self.buffers, &self.memory, slug, &trie, table, self.closed_units,
-            ).await?;
+            let found = content.held_versions(self.closed_units).await?;
             if !found.versions.is_empty() {
                 return self.settle(name, true, found.pages).await;
             }
             found.pages
         } else { 0 };
-        let cancellation = CancellationToken::new();
-        let read = |routed| rtdb_fold_persisted::persisted::erased_pages_of(&self.buffers, &self.memory, &cancellation, slug, &trie,
-            &erased, table, routed);
-        let found = match read(true).await {
-            Err(error) if error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::KeyLost)) => read(false).await?,
-            found => found?,
-        };
+        let found = content.audit(&erased).await?;
         self.settle(name, !found.holding.is_empty(), held_pages + found.read + found.sealed_off).await
     }
 

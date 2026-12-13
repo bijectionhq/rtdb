@@ -1094,6 +1094,31 @@ async fn a_patched_files_metadata_is_punctured_whole_and_its_data_only_where_the
 }
 
 #[tokio::test]
+async fn the_audit_finds_erased_data_after_its_routing_metadata_is_punctured() {
+    use rtdb_unit_store::keyrings::{LeafPuncture, ObjectErasure};
+    use rtdb_value::error::{FaultKind, Kind};
+
+    let (cell, writer, data) = one_row_of_many_erased().await;
+    let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
+    let (_, subjects) = rtdb_fold_persisted::ledger::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
+    let catalog = writer.applied_head().await.unwrap().catalog().with_successors(Arc::new(rtdb_fold_persisted::catalog::NoSuccessors));
+    let descriptor = catalog.tries(&table()).await.unwrap().files()[0].descriptor.clone();
+    let slug = catalog.table_catalog().entry(&table()).unwrap().slug.clone();
+    let metadata = stored(descriptor.metadata.as_ref().unwrap());
+
+    let edit = ObjectErasure::puncture(metadata.key.clone(), metadata.seal, LeafPuncture::Whole);
+    cell.keyrings.erase(metadata.seal.ring(), &[edit]).await.unwrap();
+    assert!(opening_pages(&cell, &metadata).await.iter().all(|opens| !opens));
+    assert!(opening_pages(&cell, &data).await.iter().all(|opens| *opens));
+
+    let error = ErasePlan::over(&cell.erasure())
+        .erased_data_pages(&catalog, &table(), &descriptor, &subjects).await.unwrap_err();
+    assert!(error.is(&Kind::Fault(FaultKind::KeyLost)));
+    assert!(ErasureAudit::over(&cell.erasure())
+        .content_holds(&table(), &slug, &descriptor, &subjects).await.unwrap());
+}
+
+#[tokio::test]
 async fn only_the_issuers_scope_follows_the_successor() {
     use rtdb_unit_store::keyrings::KeyringRead;
     let (cell, _writer, data) = one_row_of_many_erased().await;

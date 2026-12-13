@@ -22,10 +22,9 @@ use {
 };
 #[cfg(test)]
 use rtdb_value::timestamp::Timestamp;
-use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{ErasureIncident, LineageSuccessors, data_key};
+use super::{ErasureIncident, LineageSuccessors, content::FileContent, data_key};
 use crate::ErasureStorage;
 use super::super::collection;
 
@@ -248,9 +247,8 @@ impl<'a> SegmentPages<'a> {
         &self, table: &TableRef, slug: &rtdb_format::table_keys::TableSlug, file: &publication::File, trie: &CatalogTrie,
     ) -> Result<Option<rtdb_fold_persisted::persisted::HeldVersions>> {
         if !may_hold_attachment_versions(table, file, self.closed_units)? { return Ok(None); }
-        let found = rtdb_fold_persisted::persisted::held_versions_of(
-            &self.buffers, &self.storage.options().memory, slug, trie, table, self.closed_units,
-        ).await?;
+        let content = FileContent::new(&self.buffers, &self.storage.options().memory, slug, trie, table);
+        let found = content.held_versions(self.closed_units).await?;
         Ok((!found.versions.is_empty()).then_some(found))
     }
 }
@@ -275,9 +273,8 @@ impl PageIndex for RootPages<'_, '_> {
             return Ok(Some(pages));
         }
         let trie = CatalogTrie::published(file)?;
-        let found = rtdb_fold_persisted::persisted::erased_pages_of(
-            &segments.buffers, &segments.storage.options().memory, &CancellationToken::new(), &slug, &trie, erased, table, true,
-        ).await?;
+        let content = FileContent::new(&segments.buffers, &segments.storage.options().memory, &slug, &trie, table);
+        let found = content.locate(erased).await?;
         let ranges: Vec<_> = found.holding.into_values().collect();
         let key = &identity.2;
         let pages = segments.storage.units().header_of(key).await?.pages_covering(key, &ranges)?;

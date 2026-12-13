@@ -412,3 +412,4 @@ The SWB1–SWB2 rows retire the staged helper and its checks.
 | Deployment | The model is written for E2 and E4. Existing strict D1, R97 and positional purge law bindings remain active until their owning cutovers. |
 
 | K11 staged family-head protocol | `family-head` binds witness-first reads, the scope and digest check, both preparations before the CAS, and recovery of the original journal revision. Controls remove the second preparation, take the selected digest from a region, skip digest verification, or substitute the live tip for the original winner. |
+| K11 exact view inspection | **MOVED** within `page-successors` to the shared file-content reader and both callers. Source scope and physical view still key routed matches, and the audit reads exact pages through the footer on metadata key loss. Controls remove the unrouted audit, treat every fault as puncture, drop examined pages from accounting, or lose source scope in the planner cache. |

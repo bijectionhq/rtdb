@@ -20,6 +20,9 @@ The typed hold judge validates the outer hold unit and exact generation attachme
 ## Retirement evidence
 
 The K11 walk includes every current registered fork-birth catalog until its database publishes its own replacement.
+The planner and audit share one passive file-content reader for exact version and attachment inspection.
+The audit can inspect pages from the data footer when the metadata key is gone.
+The planner retains its own routing prerequisite and view-specific cache.
 It reads the retained-root register before the open fork edges to catch roots transferred from the register to an edge.
 
 Hosted EraseStatus archives the first complete R53 receipt at the issuer's erase cut.

@@ -21,6 +21,9 @@
 -- A historical catalog pinned as fork birth evidence protects no unpublished parts of the parent.
 -- Section entries and retractions can reach a version independently of the segment's data.
 -- The content audit checks exact versions independently of the planning filter.
+-- The planner and audit share exact inspection for their selected physical file view and source-scoped subjects.
+-- If punctured routing metadata prevents an audit from routing the file, the audit reads its exact data pages using the footer.
+-- Other inspection failures propagate and supply no empty or clean result.
 -- A claimed rewrite pass that finds no work and loses no pages records a zero-work result under its claim.
 -- Successful swaps record landed work before the separate audit and recovery-region settlement can fail.
 -- Work counts alone supply no coverage or regional settlement evidence.
