@@ -1703,6 +1703,82 @@ async fn a_restored_ticket_replays_its_surviving_receipt_without_spending_a_turn
 }
 
 #[tokio::test]
+async fn publish_replays_a_retained_ticketed_decision_after_restore_and_grant_expiry() {
+    use std::num::NonZeroU64;
+    use crate::publication::PublicationAdmission;
+    use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+    use rtdb_typed::{
+        reservation::{AfterConflict, ChargingLimits, DecidingConflict, Footprint, StockLimit, Turn},
+        submit::SubmitGrant,
+    };
+    use rtdb_value::error::OutcomeEffect;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let stock = StockLimit { count: std::num::NonZeroU32::MIN, lease_micros: NonZeroU64::new(100_000).unwrap() };
+    writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(ChargingLimits { attempt_lease_micros: stock.lease_micros, stock }));
+    let head = writer.head();
+    let cut = head.cut();
+    let expiry = Timestamp(cut.system_time.0 + 100_000);
+    let conflict = AfterConflict::admitted(DecidingConflict {
+        database: cut.basis.database_id(), principal: PRINCIPAL, scope: [1; 32],
+        incarnation: head.meta.incarnation_at(cut.basis.position()), position: cut.basis.position(),
+        attempt: [5; 32], guard: 0,
+    }, vec![Footprint::Predicate(absent(b"k").predicate().unwrap().clone())]);
+    let ticket = writer.redeem_local_conflict(epoch, conflict, expiry).await.unwrap().ticket;
+    let turn = Turn { attempt: Some(ticket.clone()) };
+    let binding = writer.writes().adapter_writer().await.unwrap();
+    let admission = PublicationAdmission { writer: binding, grant: Some(SubmitGrant { expiry, erases: false }) };
+    let publication = |key| PublicationId { database: binding.db_log, principal: PRINCIPAL, key: vec![key; 16] };
+    let id = publication(81);
+    let key = PartKey { cell: PartCell::HOME, name: b"global".to_vec() };
+    let register = b"publish-once";
+    let part = Part::new(vec![], vec![adapter::Mutation::SetGlobal { key: register.to_vec(), value_digest: [8; 32] }], None).unwrap();
+    let staged = writer.stage_publication_part(admission, &id, key, None, part, 8192).await.unwrap();
+    let publish = async |writer: &mut WriterCore, id: &PublicationId, turn: Turn| {
+        writer.publish_publication_ordered(admission, id, staged.manifest, None, None,
+            DecisionVisibility::unrestricted(), turn, true, None, Default::default()).await
+    };
+    let original = publish(&mut writer, &id, turn.clone()).await.unwrap();
+    assert!(matches!(&original.adapter, Some(Evidence::Applied { .. })));
+    let undone = submission(&cell, &writer, 82, vec![], vec![put_value(b"k", b"undone")]);
+    submit(&mut writer, epoch, undone).await;
+    cell.reach(original.system_time.0 + 2_000);
+    writer.forks().restore_to(original.system_time, None).await.unwrap();
+
+    let head = writer.head();
+    let restored = head.cut();
+    let marker = head.meta.incarnation_at(restored.basis.position());
+    let book = head.meta.reservation_register().clone();
+    assert!(ticket.sequence() <= marker);
+    assert!(restored.system_time < expiry);
+    assert_eq!(head.meta.staging_root().charged_bytes(), 0);
+
+    let replayed = publish(&mut writer, &id, turn.clone()).await.unwrap();
+    assert!(replayed.replayed);
+    assert_eq!((replayed.basis, replayed.system_time, replayed.adapter.as_ref()),
+        (original.basis, original.system_time, original.adapter.as_ref()));
+    let vacant = publication(83);
+    let refused = publish(&mut writer, &vacant, turn.clone()).await.unwrap_err();
+    assert_eq!((refused.code, refused.effect()), (rtdb_tx::errors::RESERVATION_RESTORED, OutcomeEffect::MayHaveApplied));
+    assert_eq!(refused.context.get("restored-marker").and_then(|at| at.as_u64()), Some(marker));
+
+    cell.reach(expiry.0);
+    let replayed = publish(&mut writer, &id, turn).await.unwrap();
+    assert!(replayed.replayed);
+    assert_eq!((replayed.basis, replayed.system_time, replayed.adapter.as_ref()),
+        (original.basis, original.system_time, original.adapter.as_ref()));
+    let refused = publish(&mut writer, &vacant, Turn::default()).await.unwrap_err();
+    assert_eq!((refused.code, refused.effect()), (crate::errors::WORKLOAD_GRANT, OutcomeEffect::MayHaveApplied));
+    let head = writer.head();
+    assert_eq!(head.cut(), restored);
+    assert_eq!(head.meta.reservation_register(), &book);
+    assert_eq!(head.meta.staging_root().charged_bytes(), 0);
+    assert_eq!(head.meta.named_generation(register, restored.basis.version()), Some(original.basis.version()));
+}
+
+#[tokio::test]
 async fn a_missing_receipt_with_a_predecessor_ticket_leaves_prior_use_unknown() {
     use rtdb_typed::reservation::{Succession, Ticket, Turn};
     use rtdb_value::error::OutcomeEffect;

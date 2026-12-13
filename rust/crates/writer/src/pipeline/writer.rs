@@ -2734,14 +2734,14 @@ mod waiting_tests {
             attempt: Some(Ticket::new(basis.database_id(), issued.ticket.sequence() + 9, issued.lapse)),
         };
         let refused = writer.publish_publication_ordered(
-            admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted(), unknown, None, Default::default(),
+            admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted(), unknown, false, None, Default::default(),
         ).await.unwrap_err();
         assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_INVALID, "the book holds no live turn for the ticket");
         assert_eq!(writer.head().meta.staging_root().charged_bytes(), held, "a refused publication settles nothing");
 
         let own = Turn { attempt: Some(issued.ticket.clone()) };
         let receipt = writer.publish_publication_ordered(
-            admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted(), own, None, Default::default(),
+            admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted(), own, false, None, Default::default(),
         ).await.unwrap();
         assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
         assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
@@ -2982,9 +2982,14 @@ mod waiting_tests {
         let publish = |admission| handle.publish_publication(admission, id.clone(), staged.manifest,
             None, None, DecisionVisibility::unrestricted(), SubmitSeal::ReceiptOnly);
         assert_eq!(handle.abandon_publication(stale, id.clone(), staged.manifest).await.unwrap_err().code, crate::errors::FENCED);
-        assert_eq!(publish(stale).await.unwrap_err().code, crate::errors::FENCED);
-        assert!(matches!(publish(admission).await.unwrap().0.adapter, Some(Evidence::Applied { .. })));
-        assert_eq!(publish(stale).await.unwrap_err().code, crate::errors::FENCED);
+        let refused = publish(stale).await.unwrap_err();
+        assert_eq!(refused.code, crate::errors::FENCED);
+        assert!(refused.prior_use_unknown());
+        let original = publish(admission).await.unwrap().0;
+        assert!(matches!(original.adapter, Some(Evidence::Applied { .. })));
+        let replayed = publish(stale).await.unwrap().0;
+        assert!(replayed.replayed);
+        assert_eq!(replayed.basis, original.basis);
     }
 
     #[tokio::test]

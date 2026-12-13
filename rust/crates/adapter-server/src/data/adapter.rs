@@ -57,7 +57,7 @@ mod publication;
 mod change_feed;
 pub(crate) use change_feed::FeedPort;
 use change_feed::AttachedChanges;
-pub(super) use publication::{PublicationTarget, target as publication_target};
+pub(super) use publication::{PublicationTarget, publish_indeterminate, target as publication_target};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WriterPurpose {

@@ -73,7 +73,7 @@
         "rust/crates/writer/src/pipeline/writer/publication.rs"
       ],
       "require": {
-        "a hosted Publish answers its terminal receipt before fresh ticket admission": "(?s)let order = self\\.begin_publication\\(admission, id\\)\\.await\\?;(?:(?!self\\.require_keyed_turn)[\\s\\S])*?state\\.retry_publication\\(reads, &key, intent\\).*?if let Some\\(receipt\\) = retry \\{.*?return Ok\\(receipt\\);\\s*\\}\\s*self\\.require_keyed_turn\\(&turn\\)\\?;",
+        "a hosted Publish answers its terminal receipt before fresh ticket admission": "(?s)self\\.refresh_publication\\(admission, id\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;(?:(?!self\\.require_keyed_turn).)*?state\\.retry_publication\\(reads, &key, intent\\).*?if let Some\\(receipt\\) = retry \\{.*?return Ok\\(receipt\\);\\s*\\}\\s*let order = self\\.require_publication_order\\(admission\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*if require_turn_support \\{\\s*self\\.require_dedicated_turn\\(\\)\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*\\}\\s*self\\.require_keyed_turn\\(&turn\\)\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;",
         "the local order compares the candidate before taking the grant and discards a deferred candidate": "(?s)let allowed = order_local_candidate\\(pipeline, position, check, &reads, &head, buffers\\)\\.await;\\s*if let Err\\(error\\) = allowed \\{\\s*pipeline\\.discard_unpublished_from\\(position\\);\\s*return Err\\(error\\);\\s*\\}\\s*\\}\\s*admission\\.hold_staged",
         "a deferred hosted submission orders again after progress or the blocking lapse": "(?s)loop \\{\\s*let mut applied = self\\.watch_applied\\(\\);.*?Err\\(error\\) if error\\.code == rtdb_tx::errors::RESERVATION_DEFERRED.*?until\\.saturating_sub\\(self\\.wall\\.now\\(\\)\\.as_micros\\(\\)\\).*?tokio::select! \\{\\s*result = applied\\.local_changed\\(\\) => result\\?,\\s*\\(\\) = self\\.monotonic\\.sleep\\(std::time::Duration::from_micros\\(micros\\)\\)"
       }
@@ -110,7 +110,7 @@
         "rust/crates/adapter-server/src/data/adapter/publication.rs"
       ],
       "require": {
-        "a hosted Publish orders under exactly its decoded dedicated ticket (SHARD-v2 R40)": "let turn = crate::protocol::dedicated_turn\\(request\\.dedicated_turn\\.as_ref\\(\\)\\)\\s*\\.map_err\\(\\|reason\\| refusal\\(Verb::Publish, reason, false\\)\\)\\?;[\\s\\S]+?adapter_publish\\([\\s\\S]+?id, manifest, terminal\\.as_ref\\(\\), within, visibility, seal, turn, custody_edep,"
+        "a hosted Publish orders under exactly its decoded dedicated ticket (SHARD-v2 R40)": "let turn = crate::protocol::dedicated_turn\\(request\\.dedicated_turn\\.as_ref\\(\\)\\)\\s*\\.map_err\\(publish_refusal\\)\\?;[\\s\\S]+?adapter_publish\\([\\s\\S]+?id, manifest, terminal\\.as_ref\\(\\), within, visibility, seal, turn, require_turn_support, custody_edep,"
       }
     },
     {
@@ -118,7 +118,7 @@
         "rust/crates/database/src/adapter.rs"
       ],
       "require": {
-        "the database adapter passes a Publish's turn to the writer (SHARD-v2 R40)": "self\\.writes\\.publish_publication_with_edep\\(admission, id, manifest, terminal\\.cloned\\(\\), within, visibility, seal, turn, custody_edep, descendant_reader\\)\\.await\\?"
+        "the database adapter passes a Publish's turn to the writer (SHARD-v2 R40)": "self\\.writes\\.publish_publication_with_edep\\(admission, id, manifest, terminal\\.cloned\\(\\), within, visibility, seal, turn, require_turn_support, custody_edep, descendant_reader\\)\\.await\\?"
       }
     },
     {
@@ -126,8 +126,8 @@
         "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {
-        "the writer queues a Publish with its turn and orders it again after a deferral (SHARD-v2 R40)": "loop\\s+\\{\\s+let\\s+mut\\s+applied\\s+=\\s+self\\.watch_applied\\(\\);\\s+let\\s+result\\s+=\\s+self\\.call_after_cut\\(\\|reply\\|\\s+AfterCutControl::PublishParts\\s+\\{\\s+admission,\\s+id:\\s+id\\.clone\\(\\),\\s+manifest,\\s+tail:\\s+tail\\.clone\\(\\),\\s+within,\\s+visibility:\\s+visibility\\.clone\\(\\),\\s+seal,\\s+turn:\\s+turn\\.clone\\(\\),\\s+custody_edep:\\s+custody_edep,\\s+adoption:\\s+probes\\.evidence\\(\\),\\s+reply,\\s+\\}\\)\\.await;\\s+match\\s+result\\s+\\{\\s+Err\\(error\\)\\s+if\\s+error\\.code\\s+==\\s+rtdb_tx::errors::BINDING_REPLAN\\s+=>\\s+\\{\\s+self\\.wait_to_rejudge_binding\\(\\&mut\\s+applied,\\s+\\&mut\\s+binding_deadline,\\s+binding_end\\)\\.await\\?;\\s+\\}\\s+Err\\(error\\)\\s+if\\s+error\\.code\\s+==\\s+rtdb_tx::errors::RESERVATION_DEFERRED\\s+=>\\s+\\{",
-        "the writer decides a Publish under the turn it queued (SHARD-v2 R40)": "let\\s+receipt\\s+=\\s+db\\.publish_publication_ordered\\(admission,\\s+\\&id,\\s+manifest,\\s+tail\\.as_ref\\(\\),\\s+within,\\s+visibility,\\s+turn,\\s+custody_edep,\\s+adoption\\)\\.await\\?;"
+        "the writer queues a Publish with its turn and orders it again after a deferral (SHARD-v2 R40)": "loop\\s+\\{\\s+let\\s+mut\\s+applied\\s+=\\s+self\\.watch_applied\\(\\);\\s+let\\s+result\\s+=\\s+self\\.call_after_cut\\(\\|reply\\|\\s+AfterCutControl::PublishParts\\s+\\{\\s+admission,\\s+id:\\s+id\\.clone\\(\\),\\s+manifest,\\s+tail:\\s+tail\\.clone\\(\\),\\s+within,\\s+visibility:\\s+visibility\\.clone\\(\\),\\s+seal,\\s+turn:\\s+turn\\.clone\\(\\),\\s+require_turn_support,\\s+custody_edep:\\s+custody_edep,\\s+adoption:\\s+probes\\.evidence\\(\\),\\s+reply,\\s+\\}\\)\\.await;\\s+match\\s+result\\s+\\{\\s+Err\\(error\\)\\s+if\\s+error\\.code\\s+==\\s+rtdb_tx::errors::BINDING_REPLAN\\s+=>\\s+\\{\\s+self\\.wait_to_rejudge_binding\\(\\&mut\\s+applied,\\s+\\&mut\\s+binding_deadline,\\s+binding_end\\)\\.await\\?;\\s+\\}\\s+Err\\(error\\)\\s+if\\s+error\\.code\\s+==\\s+rtdb_tx::errors::RESERVATION_DEFERRED\\s+=>\\s+\\{",
+        "the writer decides a Publish under the turn it queued (SHARD-v2 R40)": "let\\s+receipt\\s+=\\s+db\\.publish_publication_ordered\\(admission,\\s+\\&id,\\s+manifest,\\s+tail\\.as_ref\\(\\),\\s+within,\\s+visibility,\\s+turn,\\s+require_turn_support,\\s+custody_edep,\\s+adoption\\)\\.await\\?;"
       }
     },
     {
@@ -640,7 +640,7 @@
         "rust/crates/adapter-server/src/data/adapter/publication.rs"
       ],
       "require": {
-        "Publish requires dedicated authority for either a ticket or a grant request before ordering (P11)": "if turn\\.attempt\\.is_some\\(\\) \\|\\| reserve_dedicated_turn_before\\.is_some\\(\\) \\{\\s*self\\.attachment\\(\\)\\.require_dedicated_turn\\(writer\\.epoch\\.0, &self\\.cancellation\\)\\s*\\.await\\.map_err\\(\\|error\\| writer_refusal\\(Verb::Publish, error\\)\\)\\?;\\s*\\}[\\s\\S]+?\\.adapter_publish\\("
+        "Publish forwards the dedicated authority requirement for either a ticket or a grant request (P11)": "let require_turn_support = turn\\.attempt\\.is_some\\(\\) \\|\\| reserve_dedicated_turn_before\\.is_some\\(\\);[\\s\\S]+?\\.adapter_publish\\([\\s\\S]+?visibility, seal, turn, require_turn_support, custody_edep,"
       }
     },
     {

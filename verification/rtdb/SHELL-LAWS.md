@@ -391,3 +391,13 @@ The SWB1–SWB2 rows retire the staged helper and its checks.
 | Authorized deadline frontier | `pending-dues-scope` rejects collecting fired or suspended dues before row visibility, using an address outside the disclosed page as the watermark, binding to a raw data position in place of its mask, and signing traversal rows. |
 | Opaque continuation and watermark | `history-evidence-requests` and `pending-dues-scope` require authenticated opening against the admitted selection, cell, pool and capture. The targeted mutations reject plaintext decode and plaintext emission. |
 | R83 maximal paging addresses | `resumable-tokens` includes the authenticated envelope and its discriminator in both ingress ceilings. Its mutations reject a short limit and omitted envelope overhead. |
+
+## Publish receipt precedence
+
+| Law | Disposition | Binding |
+| --- | --- | --- |
+| Publish must pass its fresh writer binding before reading its receipt | **GONE BY DESIGN** | pc-d11 F1 permits only identity and serving prerequisites before classification. |
+| R60 Publish receipt replay before fresh order | **MOVED** | staged-publication and reservation-order require replay after accepted-prefix refresh and before scope, grant, epoch and turn checks. The controls reject promoting fresh gates above the lookup and dropping the indeterminate effect. |
+| P11 support for a ticket or a conflict grant request | **MOVED** | reservation-order binds both request forms to the queued turn requirement. staged-publication requires the mounted-policy check on the vacant path. |
+| Hosted scope and terminal part admission | **MOVED** | staged-publication binds the requested epoch to fresh order, the current serving scope to disclosure, and the bounded terminal part to both verbs. |
+| R56 K7 and K8 masking before acknowledgement | **MOVED** | staged-sharded requires the same masking work for first settlement and replay through the indeterminate error projection. |

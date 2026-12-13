@@ -113,8 +113,9 @@ rule ReleaseAbandonedPublication {
 -- The actor accepts Stage, Publish and Abandon between append groups after any earlier flush cut completes.
 -- Stage growth is charged under the deployment's database staging stock at the ordered writer.
 -- An ingress call cannot choose the database's staging-stock ceiling.
--- It checks the admitted database and seated writer epoch before opening the directory or consulting a terminal receipt.
--- A scoped grant must still be live when a queued operation reaches the writer.
+-- Stage and Abandon check the admitted database, seated writer epoch and any scoped grant before opening the directory or consulting their terminal evidence.
+-- Publish authenticates the key's database on the refreshed serving prefix before classifying a retained receipt.
+-- Only a vacant Publish receipt permits fresh checks of scope, grant expiry, bound epoch and dedicated-turn support.
 -- Stage and Abandon recheck the same admission at root installation after their page I/O.
 -- Reading a manifest authenticates each part body before the writer can form the joint decision.
 -- A stage can carry a keeper-time lease with a deadline at most thirty seconds from admission.
@@ -134,7 +135,9 @@ rule ReleaseAbandonedPublication {
 -- An accepted publication folds its staging release and receipt in the same transaction as its selected row effects.
 -- An accepted publication with no row effects still records a receipt and releases its staged charge at the assigned version.
 -- A completed publication key cannot acquire new staged parts while its receipt is retained.
--- A retry of Publish compares the receipt before opening the staging directory.
+-- A retry of Publish compares the receipt before opening the staging directory or checking its fresh order.
+-- Current serving and disclosure authority cover a retained answer.
+-- A stale order after a miss or a gate that blocks classification or disclosure returns its typed reason with key-relative MAY_HAVE_APPLIED.
 -- Abandon installs a receipt for its manifest in the same control edit that releases the parts and their charge.
 -- A retained Abandon receipt answers an exact retry with the released byte count and precludes reuse of its key.
 -- Each later staging edit can prune a bounded page of Abandon receipts whose expiry has passed under witnessed time.
@@ -170,7 +173,8 @@ use "./read.allium" as read
 -- Within the same incarnation a recorded retry returns its original receipt even after its turn has ended or lapsed.
 -- Embedded retries check the authenticated request fingerprint with its erasure dependency stamp before reservation admission.
 -- A single-log restore ends earlier turns and releases their stock at the restore marker.
--- The single-log writer refuses a prior incarnation's ticket with ReservationRestored, of the CutUndone kind and naming the restore marker, before looking up an attempt's receipt (SHARD-v2 R60).
+-- The single-log writer replays a surviving comparable receipt before checking a prior incarnation's ticket (SHARD-v2 R60).
+-- On a receipt miss the old ticket receives ReservationRestored, of the CutUndone kind and naming the restore marker, with key-relative MAY_HAVE_APPLIED.
 -- The single-log writer refuses a prior incarnation's deciding conflict with ReservationRestored before replaying any grant, and a conflict of the restored incarnation redeems fresh above the marker.
 -- A placed database's restore lapses every live turn at its own record and fences every sequence issued before it, so every owner and every home that takes over refuses a pre-restore ticket with ReservationRestored and issues above the fence.
 -- A successor database refuses a ticket or conflict of the database it succeeded with ReservationSucceeded, naming itself and the cut it was born at.

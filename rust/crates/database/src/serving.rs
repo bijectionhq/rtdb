@@ -1463,13 +1463,13 @@ impl HostedDatabase {
         id: rtdb_tx::publication::PublicationId,
         manifest: rtdb_value::hash::Digest, terminal: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed::submit::HistoryWindow>,
         visibility: rtdb_value::labels::DecisionVisibility, seal: rtdb_typed::submit::SubmitSeal,
-        turn: rtdb_typed::reservation::Turn, custody_edep: Option<u64>,
+        turn: rtdb_typed::reservation::Turn, require_turn_support: bool, custody_edep: Option<u64>,
         descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
         cancellation: &CancellationToken,
     ) -> Result<(rtdb_typed::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         let admission = rtdb_writer::publication::PublicationAdmission { writer, grant };
         self.serve(async {
-            cancellation.run_until_cancelled(self.handle.publish_publication(admission, id, manifest, terminal, within, visibility, seal, turn, custody_edep, descendant_reader))
+            cancellation.run_until_cancelled(self.handle.publish_publication(admission, id, manifest, terminal, within, visibility, seal, turn, require_turn_support, custody_edep, descendant_reader))
                 .await.ok_or_else(interrupted)?
         }).await
     }

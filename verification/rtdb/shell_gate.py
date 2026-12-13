@@ -11621,10 +11621,10 @@ class ShellTests(unittest.TestCase):
             ("a Publish that erases by unit discards, in each owner's settlement, every other staged part carrying a unit it closes (SHARD-v2 R56 K6)",
              "if !closed.is_empty() {\n            for (shard, holding) in holdings {", ("if false {\n            for (shard, holding) in holdings {",)),
             ("a sharded Publish that erased by unit, and its retry, answer only once the masking mark passed its erase (SHARD-v2 R56 K7, K8)",
-             "                crate::publication::PublicationAnswer::Published(receipt) if receipt.erasure.is_some() => {\n                    self.plane().ledger_erase(self, receipt).await\n                }\n",
+             "                crate::publication::PublicationAnswer::Published(receipt) if receipt.erasure.is_some() => {\n                    self.plane().ledger_erase(self, receipt).await.map_err(Anomaly::with_prior_use_unknown)\n                }\n",
              ("",)),
             ("a sharded Publish that erased by unit, and its retry, answer only once the masking mark passed its erase (SHARD-v2 R56 K7, K8)",
-             "            if self.is_sharded() && receipt.erasure.is_some() {\n                return self.plane().ledger_erase(self, receipt).await;\n            }\n",
+             "            if self.is_sharded() && receipt.erasure.is_some() {\n                return self.plane().ledger_erase(self, receipt).await.map_err(Anomaly::with_prior_use_unknown);\n            }\n",
              ("",)),
             ("a Publish's scoped erase names the units of both arms (SHARD-v2 R56 §5.1)",
              "let arms = submit.ops.iter().chain(submit.alternative.iter().flat_map(|alternative| alternative.on_false.iter()));",
@@ -16787,6 +16787,32 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("staged-publication", law, original, (replacement,))
 
+    def test_publish_classifies_the_receipt_before_fresh_admission(self):
+        refresh = "self.refresh_publication(admission, id).await.map_err(Anomaly::with_prior_use_unknown)?;"
+        for gate in (
+            "self.begin_publication(admission, id).await?;",
+            "self.require_publication_order(admission).await?;",
+            "self.require_current_turn(&turn)?;",
+            "self.require_dedicated_turn()?;",
+        ):
+            self.check_forbidden_replacements(
+                "staged-publication", "fresh publication admission cannot precede receipt lookup",
+                refresh, (refresh + "\n        " + gate,),
+            )
+        self.check_rejected_replacements(
+            "staged-publication", "Publish classifies the key on its refreshed serving database before checking fresh order",
+            "self.require_publication_order(admission).await.map_err(Anomaly::with_prior_use_unknown)?;",
+            ("self.require_publication_order(admission).await?;",),
+        )
+        self.check_rejected_replacements(
+            "staged-publication", "paged Publish routes by the serving writer and preserves early typed failures",
+            "self.writer(&admitted, &target.name, None, Right::Write, WriterPurpose::Serving).await.map_err(publish_indeterminate)?",
+            (
+                "self.writer(&admitted, &target.name, target.writer_epoch, Right::Write, WriterPurpose::Serving).await.map_err(publish_indeterminate)?",
+                "self.writer(&admitted, &target.name, None, Right::Write, WriterPurpose::Serving).await?",
+            ),
+        )
+
     def test_publication_replay_binds_the_manifest_and_fence_premises(self):
         condition = (
             "|| ((manifest.is_some() || !adapter.fences.is_empty()\n"
@@ -16841,7 +16867,7 @@ class ShellTests(unittest.TestCase):
              "Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => return Err(error),\n"
              "                result => return result,"),
             ("paged Publish waits for the same ordered judgement as unary Publish before emitting any pages",
-             "let reply = self.publish_parts(target, request).await?;", "let reply = self.publish_parts_without_ordering(target, request).await?;"),
+             "let reply = self.publish_parts(target, request, verifier).await?;", "let reply = self.publish_parts_without_ordering(target, request, verifier).await?;"),
         ):
             self.check_rejected_replacements("staged-publication", law, original, (mutant,))
 
@@ -16958,27 +16984,29 @@ class ShellTests(unittest.TestCase):
              "&& !alternative.on_false.is_empty()", ""),
             ("only a staged false arm may omit its condition while keeping its mutation charge",
              "mutations(&alternative.on_false, &mut budget)?;", ""),
-            ("hosted Publish requires a current writer scope for the staged guards",
-             "fields::require(target.writer_epoch.is_some(),", "fields::require(true,"),
-            ("hosted Publish requires a current writer scope for the staged guards",
-             "if target.writer_epoch.is_some_and(|epoch| epoch != binding.epoch.0) {", "if false {"),
+            ("hosted Publish names the requested epoch for ordering and checks the serving epoch for disclosure",
+             "AdapterWriter { db_log: writer.db_log, epoch }, submit_grant(&self.principal)",
+             "AdapterWriter { db_log: writer.db_log, epoch: writer.epoch.0 }, submit_grant(&self.principal)"),
+            ("hosted Publish names the requested epoch for ordering and checks the serving epoch for disclosure",
+             "self.publish_scope(writer.epoch.0).await?;\n        self.check_reader_authority().await.map_err(publish_refusal)?;",
+             "self.check_reader_authority().await.map_err(publish_refusal)?;"),
             ("hosted Publish bounds and admits the terminal part before queueing it with the manifest",
-             "lower_part(Verb::Publish, &target, part, wire_bytes)?", "lower_part(Verb::Publish, &target, part, 0)?"),
+             "lower_part(Verb::Publish, &target, part, wire_bytes)", "lower_part(Verb::Publish, &target, part, 0)"),
             ("hosted Publish bounds and admits the terminal part before queueing it with the manifest",
              "id, manifest, terminal.as_ref(), within", "id, manifest, None, within"),
             ("hosted Publish forwards the admitted terminal part unchanged to the writer",
-             "self.writes.publish_publication_with_edep(admission, id, manifest, terminal.cloned(), within, visibility, seal, turn, custody_edep, descendant_reader)",
-             "self.writes.publish_publication_with_edep(admission, id, manifest, None, within, visibility, seal, turn, custody_edep, descendant_reader)"),
+             "self.writes.publish_publication_with_edep(admission, id, manifest, terminal.cloned(), within, visibility, seal, turn, require_turn_support, custody_edep, descendant_reader)",
+             "self.writes.publish_publication_with_edep(admission, id, manifest, None, within, visibility, seal, turn, require_turn_support, custody_edep, descendant_reader)"),
             ("hosted Publish forwards the admitted terminal part unchanged through the serving attachment",
-             "self.handle.publish_publication(admission, id, manifest, terminal, within, visibility, seal, turn, custody_edep, descendant_reader)",
-             "self.handle.publish_publication(admission, id, manifest, None, within, visibility, seal, turn, custody_edep, descendant_reader)"),
+             "self.handle.publish_publication(admission, id, manifest, terminal, within, visibility, seal, turn, require_turn_support, custody_edep, descendant_reader)",
+             "self.handle.publish_publication(admission, id, manifest, None, within, visibility, seal, turn, require_turn_support, custody_edep, descendant_reader)"),
             ("the retained Publish intent distinguishes an absent terminal part and commits the exact body",
              "digest.update([u8::from(tail.is_some())]);", "digest.update([0]);"),
             ("the retained Publish intent distinguishes an absent terminal part and commits the exact body",
              "digest.update(StagingPartRef::digest_body(&tail.encode()));", "digest.update([0; 32]);"),
-            ("Publish checks the binding before consulting the terminal receipt",
-             "let order = self.begin_publication(admission, id).await?;\n        let key = receipt_key(&id.principal, &id.key);",
-             "let order = TransactionOrder::Local;\n        let key = receipt_key(&id.principal, &id.key);"),
+            ("Publish classifies the key on its refreshed serving database before checking fresh order",
+             "let order = self.require_publication_order(admission).await.map_err(Anomaly::with_prior_use_unknown)?;",
+             "let order = self.require_publication_order(admission).await?;"),
             ("queued publication checks both the bound epoch and grant expiry",
              "                self.require_grant_unexpired(expiry)?;\n", ""),
             ("queued publication checks both the bound epoch and grant expiry",
@@ -27554,7 +27582,7 @@ class ShellTests(unittest.TestCase):
             ("a hosted Submit compares its retained receipt before fresh ticket admission",
              "self.database.require_keyed_turn(turn)?;", ""),
             ("a hosted Publish answers its terminal receipt before fresh ticket admission",
-             "self.require_keyed_turn(&turn)?;", ""),
+             "self.require_keyed_turn(&turn).map_err(Anomaly::with_prior_use_unknown)?;", ""),
             ("the single-log book considers only current-incarnation reservations",
              "if sequence > incarnation && live.lapse > now.0", "if live.lapse > now.0"),
             ("checkpointed live redemptions restore their full charge and elapsed turns spend no stock",
@@ -27771,12 +27799,17 @@ class ShellTests(unittest.TestCase):
 
     def test_shared_admission_refuses_dedicated_turn_requests_before_ordering(self):
         shell = "reservation-order"
-        for verb in ("Submit", "Publish"):
-            self.check_rejected_replacements(
-                shell, f"{verb} requires dedicated authority for either a ticket or a grant request before ordering (P11)",
-                "if turn.attempt.is_some() || reserve_dedicated_turn_before.is_some() {",
-                ("if turn.attempt.is_some() {", "if reserve_dedicated_turn_before.is_some() {"),
-            )
+        self.check_rejected_replacements(
+            shell, "Submit requires dedicated authority for either a ticket or a grant request before ordering (P11)",
+            "if turn.attempt.is_some() || reserve_dedicated_turn_before.is_some() {",
+            ("if turn.attempt.is_some() {", "if reserve_dedicated_turn_before.is_some() {"),
+        )
+        self.check_rejected_replacements(
+            shell, "Publish forwards the dedicated authority requirement for either a ticket or a grant request (P11)",
+            "let require_turn_support = turn.attempt.is_some() || reserve_dedicated_turn_before.is_some();",
+            ("let require_turn_support = turn.attempt.is_some();",
+             "let require_turn_support = reserve_dedicated_turn_before.is_some();"),
+        )
         self.check_rejected_replacements(
             shell, "a dedicated turn admission checks the current writer epoch (P11)",
             "let result = db.write_view().require_adapter_epoch(epoch).and_then(|()| db.require_dedicated_turn());",
@@ -27832,18 +27865,18 @@ class ShellTests(unittest.TestCase):
              "dedicated_turn(request.dedicated_turn.as_ref())",
              ("dedicated_turn(None)",)),
             ("a hosted Publish orders under exactly its decoded dedicated ticket (SHARD-v2 R40)",
-             "visibility, seal, turn, custody_edep, self.descendant_reader.clone(), &self.cancellation,", ("visibility, seal, Default::default(), custody_edep, self.descendant_reader.clone(), &self.cancellation,",)),
+             "visibility, seal, turn, require_turn_support, custody_edep, self.descendant_reader.clone(), &self.cancellation,", ("visibility, seal, Default::default(), require_turn_support, custody_edep, self.descendant_reader.clone(), &self.cancellation,",)),
             ("the database adapter passes a Publish's turn to the writer (SHARD-v2 R40)",
-             "publish_publication_with_edep(admission, id, manifest, terminal.cloned(), within, visibility, seal, turn, custody_edep, descendant_reader)",
-             ("publish_publication_with_edep(admission, id, manifest, terminal.cloned(), within, visibility, seal, Default::default(), custody_edep, descendant_reader)",)),
+             "publish_publication_with_edep(admission, id, manifest, terminal.cloned(), within, visibility, seal, turn, require_turn_support, custody_edep, descendant_reader)",
+             ("publish_publication_with_edep(admission, id, manifest, terminal.cloned(), within, visibility, seal, Default::default(), require_turn_support, custody_edep, descendant_reader)",)),
             ("the writer queues a Publish with its turn and orders it again after a deferral (SHARD-v2 R40)",
-             "turn: turn.clone(), custody_edep: custody_edep, adoption: probes.evidence(), reply,", ("turn: Default::default(), custody_edep: custody_edep, adoption: probes.evidence(), reply,",)),
+             "turn: turn.clone(), require_turn_support, custody_edep: custody_edep, adoption: probes.evidence(), reply,", ("turn: Default::default(), require_turn_support, custody_edep: custody_edep, adoption: probes.evidence(), reply,",)),
             ("the writer queues a Publish with its turn and orders it again after a deferral (SHARD-v2 R40)",
              "Err(error) if error.code == rtdb_tx::errors::RESERVATION_DEFERRED => {\n                    let Some(until) = error.context.get(\"until-micros\").and_then(|until| until.as_i64()) else {\n                        return Err(error);\n                    };\n                    let micros = until.saturating_sub(self.wall.now().as_micros()).max(1_000) as u64;\n                    tokio::select! {\n                        result = applied.local_changed() => result?,\n                        () = self.monotonic.sleep(std::time::Duration::from_micros(micros)) => {}\n                    }\n                }\n                Ok((receipt, exact)) => match probes.after_refusal(&receipt).await? {",
              ("Ok((receipt, exact)) => match probes.after_refusal(&receipt).await? {",)),
             ("the writer decides a Publish under the turn it queued (SHARD-v2 R40)",
-             "db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, turn, custody_edep, adoption)",
-             ("db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, Default::default(), custody_edep, adoption)",)),
+             "db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, turn, require_turn_support, custody_edep, adoption)",
+             ("db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, Default::default(), require_turn_support, custody_edep, adoption)",)),
             ("a single-log Publish is decided under its turn, as a submission is (SHARD-v2 R40)",
              ".await\n            .with_turn(turn);", (".await;",)),
             ("a sharded Publish hands the shard runtime its turn (SHARD-v2 R40)",

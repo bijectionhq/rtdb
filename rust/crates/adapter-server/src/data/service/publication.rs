@@ -1,10 +1,11 @@
 //! Publication-part admission and publication delivery at the data service.
 
 use super::*;
+use crate::{data::adapter::publish_indeterminate, protocol::Verb};
 
 impl DataService {
     async fn publication<R: Message, T, L, P>(
-        &self, request: Request<R>, target: fn(&R) -> &Option<proto::PublicationTarget>,
+        &self, verb: Verb, request: Request<R>, target: fn(&R) -> &Option<proto::PublicationTarget>,
         local: impl FnOnce(WriteCall, PublicationTarget, R, usize) -> L,
         peer: impl FnOnce(DataClient<Channel>, Request<R>) -> P,
     ) -> Result<Response<T>, Status>
@@ -19,7 +20,10 @@ impl DataService {
         let _charged = charge(admitted.memory(), wire_bytes, 32)?;
         let target = publication_target(target(&body))?;
         let effect = RefusalEffect::MayHaveApplied;
-        match self.writer(&admitted, &target.name, target.writer_epoch, Right::Write, WriterPurpose::Serving).await? {
+        let publishing = verb == Verb::Publish;
+        let epoch = if publishing { None } else { target.writer_epoch };
+        let early = |error| if publishing { publish_indeterminate(error) } else { error };
+        match self.writer(&admitted, &target.name, epoch, Right::Write, WriterPurpose::Serving).await.map_err(early)? {
             Placed::Here(mut call, _held) => {
                 let digest = rtdb_adapter_api::evidence::member_read::message_digest(&body);
                 call.descendant_reader = self.descendant_reader(&admitted, &metadata, digest);
@@ -29,14 +33,14 @@ impl DataService {
                 Ok(Response::new(reply))
             }
             Placed::Peer(stream) => {
-                let client = self.relay(stream).await?;
+                let client = self.relay(stream).await.map_err(early)?;
                 relayed_reply(run(&admitted, peer(client, relayed(&metadata, body)), effect).await)
             }
         }
     }
 
     pub(super) async fn admit_publication_part(&self, request: Request<proto::AdmitPublicationPartRequest>) -> Result<Response<proto::AdmitPublicationPartReply>, Status> {
-        self.publication(request, |body| &body.target,
+        self.publication(Verb::AdmitPublicationPart, request, |body| &body.target,
             |call, target, body, bytes| async move { call.stage_part(target, body, bytes).await },
             |mut client, request| async move { client.admit_publication_part(request).await },
         ).await
@@ -44,7 +48,7 @@ impl DataService {
 
     pub(super) async fn publish(&self, request: Request<proto::PublishRequest>) -> Result<Response<proto::SubmitReply>, Status> {
         let verifier = self.cut_verifier();
-        self.publication(request, |body| &body.target,
+        self.publication(Verb::Publish, request, |body| &body.target,
             |call, target, body, _| async move { call.publish_parts(target, body, verifier).await },
             |mut client, request| async move { client.publish(request).await },
         ).await
@@ -58,7 +62,7 @@ impl DataService {
         let target = publication_target(&body.target)?;
         let effect = RefusalEffect::MayHaveApplied;
         let pages: Replies<proto::PublicationReplyPage> =
-            match self.writer(&admitted, &target.name, target.writer_epoch, Right::Write, WriterPurpose::Serving).await? {
+            match self.writer(&admitted, &target.name, None, Right::Write, WriterPurpose::Serving).await.map_err(publish_indeterminate)? {
                 Placed::Here(mut call, held) => {
                     let digest = rtdb_adapter_api::evidence::member_read::message_digest(&body);
                     call.descendant_reader = self.descendant_reader(&admitted, &metadata, digest);
@@ -74,7 +78,7 @@ impl DataService {
                     })
                 }
                 Placed::Peer(stream) => {
-                    let mut client = self.relay(stream).await?;
+                    let mut client = self.relay(stream).await.map_err(publish_indeterminate)?;
                     let response = relayed_reply(run(&admitted, client.publish_pages(relayed(&metadata, body)), effect).await)?;
                     let mut pages = response.into_inner();
                     Box::pin(async_stream::try_stream! {
@@ -91,7 +95,7 @@ impl DataService {
     }
 
     pub(super) async fn abandon(&self, request: Request<proto::AbandonRequest>) -> Result<Response<proto::AbandonReply>, Status> {
-        self.publication(request, |body| &body.target,
+        self.publication(Verb::Abandon, request, |body| &body.target,
             |call, target, body, _| async move { call.abandon_parts(target, body).await },
             |mut client, request| async move { client.abandon(request).await },
         ).await

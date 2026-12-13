@@ -20,7 +20,7 @@ use crate::protocol::{
     DataSubmitError, RefusalEffect, SubmitResult, Verb, WriterBinding,
     database::{rebound, to_wire}, lower_publication_part,
     proto::{self, refusal::Reason, submit_reply},
-    status::{RefusalVerbExt as _, effect_for, reason_for_anomaly, status_after_handoff, status_from_anomaly, status_from_refusal, unsupported_status},
+    status::{RefusalVerbExt as _, decode_status_refusal, effect_for, reason_for_anomaly, status_from_anomaly, status_from_external, status_from_refusal, status_with_metadata, unsupported_status},
     verbs::{data, fields},
 };
 
@@ -70,6 +70,23 @@ fn refusal(verb: Verb, reason: Reason, after_handoff: bool) -> Status {
 fn writer_refusal(verb: Verb, error: Anomaly) -> Status {
     let effect = effect_for(verb, &reason_for_anomaly(&error), true);
     status_from_anomaly(error, effect)
+}
+
+fn publish_refusal(reason: Reason) -> Status {
+    status_from_refusal(proto::Refusal::new(reason, RefusalEffect::MayHaveApplied), "Publication refused")
+}
+
+/// Routing can fail before the writer can classify the key.
+pub(in crate::data) fn publish_indeterminate(error: Status) -> Status {
+    let error = status_from_external(error, RefusalEffect::MayHaveApplied);
+    let mut refusal = decode_status_refusal(&error).expect("a normalized status carries a refusal");
+    refusal.effect = proto::refusal::Effect::MayHaveApplied as i32;
+    let anomaly = rtdb_wire::grpc::decode_status_anomaly(&error);
+    let status = status_with_metadata(error.code(), error.message(), refusal, error.metadata().clone());
+    match anomaly {
+        Some(error) => rtdb_wire::grpc::with_error_detail(status, rtdb_wire::grpc::detail(error.with_prior_use_unknown())),
+        None => status,
+    }
 }
 
 fn stage_refusal(error: Anomaly, bindings: &BTreeMap<StageBindingLocation, BindingRef>) -> Status {
@@ -129,18 +146,25 @@ impl WriteCall {
     async fn publication_binding(
         &self, verb: Verb, target: &PublicationTarget,
     ) -> Result<(WriterBinding, PublicationId), Status> {
-        let pre = |reason| refusal(verb, reason, false);
+        let pre = |reason| {
+            if verb == Verb::Publish { publish_refusal(reason) } else { refusal(verb, reason, false) }
+        };
         if target.database != self.database_id() {
             return Err(pre(rebound(self.database_id())));
         }
         let binding = self.bind_writer(None).await.map_err(pre)?;
-        if target.writer_epoch.is_some_and(|epoch| epoch != binding.epoch.0) {
+        if verb != Verb::Publish && target.writer_epoch.is_some_and(|epoch| epoch != binding.epoch.0) {
             return Err(pre(Reason::Fenced(proto::refusal::Fenced { fence: None, current: None, raised_at: None, epoch: Some(binding.epoch.0) })));
         }
         let id = PublicationId {
             database: binding.db_log, principal: self.receipt_principal(), key: target.key.to_vec(),
         };
         Ok((binding, id))
+    }
+
+    async fn publish_scope(&self, epoch: u64) -> Result<(), Status> {
+        self.attachment().adapter_scope(epoch, self.principal.capability().map(|capability| capability.pool().as_str()))
+            .await.map_err(|error| status_from_anomaly(error.with_prior_use_unknown(), RefusalEffect::MayHaveApplied))
     }
 
     pub(in crate::data) async fn stage_part(
@@ -171,7 +195,7 @@ impl WriteCall {
         &self, target: PublicationTarget, request: proto::PublishRequest,
         verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
     ) -> Result<proto::SubmitReply, Status> {
-        fields::require(target.writer_epoch.is_some(), "Publish requires the current writer epoch")?;
+        let epoch = target.writer_epoch.ok_or_else(|| invalid_request_status("Publish requires a writer epoch"))?;
         let manifest = digest(&request.manifest)?;
         let within = request.within.as_ref().map(|window| {
             HistoryWindow::from_bounds(window.not_before_micros.map(Timestamp), window.before_micros.map(Timestamp))
@@ -185,12 +209,13 @@ impl WriteCall {
         };
         // SHARD-v2 R40: the reservation turn the assembled decision is ordered by, decoded as Submit's is.
         let turn = crate::protocol::dedicated_turn(request.dedicated_turn.as_ref())
-            .map_err(|reason| refusal(Verb::Publish, reason, false))?;
+            .map_err(publish_refusal)?;
         let reserve_dedicated_turn_before = request.reserve_dedicated_turn_before_micros.map(Timestamp);
+        let require_turn_support = turn.attempt.is_some() || reserve_dedicated_turn_before.is_some();
         let (writer, id) = self.publication_binding(Verb::Publish, &target).await?;
-        if turn.attempt.is_some() || reserve_dedicated_turn_before.is_some() {
-            self.attachment().require_dedicated_turn(writer.epoch.0, &self.cancellation)
-                .await.map_err(|error| writer_refusal(Verb::Publish, error))?;
+        if self.principal.capability().is_some() {
+            // Authenticate the grant's pool against the serving writer.
+            self.publish_scope(writer.epoch.0).await?;
         }
         let principal = id.principal;
         let retry_key = rtdb_tx::publication::receipt_key(&id.principal, &id.key);
@@ -198,23 +223,20 @@ impl WriteCall {
         let wire_bytes = request.encoded_len();
         let custody_edep = request.custody_edep;
         let terminal = publication_terminal(request.terminal, request.expect_global, target.expected_incarnation);
-        let terminal = terminal.map(|part| {
-            let part = lower_part(Verb::Publish, &target, part, wire_bytes)?;
-            self.admit_writer_guard(part.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place()))
-                .map_err(|reason| refusal(Verb::Publish, reason, false))?;
-            Ok::<_, Status>(part)
-        }).transpose()?;
+        let terminal = terminal.map(|part| lower_part(Verb::Publish, &target, part, wire_bytes)).transpose()?;
         let (receipt, exact) = self.attachment().adapter_publish(
-            AdapterWriter { db_log: writer.db_log, epoch: writer.epoch.0 }, submit_grant(&self.principal),
-            id, manifest, terminal.as_ref(), within, visibility, seal, turn, custody_edep, self.descendant_reader.clone(), &self.cancellation,
+            AdapterWriter { db_log: writer.db_log, epoch }, submit_grant(&self.principal),
+            id, manifest, terminal.as_ref(), within, visibility, seal, turn, require_turn_support, custody_edep, self.descendant_reader.clone(), &self.cancellation,
         )
             .await.map_err(|error| writer_refusal(Verb::Publish, error))?;
         let mut result = self.submit_receipt(writer.database, &receipt, exact, kind).await
-            .map_err(|reason| refusal(Verb::Publish, reason, true))?;
+            .map_err(publish_refusal)?;
         self.add_conflict_reservation(writer.epoch.0, principal, &retry_key, &receipt, within, reserve_dedicated_turn_before, &mut result).await
-            .map_err(|reason| refusal(Verb::Publish, reason, true))?;
+            .map_err(publish_refusal)?;
+        self.publish_scope(writer.epoch.0).await?;
+        self.check_reader_authority().await.map_err(publish_refusal)?;
         publish_reply(to_wire(target.database), result, kind, verifier)
-            .map_err(|error| status_after_handoff(Verb::Publish, error))
+            .map_err(publish_indeterminate)
     }
 
     pub(in crate::data) async fn publish_reply_pages(
@@ -226,11 +248,11 @@ impl WriteCall {
         let receipt_key = rtdb_tx::publication::receipt_key(&self.receipt_principal(), &target.key);
         let reply = self.publish_parts(target, request, verifier).await?;
         let mut pages = PublicationPages::of(manifest, receipt_key.into(), request_sha256, reply, memory)
-            .map_err(|error| writer_refusal(Verb::Publish, error))?;
+            .map_err(|error| status_from_anomaly(error, RefusalEffect::MayHaveApplied))?;
         if let Some(capability) = self.principal.capability() {
-            let signer = capability.pool_signer().ok_or_else(|| refusal(Verb::Publish, Reason::Unavailable(proto::Empty {}), true))?;
+            let signer = capability.pool_signer().ok_or_else(|| publish_refusal(Reason::Unavailable(proto::Empty {})))?;
             rtdb_adapter_api::evidence::publication::seal(&mut pages.commitment, capability.cell().as_str(), capability.pool().as_str(), &signer)
-                .map_err(|error| writer_refusal(Verb::Publish, error))?;
+                .map_err(|error| status_from_anomaly(error, RefusalEffect::MayHaveApplied))?;
         }
         Ok(pages)
     }

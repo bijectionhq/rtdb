@@ -5770,3 +5770,10 @@ The advisory `dev/lint-vocabulary.sh` remains owed because it invokes Cargo meta
 - Run `cargo test --locked -p rtdb-shard-proof --lib exact_applied_extension_keeps_the_old_message_payload`, `cargo test --locked -p rtdb-shard --lib an_opening_free_placed_receipt_routes_to_its_anchor_owner`, `cargo test --locked -p rtdb-tx --lib placed_extension_survives_share_and_retained_receipt_encoding`, `cargo test --locked -p rtdb-adapter-server --lib an_applied_exact_seal`, and `cargo test --locked -p rtdb-writer --lib a_single_stream_exact_lookup_cannot_open_an_xact_receipt`.
 - Check a retained acknowledgement and opening-free non-home counter through actual hosted replay and an Exact retry under the original signed frame.
 - Run `python3 verification/rtdb/shell_gate.py --selftest` during the verification pass.
+- live-d11 Publish receipt precedence and key-relative refusal effects.
+  Run `cargo test --locked -p rtdb-writer --lib publish_replays_a_retained_ticketed_decision_after_restore_and_grant_expiry` and `cargo test --locked -p rtdb-writer --lib publication_commands_require_the_seated_writer_binding`.
+  Run `cargo test --locked -p rtdb-writer --lib a_staged_publish_takes_its_turn_and_ends_it_with_its_receipt` for the fresh reservation-path fixture.
+  Run `cargo test --locked -p rtdb-host --features hosted --test flight staged_publication_stays_invisible_and_retries_publish_and_abandon_over_grpc` and `cargo test --locked -p rtdb-host --features hosted --test flight publish_verbs_replay_on_the_serving_scope_at_the_writers_grant_boundary`.
+  Run `cargo test --locked -p rtdb-host --features hosted,shard --test placed_typed_reads stamped_placed_publish_and_merged_changes_use_the_selected_owners` for the placed caller.
+  The implementation lane ran the cargo-free static checks only.
+  The vocabulary advisory and full shell selftest remain owed.

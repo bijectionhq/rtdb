@@ -182,6 +182,7 @@ pub(super) enum AfterCutControl {
         seal: SubmitSeal,
         /// The reservation turn the assembled decision is ordered by (SHARD-v2 R40).
         turn: rtdb_typed::reservation::Turn,
+        require_turn_support: bool,
         custody_edep: Option<u64>,
         adoption: rtdb_typed::erase::binding::AdoptionEvidence,
         reply: Reply<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)>,
@@ -627,17 +628,17 @@ impl AfterCutControl {
                 let result = db.stage_publication_part(admission, &id, key, expected, part, staging_limit).await;
                 finish(db, status, reply, result);
             }
-            Self::PublishParts { admission, id, manifest, tail, within, visibility, seal, turn, custody_edep, adoption, reply } => {
+            Self::PublishParts { admission, id, manifest, tail, within, visibility, seal, turn, require_turn_support, custody_edep, adoption, reply } => {
                 let result = async {
-                    let receipt = db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, turn, custody_edep, adoption).await?;
+                    let receipt = db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, turn, require_turn_support, custody_edep, adoption).await?;
                     // A database of shards seals its receipt as every sharded typed submit's (SHARD-v2 R37).
                     if db.is_sharded() {
                         return match seal {
                             rtdb_typed::submit::SubmitSeal::ReceiptOnly => Ok((receipt, None)),
-                            rtdb_typed::submit::SubmitSeal::Exact => db.plane().seal(db, receipt).await,
+                            rtdb_typed::submit::SubmitSeal::Exact => db.plane().seal(db, receipt).await.map_err(Anomaly::with_prior_use_unknown),
                         };
                     }
-                    db.write_view().submit_seal(receipt, seal).await
+                    db.write_view().submit_seal(receipt, seal).await.map_err(Anomaly::with_prior_use_unknown)
                 }.await;
                 finish(db, status, reply, result);
             }
@@ -755,14 +756,15 @@ impl WriterHandle {
         &self, admission: PublicationAdmission, id: PublicationId, manifest: [u8; 32], tail: Option<Part>,
         within: Option<HistoryWindow>, visibility: DecisionVisibility, seal: SubmitSeal, turn: rtdb_typed::reservation::Turn,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        self.publish_publication_with_edep(admission, id, manifest, tail, within, visibility, seal, turn, None, None).await
+        self.publish_publication_with_edep(admission, id, manifest, tail, within, visibility, seal, turn, false, None, None).await
     }
 
     /// Orders Publish with the client stamp committed into the manifest's decision.
+    /// Hosted requests for a dedicated turn require its configured support on fresh ordering.
     pub async fn publish_publication_with_edep(
         &self, admission: PublicationAdmission, id: PublicationId, manifest: [u8; 32], tail: Option<Part>,
         within: Option<HistoryWindow>, visibility: DecisionVisibility, seal: SubmitSeal, turn: rtdb_typed::reservation::Turn,
-        custody_edep: Option<u64>,
+        require_turn_support: bool, custody_edep: Option<u64>,
         descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         use crate::erasure::{ProbeProgress, ProbeRound};
@@ -774,7 +776,7 @@ impl WriterHandle {
             let mut applied = self.watch_applied();
             let result = self.call_after_cut(|reply| AfterCutControl::PublishParts {
                 admission, id: id.clone(), manifest, tail: tail.clone(), within, visibility: visibility.clone(), seal,
-                turn: turn.clone(), custody_edep: custody_edep, adoption: probes.evidence(), reply,
+                turn: turn.clone(), require_turn_support, custody_edep: custody_edep, adoption: probes.evidence(), reply,
             }).await;
             match result {
                 Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => {

@@ -19,18 +19,24 @@ use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
 
 use super::*;
 
-struct ScanFixture {
+pub(super) struct ScanFixture {
     running: Running,
     _cell: crate::fixtures::hosted_cell::HostedCell,
-    seat: Seat,
-    data: DataClient<Channel>,
+    pub(super) seat: Seat,
+    pub(super) data: DataClient<Channel>,
     chain: tonic::metadata::AsciiMetadataValue,
+    writer_time: Arc<AtomicI64>,
+    grant_expiry: Timestamp,
     definition: TableDef,
     signer: rtdb_trust::capability::PoolSignerSlot,
 }
 
 impl ScanFixture {
     async fn start(shards: u32) -> Self {
+        Self::with_rights(shards, RightSet::only(Right::Read).with(Right::ReadProtected)).await
+    }
+
+    pub(super) async fn with_rights(shards: u32, rights: RightSet) -> Self {
         use crate::fixtures::hosted_cell::HostedCell;
         use rtdb_database::attached::AttachmentAt;
         use rtdb_session::serving::Attachment;
@@ -61,7 +67,6 @@ impl ScanFixture {
         let signer = PoolSigner::new(1, &[19; 32]);
         let slot = signer.slot();
         let root_id = RootId::try_from("scan-reader".to_owned()).unwrap();
-        let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
         let root_set = RootSet::genesis().apply(RootTransition::Register {
             id: root_id.clone(),
             ceiling: RootCeiling { coverage: Coverage::Cell, rights },
@@ -81,16 +86,17 @@ impl ScanFixture {
         ).await;
         let cell_name = CellName::try_from("cell".to_owned()).unwrap();
         let root = RootRef::Operator(root_id);
+        let grant_expiry = Timestamp(running.node.now().0 + 60_000_000);
         let leaf = Leaf {
             cell: cell_name.clone(), root: root.clone(), root_version: 1, parent_digest: [0; 32], subject_key,
-            coverage: Coverage::Cell, rights, expires_at: Timestamp(running.node.now().0 + 60_000_000), access: None,
+            coverage: Coverage::Cell, rights, expires_at: grant_expiry, access: None,
         };
         let chain = Chain::single_leaf(cell_name, root, 1, Signed::sign(&leaf, &signer).unwrap()).unwrap().encode_base64url();
         roots.install_signer(signer).unwrap();
 
-        let time = Arc::new(AtomicI64::new(100));
+        let writer_time = Arc::new(AtomicI64::new(100));
         let cell = HostedCell::new({
-            let time = Arc::clone(&time);
+            let time = Arc::clone(&writer_time);
             Arc::new(move || Timestamp(time.fetch_add(20, Ordering::SeqCst)))
         });
         let database = uuid::Uuid::from_bytes(TENANT.0);
@@ -136,7 +142,20 @@ impl ScanFixture {
             let stream = stream.lock().unwrap().take();
             async move { stream.map(hyper_util::rt::TokioIo::new).ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotConnected)) }
         })).await.unwrap();
-        Self { running, _cell: cell, seat, data: DataClient::new(channel), chain: chain.parse().unwrap(), definition, signer: slot }
+        Self {
+            running, _cell: cell, seat, data: DataClient::new(channel), chain: chain.parse().unwrap(),
+            writer_time, grant_expiry, definition, signer: slot,
+        }
+    }
+
+    pub(super) fn request<T>(&self, body: T) -> Request<T> {
+        let mut request = Request::new(body);
+        request.metadata_mut().insert(rtdb_auth::CAPABILITY_CHAIN_HEADER, self.chain.clone());
+        request
+    }
+
+    pub(super) fn advance_writer_to_grant_expiry(&self) {
+        self.writer_time.store(self.grant_expiry.0, Ordering::SeqCst);
     }
 
     fn query(&self, limit: u32) -> proto::Query {
@@ -154,8 +173,7 @@ impl ScanFixture {
             database: "tenant".into(), database_id: Some(Bytes::from_static(&TENANT.0)),
             queries: vec![query.clone()], ..Default::default()
         };
-        let mut request = Request::new(request);
-        request.metadata_mut().insert(rtdb_auth::CAPABILITY_CHAIN_HEADER, self.chain.clone());
+        let request = self.request(request);
         let replies: Vec<_> = self.data.read(request).await.unwrap().into_inner().try_collect().await.unwrap();
         let [reply] = replies.as_slice() else { panic!("expected exactly one scan reply: {replies:?}") };
         match reply.outcome.as_ref().unwrap() {
@@ -173,7 +191,7 @@ impl ScanFixture {
             .unwrap().unwrap()
     }
 
-    async fn stop(self) {
+    pub(super) async fn stop(self) {
         drop(self.data);
         self.seat.shutdown().await.unwrap();
         self.running.stop().await;

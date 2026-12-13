@@ -373,7 +373,7 @@ impl WriterCore {
         manifest: [u8; 32], tail: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed::submit::HistoryWindow>,
         visibility: DecisionVisibility,
     ) -> Result<Receipt> {
-        self.publish_publication_ordered(admission, id, manifest, tail, within, visibility, Default::default(), None, Default::default()).await
+        self.publish_publication_ordered(admission, id, manifest, tail, within, visibility, Default::default(), false, None, Default::default()).await
     }
 
     /// [`Self::publish_publication`] under the caller's reservation `turn` (SHARD-v2 R40): the assembled decision, at the single
@@ -383,12 +383,16 @@ impl WriterCore {
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
         manifest: [u8; 32], tail: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed::submit::HistoryWindow>,
         visibility: DecisionVisibility, turn: rtdb_typed::reservation::Turn,
-        custody_edep: Option<u64>,
+        require_turn_support: bool, custody_edep: Option<u64>,
         adoption: rtdb_typed::erase::binding::AdoptionEvidence,
     ) -> Result<Receipt> {
         use rtdb_tx::publication::{publish_intent, receipt_key};
 
-        let order = self.begin_publication(admission, id).await?;
+        self.refresh_publication(admission, id).await.map_err(Anomaly::with_prior_use_unknown)?;
+        self.require_locally_clear().map_err(Anomaly::with_prior_use_unknown)?;
+        if !self.is_sharded() && !matches!(self.role(), crate::pipeline::Role::Writer(_)) {
+            return Err(no_writer().with_prior_use_unknown());
+        }
         let key = receipt_key(&id.principal, &id.key);
         let intent = rtdb_tx::adapter::bind_custody_edep_fingerprint(
             visibility.bind_submit_fingerprint(publish_intent(manifest, tail, within)), custody_edep,
@@ -396,18 +400,23 @@ impl WriterCore {
         let read = TransactState::receipt_read_key(&key, None);
         let (retry, _) = self.write_view().durable_lookup(BTreeSet::from([read]), |state, reads| {
             state.retry_publication(reads, &key, intent)
-        }).await?;
+        }).await.map_err(Anomaly::with_prior_use_unknown)?;
         if let Some(receipt) = retry {
+            self.require_admitted(RequestKind::Write).map_err(Anomaly::with_prior_use_unknown)?;
             // A database of shards answers a retry of a Publish that erased by unit once the masking mark passed its scoped
             // erase, as it answered the first time (SHARD-v2 §5.1 K8).
             if self.is_sharded() && receipt.erasure.is_some() {
-                return self.plane().ledger_erase(self, receipt).await;
+                return self.plane().ledger_erase(self, receipt).await.map_err(Anomaly::with_prior_use_unknown);
             }
-            self.erasure_work().finish_owed_erasure().await?;
-            self.retire_staged_payload_keys().await?;
+            self.erasure_work().finish_owed_erasure().await.map_err(Anomaly::with_prior_use_unknown)?;
+            self.retire_staged_payload_keys().await.map_err(Anomaly::with_prior_use_unknown)?;
             return Ok(receipt);
         }
-        self.require_keyed_turn(&turn)?;
+        let order = self.require_publication_order(admission).await.map_err(Anomaly::with_prior_use_unknown)?;
+        if require_turn_support {
+            self.require_dedicated_turn().map_err(Anomaly::with_prior_use_unknown)?;
+        }
+        self.require_keyed_turn(&turn).map_err(Anomaly::with_prior_use_unknown)?;
         let pages = self.publication_pages()?;
         // A database of shards publishes the parts every owner holds as one `Xact` decision, home's receipt, settled at each
         // owner in its share (SHARD-v2 R37, R57 §7).
@@ -425,9 +434,9 @@ impl WriterCore {
             };
             // A Publish whose terminal part erased by unit committed one scoped erase `Xact`: it is acknowledged only once its ledger
             // entry is written and the masking mark passed it, in version order (SHARD-v2 §5.1 K7, K8).
-            return match self.plane().publication(self, ground, op).await? {
+            return match self.plane().publication(self, ground, op).await.map_err(publish_order_failure)? {
                 crate::publication::PublicationAnswer::Published(receipt) if receipt.erasure.is_some() => {
-                    self.plane().ledger_erase(self, receipt).await
+                    self.plane().ledger_erase(self, receipt).await.map_err(Anomaly::with_prior_use_unknown)
                 }
                 crate::publication::PublicationAnswer::Published(receipt) => Ok(receipt),
                 _ => Err(misanswered()),
@@ -442,20 +451,27 @@ impl WriterCore {
             .open_adapter_witnesses(self.options.database, self.tokens.as_ref(), &holds).await
             .with_turn(turn);
         pages.finish().await?;
-        let resolved = self.apply_serial_transaction(&request, order, None).await?;
+        let resolved = self.apply_serial_transaction(&request, order, None).await.map_err(publish_order_failure)?;
         if matches!(&resolved.receipt.adapter, Some(rtdb_typed::submit::Evidence::Unrecorded(refusal))
             if matches!(refusal.site_and_cause().1, rtdb_typed::submit::Refusal::DescendantBindingUnread { .. }
                 | rtdb_typed::submit::Refusal::BindingProbeRetired | rtdb_typed::submit::Refusal::BindingProposalExpired { .. }))
         {
             return Ok(resolved.receipt);
         }
-        self.retire_staged_payload_keys().await?;
+        self.retire_staged_payload_keys().await.map_err(Anomaly::with_prior_use_unknown)?;
         Ok(resolved.receipt)
     }
 
     pub(super) async fn begin_publication(
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
     ) -> Result<TransactionOrder<'static>> {
+        self.refresh_publication(admission, id).await?;
+        self.require_publication_order(admission).await
+    }
+
+    async fn refresh_publication(
+        &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
+    ) -> Result<()> {
         self.refresh_for_write().await?;
         // A database of shards stages and publishes through its running shard runtime (SHARD-v2 R37); one configured for shards
         // whose runtime has not started has no owner to stage at yet.
@@ -468,6 +484,10 @@ impl WriterCore {
         if id.database != admission.writer.db_log || id.database != rtdb_value::coord::LogId::of(self.head().cut().basis.database) {
             return Err(Anomaly::from_code(crate::errors::STAGING_ROOT_MOVED, "The publication belongs to another database"));
         }
+        Ok(())
+    }
+
+    async fn require_publication_order(&self, admission: PublicationAdmission) -> Result<TransactionOrder<'static>> {
         self.require_admitted(RequestKind::Write)?;
         let epoch = admission.writer.epoch;
         match admission.grant {
@@ -519,5 +539,20 @@ impl WriterCore {
             }
         }
         self.writes().append_sections(epoch, sections).await
+    }
+}
+
+// Ordering can recheck scope, expiry and the turn after opening the staged parts.
+fn publish_order_failure(error: Anomaly) -> Anomaly {
+    if matches!(error.kind,
+        Kind::Conflict(ConflictKind::Fenced | ConflictKind::WriterEpochStale | ConflictKind::Suspended | ConflictKind::CutUndone)
+        | Kind::Route(_))
+        || error.code == crate::errors::WORKLOAD_GRANT
+        || error.code == rtdb_tx::errors::RESERVATION_EXPIRED
+        || error.code == rtdb_tx::errors::RESERVATION_INVALID
+    {
+        error.with_prior_use_unknown()
+    } else {
+        error
     }
 }
