@@ -6256,3 +6256,13 @@ Implementation only under owner items 31 and 33. The following commands and reca
   Exercise roots overtaken by an erase, a pending loss that holds Home's tail, and a fork after a remote owner flush.
   s2 judgement. Home has relinquished the aligned appender when it publishes checkpoints and drops covered segments.
   Those operations use the checked physical seat and the current Home epoch rather than reacquiring aligned append authority.
+## PC-D4 scalar characterization
+
+- Run `cargo test --locked -p rtdb-sql --test scalar_trace` and replay `cargo test --locked -p rtdb-sql --test in_lists` and `cargo test --locked -p rtdb-sql --test temporal_comparison` at the characterization revision.
+- Run `cargo test --locked -p rtdb-eval --lib scalar_trace_` and `cargo test --locked -p rtdb-xtql --test scalar_continuation` at the same revision.
+- Run `cargo test --locked -p rtdb-pgwire --lib scalar_membership_handoff_preserves_null_oid_and_saved_signature`.
+- From `verification/rtdb`, run `lake build RTDB.Query.ScalarTrace` and check its imported laws in `RTDB.Query.All`.
+- Run the `test_scalar_trace_characterization_preserves_its_observations` mutation controls from `verification/rtdb/shell_gate.py` during the owner's verification phase.
+- Capture a sealed pre-cutover gateway image, original never-placed request/log bytes and retained fingerprints at the characterization revision for the cutover's cross-version controls.
+  The checked-in pgwire fixture constructs the old registration with a literal saved signature and seals it in the test.
+  Cross-version byte evidence and Flight, indexed residual, DML, same-cut replay, fork and loss qualification are owed.

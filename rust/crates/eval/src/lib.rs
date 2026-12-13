@@ -171,6 +171,83 @@ mod tests {
     }
 
     #[test]
+    fn scalar_trace_locates_strict_null_fold_divergence() {
+        use rtdb_lang::{ScalarId, errors::DIVISION_BY_ZERO};
+
+        let catalog = FunctionCatalog::shared_builtins();
+        let det = DeterministicEffects::new(Seed(5), FaultPlan::empty()).unwrap();
+        let effects = det.effects();
+        let budget = MemoryBudget::new(1 << 20);
+        let scope = AllocationScope::new(&budget).unwrap();
+        let path = vec!["public".to_owned()];
+        let ctx = test_ctx(&effects, &budget, &scope, &path);
+        let division = Expr::binary(
+            BinaryOp::Divide,
+            Expr::Literal(Value::I64(1)),
+            Expr::Literal(Value::I64(0)),
+        );
+        let power = Expr::call(ScalarId::Power, vec![division, Expr::Literal(Value::Null)]).unwrap();
+        let schema = Schema::default();
+        let params = BoundParameters::empty();
+
+        assert_eq!(evaluate(&power, &schema, &[], &params, &ctx).unwrap(), Value::Null);
+        let program = Program::bind(&power, &schema, catalog).unwrap();
+        let batch = ColumnBatch::with_column_capacity(2, 0, &budget).unwrap();
+        let (column, _reservation) = ProgramRun::new(&program, catalog, &params).eval_column(&batch, &ctx).unwrap();
+        assert_eq!(column.value(0).unwrap(), Value::Null);
+        assert_eq!(column.value(1).unwrap(), Value::Null);
+
+        let failure = fold_unconditional_immutable(&power, catalog, &ctx).unwrap_err();
+        assert_eq!(failure.code, DIVISION_BY_ZERO);
+    }
+
+    #[test]
+    fn scalar_trace_distinguishes_one_membership_needle_from_two_equalities() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        #[derive(Default)]
+        struct Draws(AtomicUsize);
+
+        impl rtdb_effects::Entropy for Draws {
+            fn fill_bytes(&self, dest: &mut [u8]) -> rtdb_value::error::Result<()> {
+                let draw = [1u64 << 62, 3u64 << 62][self.0.fetch_add(1, Ordering::Relaxed)];
+                dest.copy_from_slice(&draw.to_le_bytes());
+                Ok(())
+            }
+        }
+
+        let det = DeterministicEffects::new(Seed(6), FaultPlan::empty()).unwrap();
+        let effects = det.effects();
+        let budget = MemoryBudget::new(1 << 20);
+        let scope = AllocationScope::new(&budget).unwrap();
+        let path = vec!["public".to_owned()];
+        let needle = Expr::call(rtdb_lang::ScalarId::Random, vec![]).unwrap();
+        let first = Expr::Literal(Value::F64(0.0));
+        let second = Expr::Literal(Value::F64(0.25));
+        let once = Expr::In { expr: Box::new(needle.clone()), values: vec![first.clone(), second.clone()], negated: false };
+        let twice = Expr::binary(BinaryOp::Or,
+            Expr::binary(BinaryOp::Eq, needle.clone(), first),
+            Expr::binary(BinaryOp::Eq, needle, second),
+        );
+        for (expr, expected, draw_count) in [(once, true, 1), (twice, false, 2)] {
+            let schema = Schema::default();
+            let params = BoundParameters::empty();
+            let row_draws = Draws::default();
+            let row_ctx = EvalContext { entropy: &row_draws, ..test_ctx(&effects, &budget, &scope, &path) };
+            assert_eq!(evaluate(&expr, &schema, &[], &params, &row_ctx).unwrap(), Value::Bool(expected));
+            assert_eq!(row_draws.0.load(Ordering::Relaxed), draw_count);
+
+            let column_draws = Draws::default();
+            let column_ctx = EvalContext { entropy: &column_draws, ..test_ctx(&effects, &budget, &scope, &path) };
+            let program = Program::bind_builtin(&expr, &schema).unwrap();
+            let batch = ColumnBatch::with_column_capacity(1, 0, &budget).unwrap();
+            let mut run = ProgramRun::with_builtins(&program, &params);
+            assert_eq!(run.eval_values(&batch, &column_ctx).unwrap(), [Value::Bool(expected)]);
+            assert_eq!(column_draws.0.load(Ordering::Relaxed), draw_count);
+        }
+    }
+
+    #[test]
     fn volatile_calls_never_get_run_const_slots() {
         let catalog = FunctionCatalog::builtins();
         let det = DeterministicEffects::new(Seed(3), FaultPlan::empty()).unwrap();

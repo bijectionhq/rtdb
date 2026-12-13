@@ -441,3 +441,15 @@ Retained R62, R73 and R79 admission, receipt identity, erasure-mask, pin and pla
 | R96 time-only pages require strictly newer time | **MOVED** in G2 | `owner-idle-time-floor` binds the driver's position/event progress predicate and the strict time comparison when that predicate is false. The control accepts any present time. |
 
 S3-R7 and reconciliation C.1 assign these moves to the B4 pre-lands.
+
+## PC-D4 scalar characterization
+
+| Law | Disposition | Binding and mutation |
+| --- | --- | --- |
+| Operator pull order and first typed failure | New oracle and baseline | `RTDB.Query.ScalarTrace` records the row/root/effect prefix through the first failure. The projection fixture distinguishes the current width-one division from the width-two overflow. The column-major trace witnesses the difference. |
+| Demand, phase and effect custody | New baseline | `scalar_trace_locates_strict_null_fold_divergence` distinguishes eager fold failure from the unoptimized row and Arrow null result. The SQL and XTQL fixture distinguishes suppressed work from one reached sleep. |
+| SQL membership once evaluation and truth | New oracle and baseline | `RTDB.Query.ScalarTrace` stops on the first match and carries unknown through a miss and negation. The deterministic evaluator control distinguishes one original draw from two cloned equalities. SQL fixtures pin the pre-cutover duration split at eight and nine candidates and bind skipped candidates for legality. |
+| Membership schema and independent protocol expectation | Baseline in `spec/read.allium` | `scalar-trace` binds the SQL matrix to Describe, Execute and emitted Arrow fields. A null-only singleton and nullable Boolean OR have distinct layouts. The pgwire control checks restored OID 25 and uses the independently saved logical signature to refuse a Boolean execution schema. Mutations replace the null-only case, discard the restored expectation or substitute OID 16. |
+
+The shell binds the source of the characterization controls.
+Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.

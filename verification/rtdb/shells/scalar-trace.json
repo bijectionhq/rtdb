@@ -1,0 +1,32 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/sql/tests/scalar_trace.rs"],
+      "require": {
+        "the result matrix distinguishes a null-only equality from nullable Boolean OR": "\\(\"SELECT NULL IN \\(1\\)\", Layout::NULL, vec!\\[Value::Null\\]\\),[\\s\\S]*?\\(\"SELECT 1 IN \\(NULL,NULL\\)\", Layout::NULLABLE_BOOL, vec!\\[Value::Null\\]\\)",
+        "the result matrix checks both schema phases and the emitted field": "assert_eq!\\(Layout::of\\(field\\), executing\\);[\\s\\S]*?assert_eq!\\(trace.described, layout,[^;]*;\\s*assert_eq!\\(trace.executing, layout,",
+        "the page-width characterization compares the two typed errors": "\\[\\(1, DIVISION_BY_ZERO\\), \\(2, OVERFLOW_ERROR\\)\\][\\s\\S]*?assert_eq!\\(failure.code, expected,",
+        "the finite-list characterization observes candidate construction across the length boundary": "\\(\"1,2,3,4,5,6,7\", Duration::ZERO\\),\\s*\\(\"1,2,3,4,5,6,7,8\", Duration::from_secs\\(1\\)\\)[\\s\\S]*?assert_eq!\\(trace.elapsed, elapsed,"
+      }
+    },
+    {
+      "paths": ["rust/crates/eval/src/lib.rs"],
+      "require": {
+        "the entropy control observes one membership draw and two cloned-equality draws": "\\[\\(once, true, 1\\), \\(twice, false, 2\\)\\][\\s\\S]*?assert_eq!\\(row_draws.0.load\\(Ordering::Relaxed\\), draw_count\\);[\\s\\S]*?assert_eq!\\(column_draws.0.load\\(Ordering::Relaxed\\), draw_count\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/pgwire/src/protocol.rs"],
+      "require": {
+        "the first restored Describe checks the old OID before bind and execute": "result_types: vec!\\[PgType::Null\\],[\\s\\S]*?encode_gateway_restore\\(Some\\(&sealed\\)\\)\\),\\s*\\(b'D', b\"Sold_null_in\\\\0\".to_vec\\(\\)\\),\\s*\\(b'B',[\\s\\S]*?assert_eq!\\(fields.integer\\(\\).unwrap\\(\\), 25\\);",
+        "signature comparison uses the independently saved expectation": "PgSignature::admits_logical\\(&saved.result_types, cursor.runtime_schema\\(\\)\\)"
+      }
+    },
+    {
+      "paths": ["verification/rtdb/RTDB/Query/ScalarTrace.lean"],
+      "require": {
+        "the oracle records a row frontier and a column-major counterexample": "observe \\(firstRoot \\+\\+ division \\+\\+ overflow\\) =[\\s\\S]*?observe \\(firstRoot \\+\\+ overflow \\+\\+ division\\) ≠ observe \\(firstRoot \\+\\+ division \\+\\+ overflow\\)"
+      }
+    }
+  ]
+}

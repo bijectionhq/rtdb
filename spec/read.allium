@@ -64,6 +64,12 @@ use "./history.allium" as history
 -- A C ABI SQL statement prepares and reads against its creation-time default database through the session.
 -- A bound C ABI query takes one argument row and returns a columnar cursor.
 -- A protocol preparation or schema request binds over an admitted catalog without pinning a bare BEGIN.
+-- A scalar result's logical type is selected from the phase's admitted type facts, including when execution produces no rows or only null values.
+-- SQL single-candidate scalar membership takes the SQL equality result type, including a null-only result.
+-- Two through eight finite scalar candidates take the Boolean OR result type over the candidate equalities.
+-- Longer finite scalar lists, finite row constructors and genuine quantified relational membership yield nullable Boolean.
+-- A parenthesized singleton scalar subquery supplies its nullable column to SQL equality and raises a cardinality error if it returns more than one row.
+-- A restored PostgreSQL named statement describes its admitted result type before the client binds and executes it.
 -- A direct session query binds against its admitted catalog.
 -- Prepared protocol execution keeps the same admitted catalog, pins, observation and delivery guard through rebinding.
 -- Row and Arrow execution resolve statement settings from the bound plan and argument row before constructing the execution context.

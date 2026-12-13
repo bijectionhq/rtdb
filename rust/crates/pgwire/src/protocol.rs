@@ -2103,6 +2103,77 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn scalar_membership_handoff_preserves_null_oid_and_saved_signature() {
+        use crate::signature::{PREPARED_QUERY_OUT_OF_DATE, PgSignature};
+
+        let (mut frontend, driver, _cell) = test_frontend().await;
+        frontend.startup.gateway_listener = true;
+        let host = frontend.host.clone();
+        let memory = Arc::clone(host.memory());
+        let handoff = PgHandoff {
+            database_id: frontend.startup.database_id,
+            principal: frontend.session.state().user().unwrap_or_default().to_owned(),
+            image: frontend.session.state().image().unwrap(),
+            statements: vec![PreparedPgStatement {
+                name: "old_null_in".into(),
+                text: "SELECT NULL IN (1) AS m".into(),
+                declared_oids: vec![],
+                result_types: vec![PgType::Null],
+            }],
+        };
+        let sealed = seal_handoff(&handoff, host.keyring(), None).unwrap();
+        let saved = open_handoff(&sealed, host.keyring(), handoff.database_id, &handoff.principal).unwrap();
+        let [saved] = saved.statements.as_slice() else { panic!("one saved registration") };
+        assert_eq!(saved.result_types, [PgType::Null]);
+
+        let mut writer = Writer::new(Vec::new(), Arc::clone(&memory));
+        for (tag, body) in [
+            (GATEWAY_SESSION_STATE_TAG, crate::handoff::encode_gateway_restore(Some(&sealed))),
+            (b'D', b"Sold_null_in\0".to_vec()),
+            (b'B', b"p\0old_null_in\0\0\0\0\0\0\0".to_vec()),
+            (b'E', b"p\0\0\0\0\0".to_vec()),
+        ] {
+            let charge = memory.reserve(body.len()).unwrap();
+            frontend.message(&Frame { tag, body, charge }, &mut writer).await.unwrap();
+        }
+        let frames = writer.into_inner();
+        let mut reader = crate::wire::Reader::new(frames.as_slice(), Arc::clone(&memory));
+        let parameters = reader.read(1 << 20).await.unwrap().unwrap();
+        assert_eq!((parameters.tag, parameters.body.as_slice()), (b't', b"\0\0".as_slice()));
+        let description = reader.read(1 << 20).await.unwrap().unwrap();
+        assert_eq!(description.tag, b'T');
+        let mut fields = Input::new(&description.body);
+        assert_eq!(fields.short().unwrap(), 1);
+        assert_eq!(fields.string().unwrap(), "m");
+        fields.take(6).unwrap();
+        assert_eq!(fields.integer().unwrap(), 25);
+        assert_eq!(reader.read(1 << 20).await.unwrap().unwrap().tag, b'2');
+        let row = reader.read(1 << 20).await.unwrap().unwrap();
+        assert_eq!((row.tag, row.body.as_slice()), (b'D', b"\0\x01\xff\xff\xff\xff".as_slice()));
+        assert_eq!(reader.read(1 << 20).await.unwrap().unwrap().tag, b'C');
+        assert!(reader.read(1 << 20).await.unwrap().is_none());
+
+        frontend.message(&Frame { tag: b'S', body: vec![], charge: memory.reserve(0).unwrap() },
+            &mut Writer::new(tokio::io::sink(), Arc::clone(&memory))).await.unwrap();
+        for (source, error) in [
+            ("SELECT NULL IN (1) AS m", None),
+            ("SELECT 1 IN (1, NULL) AS m", Some(PREPARED_QUERY_OUT_OF_DATE)),
+        ] {
+            let prepared = frontend.prepare_client(source, vec![], None).await.unwrap();
+            let Some(PreparedKind::Query(query)) = prepared.ordinary_kind() else { panic!("query") };
+            let admission = frontend.session.admit_statement_read(&CancellationToken::new()).await.unwrap();
+            let cursor = admission.execute_rows(query, None).await.unwrap();
+            let outcome = PgSignature::admits_logical(&saved.result_types, cursor.runtime_schema()).err();
+            assert_eq!(outcome.as_ref().map(|error| error.code), error, "{source}");
+            if let Some(error) = outcome {
+                assert_eq!(crate::sqlstate::sqlstate(&error.kind).as_str(), "0A000");
+            }
+        }
+        frontend.close();
+        driver.close().await;
+    }
+
+    #[tokio::test]
     async fn bind_argument_slots_are_admitted_before_publishing_a_portal() {
         let (mut frontend, driver, _cell) = test_frontend().await;
         let memory = Arc::clone(frontend.host.memory());

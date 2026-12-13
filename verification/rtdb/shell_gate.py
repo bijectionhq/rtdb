@@ -32531,6 +32531,30 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,), occurrences=occurrences)
 
+    def test_scalar_trace_characterization_preserves_its_observations(self):
+        for law, original, mutant in (
+            ("the result matrix distinguishes a null-only equality from nullable Boolean OR",
+             '("SELECT NULL IN (1)", Layout::NULL, vec![Value::Null])',
+             '("SELECT NULL IN (1)", Layout::NULLABLE_BOOL, vec![Value::Null])'),
+            ("the page-width characterization compares the two typed errors",
+             "[(1, DIVISION_BY_ZERO), (2, OVERFLOW_ERROR)]",
+             "[(1, DIVISION_BY_ZERO), (2, DIVISION_BY_ZERO)]"),
+            ("the finite-list characterization observes candidate construction across the length boundary",
+             '("1,2,3,4,5,6,7,8", Duration::from_secs(1))',
+             '("1,2,3,4,5,6,7,8", Duration::ZERO)'),
+            ("the entropy control observes one membership draw and two cloned-equality draws",
+             "[(once, true, 1), (twice, false, 2)]", "[(once, true, 1), (twice, true, 1)]"),
+            ("the first restored Describe checks the old OID before bind and execute",
+             "assert_eq!(fields.integer().unwrap(), 25);", "assert_eq!(fields.integer().unwrap(), 16);"),
+            ("signature comparison uses the independently saved expectation",
+             "PgSignature::admits_logical(&saved.result_types, cursor.runtime_schema())",
+             "PgSignature::admits_logical(&[], cursor.runtime_schema())"),
+            ("the oracle records a row frontier and a column-major counterexample",
+             "observe (firstRoot ++ overflow ++ division) ≠ observe (firstRoot ++ division ++ overflow)",
+             "observe (firstRoot ++ overflow ++ division) = observe (firstRoot ++ division ++ overflow)"),
+        ):
+            self.check_rejected_replacements("scalar-trace", law, original, (mutant,))
+
     def test_shell_exclusions_keep_only_the_bound_sources(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
