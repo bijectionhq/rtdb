@@ -791,6 +791,21 @@ impl<'a> ProgramRun<'a> {
         }
         let scalar = dispatch.scalar_id();
         use rtdb_lang::ScalarId as S;
+        if scalar == S::MetaDouble && let [arg] = args {
+            let ty = arg.data_type();
+            if *ty != LogicalType::Nothing && !selects_payload(arg)
+                && !ty.legs().iter().any(|ty| matches!(ty, LogicalType::Scalar(scalar) if rtdb_lang::types::is_numeric_scalar(scalar)))
+            {
+                return Ok(vec![Value::Null; mask.len()]);
+            }
+        }
+        if scalar == S::DistinctFrom && let [left, right] = args {
+            for (nil, other) in [(left, right), (right, left)] {
+                if is_null_literal(nil) && *other.data_type() != LogicalType::Nothing && !other.data_type().nullable() && !selects_payload(other) {
+                    return Ok(vec![Value::Bool(true); mask.len()]);
+                }
+            }
+        }
         let strict_args = match scalar {
             S::Power | S::Log | S::Substring | S::Replace | S::StringToArray | S::Like | S::Ilike => args,
             S::FormatType => &args[..1],

@@ -716,10 +716,20 @@ fn scalar_call(name: &str, mut args: Vec<PExpr>) -> Result<PExpr> {
         let first = args.next().ok_or_else(|| error(crate::errors::MALFORMED_CALL, "Function requires an operand"))?;
         return Ok(args.fold(first, |left, right| PExpr::binary(op, left, right)));
     }
-    if matches!(name, "not" | "nil?" | "null?" | "true?" | "false?") {
-        if args.len() != 1 { return Err(error(crate::errors::MALFORMED_CALL, "Unary predicate requires one argument")); }
-        let op = match name { "not" => UnaryOp::Not, "nil?" | "null?" => UnaryOp::IsNull, "true?" => UnaryOp::IsTrue, _ => UnaryOp::IsFalse };
-        return Ok(PExpr::unary(op, args[0].clone()));
+    let unary = match name {
+        "not" => Some(UnaryOp::Not),
+        "nil?" | "null?" => Some(UnaryOp::IsNull),
+        "true?" | "is-true" | "is_true" => Some(UnaryOp::IsTrue),
+        "false?" | "is-false" | "is_false" => Some(UnaryOp::IsFalse),
+        _ => None,
+    };
+    if let Some(op) = unary {
+        let [arg]: [PExpr; 1] = args.try_into()
+            .map_err(|_| error(crate::errors::MALFORMED_CALL, "Unary predicate requires one argument"))?;
+        return Ok(PExpr::unary(op, arg));
+    }
+    if name == "===" {
+        return PExpr::call(ScalarId::StrictEq, args);
     }
     if matches!(name,"between" | "between-symmetric" | "between_symmetric") {
         let [operand,low,high]: [PExpr;3] = args.try_into().map_err(|_|error(crate::errors::MALFORMED_CALL,"BETWEEN requires three arguments"))?;

@@ -54,11 +54,22 @@ fn eval_null_eq(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     Ok(Value::Bool(ka == kb || ka.sql_eq(&kb) == Some(true)))
 }
 
+fn eval_strict_eq(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [a, b] = args else {
+        return Err(Anomaly::from_code(crate::errors::ARITY, "=== expects 2 arguments"));
+    };
+    Ok(Value::Bool(!matches!((a, b), (Value::Set(_), Value::Set(_))) && a == b))
+}
+
 fn eval_distinct_from(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
-    match eval_null_eq(args, ctx)? {
-        Value::Bool(b) => Ok(Value::Bool(!b)),
-        other => Ok(other),
+    let [a, b] = args else {
+        return Err(Anomaly::from_code(crate::errors::ARITY, "distinct_from expects 2 arguments"));
+    };
+    if is_null(a) || is_null(b) {
+        return Ok(Value::Bool(is_null(a) != is_null(b)));
     }
+    Ok(crate::value_ops::sql_eq_values(a, b, ctx.timezone)?
+        .map_or(Value::Null, |equal| Value::Bool(!equal)))
 }
 
 fn eval_cmp(args: &[Value], ctx: &EvalContext<'_>, pred: fn(Ordering) -> bool) -> Result<Value> {
@@ -236,14 +247,14 @@ pub fn defs() -> Vec<FunctionDef> {
         binary_pred_def(ScalarId::LtEq, Nameable::SyntaxOnly, bool_nullable(), eval_lt_eq),
         binary_pred_def(ScalarId::Gt, Nameable::SyntaxOnly, bool_nullable(), eval_gt),
         binary_pred_def(ScalarId::GtEq, Nameable::SyntaxOnly, bool_nullable(), eval_gt_eq),
-        binary_pred_def(ScalarId::StrictEq, Nameable::named("strict_eq"), bool_nullable(), eval_eq),
+        binary_pred_def(ScalarId::StrictEq, Nameable::named("strict_eq"), bool_nonnull(), eval_strict_eq),
         binary_pred_def(ScalarId::NullEq, Nameable::named("null_eq"), ResultRule::Derived(|args| {
             crate::validate_equality_types(&args[0], &args[1])?;
             Ok(LogicalType::Scalar(ScalarType::Bool))
         }), eval_null_eq),
         binary_pred_def(ScalarId::DistinctFrom, Nameable::named("distinct_from"), ResultRule::Derived(|args| {
             crate::validate_equality_types(&args[0], &args[1])?;
-            Ok(LogicalType::Scalar(ScalarType::Bool))
+            Ok(LogicalType::Scalar(ScalarType::Bool).maybe())
         }), eval_distinct_from),
         FunctionDef {
             id: ScalarId::Compare,
