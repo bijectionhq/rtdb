@@ -640,7 +640,7 @@ rule ErasedUnitsStayClosed {
     -- The order is: the erase commits with its markers, so the root's own later decisions refuse the unit; its writer
     -- writes the ledger entry; it raises its masking mark past the entry; only then is the erase acknowledged.
     -- Hosted publication copies the sealed closure entry and its sealed pages to recovery history before advancing the mark.
-    -- The writer settles the names and the closure digest in both key homes before advancing the mark.
+    -- The writer also settles the names in both key homes before advancing the mark.
     -- Retiring a closure waits for the recovery history copy to be replaced by a payload-free tombstone.
     -- For a shared mask reader, the observed masking mark is the commit boundary of the ledger prefix.
     -- An entry listed beyond that mark supplies no mask, and a missing marked entry refuses admission.

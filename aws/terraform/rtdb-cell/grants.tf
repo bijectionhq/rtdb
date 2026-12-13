@@ -77,7 +77,6 @@ locals {
   # `keys/<domain>/<path>` in both key buckets, for each key-home path pattern.
   key_paths = { for name, path in {
     keyrings    = "keyrings/*"
-    closures    = "erase-closures/v1/*"
     lineage     = "lineage/*"
     custody     = "lineage/*/custody/*"
     segments    = "db/*/seg/*"
@@ -199,7 +198,7 @@ locals {
         Sid      = "KeyObjectsRead"
         Effect   = "Allow"
         Action   = "s3:GetObject"
-        Resource = concat(local.key_paths.lineage, local.key_paths.keyrings, local.key_paths.segments, local.key_paths.kek, local.key_paths.lineage_kek, local.key_paths.tokens, local.key_paths.closures)
+        Resource = concat(local.key_paths.lineage, local.key_paths.keyrings, local.key_paths.segments, local.key_paths.kek, local.key_paths.lineage_kek, local.key_paths.tokens)
       },
       # Create a name: a lineage key at database birth, a custody group key, a publication's keyring, a segment's key
       # at genesis, its pool's KEK (the first node of the pool wins), a token-key generation.
@@ -207,7 +206,7 @@ locals {
         Sid       = "KeyObjectsCreateOnly"
         Effect    = "Allow"
         Action    = "s3:PutObject"
-        Resource  = concat(local.key_paths.lineage, local.key_paths.keyrings, local.key_paths.segments, local.key_paths.kek, local.key_paths.lineage_kek, local.key_paths.tokens, local.key_paths.closures)
+        Resource  = concat(local.key_paths.lineage, local.key_paths.keyrings, local.key_paths.segments, local.key_paths.kek, local.key_paths.lineage_kek, local.key_paths.tokens)
         Condition = local.key_create_only
       },
       # Replace a keyring read: name its objects at publish, puncture an object, record an erase; and retire it by

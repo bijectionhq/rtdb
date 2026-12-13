@@ -95,8 +95,7 @@ Every storage bucket denies S3 replication because a permanent version delete wo
 RTDB's history shipping protocol uses this bucket for already sealed Logkeeper segments and register checkpoints.
 An erase that uses physical deletion must include all history copies before issuing a purge receipt.
 A puncture must settle in both key homes before the replica can count as erased.
-The erase writer ships each sealed closure object and settles its keyring names in both regions.
-Before raising the masking mark, it settles a digest of those exact objects across both key homes.
+The erase writer ships each sealed closure object before publishing its keyring names and raising the masking mark.
 Retirement of a closure waits for an unversioned overwrite of its recovery copy with a byte-empty tombstone.
 The tombstone holds the name for good, so an in-flight create cannot reintroduce the sealed bytes.
 A seated writer ships the ciphertext of fenced predecessor segments through its authenticated keeper port.

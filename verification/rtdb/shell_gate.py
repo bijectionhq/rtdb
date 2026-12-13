@@ -11041,8 +11041,8 @@ class ShellTests(unittest.TestCase):
             shell, journal, "records.withdraw_segment_drop(log.database(), segment_id).await.map_err(DropCoveredError::Evidence)?;",
             ("",))
         self.check_rejected_replacements(
-            shell, journal, "records.acknowledge_segment_drop(log, segment_id).await.map_err(DropCoveredError::Evidence)",
-            ("Ok(())",))
+            shell, journal, "records.acknowledge_segment_drop(log, segment_id, extent).await.map_err(DropCoveredError::Evidence)?;",
+            ("", "records.acknowledge_segment_drop(log, segment_id, other_extent).await.map_err(DropCoveredError::Evidence)?;"))
         self.check_rejected_replacements(
             shell, "home's drop takes the same journalled path as every shard database's (SHARD-v2 R1)",
             "drop_journalled_segment(self.database.store.as_ref(), log, segment, end, coverage).await",
@@ -21536,7 +21536,7 @@ class ShellTests(unittest.TestCase):
 
     def test_withdrawn_drop_holds_collection_until_readmitted_and_key_settled(self):
         state = "a refused intent preserves its extent and cannot settle without a new admission"
-        resume = "resuming a pending drop requires regional key deletion before it settles"
+        resume = "resuming a pending drop requires regional key deletion and recovery copy retirement before it settles"
         for law, original, replacement in (
             (state, "record.state = SegmentRetirementState::Withdrawn;",
              "return self.store.delete_tagged(&key, &tag).await.map(|_| ()).map_err(Into::into);"),
@@ -21558,6 +21558,12 @@ class ShellTests(unittest.TestCase):
             (resume, "SegmentRetirementState::Withdrawn => continue,", "SegmentRetirementState::Withdrawn => {}"),
             (resume, "Err(WriteError::Definite(_)) => false,", "Err(WriteError::Definite(_)) => true,"),
             (resume, "if !key_deletion_acknowledged {\n                        log.settle_admitted_segment_drop(segment).await?;\n                    }", ""),
+            (resume, "self.acknowledge_segment_drop(log, segment, retirement.extent).await?;",
+             "self.acknowledge_segment_drop(log, segment, other_extent).await?;"),
+            (resume, "logkeeper_contract::Lsn(extent.base), logkeeper_contract::Lsn(extent.end)).await?;",
+             "logkeeper_contract::Lsn(extent.base), logkeeper_contract::Lsn(extent.end)).await.ok();"),
+            (resume, "logkeeper_contract::Lsn(extent.base), logkeeper_contract::Lsn(extent.end)).await?;",
+             "logkeeper_contract::Lsn(extent.base), logkeeper_contract::Lsn(extent.base)).await?;"),
             ("the key-only drop retries deletion at the regional key home",
              "self.segment_keys.delete(&self.db, logkeeper_contract::SegmentId(segment.as_u128())).await.map_err",
              "Ok(()).map_err"),

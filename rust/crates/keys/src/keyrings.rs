@@ -113,31 +113,6 @@ impl UnitKeyrings {
         &self.clock
     }
 
-    /// Commits the immutable digest of one erasure closure in both key homes.
-    /// A retry follows the revision left in the serving region before acknowledging it.
-    pub async fn settle_recovery_closure(&self, database: [u8; 16], position: u64, digest: [u8; 32]) -> Result<()> {
-        let path = format!("erase-closures/v1/{}/{position:016x}", hex(&database));
-        let key = ObjectKey::new(path.clone())?;
-        let home = self.lineages.home();
-        let held = home.settle(&path).await.map_err(|error| key_error(&key, error))?;
-        let held = if let Some(held) = held {
-            held
-        } else {
-            match home.write(&path, None, &digest).await {
-                Ok(()) => return Ok(()),
-                Err(keyhome::Error::Conflict) => {
-                    home.settle(&path).await.map_err(|error| key_error(&key, error))?
-                        .ok_or_else(|| Error::Remote { key: key.to_string(), message: "The closure was not settled".into() })?
-                }
-                Err(error) => return Err(key_error(&key, error)),
-            }
-        };
-        if held.payload() != digest.as_slice() {
-            return Err(Error::ConflictingObject(key.to_string()));
-        }
-        Ok(())
-    }
-
     /// The keyring `seal` names, and the end of its lease on the lease clock: the copy read within [`L_KEY`], else one
     /// read afresh. `object` names the unit in an error; a keyring the key home does not hold refuses
     /// `rtdb/unit-key-missing`, and one it retired, `rtdb/unit-unreadable`.
@@ -1081,7 +1056,8 @@ mod tests {
         assert_eq!(with_puncture.merge(without_puncture).puncture(), Some(&LeafPuncture::page(0)));
     }
 
-    /// A recovery-region bucket that refuses writes of keyrings and closure evidence while `refusing` is set.
+    /// A recovery-region bucket that refuses every keyring write while `refusing` is set, as a recovery region out of
+    /// reach for the key home's follow.
     struct RecoveryRefusing {
         inner: MemoryKeyBucket,
         refusing: std::sync::atomic::AtomicBool,
@@ -1093,7 +1069,7 @@ mod tests {
         }
 
         fn put_if<'a>(&'a self, path: &'a str, bytes: Bytes, condition: Condition) -> BoxFuture<'a, std::result::Result<Tag, RegisterError>> {
-            if (path.contains("/keyrings/") || path.contains("/erase-closures/")) && self.refusing.load(Ordering::SeqCst) {
+            if path.contains("/keyrings/") && self.refusing.load(Ordering::SeqCst) {
                 return Box::pin(async { Err(RegisterError::Busy) });
             }
             self.inner.put_if(path, bytes, condition)
@@ -1135,23 +1111,6 @@ mod tests {
 
     async fn held(bucket: &MemoryKeyBucket, ring: KeyringId) -> Option<Bytes> {
         bucket.get(&keyring_path(ring)).await.unwrap().map(|(bytes, _)| bytes)
-    }
-
-    #[tokio::test]
-    async fn erasure_closure_settlement_waits_for_the_recovery_key_home() {
-        let (keyrings, serving, recovery) = two_regions().await;
-        let (database, position, digest) = ([1; 16], 9, [5; 32]);
-        let key = format!("keys/test/erase-closures/v1/{}/{position:016x}", hex(&database));
-
-        recovery.refusing.store(true, Ordering::SeqCst);
-        assert!(keyrings.settle_recovery_closure(database, position, digest).await.is_err());
-        let published = serving.get(&key).await.unwrap().unwrap().0;
-        assert!(recovery.inner.get(&key).await.unwrap().is_none());
-
-        recovery.refusing.store(false, Ordering::SeqCst);
-        keyrings.settle_recovery_closure(database, position, digest).await.unwrap();
-        assert_eq!(recovery.inner.get(&key).await.unwrap().unwrap().0, published);
-        assert!(matches!(keyrings.settle_recovery_closure(database, position, [6; 32]).await, Err(Error::ConflictingObject(_))));
     }
 
     #[tokio::test]

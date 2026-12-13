@@ -76,9 +76,9 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
-- Recovery erasure closure settlement: `cargo test --locked -p rtdb-keys erasure_closure_settlement_waits` and the RTDB cell
-  Terraform policy suite. Replay of closures newer than a restored prefix and TLC remain owed.
-
+- dr-revert law rebindings (unrun).
+  Run `python3 -B verification/rtdb/shell_gate.py --selftest` for the writer activation, cold birth, erase publication, lost release, and segment-drop mutation controls.
+  Run `dev/lint-vocabulary.sh` with Cargo metadata available.
 
 - Recovery checkpoint copies and receipt surface: `cargo test --locked -p rtdb-unit-store checkpoint_dependencies_ship` and
   `cargo test --locked -p rtdb-adapter-api a_purge_receipt_carries_every_surface`. Recovery of a regional checkpoint is owed.

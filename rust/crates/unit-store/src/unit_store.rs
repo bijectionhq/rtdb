@@ -15,7 +15,6 @@ use crate::publication::{TagOrigin, UploadTag, WriterEpoch};
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use sha2::{Digest, Sha256};
 use rtdb_keys::keyrings::Keyring;
 use rtdb_log::recovery_history::RecoveryHistory;
 use rtdb_seal::layout::Paging;
@@ -507,11 +506,9 @@ impl UnitStore {
 
     /// Preserves the closure's sealed bytes in recovery history and settles their keyring names
     /// in both regions before the erase ledger can advance its masking mark.
-    pub async fn publish_erase_closure(&self, issuer: uuid::Uuid, position: u64, names: impl IntoIterator<Item = ObjectKey>) -> Result<()> {
+    pub async fn publish_erase_closure(&self, names: impl IntoIterator<Item = ObjectKey>) -> Result<()> {
         let mut rings = std::collections::BTreeMap::<KeyringId, std::collections::BTreeMap<u16, String>>::new();
-        let mut closure = Sha256::new();
-        closure.update(b"rtdb/erase-closure/v1\0");
-        for key in names.into_iter().collect::<std::collections::BTreeSet<_>>() {
+        for key in names {
             if KeyFamily::of(&key)? != KeyFamily::EraseLedger {
                 return Err(Error::InvalidKey(key.to_string()));
             }
@@ -520,9 +517,6 @@ impl UnitStore {
             let seal = UnitHeader::parse(&key, &sealed)?.seal;
             self.open_sealed(&key, &sealed).await?;
             if let Some(history) = &self.recovery_history {
-                closure.update((key.as_str().len() as u64).to_be_bytes());
-                closure.update(key.as_str().as_bytes());
-                closure.update(sha256(&sealed));
                 history.ship(&key, sealed).await?;
             }
             match rings.entry(seal.ring()).or_default().entry(seal.object) {
@@ -533,9 +527,6 @@ impl UnitStore {
         }
         for (ring, names) in rings {
             self.keys.publish_names(ring, &names).await?;
-        }
-        if self.recovery_history.is_some() {
-            self.keys.settle_recovery_closure(issuer.into_bytes(), position, closure.finalize().into()).await?;
         }
         Ok(())
     }
@@ -1623,9 +1614,9 @@ mod tests {
         let key = ObjectKey::new("data/d/erase-ledger/a/0000000000000001").unwrap();
         store.untagged_publication(LINEAGE).put_unit(&name(&key), &rtdb_seal::layout::FIXED, Bytes::from_static(b"closure")).await.unwrap();
 
-        assert!(matches!(store.publish_erase_closure(uuid::Uuid::from_u128(1), 1, [key.clone()]).await, Err(Error::Remote { .. })));
+        assert!(matches!(store.publish_erase_closure([key.clone()]).await, Err(Error::Remote { .. })));
         replica.unavailable.store(false, Ordering::Relaxed);
-        store.publish_erase_closure(uuid::Uuid::from_u128(1), 1, [key.clone()]).await.unwrap();
+        store.publish_erase_closure([key.clone()]).await.unwrap();
         let (sealed, _) = replica.get(key.as_str()).await.unwrap().unwrap();
         assert_eq!(&store.open_sealed(&key, &sealed).await.unwrap()[..], b"closure");
 
@@ -1678,7 +1669,7 @@ mod tests {
         let store = store.with_recovery_history(RecoveryHistory::new(history.clone()));
         let key = ObjectKey::new("data/d/erase-ledger/a/0000000000000001").unwrap();
         store.untagged_publication(LINEAGE).put_unit(&name(&key), &rtdb_seal::layout::FIXED, Bytes::from_static(b"closure")).await.unwrap();
-        store.publish_erase_closure(uuid::Uuid::from_u128(1), 1, [key.clone()]).await.unwrap();
+        store.publish_erase_closure([key.clone()]).await.unwrap();
         let (sealed, _) = history.get(key.as_str()).await.unwrap().unwrap();
 
         let replica_home = PublicationKeyHome::open("test", replica_keys, Arc::new(keyhome::MemoryKeyBucket::new("new-replica"))).await.unwrap();
