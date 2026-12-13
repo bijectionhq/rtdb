@@ -9297,7 +9297,7 @@ class ShellTests(unittest.TestCase):
             ("a birth refers its child to every owner database of the parent but itself (SHARD-v2 R60 P1 §4, §6)",
              "reference(store, owner, CollectionReference { referrer: child, listing_catalog: None }).await?;", "let _ = owner;"),
             ("a removed owner's lineage keeps no reference to it (SHARD-v2 R60 P1 §6)",
-             "for index in [CHILDREN, LOSSES, BIRTH_ROOTS, REFERENCES, LOST_OWNERS, RETIRED_OWNERS] {", "for index in [CHILDREN, LOSSES, BIRTH_ROOTS] {"),
+             "for index in [CHILDREN, LOSSES, BIRTH_ROOTS, REFERENCES] {", "for index in [CHILDREN, LOSSES, BIRTH_ROOTS] {"),
             ("a reference keeps what its referrer and the root of roots listing it reach, consulted only outside home (SHARD-v2 R60 P1 §6)",
              "filter(|reference| reference.listing_catalog != Some(member))", "filter(|reference| reference.listing_catalog.is_none())"),
             ("a reference keeps what its referrer and the root of roots listing it reach, consulted only outside home (SHARD-v2 R60 P1 §6)",

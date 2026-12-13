@@ -554,32 +554,6 @@ pub async fn reference_owners(store: &UnitStore, child: Uuid, owners: impl IntoI
     Ok(())
 }
 
-/// One lineage-scoped index of immutable payloads.
-pub struct LineageIndex<'a> {
-    store: &'a UnitStore,
-    database: Uuid,
-    index: &'static str,
-}
-
-impl<'a> LineageIndex<'a> {
-    pub fn new(store: &'a UnitStore, database: Uuid, index: &'static str) -> Self {
-        Self { store, database, index }
-    }
-
-    pub async fn put(&self, member: Uuid, bytes: Bytes) -> Result<()> {
-        child_entry(self.database, self.index, member)?.write(self.store, bytes).await
-    }
-
-    pub async fn members(&self) -> Result<BTreeSet<Uuid>> {
-        indexed(self.store, self.database, self.index).await
-    }
-
-    pub async fn read(&self, member: Uuid) -> Result<Bytes> {
-        let entry = child_entry(self.database, self.index, member)?;
-        Ok(self.store.read_object(entry.key(), ObjectRead::Fresh).await?)
-    }
-}
-
 /// The references to `custodian` that stand, each with the tag of its stored object, which [`retire_reference`] deletes under.
 pub async fn incoming_references(store: &UnitStore, custodian: Uuid) -> Result<Vec<(CollectionReference, Tag)>> {
     let mut references = Vec::new();
@@ -859,7 +833,7 @@ pub async fn edges(store: &UnitStore, parent: Uuid) -> Result<ForkEdges> {
 /// Removes `database`'s active lineage, retaining any founder placement flag.
 pub async fn remove(store: &UnitStore, database: Uuid) -> Result<()> {
     manifest(database).remove(store).await?;
-    for index in [CHILDREN, LOSSES, BIRTH_ROOTS, REFERENCES, LOST_OWNERS, RETIRED_OWNERS] {
+    for index in [CHILDREN, LOSSES, BIRTH_ROOTS, REFERENCES] {
         for child in indexed(store, database, index).await? {
             crate::passthrough::delete_missing_ok(store, child_entry(database, index, child)?.key()).await?;
         }
