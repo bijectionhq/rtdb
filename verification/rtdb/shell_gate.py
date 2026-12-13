@@ -533,6 +533,27 @@ OWNER_CODES = (
 
 
 class ShellTests(unittest.TestCase):
+    def test_record_boundary_rejects_qualified_and_grouped_leaf_imports(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            subprocess.run(["git", "init", "-q", directory], check=True)
+            gate = root / "dev/check-record-boundary.sh"
+            gate.parent.mkdir()
+            gate.write_bytes((ROOT / "dev/check-record-boundary.sh").read_bytes())
+            source = root / "rust/crates/tx/src/lib.rs"
+            source.parent.mkdir(parents=True)
+            for code, expected in (
+                ("use rtdb_budget::Share;", 0),
+                ("use rtdb_shard_proof::Share;", 1),
+                ("use rtdb_shard_proof::{record, AdmittedMark};", 1),
+                ("use rtdb_shard_proof::{\n    AdmittedMark,\n    record as placed,\n};", 1),
+                ("use rtdb_shard_proof::{AdmittedMark, Share as PlacedShare};", 1),
+            ):
+                with self.subTest(code=code):
+                    source.write_text(code, encoding="utf-8")
+                    check = subprocess.run(["sh", str(gate)], capture_output=True, text=True)
+                    self.assertEqual(check.returncode, expected, check.stdout + check.stderr)
+
     def test_keeper_certified_zone_and_scoped_cas_mutants(self):
         for shell, law, original, mutant in (
             ("keeper-certified-zones", "the ASG keys and tags use subnet AZ IDs",
