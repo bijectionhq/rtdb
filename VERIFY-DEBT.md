@@ -6412,7 +6412,9 @@ Rust regressions and the new static mutation control are written and remain unru
   Post-close S3 multipart and Azure block cancellation can remain pending and retain the attached entry until native evidence establishes an outcome.
 ### S3E P3 base history admission
 
-- Run `cargo test --locked -p rtdb-fold-persisted an_aligned_head_with_no_owner_roots_holds_the_full_history`, `cargo test --locked -p rtdb-shard an_owner_admitted_under_the_committed_mask_keeps_its_own_masks_and_admits_idempotently`, `cargo test --locked -p rtdb-shard-api a_decision_on_a_refusal_from_another_process_reads_its_kind_alone` and `cargo test --locked -p rtdb-host --test sealed_changes` during final qualification.
+- The Fold Persisted crate run at `7962a7747b` passed `an_aligned_head_with_no_owner_roots_holds_the_full_history`.
+- The two placed controls belonged to the retired `rtdb-shard` and `rtdb-shard-api` crates.
+- Run `cargo test --locked -p rtdb-host --test sealed_changes` during final qualification.
 
 ### S3E P4 change-feed event values
 
@@ -6551,17 +6553,17 @@ Rust regressions and the new static mutation control are written and remain unru
   Re-run `cargo test --locked -p rtdb-writer --lib a_first_open_refuses_a_placed_schema_admitted_only_in_the_tail`.
 - Written and unrun: `cargo test --locked -p rtdb-database --lib a_followed_reader_refuses_a_placed_held_manifest`.
 - Updated and unrun: `cargo test --locked -p rtdb-cell --lib only_a_same_pool_unseated_opening_can_reach_owner_time`, `cargo test --locked -p rtdb-host --features hosted --test cell a_pool_member_requests_an_idle_beacon_from_the_remote_held_owner`, and `cargo test --locked -p rtdb-host --features hosted --test sealed_changes remote_idle_beacon_requires_an_eligible_checked_archive_and_an_advanced_reply`.
-- Updated and unrun: `cargo test --locked -p rtdb-log --lib retired_placement_evidence_is_refused_in_both_head_scope_envelopes`.
+- Passed in the Log crate run at `7962a7747b`: `retired_placement_evidence_is_refused_in_both_head_scope_envelopes`.
 - Written and unrun: `cargo test --locked -p rtdb-writer --lib a_certified_fork_is_refused_by_the_single_log_lifecycle`.
-- Written and unrun: `cargo test --locked -p rtdb-log --lib a_framed_retired_parent_certificate_refuses_typed`.
+- Passed in the Log crate run at `7962a7747b`: `a_framed_retired_parent_certificate_refuses_typed`.
 - Written and unrun: `cargo test --locked -p rtdb-tx --lib a_frozen_placed_effect_is_refused_before_replay`.
 - Written and unrun: `cargo test --locked -p rtdb-tx --lib retired_anchor_and_hold_receipt_namespaces_are_refused_without_placed_effects`.
 - Written and unrun in S3E (`5dc3964398`): `cargo test --locked -p rtdb-cell --lib a_retired_scope_job_is_refused_without_claiming_its_invitation`.
   On main, run `cargo test --locked -p rtdb-cell --lib retired_scope_and_router_markers_refuse_at_queue_selection` for the replacement in `56a0133088`.
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib the_loss_record_refuses_a_retired_certificate`.
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib the_single_log_receipt_refuses_retired_restore_members`.
-- Written and unrun: `cargo test --locked -p rtdb-history --lib aligned_frame_coordinates_refuse_retired_stream_bits_and_controls`.
-- Written and unrun: `cargo test --locked -p rtdb-fold-persisted --lib base_head_open_and_checkpoint_refuse_retired_family_sections`.
+- Passed in the History crate run at `7962a7747b`: `aligned_frame_coordinates_refuse_retired_stream_bits_and_controls`.
+- Passed in the Fold Persisted crate run at `7962a7747b`: `base_head_open_and_checkpoint_refuse_retired_family_sections`.
 - Written and unrun in S3E (`5dc3964398`) before the purge progress redesign in `ce74b16f27`: `cargo test --locked -p rtdb-erasure --lib retained_placed_purge_progress_refuses_under_its_authenticated_address`.
   On main, run `cargo test --locked -p rtdb-erasure --lib progress::tests::retired_progress_cannot_supply_a_rewrite_or_settlement_fact` for the successor.
 - Written and unrun: `cargo test --locked -p rtdb-adapter-api --lib retired_placed_openings_refuse_before_prost_discards_them`.
@@ -6569,6 +6571,8 @@ Rust regressions and the new static mutation control are written and remain unru
 
 - C3 Lean qualification remains unrun: `cd verification/rtdb && lake build RTDB.Repr.HomeFlush RTDB.Multi.IdleCover RTDB.Multi.MarkerBasis RTDB.Writer.Window RTDB.Repr.All RTDB`.
 - Never-placed byte comparison, unrun.
+  At `7962a7747b`, the four committed fixture blobs match `c5a9606b11` and the Fold Persisted tests `a_never_placed_catalog_writes_the_unmasked_format`, `a_schema_page_that_places_no_table_keeps_its_bytes` and `catalog_page_and_root_keys_preserve_persisted_bytes` passed.
+  Runtime capture of stored and reply bytes and the immediate-input format-27 golden comparison remain owed.
   Set `s3e_before_tree` to an absolute path for a checkout at `c5a9606b11` and `s3e_after_tree` to an absolute path for the qualification checkout.
   The deterministic writer capture compares requests, frames, keyring unit names and store units.
 
@@ -6580,10 +6584,9 @@ Rust regressions and the new static mutation control are written and remain unru
   diff -ru "$s3e_byte_captures/before" "$s3e_byte_captures/after"
   ```
 
-  Also run `cargo test --locked -p rtdb-log --lib retired_placement_evidence_is_refused_in_both_head_scope_envelopes` for the two empty v15 slots, `cargo test --locked -p rtdb-history --lib restored_record_opening_binds_header_digest_hides_record_salt_and_rejects_extra_bytes` for the restore opening, and `cargo test --locked -p rtdb-history --lib aligned_frame_coordinates_refuse_retired_stream_bits_and_controls` for frame admission.
+  The Log and History crate runs at `7962a7747b` passed the two empty v15 scope slots, the restore opening `restored_record_opening_binds_header_digest_hides_record_salt_and_rejects_extra_bytes`, and the aligned frame admission regressions.
   Verify the original Mark protocol with the idle-owner mutation controls below and the same-pool writer and hosted tests above.
-- The following 14 focused mutation tests passed in the deletion lane.
-  Repeat the named run during qualification.
+- The following 14 focused mutation tests passed in the deletion lane and passed again in qualification at `7962a7747b`.
 
   ```sh
   cd verification/rtdb &&
@@ -6610,6 +6613,8 @@ Rust regressions and the new static mutation control are written and remain unru
   The law repair restored the eight base bindings and the R103 report binding, retired placed controls and updated the controls for the code still present.
   On the law repair checkout, the same commands went from 178 to 52 selftest failures and from 18 to 16 plain-gate failures.
   The remaining failures predate S3E.
+  At `af4ae3ebc6`, after gate-debt's repairs, qualification checked 356 plain shells and ran 783 self-test cases with zero failures and seven pinned Logkeeper skips.
+  The persisted-name check at the same revision reported no findings.
 
 ### s3e judgement
 
@@ -6636,7 +6641,7 @@ Rust regressions and the new static mutation control are written and remain unru
   The test compares the checked live lookup with writer evidence and the archived copy of the original frame and seal.
 ### K11 E3 purge progress
 
-- Written and unrun: `cargo test --locked -p rtdb-fold-persisted --lib retired_purge_admissions_each_select_the_unsupported_catalog`.
+- Passed in the Fold Persisted crate run at `7962a7747b`: `retired_purge_admissions_each_select_the_unsupported_catalog`.
 - At final qualification also run `cargo test --locked -p rtdb-writer --lib only_a_placed_catalog_family_is_refused_at_selection`.
 
 - Run `cargo test --locked -p rtdb-erasure --lib progress::tests::retired_progress_cannot_supply_a_rewrite_or_settlement_fact` for authentic retired fact kinds and a retired field with both empty and populated values.
