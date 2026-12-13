@@ -73,7 +73,7 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "the retained record decoder uses the database's installed record facts": "self\\.record_facts\\(\\)\\.validate_positioned_extension\\(&operation, header, at\\.0\\)\\?;"
+        "the retained record decoder uses the database's installed record facts": "self\\.validate_retained_operation\\(&operation, &header, at\\)\\?;"
       }
     },
     {
@@ -90,6 +90,30 @@
       ],
       "require": {
         "record protection uses its caller's record facts for each admission": "let body = self\\.agreement\\.admit\\(self\\.keys\\.database\\(\\), at, &opening\\.header, &payload, facts\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/segment_log.rs"
+      ],
+      "require": {
+        "retained block admission requires installed record facts before using the frame protection": "fn validate_retained_operation\\([\\s\\S]*?self\\.record_facts\\(\\)\\.require_extension\\(\\)\\?;\\s*self\\.protection\\.as_ref\\(\\)\\.ok_or_else\\(rtdb_format::log_record::extension_unsupported\\)\\?\\s*\\.validate_retained_operation\\(operation, header, at\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/record_protection.rs"
+      ],
+      "require": {
+        "record protection forwards retained records to its selected agreement at the recorded position": "self\\.agreement\\.validate_retained_operation\\(operation, header, at\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/write/agreement.rs"
+      ],
+      "require": {
+        "only the placed agreement interprets the opaque retained frame header": "fn validate_retained_operation\\([\\s\\S]*?let bytes = header\\.extension_bytes\\(\\)\\.ok_or_else\\(rtdb_format::log_record::extension_unsupported\\)\\?;\\s*let positioned = PlacedFrameHeader::decode\\(bytes\\)\\?;\\s*PlacedRecordFacts\\.validate_positioned\\(operation, &positioned, at\\)"
       }
     }
   ]

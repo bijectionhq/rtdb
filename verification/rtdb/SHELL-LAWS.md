@@ -482,3 +482,13 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
 | The composed birth references each owner and records its retirement before writing the catalog. | MOVED | `r60-dprime` follows the installed lineage call from the writer into SHARD and binds both index writes. |
 | Owner disposal requires materialization and every still-live cursor strictly past the recorded cut. | MOVED | `r60-dprime` binds the predecessor, materialized ancestry, and each strict hold comparison in `shard/src/multi/loss/home_loss/disposal.rs`. |
 | The successor's history-floor receipt waits for each required disposal receipt and its elapsed lease. | MOVED | `r60-dprime` binds the selected lineage opening and exact predecessor before waiting in Erasure. It rejects omitting the owner index or accepting a different predecessor or a missing reciprocal record. |
+
+## Retained positioned-frame binding
+
+| Law | Disposition | Binding |
+| --- | --- | --- |
+| The retained decoder validates a critical operation at its physical position using installed record facts. | MOVED | `record-extension` follows Tx through Log and the selected frame agreement to the SHARD header opening. Controls omit the installed fact check, the agreement call, and the positioned admission. |
+| X1-S checks Held using its actual physical position in both entry readers. | MOVED | `held-data-frame-reader` binds the retained decoder's position argument and the protected record admission separately. |
+| L2 keeps opaque interpreted header fields in the installed placed runtime. | RESTORED | The unconditional `frame-facts` boundary check applies to Tx again. The log passes the authenticated frame to its installed agreement. |
+| R63 replay publishes a folded Adopted to its waiting readers. | RESTORED | `deadline-adopted` mutates the current replay call so only local state advances and the waiting reader receives no signal. |
+| R73 copied operations cover custody without the coordinator's guard. | RESTORED | `reaction-custody` now mutates the shared record projection's Copy branch into the guarded decision branch. |

@@ -30,6 +30,12 @@ impl PlacedRecordFacts {
     }
 }
 
+impl PlacedRecordFacts {
+    pub fn validate_positioned(&self, operation: &Record, header: &crate::PlacedFrameHeader, at: logkeeper_contract::Lsn) -> Result<()> {
+        position::check_positioned_operation(&self.open(operation)?, header, at)
+    }
+}
+
 impl RecordFacts for PlacedRecordFacts {
     fn require_extension(&self) -> Result<()> {
         Ok(())
@@ -43,10 +49,7 @@ impl RecordFacts for PlacedRecordFacts {
         crate::XactOpening::from_retained(bytes, basis).map(drop)
     }
 
-    fn validate_positioned_extension(&self, extension: &Record, header: &[u8], at: u64) -> Result<()> {
-        let header = crate::PlacedFrameHeader::decode(header)?;
-        position::check_positioned_operation(&self.open(extension)?, &header, logkeeper_contract::Lsn(at))
-    }
+
 
     fn project_extension(&self, extension: &Record) -> Result<RecordProjection> {
         use RecordProjection::{Commit, Copy, None, Structural};

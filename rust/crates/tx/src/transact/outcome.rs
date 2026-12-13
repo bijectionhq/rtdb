@@ -900,9 +900,7 @@ mod tests {
                 Ok(())
             }
 
-            fn validate_positioned_extension(&self, _: &Record, _: &[u8], _: u64) -> Result<()> {
-                Err(extension_unsupported())
-            }
+
             fn project_extension(&self, _: &Record) -> Result<RecordProjection> {
                 Err(extension_unsupported())
             }

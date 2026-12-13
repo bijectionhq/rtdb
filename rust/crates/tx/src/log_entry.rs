@@ -207,8 +207,7 @@ impl RecordLog for SegmentLog {
                 ContinuingBody::Sections(sections) => (Record::Beacon, sections),
                 ContinuingBody::Reservation(edit, sections) => (Record::Reservation(edit), sections),
                 ContinuingBody::Extension(operation) => {
-                    let header = header.extension_bytes().ok_or_else(rtdb_format::log_record::extension_unsupported)?;
-                    self.record_facts().validate_positioned_extension(&operation, header, at.0)?;
+                    self.validate_retained_operation(&operation, &header, at)?;
                     (Record::Extension(operation), HistoryEntry::default())
                 }
             };

@@ -127,7 +127,6 @@ pub trait RecordFacts: Send + Sync {
     /// Refuses a critical operation before positioned admission if its interpreter is absent.
     fn require_extension(&self) -> Result<()>;
     /// Checks the operation at its retained frame's position using the original header bytes.
-    fn validate_positioned_extension(&self, extension: &Record, header: &[u8], at: u64) -> Result<()>;
     fn project_extension(&self, extension: &Record) -> Result<RecordProjection>;
     fn receipt_extension_len(&self, bytes: &[u8]) -> Result<usize>;
     fn validate_receipt_extension(&self, bytes: &[u8], basis: u64) -> Result<()>;
@@ -160,9 +159,7 @@ impl RecordFacts for AlignedRecordFacts {
         Err(extension_unsupported())
     }
 
-    fn validate_positioned_extension(&self, _: &Record, _: &[u8], _: u64) -> Result<()> {
-        Err(extension_unsupported())
-    }
+
 }
 
 pub fn extension_unsupported() -> Anomaly {

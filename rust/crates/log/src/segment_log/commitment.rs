@@ -38,6 +38,12 @@ pub trait RecordProtection: Send + Sync {
 
     fn coordinates(&self, header: &FrameHeader) -> Result<FrameCoordinates> { header.coordinates() }
 
+    fn validate_retained_operation(
+        &self, _: &rtdb_format::log_record::Record, _: &FrameHeader, _: Lsn,
+    ) -> Result<()> {
+        Err(rtdb_format::log_record::extension_unsupported())
+    }
+
     async fn seal(
         &self, at: Lsn, address: FrameAddress, header: SealHeader<'_>, plain: &[u8],
     ) -> Result<(FrameOpening, Bytes, Option<RestoredRecordOpening>)>;

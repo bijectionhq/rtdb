@@ -415,6 +415,15 @@ impl SegmentLog {
         Ok((header, coordinates, framed))
     }
 
+    /// Rechecks the positioned operation of a frame already opened by the log.
+    pub fn validate_retained_operation(
+        &self, operation: &rtdb_format::log_record::Record, header: &FrameHeader, at: Lsn,
+    ) -> Result<()> {
+        self.record_facts().require_extension()?;
+        self.protection.as_ref().ok_or_else(rtdb_format::log_record::extension_unsupported)?
+            .validate_retained_operation(operation, header, at)
+    }
+
     /// The protection this log seals and opens its frames under: what a stage-2 shard's own database seals its frames
     /// under too, its keyring units named by the database and the stream (SHARD-v1 §3 step 4, §9 stage 2).
     pub fn protection(&self) -> Option<Arc<dyn commitment::RecordProtection>> { self.protection.clone() }

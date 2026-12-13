@@ -94,6 +94,12 @@ pub trait FrameAgreement: Send + Sync {
 
     fn coordinates(&self, header: &FrameHeader) -> Result<FrameCoordinates>;
     fn restore_commitment(&self, header: &FrameHeader) -> Result<Option<[u8; 32]>>;
+    fn validate_retained_operation(
+        &self, _: &rtdb_format::log_record::Record, _: &FrameHeader, _: Lsn,
+    ) -> Result<()> {
+        Err(rtdb_format::log_record::extension_unsupported())
+    }
+
     fn admit(&self, database: uuid::Uuid, at: Lsn, header: &FrameHeader, payload: &RecordPayload, facts: &dyn RecordFacts) -> Result<OpenedBody>;
 }
 
@@ -150,6 +156,12 @@ impl RecordProtection for LogRecordProtection {
 
     fn coordinates(&self, header: &FrameHeader) -> Result<FrameCoordinates> {
         self.agreement.coordinates(header)
+    }
+
+    fn validate_retained_operation(
+        &self, operation: &rtdb_format::log_record::Record, header: &FrameHeader, at: Lsn,
+    ) -> Result<()> {
+        self.agreement.validate_retained_operation(operation, header, at)
     }
 
     async fn seal(

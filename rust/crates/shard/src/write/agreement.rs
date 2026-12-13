@@ -165,6 +165,14 @@ impl FrameAgreement for PlacedAgreement {
         }
     }
 
+    fn validate_retained_operation(
+        &self, operation: &rtdb_format::log_record::Record, header: &FrameHeader, at: Lsn,
+    ) -> Result<()> {
+        let bytes = header.extension_bytes().ok_or_else(rtdb_format::log_record::extension_unsupported)?;
+        let positioned = PlacedFrameHeader::decode(bytes)?;
+        PlacedRecordFacts.validate_positioned(operation, &positioned, at)
+    }
+
     fn admit(
         &self, database: uuid::Uuid, at: Lsn, header: &FrameHeader,
         payload: &rtdb_unit_store::record_payload::RecordPayload, facts: &dyn rtdb_format::log_record::RecordFacts,

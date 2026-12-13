@@ -6304,3 +6304,9 @@ Implementation only under owner items 31 and 33. The following commands and reca
 - Written and unrun: `cargo test --locked -p rtdb-shard retirement_keeps_exact_format_six_and_refuses_a_missing_reciprocal_record` covers the exact format-6 bytes and both key families, replay, scope checks, and incomplete evidence.
 - Written and unrun: `cargo test --locked -p rtdb-erasure a_successors_floor_receipt_waits_on_every_retired_owner_of_the_lost_home_it_succeeds` covers missing interpreter, absent predecessor, and the reported owner's missing disposal receipt.
 - Owed at owner qualification: `cargo test --locked -p rtdb-shard multi::loss::home_loss` for successor publication ordering, retry, and cursor holds.
+
+### Revision R retained positioned-frame binding
+
+- Rust qualification is owed for the existing placed-record and Held suites after relocating retained-position validation to the installed agreement.
+- `cargo test --locked -p rtdb-shard-proof record::position` exercises positioned operation checks.
+- `cargo test --locked -p rtdb-shard held_data_frame` exercises construction and protected opening of Held at its actual position.

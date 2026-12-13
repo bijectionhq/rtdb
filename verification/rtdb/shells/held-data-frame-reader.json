@@ -21,7 +21,7 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "X1-S checks Held using the recorded position in both entry readers": "self\\.record_facts\\(\\)\\.validate_positioned_extension\\(&operation, header, at\\.0\\)\\?;"
+        "X1-S checks Held using the recorded position in both entry readers": "self\\.validate_retained_operation\\(&operation, &header, at\\)\\?;"
       }
     },
     {
@@ -69,7 +69,7 @@
         "rust/crates/shard-proof/src/record.rs"
       ],
       "require": {
-        "retained operations use the same positioned check as protected openings": "let header = crate::PlacedFrameHeader::decode\\(header\\)\\?;\\s*position::check_positioned_operation\\(&self\\.open\\(extension\\)\\?, &header, logkeeper_contract::Lsn\\(at\\)\\)"
+        "retained operations use the same positioned check as protected openings": "fn validate_positioned\\(&self, operation: &Record, header: &crate::PlacedFrameHeader, at: logkeeper_contract::Lsn\\) -> Result<\\(\\)> \\{\\s*position::check_positioned_operation\\(&self\\.open\\(operation\\)\\?, header, at\\)"
       }
     }
   ]
