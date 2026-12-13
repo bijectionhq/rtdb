@@ -247,12 +247,19 @@ fn a_collection_grace_is_no_longer_accepted() {
 }
 
 #[test]
-fn startup_auth_rules_remain_ordered_and_default_oidc_to_reference_trust() {
+fn startup_auth_rules_remain_ordered() {
     let config = decode("authn: !UserList\n  users:\n    alice: !Argon2id encoded\n  rules:\n    - user: alice\n      method: PASSWORD\n    - remoteAddress: 127.0.0.1\n      method: TRUST").unwrap();
     let AuthConfig::UserList { users, rules, .. } = config.auth else { panic!() };
     assert_eq!(users["alice"].encoded(), "encoded");
     assert_eq!(rules[0].method, Method::Password);
     assert_eq!(rules[1].remote_address.as_ref().map(|block| block.as_str()), Some("127.0.0.1"));
+}
+
+#[test]
+fn omitted_user_list_rules_match_no_login() {
+    let config = decode("authn: !UserList {users: {alice: !Argon2id encoded}}").unwrap();
+    let AuthConfig::UserList { rules, .. } = config.auth else { panic!() };
+    assert!(rules.is_empty());
 }
 
 fn oidc_config(url: &str) -> String {
@@ -275,7 +282,7 @@ fn startup_requires_https_and_a_nonempty_pinned_issuer_bundle() {
     assert!(decode(&format!("{}{}", oidc_config("http://issuer.example"), issuer_bundle())).is_err());
     let config = decode(&format!("{https}{}  endpointHosts: [login.example]", issuer_bundle())).unwrap();
     let AuthConfig::OpenIdConnect(config) = config.auth else { panic!() };
-    assert_eq!(config.rules[0].method, Method::Trust);
+    assert!(config.rules.is_empty());
     assert!(config.audience.is_none());
     assert_eq!(config.endpoint_hosts, ["login.example"]);
 }

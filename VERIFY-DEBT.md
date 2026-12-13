@@ -6456,3 +6456,9 @@ Implementation only under owner items 31 and 33. The following commands and reca
   The two-node regression exercises the authenticated route, refusal of a seated claim, zero for an ineligible request, and the advanced checked archive after a remote Beacon.
 - Updated and unrun in both builds: `cargo test --locked -p rtdb-host --features hosted --test sealed_changes remote_idle_beacon_requires_an_eligible_checked_archive_and_an_advanced_reply` and the same command with `--features shard` at the pre-land.
 - Shared peer opening and placed compatibility at the pre-land: `cargo test --locked -p rtdb-cell adapter_and_shard_alpn_apply_certificate_admission_on_one_listener` and `cargo test --locked -p rtdb-shard-api a_follower_marks_and_registers_over_the_wire`.
+
+### Authz deny by default
+
+- C1 and C2, written and unrun: `cargo test --locked -p rtdb-host --test config` and `cargo test --locked -p rtdb-host --features hosted --test wire pgwire_refuses_login_without_an_authentication_rule_even_with_a_grant`.
+  Run `cargo test --locked -p rtdb-host --features hosted --test wire a_user_limited_by_grants_uses_only_the_databases_it_is_granted`, `cargo test --locked -p rtdb-host --features hosted --test wire a_chain_from_a_registered_root_logs_in_on_a_node_with_no_authn_rules`, `cargo test --locked -p rtdb-auth --test authentication configured_users_keep_trusted_embedded_and_unsupported_oauth_contracts`, and `cargo test --locked -p rtdb-auth --test oidc oidc_uses_only_the_configured_subjects_database_and_label_grant` for grant and capability admission.
+  The advisory vocabulary check is owed because it invokes Cargo internally.

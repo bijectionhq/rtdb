@@ -37,7 +37,7 @@ pub(super) fn decode(value: Yaml, environment: &impl Fn(&str) -> Option<String>)
                 users.insert(name, hash);
             }
             let grants = decode_grants(fields.take("grants"))?;
-            AuthConfig::UserList { users, rules: rules(fields.sequence("rules")?, Method::Password)?, grants }
+            AuthConfig::UserList { users, rules: rules(fields.sequence("rules")?)?, grants }
         }
         "!OpenIdConnect" => {
             let issuer_url: url::Url = fields.required_string("issuerUrl")?.parse()
@@ -65,7 +65,7 @@ pub(super) fn decode(value: Yaml, environment: &impl Fn(&str) -> Option<String>)
                 audience: fields.nullable_string("audience")?,
                 client_id: fields.required_string("clientId")?,
                 client_secret: Secret::new(fields.required_string("clientSecret")?),
-                rules: rules(fields.sequence("rules")?, Method::Trust)?,
+                rules: rules(fields.sequence("rules")?)?,
                 grants: decode_grants(fields.take("grants"))?,
             };
             AuthConfig::OpenIdConnect(config)
@@ -117,8 +117,8 @@ fn decode_grant(value: Yaml) -> Result<PolicyGrant> {
     Ok(policy)
 }
 
-fn rules(values: Option<Vec<Yaml>>, default: Method) -> Result<Vec<MethodRule>> {
-    values.map(|values| values.into_iter().map(|value| {
+fn rules(values: Option<Vec<Yaml>>) -> Result<Vec<MethodRule>> {
+    values.unwrap_or_default().into_iter().map(|value| {
         let mut fields = YamlFields::new(value, "authentication rule")?;
         let method = match fields.required_string("method")?.as_str() {
             "TRUST" => Method::Trust,
@@ -134,7 +134,7 @@ fn rules(values: Option<Vec<Yaml>>, default: Method) -> Result<Vec<MethodRule>> 
         };
         fields.finish()?;
         Ok::<_, Anomaly>(rule)
-    }).collect()).unwrap_or_else(|| Ok(vec![MethodRule::any(default)]))
+    }).collect()
 }
 
 #[cfg(feature = "multi")]

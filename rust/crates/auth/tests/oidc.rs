@@ -258,6 +258,7 @@ async fn oidc_uses_only_the_configured_subjects_database_and_label_grant() {
     ).await;
     let principal = auth.verify_password("different-login-name", "secret").await.unwrap();
     assert_eq!(principal.rights_on("other"), RightSet::NONE);
+    assert_eq!(principal.rights_on(rtdb_value::names::DEFAULT_DATABASE), RightSet::NONE);
     assert_eq!(principal.rights_on("tenant"), RightSet::only(Right::Read).with(Right::ReadProtected));
     assert_eq!(principal.reader_scope("tenant"), ReaderScope::Scoped {
         labels: LabelScope { read: [b"private".to_vec()].into(), write: Default::default() },

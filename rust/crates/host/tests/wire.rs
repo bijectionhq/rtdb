@@ -2112,6 +2112,18 @@ async fn start_as(server: &ServerHandle, user: &str) -> std::result::Result<Clie
 }
 
 #[tokio::test]
+async fn pgwire_refuses_login_without_an_authentication_rule_even_with_a_grant() {
+    let config = rtdb_host::config::NodeConfiguration::from_yaml_with_environment(
+        "authn: !UserList\n  users: {}\n  grants: {alice: {rtdb: {access: READ_WRITE, labels: {all: true}}}}",
+        &|_| None, false, std::time::UNIX_EPOCH,
+    ).unwrap();
+    let running = Running::start_with(ServerConfig::default(), config.auth).await;
+    let refused = start_as(&running.server, "alice").await.err().unwrap();
+    assert!(refused.contains("no-matching-rule"), "{refused}");
+    running.stop().await;
+}
+
+#[tokio::test]
 async fn a_user_limited_by_grants_uses_only_the_databases_it_is_granted() {
     use std::collections::BTreeMap;
     use rtdb_auth::{Method, MethodRule, PolicyGrant};

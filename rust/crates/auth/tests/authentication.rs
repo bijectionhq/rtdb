@@ -129,7 +129,9 @@ async fn configured_users_keep_trusted_embedded_and_unsupported_oauth_contracts(
     assert_eq!(auth.known_users(), vec!["alice"]);
     let alice = auth.verify_password("alice", "secret").await.unwrap();
     assert_eq!(alice.user_id(), Some("alice"));
-    assert_eq!(alice.rights_on("rtdb"), rtdb_trust::rights::RightSet::NONE);
+    for database in [rtdb_value::names::DEFAULT_DATABASE, "tenant"] {
+        assert_eq!(alice.rights_on(database), rtdb_trust::rights::RightSet::NONE);
+    }
     let wrong = auth.verify_password("alice", "wrong").await.err().unwrap();
     let absent = auth.verify_password("unknown", "wrong").await.err().unwrap();
     assert_eq!(wrong.category(), absent.category());

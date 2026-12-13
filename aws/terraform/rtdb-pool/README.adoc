@@ -103,6 +103,7 @@ The node's task role can publish metrics only to the same deployment namespace t
 
 The default node settings accept client capability chains from the cell's grant roots and configure an empty password account list and grant map.
 If an explicit engine configuration uses `!UserList` or `!OpenIdConnect`, its `grants` must name each authorized subject and database and give the `access` and `labels` for that database.
+Configure an explicit `rules` entry for each account login method the pool accepts.
 An OIDC grant is keyed by the verified subject of the configured issuer.
 
 == What a pool may do

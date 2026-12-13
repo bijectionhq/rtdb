@@ -134,6 +134,9 @@ rule RetireTokenKeyGeneration {
 -- At keeper transport startup, the certificate's storage domain must agree with the domain of the pool's key home.
 -- A mutual TLS peer channel admits only through the earliest expiry in the presented certificate chain.
 -- Its next connection proves the renewed identity in a full handshake.
+-- A user-list or OIDC login without a capability requires an explicit authentication rule matching the request.
+-- Omitted or empty authentication rules match no login.
+-- A key-only capability still requires proof of its holder key and admission under a registered root.
 -- A configured user or OIDC subject has no data rights without an explicit database and label grant.
 -- An account's database grant can assert reader scope when it explicitly grants that right, write access and all labels.
 -- OIDC grants match the subject only under the configured issuer.
