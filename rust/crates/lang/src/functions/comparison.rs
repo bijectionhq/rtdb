@@ -26,12 +26,7 @@ fn eval_eq(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let [a, b] = args else {
         return Err(Anomaly::from_code(crate::errors::ARITY, "= expects 2 arguments"));
     };
-    if is_null(a) || is_null(b) {
-        return Ok(Value::Null);
-    }
-    let ka = OrderKey::from_value(a, ctx.timezone)?;
-    let kb = OrderKey::from_value(b, ctx.timezone)?;
-    Ok(match ka.sql_eq(&kb) {
+    Ok(match crate::value_ops::sql_eq_values(a, b, ctx.timezone)? {
         Some(eq) => Value::Bool(eq),
         None => Value::Null,
     })

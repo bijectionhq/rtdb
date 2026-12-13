@@ -426,13 +426,35 @@ pub fn sql_eq_in_timezone(
     timezone: &str,
     _allocation: &AllocationScope,
 ) -> Result<Option<bool>> {
-    if matches!(left, Value::Null | Value::Undefined)
-        || matches!(right, Value::Null | Value::Undefined)
-    {
+    if matches!(left, Value::Null | Value::Undefined) || matches!(right, Value::Null | Value::Undefined) {
         return Ok(None);
     }
-    let zone = parse_zone(timezone)?;
-    let ka = OrderKey::from_value(left, zone.clone())?;
+    sql_eq_values(left, right, parse_zone(timezone)?)
+}
+
+pub(crate) fn sql_eq_values(left: &Value, right: &Value, zone: rtdb_value::zone::ZoneId) -> Result<Option<bool>> {
+    if matches!(left, Value::Null | Value::Undefined) || matches!(right, Value::Null | Value::Undefined) {
+        return Ok(None);
+    }
+    if let (Value::Timestamp { value: left, unit: left_unit, .. }, Value::Timestamp { value: right, unit: right_unit, .. }) = (left, right) {
+        // A predicate comparing timestamp units admits both operands at the finer physical precision.
+        let unit = (*left_unit).max(*right_unit);
+        left_unit.rescale_ticks(*left, unit)?;
+        right_unit.rescale_ticks(*right, unit)?;
+    }
+    if let (Some(left), Some(right)) = (left.list_view(), right.list_view()) {
+        if left.len() != right.len() { return Ok(Some(false)); }
+        let mut unknown = false;
+        for (left, right) in left.iter().zip(right.iter()) {
+            match sql_eq_values(left.as_ref(), right.as_ref(), zone)? {
+                Some(false) => return Ok(Some(false)),
+                None => unknown = true,
+                Some(true) => {},
+            }
+        }
+        return Ok((!unknown).then_some(true));
+    }
+    let ka = OrderKey::from_value(left, zone)?;
     let kb = OrderKey::from_value(right, zone)?;
     Ok(ka.sql_eq(&kb))
 }
