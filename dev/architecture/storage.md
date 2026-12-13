@@ -96,18 +96,22 @@ The replica domain key permits it to decrypt only through S3 for this bucket.
 The key and history buckets deny enabling versioning and Object Lock.
 Every storage bucket denies S3 replication because a permanent version delete would leave the replica readable.
 
-RTDB's history shipping protocol uses this bucket for already sealed Logkeeper segments and register checkpoints.
+RTDB ships fenced Logkeeper segments and registered catalog checkpoints to this bucket.
 An erase that uses physical deletion must include all history copies before issuing a purge receipt.
 A puncture must settle in both key homes before the replica can count as erased.
-The erase writer ships each sealed closure object before publishing its keyring names and raising the masking mark.
-Retirement of a closure waits for an unversioned overwrite of its recovery copy with a byte-empty tombstone.
+On the publishing side, the erase ledger enumerates the entry, table pages, bulk pages and scoped publisher pages of a closure.
+The unit store ships their sealed bytes before publishing their keyring names, and the ledger advances the masking mark only after that publication succeeds.
+Deletion of a shipped immutable object waits for its recovery name to be replaced with a byte-empty tombstone.
 The tombstone holds the name for good, so an in-flight create cannot reintroduce the sealed bytes.
 A seated writer ships the ciphertext of fenced predecessor segments through its authenticated keeper port.
 It checks the complete ciphertext chain against the installed successor’s quorum fence, copies the chunks under their original keys and publishes the manifest after the last chunk settles.
 The admitted drop journal settles the replica manifest and chunks before recording a completed drop.
 Collection copies the catalog and its reachable immutable objects before it ships the registered checkpoint.
-Units retain their original sealed bytes. A deletion retires each copied object before it finishes.
+Each copied unit retains its original sealed bytes.
 Hosted purge receipts include a Replica line once the regional key and deletion evidence settles.
+
+The regional recovery importer still owes evidence that each covered closure was shipped and its keyring names were published before the certified masking mark advanced.
+It must verify that ordering before it exposes the rebuilt prefix.
 
 ### Erasure across regions
 
