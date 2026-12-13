@@ -3014,6 +3014,7 @@ async fn a_typed_read_hides_a_row_expired_at_its_cut_time_and_an_earlier_cut_sho
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     });
+    cell.set_keeper_interval(100, 101);
     let id = Uuid::from_u128(1);
     cell.create(id).await;
     let mut writer = cell.writer(id, 1).await;
@@ -3034,9 +3035,11 @@ async fn a_typed_read_hides_a_row_expired_at_its_cut_time_and_an_earlier_cut_sho
             columns: [("text".to_owned(), Term::Value(rtdb_typed::model::Value::Utf8("kept".into())))].into(),
         },
     };
-    clock.fetch_add(10, Ordering::SeqCst);
+    clock.store(110, Ordering::SeqCst);
+    cell.set_keeper_interval(110, 111);
     let short = submit_typed!(&writer, epoch, 1, vec![put(b"short", Some(Instant::At(150)))]);
-    clock.fetch_add(100, Ordering::SeqCst);
+    clock.store(210, Ordering::SeqCst);
+    cell.set_keeper_interval(210, 211);
     submit_typed!(&writer, epoch, 2, vec![put(b"plain", None)]);
     let driver = HostedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
