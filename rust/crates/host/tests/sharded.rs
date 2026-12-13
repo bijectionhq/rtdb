@@ -862,6 +862,8 @@ async fn a_follower_handle_opened_at_one_shard_gains_its_port_after_a_split_exac
         let owners = installed.read.followed_owners().await.unwrap().unwrap();
         assert_eq!(owners.heads.iter().map(|(owner, ..)| owner.0).collect::<Vec<_>>(), vec![0, 1]);
         assert!(owners.epoch.0 > 0);
+        let opened = handle.follower_shard_heads().await.unwrap();
+        assert_eq!(opened.iter().map(|part| part.shard.0).collect::<Vec<_>>(), vec![0, 1]);
         let reads = placed.serving("rtdb").placed().handle().shard_reads().await.unwrap().expect("the split database writes across shards");
         let port = reads.readers[&rtdb_format::log_record::shard::ShardId::HOME].port();
         assert!(ports.port.set(port.clone()).is_ok());

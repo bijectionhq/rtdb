@@ -82,6 +82,12 @@ impl Marks {
     /// Marks read from only the newest one a reader folded.
     pub fn newest(newest: Option<MarkVector>) -> Self { Self { vectors: newest.into_iter().collect() } }
 
+    /// Marks from the same captured Home head that supplied the owner parts.
+    pub fn of_head(head: &rtdb_fold_persisted::head::HeadState) -> Self {
+        use crate::HeadPlacement as _;
+        Self::newest(MarkVector::of_placement(head.meta.shard_placement()))
+    }
+
     pub fn is_empty(&self) -> bool { self.vectors.is_empty() }
 
     /// The earliest Mark with `w ≥ v`, `None` where no durable Mark reaches `v`: the reader asks home for one.

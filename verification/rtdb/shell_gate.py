@@ -21511,6 +21511,8 @@ class ShellTests(unittest.TestCase):
             ("the placed follower folds owner streams at the captured Home prefix",
              "history.head_through(&prefix.home, prefix.end, shard, prefix.through)",
              "history.head_through(&prefix.home, prefix.end, shard, Version(u64::MAX))"),
+            ("followed serving uses one selected runtime capture for its owner heads and certificate frames",
+             "reads.certificate_logs = Some(certificates);", "reads.certificate_logs = None;"),
             ("the follower does not use a Mark as Home's streamed position",
              "!matches!(PlacedRecord::open_opaque(record)?, PlacedRecord::Shard(ShardRecord::Mark { .. }))",
              "true"),

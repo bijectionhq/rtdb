@@ -309,6 +309,7 @@ pub struct WriterHandle {
     restorable_floor: watch::Receiver<u64>,
     checked_read_floor: Option<u64>,
     pub(crate) seated_access: crate::runtime::SeatedAccess,
+    database_runtimes: crate::runtime::DatabaseRuntimes,
 }
 
 #[derive(Clone)]
@@ -403,6 +404,7 @@ impl WriterHandle {
     pub fn write_features(&self) -> &'static [&'static str] { self.write_features }
     pub fn record_facts(&self) -> &'static dyn rtdb_format::log_record::RecordFacts { self.record_facts }
     pub fn buffers(&self) -> Arc<rtdb_unit_store::cache::BufferPool> { Arc::clone(&self.buffers) }
+    pub fn database_runtimes(&self) -> &crate::runtime::DatabaseRuntimes { &self.database_runtimes }
 
     /// A lock-free mirror of the committed head, for reads that need not confirm the writer's epoch.
     pub fn exact_mirror(&self) -> rtdb_fold_persisted::exact_mirror::ExactQuorumMirror {
@@ -581,6 +583,7 @@ impl WriterHandle {
         let restorable_floor = database.watch_restorable_floor();
         let checked_read_floor = database.seat.checked_read_floor.map(|floor| floor.0);
         let seated_access = database.seated_access.clone();
+        let database_runtimes = database.options.database_runtimes.clone();
         let (input, receive) = mpsc::channel(SUBMISSION_QUEUE_CAPACITY);
         let (control, controls) = mpsc::channel(1);
         let (observations, status) = watch::channel(WriterStatus::of(&database));
@@ -617,6 +620,7 @@ impl WriterHandle {
             restorable_floor,
             checked_read_floor,
             seated_access,
+            database_runtimes,
         }
     }
 

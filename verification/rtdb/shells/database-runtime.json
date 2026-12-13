@@ -231,6 +231,17 @@
       "require": {
         "Home applies the stream's family erasures before returning its head": "let head = self\\.reader\\.head\\(\\)\\.ok_or_else\\([\\s\\S]*?mask_applied_head\\(&head, &self\\.erasure_reader, self\\.erase_ledger_bytes\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/read/placed.rs"
+      ],
+      "require": {
+        "followed serving uses one selected runtime capture for its owner heads and certificate frames": "let Some\\(FollowedOwners \\{ heads, epoch, certificates \\}\\) = runtime\\.read\\.followed_owners\\(\\)\\.await\\? else \\{ return Ok\\(None\\); \\};[\\s\\S]*?reads\\.certificate_logs = Some\\(certificates\\);"
+      },
+      "forbid": {
+        "followed serving does not choose owner history through the legacy writer facade": "\\b(?:WriterShards|Plane|plane_call)\\b"
+      }
     }
   ]
 }

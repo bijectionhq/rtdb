@@ -2,7 +2,10 @@
 
 use std::sync::Arc;
 
-use rtdb_value::error::Result;
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_shard::{HeadPlacement as _, Marks};
+use rtdb_value::{coord::Version, error::Result};
+use rtdb_writer::runtime::FollowedOwners;
 
 use super::{CapturedHead, DatabaseHandle, ReadAdmission};
 
@@ -23,10 +26,12 @@ impl DatabaseHandle {
     /// The followed database's head of every shard, home's first (SHARD-v1 §4); home's alone at one shard. Each comes
     /// with the last version of its shard's stream the follower read, through which the shard is complete (V5).
     pub async fn follower_shard_heads(&self) -> Result<Vec<crate::sharded_read::FollowerPart>> {
-        use rtdb_shard::WriterShards as _;
-        let followed = self.followed_handle()?;
-        let (heads, marks) = self.writes.follower_shard_heads(&followed.owner).await?;
-        let marks = Arc::new(marks);
+        let runtime = self.follower_runtime()?.ok_or_else(super::follower_unavailable)?;
+        let heads = match runtime.read.followed_owners().await? {
+            Some(owners) => owners.heads,
+            None => vec![(ShardId::HOME, runtime.read.applied_head().await?, Version(0))],
+        };
+        let marks = Arc::new(heads.first().map_or_else(Marks::default, |(_, home, _)| Marks::of_head(home)));
         let mut captured = Vec::with_capacity(heads.len());
         for (shard, head, streamed) in heads {
             captured.push(crate::sharded_read::FollowerPart {
@@ -41,20 +46,14 @@ impl DatabaseHandle {
     /// ([`rtdb_shard::ShardReads::following`]), with every owner admitted under the family mask `admission` took. `None` for a
     /// handle that follows none, for one with no port to home, and for a database of one shard, whose reads take today's path.
     pub async fn follower_shard_reads(&self, admission: &ReadAdmission) -> Result<Option<rtdb_shard::ShardReads>> {
-        use rtdb_shard::WriterShards as _;
         let Some(followed) = &self.follower else { return Ok(None) };
         let Some(port) = followed.home.get() else { return Ok(None) };
-        let parts = self.follower_shard_heads().await?;
-        let Some(home) = parts.first() else { return Ok(None) };
-        if !home.head.state().meta.placed() {
-            return Ok(None);
-        }
-        let placement = home.head.placement_view().clone();
-        let epoch = followed.replica.applied().epoch;
-        let parts = parts.into_iter()
-            .map(|part| (part.shard, part.head.state().clone(), rtdb_value::coord::Version(part.streamed)));
-        let mut reads = rtdb_shard::ShardReads::following(parts, placement, epoch, Arc::clone(port), Arc::clone(admission.family_closure()))?;
-        reads.certificate_logs = Some(self.writes.certificate_logs().await?);
+        let runtime = self.follower_runtime()?.ok_or_else(super::follower_unavailable)?;
+        let Some(FollowedOwners { heads, epoch, certificates }) = runtime.read.followed_owners().await? else { return Ok(None); };
+        let Some((_, home, _)) = heads.first() else { return Ok(None); };
+        let placement = home.meta.placement_view().clone();
+        let mut reads = rtdb_shard::ShardReads::following(heads, placement, epoch, Arc::clone(port), Arc::clone(admission.family_closure()))?;
+        reads.certificate_logs = Some(certificates);
         Ok(Some(reads))
     }
 

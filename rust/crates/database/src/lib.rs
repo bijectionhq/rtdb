@@ -125,7 +125,8 @@ impl DatabaseHandle {
     /// Follows the database `writes` reads from a read-only seat: a replica it owns folds the database's log as the
     /// log grows, and every read of the handle captures the replica's applied head.
     pub async fn follow(writes: Arc<WriterHandle>) -> Result<Self> {
-        Self::followed(writes, None, DatabaseRuntimes::default()).await
+        let runtimes = writes.database_runtimes().clone();
+        Self::followed(writes, None, runtimes).await
     }
 
     /// This follower reaching home through `port`, so its reads across shards hold their cut by a read lease there.

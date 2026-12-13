@@ -6171,3 +6171,7 @@ Implementation only under owner items 31 and 33. The following commands and reca
 ## S2 seated applied read
 
 - Run the admitted unsized birth and first Split regressions, the hosted fork and loss deadline regressions, and the followed SQL fresh and exact read regressions.
+
+## S2 followed serving
+
+- Run `cargo test --locked -p rtdb-host --features shard --test sharded a_follower_handle_opened_at_one_shard_gains_its_port_after_a_split_exactly_once` and the followed ranked SQL read regressions with and without a Home lease.
