@@ -3,6 +3,8 @@
 import datetime as dt
 import random
 
+BENCHMARK_PASSWORD = "rtdb-budget-fixture"
+
 
 ENGINE_BYTES = 512 << 20
 QUERY_BYTES = (ENGINE_BYTES // 2) * 9 // 10
@@ -64,7 +66,7 @@ def server_configuration():
     return (
         "server: {host: 127.0.0.1, port: 35432}\n"
         "flightSql: {host: 127.0.0.1, port: 33000}\n"
-        "authn: !SingleRootUser {insecureLocal: true}\n"
+        f"authn: !SingleRootUser {{password: {BENCHMARK_PASSWORD}}}\n"
         "healthz: {host: 127.0.0.1, port: 38080}\n"
         "defaultTz: UTC\n"
         "log: !Local {path: log}\n"

@@ -1,11 +1,12 @@
-use std::{collections::BTreeMap, convert::Infallible, sync::Arc, time::Duration};
+use std::{convert::Infallible, sync::Arc, time::Duration};
 
 use bytes::Bytes;
 use http::{Method, Request, Response, StatusCode};
 use http_body_util::Full;
 use hyper::{body::Incoming, server::conn::http1, service::service_fn};
 use hyper_util::rt::{TokioIo, TokioTimer};
-use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_auth::Authenticator;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_session::node_runtime::Node;
 use rtdb_observe::CatalogMetrics;
 use rtdb_value::error::{Anomaly, Result};
@@ -13,7 +14,9 @@ use rtdb_net::{NetAddress, Network};
 use rtdb_net::listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening};
 use tokio_util::sync::CancellationToken;
 
+mod admin;
 mod checks;
+use admin::AdminRoutes;
 pub use checks::{HealthChecks, HealthResponse};
 
 #[derive(Clone, Debug)]
@@ -37,12 +40,17 @@ impl HealthHandle {
 pub struct HealthDriver { listener: Listening, application: Arc<HealthApplication>, config: HealthConfig, cancellation: CancellationToken }
 impl HealthDriver {
     /// Binds without spawning; the caller runs and joins the returned driver before releasing the node.
-    pub async fn bind(config: HealthConfig, network: &dyn Network, node: Node, metrics: Arc<dyn CatalogMetrics>, parent: &CancellationToken) -> Result<(HealthHandle, Self)> {
+    pub async fn bind(
+        config: HealthConfig, network: &dyn Network, node: Node, metrics: Arc<dyn CatalogMetrics>,
+        auth: Arc<Authenticator>, parent: &CancellationToken,
+    ) -> Result<(HealthHandle, Self)> {
         if config.maximum_connections == 0 || config.header_timeout.is_zero() { return Err(Anomaly::from_code(crate::errors::HEALTH_INVALID_CONFIG, "Health connection capacity and header timeout must be positive")); }
         let memory = Arc::clone(node.memory());
-        let checks = HealthChecks::new(node);
         let listener = network.bind(config.address.clone()).await?;
         let address = listener.local_addr();
+        let admin = address.as_tcp().filter(|bound| bound.ip().to_canonical().is_loopback())
+            .map(|_| AdminRoutes::new(node.clone(), metrics, auth));
+        let checks = HealthChecks::new(node);
         let cancellation = parent.child_token();
         let handle = HealthHandle { address, cancellation: cancellation.clone() };
         let listener = Listening::new(
@@ -53,7 +61,7 @@ impl HealthDriver {
             network.monotonic().clone(),
             cancellation.clone(),
         ).with_shutdown_grace(config.drain_timeout);
-        Ok((handle, Self { listener, application: Arc::new(HealthApplication { checks, metrics, memory }), config, cancellation }))
+        Ok((handle, Self { listener, application: Arc::new(HealthApplication { checks, admin, memory }), config, cancellation }))
     }
 
     pub async fn run(self) -> Result<()> {
@@ -63,9 +71,13 @@ impl HealthDriver {
             let header_timeout = self.config.header_timeout;
             async move {
                 let Ok(_reservation) = application.memory.reserve(64 * 1024) else { return };
+                let peer = stream.peer_addr().as_tcp().map(|address| address.ip().to_canonical());
                 let mut http = http1::Builder::new();
                 http.timer(TokioTimer::new()).header_read_timeout(header_timeout).max_buf_size(16 * 1024).max_headers(64);
-                let connection = http.serve_connection(TokioIo::new(stream), service_fn(move |request| Arc::clone(&application).respond(request)));
+                let request_cancellation = cancellation.clone();
+                let connection = http.serve_connection(TokioIo::new(stream), service_fn(move |request| {
+                    Arc::clone(&application).respond(request, peer, request_cancellation.clone())
+                }));
                 tokio::pin!(connection);
                 tokio::select! {
                     _ = &mut connection => (),
@@ -79,46 +91,42 @@ impl HealthDriver {
     }
 }
 
-struct HealthApplication { checks: HealthChecks, metrics: Arc<dyn CatalogMetrics>, memory: Arc<MemoryBudget> }
+struct HealthApplication {
+    checks: HealthChecks,
+    admin: Option<AdminRoutes>,
+    memory: Arc<MemoryBudget>,
+}
+
 impl HealthApplication {
-    async fn respond(self: Arc<Self>, request: Request<Incoming>) -> std::result::Result<Response<Full<Bytes>>, Infallible> {
-        let response = match self.route(request.method(), request.uri().path(), request.uri().query()).await {
-            Ok(response) => response,
-            Err(error) => Response::builder().status(StatusCode::INTERNAL_SERVER_ERROR).body(Full::new(Bytes::from(format!("Exception when calling endpoint - {error}")))).unwrap_or_else(|_| Response::new(Full::new(Bytes::new()))),
-        };
-        Ok(response)
-    }
-    async fn route(&self, method: &Method, path: &str, query: Option<&str>) -> Result<Response<Full<Bytes>>> {
-        let known = matches!(path, "/" | "/metrics" | "/healthz/started" | "/healthz/alive" | "/healthz/ready" | "/system/finish-block");
-        if known && ((path == "/system/finish-block" && method != Method::POST) || (path != "/system/finish-block" && method != Method::GET)) {
-            return response(HealthResponse { status: 405, headers: BTreeMap::new(), body: "Method not allowed".into() }, &self.memory);
+    async fn respond(
+        self: Arc<Self>, request: Request<Incoming>, peer: Option<std::net::IpAddr>, cancellation: CancellationToken,
+    ) -> std::result::Result<Response<Full<Bytes>>, Infallible> {
+        let path = request.uri().path();
+        if path == "/metrics" || path.starts_with("/system/") || path == "/system" {
+            if let (Some(admin), Some(peer)) = (&self.admin, peer)
+                && peer.is_loopback()
+            {
+                return Ok(admin.respond(request, peer, &cancellation).await);
+            }
+            return Ok(text(404, "Not found"));
         }
         let check = match path {
-            "/" => HealthResponse { status: 200, headers: BTreeMap::from([("Content-Type".into(), "text/html; charset=utf-8".into())]), body: INDEX.into() },
-            "/metrics" => {
-                let rows = self.metrics.sample().await?;
-                let bytes = crate::prometheus::render(rows.rows(), &self.memory)?;
-                return Response::builder().status(200).header("Content-Type", "text/plain; version=0.0.4").body(Full::new(bytes)).map_err(io_error);
-            }
             "/healthz/started" => self.checks.started(),
-            "/healthz/alive" => self.checks.alive().await?,
+            "/healthz/alive" => self.checks.alive(),
             "/healthz/ready" => self.checks.ready(),
-            "/system/finish-block" => self.checks.finish_block(query.and_then(raw_database)).await,
-            _ => HealthResponse { status: 404, headers: BTreeMap::new(), body: "Not found".into() },
+            _ => return Ok(text(404, "Not found")),
         };
-        response(check, &self.memory)
+        if request.method() != Method::GET {
+            return Ok(text(405, "Method not allowed"));
+        }
+        Ok(text(check.status, check.body))
     }
 }
 
-fn raw_database(query: &str) -> Option<&str> { query.split('&').filter_map(|entry| entry.strip_prefix("db=")).find(|value| !value.is_empty()) }
-struct ResponseText { text: String, _reservation: Arc<MemoryReservation> }
-impl AsRef<[u8]> for ResponseText { fn as_ref(&self) -> &[u8] { self.text.as_bytes() } }
-fn response(response: HealthResponse, memory: &Arc<MemoryBudget>) -> Result<Response<Full<Bytes>>> {
-    let reservation = memory.reserve(response.body.capacity().checked_add(1024).ok_or_else(|| io_error("Health response size overflow"))?)?;
-    let mut builder = Response::builder().status(response.status);
-    for (key, value) in response.headers { builder = builder.header(key, value); }
-    builder.body(Full::new(Bytes::from_owner(ResponseText { text: response.body, _reservation: reservation }))).map_err(io_error)
+fn text(status: u16, body: &'static str) -> Response<Full<Bytes>> {
+    let mut response = Response::new(Full::new(Bytes::from_static(body.as_bytes())));
+    *response.status_mut() = StatusCode::from_u16(status).expect("static HTTP status");
+    response.headers_mut().insert(http::header::CONTENT_TYPE, http::HeaderValue::from_static("text/plain; charset=utf-8"));
+    response.headers_mut().insert(http::header::CACHE_CONTROL, http::HeaderValue::from_static("no-store"));
+    response
 }
-fn io_error(error: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crate::errors::HTTP, error.to_string()) }
-
-const INDEX: &str = "<!DOCTYPE html><html><head><title>RTDB health</title></head><body><h1>RTDB health</h1><ul><li><a href=\"/healthz/started\">Startup</a></li><li><a href=\"/healthz/alive\">Liveness</a></li><li><a href=\"/healthz/ready\">Readiness</a></li><li><a href=\"/metrics\">Metrics</a></li></ul></body></html>";

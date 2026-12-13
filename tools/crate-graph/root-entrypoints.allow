@@ -169,7 +169,6 @@ rtdb-host	rust/crates/host/src/health.rs	struct HealthHandle	Configures, binds, 
 rtdb-host	rust/crates/host/src/health.rs	use checks::HealthChecks	Configures, binds, or stops the host health listener.
 rtdb-host	rust/crates/host/src/health.rs	use checks::HealthResponse	Configures, binds, or stops the host health listener.
 rtdb-host	rust/crates/host/src/health/checks.rs	impl HealthChecks > fn alive	Connects host readiness and liveness to the health listener.
-rtdb-host	rust/crates/host/src/health/checks.rs	impl HealthChecks > fn finish_block	Connects host readiness and liveness to the health listener.
 rtdb-host	rust/crates/host/src/health/checks.rs	impl HealthChecks > fn new	Connects host readiness and liveness to the health listener.
 rtdb-host	rust/crates/host/src/health/checks.rs	impl HealthChecks > fn ready	Connects host readiness and liveness to the health listener.
 rtdb-host	rust/crates/host/src/health/checks.rs	impl HealthChecks > fn started	Connects host readiness and liveness to the health listener.

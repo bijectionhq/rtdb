@@ -6476,3 +6476,12 @@ Implementation only under owner items 31 and 33. The following commands and reca
   Also qualify `cargo test --locked -p rtdb-grpc a_trusted_login_is_admitted_and_reaches_the_service`, `cargo test --locked -p rtdb-flight-sql trust_and_password_logins_produce_configured_principal`, `cargo test --locked -p rtdb-host --features hosted --lib a_node_assembled_over_memory_media_serves_and_drains_on_shutdown`, and the `acceptance_pgwire` and `acceptance_flight` fixture startup paths with the acceptance runner.
 - Attachment access, written and unrun: `cargo test --locked -p rtdb-database missing_tenant_access_denies_by_default_and_explicit_grants_take_priority`, `cargo test --locked -p rtdb-host --test config open_unprovisioned_attachments_requires_explicit_opt_in`, and `cargo test --locked -p rtdb-host --features hosted --test session_serving a_new_hosted_attachment_refuses_even_root_until_explicitly_opened`.
   Also qualify `cargo test --locked -p rtdb-cell bounded_pool_reads_share_a_never_placed_follower_without_a_home_port`, `cargo test --locked -p rtdb-ffi a_principal_is_bound_to_its_region_and_a_session_retains_it`, and the `RTDB_FFI_CELL` fixtures with a loopback-only root configuration and explicit unprovisioned test attachment opt-in.
+
+### Live B1 health HTTP authentication
+
+- Written and unrun: `cargo test --locked -p rtdb-host --lib public_liveness_failure_omits_database_diagnostics`.
+- Written and unrun: `cargo test --locked -p rtdb-host --test health health_listener_routes_real_requests_and_joins_idle_connections` and `cargo test --locked -p rtdb-host --test health wildcard_health_bind_serves_probes_and_omits_operator_routes`.
+- Written and unrun: `cargo test --locked -p rtdb-host --test node_health operator_http_limits_metrics_and_flushes_to_authorized_attachments`.
+- Written and unrun: `cargo test --locked -p rtdb-host --test config default_image_config_disables_login_without_a_password_and_takes_rtdb_password`, `cargo test --locked -p rtdb-host --test config health_defaults_to_loopback_for_omitted_and_null_hosts`, and `cargo test --locked -p rtdb-host --test config configured_control_is_independent_of_data_rights_and_requires_all_labels`.
+- Updated and unrun: `cargo test --locked -p rtdb-host --test runtime production_composition_binds_drives_and_joins_all_listeners`.
+- Final qualification owes the monitoring Compose scrape and the affected benchmark workflows, plus the Cargo-backed vocabulary check.

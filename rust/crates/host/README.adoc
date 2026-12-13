@@ -7,10 +7,22 @@ Each connection selects HTTP progress or cancellation, requests graceful shutdow
 The listener stops accepting before joining every connection.
 `HealthApplication` and the Prometheus renderer are passive components.
 
-Routes correspond to `xtdb.healthz`: the index, metrics, started/alive/ready checks and POST `/system/finish-block`.
-The finish-block database query parameter retains the reference's raw matching semantics.
-The node captures startup replica targets once and evaluates liveness against current membership.
-The Prometheus renderer exports counters, gauges and timer observations from the same metric provider used by SQL catalogs; rendered byte slices keep their memory reservation alive.
+The `healthz` listener defaults to `127.0.0.1`, including when the host is omitted or null.
+`GET /healthz/started`, `GET /healthz/alive`, and `GET /healthz/ready` serve fixed public probe responses.
+A failed primary attachment makes liveness return HTTP 503 with a fixed body.
+An explicit non-loopback bind serves public probes only.
+On the loopback bind, `GET /metrics` and `/system/` requests use the client listeners' configured Password or Client Credentials login with the accepted peer address.
+Each request supplies fresh credentials through HTTP Basic for Password or `Authorization: Client <base64(client-id:client-secret)>` for Client Credentials.
+Prometheus exports a database-labelled series only when the caller has an unrestricted-label Read grant and the current attachment admits the caller.
+`POST /system/finish-block?db=<name>` requires Control and tenant access for the single named attachment.
+The raw `db` value must match the database name.
+Missing, empty, or duplicate `db` parameters return HTTP 400.
+Absent and forbidden databases receive the same HTTP 404 response.
+The password-authenticated single-root account has Control.
+For a UserList or OpenIdConnect account, set `control: true` together with `labels: {all: true}` on its database grant.
+Control is independent of the grant's data `access` and defaults to denied.
+The Prometheus renderer exports counters, gauges and timer observations from the same metric provider used by SQL catalogs.
+Rendered byte slices keep their memory reservation alive.
 Each family is written once under Micrometer's `# HELP` and `# TYPE` lines, with a timer or distribution summary's maximum as its own `_max` gauge family.
 
 `ServerDriver::open` decodes passive settings into a node, authenticator, provider registry, shared metrics registry, pgwire listeners, Flight SQL listener and health listener.

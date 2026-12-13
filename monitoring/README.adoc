@@ -1,14 +1,13 @@
 = Monitoring RTDB
 
-The Rust host exposes Prometheus metrics at `/metrics` on its health listener.
-The same listener serves `/healthz/started`, `/healthz/alive`, and `/healthz/ready`.
-Enable the health listener in the RTDB node configuration.
-Use an address reachable from the scraper.
+The loopback health listener exposes `/metrics` to callers authenticated by the node's client authentication policy.
+The health listener also serves public probes at `/healthz/started`, `/healthz/alive`, and `/healthz/ready`.
+Configure the listener on the same host as the scraper.
 
 [source,yaml]
 ----
 healthz:
-  host: "0.0.0.0"
+  host: "127.0.0.1"
   port: 8081
 tracer:
   enabled: true
@@ -24,9 +23,12 @@ The configuration defaults the service name to `rtdb`.
 
 == Local dashboard
 
-From this directory, start the monitoring services with `docker compose up -d`.
-Prometheus scrapes `host.docker.internal:8081/metrics`.
-Adjust link:prometheus.yml[the scrape configuration] for any other host or port.
+Add a password-verified `rtdb_monitor` account to `authn` with a Read grant using `labels: {all: true}` for each database Prometheus should monitor.
+Grant the account tenant access to those databases.
+Set `RTDB_PROMETHEUS_PASSWORD_FILE` to the path of a file containing the account password, readable by the Prometheus container.
+From this directory, start the monitoring services with `docker compose up -d` on a Docker host with host networking enabled.
+Prometheus uses host networking to scrape `127.0.0.1:8081/metrics` with HTTP Basic authentication.
+Adjust link:prometheus.yml[the scrape configuration] if the loopback port or scrape username differs.
 Open Grafana at http://localhost:3300 to view the provisioned link:dashboards/rtdb-host.json[RTDB Host dashboard].
 Select Tempo in Grafana Explore to inspect traces by the configured service name.
 

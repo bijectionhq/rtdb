@@ -38,8 +38,9 @@ impl AsRef<[u8]> for ReservedText { fn as_ref(&self) -> &[u8] { self.value.as_by
 /// Returns Prometheus 0.0.4 text whose bytes retain the rendering reservation.
 /// Timer observations are exported in seconds; catalog observations remain nanoseconds.
 /// Each family is written once, under its `# HELP` and `# TYPE` lines, with every series of that family after them.
-pub fn render(metrics: &[CatalogMetric], memory: &Arc<MemoryBudget>) -> Result<Bytes> {
-    let bound = metrics.iter().try_fold(1024usize, |bytes, metric| {
+pub fn render<'a>(metrics: impl IntoIterator<Item = &'a CatalogMetric, IntoIter: Clone>, memory: &Arc<MemoryBudget>) -> Result<Bytes> {
+    let metrics = metrics.into_iter();
+    let bound = metrics.clone().try_fold(1024usize, |bytes, metric| {
         let labels = metric.tags().iter().try_fold(metric.name().len(), |bytes, (key, value)| bytes.checked_add(key.len()).and_then(|bytes| bytes.checked_add(value.len())).ok_or_else(overflow))?;
         bytes.checked_add(labels.checked_mul(64).ok_or_else(overflow)?).and_then(|bytes| bytes.checked_add(8192)).ok_or_else(overflow)
     })?;
@@ -59,7 +60,7 @@ impl Kind { fn as_str(self) -> &'static str { match self { Self::Gauge => "gauge
 enum Part { Whole, Maximum }
 struct Family<'a> { name: String, kind: Kind, help: &'static str, members: Vec<(&'a CatalogMetric, Part)> }
 
-fn families(metrics: &[CatalogMetric]) -> Vec<Family<'_>> {
+fn families<'a>(metrics: impl Iterator<Item = &'a CatalogMetric>) -> Vec<Family<'a>> {
     let mut families = Families::default();
     for metric in metrics {
         let name = base_name(metric);

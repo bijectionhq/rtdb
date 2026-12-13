@@ -42,7 +42,33 @@ fn default_image_config_disables_login_without_a_password_and_takes_rtdb_passwor
     let config = NodeConfiguration::from_yaml_with_environment(image, &|name| (name == "RTDB_PASSWORD").then(|| "from-env".into()), false, std::time::UNIX_EPOCH).unwrap();
     let AuthConfig::SingleRootUser { password } = config.auth else { panic!("RTDB_PASSWORD sets the root password") };
     assert_eq!(password.expose(), "from-env");
-    assert_eq!(config.health.unwrap().port, 8080);
+    let health = config.health.unwrap();
+    assert_eq!((health.host.as_str(), health.port), ("127.0.0.1", 8080));
+}
+
+#[test]
+fn health_defaults_to_loopback_for_omitted_and_null_hosts() {
+    for health in ["{port: 8080}", "{host: null, port: 8080}"] {
+        let settings = decode(&format!("healthz: {health}")).unwrap().health.unwrap();
+        assert_eq!(settings.host, "127.0.0.1");
+    }
+}
+
+#[test]
+fn configured_control_is_independent_of_data_rights_and_requires_all_labels() {
+    let yaml = |labels: &str| format!(r#"
+authn: !UserList
+  users: {{}}
+  rules: []
+  grants:
+    operator:
+      orders: {{access: DENY, control: true, labels: {labels}}}
+"#);
+    let AuthConfig::UserList { grants, .. } = decode(&yaml("{all: true}")).unwrap().auth else {
+        panic!("expected configured account grants");
+    };
+    assert_eq!(grants["operator"]["orders"], rtdb_auth::PolicyGrant::rights(RightSet::NONE).with_control().unwrap());
+    assert!(decode(&yaml("{read: [public]}")).is_err());
 }
 
 #[test]

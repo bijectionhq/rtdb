@@ -85,6 +85,11 @@ async fn production_composition_binds_drives_and_joins_all_listeners() {
     let mut response = Vec::new();
     tokio::io::AsyncReadExt::read_to_end(&mut health, &mut response).await.unwrap();
     assert!(response.starts_with(b"HTTP/1.1 200"));
+    let mut health = rtdb_net::Network::dial(&network, addresses.health.as_ref().unwrap(), Duration::from_secs(2)).await.unwrap();
+    tokio::io::AsyncWriteExt::write_all(&mut health, b"GET /metrics HTTP/1.1\r\nHost: localhost\r\nAuthorization: Basic cnRkYjpzZWNyZXQ=\r\nConnection: close\r\n\r\n").await.unwrap();
+    let mut response = Vec::new();
+    tokio::io::AsyncReadExt::read_to_end(&mut health, &mut response).await.unwrap();
+    assert!(response.starts_with(b"HTTP/1.1 401"));
     let idle = TcpStream::connect(addresses.pgwire.as_ref().unwrap().as_tcp().unwrap()).await.unwrap();
     let read_only = TcpStream::connect(addresses.read_only_pgwire.as_ref().unwrap().as_tcp().unwrap()).await.unwrap();
     server.shutdown();

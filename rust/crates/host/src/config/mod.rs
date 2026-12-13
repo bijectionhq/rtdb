@@ -363,7 +363,8 @@ fn flight(value: Yaml) -> Result<FlightSettings> {
 
 fn health(value: Yaml) -> Result<HealthSettings> {
     let mut fields = YamlFields::new(value, "healthz")?;
-    let settings = HealthSettings { host: bind_host(&mut fields)?, port: decode_port(&mut fields, "port", 0)? };
+    let host = fields.nullable_string("host")?.map(normalize_bind_host).unwrap_or_else(|| "127.0.0.1".into());
+    let settings = HealthSettings { host, port: decode_port(&mut fields, "port", 0)? };
     fields.finish()?;
     Ok(settings)
 }

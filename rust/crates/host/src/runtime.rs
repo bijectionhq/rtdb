@@ -300,7 +300,7 @@ impl ServerDriver {
         let health = match &config.health {
             Some(settings) if settings.port >= 0 => {
                 let configuration = HealthConfig { address: address(network.as_ref(), &settings.host, settings.port).await?, ..Default::default() };
-                let (handle, driver) = HealthDriver::bind(configuration, network.as_ref(), node.clone(), metrics.clone(), &cancellation).await?;
+                let (handle, driver) = HealthDriver::bind(configuration, network.as_ref(), node.clone(), metrics.clone(), auth.clone(), &cancellation).await?;
                 addresses.health = Some(handle.address().clone());
                 Some((handle, driver))
             }

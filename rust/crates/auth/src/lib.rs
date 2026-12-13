@@ -344,15 +344,31 @@ pub type Grants = BTreeMap<String, BTreeMap<String, PolicyGrant>>;
 pub struct PolicyGrant {
     pub rights: RightSet,
     pub labels: LabelCoverage,
+    control: DatabaseControl,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DatabaseControl {
+    Denied,
+    Granted,
 }
 
 impl PolicyGrant {
     pub fn rights(rights: RightSet) -> Self {
-        Self { rights, labels: LabelCoverage::All }
+        Self { rights, labels: LabelCoverage::All, control: DatabaseControl::Denied }
     }
 
     pub fn scoped(rights: RightSet, labels: LabelScope) -> Self {
-        Self { rights, labels: LabelCoverage::Only(labels) }
+        Self { rights, labels: LabelCoverage::Only(labels), control: DatabaseControl::Denied }
+    }
+
+    /// Control authorizes whole-database operator actions.
+    pub fn with_control(mut self) -> Result<Self> {
+        if self.labels != LabelCoverage::All {
+            return Err(Anomaly::from_code(crate::errors::DATABASE_NOT_GRANTED, "Control requires all database labels"));
+        }
+        self.control = DatabaseControl::Granted;
+        Ok(self)
     }
 
     fn memory_bytes(&self) -> usize {
@@ -560,7 +576,11 @@ impl Authenticator {
 
     pub fn configured(&self, account: AccountIdentity) -> Result<Arc<Principal>> {
         let policy = match (&self.authentication, &account) {
-            (_, AccountIdentity::Local(user)) if self.is_superuser(user.as_str()) => {
+            (Authentication::SingleRootUser { .. }, AccountIdentity::Local(user)) if self.is_superuser(user.as_str()) => {
+                let grant = PolicyGrant::rights(RightSet::only(Right::Read).with(Right::Write)).with_control()?;
+                AccessPolicy::with_labels(grant, BTreeMap::new())
+            }
+            (Authentication::InsecureLocalRoot, AccountIdentity::Local(user)) if self.is_superuser(user.as_str()) => {
                 AccessPolicy::new(RightSet::only(Right::Read).with(Right::Write), BTreeMap::new())
             }
             (Authentication::UserList { grants, .. }, AccountIdentity::Local(user)) => {
@@ -1195,6 +1215,16 @@ impl Principal {
             }
             Authority::Capability { .. } => Err(Anomaly::from_code(crate::errors::CAPABILITY_TARGET, "A capability must be authorized against its target coordinates")),
         }
+    }
+
+    pub fn authorize_control(&self, database: &str) -> Result<()> {
+        if let Authority::Configured { policy, .. } = &self.authority {
+            let grant = policy.grant_on(database);
+            if grant.control == DatabaseControl::Granted && grant.labels == LabelCoverage::All {
+                return Ok(());
+            }
+        }
+        Err(Anomaly::from_code(crate::errors::DATABASE_NOT_GRANTED, "Database control is required"))
     }
 
     pub fn authorize_capability(

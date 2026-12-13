@@ -107,6 +107,7 @@ fn decode_grant(value: Yaml) -> Result<PolicyGrant> {
     };
     let mut labels = YamlFields::new(grant.require("labels")?, "grant labels")?;
     let all_labels = labels.boolean("all")? == Some(true);
+    let control = grant.boolean("control")? == Some(true);
     grant.finish()?;
     let read_protected = |requested: bool| {
         if requested && rights.contains(Right::Read) { rights.with(Right::ReadProtected) } else { rights }
@@ -124,6 +125,9 @@ fn decode_grant(value: Yaml) -> Result<PolicyGrant> {
         PolicyGrant::scoped(read_protected(!scope.read.is_empty()), scope)
     };
     labels.finish()?;
+    if control {
+        return policy.with_control().map_err(|_| invalid("A Control grant requires labels: {all: true}"));
+    }
     Ok(policy)
 }
 

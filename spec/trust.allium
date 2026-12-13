@@ -150,6 +150,15 @@ rule RetireTokenKeyGeneration {
 -- Missing tenant grants deny by default, including on the primary database.
 -- The operator can open unprovisioned attachments explicitly, and existing tenant grants and hidden bindings take priority.
 -- An open attachment still requires the separate right or capability for the operation.
+-- The host health HTTP listener defaults to loopback when its host is omitted or null.
+-- Public startup, liveness and readiness replies carry fixed bodies without database names or attachment diagnostics.
+-- The host serves metrics and system operations only through a loopback-bound health listener to known loopback peers.
+-- Each such request proves a configured account using the client authentication rules for Password or Client Credentials.
+-- A Prometheus reply includes a database-labelled series only when the caller has Read over all labels and the current attachment admits the caller.
+-- Control is a configured whole-database right independent of data rights.
+-- The password-authenticated single-root account has Control, and other configured accounts require an explicit all-label Control grant.
+-- FinishBlock requires exactly one named database, Control, and admission to that attachment before requesting any flush.
+-- Unknown and inaccessible FinishBlock targets yield the same public refusal.
 
 rule OidcConfersOnlyConfiguredAccess {
     -- OIDC discovery and every issuer-advertised endpoint require HTTPS and an External grant scoped to the issuer host and configured endpoint hosts.

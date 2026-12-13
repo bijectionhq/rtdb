@@ -2,6 +2,7 @@
 """Measure distinct-key owned Flight commits against a standalone local RTDB."""
 
 import argparse
+import base64
 import concurrent.futures
 import contextlib
 import json
@@ -40,7 +41,7 @@ def action(client, options, name, body):
 
 def connect(port):
     client = flight.FlightClient(f"grpc://127.0.0.1:{port}")
-    authorization = client.authenticate_basic_token(b"xtdb", b"commit-bench")
+    authorization = client.authenticate_basic_token(b"rtdb", b"commit-bench")
     return client, flight.FlightCallOptions(timeout=30, headers=[authorization])
 
 
@@ -187,7 +188,12 @@ def measure(args, clients):
                 results = [worker.result() for worker in workers]
             if sample is not None and sample.wait() != 0:
                 raise RuntimeError("Sampling RTDB failed")
-            with urllib.request.urlopen(f"http://127.0.0.1:{health}/metrics", timeout=10) as response:
+            credentials = base64.b64encode(b"rtdb:commit-bench").decode("ascii")
+            request = urllib.request.Request(
+                f"http://127.0.0.1:{health}/metrics",
+                headers={"Authorization": f"Basic {credentials}"},
+            )
+            with urllib.request.urlopen(request, timeout=10) as response:
                 (args.output / f"metrics-{clients}.prom").write_bytes(response.read())
             timings = sorted(t for _, times in results for t in times)
             if not timings:

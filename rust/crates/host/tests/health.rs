@@ -3,7 +3,7 @@
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
-use rtdb_auth::{AuthUser, AuthUsers};
+use rtdb_auth::{AuthConfig, AuthUser, AuthUsers, Authenticator, Secret};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_host::{health::{HealthConfig, HealthDriver}, prometheus};
 use rtdb_tx::transaction_api::TransactionAuthorization;
@@ -28,33 +28,89 @@ async fn health_listener_routes_real_requests_and_joins_idle_connections() {
     let (node, node_driver) = rtdb_host::node_assembly::open(NodeOptions::default(), services).await.unwrap();
     let node_task = tokio::spawn(node_driver.run());
     let config = HealthConfig { drain_timeout: Duration::from_millis(100), ..Default::default() };
-    let (health, driver) = HealthDriver::bind(config, &rtdb_net::TcpNetwork::new(node.monotonic()), node.clone(), Arc::new(Fixtures), &CancellationToken::new()).await.unwrap();
+    let auth = Authenticator::open(
+        AuthConfig::SingleRootUser { password: Secret::new("secret") },
+        node.memory().clone(), node.clock().clone(), None,
+    ).await.unwrap();
+    let (health, driver) = HealthDriver::bind(config, &rtdb_net::TcpNetwork::new(node.monotonic()), node.clone(), Arc::new(Fixtures), auth, &CancellationToken::new()).await.unwrap();
     let task = tokio::spawn(driver.run());
     let base = format!("http://{}", health.address());
     let endpoint = rtdb_outbound::InfrastructureEndpoint::new(&base, None).unwrap();
     let network = Arc::new(rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic()));
     let grant = rtdb_outbound::Infrastructure::new(network, vec![endpoint], None).unwrap();
     let client = rtdb_outbound::HttpClient::new(grant, MemoryBudget::new(1 << 20));
-    let send = |method, path: &str| client.stream(
-        http::Request::builder().method(method).uri(format!("{base}/{path}")).body(bytes::Bytes::new()).unwrap(),
-        rtdb_outbound::NonZeroTimeout::from_secs(2).unwrap(), std::num::NonZeroUsize::new(1 << 20).unwrap(),
-    );
+    let send = |method, path: &str, credential: Option<&str>| {
+        let mut request = http::Request::builder().method(method).uri(format!("{base}/{path}"));
+        if let Some(credential) = credential {
+            request = request.header(http::header::AUTHORIZATION, credential);
+        }
+        client.stream(request.body(bytes::Bytes::new()).unwrap(),
+            rtdb_outbound::NonZeroTimeout::from_secs(2).unwrap(), std::num::NonZeroUsize::new(1 << 20).unwrap())
+    };
     for (path, body) in [("ready", "Ready."), ("alive", "Alive."), ("started", "Started.")] {
-        let response = send(http::Method::GET, &format!("healthz/{path}")).await.unwrap();
+        let response = send(http::Method::GET, &format!("healthz/{path}"), None).await.unwrap();
         assert_eq!(response.status(), 200);
+        assert!(response.headers().keys().all(|header| !header.as_str().starts_with("x-rtdb-")));
         assert_eq!(response.text().await.unwrap(), body);
     }
-    let response = send(http::Method::GET, "metrics").await.unwrap();
+    for (method, path) in [
+        (http::Method::GET, "metrics"),
+        (http::Method::POST, "system/finish-block?db=absent"),
+        (http::Method::GET, "system/unrecognized"),
+    ] {
+        let response = send(method, path, None).await.unwrap();
+        assert_eq!(response.status(), 401);
+        assert_eq!(response.text().await.unwrap(), "Authentication required");
+    }
+    let wrong = Some("Basic cnRkYjp3cm9uZw==");
+    assert_eq!(send(http::Method::GET, "metrics", wrong).await.unwrap().status(), 401);
+    let root = Some("Basic cnRkYjpzZWNyZXQ=");
+    let response = send(http::Method::GET, "metrics", root).await.unwrap();
     assert_eq!(response.headers()["content-type"], "text/plain; version=0.0.4");
     assert!(response.text().await.unwrap().contains("query_error_total 3"));
-    assert_eq!(send(http::Method::GET, "system/finish-block").await.unwrap().status(), 405);
-    assert_eq!(send(http::Method::POST, "system/finish-block?db=absent").await.unwrap().status(), 500);
-    assert_eq!(send(http::Method::GET, "missing").await.unwrap().status(), 404);
+    assert_eq!(send(http::Method::GET, "system/finish-block", root).await.unwrap().status(), 405);
+    assert_eq!(send(http::Method::POST, "system/finish-block?db=absent", root).await.unwrap().status(), 404);
+    assert_eq!(send(http::Method::GET, "missing", None).await.unwrap().status(), 404);
     let idle = tokio::net::TcpStream::connect(health.address().as_tcp().unwrap()).await.unwrap();
     health.shutdown();
     tokio::time::timeout(Duration::from_secs(5), task).await.unwrap().unwrap().unwrap();
     drop(idle);
     assert!(tokio::net::TcpStream::connect(health.address().as_tcp().unwrap()).await.is_err());
+    node.shutdown();
+    node_task.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn wildcard_health_bind_serves_probes_and_omits_operator_routes() {
+    let services = rtdb_host::node_assembly::local_services(Arc::new(Fixtures), Arc::new(Fixtures), Arc::new(Fixtures));
+    let (node, node_driver) = rtdb_host::node_assembly::open(NodeOptions::default(), services).await.unwrap();
+    let node_task = tokio::spawn(node_driver.run());
+    let auth = Authenticator::open(
+        AuthConfig::SingleRootUser { password: Secret::new("secret") },
+        node.memory().clone(), node.clock().clone(), None,
+    ).await.unwrap();
+    let config = HealthConfig { address: rtdb_net::NetAddress::Tcp(([0, 0, 0, 0], 0).into()), ..Default::default() };
+    let (health, driver) = HealthDriver::bind(config, &rtdb_net::TcpNetwork::new(node.monotonic()), node.clone(), Arc::new(Fixtures), auth, &CancellationToken::new()).await.unwrap();
+    let task = tokio::spawn(driver.run());
+    let base = format!("http://127.0.0.1:{}", health.address().as_tcp().unwrap().port());
+    let endpoint = rtdb_outbound::InfrastructureEndpoint::new(&base, None).unwrap();
+    let network = Arc::new(rtdb_net::TcpNetwork::new(node.monotonic()));
+    let grant = rtdb_outbound::Infrastructure::new(network, vec![endpoint], None).unwrap();
+    let client = rtdb_outbound::HttpClient::new(grant, MemoryBudget::new(1 << 20));
+    for (method, path, status) in [
+        (http::Method::GET, "healthz/ready", 200),
+        (http::Method::GET, "metrics", 404),
+        (http::Method::POST, "system/finish-block?db=rtdb", 404),
+    ] {
+        let request = http::Request::builder().method(method).uri(format!("{base}/{path}"))
+            .header(http::header::AUTHORIZATION, "Basic cnRkYjpzZWNyZXQ=")
+            .body(bytes::Bytes::new()).unwrap();
+        let response = client.stream(request, rtdb_outbound::NonZeroTimeout::from_secs(2).unwrap(),
+            std::num::NonZeroUsize::new(1 << 20).unwrap()).await.unwrap();
+        assert_eq!(response.status(), status);
+    }
+    health.shutdown();
+    task.await.unwrap().unwrap();
     node.shutdown();
     node_task.await.unwrap().unwrap();
 }

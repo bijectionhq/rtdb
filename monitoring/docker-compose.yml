@@ -2,22 +2,22 @@ services:
   prometheus:
     image: prom/prometheus:v3.6.0
     container_name: prometheus
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    ports:
-      - "9090:9090"
+    network_mode: host
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml
       - ./logkeeper-alerts.yml:/etc/prometheus/logkeeper-alerts.yml:ro
+      - "${RTDB_PROMETHEUS_PASSWORD_FILE:?Set the path to the RTDB scrape password file}:/run/secrets/rtdb_scrape_password:ro"
     command:
       - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--web.listen-address=127.0.0.1:9090'
 
   grafana:
     image: grafana/grafana:12.2
     container_name: grafana
-    ports:
-      - "3300:3000"
+    network_mode: host
     environment:
+      - GF_SERVER_HTTP_ADDR=127.0.0.1
+      - GF_SERVER_HTTP_PORT=3300
       - GF_SECURITY_ADMIN_USER=admin
       - GF_SECURITY_ADMIN_PASSWORD=admin
     volumes:
@@ -30,7 +30,7 @@ services:
     image: grafana/tempo:2.7.2
     container_name: tempo
     ports:
-      - "3200:3200"   # Tempo UI/API
+      - "127.0.0.1:3200:3200"   # Tempo UI/API
       - "4317:4317"   # OTLP gRPC receiver
       - "4318:4318"   # OTLP HTTP receiver
       - "9095:9095"

@@ -2,6 +2,7 @@
 """Paired same-host budget benchmark comparing a baseline RTDB binary against a candidate RTDB binary."""
 
 import argparse
+import base64
 import datetime as dt
 import hashlib
 import json
@@ -23,7 +24,7 @@ from pathlib import Path
 from statistics import median
 
 from budget_fixture import (
-    ACCOUNT_COLUMNS, BATCH_ROWS, CASES, COHORTS, ENGINE_BYTES, NATIVE_CACHE_BYTES,
+    ACCOUNT_COLUMNS, BATCH_ROWS, BENCHMARK_PASSWORD, CASES, COHORTS, ENGINE_BYTES, NATIVE_CACHE_BYTES,
     QUERY_BYTES, REGIONS, REGIONS_SQL, SAMPLES, SMALL_SQL, WARMUPS, dataset, server_configuration,
 )
 
@@ -137,7 +138,7 @@ def connect(database=None, user=None):
     dbname = database or os.environ.get("PG_DATABASE", "rtdb")
     username = user or os.environ.get("PG_USER", "rtdb")
     connection = psycopg.connect(
-        host="127.0.0.1", port=PORTS[0], user=username, dbname=dbname,
+        host="127.0.0.1", port=PORTS[0], user=username, dbname=dbname, password=BENCHMARK_PASSWORD,
         autocommit=True, connect_timeout=2, sslmode="disable", gssencmode="disable",
         options="", client_encoding="UTF8",
     )
@@ -269,9 +270,12 @@ def seed(connection, process, scale):
 
 
 def allocator_limits(role, receipt):
-    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(
-        f"http://127.0.0.1:{PORTS[2]}/metrics", timeout=5
-    ) as response:
+    credentials = base64.b64encode(f"rtdb:{BENCHMARK_PASSWORD}".encode()).decode("ascii")
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{PORTS[2]}/metrics",
+        headers={"Authorization": f"Basic {credentials}"},
+    )
+    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=5) as response:
         data = response.read(4 * 1024 * 1024 + 1)
     if len(data) > 4 * 1024 * 1024:
         raise ValueError("metrics response exceeds receipt bound")
