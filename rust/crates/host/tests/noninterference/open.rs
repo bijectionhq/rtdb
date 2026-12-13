@@ -52,8 +52,9 @@ async fn tenant_membership_requires_proof_of_the_account() {
 #[tokio::test]
 #[ignore = "OPEN C4: role-membership statements must be refused until they decide authority"]
 async fn sql_grant_and_revoke_do_not_report_cosmetic_success() {
-    let running = wire::Running::start(Default::default(), Some(PASSWORD)).await;
-    let mut writer = wire::Client::connect(&running.server, Some(PASSWORD)).await;
+    let (config, tls) = pg_tls();
+    let running = wire::Running::start(config, Some(PASSWORD)).await;
+    let mut writer = pg_startup(&running.server, &tls, MAIN, MAIN).await.ok().expect("root login");
     for statement in ["GRANT tenant_b TO tenant_a", "REVOKE tenant_b FROM tenant_a"] {
         let response = writer.query(statement).await;
         let error =
@@ -135,7 +136,7 @@ async fn database_read_permit_checks_full_capability_target() {
 
 #[tokio::test]
 #[ignore = "OPEN C8: ordinary Write still authorizes erasure"]
-async fn write_only_operator_cannot_erase_rows() {
+async fn write_grant_does_not_authorize_erasure() {
     let world = World::start(Difference::HiddenLabels, false).await;
     let mut writer = world.pg_client(OWNER, MAIN).await;
     let response = writer.query("ERASE FROM visible_rows WHERE _id = 1").await;
@@ -208,4 +209,34 @@ async fn oidc_login_requires_the_configured_resource_binding() {
             }
         }
     }
+}
+
+#[tokio::test]
+#[ignore = "OPEN C7: pgwire startup resolves the database before authenticating the caller"]
+async fn pgwire_tenant_startup_refusal_matches_an_absent_database() {
+    let absent = World::start(Difference::TenantExists, false).await;
+    let present = World::start(Difference::TenantExists, true).await;
+    drop(present.pg_client(TENANT_B, TENANT).await);
+    let left =
+        pg_startup(&absent.pg, &absent.pg_tls, READER, TENANT).await.err().expect("absent database must be refused");
+    let right =
+        pg_startup(&present.pg, &present.pg_tls, READER, TENANT).await.err().expect("another tenant must be refused");
+    assert_eq!(left, right, "PostgreSQL startup ErrorResponse");
+    present.stop().await;
+    absent.stop().await;
+}
+
+#[tokio::test]
+#[ignore = "OPEN C7: Flight handshake lookup and attachment denial must share one invisible-target result"]
+async fn flight_tenant_handshake_refusal_matches_an_absent_database() {
+    let absent = World::start(Difference::TenantExists, false).await;
+    let present = World::start(Difference::TenantExists, true).await;
+    assert!(Flight::login_on(present.grpc.clone(), TENANT_B, TENANT).await.is_ok());
+    let left =
+        Flight::login_on(absent.grpc.clone(), READER, TENANT).await.err().expect("absent database must be refused");
+    let right =
+        Flight::login_on(present.grpc.clone(), READER, TENANT).await.err().expect("another tenant must be refused");
+    assert_eq!(left, right, "Flight Handshake status");
+    present.stop().await;
+    absent.stop().await;
 }

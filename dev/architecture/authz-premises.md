@@ -23,7 +23,8 @@ The host integration tests compare client-visible outcomes with the same caller 
 They compare schemas, values, counts, logical work, protocol refusals, and plain EXPLAIN.
 The SQL probes use PostgreSQL wire, Flight SQL, and native Query.
 Data exposes typed Read rather than SQL, so the Data probes use equivalent typed row and count requests, advertised definitions, describe, logical work, and typed refusals.
-Flight catalog discovery and selection are exercised with an unbound session.
+Flight catalog discovery and selection are exercised through a session bound at handshake.
+Direct pgwire startup, Flight handshake, native Query and Data Read each have an open cross-tenant refusal comparison.
 
 Timing is a non-goal.
 The comparison excludes elapsed service time and timer durations.

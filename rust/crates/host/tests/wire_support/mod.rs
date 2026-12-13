@@ -173,7 +173,15 @@ impl Client {
     pub async fn startup(
         server: &ServerHandle, user: &str, database: &str, password: Option<&str>, name: Option<&str>,
     ) -> std::result::Result<Self, Vec<u8>> {
-        let mut stream = TcpStream::connect(server.address().as_tcp().unwrap()).await.unwrap();
+        let stream = TcpStream::connect(server.address().as_tcp().unwrap()).await.unwrap();
+        Self::startup_on(stream, user, database, password, name).await
+    }
+}
+
+impl<S: AsyncRead + AsyncWrite + Unpin> Client<S> {
+    pub async fn startup_on(
+        mut stream: S, user: &str, database: &str, password: Option<&str>, name: Option<&str>,
+    ) -> std::result::Result<Self, Vec<u8>> {
         let mut bytes = 196608i32.to_be_bytes().to_vec();
         bytes.extend_from_slice(b"user\0");
         bytes.extend_from_slice(&cstring(user));
@@ -199,9 +207,6 @@ impl Client {
         assert!(client.process > 0);
         Ok(client)
     }
-}
-
-impl<S: AsyncRead + AsyncWrite + Unpin> Client<S> {
     pub async fn send(&mut self, tag: u8, bytes: &[u8]) { self.stream.write_u8(tag).await.unwrap(); self.stream.write_i32((bytes.len() + 4) as i32).await.unwrap(); self.stream.write_all(bytes).await.unwrap(); self.stream.flush().await.unwrap(); }
     pub async fn receive(&mut self) -> (u8, Vec<u8>) {
         tokio::time::timeout(Duration::from_secs(10), async {

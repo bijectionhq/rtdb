@@ -15,7 +15,7 @@ use rtdb_native_api::grpc::NativeClient;
 use rtdb_wire::v1 as native;
 use tonic::{Code, Request, Status, metadata::MetadataMap, transport::Channel};
 
-use crate::{PASSWORD, wire};
+use crate::{MAIN, PASSWORD, wire};
 
 #[derive(Debug, PartialEq)]
 pub struct Refusal {
@@ -59,7 +59,11 @@ pub struct PgResult {
     pub frames: Vec<(u8, Vec<u8>)>,
 }
 
-pub async fn pg_query(client: &mut wire::Client, sql: &str, ordered: bool) -> PgResult {
+pub async fn pg_query<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
+    client: &mut wire::Client<S>,
+    sql: &str,
+    ordered: bool,
+) -> PgResult {
     client.parse("", sql, &[]).await;
     client.send(b'D', b"S\0").await;
     client.send(b'S', &[]).await;
@@ -131,18 +135,21 @@ pub struct Flight {
 
 impl Flight {
     pub async fn login(channel: Channel, user: &str) -> Self {
+        Self::login_on(channel, user, MAIN).await.unwrap()
+    }
+
+    pub async fn login_on(channel: Channel, user: &str, database: &str) -> Result<Self, Refusal> {
         let mut client = FlightServiceClient::new(channel);
-        let response = client
-            .handshake(authenticated(user, futures::stream::iter([HandshakeRequest::default()])))
-            .await
-            .unwrap();
+        let mut request = authenticated(user, futures::stream::iter([HandshakeRequest::default()]));
+        request.metadata_mut().insert("x-rtdb-database", database.parse().unwrap());
+        let response = client.handshake(request).await?;
         let mut session = MetadataMap::new();
         if let Some(cookie) = response.metadata().get("set-cookie") {
             session.insert("cookie", cookie.clone());
         }
         session.insert("authorization", response.metadata().get("authorization").unwrap().clone());
-        assert!(response.into_inner().message().await.unwrap().is_none());
-        Self { client, session }
+        assert!(response.into_inner().message().await?.is_none());
+        Ok(Self { client, session })
     }
 
     fn request<T>(&self, body: T) -> Request<T> {

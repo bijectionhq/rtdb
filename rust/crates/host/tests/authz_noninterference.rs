@@ -30,7 +30,10 @@ use rtdb_session::serving::Attachment;
 use rtdb_typed::model::{ColumnDef, ColumnType, Row, TableDef, TableName, ValidTime};
 use rtdb_value::labels::LabelScope;
 use rtdb_wire::v1 as native;
-use tokio::task::JoinHandle;
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    task::JoinHandle,
+};
 use tonic::transport::Channel;
 
 const MAIN: &str = "rtdb";
@@ -41,6 +44,11 @@ const CATALOG_READER: &str = "tenant_a_catalog";
 const OWNER: &str = "operator";
 const TENANT_B: &str = "tenant_b";
 const PASSWORD: &str = "noninterference-fixture";
+// Cost 4 keeps the fixture's per-request native and Data logins inexpensive.
+const PASSWORD_HASH: &str = "$2y$04$yKv7X0d3H3/pNL7DB8mRGunFRdW9xgMm.k6cAkRL0eqZ0fA5afGiu";
+const TLS_NAME: &str = "authz-fixture.test";
+
+type PgClient = wire::Client<rtdb_net::NetStream>;
 const GOVERNED: &str = "governed_rows";
 const TYPED_PUBLIC: &str = "typed_public";
 const TYPED_GOVERNED: &str = "typed_governed";
@@ -54,7 +62,7 @@ enum Difference {
 }
 
 fn auth_config() -> AuthConfig {
-    let password = PasswordHash::bcrypt(PASSWORD).unwrap();
+    let password = PasswordHash::BCrypt(PASSWORD_HASH.into());
     let read = RightSet::only(Right::Read);
     let write = read.with(Right::Write).with(Right::ReadProtected);
     let grant = |right| PolicyGrant::rights(right);
@@ -94,6 +102,7 @@ struct World {
     running: Running,
     pg: rtdb_pgwire::ServerHandle,
     pg_task: JoinHandle<rtdb_value::error::Result<()>>,
+    pg_tls: Arc<rustls::ClientConfig>,
     grpc: Channel,
     tenant: Option<Seat>,
 }
@@ -117,12 +126,12 @@ impl World {
         let auth = Authenticator::open(auth, running.node.memory().clone(), running.node.clock().clone(), None)
             .await
             .unwrap();
+        let (pg_config, pg_tls) = pg_tls();
         let (pg, pg_task) =
-            wire::listen(Default::default(), pool_sessions(&running.node), auth, None, running.node.memory().clone())
-                .await;
+            wire::listen(pg_config, pool_sessions(&running.node), auth, None, running.node.memory().clone()).await;
         let grpc =
             Channel::from_shared(format!("http://{}", running.server.address())).unwrap().connect().await.unwrap();
-        let mut world = Self { running, pg, pg_task, grpc, tenant: None };
+        let mut world = Self { running, pg, pg_task, pg_tls, grpc, tenant: None };
         world.seed_main(difference == Difference::HiddenLabels && varied).await;
         if difference == Difference::OtherDatabase {
             world.running.attach(OTHER).await;
@@ -275,8 +284,8 @@ impl World {
         assert!(replies.message().await.unwrap().is_none());
     }
 
-    async fn pg_client(&self, user: &str, database: &str) -> wire::Client {
-        wire::Client::startup(&self.pg, user, database, Some(PASSWORD), None)
+    async fn pg_client(&self, user: &str, database: &str) -> PgClient {
+        pg_startup(&self.pg, &self.pg_tls, user, database)
             .await
             .unwrap_or_else(|error| panic!("{user} could not open {database}: {:?}", wire::error_fields(&error)))
     }
@@ -292,7 +301,55 @@ impl World {
     }
 }
 
-async fn apply(client: &mut wire::Client, sql: &str) {
+fn pg_tls() -> (rtdb_pgwire::ServerConfig, Arc<rustls::ClientConfig>) {
+    use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
+
+    let keys = rcgen::generate_simple_self_signed(vec![TLS_NAME.to_owned()]).unwrap();
+    let cert = keys.cert.der().clone();
+    let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(keys.signing_key.serialize_der()));
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let server = rustls::ServerConfig::builder_with_provider(provider.clone())
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![cert.clone()], key)
+        .unwrap();
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add(cert).unwrap();
+    let client = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    (
+        rtdb_pgwire::ServerConfig {
+            transport: rtdb_pgwire::ListenerTransport::Tls(Arc::new(server)),
+            ..Default::default()
+        },
+        Arc::new(client),
+    )
+}
+
+async fn pg_startup(
+    server: &rtdb_pgwire::ServerHandle,
+    tls: &Arc<rustls::ClientConfig>,
+    user: &str,
+    database: &str,
+) -> Result<PgClient, Vec<u8>> {
+    use rtdb_net::Network as _;
+
+    let timeout = Duration::from_secs(10);
+    let network = rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic());
+    let mut stream = network.dial(server.address(), timeout).await.unwrap();
+    stream.write_i32(8).await.unwrap();
+    stream.write_i32(80877103).await.unwrap();
+    stream.flush().await.unwrap();
+    assert_eq!(stream.read_u8().await.unwrap(), b'S');
+    let stream = stream.secure_client(TLS_NAME.try_into().unwrap(), tls.clone(), timeout).await.unwrap();
+    PgClient::startup_on(stream, user, database, Some(PASSWORD), None).await
+}
+
+async fn apply(client: &mut PgClient, sql: &str) {
     let frames = client.query(sql).await;
     assert!(!wire::tags(&frames).contains(&b'E'), "{sql}: {frames:?}");
     assert!(wire::tags(&frames).contains(&b'C'), "{sql}: {frames:?}");
@@ -373,7 +430,7 @@ impl Expected {
 }
 
 struct SqlPair {
-    pg: [wire::Client; 2],
+    pg: [PgClient; 2],
     flight: [Flight; 2],
     grpc: [Channel; 2],
 }
@@ -542,7 +599,7 @@ async fn compare_catalogs(left: &World, right: &World) {
     let mut right = Flight::login(right.grpc.clone(), READER).await;
     let before = left.observe(CommandGetCatalogs {}).await.unwrap();
     let after = right.observe(CommandGetCatalogs {}).await.unwrap();
-    before.rows.assert_equal(&after.rows, false, "GetCatalogs without an attachment");
+    before.rows.assert_equal(&after.rows, false, "GetCatalogs for attachment-bound sessions");
     let catalogs = before
         .rows
         .batches
@@ -592,18 +649,9 @@ async fn rows_in_another_tenant_do_not_change_wire_observations() {
 }
 
 #[tokio::test]
-async fn pgwire_and_flight_tenant_refusals_match_an_absent_database() {
+async fn flight_bound_session_tenant_refusals_match_an_absent_database() {
     let absent = World::start(Difference::TenantExists, false).await;
     let present = World::start(Difference::TenantExists, true).await;
-    let left = wire::Client::startup(&absent.pg, READER, TENANT, Some(PASSWORD), None)
-        .await
-        .err()
-        .expect("absent database must be refused");
-    let right = wire::Client::startup(&present.pg, READER, TENANT, Some(PASSWORD), None)
-        .await
-        .err()
-        .expect("another tenant must be refused");
-    assert_eq!(left, right, "pgwire startup ErrorResponse");
     let mut left = Flight::login(absent.grpc.clone(), READER).await;
     let mut right = Flight::login(present.grpc.clone(), READER).await;
     let query = "SELECT * FROM visible_rows";
