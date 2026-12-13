@@ -6525,15 +6525,68 @@ Rust regressions and the new static mutation control are written and remain unru
 - Written and unrun: `cargo test --locked -p rtdb-writer --lib a_page_between_two_restores_uses_frame_ten_for_owner_time`.
   Verify the retained signed frame and the decoded `owner_complete_through` for 20 through 21 across the two restores.
 - Written and unrun: `cargo test --locked -p rtdb-writer --lib a_base_installation_refuses_a_child_with_an_inherited_placed_catalog`.
-  Re-run the first-open tail admission regression in the same crate.
+  Re-run `cargo test --locked -p rtdb-writer --lib a_first_open_refuses_a_placed_schema_admitted_only_in_the_tail`.
 - Written and unrun: `cargo test --locked -p rtdb-database --lib a_followed_reader_refuses_a_placed_held_manifest`.
 - Updated and unrun: `cargo test --locked -p rtdb-cell --lib only_a_same_pool_unseated_opening_can_reach_owner_time`, `cargo test --locked -p rtdb-host --features hosted --test cell a_pool_member_requests_an_idle_beacon_from_the_remote_held_owner`, and `cargo test --locked -p rtdb-host --features hosted --test sealed_changes remote_idle_beacon_requires_an_eligible_checked_archive_and_an_advanced_reply`.
 - Updated and unrun: `cargo test --locked -p rtdb-log --lib retired_placement_evidence_is_refused_in_both_head_scope_envelopes`.
-- Compare never-placed bytes against the pre-S3E shard build, including the two empty v15 slots, frame and restore encodings, and the original Mark protocol.
-- The cargo-free pre-push checks and 14 focused mutation tests passed.
-- The broader `shell_gate.py --selftest` run reported 175 failures and 7 skips across 816 tests, including controls that still name deleted source or an earlier binding.
-  The pre-switch run reported 94 failures, 2 errors and 7 skips across 1,124 tests.
-  Reconcile the remaining controls against their surviving laws before using the broad run to qualify the deletion.
+- Written and unrun: `cargo test --locked -p rtdb-writer --lib a_certified_fork_is_refused_by_the_single_log_lifecycle`.
+- Written and unrun: `cargo test --locked -p rtdb-log --lib a_framed_retired_parent_certificate_refuses_typed`.
+- Written and unrun: `cargo test --locked -p rtdb-tx --lib a_frozen_placed_effect_is_refused_before_replay`.
+- Written and unrun: `cargo test --locked -p rtdb-tx --lib retired_anchor_and_hold_receipt_namespaces_are_refused_without_placed_effects`.
+- Written and unrun in S3E (`5dc3964398`): `cargo test --locked -p rtdb-cell --lib a_retired_scope_job_is_refused_without_claiming_its_invitation`.
+  On main, run `cargo test --locked -p rtdb-cell --lib retired_scope_and_router_markers_refuse_at_queue_selection` for the replacement in `56a0133088`.
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib the_loss_record_refuses_a_retired_certificate`.
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib the_single_log_receipt_refuses_retired_restore_members`.
+- Written and unrun: `cargo test --locked -p rtdb-history --lib aligned_frame_coordinates_refuse_retired_stream_bits_and_controls`.
+- Written and unrun: `cargo test --locked -p rtdb-fold-persisted --lib base_head_open_and_checkpoint_refuse_retired_family_sections`.
+- Written and unrun in S3E (`5dc3964398`) before the purge progress redesign in `ce74b16f27`: `cargo test --locked -p rtdb-erasure --lib retained_placed_purge_progress_refuses_under_its_authenticated_address`.
+  On main, run `cargo test --locked -p rtdb-erasure --lib progress::tests::retired_progress_cannot_supply_a_rewrite_or_settlement_fact` for the successor.
+- Written and unrun: `cargo test --locked -p rtdb-adapter-api --lib retired_placed_openings_refuse_before_prost_discards_them`.
+- Written and unrun: `cargo test --locked -p rtdb-writer --lib the_loss_tail_refuses_a_signed_placed_operation_on_the_home_stream`.
+
+- C3 Lean qualification remains unrun: `cd verification/rtdb && lake build RTDB.Repr.HomeFlush RTDB.Multi.IdleCover RTDB.Multi.MarkerBasis RTDB.Writer.Window RTDB.Repr.All RTDB`.
+- Never-placed byte comparison, unrun.
+  Set `s3e_before_tree` to an absolute path for a checkout at `c5a9606b11` and `s3e_after_tree` to an absolute path for the qualification checkout.
+  The deterministic writer capture compares requests, frames, keyring unit names and store units.
+
+  ```sh
+  s3e_byte_captures=$(mktemp -d)
+  mkdir "$s3e_byte_captures/before" "$s3e_byte_captures/after"
+  (cd "$s3e_before_tree" && RTDB_N1_CURRENT="$s3e_byte_captures/before" cargo test --locked -p rtdb-writer --lib a_capture_is_deterministic) &&
+  (cd "$s3e_after_tree" && RTDB_N1_CURRENT="$s3e_byte_captures/after" cargo test --locked -p rtdb-writer --lib a_capture_is_deterministic) &&
+  diff -ru "$s3e_byte_captures/before" "$s3e_byte_captures/after"
+  ```
+
+  Also run `cargo test --locked -p rtdb-log --lib retired_placement_evidence_is_refused_in_both_head_scope_envelopes` for the two empty v15 slots, `cargo test --locked -p rtdb-history --lib restored_record_opening_binds_header_digest_hides_record_salt_and_rejects_extra_bytes` for the restore opening, and `cargo test --locked -p rtdb-history --lib aligned_frame_coordinates_refuse_retired_stream_bits_and_controls` for frame admission.
+  Verify the original Mark protocol with the idle-owner mutation controls below and the same-pool writer and hosted tests above.
+- The following 14 focused mutation tests passed in the deletion lane.
+  Repeat the named run during qualification.
+
+  ```sh
+  cd verification/rtdb &&
+  python3 -E -B -m unittest \
+  shell_gate.ShellTests.test_s3e_refuses_retired_artifacts_before_interpreting_them \
+  shell_gate.ShellTests.test_n1_idle_floor_mutants \
+  shell_gate.ShellTests.test_idle_owner_time_floor_mutants \
+  shell_gate.ShellTests.test_single_log_owner_archive_mutants \
+  shell_gate.ShellTests.test_owner_single_log_refuse_never_placed \
+  shell_gate.ShellTests.test_owner_single_log_evidence_mutants \
+  shell_gate.ShellTests.test_owner_archive_uses_only_sealed_sources_and_a_certified_cell_window \
+  shell_gate.ShellTests.test_held_answer_lifetime_and_authentication \
+  shell_gate.ShellTests.test_a_fence_read_captures_the_committed_head_and_current_incarnation \
+  shell_gate.ShellTests.test_idle_owner_service_binds_no_listener_of_its_own \
+  shell_gate.ShellTests.test_idle_owner_admission_reads_no_clock \
+  shell_gate.ShellTests.test_a_decided_write_applies_only_after_its_index_reads_are_prefetched \
+  shell_gate.ShellTests.test_home_stage_lease_admits_renews_and_expires_at_witnessed_time \
+  shell_gate.ShellTests.test_home_replay_cannot_append_an_idle_marker
+  ```
+
+- The deletion review reported 175 failures and 7 skips across 816 tests with `cd verification/rtdb && python3 -B shell_gate.py --selftest`.
+  It found 56 failures shared with the pre-S3E run, 12 surviving mutants in nine tests, and stale controls.
+  The review's plain `cd verification/rtdb && python3 -B shell_gate.py` run reported 18 missing laws, including the stale R103 discovery refusal binding.
+  The law repair restored the eight base bindings and the R103 report binding, retired placed controls and updated the controls for the code still present.
+  On the law repair checkout, the same commands went from 178 to 55 selftest failures and from 18 to 16 plain-gate failures.
+  The remaining failures predate S3E.
 
 ### s3e judgement
 
