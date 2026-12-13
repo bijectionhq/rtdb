@@ -1345,7 +1345,7 @@ mod stream_index_tests {
         let system_time = Timestamp(100);
         let meta = parent_head.meta.advance(TimedCut { basis: Cut::new(parent.into_bytes(), parent_version.0), system_time }).unwrap();
         let image = parent_head.catalog().with_head_image_with(&meta, &rtdb_fold_persisted::BaseHead, &rtdb_fold_persisted::catalog::roots::base_inventory()).unwrap();
-        let (root, _) = roots::write_root(&image, parent_head.catalog(), root_lsn, &catalogs.store).await.unwrap();
+        let (root, sealed) = roots::write_root(&image, parent_head.catalog(), root_lsn, &catalogs.store).await.unwrap();
         let window = meta.readable_window();
         let store = catalogs.store.as_ref();
         put_birth_root(store, parent, &ColdImage::empty(window).unwrap(), None).await.unwrap();
@@ -1364,7 +1364,7 @@ mod stream_index_tests {
         let published = RootRef {
             root_publish: RootPublish {
                 frontier: parent_version, through: root_lsn, root: root.digest, codec: 1, chain: batch_seal.chain,
-                fold: [0; 32], t_through: system_time, reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
+                fold: sealed.fold_digest(root_lsn).unwrap(), t_through: system_time, reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
             },
             through, last_masking, depth: 0,
         };
@@ -1423,7 +1423,7 @@ mod stream_index_tests {
         let marker = |root_lsn| Entry {
             epoch: WriterEpoch(2), witnessed: Vec::new(), fork: None, coordinates, record: Record::Beacon,
             sections: rtdb_history::Entry::single(&Restored {
-                cap: i64::MIN, marker_commit_micros: 10, position: Version(0), at: root_lsn, root: [0; 32], kept: None, previous_marker: None,
+                cap: i64::MIN, marker_commit_micros: 101, position: Version(0), at: root_lsn, root: [0; 32], kept: None, previous_marker: None,
                 scope_change: Some(RestoreScopeChange {
                     database: *database.as_bytes(), retry_digest: [0; 32], predecessor_epoch: 1, successor_epoch: 2,
                     pool: "pool".into(), cell: "cell".into(), cut_time_micros: None, proof: Some(RestoreCutProof::Genesis), kept_database: None,
