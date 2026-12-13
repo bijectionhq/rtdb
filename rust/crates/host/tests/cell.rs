@@ -299,7 +299,7 @@ async fn a_parked_database_wakes_on_another_node_with_every_write() {
     let Verdict::Accept { scope } = second.wake(db).await.unwrap() else { panic!("expected a wake") };
     assert_eq!(scope.r#ref.database_id, db);
     assert_eq!(scope.r#ref.writer_epoch, second.head_version(db).await.unwrap().1.0);
-    assert_eq!((scope.pool.name.as_str(), scope.cell.as_str()), (POOL, support::CELL));
+    assert_eq!((scope.pool.as_str(), scope.cell.as_str()), (POOL, support::CELL));
     let session = second.session(db).await.unwrap();
     assert!(matches!(head(&second, db).await, Head::Hot { .. }));
     assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "parked")]));
