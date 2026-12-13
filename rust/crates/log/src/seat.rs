@@ -616,6 +616,10 @@ impl Seat {
                 Err(error @ WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { .. } })) => {
                     return self.observed(Err(error));
                 }
+                // No capability is held. When the keepers cannot settle the original segment, release
+                // this writer turn with its uncertainty intact so a later recovery or loss act can run.
+                Err(error @ WriteError::Unknown(Unknown { cause: UnknownCause::Keepers }))
+                    if sealed_without_capability.is_empty() => return self.observed(Err(error)),
                 Err(WriteError::Unknown(_) | WriteError::Definite(Refusal::Unreachable | Refusal::Busy)) => tokio::task::yield_now().await,
                 Err(error) => return self.observed(Err(error)),
             }
