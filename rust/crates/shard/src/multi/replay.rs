@@ -3,6 +3,7 @@
 use std::{sync::Arc, time::Duration};
 
 use logkeeper_contract::Lsn;
+use crate::placement::apply::fold_place;
 use rtdb_fold_persisted::catalog::roots::Catalogs;
 
 use rtdb_format::log_record::{ContinuingRecord as Record, shard::{AdoptedTail, ShardId, ShardRecord}};
@@ -122,7 +123,7 @@ impl PlacedReplay for HomeReplay {
         match record {
             Record::Shard(place @ ShardRecord::Place { .. }) => {
                 if !prefix.rooted(frame_version) {
-                    prefix.transactions.fold_place(place, frame_version.0, ShardId::HOME)?;
+                    fold_place(&mut prefix.transactions, place, frame_version.0, ShardId::HOME)?;
                 }
             }
             // Where a shard's stream lives, and the version lease (SHARD-v1 §9, V7). Only home's log of a database of shards

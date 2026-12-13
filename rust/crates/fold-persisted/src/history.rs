@@ -1635,9 +1635,11 @@ mod tests {
             predecessor: 8, attempt: [3; 32], lease_micros: 80,
         } };
         let held = head.fold_reservation(&redeemed).unwrap();
+        assert!(!held.placed());
         let inventory = crate::catalog::roots::host_inventory();
         let reopened = DbHead::restore(&held.snapshots().unwrap(), &inventory).unwrap();
         let reservations = reopened.reservation_register();
+        assert!(!reopened.placed());
         assert!(reopened.shard_placement().is_absent());
         let ticket = Ticket::new([1; 16], 12, Timestamp(90));
         assert_eq!(reservations.reopen_local_book(Timestamp(20), 0).unwrap().admit([1; 16], [1; 32], Some(&ticket), Timestamp(20)), Ok(Some(12)));

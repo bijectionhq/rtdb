@@ -6016,3 +6016,9 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: installed record facts preserve exact masking, suspension classification, hold admission, share deadlines and copied reaction custody; the scoped ledger still publishes the granted prefix under its own mark.
 - maps-to: SHARD decision 16, R12, R56 K7–K8, R73; Writer.Suspension and Multi.CrossFold.
 - mutation-controls: uninstalled placed projection, omit the local share or a writing participant, copy treated as a coordinator decision, void exposes writes, omit the scoped ledger's inherited origin.
+
+- status: todo
+- files: `rust/crates/shard/src/placement/apply.rs`, `rust/crates/fold-persisted/src/head.rs`
+- obligation: the shard runtime applies Place at the admitted version without advancing the transaction cut, preserves the first trail leaf's placed table set and retains the giver's root until adoption.
+- maps-to: SHARD-v2 R60 P1 §3 and R79 §3.1.
+- mutation-controls: skip the first placement's table seed, recount the retiring giver, or apply Place at the transaction cut rather than its frame version.

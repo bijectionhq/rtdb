@@ -22,7 +22,6 @@
       ],
       "require": {
         "a placed database folds its placed tables after every applied and every adopted record (R79 §3.1)": "let\\s+head\\s+=\\s+HeadState::new\\(self\\.head\\.snapshot\\(\\)\\.with_applied\\(\\&write\\)\\?,\\s+Arc::clone\\(self\\.head\\.catalog\\(\\)\\),\\s+meta\\);\\s*self\\.head\\s+=\\s+fold_placed_tables\\(head,\\s+position\\);[\\s\\S]*?let\\s+head\\s+=\\s+HeadState::new\\(self\\.head\\.snapshot\\(\\)\\.with_applied\\(\\&write\\)\\?,\\s+Arc::clone\\(self\\.head\\.catalog\\(\\)\\),\\s+meta\\);\\s*self\\.head\\s+=\\s+fold_placed_tables\\(head,\\s+cut\\.basis\\.position\\(\\)\\);",
-        "the first Place's trail leaf commits to the tables placed before it (R79 §3.1)": "let\\s+seeded\\s+=\\s+if\\s+self\\.head\\.meta\\.shard_placement\\(\\)\\.mark_fold_state\\(\\)\\.placed_from\\(\\)\\s+==\\s+0\\s+\\{\\s*let\\s+placement\\s+=\\s+self\\.head\\.meta\\.shard_placement\\(\\)\\.with_placed_tables\\(placed_table_oids\\(\\&self\\.head\\),\\s+version\\);",
         "a database never placed folds no placed tables (R79 CR8)": "fn\\s+fold_placed_tables\\(head:\\s+HeadState,\\s+version:\\s+u64\\)\\s+\\->\\s+HeadState\\s+\\{\\s*let\\s+placement\\s+=\\s+head\\.meta\\.shard_placement\\(\\);\\s*if\\s+placement\\.mark_fold_state\\(\\)\\.placed_from\\(\\)\\s+==\\s+0\\s+\\{\\s*return\\s+head;"
       }
     },
@@ -64,6 +63,14 @@
       ],
       "require": {
         "the Home table projection uses the logical Xact version or the ordinary frame version (R114 §4.2 GX1)": "fn placement_version\\(frame: Version, record: &Record\\) -> Version \\{\\s*match record \\{\\s*Record::Shard\\(ShardRecord::Xact \\{ v, \\.\\. \\}\\) => Version\\(\\*v\\),\\s*_ => frame,\\s*\\}\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/placement/apply.rs"
+      ],
+      "require": {
+        "the first Place's trail leaf commits to the tables placed before it (R79 §3.1)": "let\\s+seeded\\s+=\\s+if\\s+head\\.meta\\.shard_placement\\(\\)\\.mark_fold_state\\(\\)\\.placed_from\\(\\)\\s+==\\s+0\\s+\\{\\s*let\\s+placement\\s+=\\s+head\\.meta\\.shard_placement\\(\\)\\.with_placed_tables\\(head\\.placed_table_oids\\(\\),\\s+version\\);"
       }
     }
   ]

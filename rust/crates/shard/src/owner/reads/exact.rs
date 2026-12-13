@@ -185,7 +185,7 @@ async fn fold_global(state: &mut TransactState, buffers: &Arc<BufferPool>, globa
         // A head folds home's global records as they land, above its own cut: the `Place` at `v` is already in a head
         // whose placement map's version is `v` or later, and folds there once (SHARD-v1 §9 step 3).
         Record::Shard(ShardRecord::Place { .. }) if global.version.0 <= state.head().meta.shard_placement().version() => Ok(()),
-        Record::Shard(place @ ShardRecord::Place { .. }) => state.fold_place(place, global.version.0, own),
+        Record::Shard(place @ ShardRecord::Place { .. }) => crate::placement::apply::fold_place(state, place, global.version.0, own),
         _ => {
             fold_table_free_meta(state, global.version, &global.sections)?;
             fold_bound_deletes(state, buffers, global.version, &global.sections, own).await

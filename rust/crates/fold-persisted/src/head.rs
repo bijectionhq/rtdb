@@ -356,6 +356,11 @@ impl HeadState {
         self
     }
 
+    /// The table oids declared off Home, in the order used by a placed trail leaf.
+    pub fn placed_table_oids(&self) -> BTreeSet<u32> {
+        self.snapshot().table_catalog().placements_by_oid().into_iter().map(|(oid, _)| oid).collect()
+    }
+
     /// The census of the rows whose cell `keep` holds (SHARD-v2 R57 §1): a row is kept or dropped by the cell its iid
     /// starts with, `Cell::Home` for a row of a table no placement places.
     pub fn census_for_places(&self, keep: impl Fn(rtdb_value::cell::Cell) -> bool) -> Result<Self> {

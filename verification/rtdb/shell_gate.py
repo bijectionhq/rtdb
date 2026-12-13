@@ -22519,7 +22519,7 @@ class ShellTests(unittest.TestCase):
             ("a placed database folds its placed tables after every applied and every adopted record (R79 §3.1)",
              "self.head = fold_placed_tables(head, position);", ("self.head = head;",)),
             ("the first Place's trail leaf commits to the tables placed before it (R79 §3.1)",
-             "with_placed_tables(placed_table_oids(&self.head), version);", ("with_placed_tables(Default::default(), version);",)),
+             "with_placed_tables(head.placed_table_oids(), version);", ("with_placed_tables(Default::default(), version);",)),
             ("a database never placed folds no placed tables (R79 CR8)",
              "    if placement.mark_fold_state().placed_from() == 0 {\n        return head;", ("    if false {\n        return head;",)),
             ("a raised history floor prunes the Mark fold in the fold of home's own record, so every replay prunes alike (R79 §3.1, CR6)",

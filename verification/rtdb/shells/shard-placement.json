@@ -34,7 +34,7 @@
         "rust/crates/shard/src/multi/replay.rs"
       ],
       "require": {
-        "replay folds a Place at its frame's version": "Record::Shard\\(place\\s+@\\s+ShardRecord::Place\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+\\{\\s*if\\s+!prefix\\.rooted\\(frame_version\\)\\s+\\{\\s*prefix\\.transactions\\.fold_place\\(place,\\s+frame_version\\.0,\\s+ShardId::HOME\\)\\?;"
+        "replay folds a Place at its frame's version": "Record::Shard\\(place\\s+@\\s+ShardRecord::Place\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+\\{\\s*if\\s+!prefix\\.rooted\\(frame_version\\)\\s+\\{\\s*fold_place\\(&mut prefix\\.transactions, place,\\s+frame_version\\.0,\\s+ShardId::HOME\\)\\?;"
       }
     },
     {

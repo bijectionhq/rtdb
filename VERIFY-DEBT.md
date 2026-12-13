@@ -5821,3 +5821,7 @@ Rust regressions are written and remain unrun under resume item 31.
   No Rust builds or tests were run in this lane.
 - P9 activation D3 lift, with D4 still pending.
   Run `cargo test --locked -p rtdb-typed fresh_escrow_stays_closed_pending_ordered_revocation_admission`.
+
+## Record-family Place application
+
+- Run `cargo test --locked -p rtdb-shard --lib multi::replay`, `cargo test --locked -p rtdb-shard --lib the_first_split_scans_then_places`, `cargo test --locked -p rtdb-shard --test placed_head`, and `cargo test --locked -p rtdb-fold-persisted --lib a_single_log_checkpoints_a_reservation_without_a_placement`.
