@@ -46,7 +46,7 @@ External connectors submit data through RTDB's transaction surface and own upstr
 
 ## 1. Foundation
 
-**Crates.** `rtdb-budget`, `rtdb-columnar`, `rtdb-crypto`, `rtdb-effects`, `rtdb-format`, `rtdb-geometry`, `rtdb-history`, `rtdb-index`, `rtdb-observe`, `rtdb-pg-codec`, `rtdb-seal`, `rtdb-sql-syntax`, `rtdb-text`, `rtdb-typed`, `rtdb-value`, `rtdb-wire`.
+**Crates.** `rtdb-budget`, `rtdb-columnar`, `rtdb-crypto`, `rtdb-effects`, `rtdb-format`, `rtdb-geometry`, `rtdb-history`, `rtdb-index`, `rtdb-java-regex`, `rtdb-observe`, `rtdb-pg-codec`, `rtdb-seal`, `rtdb-sql-syntax`, `rtdb-text`, `rtdb-typed`, `rtdb-value`, `rtdb-wire`.
 
 **Owns.** Shared identities, values, time values, effect ports, errors, budgets, columnar primitives, compatibility routines, tokenization and persisted encodings.
 `rtdb-value` owns passive values, time, identities, numeric text, error values, diagnostic JSON and generic schema framing.
@@ -63,6 +63,7 @@ Its default features are empty, and Arrow-backed values opt in via `arrow`.
 `rtdb-format` owns the trie encoding and layout, table storage keys, the immutable copy-on-write page codec, and the structural `log_record` envelope and dedicated turn edit codec.
 It also owns funded batch IPC framing, Arrow IPC page layout, funded diagnostics and their persisted JSON encoding.
 `rtdb-geometry` owns the pure geometry kernel, coordinate spaces, WKB codec, exact and prepared predicates, envelopes, measures and spatial cover keys.
+`rtdb-java-regex` owns Java-compatible regular expressions: pattern translation onto `fancy-regex`, the pinned Unicode 16.0 / Java 25 property tables, replacement templates, Java failure text and the Java UTF-16 text carrier they match.
 `rtdb-observe` defines observation traits and the values they carry.
 `rtdb-pg-codec` encodes and decodes PostgreSQL values used by pgwire and other protocol and query consumers.
 `rtdb-sql-syntax` owns the single RTDB SQL lexicon, lexer, recursive-descent + Pratt parser, exact RTDB-only AST, `ParseBudget`, and furthest-failure `SyntaxError`.

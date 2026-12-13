@@ -4221,6 +4221,7 @@ dependencies = [
  "regex",
  "rtdb-budget",
  "rtdb-columnar",
+ "rtdb-java-regex",
  "rtdb-lang",
  "rtdb-plan",
  "rtdb-value",
@@ -4594,6 +4595,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-java-regex"
+version = "0.1.0"
+dependencies = [
+ "fancy-regex",
+ "regex-syntax",
+ "rtdb-budget",
+ "rtdb-value",
+]
+
+[[package]]
 name = "rtdb-keys"
 version = "0.1.0"
 dependencies = [
@@ -4625,15 +4636,14 @@ dependencies = [
  "arrow-array",
  "arrow-schema",
  "bigdecimal",
- "fancy-regex",
  "num-bigint",
  "num-traits",
  "regex",
- "regex-syntax",
  "rtdb-budget",
  "rtdb-columnar",
  "rtdb-effects",
  "rtdb-geometry",
+ "rtdb-java-regex",
  "rtdb-pg-codec",
  "rtdb-sql-syntax",
  "rtdb-value",

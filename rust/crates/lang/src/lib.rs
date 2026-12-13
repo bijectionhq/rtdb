@@ -23,8 +23,6 @@ pub mod functions;
 pub mod kernel;
 pub mod lift;
 pub mod pg_catalog;
-mod java_regex;
-mod java_text;
 pub mod regex;
 pub mod series;
 pub mod types;

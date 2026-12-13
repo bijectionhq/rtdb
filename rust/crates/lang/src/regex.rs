@@ -7,6 +7,10 @@
 
 use ::regex::{Captures, Regex, RegexBuilder};
 use rtdb_budget::allocation::AllocationScope;
+use rtdb_java_regex::{
+    Pattern, compile, compile_replacement,
+    errors::{INVALID_REPLACEMENT, PATTERN_LIMIT, UNSUPPORTED_CONSTRUCT},
+};
 use rtdb_value::error::{Anomaly, Result};
 
 /// Maximum pattern byte length admitted by RTDB.
@@ -79,12 +83,10 @@ impl RegexFlags {
     }
 }
 
-pub use crate::java_regex::Pattern as QueryPattern;
-
 /// Compiles a Java-compatible query pattern under the query's allocation budget.
-pub fn query_pattern(pattern: &str, flags: &str, allocation: &AllocationScope) -> Result<QueryPattern> {
+pub fn query_pattern(pattern: &str, flags: &str, allocation: &AllocationScope) -> Result<Pattern> {
     RegexFlags::parse(flags)?;
-    crate::java_regex::compile(pattern, flags, Some(allocation))
+    compile(pattern, flags, Some(allocation))
 }
 
 /// A compiled regular expression in RTDB's linear-time dialect.
@@ -110,7 +112,7 @@ impl RegexProgram {
             scope.reserve(estimate)?;
         }
         if let Some(reason) = detect_unsupported_construct(pattern) {
-            return Err(Anomaly::from_code(crate::errors::UNSUPPORTED_CONSTRUCT, format!("Unsupported non-linear regular expression construct: {reason}")));
+            return Err(Anomaly::from_code(UNSUPPORTED_CONSTRUCT, format!("Unsupported non-linear regular expression construct: {reason}")));
         }
         let mut builder = RegexBuilder::new(pattern);
         builder
@@ -203,7 +205,7 @@ impl ReplacementTemplate {
                 continue;
             }
             let Some(next) = chars.next() else {
-                return Err(Anomaly::from_code(crate::errors::INVALID_REPLACEMENT, "Replacement template ends with a trailing backslash"));
+                return Err(Anomaly::from_code(INVALID_REPLACEMENT, "Replacement template ends with a trailing backslash"));
             };
             match next {
                 '\\' => literal.push('\\'),
@@ -216,7 +218,7 @@ impl ReplacementTemplate {
                 '1'..='9' => {
                     let group = (next as u8) - b'0';
                     if usize::from(group) >= captures_len {
-                        return Err(Anomaly::from_code(crate::errors::INVALID_REPLACEMENT, format!("Replacement references undefined capture group \\{group}")));
+                        return Err(Anomaly::from_code(INVALID_REPLACEMENT, format!("Replacement references undefined capture group \\{group}")));
                     }
                     if !literal.is_empty() {
                         parts.push(ReplacementPart::Literal(std::mem::take(&mut literal)));
@@ -224,7 +226,7 @@ impl ReplacementTemplate {
                     parts.push(ReplacementPart::Group(group));
                 }
                 other => {
-                    return Err(Anomaly::from_code(crate::errors::INVALID_REPLACEMENT, format!("Unsupported escape sequence '\\{other}' in replacement template")));
+                    return Err(Anomaly::from_code(INVALID_REPLACEMENT, format!("Unsupported escape sequence '\\{other}' in replacement template")));
                 }
             }
         }
@@ -281,7 +283,7 @@ impl CompiledReplacement {
     /// Compiles a replacement after admitting the optional call arguments.
     pub fn for_call(
         pattern: &str, replacement: &str, tail: &[&rtdb_value::value::Value], allocation: &AllocationScope,
-    ) -> Result<crate::java_regex::CompiledReplacement> {
+    ) -> Result<rtdb_java_regex::CompiledReplacement> {
         let flags = match tail {
             [] => "",
             [rtdb_value::value::Value::Utf8(flags)] => flags,
@@ -289,7 +291,7 @@ impl CompiledReplacement {
                 "REGEXP_REPLACE does not support a start position or occurrence")),
         };
         RegexFlags::parse(flags)?;
-        crate::java_regex::compile_replacement(pattern, replacement, flags, Some(allocation))
+        compile_replacement(pattern, replacement, flags, Some(allocation))
     }
 
     pub fn replace(&self, text: &str, allocation: Option<&AllocationScope>) -> Result<String> {
@@ -298,7 +300,7 @@ impl CompiledReplacement {
 }
 
 pub fn pattern_limit(message: impl Into<String>) -> Anomaly {
-    Anomaly::from_code(crate::errors::PATTERN_LIMIT, message)
+    Anomaly::from_code(PATTERN_LIMIT, message)
 }
 
 fn detect_unsupported_construct(pattern: &str) -> Option<&'static str> {

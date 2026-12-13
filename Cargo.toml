@@ -58,6 +58,7 @@ rtdb-xtql = { path = "rust/crates/xtql" }
 rtdb-sql = { path = "rust/crates/sql" }
 rtdb-sql-syntax = { path = "rust/crates/sql-syntax" }
 rtdb-index = { path = "rust/crates/index" }
+rtdb-java-regex = { path = "rust/crates/java-regex" }
 rtdb-typed = { path = "rust/crates/typed" }
 rtdb-tx = { path = "rust/crates/tx" }
 rtdb-resolve = { path = "rust/crates/resolve" }

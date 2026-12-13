@@ -176,10 +176,6 @@ pub const INCOMPARABLE_MIN_MAX_TYPES: Code = Code::new(
     "rtdb.query-operators/incomparable-min-max-types",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const ILLEGAL_ARGUMENT_EXCEPTION: Code = Code::new(
-    "rtdb.lang/illegal-argument-exception",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const UNSUPPORTED_CALL_OPTION: Code = Code::new(
     "rtdb.lang/unsupported",
     Kind::Unsupported(UnsupportedKind::Unsupported),
@@ -190,18 +186,6 @@ pub const INVALID_FLAG: Code = Code::new(
 );
 pub const INVALID_PATTERN: Code = Code::new(
     "rtdb.regex/invalid-pattern",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
-pub const INVALID_REPLACEMENT: Code = Code::new(
-    "rtdb.regex/invalid-replacement",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
-pub const PATTERN_LIMIT: Code = Code::new(
-    "rtdb.regex/pattern-limit",
-    Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)),
-);
-pub const UNSUPPORTED_CONSTRUCT: Code = Code::new(
-    "rtdb.regex/unsupported-construct",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
 pub const REQUIRES_INDEX: Code = Code::new(

@@ -1,7 +1,11 @@
+//! Java-compatible regular expressions and the Java UTF-16 text they match.
+
 use fancy_regex::{Expr, Regex, RegexBuilder};
 use rtdb_budget::allocation::AllocationScope;
 use rtdb_value::error::{Anomaly, Result};
 use crate::java_text::JavaText;
+pub mod errors;
+mod java_text;
 mod java_unicode;
 mod source;
 mod failure;
@@ -542,5 +546,5 @@ fn reserve(allocation: Option<&AllocationScope>, bytes: usize) -> Result<()> {
     allocation.map_or(Ok(()), |scope| scope.reserve(bytes))
 }
 
-fn overflow() -> Anomaly { Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "data exception - overflow error") }
+fn overflow() -> Anomaly { Anomaly::from_code(rtdb_value::errors::OVERFLOW_ERROR, "data exception - overflow error") }
 fn illegal(message: &str) -> Anomaly { Anomaly::from_code(crate::errors::ILLEGAL_ARGUMENT_EXCEPTION, message) }
