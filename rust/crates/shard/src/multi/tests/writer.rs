@@ -37,21 +37,24 @@ pub(crate) async fn exercise_unsized_birth(cell: &Cell, database: Uuid) {
     let core = cell.writer(database, 1).await;
     assert!(core.head().meta.placed());
     assert_eq!(core.placed_shards(), None);
-    let writer = WriterHandle::fixture(core);
+    let writer = Arc::new(WriterHandle::fixture(core));
+    let runtime = cell.storage.runtime(writer.clone()).await.unwrap();
     assert!(!writer.is_sharded());
 
     cell.at(10_000_000);
     let labels = LabelScope { read: BTreeSet::new(), write: BTreeSet::new() };
-    let kept = writer.transact_scoped(put(91, 91, "retained"), labels.clone(), [7; 32],
-        ReaderScope::scoped(labels).for_decision()).await.unwrap();
+    let kept = runtime.write.submit(runtime::AdmittedWrite::Scoped {
+        write: put(91, 91, "retained"), labels: labels.clone(), namespace: [7; 32],
+        visibility: ReaderScope::scoped(labels).for_decision(),
+    }).await.unwrap().receipt;
     assert_eq!(kept.outcome, Outcome::Then);
     cell.at(11_000_000);
-    writer.transact(put(92, 92, "erased")).await.unwrap();
+    runtime.write.submit(runtime::AdmittedWrite::Local(put(92, 92, "erased"))).await.unwrap();
     cell.at(12_000_000);
-    let erased = writer.transact(erase(93, 92)).await.unwrap();
+    let erased = runtime.write.submit(runtime::AdmittedWrite::Local(erase(93, 92))).await.unwrap().receipt;
     assert_eq!(erased.outcome, Outcome::Then);
     assert!(erased.erasure.is_some());
-    let restored = writer.restore_to(kept.system_time, None).await.unwrap();
+    let restored = runtime.lifecycle.restore(kept.system_time, None).await.unwrap();
     assert_eq!(restored.cap, kept.system_time);
     assert!(!writer.is_sharded());
 
@@ -60,4 +63,6 @@ pub(crate) async fn exercise_unsized_birth(cell: &Cell, database: Uuid) {
     writer.split_shard_to(ShardId::HOME, ShardId(1), places, None, capacity).await.unwrap();
     let reads = writer.shard_reads().await.unwrap().unwrap();
     assert_eq!(reads.placement.capacity(), Some(capacity));
+    let grow = NonZeroU32::new(capacity.get() + 1).unwrap();
+    assert_eq!(writer.start_shards_with(grow).await.unwrap_err().code, crate::errors::RUNTIME_RUNNING);
 }

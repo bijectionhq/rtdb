@@ -1,7 +1,9 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/writer/src/runtime.rs"],
+      "paths": [
+        "rust/crates/writer/src/runtime.rs"
+      ],
       "note": "SHARD revision R decisions 5, 16 and 17.",
       "require": {
         "only the authenticated opening selects the factory": "pub fn select\\(&self, opening: &AuthenticatedOpening\\) -> Option<Arc<dyn RuntimeFactory>> \\{\\s*opening\\.admits_placed_family\\(\\)\\.then\\(\\|\\| self\\.placed\\.clone\\(\\)\\)\\.flatten\\(\\)\\s*\\}",
@@ -13,13 +15,17 @@
       }
     },
     {
-      "paths": ["rust/crates/writer/src/pipeline/writer/ports.rs"],
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/ports.rs"
+      ],
       "require": {
         "opening evidence comes from the authenticated replay prefix": "Self::AuthenticatedRuntimeOpening\\(reply\\) => \\{\\s*let result = db\\.require_locally_clear\\(\\)\\.and_then\\(\\|\\(\\)\\| \\{\\s*let prefix = db\\.seat\\.health\\.ready\\(\\)[\\s\\S]*?AuthenticatedOpening::from_head\\(\\s*db\\.database_id\\(\\), &prefix\\.transactions\\.head\\(\\)\\.meta,"
       }
     },
     {
-      "paths": ["rust/crates/cell/src/lifecycle/seats/fork.rs"],
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats/fork.rs"
+      ],
       "require": {
         "fork decisions use the selected lifecycle pipeline": "let runtime = self\\.open_fork_runtime\\(&log, observed\\)\\.await\\?;\\s*let at = match runtime\\.lifecycle\\.fork\\(ForkRequest \\{"
       },
@@ -28,14 +34,18 @@
       }
     },
     {
-      "paths": ["rust/crates/shard/src/multi/sharded.rs"],
+      "paths": [
+        "rust/crates/shard/src/multi/sharded.rs"
+      ],
       "note": "SHARD revision R decisions 5, 6, 9 and 10.",
       "require": {
         "the aligned writer admits the placed families before handing the stream to Home": "pub\\(crate\\) async fn prepare_first_split\\([\\s\\S]*?let codec: &dyn rtdb_fold_persisted::HeadExtension = &crate::PlacedHead;\\s*let inventory = codec\\.inventory\\(\\)\\?;\\s*core\\.writes\\(\\)\\.admit_runtime_families\\(&inventory\\)\\.await\\?;\\s*core\\.set_shards\\(capacity\\);\\s*let result = async \\{\\s*core\\.start_shards\\(config\\)\\.await\\?;"
       }
     },
     {
-      "paths": ["rust/crates/writer/src/pipeline/writer.rs"],
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer.rs"
+      ],
       "require": {
         "runtime admission appends the checked lazy schema section on the base stream": "pub async fn admit_runtime_families\\([\\s\\S]*?let writer_epoch = self\\.database\\.authority\\(\\)\\?;\\s*let admitted = self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.admitted_schemas\\(\\);\\s*if let Some\\(admission\\) = admitted\\.lazy_admissions\\(inventory\\)\\? \\{\\s*admitted\\.apply\\(admission\\.clone\\(\\), &self\\.database\\.catalogs\\.schemas\\(\\)\\?\\)\\?;\\s*self\\.append_sections\\(writer_epoch, rtdb_history::Entry::single\\(&admission\\)\\?\\)\\.await\\?;"
       }
@@ -46,6 +56,23 @@
       ],
       "require": {
         "the shard factory constructs Home from the base stream before releasing aligned append authority": "let stream = self\\.seated_stream\\(&crate::write::agreement::PlacedAgreement\\)\\?;\\s*let runtime = crate::ShardRuntimeFactory::seated_home\\(stream, shards\\)\\.await\\?;\\s*(?://[^\\n]*\\n\\s*)?self\\.bind_stream_agreement\\(&crate::write::agreement::PlacedAgreement\\);\\s*self\\.start_sharded_reads\\(\\);\\s*Ok\\(runtime\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/database_runtime.rs"
+      ],
+      "note": "SHARD revision R decision 9.",
+      "require": {
+        "a selected one-stream database uses the base writer and preserves the base lifecycle effects": "let mut bundle = base\\.open\\(\\);\\s*bundle\\.lifecycle = Arc::new\\(ShardLifecycle \\{ base: bundle\\.lifecycle \\}\\);\\s*Ok\\(bundle\\)[\\s\\S]*?self\\.base\\.flush\\(\\)\\.await[\\s\\S]*?self\\.base\\.park\\(\\)\\.await[\\s\\S]*?self\\.base\\.raise_floor\\(requested\\)\\.await[\\s\\S]*?self\\.base\\.restore\\(time, keep_undone\\)\\.await[\\s\\S]*?self\\.base\\.fork_image\\(request\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats/fork.rs"
+      ],
+      "require": {
+        "a seated or certified fork image goes through the selected lifecycle": "let runtime = if let Some\\(serving\\) = self\\.held\\(parent\\) \\{\\s*serving\\.runtime\\(opener\\)\\.await\\?[\\s\\S]*?runtime\\.lifecycle\\.fork_image\\(ForkImageRequest::Certified \\{[\\s\\S]*?serving\\.runtime\\(self\\.databases\\.opener\\(\\)\\)\\.await\\?;\\s*runtime\\.lifecycle\\.fork_image\\(ForkImageRequest::Ordinary \\{"
       }
     }
   ]

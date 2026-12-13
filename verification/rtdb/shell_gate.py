@@ -21316,6 +21316,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("database-runtime", law, original, mutants)
 
+    def test_runtime_keeps_aligned_effects_and_dispatches_fork_images(self):
+        for law, original, mutants in (
+            ("a selected one-stream database uses the base writer and preserves the base lifecycle effects",
+             "let mut bundle = base.open();", ("let mut bundle = self.open_placed_write(base);",)),
+            ("a selected one-stream database uses the base writer and preserves the base lifecycle effects",
+             "self.base.restore(time, keep_undone).await", ("self.restore_shards(time, keep_undone).await",)),
+            ("a seated or certified fork image goes through the selected lifecycle",
+             "runtime.lifecycle.fork_image(ForkImageRequest::Certified {", ("writer.certified_fork_image(ForkImageRequest::Certified {",)),
+        ):
+            self.check_rejected_replacements("database-runtime", law, original, mutants)
+
     def test_database_runtime_authentication_and_fork_dispatch(self):
         for law, original, mutants in (
             ("only the authenticated opening selects the factory",

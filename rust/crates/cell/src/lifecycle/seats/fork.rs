@@ -22,7 +22,7 @@ use rtdb_store::register::Db;
 use rtdb_value::coord::{Cut, DatabaseId, TimedCut, Version};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::timestamp::Timestamp;
-use rtdb_writer::runtime::{ForkComposition, ForkRequest, RegisteredForkFloor, RuntimeBundle};
+use rtdb_writer::runtime::{ForkComposition, ForkImageRequest, ForkRequest, RegisteredForkFloor, RuntimeBundle};
 
 use super::Seats;
 use crate::decide::{self, Place};
@@ -202,23 +202,26 @@ impl Seats {
             .write_fork_staging(child, |staging| async move {
                 let cold = if let Some(proof) = certified {
                     let time = Timestamp(fork.cut.time_micros.ok_or_else(evidence_mismatch)?);
-                    let serving = self.held(parent);
-                    let reader;
-                    let writer = if let Some(serving) = &serving {
-                        serving.writer()
+                    let opener = self.databases.opener();
+                    let runtime = if let Some(serving) = self.held(parent) {
+                        serving.runtime(opener).await?
                     } else {
-                        reader = self.databases.reader_database(DatabaseId::from(parent.0)).await?;
+                        let reader = self.databases.reader_database(DatabaseId::from(parent.0)).await?;
                         reader.load_newest_root().await?;
-                        &reader
+                        opener.runtime(Arc::new(reader)).await?
                     };
-                    writer.certified_fork_image(child.0, proof.clone(), time, fork.window, fork.filter.clone(), staging.clone()).await?
+                    runtime.lifecycle.fork_image(ForkImageRequest::Certified {
+                        child: child.0, proof: proof.clone(), time, window: fork.window,
+                        filter: fork.filter.clone(), staging: staging.clone(),
+                    }).await?
                 } else {
                     match self.held(parent) {
                         Some(serving) => {
-                            serving
-                                .writer()
-                                .fork_image(child.0, from, Some(fork.window), fork.window, filter_arg, Some(staging.clone()))
-                                .await?
+                            let runtime = serving.runtime(self.databases.opener()).await?;
+                            runtime.lifecycle.fork_image(ForkImageRequest::Ordinary {
+                                child: child.0, from, window: Some(fork.window), window_cap: fork.window,
+                                selection: filter_arg, staging: Some(staging.clone()),
+                            }).await?
                         }
                         None => {
                             let database = self.databases.reader_database(DatabaseId::from(parent.0)).await?;

@@ -29,6 +29,10 @@ impl Seat {
 
     pub(crate) fn writer(&self) -> &WriterHandle { &self.writes }
 
+    pub(crate) async fn runtime(&self, opener: &rtdb_writer::DatabaseOpener) -> Result<rtdb_writer::runtime::RuntimeBundle> {
+        opener.runtime(self.writes.clone()).await
+    }
+
     /// Asks the installed writer for a checkpointed Beacon for an admitted owner read.
     pub async fn advance_idle_owner_time(
         &self, after: rtdb_value::coord::Version, through: rtdb_value::coord::Version,

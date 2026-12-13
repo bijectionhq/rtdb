@@ -6014,3 +6014,8 @@ Rust regressions are written and remain unrun under resume item 31.
 ## S2 runtime schema preflight
 
 - Run `cargo test --locked -p rtdb-shard --lib first_split_admission_requires_the_installed_catalog_codec_before_append` and the hosted owner-feed and adapter write fixtures that install a placed catalog codec.
+
+## S2 admitted writes and seated fork images
+
+- Run `cargo test --locked -p rtdb-shard --lib an_inherited_placed_fork_uses_the_base_pipeline_until_its_own_first_split` and the matching loss-successor unsized fixture.
+- Run the hosted seated fork-image, certified fork and stage-2 re-open regressions in the qualification phase.

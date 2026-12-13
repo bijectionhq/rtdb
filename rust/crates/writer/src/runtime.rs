@@ -12,14 +12,24 @@ use rtdb_fold_persisted::{
 use rtdb_history::{
     evidence::CarriedVersionCut, fork_filter::ForkFilter, frame_header::FrameCoordinates,
 };
-use rtdb_log::{AppliedWatch, DatabaseLog, log_error, scoped_head::HeadObservation};
+use rtdb_log::{AppliedWatch, DatabaseLog, log_error, scoped_head::HeadObservation, sealed_frame::SealedFrame};
 use rtdb_store::fork_upload::staging::WritingForkStaging;
-use rtdb_tx::{floor::FloorRaise, transact::{GuardedWrite, Receipt}};
+use rtdb_tx::{floor::FloorRaise, transact::{FencePremises, GuardedWrite, Receipt}};
+use rtdb_typed::{
+    erase::binding::DescendantBindingReader,
+    reservation::Turn,
+    submit::{Submit, SubmitGrant, SubmitSeal, SubmitWork},
+};
 use rtdb_unit_store::{seal_archive::Archive, unit_store::UnitStore};
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_value::{
+    coord::Version,
+    error::{Anomaly, Result},
+    labels::{DecisionVisibility, LabelScope},
+    timestamp::Timestamp,
+};
 use uuid::Uuid;
 
-use crate::{Parked, Restored, WriterHandle, turns::TurnAuthority};
+use crate::{Parked, Restored, WriterHandle, adapter_submit::SpeculativeSubmit, turns::TurnAuthority};
 
 mod stream;
 pub use stream::{SeatedPrefix, SeatedStream};
@@ -114,9 +124,37 @@ impl BaseCapabilities {
     }
 }
 
+pub enum AdmittedWrite {
+    Local(GuardedWrite),
+    Principal { write: GuardedWrite, visibility: DecisionVisibility, namespace: Option<[u8; 32]> },
+    Scoped { write: GuardedWrite, labels: LabelScope, namespace: [u8; 32], visibility: DecisionVisibility },
+    Granted { write: GuardedWrite, epoch: u64, expiry: Timestamp },
+    Adapter(Box<AdmittedAdapterWrite>),
+}
+
+pub struct AdmittedAdapterWrite {
+    pub epoch: u64,
+    pub principal: [u8; 32],
+    pub submit: Submit,
+    pub seal: SubmitSeal,
+    pub grant: Option<SubmitGrant>,
+    pub visibility: DecisionVisibility,
+    pub turn: Turn,
+    pub work: Option<SubmitWork>,
+    pub speculation: SpeculativeSubmit,
+    pub fences: FencePremises,
+    pub custody_edep: Option<u64>,
+    pub descendant_reader: Option<Arc<dyn DescendantBindingReader>>,
+}
+
+pub struct AppliedWrite {
+    pub receipt: Receipt,
+    pub frame: Option<SealedFrame>,
+}
+
 #[async_trait]
 pub trait WritePipeline: Send + Sync {
-    async fn submit(&self, write: GuardedWrite) -> Result<Receipt>;
+    async fn submit(&self, write: AdmittedWrite) -> Result<AppliedWrite>;
     async fn receipt(&self, key: &[u8]) -> Result<Option<Receipt>>;
     fn progress(&self) -> AppliedWatch;
     async fn turns(&self) -> Result<Arc<dyn TurnAuthority>>;
@@ -184,7 +222,30 @@ struct BasePipeline(Arc<WriterHandle>);
 
 #[async_trait]
 impl WritePipeline for BasePipeline {
-    async fn submit(&self, write: GuardedWrite) -> Result<Receipt> { self.0.transact(write).await }
+    async fn submit(&self, write: AdmittedWrite) -> Result<AppliedWrite> {
+        let receipt = match write {
+            AdmittedWrite::Local(write) => self.0.transact(write).await?,
+            AdmittedWrite::Principal { write, visibility, namespace } => {
+                self.0.transact_admitted(write, visibility, namespace).await?
+            }
+            AdmittedWrite::Scoped { write, labels, namespace, visibility } => {
+                self.0.transact_scoped(write, labels, namespace, visibility).await?
+            }
+            AdmittedWrite::Granted { write, epoch, expiry } => self.0.transact_at_epoch(write, epoch, expiry).await?,
+            AdmittedWrite::Adapter(write) => {
+                let AdmittedAdapterWrite {
+                    epoch, principal, submit, seal, grant, visibility, turn, work, speculation, fences, custody_edep,
+                    descendant_reader,
+                } = *write;
+                let (receipt, frame) = self.0.adapter_submit_with_fences(
+                    epoch, principal, submit, seal, grant, visibility, turn, work, speculation, fences, custody_edep,
+                    descendant_reader,
+                ).await?;
+                return Ok(AppliedWrite { receipt, frame });
+            }
+        };
+        Ok(AppliedWrite { receipt, frame: None })
+    }
 
     async fn receipt(&self, key: &[u8]) -> Result<Option<Receipt>> {
         match self.0.tx_status(key).await {
