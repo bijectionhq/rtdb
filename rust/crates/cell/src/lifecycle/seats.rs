@@ -1248,14 +1248,12 @@ impl Seats {
 
     /// Writes `child`'s birth root object. A retry that finds the object a fork of `parent` published answers it.
     async fn publish_birth_root(&self, parent: Db, child: Db, cold: RootImage) -> Result<(Bytes, RootBasis)> {
-        use rtdb_fold_persisted::durable_roots::BirthEvidence;
-
         let storage = self.databases.opener();
         let buffers = storage.buffers();
         let store = buffers.object_store();
         let witnessed = rtdb_log::KeeperTime::new(&self.own.database(parent.0))
             .witness().await?;
-        match rtdb_fold_persisted::durable_roots::put_birth_root(store.as_ref(), child.0, &cold, Some(BirthEvidence::Witnessed(witnessed))).await {
+        match rtdb_fold_persisted::durable_roots::put_birth_root(store.as_ref(), child.0, &cold, Some(witnessed)).await {
             Ok(()) => Ok((cold.root, cold.basis)),
             Err(error) => {
                 let Some(published) = rtdb_fold_persisted::durable_roots::birth_object(store.as_ref(), child.0).await? else {

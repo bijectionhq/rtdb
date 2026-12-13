@@ -29,6 +29,9 @@
 -- Fork and restore admit an exact physical catalog identity from the retained-root inventory K11 walks: the root register or an open fork edge.
 -- A stored root object or checkpoint alone cannot authorize installing that catalog.
 -- Restore admits the catalog by the publication's physical identity and checks its coverage on the version line.
+-- A registered Home image and its catalog publication share the same physical position.
+-- The birth opens the logical frontier through the registered image that its predecessor checkpoint names.
+-- A byte-identical settled fork or declared-loss birth reuses the lineage version published before its root.
 -- A cold fork chooses from published inventory entries; a checked cold head may name a catalog still registered as pending.
 -- Fork birth installs only the exact registered birth image until a published root of the child replaces it.
 -- An inherited birth catalog has an exact reverse reference under its owner.

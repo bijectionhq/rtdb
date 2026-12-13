@@ -1,8 +1,9 @@
 //! Catalog identities covered by the K11 retained-root walk.
 
-use logkeeper_contract::{Lsn, RootBasis};
+use logkeeper_contract::{Checkpoint, Lsn, RootBasis};
+use rtdb_history::basis::{BasisSelector, History, OpenedBasis};
 use rtdb_unit_store::{crypt::{lineage, lineage_secrets}, reclaim_ledger::CollectionRecords, unit_store::UnitStore};
-use rtdb_value::{coord::{Lsn as CatalogLsn, Version}, error::{Anomaly, Result}};
+use rtdb_value::{coord::{Cut, Lsn as CatalogLsn, Version}, error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
 use crate::catalog::{BoundedCatalog, root_ref};
@@ -60,7 +61,6 @@ impl RegisteredRetainedRoot {
     pub fn database(self) -> Uuid { self.database }
 
     /// The catalog publication's physical position and digest.
-    /// The checked root object may be stored at the following LSN in a placed Home batch.
     pub fn identity(self) -> (CatalogLsn, [u8; 32]) { (CatalogLsn(self.through.0), self.digest) }
 
     /// Opens the digest-bound catalog, including the logical frontier selected by a pending fork pin.
@@ -70,14 +70,7 @@ impl RegisteredRetainedRoot {
     }
 
     pub async fn image(self, store: &UnitStore) -> Result<(ColdImage, RootRef)> {
-        let image = match object_at(store, self.database, self.through).await {
-            Err(error) if error.code == rtdb_blob::error::MISSING_OBJECT => {
-                // In a placed Home batch the RootPublish closes the batch immediately after its catalog's beacon.
-                let at = Lsn(self.through.0.checked_add(1).ok_or_else(unregistered)?);
-                object_at(store, self.database, at).await?
-            }
-            result => result?,
-        };
+        let image = object_at(store, self.database, self.through).await?;
         let root = self.bind(&image)?;
         Ok((image, root))
     }
@@ -85,11 +78,27 @@ impl RegisteredRetainedRoot {
     pub fn bind(self, image: &ColdImage) -> Result<RootRef> {
         if let ColdRoot::Root(root) = image.decode()?
             && (root.root_publish.through, root.root_publish.root) == self.identity()
-            && (root.through == self.through || root.through.0.checked_sub(1) == Some(self.through.0))
+            && root.through == self.through
         {
             return Ok(root);
         }
         Err(Anomaly::from_code(crate::errors::ROOT_MISMATCH, "The root image disagrees with its registered catalog"))
+    }
+
+    /// Opens the logical frontier of the registered image named by a birth checkpoint.
+    pub(super) async fn open_checkpoint_basis(self, store: &UnitStore, checkpoint: &Checkpoint) -> Result<OpenedBasis<ColdImage>> {
+        if checkpoint.db.db.0 != self.database.as_u128() || checkpoint.through != self.through {
+            return Err(unregistered());
+        }
+        let (image, root) = self.image(store).await?;
+        if !checkpoint.names(&image.root) {
+            return Err(unregistered());
+        }
+        let publish = root.root_publish;
+        let head = Cut::new(self.database.into_bytes(), publish.frontier.0);
+        let history = History::new(head, Version(publish.writer_history_floor), None);
+        let recorded_time = (publish.t_through != Timestamp::MIN).then_some(publish.t_through);
+        history.open_basis(BasisSelector::Head, [], |_| Ok((recorded_time, image)))
     }
 }
 
@@ -156,11 +165,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn placed_fork_floor_covers_the_root_and_the_parent_at_birth() {
+    fn fork_floor_covers_the_root_and_the_parent_at_birth() {
         for (root, parent) in [(25, 30), (30, 25)] {
             assert_eq!(check_fork_floor(Version(29), Version(root), Version(parent)).unwrap_err().code, crate::errors::CUT_RETIRED);
             assert!(check_fork_floor(Version(30), Version(root), Version(parent)).is_ok());
         }
+    }
+
+    #[test]
+    fn retained_home_root_requires_the_same_physical_position_as_its_publication() {
+        let registered = RegisteredRetainedRoot { database: Uuid::from_u128(1), through: Lsn(7), digest: [3; 32] };
+        let root_publish = crate::catalog::publish::RootPublish {
+            frontier: Version(47), through: CatalogLsn(7), root: [3; 32],
+            codec: 1, chain: [0; 32], fold: [5; 32], t_through: Timestamp(113),
+            reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
+        };
+        let root = RootRef { root_publish, through: Lsn(7), last_masking: Lsn(0), depth: 0 };
+        let exact = ColdImage::of(&ColdRoot::Root(root.clone()), RootBasis::Empty).unwrap();
+        let adjacent = ColdImage::of(&ColdRoot::Root(RootRef { through: Lsn(8), ..root }), RootBasis::Empty).unwrap();
+        assert_eq!(registered.bind(&exact).unwrap().root_publish.frontier, Version(47));
+        assert_eq!(registered.bind(&adjacent).unwrap_err().code, crate::errors::ROOT_MISMATCH);
     }
 
     #[tokio::test]

@@ -5292,7 +5292,7 @@ class ShellTests(unittest.TestCase):
             ("AD1 the retirement head commits the minimum window and maximum skew with its frontier",
              "skew_ceil: self.skew_ceil.max(other.skew_ceil)", "skew_ceil: self.skew_ceil.min(other.skew_ceil)"),
             ("AD1 the lineage manifest stores the upper keeper witness for fork and loss births",
-             "(Some(witnessed.upper()), None)", "(Some(witnessed.lower()), None)"),
+             "witnessed.map(|witness| witness.upper())", "witnessed.map(|witness| witness.lower())"),
             ("AD1 the birth route requires the witnessed date and all projected frontiers",
              "birth.t_birth_hi.is_some_and(|upper| unit.minted_after(upper))",
              "birth.t_birth_hi.is_some()"),
@@ -5939,7 +5939,7 @@ class ShellTests(unittest.TestCase):
             ("a fork birth names the current exact recorded catalog and any foreign owner reference",
              ".filter(|birth| &birth.fork == expected)", ""),
             ("registering a new fork birth checks its source before writing references",
-             "        require_fork_source(store, fork).await?;\n", ""),
+             "Some(registered_fork_version(store, child, cold, fork).await?)", "Some(Version(fork.at))"),
             ("unflushed loss checks the registered prior birth before pinning another edge",
              "            retained::RegisteredForkBirth::require(store, lost, &fork).await?;\n", ""),
             ("K11 reads the root registry before the pins and includes registered birth catalogs",
@@ -13259,8 +13259,14 @@ class ShellTests(unittest.TestCase):
     def test_terminal_and_lineage_use_the_selected_version_of_the_checked_root(self):
         for law, original, mutants in (
             ("a head birth takes the frontier only from the exact named checkpoint",
-             "Ok(root.root_publish.frontier)",
+             "Ok(basis.cut().version())",
              ("Ok(Version(fork.at))",)),
+            ("the registered source binds the checkpoint before opening the logical frontier",
+             "checkpoint.db.db.0 != self.database.as_u128() || checkpoint.through != self.through",
+             ("checkpoint.through != self.through", "checkpoint.db.db.0 != self.database.as_u128()")),
+            ("the registered source binds the checkpoint before opening the logical frontier",
+             "!checkpoint.names(&image.root)",
+             ("false",)),
             ("only a confirmed fork admits the successor order",
              "decide::successor_fork(birth, version, evidence.cut_time_micros)",
              ("decide::successor_fork(birth, Version(requested_lsn.0), evidence.cut_time_micros)",)),
@@ -15179,7 +15185,7 @@ class ShellTests(unittest.TestCase):
 
     def test_registered_catalog_identity_and_restore_coverage_keep_their_coordinates(self):
         self.check_rejected_replacements(
-            "registered-retained-roots", "registered catalog identity stays on the beacon's physical line",
+            "registered-retained-roots", "registered catalog identity stays on the Home publication physical line",
             "(root.root_publish.through, root.root_publish.root) == self.identity()",
             ("(CatalogLsn(root.through.0), root.root_publish.root) == self.identity()",
              "(CatalogLsn(root.root_publish.frontier.0), root.root_publish.root) == self.identity()"),

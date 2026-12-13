@@ -25,7 +25,7 @@ use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_fold_per
 use uuid::Uuid;
 
 use super::{Lsn, WriterCore, AppendAuthority, flush::Trigger};
-use rtdb_fold_persisted::durable_roots::{BirthEvidence, CappedFork, ColdImage, ColdRoot, FilteredFork, ForkCut, ForkRoot};
+use rtdb_fold_persisted::durable_roots::{CappedFork, ColdImage, ColdRoot, FilteredFork, ForkCut, ForkRoot};
 use rtdb_fold_persisted::durable_roots::retained::{RegisteredForkBirth, RegisteredRetainedRoot};
 
 mod census;
@@ -632,7 +632,7 @@ impl Forks<'_> {
             let cold = basis.child_root(ForkCut::DeclaredLoss { lost: self.database.options.database }, point.window)?.with_birth_custody_edep(custody_edep)?;
             let witnessed = rtdb_log::KeeperTime::new(lost).witness().await?;
             rtdb_fold_persisted::durable_roots::put_birth_root(
-                self.database.store.as_ref(), child, &cold, Some(BirthEvidence::Witnessed(witnessed)),
+                self.database.store.as_ref(), child, &cold, Some(witnessed),
             ).await?;
             Ok((cold, basis.basis()))
         }).await

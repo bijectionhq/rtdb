@@ -4,9 +4,9 @@
       "paths": [
         "rust/crates/fold-persisted/src/durable_roots/retained.rs"
       ],
-      "note": "SHARD-v2 §1 and R104 RC-K11 G1. The Home beacon and its following checkpoint occupy distinct LSNs.",
+      "note": "The single Home log verifies the checkpoint and catalog publication at the same physical position.",
       "require": {
-        "registered catalog identity stays on the beacon's physical line": "pub fn identity\\(self\\) -> \\(CatalogLsn, \\[u8; 32\\]\\)[\\s\\S]*?root\\.root_publish\\.through, root\\.root_publish\\.root\\) == self\\.identity\\(\\)[\\s\\S]*?root\\.through == self\\.through \\|\\| root\\.through\\.0\\.checked_sub\\(1\\) == Some\\(self\\.through\\.0\\)"
+        "registered catalog identity stays on the Home publication physical line": "pub fn identity\\(self\\) -> \\(CatalogLsn, \\[u8; 32\\]\\)[\\s\\S]*?\\(root\\.root_publish\\.through, root\\.root_publish\\.root\\) == self\\.identity\\(\\)\\s*&& root\\.through == self\\.through"
       }
     },
     {
@@ -25,9 +25,9 @@
       "require": {
         "the capability requires an exact root in the K11 register or a fork edge": "let target = \\(through\\.0, digest\\);[\\s\\S]*?register\\.walked\\(\\)\\.any\\(\\|root\\| \\*root == target\\)[\\s\\S]*?edge\\.roots\\.contains\\(&target\\)[\\s\\S]*?return Ok\\(Self \\{ database, through, digest \\}\\)",
         "cold selection takes a published identity from the inventory": "read_root_register\\(database\\)\\.await\\?;\\s*Ok\\(register\\.and_then\\(\\|register\\| register\\.root_published\\(\\)\\.max\\(\\)\\)",
-        "an image must match the admitted physical position and catalog digest": "\\(root\\.root_publish\\.through, root\\.root_publish\\.root\\) == self\\.identity\\(\\)\\s*&& \\(root\\.through == self\\.through \\|\\| root\\.through\\.0\\.checked_sub\\(1\\) == Some\\(self\\.through\\.0\\)\\)"
+        "an image must match the admitted physical position and catalog digest": "\\(root\\.root_publish\\.through, root\\.root_publish\\.root\\) == self\\.identity\\(\\)\\s*&& root\\.through == self\\.through"
       },
-      "note": "Rebound for R104 RC-K11 G1 (scale limits rev 3 §7.1) on the SHARD-v2 lifecycle."
+      "note": "The K11 walk admits the physical identity independently of its logical version frontier."
     },
     {
       "paths": [
@@ -67,7 +67,7 @@
         "rust/crates/fold-persisted/src/durable_roots.rs"
       ],
       "require": {
-        "registering a new fork birth checks its source before writing references": "if let ColdRoot::Fork\\(fork\\) = &root\\s*&& !birth_object\\(store, child\\)\\.await\\?\\.is_some_and\\(\\|birth\\| birth\\.object\\(\\) == cold\\.object\\(\\)\\)\\s*\\{\\s*require_fork_source\\(store, fork\\)\\.await\\?;\\s*\\}\\s*let \\(t_birth_hi, composed_loss\\) = match evidence \\{[\\s\\S]*?\\};\\s*let source = match \\(root\\.lost\\(\\), &root\\) \\{[\\s\\S]*?\\};\\s*record_birth\\(store, child, &root\\)\\.await\\?;",
+        "registering a new fork birth checks its source before writing references": "ColdRoot::Fork\\(fork\\) => Some\\(registered_fork_version\\(store, child, cold, fork\\)\\.await\\?\\),[\\s\\S]*?record_birth\\(store, child, &root\\)\\.await\\?;[\\s\\S]*?async fn registered_fork_version\\([\\s\\S]*?if birth_object\\(store, child\\)\\.await\\?\\.is_some_and\\(\\|birth\\| birth\\.object\\(\\) == cold\\.object\\(\\)\\)[\\s\\S]*?\\.map\\(\\|parent\\| Version\\(parent\\.source_through\\)\\)\\.ok_or_else\\(retained::unregistered\\);[\\s\\S]*?retained::RegisteredForkBirth::current\\(store, lost\\)\\.await\\?[\\s\\S]*?let registered = retained::RegisteredRetainedRoot::require\\(store, fork\\.parent, Lsn\\(fork\\.at\\), fork\\.root\\)\\.await\\?;",
         "unflushed loss checks the registered prior birth before pinning another edge": "\\(ColdRoot::Fork\\(mut fork\\), RootBasis::Fork \\{ \\.\\. \\}\\) => \\{\\s*retained::RegisteredForkBirth::require\\(store, lost, &fork\\)\\.await\\?;\\s*if fork\\.filtered\\.is_none\\(\\) \\{\\s*rtdb_unit_store::crypt::lineage::open_edge"
       }
     },

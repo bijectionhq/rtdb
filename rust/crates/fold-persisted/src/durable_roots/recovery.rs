@@ -212,6 +212,12 @@ mod tests {
         let checkpoint = writer.checkpoint(physical, logkeeper_contract::root_digest(&bytes), Lsn(0)).unwrap();
         publication::put_root(store.as_ref(), parent, 1, &root, checkpoint.clone()).await.unwrap();
         CollectionRecords::new(store.as_ref()).write_root_register(parent, 1, [(physical.0, [3; 32])], None).await.unwrap();
+        let registered = crate::durable_roots::retained::RegisteredRetainedRoot::require(
+            store.as_ref(), parent, physical, [3; 32],
+        ).await.unwrap();
+        let mut wrong = checkpoint.clone();
+        wrong.root = [4; 32];
+        assert_eq!(registered.open_checkpoint_basis(store.as_ref(), &wrong).await.unwrap_err().code, crate::errors::BASIS_RETIRED);
         let fork = ForkRoot {
             parent, at: physical.0, root: [3; 32], cut: ForkCut::Head,
             depth: 1, window, birth_time: Timestamp(120), filtered: None, shared: None,
@@ -225,6 +231,12 @@ mod tests {
         let loss = ColdImage::of(&ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost: parent }, ..fork }), basis).unwrap();
         put_birth_root(store.as_ref(), successor, &loss, None).await.unwrap();
         assert_eq!(lineage::lineage(store.as_ref(), successor).await.unwrap().born_of.unwrap().source_through, version.0);
+
+        CollectionRecords::new(store.as_ref()).write_root_register(parent, 1, [(8, [4; 32])], None).await.unwrap();
+        put_birth_root(store.as_ref(), child, &head, None).await.unwrap();
+        put_birth_root(store.as_ref(), successor, &loss, None).await.unwrap();
+        let fresh = Uuid::from_u128(4);
+        assert_eq!(put_birth_root(store.as_ref(), fresh, &head, None).await.unwrap_err().code, crate::errors::BASIS_RETIRED);
     }
 
     #[tokio::test]

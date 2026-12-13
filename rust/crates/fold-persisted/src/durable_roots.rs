@@ -822,17 +822,6 @@ pub fn malformed(detail: &str) -> Anomaly {
     Anomaly::from_code(crate::errors::ROOT_MALFORMED, format!("Malformed root: {detail}"))
 }
 
-/// Keeper evidence from the birth publisher.
-/// A composed loss also carries its authenticated selection with the exact catalog the publisher wrote.
-pub enum BirthEvidence {
-    Witnessed(Witnessed),
-    SelectedSource {
-        witnessed: Witnessed,
-        root: rtdb_value::object::ObjectRef,
-        version: Version,
-    },
-}
-
 /// Writes a database's birth root, a fork child's `ForkRoot` on its `Fork` basis or an empty database's root on
 /// `Empty`, as its root object at key position zero, before its `Cold` head is created: the head will name the root by
 /// digest alone once the database wakes, and a failover that walks back to it finds the bytes, and the window they
@@ -847,26 +836,17 @@ pub enum BirthEvidence {
 /// A repeat with the same bytes is a completed retry.
 pub async fn put_birth_root(
     store: &UnitStore, child: Uuid, cold: &ColdImage,
-    evidence: Option<BirthEvidence>,
+    witnessed: Option<Witnessed>,
 ) -> Result<()> {
-    let root @ (ColdRoot::Fork(_) | ColdRoot::Empty { .. }) = cold.decode()? else {
-        return Err(Anomaly::from_code(crate::errors::BIRTH_ROOT, "Only a birth root, a fork child's or an empty database's, is written before its head"));
+    let root = cold.decode()?;
+    let source = match &root {
+        ColdRoot::Fork(fork) => Some(registered_fork_version(store, child, cold, fork).await?),
+        ColdRoot::Empty { lost, .. } => lost.map(|_| Version(0)),
+        ColdRoot::Root(_) => return Err(Anomaly::from_code(
+            crate::errors::BIRTH_ROOT, "Only a birth root, a fork child's or an empty database's, is written before its head",
+        )),
     };
-    if let ColdRoot::Fork(fork) = &root
-        && !birth_object(store, child).await?.is_some_and(|birth| birth.object() == cold.object())
-    {
-        require_fork_source(store, fork).await?;
-    }
-    let (t_birth_hi, composed_loss) = match evidence {
-        Some(BirthEvidence::Witnessed(witnessed)) => (Some(witnessed.upper()), None),
-        Some(BirthEvidence::SelectedSource { witnessed, root, version }) => (Some(witnessed.upper()), Some((root, version))),
-        None => (None, None),
-    };
-    let source = match (root.lost(), &root) {
-        (Some(lost), _) => Some(loss_source_through(store, lost, &root, cold, composed_loss).await?),
-        (None, ColdRoot::Fork(fork)) => Some(fork_selected_version(store, cold, fork).await?),
-        (None, _) => None,
-    };
+    let t_birth_hi = witnessed.map(|witness| witness.upper());
     record_birth(store, child, &root).await?;
     if let ColdRoot::Fork(fork) = &root && fork.shared.is_some() && fork.catalog_owner() == child {
         rtdb_unit_store::crypt::lineage::reference_birth_root(store, fork.parent, child, fork.at, fork.root).await?;
@@ -898,63 +878,43 @@ pub async fn put_birth_root(
     Ok(())
 }
 
-/// A new edge or birth reference may keep an admitted source alive; it cannot admit an uploaded root.
-async fn require_fork_source(store: &UnitStore, fork: &ForkRoot) -> Result<()> {
-    if let ForkCut::DeclaredLoss { lost } = fork.cut
-        && fork.parent != lost
-    {
-        let birth = retained::RegisteredForkBirth::current(store, lost).await?.ok_or_else(retained::unregistered)?;
-        let mut inherited = birth.fork().clone();
-        inherited.cut = fork.cut;
-        inherited.birth_time = fork.birth_time;
-        inherited.custody_edep = fork.custody_edep;
-        if &inherited != fork {
-            return Err(retained::unregistered());
+/// Opens the selected prefix before a new edge or birth reference can keep it alive.
+async fn registered_fork_version(store: &UnitStore, child: Uuid, cold: &ColdImage, fork: &ForkRoot) -> Result<Version> {
+    if birth_object(store, child).await?.is_some_and(|birth| birth.object() == cold.object()) {
+        // The birth object is published only after the selected version is written to the child's manifest.
+        return rtdb_unit_store::crypt::lineage::lineage(store, child).await?.born_of
+            .map(|parent| Version(parent.source_through)).ok_or_else(retained::unregistered);
+    }
+
+    if let ForkCut::DeclaredLoss { lost } = fork.cut {
+        if fork.parent != lost {
+            let birth = retained::RegisteredForkBirth::current(store, lost).await?.ok_or_else(retained::unregistered)?;
+            let mut inherited = birth.fork().clone();
+            inherited.cut = fork.cut;
+            inherited.birth_time = fork.birth_time;
+            inherited.custody_edep = fork.custody_edep;
+            if &inherited != fork {
+                return Err(retained::unregistered());
+            }
+            return inherited_loss_version(store, lost).await;
         }
-    } else {
-        retained::RegisteredRetainedRoot::require(store, fork.parent, Lsn(fork.at), fork.root).await?;
+        if fork.shared.is_some() {
+            return Err(malformed("a loss birth needs the selected version of its exact source root"));
+        }
     }
-    Ok(())
-}
 
-async fn source_root_version(store: &UnitStore, cold: &ColdImage, fork: &ForkRoot) -> Result<Version> {
-    let RootBasis::Fork { parent, .. } = &cold.basis else { return Err(retained::unregistered()); };
-    let source = object_at(store, fork.parent, parent.through).await?;
-    let ColdRoot::Root(root) = source.decode()? else { return Err(retained::unregistered()); };
-    if Uuid::from_u128(parent.db.db.0) != fork.parent
-        || !parent.names(&source.root)
-        || (root.root_publish.through.0, root.root_publish.root) != (fork.at, fork.root)
-    {
-        return Err(retained::unregistered());
-    }
-    Ok(root.root_publish.frontier)
-}
-
-async fn fork_selected_version(store: &UnitStore, cold: &ColdImage, fork: &ForkRoot) -> Result<Version> {
-    if let Some(image) = &fork.filtered {
+    let registered = retained::RegisteredRetainedRoot::require(store, fork.parent, Lsn(fork.at), fork.root).await?;
+    if let Some(image) = &fork.filtered && !matches!(fork.cut, ForkCut::DeclaredLoss { .. }) {
         return Ok(Version(image.position));
     }
     match fork.cut {
-        ForkCut::Head => source_root_version(store, cold, fork).await,
+        ForkCut::Head | ForkCut::DeclaredLoss { .. } => {
+            let RootBasis::Fork { parent, .. } = &cold.basis else { return Err(retained::unregistered()); };
+            let basis = registered.open_checkpoint_basis(store, parent).await?;
+            Ok(basis.cut().version())
+        }
         ForkCut::Exact { position, .. } => Ok(Version(position)),
-        ForkCut::AsOf(_) | ForkCut::DeclaredLoss { .. } => Err(malformed("a fork birth needs an authenticated selected version")),
-    }
-}
-
-/// The prefix a loss successor shares with the lost version line.
-/// A never-flushed fork inherits the lost child's original cut, which can be below the referenced checkpoint.
-async fn loss_source_through(
-    store: &UnitStore, lost: Uuid, root: &ColdRoot, cold: &ColdImage,
-    composed: Option<(rtdb_value::object::ObjectRef, Version)>,
-) -> Result<Version> {
-    match (root, composed) {
-        (ColdRoot::Empty { .. }, None) => Ok(Version(0)),
-        (ColdRoot::Fork(fork), Some((root, version)))
-            if fork.parent == lost && fork.shared.is_some() && fork.catalog_root() == root => Ok(version),
-        (ColdRoot::Fork(fork), None) if fork.parent == lost && fork.shared.is_none() =>
-            source_root_version(store, cold, fork).await,
-        (ColdRoot::Fork(fork), None) if fork.parent != lost => inherited_loss_version(store, lost).await,
-        _ => Err(malformed("a loss birth needs the selected version of its exact source root")),
+        ForkCut::AsOf(_) => Err(malformed("a fork birth needs an authenticated selected version")),
     }
 }
 
@@ -989,7 +949,7 @@ pub async fn put_unflushed_loss_successor(
         }
         _ => return Err(malformed("a birth root object is not on its birth basis")),
     };
-    put_birth_root(store, successor, &cold, Some(BirthEvidence::Witnessed(witnessed))).await?;
+    put_birth_root(store, successor, &cold, Some(witnessed)).await?;
     let basis = cold.basis.clone();
     Ok((cold, basis))
 }

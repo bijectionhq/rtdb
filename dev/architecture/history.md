@@ -45,6 +45,9 @@ Loss checks the annex again at the head CAS and before a loss successor can beco
 The private cold restore claim checks the annex at the exact base it would replace.
 Fork replay installs an exact registered birth catalog until the child publishes its own replacement.
 A catalog owned by another database has a reverse reference that names the exact physical root.
+A head fork or checkpointed loss uses the frontier of the registered image opened through its predecessor checkpoint.
+The signed checkpoint and catalog publication carry the same physical position on the Home log.
+A retry with an identical published birth image uses the version already recorded by the birth in its lineage manifest.
 An unflushed loss successor checks the lost child's registered birth before opening a new edge or reusing its projected catalog.
 Embedded read, fork and restore use the passive `History::open_basis` decision with the admitted in-memory history map.
 The returned `OpenedBasis` binds the selected database and version and its recorded time to borrowed coverage from the same observation.

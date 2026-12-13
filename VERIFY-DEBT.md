@@ -6592,3 +6592,9 @@ Rust regressions and the new static mutation control are written and remain unru
 - Written or updated and unrun: `cargo test --locked -p rtdb-host --features hosted --lib hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read_its_birth`, `cargo test --locked -p rtdb-cell --lib birth_placement_peers_require_the_canonical_tenant_audience`, `cargo test --locked -p rtdb-cell --test lifecycle_cutover two_phase_fork_prepares_without_name_and_attach_binds_and_records_disposition`, and `cargo test --locked -p rtdb-deploy a_control_config_carries_the_exact_genesis_database_id_name_and_pool`.
 - Updated and unrun: `cargo test --locked -p rtdb-host --features hosted --test sealed_changes family_subject_scan_finds_a_parked_child_binding_for_root_erasure`.
 - At final qualification also run the Terraform `commissioned_databases_publish_the_ids_and_routes_passed_to_control` scenario and the updated static mutation controls.
+
+## pc-d1 Home checkpoint opening
+
+- Written and unrun: `cargo test --locked -p rtdb-fold-persisted --lib retained_home_root_requires_the_same_physical_position_as_its_publication`.
+- Updated and unrun: `cargo test --locked -p rtdb-fold-persisted --lib offset_head_and_loss_births_record_the_checkpoint_version`.
+  Verify the distinct frontier and LSN, rejection of a wrong checkpoint digest, and reuse of a settled birth after its source leaves the selectable inventory.

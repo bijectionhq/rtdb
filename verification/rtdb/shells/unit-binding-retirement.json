@@ -86,7 +86,7 @@
         "rust/crates/fold-persisted/src/durable_roots.rs"
       ],
       "require": {
-        "AD1 the lineage manifest stores the upper keeper witness for fork and loss births": "BirthEvidence::Witnessed\\(witnessed\\)\\) => \\(Some\\(witnessed\\.upper\\(\\)\\), None\\),[\\s\\S]*?record_loss\\(store, lost, child, version\\.0, t_birth_hi\\)\\.await\\?;[\\s\\S]*?record_child\\(store, fork\\.parent, child, birth, t_birth_hi\\)\\.await\\?;"
+        "AD1 the lineage manifest stores the upper keeper witness for fork and loss births": "let t_birth_hi = witnessed\\.map\\(\\|witness\\| witness\\.upper\\(\\)\\);[\\s\\S]*?record_loss\\(store, lost, child, version\\.0, t_birth_hi\\)\\.await\\?;[\\s\\S]*?record_child\\(store, fork\\.parent, child, birth, t_birth_hi\\)\\.await\\?;"
       }
     },
     {
