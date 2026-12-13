@@ -169,15 +169,7 @@ impl RowDeadlineIndex<'_> {
             for (row, archived) in self.reaction_slots(historical, &entry).await? {
                 let current = self.slots(roots, &row).await?;
                 let state = archived.rewind_reaction(Some(&current), cap, marker.0, at.0);
-                let mut reopened = row.clone();
-                if let Some(layout) = entry.layout()
-                    && let Some((place, id, generation, start)) = ReactionAddress::lane_parts(&row.row_key)
-                    && generation == layout.generation
-                    && layout.count.range(start).is_some()
-                {
-                    reopened = ReactionAddress::new(row.table.clone(), place, id)
-                        .ok_or_else(|| invalid("Invalid checkpointed reaction place"))?.lane(marker, start).row().clone();
-                }
+                let reopened = ReactionAddress::reopened_lane(&row, entry.layout(), marker).unwrap_or_else(|| row.clone());
                 if current != state || reopened != row {
                     rearmed.insert(reopened.clone(), state.clone());
                 }

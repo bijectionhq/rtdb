@@ -180,29 +180,22 @@ impl RowDeadlineIndex<'_> {
         mut newest: impl FnMut(&KeySelector, &Lane<WriterChangeCursor>) -> Result<Option<(u32, WriterChangeCursor)>>,
     ) -> Result<Option<StagedReactionLanes>> {
         let old_address = firing.lane_address();
-        let Some(old) = self.reaction_firing_slot(roots, firing).await?
-            .filter(|slot| slot.schedule().event_id == firing.event()) else { return Ok(None); };
+        let Some(old) = firing.exact_slot(self.reaction_firing_slot(roots, firing).await?) else { return Ok(None); };
         let address = firing.address();
         let (entry, layout) = self.keyed_at(roots, address, None, at).await?;
-        if firing.generation() >= layout.generation { return Ok(None); }
+        if !firing.is_superseded_by(layout) { return Ok(None); }
         let key = entry.interest.keyed().expect("authenticated keyed enrollment").key();
         let progress = self.stored_reaction_progress(roots, address, at).await?
             .ok_or_else(|| invalid("A superseded reaction wake has no place progress"))?;
         let mut rows = BTreeMap::from([(old_address.row().clone(), Slots::default())]);
         let mut armed = Vec::new();
-        for range in layout.count.ranges() {
-            let lane = progress.lane(layout, range.start()).expect("canonical lane");
-            let Some((hash, receipt)) = newest(key, &lane)? else { continue; };
-            if receipt.version() > at || !lane.owes_receipt(hash, receipt) {
-                return Err(invalid("A converted reaction wake lies outside its unconsumed history"));
+        for wake in firing.conversion_wakes(layout, &progress, at, |lane| newest(key, lane)) {
+            let wake = wake?;
+            let mut slots = self.slots(roots, &wake.row).await?;
+            if let Some(next) = wake.observe(&mut slots)? {
+                armed.push(timer(target, &wake.row, Slot::Armed(next)));
             }
-            let current = address.lane(layout.generation, range.start());
-            let mut slots = self.slots(roots, current.row()).await?;
-            if let Some(next) = slots.observe_reaction(receipt.version().0, Uuid::new_v4)
-                .map_err(|error| invalid(format!("Could not arm a converted reaction: {error:?}")))? {
-                armed.push(timer(target, current.row(), Slot::Armed(next)));
-            }
-            rows.insert(current.row().clone(), slots);
+            rows.insert(wake.row, slots);
         }
         let roots = self.stage_rows(roots, rows).await?;
         Ok(Some(StagedReactionLanes { roots, armed, ended: vec![timer(target, old_address.row(), old)] }))

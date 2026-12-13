@@ -230,7 +230,7 @@
         "rust/crates/fold-persisted/src/row_deadlines/lanes.rs"
       ],
       "require": {
-        "conversion retires only the exact old generation and coalesces current slots (R74)": "(?s)pub async fn stage_reaction_conversion.*?slot\\.schedule\\(\\)\\.event_id == firing\\.event\\(\\).*?firing\\.generation\\(\\) >= layout\\.generation.*?stored_reaction_progress\\(roots, address, at\\).*?\\[\\(old_address\\.row\\(\\)\\.clone\\(\\), Slots::default\\(\\)\\)\\].*?for range in layout\\.count\\.ranges\\(\\).*?newest\\(key, &lane\\)\\?.*?let mut slots = self\\.slots\\(roots, current\\.row\\(\\)\\)\\.await\\?;.*?slots\\.observe_reaction\\(receipt\\.version\\(\\)\\.0, Uuid::new_v4\\).*?self\\.stage_rows\\(roots, rows\\)\\.await\\?;",
+        "conversion retires only the exact old generation and coalesces current slots (R74)": "(?s)pub async fn stage_reaction_conversion.*?firing\\.exact_slot\\(self\\.reaction_firing_slot\\(roots, firing\\)\\.await\\?\\).*?if !firing\\.is_superseded_by\\(layout\\) \\{ return Ok\\(None\\); \\}.*?stored_reaction_progress\\(roots, address, at\\).*?\\[\\(old_address\\.row\\(\\)\\.clone\\(\\), Slots::default\\(\\)\\)\\].*?for wake in firing\\.conversion_wakes\\(layout, &progress, at, \\|lane\\| newest\\(key, lane\\)\\).*?let mut slots = self\\.slots\\(roots, &wake\\.row\\)\\.await\\?;.*?wake\\.observe\\(&mut slots\\)\\?.*?rows\\.insert\\(wake\\.row, slots\\);.*?self\\.stage_rows\\(roots, rows\\)\\.await\\?;",
         "fired conversion is supplied by a bounded old-generation durable range (R74)": "(?s)pub async fn superseded_reaction_firings.*?let start = ReactionAddress::lane_prefix\\(entry\\.interest\\.id\\);\\s*let end = ReactionAddress::layout_prefix\\(entry\\.interest\\.id, layout\\.generation\\);.*?self\\.visit_fired\\(roots\\.fired, RowRange \\{ table: Some\\(&table\\), start: &start, end: Some\\(&end\\) \\}, after,.*?found\\.len\\(\\) < limit\\.get\\(\\)",
         "restore preserves progress and changes the layout generation without reusing its guard (R74)": "(?s)pub\\(super\\) async fn restore_reaction_lanes.*?edits\\.insert\\(row\\.key, Some\\(row\\.value\\)\\);.*?entry\\.reopen\\(marker\\);.*?self\\.write_reaction_layouts\\(RowDeadlineRoots \\{ slots, \\.\\.roots \\}, entries\\)\\.await"
       }
@@ -256,7 +256,18 @@
         "rust/crates/typed/src/submit/reaction.rs"
       ],
       "require": {
+        "only the exact event of an older reaction generation converts (R74)": "(?s)pub fn exact_slot[^\\{]*\\{\\s*slot\\.filter\\(\\|slot\\| slot\\.schedule\\(\\)\\.event_id == self\\.event\\(\\)\\)\\s*\\}.*?pub fn is_superseded_by[^\\{]*\\{ self\\.generation\\(\\) < layout\\.generation \\}",
+        "conversion coalesces only owed receipts in canonical successor lanes (R74)": "(?s)impl ReactionWake \\{.*?slots\\.observe_reaction\\(self\\.observed_at\\.0, Uuid::new_v4\\).*?pub fn conversion_wakes.*?layout\\.count\\.ranges\\(\\)\\.filter_map\\(move \\|range\\|.*?progress\\.lane\\(layout, range\\.start\\(\\)\\).*?newest\\(&lane\\).*?receipt\\.version\\(\\) > at \\|\\| !lane\\.owes_receipt\\(hash, receipt\\).*?self\\.address\\.lane\\(layout\\.generation, range\\.start\\(\\)\\).*?observed_at: receipt\\.version\\(\\)",
+        "only a canonical lane of the selected checkpoint layout reopens under the marker (R74)": "(?s)pub fn reopened_lane[^\\{]*\\{\\s*let layout = layout\\?;\\s*let \\(place, id, generation, start\\) = Self::lane_parts\\(&row\\.row_key\\)\\?;\\s*if generation != layout\\.generation \\|\\| layout\\.count\\.range\\(start\\)\\.is_none\\(\\) \\{\\s*return None;\\s*\\}\\s*Some\\(Self::new\\(row\\.table\\.clone\\(\\), place, id\\)\\?\\.lane\\(marker, start\\)\\.0\\)",
         "placed and inline admission examine every decoded reaction edit (R74)": "(?s)Self::Repartition \\{ \\.\\. \\} => Err\\(placed_layout_unsupported\\(\\)\\),\\s*Self::Enroll\\(interest\\) => interest\\.require_placed_admission\\(\\).*?pub fn require_admission.*?for op in ops.*?edit\\.check\\(\\)\\?;\\s*if placed \\{\\s*edit\\.require_placed_admission\\(\\)\\?;.*?if !publication && matches!\\(edit, ReactionMutation::Repartition"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/row_deadlines/reaction_cuts.rs"
+      ],
+      "require": {
+        "persisted rewind keeps superseded slots at their checkpoint addresses (R74)": "(?s)pub async fn stage_reaction_rewind.*?self\\.reaction_enrollments\\(historical\\).*?self\\.reaction_slots\\(historical, &entry\\).*?ReactionAddress::reopened_lane\\(&row, entry\\.layout\\(\\), marker\\)\\.unwrap_or_else\\(\\|\\| row\\.clone\\(\\)\\).*?changes\\.insert\\(reopened, state\\);"
       }
     },
     {

@@ -28384,9 +28384,16 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(shell, "placed and inline admission examine every decoded reaction edit (R74)",
             "edit.require_placed_admission()?;", ("",))
         self.check_rejected_replacements(shell, "conversion retires only the exact old generation and coalesces current slots (R74)",
-            "let mut slots = self.slots(roots, current.row()).await?;", ("let mut slots = Slots::default();",))
-        self.check_rejected_replacements(shell, "conversion retires only the exact old generation and coalesces current slots (R74)",
-            "slot.schedule().event_id == firing.event()", ("true",))
+            "let mut slots = self.slots(roots, &wake.row).await?;", ("let mut slots = Slots::default();",))
+        self.check_rejected_replacements(shell, "only the exact event of an older reaction generation converts (R74)",
+            "slot.schedule().event_id == self.event()", ("true",))
+        self.check_rejected_replacements(shell, "only the exact event of an older reaction generation converts (R74)",
+            "self.generation() < layout.generation", ("self.generation() <= layout.generation",))
+        self.check_rejected_replacements(shell, "conversion coalesces only owed receipts in canonical successor lanes (R74)",
+            "!lane.owes_receipt(hash, receipt)", ("!lane.range().contains(hash)",))
+        self.check_rejected_replacements(shell, "only a canonical lane of the selected checkpoint layout reopens under the marker (R74)",
+            "generation != layout.generation || layout.count.range(start).is_none()",
+            ("generation != layout.generation", "layout.count.range(start).is_none()"))
         self.check_rejected_replacements(shell, "fired conversion is supplied by a bounded old-generation durable range (R74)",
             "self.visit_fired(roots.fired", ("self.visit_fired(None",))
         self.check_rejected_replacements(shell, "conversion seeks from each exclusive window of surviving history (R74)",

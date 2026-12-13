@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_history::{fork_filter::ForkFilter, row_deadline::{RowAddress, Slot}};
+use rtdb_history::{fork_filter::ForkFilter, row_deadline::{Armed, RowAddress, Slot, Slots}};
 use rtdb_value::{
     cell::KeyHashRange,
     coord::Version,
@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
-    changes::{DeclaredReactionKey, KeySelector, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneCount, LaneProgress, Layout, stale_layout}},
+    changes::{DeclaredReactionKey, KeySelector, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneCount, LaneCursor, LaneProgress, Layout, stale_layout}},
     model::{MAX_KEY_BYTES, TableDef, TableName, declared_identifier},
 };
 
@@ -310,6 +310,16 @@ impl ReactionAddress {
             .then_some((place, id, generation, start))
     }
 
+    /// Only a canonical lane of the checkpoint layout reopens under the restore marker.
+    pub fn reopened_lane(row: &RowAddress, layout: Option<Layout>, marker: Version) -> Option<RowAddress> {
+        let layout = layout?;
+        let (place, id, generation, start) = Self::lane_parts(&row.row_key)?;
+        if generation != layout.generation || layout.count.range(start).is_none() {
+            return None;
+        }
+        Some(Self::new(row.table.clone(), place, id)?.lane(marker, start).0)
+    }
+
     pub fn parts(row_key: &[u8]) -> Option<(&[u8], Uuid)> {
         if let Some(key) = row_key.strip_prefix(Self::PREFIX.as_slice()) {
             let (id, place) = key.split_at_checked(16)?;
@@ -340,6 +350,20 @@ pub struct ReactionLaneLookup<C> {
     pub lane: Lane<C>,
 }
 
+/// A current lane with work owed at the head that is converting a superseded wake.
+pub struct ReactionWake {
+    pub row: RowAddress,
+    observed_at: Version,
+}
+
+impl ReactionWake {
+    pub fn observe(&self, slots: &mut Slots) -> Result<Option<Armed>> {
+        slots.observe_reaction(self.observed_at.0, Uuid::new_v4).map_err(|error| {
+            Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), format!("Could not arm a converted reaction: {error:?}"))
+        })
+    }
+}
+
 impl ReactionFiring {
     pub fn new(table: TableRef, row_key: &[u8], event: Uuid) -> Option<Self> {
         if event.is_nil() { return None; }
@@ -354,6 +378,33 @@ impl ReactionFiring {
     pub fn event(&self) -> Uuid { self.event }
 
     pub fn lane_address(&self) -> ReactionAddress { self.address.lane(self.generation, self.start) }
+
+    /// Conversion can retire the exact event whether it is armed or already pending.
+    pub fn exact_slot(&self, slot: Option<Slot>) -> Option<Slot> {
+        slot.filter(|slot| slot.schedule().event_id == self.event())
+    }
+
+    pub fn is_superseded_by(&self, layout: Layout) -> bool { self.generation() < layout.generation }
+
+    /// Seek each canonical lane through its exact constituent windows, at the caller's captured head.
+    pub fn conversion_wakes<'a, C: LaneCursor + 'a>(
+        &'a self, layout: Layout, progress: &'a LaneProgress<C>, at: Version,
+        mut newest: impl FnMut(&Lane<C>) -> Result<Option<(u32, C)>> + 'a,
+    ) -> impl Iterator<Item = Result<ReactionWake>> + 'a {
+        layout.count.ranges().filter_map(move |range| {
+            let lane = progress.lane(layout, range.start()).expect("canonical lane");
+            let (hash, receipt) = match newest(&lane) {
+                Ok(Some(posting)) => posting,
+                Ok(None) => return None,
+                Err(error) => return Some(Err(error)),
+            };
+            if receipt.version() > at || !lane.owes_receipt(hash, receipt) {
+                return Some(Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
+                    "A converted reaction wake lies outside its unconsumed history")));
+            }
+            Some(Ok(ReactionWake { row: self.address.lane(layout.generation, range.start()).0, observed_at: receipt.version() }))
+        })
+    }
 
     pub fn is_pending(&self, slot: Option<Slot>) -> bool {
         slot.is_some_and(|slot| slot.is_pending_event(self.event))
