@@ -6569,7 +6569,9 @@ Rust regressions and the new static mutation control are written and remain unru
 - Written and unrun: `cargo test --locked -p rtdb-adapter-api --lib retired_placed_openings_refuse_before_prost_discards_them`.
 - Written and unrun: `cargo test --locked -p rtdb-writer --lib the_loss_tail_refuses_a_signed_placed_operation_on_the_home_stream`.
 
-- C3 Lean qualification remains unrun: `cd verification/rtdb && lake build RTDB.Repr.HomeFlush RTDB.Multi.IdleCover RTDB.Multi.MarkerBasis RTDB.Writer.Window RTDB.Repr.All RTDB`.
+- C3 Lean qualification passed with the pinned Lean 4.35.0: `cd verification/rtdb && lake build RTDB.Repr.HomeFlush RTDB.Multi.IdleCover RTDB.Multi.MarkerBasis RTDB.Writer.Window RTDB.Repr.All RTDB` (323 jobs).
+  IdleCover and MarkerBasis used deprecated rewrite theorem names at `237c2b8129`.
+  The build completed after updating those references to `ite_eq_left` and `ite_eq_right`.
 - Never-placed byte comparison, unrun.
   At `7962a7747b`, the four committed fixture blobs match `c5a9606b11` and the Fold Persisted tests `a_never_placed_catalog_writes_the_unmasked_format`, `a_schema_page_that_places_no_table_keeps_its_bytes` and `catalog_page_and_root_keys_preserve_persisted_bytes` passed.
   Runtime capture of stored and reply bytes and the immediate-input format-27 golden comparison remain owed.

@@ -59,22 +59,22 @@ def write (log : Log) (s : Nat) : Log :=
 theorem a_marker_raises_no_content (log : Log) (s : Nat) : (mark log s).content = log.content := by
   unfold mark
   by_cases lagging : lags log s = true
-  · rw [if_pos lagging]
-  · rw [if_neg lagging]
+  · rw [ite_eq_left lagging]
+  · rw [ite_eq_right lagging]
 
 theorem marking_keeps_fresh {log : Log} (s : Nat) (fresh : Fresh log) : Fresh (mark log s) := by
   unfold mark
   by_cases lagging : lags log s = true
-  · rw [if_pos lagging]
+  · rw [ite_eq_left lagging]
     refine ⟨Nat.lt_succ_of_lt fresh.1, ?_⟩
     intro t
     show (if t = s then log.next else log.head t) < log.next + 1
     by_cases same : t = s
-    · rw [if_pos same]
+    · rw [ite_eq_left same]
       exact Nat.lt_succ_self _
-    · rw [if_neg same]
+    · rw [ite_eq_right same]
       exact Nat.lt_succ_of_lt (fresh.2 t)
-  · rw [if_neg lagging]
+  · rw [ite_eq_right lagging]
     exact fresh
 
 theorem writing_keeps_fresh {log : Log} (s : Nat) (fresh : Fresh log) : Fresh (write log s) := by
@@ -82,21 +82,21 @@ theorem writing_keeps_fresh {log : Log} (s : Nat) (fresh : Fresh log) : Fresh (w
   intro t
   show (if t = s then log.next else log.head t) < log.next + 1
   by_cases same : t = s
-  · rw [if_pos same]
+  · rw [ite_eq_left same]
     exact Nat.lt_succ_self _
-  · rw [if_neg same]
+  · rw [ite_eq_right same]
     exact Nat.lt_succ_of_lt (fresh.2 t)
 
 /-- (b), (d) A marked shard no longer lags: its marker is a fresh grant, above `content`. -/
 theorem a_marked_shard_no_longer_lags {log : Log} (s : Nat) (fresh : Fresh log) : lags (mark log s) s = false := by
   unfold mark
   by_cases lagging : lags log s = true
-  · rw [if_pos lagging]
+  · rw [ite_eq_left lagging]
     unfold lags
     show decide ((if s = s then log.next else log.head s) < log.content) = false
-    rw [if_pos rfl]
+    rw [ite_eq_left rfl]
     exact decide_eq_false (Nat.not_lt.mpr (Nat.le_of_lt fresh.1))
-  · rw [if_neg lagging]
+  · rw [ite_eq_right lagging]
     cases h : lags log s
     · rfl
     · exact absurd h lagging
@@ -107,15 +107,15 @@ theorem marking_keeps_a_covered_shard_covered {log : Log} (s t : Nat) (fresh : F
     (covered : lags log t = false) : lags (mark log s) t = false := by
   unfold mark
   by_cases lagging : lags log s = true
-  · rw [if_pos lagging]
+  · rw [ite_eq_left lagging]
     unfold lags at covered ⊢
     show decide ((if t = s then log.next else log.head t) < log.content) = false
     by_cases same : t = s
-    · rw [if_pos same]
+    · rw [ite_eq_left same]
       exact decide_eq_false (Nat.not_lt.mpr (Nat.le_of_lt fresh.1))
-    · rw [if_neg same]
+    · rw [ite_eq_right same]
       exact covered
-  · rw [if_neg lagging]
+  · rw [ite_eq_right lagging]
     exact covered
 
 theorem a_round_keeps_fresh : ∀ (shards : List Nat) (log : Log), Fresh log → Fresh (shards.foldl mark log)

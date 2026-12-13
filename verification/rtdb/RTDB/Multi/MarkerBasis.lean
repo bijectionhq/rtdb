@@ -223,17 +223,17 @@ theorem a_fresh_read_answers_at_no_marker (marker : Nat → Bool) (head real : N
   | some b =>
     simp only [freshAnswer]
     by_cases above : head < b
-    · rw [if_pos above]
+    · rw [ite_eq_left above]
       by_cases mb : marker b = true
-      · rw [if_pos mb]
+      · rw [ite_eq_left mb]
         rcases Nat.le_total head real with le | le
         · rw [Nat.max_eq_right le]
           exact realReal
         · rw [Nat.max_eq_left le]
           exact headReal
-      · rw [if_neg mb]
+      · rw [ite_eq_right mb]
         exact false_of_not_true mb
-    · rw [if_neg above]
+    · rw [ite_eq_right above]
       exact headReal
 
 def basisPart (marker : Nat → Bool) : Option Nat → List Nat
@@ -289,10 +289,10 @@ theorem a_fresh_read_across_shards_answers_at_no_marker (marker : Nat → Bool) 
     · exact basis_part_is_real marker basis x h
   unfold freshAcross
   by_cases mb : basisIsMarker marker basis = true
-  · rw [if_pos mb]
+  · rw [ite_eq_left mb]
     exact fold_max_keeps (fun v => marker v = false) _ _ readReal
       (fun r present => realsReal r (List.mem_filter.mp present).1)
-  · rw [if_neg mb]
+  · rw [ite_eq_right mb]
     exact readReal
 
 theorem fold_max_ge_init (init : Nat) : ∀ l : List Nat, init ≤ l.foldr max init
@@ -310,9 +310,9 @@ theorem the_version_read_is_within_the_checked_bound (marker : Nat → Bool) (he
     show versionRead marker heads (some b) ≤
       (if marker b = true then max b (versionRead marker heads (some b)) else versionRead marker heads (some b))
     by_cases mb : marker b = true
-    · rw [if_pos mb]
+    · rw [ite_eq_left mb]
       exact Nat.le_max_right _ _
-    · rw [if_neg mb]
+    · rw [ite_eq_right mb]
       exact Nat.le_refl _
 
 /-- (4f0917ba74, V5) A fresh read across shards never answers above the version every touched shard was checked
@@ -323,11 +323,11 @@ theorem a_fresh_read_across_shards_answers_within_the_checked_bound (marker : Na
   have floor := the_version_read_is_within_the_checked_bound marker heads basis
   unfold freshAcross
   by_cases mb : basisIsMarker marker basis = true
-  · rw [if_pos mb]
+  · rw [ite_eq_left mb]
     apply fold_max_keeps (fun v => v ≤ checked marker heads basis) _ _ floor
     intro r present
     exact of_decide_eq_true (List.mem_filter.mp present).2
-  · rw [if_neg mb]
+  · rw [ite_eq_right mb]
     exact floor
 
 /-- The answer is never below `v_r`, which bounds every head and the basis (`RTDB.Multi.FreshRead`). -/
@@ -336,9 +336,9 @@ theorem a_fresh_read_across_shards_answers_at_or_above_the_version_read (marker 
     versionRead marker heads basis ≤ freshAcross marker heads basis reals := by
   unfold freshAcross
   by_cases mb : basisIsMarker marker basis = true
-  · rw [if_pos mb]
+  · rw [ite_eq_left mb]
     exact fold_max_ge_init _ _
-  · rw [if_neg mb]
+  · rw [ite_eq_right mb]
     exact Nat.le_refl _
 
 /-- (V5, §4) Every touched shard is complete through the answer. A shard's completeness through a version holds through
@@ -366,9 +366,9 @@ theorem real_below_le (marker : Nat → Bool) : ∀ v, realBelow marker v ≤ v
   | v + 1 => by
     rw [real_below_succ]
     by_cases h : marker (v + 1) = true
-    · rw [if_pos h]
+    · rw [ite_eq_left h]
       exact Nat.le_succ_of_le (real_below_le marker v)
-    · rw [if_neg h]
+    · rw [ite_eq_right h]
       exact Nat.le_refl _
 
 theorem real_below_is_no_marker (marker : Nat → Bool) (genesis : marker 0 = false) :
@@ -377,9 +377,9 @@ theorem real_below_is_no_marker (marker : Nat → Bool) (genesis : marker 0 = fa
   | v + 1 => by
     rw [real_below_succ]
     by_cases h : marker (v + 1) = true
-    · rw [if_pos h]
+    · rw [ite_eq_left h]
       exact real_below_is_no_marker marker genesis v
-    · rw [if_neg h]
+    · rw [ite_eq_right h]
       exact false_of_not_true h
 
 /-- It is the last version at or below the basis that is no marker's: every version it steps over is a marker's. -/
@@ -391,12 +391,12 @@ theorem real_below_skips_only_markers (marker : Nat → Bool) :
   | v + 1, w, lt, le => by
     rw [real_below_succ] at lt
     by_cases h : marker (v + 1) = true
-    · rw [if_pos h] at lt
+    · rw [ite_eq_left h] at lt
       by_cases top : w = v + 1
       · rw [top]
         exact h
       · exact real_below_skips_only_markers marker v w lt (by omega)
-    · rw [if_neg h] at lt
+    · rw [ite_eq_right h] at lt
       exact absurd (Nat.lt_of_lt_of_le lt le) (Nat.lt_irrefl _)
 
 theorem a_real_basis_maps_to_itself (marker : Nat → Bool) (v : Nat) (real : marker v = false) :
@@ -407,7 +407,7 @@ theorem a_real_basis_maps_to_itself (marker : Nat → Bool) (v : Nat) (real : ma
     have notMarker : ¬marker (v + 1) = true := by
       rw [real]
       decide
-    rw [real_below_succ, if_neg notMarker]
+    rw [real_below_succ, ite_eq_right notMarker]
 
 /-! ## (c) The follower: its marker map and its cuts -/
 
@@ -446,12 +446,12 @@ theorem the_map_answers_at_no_remembered_marker (frames markers : List Nat) (v :
     mapReal frames markers v ∉ markers ∧ mapReal frames markers v ≤ v := by
   unfold mapReal
   by_cases remembered : v ∈ markers
-  · rw [if_pos remembered]
+  · rw [ite_eq_left remembered]
     rcases the_index_maps_a_marker_to_a_real_frame frames markers v with isZero | ⟨_, lt, real⟩
     · rw [isZero]
       exact ⟨genesis, Nat.zero_le _⟩
     · exact ⟨real, Nat.le_of_lt lt⟩
-  · rw [if_neg remembered]
+  · rw [ite_eq_right remembered]
     exact ⟨remembered, Nat.le_refl _⟩
 
 /-! ### Every stream's last marker is remembered (704d2bdc5e, 12499056c1) -/
@@ -530,11 +530,11 @@ theorem a_follower_answers_at_or_below_complete (complete : Nat) (point : Point)
   | atBasis basis =>
     simp only [followerVersion] at answered
     by_cases le : basis ≤ complete
-    · rw [if_pos le] at answered
+    · rw [ite_eq_left le] at answered
       have same : basis = v := Option.some.inj answered
       rw [← same]
       exact le
-    · rw [if_neg le] at answered
+    · rw [ite_eq_right le] at answered
       exact absurd answered (by simp)
   | asOf latest =>
     simp only [followerVersion, Option.some.injEq] at answered
@@ -556,11 +556,11 @@ theorem a_follower_answers_at_no_remembered_marker (markers : List Nat) (complet
   | atBasis basis =>
     simp only [followerVersion] at answered
     by_cases le : basis ≤ complete
-    · rw [if_pos le] at answered
+    · rw [ite_eq_left le] at answered
       have same : basis = v := Option.some.inj answered
       rw [← same]
       exact basisReal basis rfl
-    · rw [if_neg le] at answered
+    · rw [ite_eq_right le] at answered
       exact absurd answered (by simp)
   | asOf latest =>
     simp only [followerVersion, Option.some.injEq] at answered
@@ -599,8 +599,8 @@ theorem the_reported_time_is_the_time_at_the_reported_version (timeAt : Nat → 
     reportedTime timeAt version provable = timeAt (reportedVersion version provable) := by
   unfold reportedTime reportedVersion
   by_cases le : version ≤ provable
-  · rw [if_pos le, Nat.min_eq_left le]
-  · rw [if_neg le, Nat.min_eq_right (Nat.le_of_lt (Nat.lt_of_not_le le))]
+  · rw [ite_eq_left le, Nat.min_eq_left le]
+  · rw [ite_eq_right le, Nat.min_eq_right (Nat.le_of_lt (Nat.lt_of_not_le le))]
 
 theorem the_reported_time_never_exceeds_the_time_at_the_version (timeAt : Nat → Int)
     (monotone : ∀ a b, a ≤ b → timeAt a ≤ timeAt b) (version provable : Nat) :
