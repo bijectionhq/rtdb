@@ -157,6 +157,7 @@ impl Default for NodeOptions {
 /// The code of a session the node refused to open, as one does while a roll reopens the database on a fresh
 /// writer.
 pub const PGWIRE_CONNECT: &str = "rtdb.e2e/pgwire-connect";
+const PGWIRE_PASSWORD: &str = "cell-test-password";
 
 /// What the key home holds for a segment's key, K_S.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -416,9 +417,8 @@ impl Cell {
             .with_frame_facts(rtdb_host::database_runtime::install().frame_facts());
         let logs: Arc<dyn PoolLogs> = Arc::new(TierLogs { tier, cell, verifier: self.keepers.identities() });
 
-        let configuration = NodeConfiguration::from_yaml_with_environment(
-            "server: {port: 0}\nflightSql: null\nhealthz: null\ncompactor: {threads: 0}\nauthn: !SingleRootUser {insecureLocal: true}", &|_| None, false, std::time::UNIX_EPOCH,
-        )?;
+        let yaml = format!("server: {{port: 0}}\nflightSql: null\nhealthz: null\ncompactor: {{threads: 0}}\nauthn: !SingleRootUser {{password: {PGWIRE_PASSWORD}}}");
+        let configuration = NodeConfiguration::from_yaml_with_environment(&yaml, &|_| None, false, std::time::UNIX_EPOCH)?;
         let memory = MemoryBudget::new(configuration.node_options(ALLOCATION_LIMIT)?.execution_memory_bytes);
         let placed = HostedOptions::default();
         let effects = rtdb_effects::system::effects();
@@ -1312,7 +1312,7 @@ pub struct Session {
 
 impl Session {
     async fn connect(address: std::net::SocketAddr, database: &str, hold: InUse) -> Result<Self> {
-        let config = format!("host={} port={} dbname={} user=rtdb", address.ip(), address.port(), database);
+        let config = format!("host={} port={} dbname={} user={} password={PGWIRE_PASSWORD}", address.ip(), address.port(), database, rtdb_auth::ROOT_USERNAME);
         let (client, connection) = tokio_postgres::connect(&config, tokio_postgres::NoTls).await
             .map_err(|error| {
                 let message = error.as_db_error().map_or_else(|| error.to_string(), |refusal| refusal.message().to_owned());
