@@ -258,7 +258,20 @@ impl Standing {
     pub(crate) async fn read_live(log: &rtdb_log::DatabaseLog, head: &logkeeper_contract::Versioned<logkeeper_contract::Head>) -> Result<Self> {
         if matches!(&head.value, logkeeper_contract::Head::End { .. }) { return Err(Anomaly::ended()); }
         let control = log.control_annex(head).await.map_err(rtdb_log::log_error)?;
-        Self::decode(&control)
+        let standing = Self::decode(&control)?;
+        match &standing {
+            Self::Live { service: Service::Suspending { .. }, .. } => {
+                return Err(Anomaly::from_code(crate::errors::STANDING_STATE, "The head contains an unsealed suspension"));
+            }
+            Self::Live { service: Service::Suspended { identity, fence, .. }, .. }
+                if identity.database_id != log.database() || fence.head_version > head.version.0
+                    || fence.head_position > head.value.recorded().0 =>
+            {
+                return Err(Anomaly::from_code(crate::errors::STANDING_STATE, "The suspension fence does not cover this head"));
+            }
+            _ => {}
+        }
+        Ok(standing)
     }
 
     pub(crate) fn suspend_at(&self, identity: SuspensionId, cut: SuspensionCut) -> Result<Self> {
@@ -490,6 +503,9 @@ impl Standing {
     /// head's unretired `current_epoch`, and the database unsuspended.
     pub fn require_reader_scope(&self, db: &logkeeper_contract::DbRef, current_epoch: u64, writer_epoch: u64) -> Result<()> {
         self.require_unquarantined(rtdb_store::register::Db(rtdb_log::log_address::database(db)))?;
+        if matches!(self, Self::Live { service: Service::Resuming { .. }, .. }) {
+            return Err(rtdb_log::log_error(logkeeper_contract::Refusal::Busy));
+        }
         self.writer_admission().require_scope(db, current_epoch, writer_epoch)
     }
 

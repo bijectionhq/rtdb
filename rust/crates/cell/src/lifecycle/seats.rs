@@ -279,9 +279,17 @@ impl Seats {
     pub async fn seat(&self, db: Db, expected_version: u64, writer_epoch: u64, next_standing: &Standing) -> Result<SealOutcome> {
         let kind = seat_kind(next_standing);
         let grant = seat_grant(next_standing, kind)?;
-        if let Some(writer) = self.held(db) {
-            if !writer.writer().status().handed_off {
-                return self.committed(db).await;
+        if let Some(held) = self.residency.get(db).and_then(|tenancy| tenancy.held()) {
+            if !held.seat.writer().status().handed_off {
+                let committed = self.committed(db).await?;
+                if matches!(next_standing, Standing::Live { service: Service::Resuming { .. }, .. })
+                    && (held.kind != kind || held.grant != grant
+                        || matches!(&committed, SealOutcome::Sealed { version, writer_epoch: actual, .. }
+                            if *version != expected_version || *actual < writer_epoch))
+                {
+                    return Err(log_error(Refusal::Busy));
+                }
+                return Ok(committed);
             }
             // Storage withdrew it on its own (an adapter handoff whose successor never sealed): seal onward.
             self.release(db).await;

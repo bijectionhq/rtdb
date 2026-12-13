@@ -6876,3 +6876,8 @@ Rust regressions and the new static mutation control are written and remain unru
 
 - Written and unrun: `cargo test --locked -p rtdb-fold-persisted --lib hosted_basis_uses_marker_commit_and_independent_retention_coordinates`, `cargo test --locked -p rtdb-fold-persisted --lib a_time_selector_includes_the_last_tied_version_on_an_offset_stream`, and `cargo test --locked -p rtdb-history --lib a_version_bound_advances_through_overlapping_undone_intervals`.
 - Run `test_projected_time_floor_uses_the_first_surviving_version` and `test_hosted_basis_authenticates_the_interval_and_applies_both_floors` during static mutation qualification.
+
+## PC-D18 Wave 3 · Resume seating confirmation
+
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib resume_reports_the_installed_writer_epoch`.
+- Recheck `cargo test --locked -p rtdb-cell --lib resume_retires_writer_epoch_separately_from_head_version_and_seats_before_complete` and the real keeper suspension and Resume path in `logical_census_preserves_suspension_identity_totals_and_census_register_across_a_pool_move`.
