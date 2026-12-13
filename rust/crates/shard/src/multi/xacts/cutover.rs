@@ -783,7 +783,7 @@ mod tests {
         let grant = mark(None);
         let debt = mark(Some(ShardId::HOME));
         assert_ne!(grant, debt);
-        let section = Framed::encode(&debt).unwrap().into_untyped();
+        let section = Framed::encode(&rtdb_shard_proof::PlacedRecordCodec.encode(&debt).unwrap()).unwrap().into_untyped();
         assert!(matches!(
             scan_xact_cutover(&section).unwrap(),
             XactCutoverScan::Mark { through: 12, last_grant: LastGrant::Full(grants) }
@@ -813,7 +813,7 @@ mod tests {
         };
         let opening = prepared().fold_record(&grant(10, 0), 9).unwrap();
         let classify = |v, marked| {
-            let frame = Framed::encode(&grant(v, marked)).unwrap().into_untyped();
+            let frame = Framed::encode(&rtdb_shard_proof::PlacedRecordCodec.encode(&grant(v, marked)).unwrap()).unwrap().into_untyped();
             let operation = scan_xact_cutover(&frame).unwrap();
             assert_eq!(operation, XactCutoverScan::ScopedGrant { coordinator, v, marked });
             (FrameStream::Control, operation)
