@@ -8549,8 +8549,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "a time resolves to the last position whose batch time is at or below it",
-            "is_none_or(|recorded| recorded <= time)",
-            ("is_none_or(|recorded| recorded < time)", "is_none_or(|recorded| recorded >= time)"),
+            "is_none_or(|time| time <= asked)",
+            ("is_none_or(|time| time < asked)", "is_none_or(|time| time >= asked)"),
         )
         self.check_rejected_replacements(
             shell, "an expired feed reports the first version at its time floor or the raised version",
@@ -9038,8 +9038,8 @@ class ShellTests(unittest.TestCase):
             ("shared time lookup accepts only a logical version", "version: Version) -> Result<Option<Timestamp>> {",
              "version: Lsn) -> Result<Option<Timestamp>> {"),
             ("shared time selectors return logical versions",
-             "pub async fn batch_at(head: &impl ReadBasis, storage: &Arc<BufferPool>, time: Timestamp) -> Result<Version>",
-             "pub async fn batch_at(head: &impl ReadBasis, storage: &Arc<BufferPool>, time: Timestamp) -> Result<Lsn>"),
+             "pub async fn batch_written_at(head: &impl ReadBasis, storage: &Arc<BufferPool>, time: Timestamp) -> Result<Version>",
+             "pub async fn batch_written_at(head: &impl ReadBasis, storage: &Arc<BufferPool>, time: Timestamp) -> Result<Lsn>"),
         ):
             self.check_rejected_replacements("version-time", law, original, (mutant,))
 
@@ -14227,6 +14227,37 @@ class ShellTests(unittest.TestCase):
              ("recorded_time.unwrap_or(Timestamp::MIN) <= floor", "self.head.version().0 < floor.0")),
         ):
             self.check_rejected_replacements(shell, law, original, changes)
+
+    def test_time_holds_share_as_of_selection_and_clamp_at_the_restore_cap(self):
+        for shell, law, original, mutants in (
+            ("hosted-history-basis", "a time hold uses the surviving version or holds the cap of the refused interval",
+             "TimeSelection::Undone(link) => link.cap,",
+             ("TimeSelection::Undone(link) => Version(link.cap.0 + 1),", "TimeSelection::Undone(link) => link.marker,")),
+            ("hosted-history-basis", "a time hold uses the same observed restore links and data time as AsOf",
+             "History::retention_version_at(version, time, read(version).await?, &times.restores, read).await",
+             ("History::retention_version_at(version, time, read(version).await?, &[], read).await",)),
+            ("floor-raise", "a live history pin clamps the raise at its cursor or surviving held version",
+             "None => retention_version_at(head, &self.buffers, pin.time).await?.0,",
+             ("None => batch_at(head, &self.buffers, pin.time).await?.0,",)),
+            ("floor-raise", "a scoped hold clamps the raise at its surviving held version",
+             "hold(FloorHolder::ScopedHold, retention_version_at(head, &self.buffers, floor).await?.0);",
+             ("hold(FloorHolder::ScopedHold, batch_at(head, &self.buffers, floor).await?.0);",)),
+            ("floor-raise", "a pinned read clamps the raise at its surviving held version",
+             "hold(FloorHolder::PinnedCut, retention_version_at(head, &self.buffers, time).await?.0);",
+             ("hold(FloorHolder::PinnedCut, batch_at(head, &self.buffers, time).await?.0);",)),
+            ("floor-raise", "pin admission compares the cursor or surviving held version against the version floor",
+             "None => retention_version_at(head, &self.database.buffers, time).await?.0,",
+             ("None => batch_at(head, &self.database.buffers, time).await?.0,",)),
+            ("floor-raise", "the projected floor is clamped by the cursor or surviving held version",
+             "None => retention_version_at(head, &self.database.buffers, pin.time).await?.0,",
+             ("None => batch_at(head, &self.database.buffers, pin.time).await?.0,",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        self.check_forbidden_replacements(
+            "version-time", "time-to-version callers have no raw batch selector",
+            "None => retention_version_at(head, &self.buffers, pin.time).await?.0,",
+            ("None => batch_at(head, &self.buffers, pin.time).await?.0,",),
+        )
 
     def test_registered_catalog_identity_and_restore_coverage_keep_their_coordinates(self):
         self.check_rejected_replacements(

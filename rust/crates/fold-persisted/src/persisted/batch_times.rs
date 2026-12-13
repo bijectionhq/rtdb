@@ -60,28 +60,9 @@ async fn resident_recorded_time(head: &impl ReadBasis, storage: &Arc<BufferPool>
     reads.batch_time(position)
 }
 
-/// The last of `head`'s batches at or before `time` (SHARD-v2 V11): batch times do not fall with position, and versions
-/// that tie take the later position, so this bisects `[0, head]` for the last position whose time is at or below `time`.
-pub async fn batch_at(head: &impl ReadBasis, storage: &Arc<BufferPool>, time: Timestamp) -> Result<Version> {
-    let current = head.cut();
-    if time >= current.system_time { return Ok(current.basis.version()); }
-    let head = &with_batches(head).await?;
-    let (mut low, mut high) = (0, current.basis.position());
-    while low < high {
-        let middle = low + (high - low).div_ceil(2);
-        if resident_recorded_time(head, storage, middle).await?.is_none_or(|recorded| recorded <= time) {
-            low = middle;
-        } else {
-            high = middle - 1;
-        }
-    }
-    Ok(Version(low))
-}
-
 /// The position of the batch that wrote a version at system time `time`, for a version that records no position (V11).
-/// Every version of a database that ties times records its position, so a position-less version's time is unique and
-/// the first position whose batch time reaches it is its batch. [`batch_at`] answers the last position at `time`, which
-/// may be a record after the batch that wrote nothing.
+/// Every version of a database that ties times records its position, so a position-less version's time is unique.
+/// The first position whose batch time reaches it is its batch.
 pub async fn batch_written_at(head: &impl ReadBasis, storage: &Arc<BufferPool>, time: Timestamp) -> Result<Version> {
     let current = head.cut();
     let head = &with_batches(head).await?;
@@ -153,7 +134,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_time_selector_includes_the_last_tied_version_on_an_offset_stream() {
-        use crate::{HeadState, catalog::PageCache, history::DbHead};
+        use crate::{HeadState, catalog::PageCache, history::DbHead, persisted::{BasisRequest, open_basis}};
         use rtdb_value::coord::{Cut, SpaceId, TimedCut};
 
         let database = [1; 16];
@@ -173,9 +154,13 @@ mod tests {
             SpaceId([1; 32]), meta, &rtdb_unit_store::memory::writer(), PageCache::new(memory), Default::default(), keys,
         ).with_snapshot(state.snapshot());
 
-        assert_eq!(batch_at(&head, &pool, Timestamp(19)).await.unwrap(), Version(41));
-        assert_eq!(batch_at(&head, &pool, Timestamp(20)).await.unwrap(), Version(43));
-        assert_eq!(batch_at(&head, &pool, Timestamp(21)).await.unwrap(), Version(43));
+        for (asked, expected) in [(19, 41), (20, 43), (21, 43)] {
+            let selected = open_basis(
+                &head, &pool, head.basis_head(), BasisRequest::AsOf(Timestamp(asked)),
+                Version(0), Timestamp::MIN, None, (),
+            ).await.unwrap();
+            assert_eq!(selected.cut().version(), Version(expected));
+        }
         assert_eq!(batch_written_at(&head, &pool, Timestamp(20)).await.unwrap(), Version(42));
         assert_eq!(recorded_time(&head, &pool, Version(43)).await.unwrap(), Some(Timestamp(20)));
         assert_eq!(recorded_time(&head, &pool, Version(3)).await.unwrap(), None);

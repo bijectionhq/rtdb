@@ -4240,6 +4240,52 @@ async fn hosted_as_of_restore_interval_agrees_across_read_fork_and_reopened_hist
 }
 
 #[tokio::test]
+async fn a_time_pin_inside_an_undone_interval_keeps_the_floor_at_the_restore_cap() {
+    use rtdb_tx::floor::{FloorClamp, FloorHolder};
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = HostedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let db = Uuid::from_u128(9093);
+    cell.create(db).await;
+    let writer = cell.writer(db, 1).await;
+    let first = writer.transact(note(1, 1, "survives")).await.unwrap();
+    clock.fetch_add(100, Ordering::SeqCst);
+    let undone = writer.transact(note(2, 2, "undone")).await.unwrap();
+    clock.fetch_add(100, Ordering::SeqCst);
+    writer.restore_to(first.system_time, None).await.unwrap();
+    let restored = writer.applied_head().await.unwrap();
+    let marker = restored.meta.restores().last().unwrap();
+    let cap = Basis::new(db.into_bytes(), marker.position);
+    assert!(cap.position() < undone.basis.position());
+    assert!(marker.cap < undone.system_time && undone.system_time < marker.marker_commit.unwrap());
+    clock.fetch_add(100, Ordering::SeqCst);
+    let survivor = writer.transact(note(3, 3, "new")).await.unwrap();
+
+    writer.pin_time("inside", undone.system_time, Timestamp(10_000)).await.unwrap();
+    let requested = survivor.basis.position();
+    let raised = writer.raise_floor(requested).await.unwrap();
+    assert_eq!(raised.clamp, Some(FloorClamp { holder: FloorHolder::Hold, at: cap.position() }));
+    assert_eq!(raised.raised_to, cap.position());
+    assert!(raised.floor.position <= cap.position());
+
+    let handle = DatabaseHandle::open(Arc::new(cell.reader(db).await));
+    let head = handle.current_head().await.unwrap();
+    let files = handle.files();
+    assert_eq!(rtdb_database::read_capture::exact(&head, &files, cap).await.unwrap().basis, cap);
+    let refused = rtdb_database::read_capture::resolve(&head, &files, ReadSelector::as_of(undone.system_time)).await.unwrap_err();
+    assert_eq!(refused.code.name, rtdb_value::error::CUT_UNDONE);
+    assert_eq!(refused.context["cap-position"], cap.position());
+
+    writer.release_pin("inside").await.unwrap();
+    let released = writer.raise_floor(requested).await.unwrap();
+    assert_eq!(released.clamp, None);
+    assert_eq!(released.raised_to, requested);
+}
+
+#[tokio::test]
 async fn undone_positions_refuse_cut_undone_across_reads_and_nested_restores() {
     use rtdb_database::feeds::AdapterReadEvidence;
 

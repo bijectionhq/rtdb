@@ -16,7 +16,7 @@ use std::time::Duration;
 use std::sync::Arc;
 
 use rtdb_value::coord::TimedCut as Cut;
-use rtdb_fold_persisted::persisted::{BasisRequest, history::{ForkFrom, RestorableRange, basis_retired}};
+use rtdb_fold_persisted::persisted::{BasisRequest, history::{ForkFrom, RestorableRange, basis_retired}, retention_version_at};
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_history::fork_filter::ForkFilter;
 use rtdb_value::coord::{DatabaseId, Lsn as RootLsn, Version};
@@ -461,7 +461,7 @@ impl<'a> ForkHistory<'a> {
         for (_, pin) in head.meta.live_pins(witnessed) {
             let held = match pin.after {
                 Some(after) => after,
-                None => rtdb_fold_persisted::persisted::batch_at(head, &self.database.buffers, pin.time).await?.0,
+                None => retention_version_at(head, &self.database.buffers, pin.time).await?.0,
             };
             position = position.min(held);
         }

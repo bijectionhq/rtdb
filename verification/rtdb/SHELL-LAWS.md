@@ -5441,3 +5441,12 @@ No shared descriptor source changed in S3E.
 | `shard-text-epochs` · publication and prefetch may not be gated on placement | MOVED CONTROL | The forbidden mutants introduce the old placement gate on the surviving erase publication and prefetch paths. These match the prohibited predicate form that each binding already recognizes. |
 | `partials-sum` · consumers cannot access raw shares, read a partial's label or take a partial type | MOVED CONTROL | `database/src/feeds/adapter_read.rs` delegates to the shared text statistics path. The negative controls inject the same raw operations at this consumer. The removed giver and cut-sum controls injected into the retired handoff. |
 | `partials-sum` · sum kept-count owner timelines and carry absorbed counts into an exact count | GONE WITH MECHANISM | Home has one indexed kept-count timeline. S3E/P7 deleted the placed-reader loop and absorbed-count merge. The live residue calculation and the separate text-share sum still have their original controls. |
+
+## History time selection for retention holds
+
+| Shell and law | Classification | Live binding and control |
+| --- | --- | --- |
+| `hosted-history-basis` · signed open interval, inclusive marker, greatest eligible version and separate asked time | MOVED | The typed time selection supplies either an eligible version or the authenticated restore link. AsOf turns the link into its existing refusal and still opens the selected version through Exact. The boundary, tie and recorded Head controls follow the shared decision. |
+| `version-time` · logical version of the batch that wrote at a time | RETAINED | `batch_written_at` still returns a logical version and retains its LSN substitution control. |
+| `version-time` · latest eligible position, with ties resolved to the later version | MOVED | History bisects the surviving prefix. The inclusive comparison still rejects strict or reversed comparison mutants. The raw lookup and its database wrapper are retired. |
+| `hosted-history-basis` and `floor-raise` · a time-based hold protects the cap inside a refused interval | ADDED | Hold admission, explicit floor clamping and projected floor clamping consume the same observed time map. Controls substitute an undone position or its marker, omit the restore links, or reintroduce raw lookups at the callers. |

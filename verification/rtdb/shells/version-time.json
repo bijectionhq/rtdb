@@ -7,7 +7,7 @@
       "note": "SHARD-v2 \u00a76 V11 looks up time on the version line.",
       "require": {
         "shared time lookup accepts only a logical version": "pub async fn recorded_time\\(head: &impl ReadBasis, storage: &Arc<BufferPool>, version: Version\\) -> Result<Option<Timestamp>>",
-        "shared time selectors return logical versions": "pub async fn batch_at\\(head: &impl ReadBasis, storage: &Arc<BufferPool>, time: Timestamp\\) -> Result<Version>[\\s\\S]*?pub async fn batch_written_at\\(head: &impl ReadBasis, storage: &Arc<BufferPool>, time: Timestamp\\) -> Result<Version>"
+        "shared time selectors return logical versions": "pub async fn batch_written_at\\(head: &impl ReadBasis, storage: &Arc<BufferPool>, time: Timestamp\\) -> Result<Version>"
       }
     },
     {
@@ -35,10 +35,23 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/persisted/batch_times.rs"
+        "rust/crates/history/src/basis.rs"
       ],
       "require": {
-        "a time resolves to the last position whose batch time is at or below it": "if\\s+resident_recorded_time\\(head,\\s*storage,\\s*middle\\)\\.await\\?\\.is_none_or\\(\\|recorded\\|\\s*recorded\\s*<=\\s*time\\)\\s*\\{\\s*low\\s*=\\s*middle;"
+        "a time resolves to the last position whose batch time is at or below it": "let middle = Version\\(low\\.0 \\+ \\(high\\.0 - low\\.0\\)\\.div_ceil\\(2\\)\\);\\s*if recorded_data_time\\(middle\\)\\.await\\?\\.is_none_or\\(\\|time\\| time <= asked\\) \\{\\s*low = middle;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/batch_times.rs",
+        "rust/crates/fold-persisted/src/persisted/mod.rs",
+        "rust/crates/database/src/read_files.rs",
+        "rust/crates/writer/src/pipeline/backup.rs",
+        "rust/crates/writer/src/pipeline/floor_raise.rs",
+        "rust/crates/writer/src/pipeline/fork.rs"
+      ],
+      "forbid": {
+        "time-to-version callers have no raw batch selector": "\\bbatch_at\\b"
       }
     },
     {

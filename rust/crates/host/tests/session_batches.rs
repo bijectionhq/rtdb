@@ -84,9 +84,12 @@ async fn applied_batches_are_read_without_opening_files_that_start_after_the_upp
 
 #[tokio::test]
 async fn a_version_is_placed_at_the_batch_that_wrote_it_not_at_a_later_record_sharing_its_time() {
+    use rtdb_database::{read_capture::resolve, read_selector::ReadSelector};
+
     let database = FlushedDocs::without_the_later_file().await;
     let (head, storage) = (database.head(), database.storage());
-    assert_eq!(storage.batch_at(&head, Timestamp(20)).await.unwrap(), 4,
+    let as_of = resolve(&head, storage, ReadSelector::as_of(Timestamp(20))).await.unwrap();
+    assert_eq!(as_of.basis.position(), 4,
         "the catalog's publish records at 3 and 4 carry batch 2's time");
     assert_eq!(storage.batch_written_at(&head, Timestamp(20)).await.unwrap(), 2);
     assert_eq!(storage.batch_written_at(&head, Timestamp(10)).await.unwrap(), 1);

@@ -1058,6 +1058,10 @@ mod tests {
             assert_eq!(error.code.name, rtdb_value::error::CUT_UNDONE);
             assert_eq!(error.context["cap-position"], cap);
             assert_eq!(error.context["restored-marker"], marker);
+            let held = History::retention_version_at(Version(1_000), Timestamp(ask), Some(Timestamp(1_000)), &links, |_| async {
+                unreachable!("the retained signed interval already identifies the held version")
+            }).await?;
+            assert_eq!(held, Version(cap));
         }
         Ok(())
     }

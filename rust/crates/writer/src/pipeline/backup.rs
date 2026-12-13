@@ -14,7 +14,7 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 
-use rtdb_fold_persisted::persisted::history::basis_retired;
+use rtdb_fold_persisted::persisted::{history::basis_retired, retention_version_at};
 
 use super::fork::{ForkHistory, Forks};
 
@@ -112,7 +112,7 @@ impl Forks<'_> {
             let head = self.database.state().transactions.head();
             let cut = match after {
                 Some(position) => position,
-                None => rtdb_fold_persisted::persisted::batch_at(head, &self.database.buffers, time).await?.0,
+                None => retention_version_at(head, &self.database.buffers, time).await?.0,
             };
             let log = &self.database.db_log.seat().ok_or_else(no_writer)?.log;
             let floor = RestorableFloor::from_head(&log.head().await.map_err(log_error)?).map_err(log_error)?;

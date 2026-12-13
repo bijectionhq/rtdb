@@ -43,6 +43,32 @@
       "require": {
         "a registered root opens its exact digest-bound catalog": "let image = object_at\\(store, self\\.database, self\\.through\\)\\.await\\?;\\s*let root = self\\.bind\\(&image\\)\\?;[\\s\\S]*?if let ColdRoot::Root\\(root\\) = image\\.decode\\(\\)\\?\\s*&& \\(root\\.root_publish\\.through, root\\.root_publish\\.root\\) == self\\.identity\\(\\)\\s*&& root\\.through == self\\.through"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/floor_raise.rs"
+      ],
+      "require": {
+        "a live history pin clamps the raise at its cursor or surviving held version": "for \\(_, pin\\) in head\\.meta\\.live_pins\\(None\\) \\{\\s*let at = match pin\\.after \\{\\s*Some\\(after\\) => after,\\s*None => retention_version_at\\(head, &self\\.buffers, pin\\.time\\)\\.await\\?\\.0,\\s*\\};\\s*hold\\(FloorHolder::Hold, at\\);",
+        "a scoped hold clamps the raise at its surviving held version": "if let Some\\(floor\\) = head\\.meta\\.live_scoped_hold_floor\\(None\\) \\{\\s*hold\\(FloorHolder::ScopedHold, retention_version_at\\(head, &self\\.buffers, floor\\)\\.await\\?\\.0\\);",
+        "a pinned read clamps the raise at its surviving held version": "if let Some\\(time\\) = pinned_floor_time \\{\\s*hold\\(FloorHolder::PinnedCut, retention_version_at\\(head, &self\\.buffers, time\\)\\.await\\?\\.0\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/backup.rs"
+      ],
+      "require": {
+        "pin admission compares the cursor or surviving held version against the version floor": "let cut = match after \\{\\s*Some\\(position\\) => position,\\s*None => retention_version_at\\(head, &self\\.database\\.buffers, time\\)\\.await\\?\\.0,\\s*\\};[\\s\\S]*?if cut < floor\\.position \\{ return Err\\(basis_retired\\(\\)\\); \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/fork.rs"
+      ],
+      "require": {
+        "the projected floor is clamped by the cursor or surviving held version": "for \\(_, pin\\) in head\\.meta\\.live_pins\\(witnessed\\) \\{\\s*let held = match pin\\.after \\{\\s*Some\\(after\\) => after,\\s*None => retention_version_at\\(head, &self\\.database\\.buffers, pin\\.time\\)\\.await\\?\\.0,\\s*\\};\\s*position = position\\.min\\(held\\);"
+      }
     }
   ]
 }

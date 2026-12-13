@@ -51,6 +51,15 @@ pub async fn open_basis<C>(
     history.open_basis_async(selector, times.restores.iter().copied(), |cut| read(cut.version()), coverage).await
 }
 
+/// The surviving cut held by a timestamp on this observed head, including the cap of an undone interval.
+pub async fn retention_version_at(head: &HeadState, buffers: &Arc<BufferPool>, time: Timestamp) -> Result<Version> {
+    let observed = head.basis_head();
+    let version = observed.version();
+    let times = BasisTimes::new(head, buffers, observed, None);
+    let read = |version| times.recorded_data_time(version);
+    History::retention_version_at(version, time, read(version).await?, &times.restores, read).await
+}
+
 struct BasisTimes<'a> {
     head: &'a HeadState,
     buffers: &'a Arc<BufferPool>,
@@ -135,9 +144,9 @@ mod tests {
             through: 19, root: [0; 32], kept: None, scope_change: None, previous_marker: None,
         })?.advance(cut(21, 300))?;
         let head = HeadState::empty(SpaceId([9; 32]), meta, &rtdb_unit_store::memory::writer(), PageCache::new(memory),
-            Default::default(), keys).with_snapshot(state.snapshot());
+            Default::default(), keys).with_snapshot(state.snapshot()).with_applied_version(Version(23));
         let select = |request, version, time| open_basis(
-            &head, &pool, BasisHead::Applied(Version(23)), request, Version(version), Timestamp(time), None, (),
+            &head, &pool, head.basis_head(), request, Version(version), Timestamp(time), None, (),
         );
 
         assert_eq!(select(BasisRequest::AsOf(Timestamp(95)), 0, 90).await?.cut(), Cut::new(database, 9));
@@ -151,6 +160,9 @@ mod tests {
         }
         let marker = select(BasisRequest::AsOf(Timestamp(200)), 0, 0).await?;
         assert_eq!((marker.cut().position(), marker.recorded_time()), (20, Some(Timestamp(100))));
+        for (asked, held) in [(95, 9), (100, 10), (101, 10), (150, 10), (199, 10), (200, 20), (250, 20), (300, 23)] {
+            assert_eq!(retention_version_at(&head, &pool, Timestamp(asked)).await?, Version(held));
+        }
         assert_eq!(select(BasisRequest::AsOf(Timestamp(250)), 0, 200).await.unwrap_err().code.name, HISTORY_WINDOW);
         assert_eq!(select(BasisRequest::AsOf(Timestamp(100)), 11, 0).await.unwrap_err().code.name, CUT_RETIRED);
         assert_eq!(select(BasisRequest::AsOf(Timestamp(300)), 0, 0).await?.cut().position(), 23);

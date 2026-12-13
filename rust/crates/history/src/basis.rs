@@ -134,6 +134,21 @@ impl History {
         Ok(opened)
     }
 
+    /// Finds the version a time-based retention hold protects.
+    /// A time in an undone interval holds that restore's cap. Admission floors are judged by the caller.
+    pub async fn retention_version_at<F>(
+        head: Version, asked: Timestamp, head_time: Option<Timestamp>, restores: &[RestoreLink],
+        recorded_data_time: impl FnMut(Version) -> F,
+    ) -> Result<Version>
+    where
+        F: Future<Output = Result<Option<Timestamp>>> + Send,
+    {
+        Ok(match Self::select_time(head, asked, head_time, restores, recorded_data_time).await? {
+            TimeSelection::Surviving(version) => version,
+            TimeSelection::Undone(link) => link.cap,
+        })
+    }
+
     async fn select_time<F>(
         head: Version, asked: Timestamp, head_time: Option<Timestamp>, restores: &[RestoreLink],
         mut recorded_data_time: impl FnMut(Version) -> F,

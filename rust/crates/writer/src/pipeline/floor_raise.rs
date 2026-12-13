@@ -3,7 +3,10 @@
 //! history below the raised floor is refused to every read and left to collection.
 
 use futures::StreamExt;
-use rtdb_fold_persisted::{durable_roots::retained::RegisteredRetainedRoot, sections::{HistoryFloorRaised, RootPublish}};
+use rtdb_fold_persisted::{
+    durable_roots::retained::RegisteredRetainedRoot, persisted::retention_version_at,
+    sections::{HistoryFloorRaised, RootPublish},
+};
 use rtdb_log::segment_log::next;
 use rtdb_tx::log_entry::RecordLog;
 use rtdb_log::restorable_floor::RestorableFloor;
@@ -110,9 +113,9 @@ impl WriterCore {
         }
     }
 
-    /// The lowest cut of this database something still reads, which no raise passes: a live pin from its cursor (or
-    /// its batch), a live scoped hold from its floor's batch, a pinned read from its batch, and the birth cut of every
-    /// fork child, pending (its fork pin) or linked (its lineage manifest). A disposed, unlinked child holds nothing.
+    /// The lowest cut still held by a live history pin, a scoped hold, a pinned read or a fork child.
+    /// A time-based hold uses the surviving history, holding the cap when its time falls in an undone interval.
+    /// A pending fork holds its pinned cut and a linked child holds its birth cut.
     pub async fn floor_clamp(&self, head: &HeadState) -> Result<Option<FloorClamp>> {
         self.floor_clamp_with_pin(head, self.pinned_floor_time()).await
     }
@@ -132,15 +135,15 @@ impl WriterCore {
         for (_, pin) in head.meta.live_pins(None) {
             let at = match pin.after {
                 Some(after) => after,
-                None => rtdb_fold_persisted::persisted::batch_at(head, &self.buffers, pin.time).await?.0,
+                None => retention_version_at(head, &self.buffers, pin.time).await?.0,
             };
             hold(FloorHolder::Hold, at);
         }
         if let Some(floor) = head.meta.live_scoped_hold_floor(None) {
-            hold(FloorHolder::ScopedHold, rtdb_fold_persisted::persisted::batch_at(head, &self.buffers, floor).await?.0);
+            hold(FloorHolder::ScopedHold, retention_version_at(head, &self.buffers, floor).await?.0);
         }
         if let Some(time) = pinned_floor_time {
-            hold(FloorHolder::PinnedCut, rtdb_fold_persisted::persisted::batch_at(head, &self.buffers, time).await?.0);
+            hold(FloorHolder::PinnedCut, retention_version_at(head, &self.buffers, time).await?.0);
         }
         for (_, pinned) in head.meta.fork_pins() {
             let registered = RegisteredRetainedRoot::require(

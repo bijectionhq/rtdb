@@ -237,7 +237,14 @@ entity RaisedFloor {
     -- A sealed database's pinned floor is the restorable floor its seal left, which the raise already moved.
     -- The act then raises the head annex's restorable floor and publishes a root at the head, which records that floor as its writer history floor; collection then reaps the roots, files and log segments below it, compaction drops the versions below it, and the Changes feed pushes one RestorableFloorsAdvanced for it (read.allium).
     -- The annex records the floor's version. The cold image must cover the physical position of its frame, with no pending deadline append at or below it.
-    -- Clamping rule: a raise never passes a cut something still reads. It goes to the lowest of the requested cut and the cut each holder keeps: a live history pin (a feed Hold among them) from its cursor, or its batch where it has none; a live scoped hold from its floor's batch; a read pinned on the database from its batch; a pending fork's pinned cut; a linked fork child's birth cut. A disposed, unlinked child holds nothing. The answer names the holder that clamped it.
+    -- A raise never passes a cut something still reads.
+    -- It goes to the lowest of the requested cut and the cut each holder keeps.
+    -- A live history pin with a cursor holds that version.
+    -- A live history pin without a cursor, a live scoped hold and a pinned read hold the version selected by the surviving time map.
+    -- A time-based hold strictly inside a refused AsOf interval holds the restore cap the refusal identifies.
+    -- A linked fork child holds its birth cut.
+    -- A disposed, unlinked child holds nothing.
+    -- The answer names the holder that clamped it.
     -- A pending fork's pin records a physical root identity, and its authenticated logical frontier clamps the raise.
     -- A raise to or below the floor in force changes nothing and logs nothing.
     -- A repeat or the successor writer's takeover flush finishes a recorded raise whose annex or published root is still below the raised floor.
@@ -486,6 +493,7 @@ rule RecordInPlaceRestore {
     -- Only that birth holds F′, and it identifies the predecessor incarnation.
     -- The aligned interpreter reads F′ from a SucceedsLoss birth with a surviving start cut whose aligned version is strictly above its physical log position.
     -- History uses the same AsOf judgment for reads, fork admission, a child's pinned opening, and restore.
+    -- Time-pin admission and the projected restorable version floor use that same map, treating the cap of a refused interval as the version held by the pin.
     -- A restore requested by time selects the greatest surviving version at or below the checked head whose recorded data time is at or before the asked time.
     -- At the inherited floor's time a later surviving version wins over the inherited cut.
     -- An AsOf strictly after the cap's recorded time and before the marker's authenticated R127 commit instant refuses cut_undone with the surviving cap and marker.

@@ -53,6 +53,8 @@ Embedded read, fork and restore use the passive `History::open_basis` decision w
 The returned `OpenedBasis` binds the selected database and version and its recorded time to borrowed coverage from the same observation.
 Exact opening tests the version floor and strict restore interval before opening the retained entry.
 A caller can supply a separate time floor, which judges the selected version's recorded time.
+The floor clamp, backup pin admission and restorable floor projection resolve time-based holds through the same surviving version map as AsOf.
+A hold strictly inside a refused AsOf interval protects the cap carried by the refusal, so a version floor cannot advance past that cap while the hold lives.
 
 Each owner folds an optional custody-sequencer version independently of the RTDB history version.
 A transaction with a qualifying committed write, erase or closure carries `rtdb.fold.CustodyEdep` as a lazy owner section.
