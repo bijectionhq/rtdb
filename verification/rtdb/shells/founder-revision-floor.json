@@ -22,7 +22,7 @@
         "rust/crates/cell/src/records/founder_authority.rs"
       ],
       "require": {
-        "Control checks the caller revision once and reapplies the edit to each verified whole-entry CAS predecessor": "(?s)let mut observed: Option<FounderAuthority> = None;\\s*let outcome = register\\.cas_update\\(&key, DEFAULT_CAS_BUDGET, \\|signed\\| \\{\\s*let signed = signed\\.ok_or_else\\(.*?\\)\\?;\\s*let current = signed\\.verify\\(cell, db\\)\\?;\\s*let revision = current\\.entry_revision\\(\\);\\s*match observed \\{\\s*None if revision != expected_entry_revision => \\{.*?Some\\(ref previous\\) if revision < previous\\.entry_revision\\(\\)\\s*\\|\\| \\(revision == previous\\.entry_revision\\(\\) && &current != previous\\).*?let next = edit\\.apply\\(&current\\)\\?;\\s*observed = Some\\(current\\);\\s*next\\.map\\(\\|next\\| signed\\.resign\\(&next, control\\)\\)\\.transpose\\(\\)"
+        "Control checks the caller revision once and reapplies the edit to each verified whole-entry CAS predecessor": "(?s)let mut observed: Option<FounderAuthority> = None;\\s*let outcome = register\\.cas_update\\(&key, DEFAULT_CAS_BUDGET, \\|signed\\| \\{\\s*let signed = signed\\.ok_or_else\\(.*?\\)\\?;\\s*let current = signed\\.verify\\(cell, db\\)\\?;\\s*let revision = current\\.entry_revision\\(\\);\\s*match observed \\{\\s*None if revision != expected_entry_revision => \\{.*?Some\\(ref previous\\) if revision < previous\\.entry_revision\\(\\)\\s*\\|\\| \\(revision == previous\\.entry_revision\\(\\) && &current != previous\\).*?let next = edit\\.apply\\(&current\\)\\?;\\s*observed = Some\\(current\\);\\s*next\\.map\\(\\|next\\| SignedFounder::sign\\(&next, control\\)\\)\\.transpose\\(\\)"
       }
     },
     {

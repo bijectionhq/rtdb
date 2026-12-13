@@ -17,7 +17,6 @@
 
 use std::collections::BTreeSet;
 use std::future::Future;
-use std::num::NonZeroU64;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -211,7 +210,6 @@ pub struct Seats {
     residency: Arc<Residency>,
     ends: Arc<dyn ServingEnds>,
     fresh: FreshProbes,
-    issuer_control: Option<Arc<crate::control::ControlLifecycleClient>>,
 }
 
 impl Seats {
@@ -219,30 +217,7 @@ impl Seats {
         let SeatsParts { cell, pool, node, me, own, databases, registers, residency, ends } = parts;
         let fresh = FreshProbes::new(own.clone());
         let records = registers.control_records();
-        Self { cell, pool, node, me, own, databases, registers, records, residency, ends, fresh, issuer_control: None }
-    }
-
-    pub(crate) fn with_issuer_control(mut self, control: Arc<crate::control::ControlLifecycleClient>) -> Self {
-        self.issuer_control = Some(control);
-        self
-    }
-
-    pub(crate) async fn refresh_issuer_epoch(&self, db: Db, seat: &Seat) -> bool {
-        let Some(control) = &self.issuer_control else { return false; };
-        let rtdb_writer::Role::Writer(epoch) = seat.writer().status().role else { return false; };
-        let Some(epoch) = NonZeroU64::new(epoch.0) else { return false; };
-        if seat.issuer_epoch_checked(epoch) { return false; }
-        let bind = async {
-            if self.records.issuer_needs_rebind(&self.cell, db, epoch).await? {
-                control.bind_escrow_issuer_epoch(db, epoch).await?;
-            }
-            Ok::<_, Anomaly>(())
-        };
-        if matches!(tokio::time::timeout(Duration::from_secs(2), bind).await, Ok(Ok(()))) {
-            seat.mark_issuer_epoch_checked(epoch);
-            return false;
-        }
-        true
+        Self { cell, pool, node, me, own, databases, registers, records, residency, ends, fresh }
     }
 
     pub fn me(&self) -> KeyDigest { self.me }
@@ -473,7 +448,6 @@ impl Seats {
         database.read_fresh(self.fresh.of(db)).await?;
         database.open_writer_with_grant(won, grant).await?;
         let seat = Arc::new(Seat::new(database));
-        self.refresh_issuer_epoch(db, &seat).await;
         Ok((seat, opened))
     }
 

@@ -10,7 +10,7 @@
 //! The control listener also offers HTTP/2 to this cell's operators through TLS ALPN.
 //! Client traffic never comes this way: the edge splices it to the node's client front (`front`).
 
-use std::{net::SocketAddr, num::NonZeroU64};
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -123,10 +123,6 @@ pub enum Request {
     /// (`LifecycleActs::handoff`), and answer as an activation does.
     SealHandoff { db_id: DatabaseId, handed: u64, last_writer: [u8; 32] },
     DecideEscrow(crate::admin::EscrowOrder),
-    /// Control reserved a rotation on this departing logical epoch.
-    FenceEscrowIssuer { database: Db, writer_epoch: NonZeroU64 },
-    /// The node observed its own logical Hot seal and asks Control to open the founder term there.
-    BindEscrowIssuerEpoch { database: Db, writer_epoch: NonZeroU64 },
     /// Operator: drain this node, as `SIGTERM` does.
     Drain,
     /// The control process's lifecycle desk: one act on this node's pool, which its `LifecycleActs` runs.
@@ -230,8 +226,7 @@ pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
             && (peer.scope.is_control() || (peer.scope.same_pool(own) && act.follows_pool_writer())),
         Request::Read(_) => !own.is_control() && (peer.scope.is_control() || peer.scope.same_pool(own)),
         Request::FenceRecovery(_) => !own.is_control() && peer.scope.is_control(),
-        Request::FenceEscrowIssuer { .. } | Request::DecideEscrow(_) => own.is_data() && peer.scope.is_control() && peer.scope.cell == own.cell,
-        Request::BindEscrowIssuerEpoch { .. } => own.is_control() && peer.scope.is_data() && peer.scope.cell == own.cell,
+        Request::DecideEscrow(_) => own.is_data() && peer.scope.is_control() && peer.scope.cell == own.cell,
         Request::Move { .. } | Request::Drain | Request::Admin(_) => peer.scope.is_control(),
     }
 }
@@ -636,6 +631,7 @@ pub fn unreachable(addr: &str) -> Anomaly {
 mod tests {
     use super::*;
     use rtdb_value::names::NodeId;
+    use std::num::NonZeroU64;
 
     fn certified(pool: &str) -> Certified {
         Certified {
@@ -796,6 +792,14 @@ mod tests {
             assert!(!admits(&pool_b, &certified("pool-b"), &request), "{request:?}");
             assert!(!admits(&pool_b, &certified("pool-a"), &request), "{request:?}");
             assert!(admits(&pool_b, &certified(CONTROL_POOL), &request), "{request:?}");
+        }
+    }
+
+    #[test]
+    fn retired_issuer_rotation_requests_do_not_decode() {
+        for tag in ["FenceEscrowIssuer", "BindEscrowIssuerEpoch"] {
+            let request = format!(r#"{{"{tag}":{{"database":"00000000-0000-0000-0000-000000000001","writer_epoch":1}}}}"#);
+            assert!(serde_json::from_str::<Request>(&request).is_err());
         }
     }
 

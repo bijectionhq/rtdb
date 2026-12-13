@@ -396,7 +396,7 @@ impl Agent {
                 cell: cell_id.clone(), pool: pool.clone(), node: presence.node().clone(), me: writer_key, own: log.clone(),
                 databases: databases.clone(), registers: registers.clone(), residency: Arc::clone(&tenancies),
                 ends: Arc::new(ServingEnd(me.clone())),
-            }).with_issuer_control(Arc::clone(&route_control)));
+            }));
             let heads = PoolHeads::new(cell_id.clone(), pool.clone(), log.clone(), Arc::clone(&logs.pools), registers.control_records());
             let node_heads = Arc::new(NodeHeads::new(heads, Arc::clone(&seats), Arc::clone(&logs.pools), Arc::clone(&monotonic)));
             let reporter = crate::due_runner::CellDueReporter::new(registers.clone(), pool.clone(), presence.node().as_str());

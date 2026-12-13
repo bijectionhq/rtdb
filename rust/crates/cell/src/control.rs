@@ -6,10 +6,6 @@
 
 mod balancer;
 mod fence_recovery;
-mod issuer_rotation;
-
-pub use issuer_rotation::{RotateEscrowIssuer, EscrowIssuerRotated};
-
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
@@ -1184,12 +1180,6 @@ impl Handler for ControlHandler {
 
     async fn handle(&self, peer: Certified, request: peer::Request, mut stream: rtdb_net::NetStream) {
         let answer = match request {
-            peer::Request::BindEscrowIssuerEpoch { database, writer_epoch } => {
-                match self.plane.observe_issuer_epoch(database, &peer.scope, peer.key, writer_epoch).await {
-                    Ok(()) => Answer::Done,
-                    Err(error) => Answer::refused(&error),
-                }
-            }
             peer::Request::CreatePlaced { order, request } => match boxed_send(self.create_placed(peer, order, request)).await {
                 Ok(outcome) => Answer::Acted(outcome),
                 Err(error) => Answer::refused(&error),

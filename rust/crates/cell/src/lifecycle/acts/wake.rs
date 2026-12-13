@@ -7,7 +7,7 @@
 //! agent starts the serving region (the view, sources and jobs) over the seated writer. A wake whose exact report
 //! fails releases the writer it seated: no writer serves before its report.
 
-use logkeeper_contract::{Head, KeyDigest};
+use logkeeper_contract::KeyDigest;
 use rtdb_store::register::Db;
 use rtdb_value::coord::Lsn;
 use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};
@@ -73,25 +73,6 @@ impl LifecycleActs {
         };
         self.residency.prune_if_released(db);
         Ok(if moved? { Outcome::Redirect { writer: to } } else { Outcome::Done })
-    }
-
-    /// Fences the departing escrow epoch through the ordinary move path and requests a wake where needed.
-    pub(crate) async fn fence_escrow_issuer(&self, seats: &Seats, db: Db, expected_epoch: u64) -> Result<bool> {
-        let tenancy = self.residency.tenancy(db);
-        let _turn = tenancy.lock_turn().await;
-        let current = seats.observe(db).await?.ok_or_else(rtdb_log::no_writer)?;
-        let epoch = current.writer_epoch;
-        if !self.records.issuer_rotation_pending(&self.cell, db, expected_epoch).await? { return Ok(false); }
-        match current.head.value {
-            Head::Hot { .. } if epoch == expected_epoch => {
-                seats.fence_for_move(db).await?;
-                Ok(true)
-            }
-            Head::Cold(_) if epoch >= expected_epoch => Ok(true),
-            Head::Hot { .. } if epoch > expected_epoch => Ok(false),
-            _ => Err(Anomaly::from_code(Kind::Conflict(ConflictKind::WriterEpochStale).code(),
-                "The departing issuer epoch is no longer available for a handoff")),
-        }
     }
 
     /// Releases the writer this node holds of `db`, under the turn: a serving region that could not start leaves

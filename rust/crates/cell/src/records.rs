@@ -34,7 +34,6 @@ pub(crate) mod control_members;
 mod drop;
 mod fork;
 mod founder_authority;
-pub(crate) use founder_authority::{IssuerRotation, RotationProgress};
 mod loss;
 mod names;
 mod quarantine;

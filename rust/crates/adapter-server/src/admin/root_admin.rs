@@ -1,13 +1,12 @@
 //! Tonic gRPC operator transport on admitted mTLS control connections.
 //!
-//! Serves `rtdb.admin.v1` grant root administration, issuer rotation and terminal principal revocation.
+//! Serves `rtdb.admin.v1` grant root administration and terminal principal revocation.
 //! [`OperatorRootAdmin`] opens a channel under a certificate of the cell's control pool.
 //! The same channel serves `rtdb.cell.v1.Cell` cell account reads and edits.
 
 use std::{
     convert::Infallible,
     io,
-    num::NonZeroU64,
     pin::Pin,
     sync::Arc,
     task::{Context, Poll},
@@ -19,7 +18,7 @@ use crate::admin::grant_roots::{self, GrantRootAdmin};
 use crate::protocol::status::{RefusalEffect, internal_status, status_from_anomaly};
 
 use rtdb_adapter_api::admin_paths;
-use rtdb_cell::{control::{ControlPlane, RotateEscrowIssuer}, records::Db};
+use rtdb_cell::control::ControlPlane;
 use rtdb_wire::admin::v1 as proto;
 use tokio::{
     io::{AsyncRead, AsyncWrite, ReadBuf},
@@ -45,43 +44,6 @@ struct RootAdminService {
 }
 
 struct RevokePrincipal(Option<Arc<ControlPlane>>);
-struct RotateIssuer(Option<Arc<ControlPlane>>);
-
-impl UnaryService<proto::RotateEscrowIssuerRequest> for RotateIssuer {
-    type Response = proto::EscrowIssuerRotated;
-    type Future = BoxFuture<Result<Response<Self::Response>, Status>>;
-
-    fn call(&mut self, request: Request<proto::RotateEscrowIssuerRequest>) -> Self::Future {
-        let control = self.0.clone();
-        Box::pin(async move {
-            use rtdb_adapter_api::status::invalid_request_status;
-
-            let control = control.ok_or_else(|| rtdb_grpc::status::unavailable("Cell Control is unavailable"))?;
-            let request = request.into_inner();
-            let database_id = uuid::Uuid::from_slice(&request.database_id).ok().filter(|id| !id.is_nil())
-                .ok_or_else(|| invalid_request_status("An issuer rotation needs a nonzero 16-byte database ID"))?;
-            let new_principal = request.new_principal.as_slice().try_into()
-                .map_err(|_| invalid_request_status("An issuer rotation needs a 32-byte principal"))?;
-            let expected_writer_epoch = NonZeroU64::new(request.expected_writer_epoch)
-                .ok_or_else(|| invalid_request_status("An issuer rotation needs a positive expected writer epoch"))?;
-            let expected_issuer_revision = NonZeroU64::new(request.expected_issuer_revision)
-                .ok_or_else(|| invalid_request_status("An issuer rotation needs a positive expected issuer revision"))?;
-            let expected_entry_revision = NonZeroU64::new(request.expected_entry_revision)
-                .ok_or_else(|| invalid_request_status("An issuer rotation needs a positive expected founder entry revision"))?;
-            if request.retry_key.is_empty() {
-                return Err(invalid_request_status("An issuer rotation needs a retry key"));
-            }
-            let rotated = control.rotate_escrow_issuer(RotateEscrowIssuer {
-                database: Db(database_id), new_principal, expected_writer_epoch,
-                expected_issuer_revision, expected_entry_revision, retry_key: request.retry_key,
-            }).await.map_err(|error| status_from_anomaly(error, RefusalEffect::MayHaveApplied))?;
-            Ok(Response::new(proto::EscrowIssuerRotated {
-                writer_epoch: rotated.writer_epoch.get(), issuer_revision: rotated.issuer_revision.get(),
-            }))
-        })
-    }
-}
-
 impl UnaryService<proto::RevokePrincipalRequest> for RevokePrincipal {
     type Response = proto::PrincipalRevoked;
     type Future = BoxFuture<Result<Response<Self::Response>, Status>>;
@@ -206,13 +168,6 @@ impl Service<http::Request<Body>> for RootAdminService {
                     Ok(grpc.unary(method, req).await)
                 })
             }
-            admin_paths::ROTATE_ESCROW_ISSUER => {
-                let method = RotateIssuer(self.control.clone());
-                Box::pin(async move {
-                    let mut grpc = Grpc::new(ProstCodec::default()).max_decoding_message_size(1024);
-                    Ok(grpc.unary(method, req).await)
-                })
-            }
             _ => Box::pin(async move {
                 let status = rtdb_wire::grpc::anomaly(rtdb_value::error::Anomaly::from_code(
                     rtdb_value::error::Code::new("rtdb.cell-api/unimplemented", rtdb_value::error::Kind::Unsupported(rtdb_value::error::UnsupportedKind::Unsupported)),
@@ -269,12 +224,6 @@ impl OperatorRootAdmin {
     /// The cell's published root set: its version is the one the next edit names plus one.
     pub async fn read(&mut self) -> rtdb_value::error::Result<proto::GrantRootSet> {
         self.client.read_grant_roots(proto::ReadGrantRootsRequest {}).await.map(Response::into_inner).map_err(refusal)
-    }
-
-    pub async fn rotate_escrow_issuer(
-        &mut self, request: proto::RotateEscrowIssuerRequest,
-    ) -> rtdb_value::error::Result<proto::EscrowIssuerRotated> {
-        self.client.rotate_escrow_issuer(request).await.map(Response::into_inner).map_err(refusal)
     }
 
     /// Registers `root_id` under `rule` (JSON) with the ceiling `maximum_scope` (JSON) as the cell's root set `version`.

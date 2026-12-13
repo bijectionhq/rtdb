@@ -108,7 +108,6 @@ pub mod admin_paths {
     pub const REGISTER_GRANT_ROOT: &str = "/rtdb.admin.v1.Admin/RegisterGrantRoot";
     pub const REMOVE_GRANT_ROOT: &str = "/rtdb.admin.v1.Admin/RemoveGrantRoot";
     pub const REVOKE_PRINCIPAL: &str = "/rtdb.admin.v1.Admin/RevokePrincipal";
-    pub const ROTATE_ESCROW_ISSUER: &str = "/rtdb.admin.v1.Admin/RotateEscrowIssuer";
     pub const WIDEN_GRANT_ROOT: &str = "/rtdb.admin.v1.Admin/WidenGrantRoot";
 }
 
@@ -394,7 +393,6 @@ where
     unary!(widen_grant_root, admin_paths::WIDEN_GRANT_ROOT, admin::WidenGrantRootRequest, admin::GrantRootsEdited);
     unary!(remove_grant_root, admin_paths::REMOVE_GRANT_ROOT, admin::RemoveGrantRootRequest, admin::GrantRootsEdited);
     unary!(revoke_principal, admin_paths::REVOKE_PRINCIPAL, admin::RevokePrincipalRequest, admin::PrincipalRevoked);
-    unary!(rotate_escrow_issuer, admin_paths::ROTATE_ESCROW_ISSUER, admin::RotateEscrowIssuerRequest, admin::EscrowIssuerRotated);
 }
 
 #[cfg(test)]
@@ -524,10 +522,9 @@ mod tests {
         client.widen_grant_root(admin::WidenGrantRootRequest::default()).await.unwrap_err();
         client.remove_grant_root(admin::RemoveGrantRootRequest::default()).await.unwrap_err();
         client.revoke_principal(admin::RevokePrincipalRequest::default()).await.unwrap_err();
-        client.rotate_escrow_issuer(admin::RotateEscrowIssuerRequest::default()).await.unwrap_err();
         assert_eq!(*paths.lock().unwrap(), [
             admin_paths::READ_GRANT_ROOTS, admin_paths::REGISTER_GRANT_ROOT, admin_paths::WIDEN_GRANT_ROOT,
-            admin_paths::REMOVE_GRANT_ROOT, admin_paths::REVOKE_PRINCIPAL, admin_paths::ROTATE_ESCROW_ISSUER,
+            admin_paths::REMOVE_GRANT_ROOT, admin_paths::REVOKE_PRINCIPAL,
         ]);
     }
 
@@ -542,7 +539,7 @@ mod tests {
         for path in [
             admin_paths::CREATE_INSTALLATION, admin_paths::DELETE_INSTALLATION, admin_paths::READ_GRANT_ROOTS,
             admin_paths::REGISTER_GRANT_ROOT, admin_paths::REMOVE_GRANT_ROOT, admin_paths::WIDEN_GRANT_ROOT,
-            admin_paths::REVOKE_PRINCIPAL, admin_paths::ROTATE_ESCROW_ISSUER,
+            admin_paths::REVOKE_PRINCIPAL,
         ] {
             assert!(path.starts_with(&format!("/{}/", admin_paths::SERVICE)));
         }

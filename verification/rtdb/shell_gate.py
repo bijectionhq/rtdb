@@ -2802,20 +2802,9 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    def test_escrow_issuer_rotation_checks_the_fence_retry_and_original_predecessor(self):
+    def test_logical_predecessor_and_founder_opening_are_authenticated(self):
         shell = "escrow-issuer-rotation"
         for law, original, mutants in (
-            ("the Control RPC requires positive expectations before calling the rotation",
-             "NonZeroU64::new(request.expected_entry_revision)", ("Some(NonZeroU64::MIN)",)),
-            ("a node fences only the requested logical epoch under its lifecycle turn and the reserved intent",
-             "Head::Hot { .. } if epoch == expected_epoch => {", ("Head::Hot { .. } => {",)),
-            ("the rotation resumes the recorded intent before checking the live epoch and binds after the keeper handoff",
-             "head.epoch_predecessor().ok_or_else(handoff_unavailable)?", ("[0; 32]",)),
-            ("a pending rotation wins over a same-principal rebind and completion shares the signed entry CAS",
-             "Some(order) => EscrowIssuerSuccessor::Rotate { writer_epoch, principal: order.principal },",
-             ("Some(_) => EscrowIssuerSuccessor::Rebind { writer_epoch },",)),
-            ("the next intent archives the complete exact receipt before displacing its slot",
-             "receipts.create(&key, slot).await?", ("CasOutcome::Applied(record.tag.clone())",)),
             ("the head binds its logical predecessor from its keeper seal and retains it across physical rolls",
              "let birth = if roll.is_none() { birth.after_seal(&next.head, epoch) } else { birth };",
              ("let birth = birth.after_seal(&next.head, epoch);",)),
@@ -23883,16 +23872,12 @@ class ShellTests(unittest.TestCase):
     def test_writer_tick_reseals_only_when_needed_and_rechecks_afterward(self):
         guard = "if self.needs_reseal(db) {\n"
         reseal = "            self.reseal(db).await;\n        }\n"
-        retry = ("        let retry_issuer = match serving {\n"
-                 "            Some(seat) => self.seats.refresh_issuer_epoch(db, &seat).await,\n"
-                 "            None => false,\n"
-                 "        };\n")
-        recheck = "        retry_issuer || self.needs_reseal(db)"
+        recheck = "        self.needs_reseal(db)"
         self.check_rejected_replacements(
             "seat-roll", "the writer tick requests reseal when the seat needs it",
-            guard + reseal + retry + recheck,
-            ("if true {\n" + reseal + retry + recheck, guard + "        }\n" + retry + recheck,
-             guard + reseal + retry + "        retry_issuer"),
+            guard + reseal + recheck,
+            ("if true {\n" + reseal + recheck, guard + "        }\n" + recheck,
+             guard + reseal + "        false"),
         )
 
     def test_append_error_schedules_the_writer_tick_even_while_another_use_holds_the_seat(self):

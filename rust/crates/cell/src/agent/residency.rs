@@ -834,11 +834,7 @@ impl Residency {
         if self.needs_reseal(db) {
             self.reseal(db).await;
         }
-        let retry_issuer = match serving {
-            Some(seat) => self.seats.refresh_issuer_epoch(db, &seat).await,
-            None => false,
-        };
-        retry_issuer || self.needs_reseal(db)
+        self.needs_reseal(db)
     }
 
 }

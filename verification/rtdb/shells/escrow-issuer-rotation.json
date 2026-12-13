@@ -2,39 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/adapter-server/src/admin/root_admin.rs"
-      ],
-      "require": {
-        "the Control RPC requires positive expectations before calling the rotation": "(?s)impl UnaryService<proto::RotateEscrowIssuerRequest> for RotateIssuer.*?NonZeroU64::new\\(request.expected_writer_epoch\\).*?NonZeroU64::new\\(request.expected_issuer_revision\\).*?NonZeroU64::new\\(request.expected_entry_revision\\).*?if request.retry_key.is_empty\\(\\).*?control.rotate_escrow_issuer\\(RotateEscrowIssuer \\{.*?admin_paths::ROTATE_ESCROW_ISSUER => \\{.*?RotateIssuer\\(self.control.clone\\(\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/control/issuer_rotation.rs"
-      ],
-      "require": {
-        "the rotation resumes the recorded intent before checking the live epoch and binds after the keeper handoff": "(?s)async fn rotate_escrow_issuer.*?match records.issuer_rotation_progress\\(cell, founder, &order\\).await\\?.*?head.writer_epoch != order.expected_writer_epoch.get\\(\\).*?records.reserve_issuer_rotation\\(cell, founder, &order\\).await\\?.*?RotationProgress::Complete.*?self.dispatch_issuer_handoff\\(&pool, &head, &order\\).await\\?;.*?let \\(_, successor\\) = self.issuer_head\\(order.database\\).await\\?;.*?if successor.writer_epoch <= order.expected_writer_epoch.get\\(\\).*?self.bind_issuer_head\\(founder, order.database, &successor\\).await\\?;.*?async fn bind_issuer_head.*?head.epoch_predecessor\\(\\).ok_or_else\\(handoff_unavailable\\)\\?.*?self.desk.records\\(\\).bind_issuer_epoch"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/lifecycle/acts/wake.rs"
-      ],
-      "require": {
-        "a node fences only the requested logical epoch under its lifecycle turn and the reserved intent": "(?s)fn fence_escrow_issuer.*?let _turn = tenancy.lock_turn\\(\\).await;.*?let epoch = current.writer_epoch;.*?issuer_rotation_pending\\(&self.cell, db, expected_epoch\\).await\\?.*?Head::Hot \\{ \\.\\. \\} if epoch == expected_epoch => \\{\\s*seats.fence_for_move\\(db\\).await\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/records/founder_authority/rotation.rs"
-      ],
-      "require": {
-        "a pending rotation wins over a same-principal rebind and completion shares the signed entry CAS": "(?s)fn bind_issuer_epoch.*?register.cas_update\\(&key, DEFAULT_CAS_BUDGET, \\|signed\\|.*?signed.verify\\(cell, founder\\)\\?.*?order.expected_writer_epoch == departing.writer_epoch\\s*&& order.expected_issuer_revision == departing.revision => Some\\(order\\).*?Some\\(order\\) => EscrowIssuerSuccessor::Rotate \\{ writer_epoch, principal: order.principal \\},\\s*None => EscrowIssuerSuccessor::Rebind \\{ writer_epoch \\}.*?FounderEdit::BindEscrowIssuer \\{ departing, successor, predecessor_end \\}.apply\\(&authority\\)\\?.*?let mut replacement = signed.resign\\(&next, control\\)\\?;.*?replacement.issuer_rotation = Some\\(RotationSlot::Complete.*?Ok\\(Some\\(replacement\\)\\)",
-        "the next intent archives the complete exact receipt before displacing its slot": "(?s)fn reserve_issuer_rotation.*?RotationSlot::Complete \\{ order: previous, \\.\\. \\} = slot.*?self.issuer_rotation_key\\(cell, founder, &previous.retry\\)\\?.*?receipts.create\\(&key, slot\\).await\\?.*?!= Some\\(slot\\).*?issuer_rotation: Some\\(RotationSlot::Pending\\(order.clone\\(\\)\\)\\).*?register.cas\\(&key, Some\\(&record.tag\\), &next\\).await\\?"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/log/src/scoped_head.rs"
       ],
       "require": {

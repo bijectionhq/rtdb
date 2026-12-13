@@ -1,9 +1,5 @@
 //! The signed per-founder authority, outside the replayable database roots.
 
-mod rotation;
-
-pub(crate) use rotation::{IssuerRotation, RotationProgress};
-
 use std::num::NonZeroU64;
 
 use rtdb_identity::NodeIdentity;
@@ -20,8 +16,6 @@ struct SignedFounder {
     control_signature: Vec<u8>,
     control_certificate_chain: Vec<Vec<u8>>,
     signer_spki: Vec<u8>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    issuer_rotation: Option<rotation::RotationSlot>,
 }
 
 impl SignedFounder {
@@ -37,12 +31,7 @@ impl SignedFounder {
             control_certificate_chain: control.chain().iter().map(|der| der.as_ref().to_vec()).collect(),
             signer_spki: signer.spki(),
             canonical_body,
-            issuer_rotation: None,
         })
-    }
-
-    fn resign(&self, value: &FounderAuthority, control: &NodeIdentity) -> Result<Self> {
-        Ok(Self { issuer_rotation: self.issuer_rotation.clone(), ..Self::sign(value, control)? })
     }
 
     fn verify(&self, cell: &Cell, db: Db) -> Result<FounderAuthority> {
@@ -119,7 +108,7 @@ impl ControlRecords {
             }
             let next = edit.apply(&current)?;
             observed = Some(current);
-            next.map(|next| signed.resign(&next, control)).transpose()
+            next.map(|next| SignedFounder::sign(&next, control)).transpose()
         }).await?;
         match outcome {
             UpdateOutcome::Applied(record) | UpdateOutcome::Unchanged(Some(record)) => record.value.verify(cell, db),

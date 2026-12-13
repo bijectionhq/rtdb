@@ -2,7 +2,7 @@
 
 pub mod maintenance;
 
-use std::{num::NonZeroU64, sync::{Arc, atomic::{AtomicU64, Ordering}}, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_writer::{Role, WriterHandle};
@@ -16,27 +16,18 @@ use self::maintenance::DatabaseMaintenance;
 pub struct Seat {
     handle: Arc<DatabaseHandle>,
     writes: Arc<WriterHandle>,
-    issuer_epoch_checked: AtomicU64,
 }
 
 impl Seat {
     pub fn new(writes: WriterHandle) -> Self {
         let writes = Arc::new(writes);
         let handle = Arc::new(DatabaseHandle::open(Arc::clone(&writes)));
-        Self { handle, writes, issuer_epoch_checked: AtomicU64::new(0) }
+        Self { handle, writes }
     }
 
     pub fn handle(&self) -> &Arc<DatabaseHandle> { &self.handle }
 
     pub(crate) fn writer(&self) -> &WriterHandle { &self.writes }
-
-    pub(crate) fn issuer_epoch_checked(&self, epoch: NonZeroU64) -> bool {
-        self.issuer_epoch_checked.load(Ordering::Relaxed) == epoch.get()
-    }
-
-    pub(crate) fn mark_issuer_epoch_checked(&self, epoch: NonZeroU64) {
-        self.issuer_epoch_checked.fetch_max(epoch.get(), Ordering::Relaxed);
-    }
 
     /// Asks the installed writer for a checkpointed Beacon for an admitted owner read.
     pub async fn advance_idle_owner_time(
