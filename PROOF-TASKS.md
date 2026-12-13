@@ -6036,3 +6036,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: installed placed checkpoints record and restore the same trail, anchor page and merge retirement projection at one cut, and never-placed checkpoint bytes are independent of whether the shard codec is installed.
 - maps-to: SHARD-v2 §5.1 §2, R60 P1 §3, HT, and seam decision 17 Q1/G6
 - mutation-controls: skip the anchor page, skip the trail floor at open, and allow the base codec to open the placed section
+
+## Head register H3 replay dispatch
+
+- status: todo
+- files: rust/crates/tx/src/replay.rs, rust/crates/shard/src/multi/replay.rs, rust/crates/shard/src/head_extension.rs
+- obligation: an installed placed runtime derives stream admission from the opening checkpoint and refuses an early Control or Held before the witness and applied position advance.
+- maps-to: SHARD-v2 §2 and §4 X11, R87 HC2, and seam decisions 5 and 10
+- mutation-controls: treat an admitted family as a Prepare and omit the Control predecessor check

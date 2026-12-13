@@ -12,6 +12,8 @@
 -- It prunes a composed merge from the checkpoint only after the retiring Stream has folded.
 -- Recording a dedicated-turn checkpoint emits the same base register bytes with either installed head codec.
 -- A base-only head codec refuses a placed checkpoint as an unreadable schema.
+-- Home replay uses retained placement to select multiplexed coordinates and admit Control.
+-- Catalog admission alone does not permit Control or Held before the durable Prepare.
 -- Existing proofs of the shard laws live under the Lean namespace RTDB.Multi until they are renamed to RTDB.Shard.
 
 use "./history.allium" as history

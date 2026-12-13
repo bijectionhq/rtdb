@@ -15890,9 +15890,9 @@ class ShellTests(unittest.TestCase):
     def test_control_stream_reader_laws(self):
         for shell, law, original, replacement in (
             ("control-only-after-prepare", "replay refuses Control when the predecessor placement fold is absent",
-             "if control && !prefix.home_prepared() {", "if false {"),
+             "if control && !home_prepared(prefix) {", "if false {"),
             ("control-only-after-prepare", "replay reads preparation from the placement fold including the opening checkpoint",
-             "!self.transactions.head().meta.shard_placement().is_absent()", "self.records.iter().any(|record| matches!(record, Record::Shard(ShardRecord::Prepare { .. })))"),
+             "!prefix.transactions.head().meta.shard_placement().is_absent()", "prefix.records.iter().any(|record| matches!(record, Record::Shard(ShardRecord::Prepare { .. })))"),
             ("control-only-after-prepare", "home resume refuses Control when the predecessor placement fold is absent",
              "if meta.shard_placement().is_absent() {", "if false {"),
             ("control-only-after-prepare", "placement Control requires non-absent predecessor placement",

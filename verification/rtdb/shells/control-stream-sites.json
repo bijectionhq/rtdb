@@ -21,7 +21,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "Control addresses increase independently and only Control folds case by case": "if\\s*self\\.control\\.last\\(\\)\\.is_some_and\\(\\|\\(_,\\s*previous\\)\\|\\s*address\\s*<=\\s*\\*previous\\)\\s*\\{[\\s\\S]*?self\\.control\\.push\\(\\(lsn,\\s*address\\)\\);[\\s\\S]*?if\\s*let\\s*Some\\(record\\)\\s*=\\s*control_record\\s*\\{[\\s\\S]*?placed_replay\\.expect\\(\"authorised control entry\"\\)\\.fold_control\\(self, record, frame_version\\)\\?;"
+        "Control addresses increase independently and only Control folds case by case": "if\\s*self\\.control\\.last\\(\\)\\.is_some_and\\(\\|\\(_,\\s*previous\\)\\|\\s*address\\s*<=\\s*\\*previous\\)\\s*\\{[\\s\\S]*?self\\.control\\.push\\(\\(lsn,\\s*address\\)\\);[\\s\\S]*?if entry\\.coordinates\\.stream == FrameStream::Control \\{[\\s\\S]*?placed_replay\\.expect\\(\"authorised control entry\"\\)\\.fold_control\\(self, &entry\\.record, frame_version\\)\\?;"
       }
     },
     {

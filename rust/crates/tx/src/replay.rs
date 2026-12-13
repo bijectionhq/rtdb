@@ -176,6 +176,7 @@ pub struct Committed {
     pub transactions: TransactState,
     frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
     placed_replay: Option<&'static dyn PlacedReplay>,
+    head_extension: Option<&'static dyn rtdb_fold_persisted::HeadExtension>,
     readable_schemas: SchemaInventory,
     prepared_census: Option<(Version, rtdb_fold_persisted::census::CensusFold)>,
     /// The buffers the reads a record derives its index entries from are prefetched through
@@ -243,8 +244,11 @@ impl PendingCut {
 
 
 /// A single-owner publication records its history readers, including the durable lane hold, at this root.
-fn root_reader_pin(head: &rtdb_fold_persisted::head::HeadState, root: &RootPublish) -> Option<Timestamp> {
-    let lease = head.meta.shard_placement().is_absent().then_some(root.reader_lease_floor);
+fn root_reader_pin(
+    head: &rtdb_fold_persisted::head::HeadState, root: &RootPublish,
+    codec: Option<&dyn rtdb_fold_persisted::HeadExtension>,
+) -> Option<Timestamp> {
+    let lease = codec.is_none_or(|codec| codec.carries_reader_lease(&head.meta)).then_some(root.reader_lease_floor);
     head.meta.oldest_pin().into_iter().chain(lease).min()
 }
 
@@ -283,10 +287,17 @@ impl Committed {
             .into_iter().flatten().min().unwrap_or(Timestamp::MIN)
     }
 
+    fn checkpoint_image(
+        &self, catalog: &rtdb_fold_persisted::catalog::BoundedCatalog, head: &DbHead,
+    ) -> Result<rtdb_fold_persisted::catalog::BoundedCatalog> {
+        catalog.with_head_image_with(head, self.head_extension.map(|codec| (codec, &self.readable_schemas)))
+    }
+
     /// Whether the head's catalog is still the newest root's, with that root's own publication folded.
     pub fn names_newest_root(&self) -> Result<bool> {
         let (Some((_, newest)), Some(root)) = (&self.root_publishes, &self.root_catalog) else { return Ok(false) };
-        Ok(root.top_digest()? == newest.root_publish.root && self.transactions.head().image()?.is_unchanged_since(root))
+        let head = self.transactions.head();
+        Ok(root.top_digest()? == newest.root_publish.root && self.checkpoint_image(head.catalog(), &head.meta)?.is_unchanged_since(root))
     }
 
     /// Certify an unchanged complete prefix without moving it into replay.
@@ -325,6 +336,7 @@ impl Committed {
                 .with_adapter_receipt_retention(receipt_retention),
             frame_facts: &rtdb_history::frame_facts::AlignedFacts,
             placed_replay: None,
+            head_extension: catalogs.head_extension,
             readable_schemas: catalogs.schemas()?,
             prepared_census: None,
             buffers,
@@ -378,11 +390,13 @@ impl Committed {
                 let mut state = Self::over(head, catalogs, receipt_retention, next(root.through)?, Some(root_published)).await?;
                 // As `open` folds the `RootPublish` it opened from.
                 let head = state.transactions.head().clone();
-                let catalog = Arc::new(head.catalog().with_published(root.root_publish.t_through, head.meta.readable_window(), root_reader_pin(&head, &root.root_publish)));
+                let catalog = Arc::new(head.catalog().with_published(root.root_publish.t_through, head.meta.readable_window(), root_reader_pin(&head, &root.root_publish, state.head_extension)));
                 state.transactions.rebase(head.with_catalog(catalog))?;
                 state.require_depth(cold)?;
                 state.opened_before_publish = true;
-                state.read_sharded_if_placed();
+                if state.head_extension.is_some_and(|codec| codec.reads_multiplexed_home(state.transactions.head())) {
+                    state.read_sharded();
+                }
                 Ok(state)
             }
             ColdRoot::Fork(fork) => {
@@ -596,7 +610,9 @@ impl Committed {
         // Home's log of a database of shards reads with its versions from its headers, whatever shard count the node is
         // configured with: its root lists the other shards' roots, or it retains a record only shards write
         // (SHARD-v1 §8). A log of one stream reads as it always did.
-        state.read_sharded_if_placed();
+        if state.head_extension.is_some_and(|codec| codec.reads_multiplexed_home(state.transactions.head())) {
+            state.read_sharded();
+        }
         if state.transactions.head().meta.placed()
             && let Some(replay) = placed_replay
             && !state.sharded
@@ -607,7 +623,7 @@ impl Committed {
         if let Some(root) = &state.root {
             // The opened root's own `RootPublish` is rooted, so it is folded here, as the writer folded it on applying it.
             let head = state.transactions.head().clone();
-            let catalog = Arc::new(head.catalog().with_published(root.root_publish.t_through, head.meta.readable_window(), root_reader_pin(&head, &root.root_publish)));
+            let catalog = Arc::new(head.catalog().with_published(root.root_publish.t_through, head.meta.readable_window(), root_reader_pin(&head, &root.root_publish, state.head_extension)));
             state.transactions.rebase(head.with_catalog(catalog)).map_err(|error| ReplayError::failed(error, None))?;
         }
         if state.root.is_none() && forked.is_some() {
@@ -1008,10 +1024,6 @@ impl Committed {
         Ok(version)
     }
 
-    pub fn home_prepared(&self) -> bool {
-        !self.transactions.head().meta.shard_placement().is_absent()
-    }
-
     pub async fn apply(&mut self, lsn: Lsn, entry: Entry<Record>, charge: u64) -> Result<Option<Receipt>> {
         self.apply_with_version(lsn, entry, charge, None, Self::read_stream).await
     }
@@ -1045,10 +1057,9 @@ impl Committed {
             self.readable_schemas.require_reads(admission)?;
         }
         let placed_replay = self.placed_replay_for(&entry)?;
-        let control_record = match placed_replay {
-            Some(replay) => replay.admit(self, lsn, &entry)?,
-            None => None,
-        };
+        if let Some(replay) = placed_replay {
+            replay.admit(self, lsn, &entry)?;
+        }
         let frame_version = resolve_version(self, lsn, &entry)?;
         for folded in &entry.witnessed {
             let witness = folded.interval();
@@ -1059,10 +1070,10 @@ impl Committed {
             // and home's log holds home's frames alone, so home folds only its own log's, as the single writer does.
             self.transactions.fold_control(|meta| Ok(meta.witnessed(Timestamp(witness.lo))))?;
         }
-        if let Some(record) = control_record {
+        if entry.coordinates.stream == FrameStream::Control {
             let covered = self.root.as_ref().is_some_and(|root| lsn.0 <= root.root_publish.through.0);
             if !covered {
-                placed_replay.expect("authorised control entry").fold_control(self, record, frame_version)?;
+                placed_replay.expect("authorised control entry").fold_control(self, &entry.record, frame_version)?;
             }
             self.advance(lsn, entry.epoch, entry.record, entry.sections, charge);
             return Ok(None);
@@ -1250,14 +1261,15 @@ impl Committed {
                         // from it reads.
                         let (mut image, window) = match (self.root_catalog.as_ref().filter(|_| republished), &cut) {
                             (Some(root), _) if self.names_newest_root()? => {
-                                let meta = root.head_image()?.ok_or_else(|| invalid("The re-published root records no head"))?;
+                                let meta = root.head_image_with(self.head_extension, &self.readable_schemas)?
+                                    .ok_or_else(|| invalid("The re-published root records no head"))?;
                                 ((**root).clone(), meta.readable_window())
                             }
                             (Some(_), _) => return Err(invalid("The re-published root is not the applied catalog")),
                             (None, cut) => {
                                 let head = self.transactions.head();
                                 let meta = cut.as_ref().map_or(head.meta.as_ref(), |cut| cut.meta.as_ref());
-                                (head.catalog().with_head_image(meta)?, meta.readable_window())
+                                (self.checkpoint_image(head.catalog(), meta)?, meta.readable_window())
                             }
                         };
                         // An image naming a sketch page the root does not name as it does has no digest, and differs.
@@ -1296,7 +1308,7 @@ impl Committed {
                         if root_publish.reader_lease_floor > unpinned.read_floor() {
                             return Err(invalid("The published reader lease floor exceeds the history floor"));
                         }
-                        let catalog = image.with_fold(floor).with_published(root_publish.t_through, window, root_reader_pin(&head, &root_publish));
+                        let catalog = image.with_fold(floor).with_published(root_publish.t_through, window, root_reader_pin(&head, &root_publish, self.head_extension));
                         self.transactions.rebase(head.with_catalog(Arc::new(catalog)))?;
                         self.root_catalog = Some(image);
                         self.root_publishes = Some(match self.root_publishes.take() {

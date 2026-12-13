@@ -64,7 +64,7 @@
         "rust/crates/shard/src/multi/replay.rs"
       ],
       "require": {
-        "outside a multiplexed log a cross-shard record is refused before the frame's stream is read and its witness folds": "if\\s*let\\s*Record::Shard\\(record\\)\\s*=\\s*&entry\\.record\\s*&&\\s*!matches!\\(record,\\s*ShardRecord::Place\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Adopted\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*&&\\s*!\\(prefix\\.sharded\\(\\)\\s*&&\\s*\\(cross_shard\\(record\\)\\s*\\|\\|\\s*stage_2\\(record\\)\\s*\\|\\|\\s*\\(control\\s*&&\\s*record\\.is_control_entry\\(\\)\\)\\)\\)\\s*\\{\\s*return\\s*Err\\(record\\.unsupported\\(\\)\\);\\s*\\}\\s*Ok\\(control_record\\)"
+        "outside a multiplexed log a cross-shard record is refused before the frame's stream is read and its witness folds": "if\\s*let\\s*Record::Shard\\(record\\)\\s*=\\s*&entry\\.record\\s*&&\\s*!matches!\\(record,\\s*ShardRecord::Place\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Adopted\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*&&\\s*!\\(prefix\\.sharded\\(\\)\\s*&&\\s*\\(cross_shard\\(record\\)\\s*\\|\\|\\s*stage_2\\(record\\)\\s*\\|\\|\\s*\\(control\\s*&&\\s*record\\.is_control_entry\\(\\)\\)\\)\\)\\s*\\{\\s*return\\s*Err\\(record\\.unsupported\\(\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)"
       }
     },
     {

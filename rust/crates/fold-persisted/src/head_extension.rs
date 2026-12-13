@@ -20,6 +20,12 @@ pub trait HeadExtension: Send + Sync {
         Entry::new(head.base_checkpoint_sections()?)
     }
 
+    /// Whether a retained Home log reads frame coordinates from more than its aligned stream.
+    fn reads_multiplexed_home(&self, _head: &crate::head::HeadState) -> bool { false }
+
+    /// Whether the root carries the aligned writer's reader lease floor.
+    fn carries_reader_lease(&self, _head: &DbHead) -> bool { true }
+
     fn checkpoint_anchors(&self, _head: &DbHead) -> Result<AnchorTable> {
         Ok(AnchorTable::default())
     }

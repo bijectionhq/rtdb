@@ -5,15 +5,15 @@
         "rust/crates/shard/src/multi/replay.rs"
       ],
       "require": {
-        "replay refuses Control when the predecessor placement fold is absent": "if\\s*control\\s*&&\\s*!prefix\\.home_prepared\\(\\)\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(rtdb_log::errors::LOG_CORRUPTED,"
+        "replay refuses Control when the predecessor placement fold is absent": "if\\s*control\\s*&&\\s*!home_prepared\\(prefix\\)\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(rtdb_log::errors::LOG_CORRUPTED,"
       }
     },
     {
       "paths": [
-        "rust/crates/tx/src/replay.rs"
+        "rust/crates/shard/src/multi/replay.rs"
       ],
       "require": {
-        "replay reads preparation from the placement fold including the opening checkpoint": "fn\\s+home_prepared\\(&self\\)\\s*->\\s*bool\\s*\\{\\s*!self\\.transactions\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.is_absent\\(\\)\\s*\\}"
+        "replay reads preparation from the placement fold including the opening checkpoint": "fn\\s+home_prepared\\(prefix: &Committed\\)\\s*->\\s*bool\\s*\\{\\s*!prefix\\.transactions\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.is_absent\\(\\)\\s*\\}"
       }
     },
     {

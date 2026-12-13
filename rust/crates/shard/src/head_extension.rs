@@ -34,6 +34,14 @@ impl HeadExtension for PlacedHead {
         Entry::new(sections)
     }
 
+    fn reads_multiplexed_home(&self, head: &rtdb_fold_persisted::head::HeadState) -> bool {
+        !head.catalog().shard_roots().is_empty() || head.meta.shard_placement().own_streams().next().is_some()
+    }
+
+    fn carries_reader_lease(&self, head: &DbHead) -> bool {
+        head.shard_placement().is_absent()
+    }
+
     fn checkpoint_anchors(&self, head: &DbHead) -> Result<AnchorTable> {
         head.checkpoint_anchors()
     }

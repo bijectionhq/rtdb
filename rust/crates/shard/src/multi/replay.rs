@@ -43,28 +43,28 @@ impl PlacedReplay for HomeReplay {
         // A frame only home's log of a database of shards holds turns an aligned home replay so before anything of it is
         // read ahead or applied ([`Committed::begin_sharded`]).
         let control = entry.coordinates.stream == FrameStream::Control;
-        if !prefix.sharded() && only_shards_hold(entry) && (!control || prefix.home_prepared()) {
+        if !prefix.sharded() && only_shards_hold(entry) && (!control || home_prepared(prefix)) {
             prefix.begin_sharded()?;
         }
         Ok(())
     }
 
-    fn admit<'a>(&self, prefix: &Committed, lsn: Lsn, entry: &'a Entry<Record>) -> TxResult<Option<&'a ShardRecord>> {
+    fn admit(&self, prefix: &Committed, lsn: Lsn, entry: &Entry<Record>) -> TxResult<()> {
         let control = entry.coordinates.stream == FrameStream::Control;
-        if control && !prefix.home_prepared() {
+        if control && !home_prepared(prefix) {
             return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "A Control frame precedes the first durable Prepare"));
         }
-        let control_record = match &entry.record {
-            Record::Shard(record) if control && record.is_control_entry() => Some(record),
+        match &entry.record {
+            Record::Shard(record) if control && record.is_control_entry() => {},
             _ if control => return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "Control requires a placement-control record")),
             Record::Shard(ShardRecord::Lease { .. } | ShardRecord::Mark { tenure_from: Some(_), .. } | ShardRecord::FenceIntent { .. }
                 | ShardRecord::LossBatch { .. } | ShardRecord::LossOwnerDecided { .. }) => {
                 return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "A Lease, explicit Mark tenure, fence intent or loss batch record requires Control"));
             }
-            _ => None,
-        };
+            _ => {},
+        }
         if let Record::Shard(ShardRecord::Held { v, .. }) = &entry.record
-            && (!prefix.home_prepared() || entry.coordinates.version(lsn)?.0 >= *v)
+            && (!home_prepared(prefix) || entry.coordinates.version(lsn)?.0 >= *v)
         {
             return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "A Held follows Prepare and precedes its Xact version"));
         }
@@ -78,7 +78,7 @@ impl PlacedReplay for HomeReplay {
         {
             return Err(record.unsupported());
         }
-        Ok(control_record)
+        Ok(())
     }
 
     async fn compose_adopted(&self, prefix: &mut Committed, lsn: Lsn, entry: &Entry<Record>) -> TxResult<()> {
@@ -114,7 +114,10 @@ impl PlacedReplay for HomeReplay {
         Ok(())
     }
 
-    fn fold_control(&self, prefix: &mut Committed, record: &ShardRecord, version: Version) -> TxResult<()> {
+    fn fold_control(&self, prefix: &mut Committed, record: &Record, version: Version) -> TxResult<()> {
+        let Record::Shard(record) = record else {
+            return Err(invalid("Control requires a placement-control record"));
+        };
         prefix.transactions.fold_control(|meta| meta.fold_shard_control(record, version.0))
     }
 
@@ -232,6 +235,10 @@ impl PlacedReplay for HomeReplay {
 
 fn invalid(message: &str) -> Anomaly {
     Anomaly::from_code(rtdb_tx::errors::MULTI_REPLAY, message)
+}
+
+fn home_prepared(prefix: &Committed) -> bool {
+    !prefix.transactions.head().meta.shard_placement().is_absent()
 }
 
 /// Whether `record` is one of the cross-shard protocol's (SHARD-v2 §4), which only a multi-stream database holds.
@@ -365,6 +372,27 @@ mod tests {
 
         let repeated = state.apply(Lsn(5), lease(5, 1), 0).await.err().unwrap();
         assert_eq!(repeated.code, rtdb_tx::errors::STREAM_REGRESSED);
+    }
+
+    #[tokio::test]
+    async fn catalog_selection_alone_cannot_fold_control_before_prepare() {
+        let database = Uuid::from_u128(42);
+        let catalogs = test_catalogs();
+        let head = placed_head(database, &catalogs);
+        let mut state = Committed::over(head, &catalogs, std::time::Duration::from_secs(60), Lsn(3), None)
+            .await.unwrap().with_placed_replay(Some(&HomeReplay));
+        let lease = Entry {
+            record: Record::Shard(ShardRecord::Lease {
+                lease_v: 12, lease_t: 90, lease_r: 10, issued: vec![], home_epoch: 7, tenure_from: Some(3),
+            }),
+            epoch: WriterEpoch(7), fork: None, sections: Default::default(), witnessed: Vec::new(),
+            coordinates: FrameCoordinates { stream: FrameStream::Control, offset: 2, ordinal: 0 },
+        };
+        state.make_resident(Lsn(3), &lease).await.unwrap();
+        assert_eq!(state.apply(Lsn(3), lease, 0).await.unwrap_err().code, rtdb_log::errors::LOG_CORRUPTED);
+        assert_eq!(state.head, Lsn(2));
+        assert!(!state.sharded());
+        assert!(state.control_tail().is_none());
     }
 
     #[tokio::test]

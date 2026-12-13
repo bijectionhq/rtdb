@@ -1,8 +1,7 @@
 //! Multiplexed replay admission and retained placement coordinates.
 
 use logkeeper_contract::Lsn;
-use rtdb_format::log_record::{ContinuingRecord as Record, shard::ShardRecord};
-use rtdb_history::frame_header::FrameStream;
+use rtdb_format::log_record::ContinuingRecord as Record;
 use rtdb_log::segment_log::Entry;
 use rtdb_value::{coord::Version, error::Result};
 
@@ -15,16 +14,6 @@ impl Committed {
     /// and every frame stays at the stream's one offset.
     pub fn read_sharded(&mut self) {
         self.sharded = true;
-    }
-
-    /// Reads the log as home's log of a database of shards when the state it opened from is one (SHARD-v1 §8): its root
-    /// lists other shards' roots, or its placement map names a shard's own database. A root of one stream leaves the
-    /// replay aligned, as it always was.
-    pub fn read_sharded_if_placed(&mut self) {
-        let head = self.transactions.head();
-        if !head.catalog().shard_roots().is_empty() || head.meta.shard_placement().own_streams().next().is_some() {
-            self.read_sharded();
-        }
     }
 
     /// Turns an aligned home replay into one of a database of shards, at the first frame only such a log holds
@@ -54,9 +43,9 @@ pub trait PlacedReplay: Send + Sync {
     fn receipt_replay(&self) -> &'static dyn crate::transact::ReceiptReplay;
     fn only_placed(&self, entry: &Entry<Record>) -> bool;
     fn begin(&self, prefix: &mut Committed, entry: &Entry<Record>) -> Result<()>;
-    fn admit<'a>(&self, prefix: &Committed, lsn: Lsn, entry: &'a Entry<Record>) -> Result<Option<&'a ShardRecord>>;
+    fn admit(&self, prefix: &Committed, lsn: Lsn, entry: &Entry<Record>) -> Result<()>;
     async fn compose_adopted(&self, prefix: &mut Committed, lsn: Lsn, entry: &Entry<Record>) -> Result<()>;
     async fn prepare_share(&self, prefix: &mut Committed, lsn: Lsn, entry: &Entry<Record>) -> Result<()>;
-    fn fold_control(&self, prefix: &mut Committed, record: &ShardRecord, version: Version) -> Result<()>;
+    fn fold_control(&self, prefix: &mut Committed, record: &Record, version: Version) -> Result<()>;
     async fn fold(&self, prefix: &mut Committed, record: &Record, frame_version: Version) -> Result<Option<Receipt>>;
 }
