@@ -27,14 +27,6 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact.rs"
-      ],
-      "require": {
-        "a router change is known by its receipt namespace, so every owner folds its own copy of the receipt (SHARD-v2 R57 §3)": "pub fn is_router_change\\(&self\\) -> bool \\{ self\\.receipt_namespace == Some\\(crate::typed::routers::router_namespace\\(\\)\\) \\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/due_runner/node_executor.rs"
       ],
       "require": {

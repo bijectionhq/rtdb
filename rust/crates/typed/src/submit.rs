@@ -923,10 +923,6 @@ impl Submit {
         self.all_ops().any(|op| matches!(op, Mutation::RaiseGenerationFloor { .. }))
     }
 
-    pub fn has_owner_counter_effects(&self) -> bool {
-        self.all_ops().any(|op| matches!(op, Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_)))
-    }
-
     pub fn owner_counter_settlement(&self) -> Option<&crate::owner_counter::Settlement> {
         match (self.ops.as_slice(), &self.alternative) {
             ([Mutation::SettleOwnerCounter(settlement)], None) => Some(settlement),

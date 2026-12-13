@@ -7,8 +7,7 @@
       "require": {
         "R123 the Xact author writes a cover only as an optional framed owner share section": "if let Some\\(stamp\\) = record\\.metadata\\.custody_edep\\.take\\(\\) \\{\\s*sections\\.push\\(Framed::encode\\(&stamp\\)\\?\\.into_untyped\\(\\)\\);\\s*\\}",
         "R123 the holder and coordinator pair the authenticated cover section before folding": "tx\\.metadata\\.custody_edep = entry\\.decode_section::<CustodyEdep>\\(\\)\\?;",
-        "R123 the owner applies its share stamp when its transaction folds": "if let Some\\(stamp\\) = &self\\.custody_edep \\{\\s*head = head\\.with_custody_edep\\(stamp\\)\\?;\\s*\\}",
-        "R123 each share retains a cover only for its own writes or erase": "(?s)self\\.custody_edep\\s+=\\s+source\\.custody_edep\\.filter\\(\\|_\\|\\s+writes_edep\\(effects\\)\\);"
+        "R123 the owner applies its share stamp when its transaction folds": "if let Some\\(stamp\\) = &self\\.custody_edep \\{\\s*head = head\\.with_custody_edep\\(stamp\\)\\?;\\s*\\}"
       }
     },
     {

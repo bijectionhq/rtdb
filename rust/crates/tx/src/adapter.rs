@@ -86,27 +86,5 @@ pub(crate) fn submission_key(principal: &Digest, key: &[u8], publication_manifes
     }
 }
 
-/// Adapt a keeper-witnessed sample to the shared passive judge.
-pub fn judge_witnessed(
-    view: &impl rtdb_typed::submit::Predecessor,
-    visibility: &rtdb_value::labels::DecisionVisibility,
-    principal: Digest,
-    submit: &Submit,
-    witnessed: &rtdb_log::Witnessed,
-) -> Result<rtdb_typed::judge::Resolution, Refusal> {
-    use crate::time::{self, SystemTime};
-
-    let observed = witnessed.upper();
-    rtdb_typed::judge::SubmitJudge::judge_at(view, visibility, principal, submit, observed, fingerprint, |previous| {
-        let previous = previous
-            .map(|micros| SystemTime::from_persisted(Timestamp(micros)))
-            .transpose()
-            .map_err(|_| Refusal::ClockExhausted)?;
-        time::assign(previous, witnessed)
-            .map(SystemTime::into_persisted)
-            .map_err(|_| Refusal::ClockExhausted)
-    })
-}
-
 #[cfg(test)]
 mod tests;

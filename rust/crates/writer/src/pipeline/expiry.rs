@@ -26,11 +26,6 @@ use super::WriterCore;
 pub type ArmingClock = Arc<dyn Fn() -> i64 + Send + Sync>;
 
 impl WriterCore {
-    /// The arming clock of the shards this writer runs: this node's wall.
-    pub fn arming_clock(&self) -> ArmingClock {
-        let wall = Arc::clone(&self.options.wall);
-        Arc::new(move || wall.now().as_micros())
-    }
 }
 
 /// Delay before retrying a failed seek/append or checking a keeper clock behind the local wall clock.

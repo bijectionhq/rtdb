@@ -2,18 +2,10 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold-persisted/src/head.rs"
-      ],
-      "require": {
-        "only the owner-local block relation is excluded from both catalog and snapshot (R87 \u00a72.7.3)": "let table = bound::bound_blocks_table\\(\\)\\.table\\.table_ref\\(\\);\\s+let catalog = self\\.catalog\\(\\)\\.without_split_table\\(&table\\);\\s+let snapshot = self\\.snapshot\\(\\)\\.without_split_table\\(&table\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/fold-persisted/src/snapshot/snapshot.rs"
       ],
       "require": {
-        "the split image drops the owner-local block relation from all row views (R87 \u00a72.7.3)": "visible\\.trie_catalog = Arc::new\\(visible\\.trie_catalog\\.without_split_table\\(table\\)\\);\\s+visible\\.durable = Arc::new\\(visible\\.durable\\.without_split_table\\(table\\)\\);\\s+visible\\.layered\\.remove\\(table\\);"
+        "the split image drops the owner-local block relation from all row views (R87 §2.7.3)": "visible\\.trie_catalog = Arc::new\\(visible\\.trie_catalog\\.without_split_table\\(table\\)\\);\\s+visible\\.durable = Arc::new\\(visible\\.durable\\.without_split_table\\(table\\)\\);\\s+visible\\.layered\\.remove\\(table\\);"
       }
     }
   ]

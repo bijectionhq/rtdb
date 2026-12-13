@@ -221,11 +221,6 @@ impl DbHead {
         Ok(next)
     }
 
-    /// Folds an ordinary merge's final giver register at its durable Adopted.
-    pub fn with_merge_custody_edep(&self, at: Version, dependency: Option<u64>) -> Result<Self> {
-        self.with_edep_at(at, dependency)
-    }
-
     /// Joins a lifecycle stamp at its first new version, after inheriting or rewinding the owner.
     pub fn with_edep_at(&self, at: Version, stamp: Option<u64>) -> Result<Self> {
         let Some(stamp) = stamp else { return Ok(self.clone()) };
@@ -267,17 +262,6 @@ impl DbHead {
         let increases = Arc::make_mut(&mut next.index_mut().custody_edep.0);
         increases.last_mut().expect("the unwritten birth has a dependency").1 = joined;
         Ok(next)
-    }
-
-    /// The registered source images of a composed birth each contribute their value at the certified cut.
-    pub fn with_inherited_custody_edep<'a>(
-        &self, cut: Version, owners: impl IntoIterator<Item = &'a IndexHead>,
-    ) -> Result<Self> {
-        let stamps = owners.into_iter().filter_map(|owner| owner.edep_at(cut));
-        let inherited = stamps.max();
-        let mut next = self.clone();
-        next.index_mut().custody_edep = CustodyEdepHistory::default();
-        next.with_edep_at(cut, inherited)
     }
 
     /// Copies the giver's as-of-Place register to a newly split owner.

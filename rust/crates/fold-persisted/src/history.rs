@@ -943,29 +943,11 @@ impl Head<HostRegisters> {
         Ok(self)
     }
 
-    /// Folds the base parts of one frame at `cut`.
-    pub fn fold_frame(
-        &self, cut: Cut, system_time: Option<Timestamp>, witness: Option<Timestamp>, entry: &Entry, record: &Record,
-        inventory: &SchemaInventory,
-    ) -> Result<Self> {
-        match record {
-            Record::Beacon => self.fold(cut, system_time, witness, entry, inventory),
-            Record::Reservation(record) => self.fold(cut, system_time, witness, entry, inventory)?.fold_reservation(record),
-            Record::Extension(_) => Err(rtdb_format::log_record::extension_unsupported()),
-        }
-    }
-
     /// Folds the durable reservation event without changing the cut or placement.
     pub fn fold_reservation(&self, record: &ReservationRecord) -> Result<Self> {
         let mut next = self.clone();
         next.rest.1.fold(record)?;
         Ok(next)
-    }
-
-    /// Fences the base reservation journal through the runtime's durable issuance bound (SHARD-v2 R60 §3).
-    pub fn fence_reservations(mut self, restore: crate::HeadRestore, issued_floor: u64) -> Self {
-        self.rest.1.fence(restore.marker.0, restore.cap.0, Some(restore.cap_time.0), issued_floor);
-        self
     }
 
 

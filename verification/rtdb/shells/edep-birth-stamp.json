@@ -18,14 +18,6 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/custody_edep.rs"
-      ],
-      "require": {
-        "R123 a composed birth selects every source at the certified cut": "let\\s*stamps\\s*=\\s*owners\\.into_iter\\(\\)\\.filter_map\\(\\|owner\\|\\s*owner\\.edep_at\\(cut\\)\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/fold-persisted/src/durable_roots.rs"
       ],
       "require": {

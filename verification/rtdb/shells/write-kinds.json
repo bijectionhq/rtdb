@@ -2,14 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/pipeline/suspension.rs"
-      ],
-      "require": {
-        "a serving grant names home's writer epoch, is admitted by the register, and is refused once the witnessed upper bound reaches its expiry": "async fn require_ordered_grant\\([\\s\\S]*?require_scope_for\\(&seat\\.log\\.db, home_epoch, epoch, kind\\)\\s*\\}\\);\\s*admitted\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*if self\\.keeper_time\\(\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?\\.upper\\(\\) >= expiry \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::WORKLOAD_GRANT,\\s*\"[^\"]*\"\\)\\.with_prior_use_unknown\\(\\)\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/transact/decide.rs"
       ],
       "require": {

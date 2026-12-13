@@ -306,13 +306,6 @@ impl Residency {
     pub fn cover_failures(&self) -> u64 { self.cover_failures.load(Ordering::Relaxed) }
     pub fn held_databases(&self) -> Vec<DatabaseId> { self.holdings.lock().held.keys().copied().collect() }
 
-    /// Marks the database `db_id` in use for an operation, if this node writes it.
-    /// A database storage's adapter handoff withdrew ([`handed_off`]) is not held: the request goes on to activation,
-    /// which redirects it. A database held only for a transient erase while suspended answers `rtdb/suspended`.
-    pub fn use_holding(&self, db_id: DatabaseId) -> Result<Option<InUse>> {
-        self.use_holding_for(db_id, WakeKind::Demand)
-    }
-
     pub(super) fn use_holding_for(&self, db_id: DatabaseId, kind: WakeKind) -> Result<Option<InUse>> {
         let Some(entered) = self.holdings.lock().enter(db_id, kind) else { return Ok(None) };
         Ok(Some(InUse { residency: self.me.clone(), db_id, attachment: entered? }))

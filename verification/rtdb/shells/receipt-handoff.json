@@ -5,8 +5,7 @@
         "rust/crates/tx/src/transact.rs"
       ],
       "require": {
-        "a transaction's anchor is its request's, else Home": "pub\\s+fn\\s+anchor\\(&self\\)\\s*->\\s*Place\\s*\\{\\s*self\\.request\\.as_ref\\(\\)\\.map_or\\(Place::Home,\\s*CanonicalRequest::anchor\\)\\s*\\}",
-        "a later mark never clears an earlier one": "pub\\s+fn\\s+with_receipt_elsewhere\\(mut\\s+self,\\s*elsewhere:\\s*bool\\)\\s*->\\s*Self\\s*\\{\\s*self\\.receipt_elsewhere\\s*=\\s*self\\.receipt_elsewhere\\s*\\|\\|\\s*elsewhere;"
+        "a transaction's anchor is its request's, else Home": "pub\\s+fn\\s+anchor\\(&self\\)\\s*->\\s*Place\\s*\\{\\s*self\\.request\\.as_ref\\(\\)\\.map_or\\(Place::Home,\\s*CanonicalRequest::anchor\\)\\s*\\}"
       }
     },
     {

@@ -21,22 +21,9 @@ pub const EXPIRY_SWEEP: Code = Code::new("rtdb.writer/expiry-sweep", Kind::Fault
 /// A read of a fork family member that has not yet resolved an erase by unit its family's root issued, and has no
 /// writer to resolve it: retried once its writer resolves.
 pub const FAMILY_ERASE_UNRESOLVED: Code = Code::new("rtdb.multi/family-erase-unresolved", Kind::Busy(BusyKind::Busy));
-/// A shard that has not applied the erase whose kept-total confirmation it owes (SHARD-v2 ix-guard, R28): retryable, and
-/// the purge waits for it.
-pub const KEPT_TOTAL_UNCONFIRMED: Code = Code::new("rtdb.shard/kept-total-unconfirmed", Kind::Busy(BusyKind::Busy));
-/// An erase by unit whose shard databases have not all fenced their writes and flush against its committed family mask
-/// (SHARD-v2 R52, R53): retryable, and the purge of their storage waits for it.
-pub const OWNER_FENCE_PENDING: Code = Code::new("rtdb.shard/owner-fence-pending", Kind::Busy(BusyKind::Busy));
 pub const FENCED: Code = Code::new(rtdb_value::error::ADAPTER_FENCED, Kind::Conflict(ConflictKind::Fenced));
 pub const STAGING_ROOT_MOVED: Code = Code::new("rtdb.writer/staging-root-moved", Kind::Conflict(ConflictKind::PublicationMoved));
-/// A lease-bearing Stage or renewal whose owner's append was granted at or past the lease's cutoff (SHARD-v2 R37, R71): the lease it
-/// extends, or the one it installs, lapsed on the keepers' witnessed time before the owner ordered the edit. The part is not
-/// staged, or its lease not extended; the same kind as a root that moved, so a caller that repeats on one repeats on both.
-pub const STAGE_LEASE_LAPSED: Code = Code::new("rtdb.writer/stage-lease-lapsed", Kind::Conflict(ConflictKind::PublicationMoved));
 pub const STAGING_EXHAUSTED: Code = Code::new("rtdb.writer/staging-exhausted", Kind::Busy(BusyKind::StagingExhausted));
-/// A history floor raise that a shard did not acknowledge folding within the detection interval (SHARD-v2 A13, §7): the
-/// raise is logged and gating, and a repeat finishes it once the shard folded it or its successor did.
-pub const FLOOR_UNACKED: Code = Code::new("rtdb.shard/floor-unacked", Kind::Busy(BusyKind::Busy));
 pub const FLOOR_PAST_HEAD: Code = Code::new("rtdb.multi/floor-past-head", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FLUSH: Code = Code::new("rtdb/flush", Kind::Fault(FaultKind::Internal));
 pub const FLUSH_CHAIN: Code = Code::new("rtdb/flush-chain", Kind::Fault(FaultKind::Internal));
@@ -82,8 +69,6 @@ pub const RESTORE_CUT_SEAL: Code = Code::new("rtdb/restore-cut-seal", Kind::Faul
 pub const RESTORE_EVIDENCE: Code = Code::new("rtdb/restore-evidence", Kind::Fault(FaultKind::Internal));
 pub const RESTORE_HEAD_MOVED: Code = Code::new("rtdb/restore-head-moved", Kind::Conflict(ConflictKind::Conflict));
 pub const RESTORE_UNFLUSHED: Code = Code::new("rtdb/restore-unflushed", Kind::Busy(BusyKind::Busy));
-/// A loss successor's inherited root that this storage domain cannot re-purge (SHARD-v2 R60 RE5(b)): it serves nothing.
-pub const REPURGE_UNAVAILABLE: Code = Code::new("rtdb/repurge-unavailable", Kind::Busy(BusyKind::Busy));
 pub const RESTORE_UNROOTED: Code = Code::new("rtdb/restore-unrooted", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const RETAINED_ROOT: Code = Code::new("rtdb/retained-root", Kind::Busy(BusyKind::Busy));
 pub const ROOT_COVERS_UNFLUSHED: Code = Code::new("rtdb/root-covers-unflushed", Kind::Fault(FaultKind::Internal));

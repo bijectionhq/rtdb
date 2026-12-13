@@ -136,16 +136,6 @@ impl super::WriterCore {
         Ok(FencesEnrolled { incarnation, open, tags })
     }
 
-    pub(super) fn start_fence_open(&mut self) {
-        let head = &self.durable_transactions().head().meta;
-        let incarnation = head.fence_incarnation();
-        let namespaces = enrollment_namespaces(head);
-        self.seat.fence_open = FenceOpen { incarnation: Some(incarnation), ..FenceOpen::default() };
-        for (namespace, ledgers) in namespaces {
-            self.start_fence_open_namespace(incarnation, namespace, ledgers);
-        }
-    }
-
     fn start_fence_open_namespace(
         &mut self, incarnation: FenceIncarnation, namespace: FenceNamespace, ledgers: Vec<(DatabaseId, Option<FenceIssuer>)>,
     ) {

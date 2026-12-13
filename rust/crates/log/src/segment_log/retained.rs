@@ -19,15 +19,6 @@ pub enum RetainedEnd {
 }
 
 impl SegmentLog {
-    /// Reads the retained prefix through the selected end before the caller chooses a root.
-    /// A trim that overtakes the read restarts it from the new floor.
-    pub async fn read_retained<T>(&self, end: Lsn, decode: impl Fn(Lsn, &[u8]) -> Result<T>) -> Result<(Lsn, Vec<Retained<T>>)> {
-        let (floor, decoded, through) = self.read_retained_prefix(end, decode).await?;
-        match through {
-            RetainedEnd::Complete => Ok((floor, decoded)),
-            RetainedEnd::Extension { at, kind } => Err(segment_log_error(SegmentLogError::Extension { at, kind })),
-        }
-    }
 
     pub async fn read_retained_prefix<T>(
         &self, end: Lsn, decode: impl Fn(Lsn, &[u8]) -> Result<T>,

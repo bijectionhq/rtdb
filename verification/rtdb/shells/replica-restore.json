@@ -31,14 +31,6 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/head.rs"
-      ],
-      "require": {
-        "a shard that never wrote or is at or below the cap restores only its global replica, keeping rows and cut; else in place at its own last batch at or below the position": "if\\s*cut\\.basis\\.position\\(\\)\\s*<=\\s*restore\\.position\\s*\\{\\s*let\\s*meta\\s*=\\s*Arc::new\\(self\\.meta\\.restored_global_replica\\(restore\\)\\?\\);\\s*return\\s*Ok\\(self\\.clone\\(\\)\\.with_meta\\(meta\\)\\);\\s*\\}\\s*let\\s*position\\s*=\\s*restore\\.position\\.min\\(cut\\.basis\\.position\\(\\)\\);\\s*self\\.restored\\(RestoreRecord\\s*\\{\\s*position,\\s*\\.\\.restore\\s*\\}\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {

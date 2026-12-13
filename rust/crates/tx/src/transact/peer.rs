@@ -44,21 +44,6 @@ fn invalid() -> Anomaly {
     Anomaly::from_code(crate::errors::FORWARDED_TRANSACTION, "The forwarded transaction is not a peer encoding")
 }
 
-/// A decided receipt on the peer stream uses the transaction family's receipt encoding.
-pub fn encode_receipt(receipt: &Receipt) -> Result<Vec<u8>> {
-    Ok(outcome::with_extension(receipt, outcome::receipt(receipt)?.encode_to_vec()))
-}
-
-pub fn decode_receipt(bytes: &[u8], facts: &dyn RecordFacts) -> Result<Receipt> {
-    let (extension, bytes) = outcome::split_extension(bytes, facts)?;
-    let mut receipt = outcome::receipt_of(Some(crate::family::decode(bytes)?))?;
-    if let Some(extension) = &extension {
-        facts.validate_receipt_extension(extension, receipt.basis.position())?;
-    }
-    receipt.extension = extension;
-    Ok(receipt)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

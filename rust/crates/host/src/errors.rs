@@ -15,8 +15,6 @@ pub(crate) const CONNECTION_TASK: Code = Code::new("rtdb.health/connection-task"
 pub(crate) const INSTALLATION_ADMIN_PRINCIPAL: Code = Code::new("rtdb/installation-admin-principal", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub(crate) const DISK_CACHE: Code = Code::new("rtdb.server/disk-cache", Kind::Unavailable(UnavailableKind::Unavailable));
 pub(crate) const EXPORT_SIZE: Code = Code::new("rtdb.metrics/export-size", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)));
-/// A shard peer's claim failed: its certificate does not name a role that may make it, or the ring does not seat it.
-pub(crate) const SHARD_FRONT_FORBIDDEN: Code = Code::new("rtdb.host/shard-front-forbidden", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 /// A read follower was asked for a write or a change feed, which stay on the database's writer.
 pub(crate) const FOLLOWER_READS_ONLY: Code = Code::new("rtdb.host/follower-reads-only", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub(crate) const FORMAT: Code = Code::new("rtdb.logging/format", Kind::Incorrect(IncorrectKind::Invalid));

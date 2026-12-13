@@ -2,10 +2,10 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold-persisted/src/head.rs"
+        "rust/crates/fold-persisted/src/history/restore.rs"
       ],
       "require": {
-        "CUT-T restore judges the folded head's cut and passes the restore cap through": "pub fn restored_shard\\(&self, restore: RestoreRecord\\) -> Result<Self> \\{\\s*let cut = self\\.cut\\(\\);\\s*if cut\\.basis\\.position\\(\\) <= restore\\.position \\{[\\s\\S]*?let position = restore\\.position\\.min\\(cut\\.basis\\.position\\(\\)\\);\\s*self\\.restored\\(RestoreRecord \\{ position, \\.\\.restore \\}\\)"
+        "CUT-T in-place restore keeps the content cut's time and version in lineage": "pub fn restored\\(&self, restore: RestoreRecord\\) -> Result<Self> \\{[\\s\\S]*?let \\(cap, position, at\\) = \\(restore\\.cap, restore\\.position, restore\\.at\\);[\\s\\S]*?\\|\\| \\(cap, position\\) >= \\(head\\.system_time, head\\.basis\\.position\\(\\)\\)[\\s\\S]*?index\\.lineage\\.restore\\(restore\\)\\?"
       }
     },
     {
@@ -13,7 +13,7 @@
         "rust/crates/fold-persisted/src/history/restore.rs"
       ],
       "require": {
-        "CUT-T in-place restore keeps the content cut's time and version in lineage": "pub fn restored\\(&self, restore: RestoreRecord\\) -> Result<Self> \\{[\\s\\S]*?let \\(cap, position, at\\) = \\(restore\\.cap, restore\\.position, restore\\.at\\);[\\s\\S]*?\\|\\| \\(cap, position\\) >= \\(head\\.system_time, head\\.basis\\.position\\(\\)\\)[\\s\\S]*?index\\.lineage\\.restore\\(restore\\)\\?"
+        "CUT-T restore judges the folded head's cut and passes the restore cap through": "let head = self\\.index\\.cut;\\s*let \\(cap, position, at\\) = \\(restore\\.cap, restore\\.position, restore\\.at\\);\\s*if at <= head\\.basis\\.position\\(\\) \\|\\| position > head\\.basis\\.position\\(\\)\\s*\\|\\| \\(cap, position\\) >= \\(head\\.system_time, head\\.basis\\.position\\(\\)\\)[\\s\\S]*?index\\.lineage\\.restore\\(restore\\)\\?;"
       }
     }
   ]

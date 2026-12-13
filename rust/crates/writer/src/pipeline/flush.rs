@@ -823,18 +823,6 @@ pub async fn history_floor_in_force(log: &rtdb_log::DatabaseLog) -> Result<u64> 
     Ok(rtdb_log::restorable_floor::RestorableFloor::from_head(&observed.head).map_err(rtdb_log::log_error)?.position)
 }
 
-/// Raises the restorable floor on `log`'s head to `floor`, whose frame lies at `at` in `log` (monotone: a floor at or below
-/// the one in force changes nothing) and returns whether it rose. The head annex is raised before any prefix below it can be
-/// retired.
-pub async fn raise_log_floor(
-    log: &rtdb_log::DatabaseLog, floor: rtdb_log::restorable_floor::RestorableFloor, at: Lsn,
-) -> Result<bool> {
-    let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
-    let before = rtdb_log::restorable_floor::RestorableFloor::from_head(&observed.head).map_err(rtdb_log::log_error)?.position;
-    log.raise_restorable_floor(observed, floor, at).await.map_err(rtdb_log::write_error)?;
-    Ok(before < floor.position)
-}
-
 impl FlushRead<'_> {
     pub(super) async fn advance_history_floor(&self, writer_epoch: AppendAuthority) -> Result<Versioned<Head>> {
         let head = self.database.state().transactions.head();
@@ -861,27 +849,6 @@ impl FlushRead<'_> {
         Ok(head)
     }
 
-    /// Raises home's own database's restorable floor to `floor`, a floor a history floor raise computed over the
-    /// shards' version line (SHARD-v2 R1 at N > 1): the checks of [`Self::advance_restorable_floor`] without its
-    /// projection from the window. Returns whether it rose.
-    pub async fn raise_restorable_floor_to(
-        &self, writer_epoch: AppendAuthority, floor: rtdb_log::restorable_floor::RestorableFloor,
-    ) -> Result<bool> {
-        let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
-        let log = &seat.log;
-        let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
-        if !matches!(&observed.head.value, Head::Hot { segment, .. } if *segment == seat.segment().id)
-            || (log.scoped_heads.is_some() && observed.writer_epoch != writer_epoch.epoch.0)
-        {
-            return Err(no_writer());
-        }
-        let before = rtdb_log::restorable_floor::RestorableFloor::from_head(&observed.head).map_err(rtdb_log::log_error)?.position;
-        let at = self.database.state().floor_lsn(rtdb_value::coord::Version(floor.position))?;
-        let head = log.raise_restorable_floor(observed, floor, at).await.map_err(rtdb_log::write_error)?;
-        self.database.raised_restorable_floor(&head);
-        Ok(before < floor.position)
-    }
-
     /// Collects this database (`Collection::collect`): the files and root objects its roots retired that nothing
     /// current in its lineage still reaches.
     pub(super) async fn collect(&self) -> Result<()> {
@@ -900,9 +867,6 @@ impl FlushRead<'_> {
             tracing::warn!(database = %self.database.options.database, code = %error.code.name, "Could not collect the database");
         }
     }
-
-    #[cfg(feature = "test-support")]
-    pub async fn fixture_collect(&self) -> Result<()> { self.collect().await }
 
     /// The newest masking position the log holds, which bounds the last masking position at or below any root.
     pub(super) async fn last_masking(&self) -> Result<Lsn> {
@@ -1061,19 +1025,6 @@ impl FlushRead<'_> {
 }
 
 impl FlushRead<'_> {
-    /// Where the next root's chain starts, as [`Self::chain_at`] starts it: the newest root's chain and the log position
-    /// after the record it covers, or the database's seed at the start of a log never trimmed or of a fork child's.
-    /// `None` once the log was trimmed with no published root. Home's shard flush links from here (SHARD-v1 §8).
-    pub fn chain_from(&self) -> Option<(Digest, Lsn)> {
-        let state = self.database.state();
-        match state.root_publishes.as_ref() {
-            Some((_, newest)) => next(Lsn(newest.root_publish.through.0)).ok().map(|from| (newest.root_publish.chain, from)),
-            None if state.log_floor == Lsn(1) || state.forked.is_some() => {
-                Some((chain_seed(rtdb_fold_persisted::catalog::database_id(self.database.options.database)), state.log_floor))
-            }
-            None => None,
-        }
-    }
 
     /// Links the retained frames between the newest root and the cut the next root covers.
     pub(super) async fn chain_at(&self, through: Version) -> Result<Digest> {

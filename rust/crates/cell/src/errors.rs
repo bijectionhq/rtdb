@@ -38,7 +38,6 @@ pub const FORK_DISPOSITION_MOVED: Code = Code::new("rtdb.multi/fork-disposition-
 pub const FORK_EVIDENCE: Code = Code::new("rtdb.multi/fork-evidence", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FORK_NEVER_ADMITTED: Code = Code::new("rtdb.multi/fork-never-admitted", Kind::Conflict(ConflictKind::ForkNeverAdmitted));
 pub const FORK_RETRY_TIME: Code = Code::new("rtdb.multi/fork-retry-time", Kind::Incorrect(IncorrectKind::Invalid));
-pub const SHARD_TOPOLOGY: Code = Code::new("rtdb.multi/shard-topology", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FRAME_SIZE: Code = Code::new("rtdb.peer/frame-size", Kind::Incorrect(IncorrectKind::Invalid));
 pub const GENESIS_DATABASE_CONFLICT: Code = Code::new("rtdb.cell/genesis-database-conflict", Kind::Conflict(ConflictKind::Conflict));
 pub const GRANT_ROOTS: Code = Code::new("rtdb.directory/grant-roots", Kind::Incorrect(IncorrectKind::Invalid));
@@ -189,8 +188,6 @@ pub const FOLLOWER_DRAINING: Code = Code::new("rtdb.edge/follower-draining", Kin
 pub const NOT_CONTROL: Code = Code::new("rtdb.edge/not-control", Kind::Unsupported(UnsupportedKind::Unsupported));
 /// A shard peer asked a node that holds no home of a database of more than one shard.
 pub const SHARD_PORT: Code = Code::new("rtdb.edge/shard-port", Kind::Unsupported(UnsupportedKind::Unsupported));
-pub const SHARD_FORWARD: Code = Code::new("rtdb.cell/shard-forward", Kind::Incorrect(IncorrectKind::Invalid));
-pub const SHARD_SEAT_UNAVAILABLE: Code = Code::new("rtdb.cell/shard-seat-unavailable", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const TAKEOVER_POOL: Code = Code::new("rtdb.edge/takeover-pool", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 
 pub const WORKER_UNREACHABLE: Code =

@@ -275,9 +275,6 @@ impl SpeculativeHead {
         self.update_staged_meta(|meta| Ok(Arc::new(meta.witnessed(lo))))
     }
 
-    /// The durable state, as a shard writer that ended hands it back for disposal (SHARD-v1 §8 step 4).
-    pub fn into_durable(self) -> TransactState { self.durable }
-
     /// The metadata the next decision resolves over: the last staged decision's while writes are in flight,
     /// or the durable head's while nothing is staged.
     pub fn meta(&self) -> &DbHead {

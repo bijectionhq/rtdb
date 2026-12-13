@@ -202,13 +202,6 @@ pub struct AdapterSubmission {
 }
 
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StagedUnitFoldSet {
-    pub units: std::collections::BTreeSet<rtdb_value::unit_digest::UnitDigest>,
-    /// Absent on a part from before decision fold sets were persisted.
-    pub decision_fold_set: Option<rtdb_fold_persisted::history::StagedFoldSet>,
-}
-
 /// What the owners of a placed database judged of one witnessed guard at the decision's ordered predecessor: the first
 /// version that changed what the witness read, or that it cannot be judged there (SHARD-v2 R43).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -511,25 +504,6 @@ impl GuardedWrite {
         self
     }
 
-    pub fn span_waiter(&self) -> Option<[u8; 32]> {
-        self.adapter.as_ref().and_then(|submission| {
-            matches!(submission.span, Some(Span::Requested)).then_some(submission.principal)
-        })
-    }
-
-    pub fn admit_span(&mut self, grant: SpanGrant) {
-        if let Some(submission) = &mut self.adapter {
-            debug_assert_eq!(submission.principal, grant.principal);
-            submission.span = Some(Span::Admitted(grant.ticket));
-        }
-    }
-
-    pub fn span_grant(&self) -> Option<SpanGrant> {
-        let submission = self.adapter.as_ref()?;
-        let Some(Span::Admitted(ticket)) = submission.span else { return None };
-        Some(SpanGrant { principal: submission.principal, ticket })
-    }
-
     /// The transaction an adapter submission by `principal` resolves as, under its principal-scoped receipt key.
     pub fn adapter(principal: [u8; 32], submit: rtdb_typed::submit::Submit) -> Self {
         Self::adapter_admitted(principal, submit, rtdb_value::labels::DecisionVisibility::unrestricted())
@@ -683,44 +657,6 @@ impl GuardedWrite {
     ) -> Self {
         if let Some(adapter) = &mut self.adapter {
             open_adapter_guards(adapter, database, keys, answers, None).await;
-        }
-        self
-    }
-
-    /// The ordered reader opens the seals for each guard round of this request.
-    pub fn with_guard_opening(
-        mut self, database: uuid::Uuid, keys: Arc<dyn rtdb_keys::tokens::TokenKeyRing>, answers: Arc<dyn AnswerHolds>,
-    ) -> Self {
-        if let Some(adapter) = &mut self.adapter {
-            adapter.guard_opening = Some(GuardOpening { database, keys, answers });
-        }
-        self
-    }
-
-    pub async fn open_guard_round(&mut self, round: GuardRound) {
-        if let Some(adapter) = &mut self.adapter
-            && let Some(opening) = adapter.guard_opening.clone()
-        {
-            open_adapter_guards(adapter, opening.database, opening.keys.as_ref(), opening.answers.as_ref(), Some(round)).await;
-        }
-    }
-
-    /// The authenticated witness for this seal, if it opened.
-    pub fn opened_witness(&self, sealed: &[u8]) -> Option<&rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>> {
-        match self.adapter.as_ref()?.witnesses.get(sealed)?.as_ref().ok()? {
-            OpenedWitness::Derived(witness) => Some(witness),
-            OpenedWitness::ReactionLayout(_) => None,
-        }
-    }
-
-    /// Records the owners' selection of the indexed guard `predicate` at basis `since`, which the decision takes in place of
-    /// selecting at its own head (SHARD-v2 R43).
-    pub fn with_owner_indexed_guard(
-        mut self, predicate: rtdb_typed::filter::Predicate, since: Option<rtdb_value::coord::Version>,
-        selection: std::result::Result<rtdb_typed::submit::IndexedGuardSelection, rtdb_typed::submit::IndexedGuardError>,
-    ) -> Self {
-        if let Some(adapter) = &mut self.adapter {
-            adapter.owner_indexed_guards.insert((predicate, since), selection);
         }
         self
     }
@@ -1293,11 +1229,6 @@ impl ResolvedTransact {
 
     pub fn canonical_request(&self) -> Option<&CanonicalRequest> { self.request.as_ref() }
 
-    /// The denial is a terminal typed receipt and needs its owner's receipt share even when it has no row effects.
-    pub fn is_recorded_total_bound_refusal(&self) -> bool {
-        recorded_total_bound_refusal(&self.receipt)
-    }
-
     /// The place its receipt row is anchored at: the one its request named, else `Home`.
     pub fn anchor(&self) -> Place { self.request.as_ref().map_or(Place::Home, CanonicalRequest::anchor) }
 
@@ -1332,29 +1263,6 @@ impl ResolvedTransact {
 
 
 
-    /// One owner's share of a publication settled across the owners of a database of shards (SHARD-v2 R37, R57 §7): its
-    /// metadata settles `edit`, that owner's own staging-root edit, or nothing where the owner holds no part of it.
-    pub fn with_owner_staging(mut self, edit: Option<rtdb_fold_persisted::history::StagingRootEdit>) -> Self {
-        self.metadata.set_staging(edit);
-        self
-    }
-
-    /// The deciding owner alone retains the counter effects of the whole decision.
-    pub fn retain_owner_counter_edit(mut self, owner: u32) -> Self {
-        if self.metadata.owner_counter_edit().is_some_and(|edit| edit.tenure.owner != owner) {
-            self.metadata.set_owner_counter_edit(None);
-        }
-        self
-    }
-
-    /// Marks whether this transaction's receipt row lies outside the applying shard:
-    /// used when folding a cross-shard share whose effects its coordinator already split
-    /// for the participant, so only the shard owning the anchor writes the receipt row.
-    pub fn with_receipt_elsewhere(mut self, elsewhere: bool) -> Self {
-        self.receipt_elsewhere = self.receipt_elsewhere || elsewhere;
-        self
-    }
-
     /// Whether this resolved branch carries an R114 definition, drop or named global edit.
     pub fn carries_r114_global(&self) -> bool {
         !self.metadata.defines().is_empty() || self.metadata.sets_globals()
@@ -1367,12 +1275,6 @@ impl ResolvedTransact {
             Effect::Place { table, placement } => Some((table.clone(), placement.clone())),
             _ => None,
         }).collect()
-    }
-
-    /// This record applied by a shard that must not arm the deadlines of `foreign`, rows it does not own.
-    pub fn with_foreign_deadlines(mut self, foreign: BTreeSet<rtdb_history::row_deadline::RowAddress>) -> Self {
-        self.foreign_deadlines = foreign;
-        self
     }
 
 
@@ -1414,10 +1316,6 @@ impl ResolvedTransact {
     }
 
     pub fn erases(&self) -> bool { self.effects.iter().any(Effect::is_erase) }
-
-    /// Whether it is a router generation's change or calibration (SHARD-v2 ix-routers): a router is per (table, place, owner),
-    /// so every owner that folds it holds its own copy of its rows and of its receipt (R57 §3).
-    pub fn is_router_change(&self) -> bool { self.receipt_namespace == Some(crate::typed::routers::router_namespace()) }
 
     /// The exact protection generations purged by the committed arm, to publish with its family closure.
     pub fn purged_generations(&self) -> Result<rtdb_value::unit_digest::PurgedGenerations> {

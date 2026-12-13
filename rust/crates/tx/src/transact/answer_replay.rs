@@ -58,11 +58,6 @@ impl AnswerReplays {
         Self { memory: Arc::clone(memory), reads: Mutex::default(), arm: None }
     }
 
-    /// Placed decisions let their ordered reader load a selected arm's owner evidence.
-    pub fn across_owners(memory: &Arc<MemoryBudget>) -> Self {
-        Self { arm: Some(Mutex::new(ArmRead::Selecting)), ..Self::new(memory) }
-    }
-
     pub(super) fn require_arm(&self, branch: Branch) -> Result<()> {
         let Some(arm) = &self.arm else { return Ok(()) };
         let mut arm = arm.lock().expect("decision arm read");
@@ -74,19 +69,6 @@ impl AnswerReplays {
                 return Err(super::frame::order_error("The selected arm changed at the ordered predecessor")),
         }
         Err(super::db_writer::need_reads())
-    }
-
-    pub fn requested_arm(&self) -> Option<Branch> {
-        match *self.arm.as_ref()?.lock().expect("decision arm read") {
-            ArmRead::Requested(branch) => Some(branch),
-            ArmRead::Selecting | ArmRead::Loaded(_) => None,
-        }
-    }
-
-    pub fn arm_loaded(&self, branch: Branch) {
-        let mut arm = self.arm.as_ref().expect("ordered arm read").lock().expect("decision arm read");
-        assert!(matches!(*arm, ArmRead::Requested(requested) if requested == branch));
-        *arm = ArmRead::Loaded(branch);
     }
 
     pub(super) fn request(&self, key: &(Vec<u8>, Digest), replay: impl FnOnce() -> Observation) -> Result<bool> {

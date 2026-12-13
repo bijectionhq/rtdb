@@ -286,14 +286,6 @@
       "require": {
         "conversion seeks from each exclusive window of surviving history (R74)": "(?s)pub fn newest_reaction_cursor.*?let windows = lane\\.windows\\(\\)\\.map\\(\\|\\(range, after\\)\\| \\(range, after\\.unconsumed\\(\\)\\)\\);\\s*self\\.index\\(\\)\\.newest_keyed_lane_row_address\\(table, place, key, windows, at\\).*?self\\.check_not_undone\\(version\\.0\\)\\?;"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
-      ],
-      "require": {
-        "first Place checks the count and settles superseded wakes before transferring custody (R74)": "(?s)pub async fn prepare_placed_reaction_layouts.*?index\\.require_placed_reaction_layouts\\(roots, None\\)\\.await\\?;.*?index\\.superseded_reaction_slots\\(roots, &entry, limit\\)\\.await\\?;.*?index\\.stage_reaction_conversion\\(next, &firing, at, DueTarget::Unsharded,.*?reporter\\.arm_row_deadline\\(log\\.database\\(\\), &RowDeadlineDue::from\\(due\\)\\)\\.await\\?;.*?log\\.compare_row_deadline_roots\\(observed\\.head, next\\)\\.await.*?reporter\\.row_deadlines_ended\\(log\\.database\\(\\), &ended\\)\\.await\\?;"
-      }
     }
   ]
 }

@@ -7,14 +7,6 @@
       "require": {
         "the Tx arm applies the record at the frame's own version unless the opened root holds it": "if\\s*!self\\.rooted\\(frame_version\\)\\s*\\{\\s*receipt\\s*=\\s*self\\.transactions\\.apply_prefetched\\(&self\\.buffers, frame_version\\.0,\\s*record\\)\\.await\\?;\\s*\\}"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/errors.rs"
-      ],
-      "require": {
-        "SHARD_FRAME_STALE is declared rtdb/shard-frame-stale with kind Kind::Fault(FaultKind::Internal)": "pub\\s+const\\s+SHARD_FRAME_STALE:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb/shard\\-frame\\-stale\",\\s*Kind::Fault\\(FaultKind::Internal\\),?\\s*\\);"
-      }
     }
   ]
 }

@@ -27,14 +27,6 @@
       "require": {
         "stored receipt reads verify a retained opening through the installed facts": "if let Some\\(extension\\) = &extension \\{\\s*facts\\.validate_receipt_extension\\(extension, receipt\\.basis\\.position\\(\\)\\)\\?;\\s*\\}\\s*receipt\\.extension = extension;"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact/peer.rs"
-      ],
-      "require": {
-        "forwarded receipt reads verify a retained opening through the installed facts": "if let Some\\(extension\\) = &extension \\{\\s*facts\\.validate_receipt_extension\\(extension, receipt\\.basis\\.position\\(\\)\\)\\?;\\s*\\}\\s*receipt\\.extension = extension;"
-      }
     }
   ]
 }

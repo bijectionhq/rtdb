@@ -388,31 +388,10 @@ impl UnitScopes {
 
     pub fn markers(&self) -> &BTreeSet<([u8; 32], Place)> { &self.markers }
 
-    /// Path R requires both the positive premise and a marker at the carrier place.
-    pub fn binding_at(&self, point: &BindingPoint, carrier: Place) -> Option<BoundUnit> {
-        let unit = *self.binding_premises.by_point.get(point)?;
-        self.is_marked(&unit.anchor().digest().0, carrier).then_some(unit)
-    }
-
     pub fn binding_premises(&self) -> &BindingPremises { &self.binding_premises }
-
-    pub fn record_binding(&mut self, point: BindingPoint, unit: BoundUnit, carrier: Place) -> bool {
-        self.is_marked(&unit.anchor().digest().0, carrier) && self.binding_premises.insert(point, unit)
-    }
 
     pub fn erase_binding(&mut self, digest: &[u8; 32]) {
         self.binding_premises.remove(digest);
-    }
-
-    /// Once the owner set of a registered place changes, its prior premises must be carried or rejudged.
-    pub fn displace_binding_premises(&mut self, ranges: &[(u64, u128)]) {
-        if self.binding_premises.is_empty() || ranges.is_empty() { return; }
-        for (digest, place) in &self.markers {
-            let Place::At(prefix) = place else { continue; };
-            if meets_place(*prefix, ranges) {
-                self.binding_premises.remove(digest);
-            }
-        }
     }
 
     /// The anchor of `unit` with `change` folded ([`UnitAnchor::folded`]); a unit with no row starts from an empty one.
@@ -432,10 +411,6 @@ impl UnitScopes {
 
     /// The scoped grants home's log recorded whose entries home still owes, by version.
     pub fn grants(&self) -> &BTreeMap<u64, ScopedGrantEntry> { &self.grants }
-
-    pub fn set_home_grants(&mut self, home: &Self) {
-        self.grants.clone_from(&home.grants);
-    }
 
     /// Folds home's `ScopedGrant` at `v`: the grant is owed, and every grant at or below `marked` is forgotten, since its
     /// entry is written and the masking mark passed it.

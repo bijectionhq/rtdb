@@ -119,39 +119,3 @@ pub(crate) fn definition_delete(head: &HeadState, effect: &Effect) -> Option<u32
         _ => None,
     }
 }
-
-/// The rows a range read of `sys.bounds` or `sys.bound_blocks` (`table`) holds, each row's newest put, as the shard that holds them
-/// reads its own: the blocks a handoff, a restore or a fork folds, and the parents a fork's child finds (SHARD-v2 R59).
-pub fn stored_bound_rows(table: &TableDef, rows: &[Vec<StoredEvent>]) -> Result<Vec<Row>> {
-    let defined = Defined::fresh(table.clone());
-    rows.iter().filter_map(|history| history.first()).filter_map(|event| match &event.operation {
-        StoredOperation::Put(cells) => Some((event, cells)),
-        _ => None,
-    }).map(|(event, cells)| {
-        let Some(Stored::Binary(key)) = cells.get(ID) else {
-            return Err(Anomaly::from_code(crate::errors::STORED_ROW, format!("A row of {} has no binary _id", table.table)));
-        };
-        super::cells::row(&defined, key, event.valid_time, cells)
-    }).collect()
-}
-
-/// The owners the parent rows `parents` list (a block or an ask) that `live` does not name, each with the ids of the bounds that list
-/// it, ascending (SHARD-v2 R59): a fork's child or a declared loss inherits the rows of owners that do not exist there, and whoever
-/// opens over them folds each into its own, by one system `Xact` per owner, before it admits a write. `live` is the owners the
-/// opening still has: home alone while the database is unplaced, home and the shards its placement names above.
-pub fn absent_owners(parents: &[Row], live: impl Fn(u64) -> bool) -> BTreeMap<u64, Vec<[u8; 32]>> {
-    let mut absent: BTreeMap<u64, Vec<[u8; 32]>> = BTreeMap::new();
-    for row in parents {
-        let (Some(key), Some(parent)) = (read_parent_key(row), read_parent(row)) else { continue };
-        for owner in parent.owners().chain(parent.asked.iter().copied()) {
-            if !live(owner) {
-                absent.entry(owner).or_default().push(key.id());
-            }
-        }
-    }
-    for bounds in absent.values_mut() {
-        bounds.sort();
-        bounds.dedup();
-    }
-    absent
-}

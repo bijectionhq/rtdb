@@ -805,25 +805,6 @@ fn bring_forward_range(
 
 fn miss() -> Anomaly { Anomaly::from_code(crate::errors::READ_SET_MISS, "The resolve read a key its read set does not hold") }
 
-/// Locates retained placed identities in the ordered range of this retry key.
-pub async fn stored_receipt_anchors(
-    head: &impl ReadBasis, storage: &Arc<BufferPool>, namespace: Option<[u8; 32]>, key: &[u8],
-    at: Cut, admission: &mut Admission,
-) -> Result<BTreeSet<rtdb_value::id::Place>> {
-    let table = receipts_table();
-    if head.snapshot().iter_segments(&table).any(|segment| !segment.has_binary_keys()) {
-        return Err(Anomaly::from_code(crate::errors::FOLD_MISMATCH,
-            "The live receipt rows have no ordered retry-key directory"));
-    }
-    let (lo, hi) = time_map::receipt_key_range(namespace, key);
-    let lookup = ReadKey::Seek { table: table.clone(), lo: lo.clone(), hi: hi.clone() };
-    let reads = prefetch(head, storage, &BTreeSet::from([lookup]), at, admission).await?;
-    Ok(reads.seek(&table, &lo, &hi)?.iter().filter_map(|(id, _)| {
-        let anchor = time_map::receipt_anchor(&EntityId::Binary(id.clone()), namespace, key)?;
-        (anchor != rtdb_value::id::Place::Home).then_some(anchor)
-    }).collect())
-}
-
 /// Fetches `keys` at `at`, charging every retained event to `admission`.
 /// A read set the admission cannot grow to hold refuses `Overloaded{UnpublishedBytes}` before any effect.
 /// Head reads use class Live ∪ L0 ∪ Current; an older exact cut reads every live file under the system-time cap.

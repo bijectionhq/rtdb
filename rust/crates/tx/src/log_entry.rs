@@ -463,9 +463,6 @@ pub fn masking(record: &Record, facts: &dyn RecordFacts) -> Result<bool> {
     Ok(masks)
 }
 
-/// The code of the refusal of a cross-shard share that is not one resolved transaction.
-pub const SHARD_SHARE_INVALID: &str = "rtdb.shard/share-invalid";
-
 /// Encodes the one sectioned body used by continuing log entries and copied tails.
 pub fn encode_continuing(record: &Record, sections: &HistoryEntry) -> Result<Vec<u8>> {
     match record {
@@ -533,28 +530,6 @@ pub fn continuing_entry(bytes: &[u8]) -> Result<HistoryEntry> {
 
 pub fn mixed_entry() -> Anomaly {
     Anomaly::from_code(crate::errors::MIXED_ENTRY, "A dedicated turn or shard record has incompatible log sections")
-}
-
-/// The giver's copied frame carries the version followed by its canonical entry.
-pub fn copied_frame(
-    version: rtdb_value::coord::Version, record: &Record, sections: &HistoryEntry,
-) -> Result<Vec<u8>> {
-    let body = encode_continuing(record, sections).map_err(|error| {
-        if error.code == crate::errors::MIXED_ENTRY {
-            Anomaly::from_code(crate::errors::COPIED_FRAME_AMBIGUOUS, "A copied shard operation must occupy its own log entry")
-        } else {
-            error
-        }
-    })?;
-    let mut bytes = version.0.to_be_bytes().to_vec();
-    bytes.extend(body);
-    Ok(bytes)
-}
-
-pub fn copied_parts(bytes: &[u8]) -> Result<(rtdb_value::coord::Version, &[u8])> {
-    let (version, body) = bytes.split_first_chunk::<8>()
-        .ok_or_else(|| Anomaly::from_code(crate::errors::SHARE_INVALID, "A copied adopted frame is shorter than its version"))?;
-    Ok((rtdb_value::coord::Version(u64::from_be_bytes(*version)), body))
 }
 
 /// The transaction a participant's share folds, with its placed-only sections paired.

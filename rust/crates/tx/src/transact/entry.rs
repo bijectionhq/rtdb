@@ -75,10 +75,6 @@ impl Metadata {
         self.custody_edep = cover.filter(|_| writes_edep(effects)).map(CustodyEdep);
     }
 
-    pub(super) fn scope_custody_edep(&mut self, source: &Self, effects: &[Effect]) {
-        self.custody_edep = source.custody_edep.filter(|_| writes_edep(effects));
-    }
-
     pub fn generation_floors(&self) -> Option<&GenerationFloors> {
         self.generation_floors.as_ref().map(|section| &section.0)
     }
@@ -352,14 +348,6 @@ impl MetadataSections {
         Self { text_erase, text_writes, row_addresses, routed: true, ..Self::default() }
     }
 
-    /// The sections an owner's share carries beside its record, routed: the owner's text-erase corrections (SHARD-v2 R51) and its
-    /// row addresses with the writer receipts the coordinator signed (SHARD-v2 R61). `None` where it carries neither.
-    pub(super) fn of_owner_share(text_erase: Option<proto::OwnerSection>, row_addresses: Option<proto::OwnerSection>) -> Result<Option<Self>> {
-        let text_erase = text_erase.map(owner_section_of).transpose()?;
-        let row_addresses = row_addresses.map(owner_section_of).transpose()?;
-        Ok((text_erase.is_some() || row_addresses.is_some()).then(|| Self::routed(text_erase, None, row_addresses)))
-    }
-
     /// The history floor the definitions were decided over, if the transaction sets any.
     pub(crate) fn floor(&self) -> Option<Timestamp> { self.definitions.as_ref().map(|definitions| definitions.floor) }
 
@@ -431,12 +419,6 @@ impl ResolvedTransact {
             return Err(invalid_record());
         }
         Ok(())
-    }
-
-    /// A copied handoff replays the giver's rows. Its dependency is folded once from the handoff's boundary.
-    pub fn without_copied_custody_edep(mut self) -> Self {
-        self.metadata.custody_edep = None;
-        self
     }
 
     pub(super) fn check_custody_edep(&self) -> Result<()> {

@@ -7,14 +7,6 @@
       "require": {
         "at one shard only home's aligned nonnegative offset is accepted": "pub\\s+fn\\s+require_aligned\\(self\\)\\s*\\->\\s*Result<Self>\\s*\\{\\s*if\\s+self\\.offset\\s*>=\\s*0\\s*\\&\\&\\s*self\\s*==\\s*Self::aligned\\(self\\.offset\\)\\s*\\{\\s*return\\s+Ok\\(self\\);\\s*\\}"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/errors.rs"
-      ],
-      "require": {
-        "STREAM_REGRESSED is declared rtdb/stream-regressed with kind Kind::Fault(FaultKind::Internal)": "pub\\s+const\\s+STREAM_REGRESSED:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb/stream\\-regressed\",\\s*Kind::Fault\\(FaultKind::Internal\\),?\\s*\\);"
-      }
     }
   ]
 }

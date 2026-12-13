@@ -680,23 +680,6 @@ impl<'a> RowDeadlineIndex<'a> {
         Ok(reconcile_restored_slots(folded, before, cut.system_time, marker, cut.basis.position(), witnessed_upper))
     }
 
-    /// The highest in-place restore of shards already published here, so replay can leave later slot edits intact.
-    pub async fn row_restore_marker(&self, roots: RowDeadlineRoots) -> Result<Option<u64>> {
-        let Some(root) = self.pages.root(roots.slots).await? else { return Ok(None) };
-        let entries = cow_tree::scan(&self.pages, &root, prefix_keys(vec![ROW_RESTORE_MARKER]), self.memory).await?;
-        entries.first().map(|row| {
-            let marker = row.value.as_slice().try_into().map_err(|_| invalid("Invalid ROW restore marker"))?;
-            Ok(u64::from_be_bytes(marker))
-        }).transpose()
-    }
-
-    /// Stages the marker beside the slot and fired roots it certifies, for the same head CAS.
-    pub async fn record_row_restore(&self, roots: RowDeadlineRoots, marker: u64) -> Result<RowDeadlineRoots> {
-        let base = self.pages.root(roots.slots).await?;
-        let slots = self.apply(roots.slots, base.as_ref(), BTreeMap::from([(vec![ROW_RESTORE_MARKER], Some(marker.to_be_bytes().to_vec()))])).await?;
-        Ok(RowDeadlineRoots { slots, ..roots })
-    }
-
     pub async fn stage_fire(&self, roots: RowDeadlineRoots, row: RowAddress, role: &str, event_id: Uuid, witnessed_micros: i64)
         -> Result<Option<(RowDeadlineRoots, FiredRow)>>
     {

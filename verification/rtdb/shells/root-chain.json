@@ -5,7 +5,7 @@
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
-        "the anchor starts at the newest root's chain after its covered record, or the seed at an untrimmed or forked log": "Some\\(\\(_,\\s*newest\\)\\)\\s*=>\\s*next\\(Lsn\\(newest\\.root_publish\\.through\\.0\\)\\)\\.ok\\(\\)\\.map\\(\\|from\\|\\s*\\(newest\\.root_publish\\.chain,\\s*from\\)\\),\\s*None\\s+if\\s+state\\.log_floor\\s*==\\s*Lsn\\(1\\)\\s*\\|\\|\\s*state\\.forked\\.is_some\\(\\)\\s*=>\\s*\\{\\s*Some\\(\\(chain_seed\\(rtdb_fold_persisted::catalog::database_id\\(self\\.database\\.options\\.database\\)\\),\\s*state\\.log_floor\\)\\)\\s*\\}\\s*None\\s*=>\\s*None,"
+        "the anchor starts at the newest root's chain after its covered record, or the seed at an untrimmed or forked log": "\\(newest\\.root_publish\\.chain, next\\(Lsn\\(newest\\.root_publish\\.through\\.0\\)\\)\\?\\)[\\s\\S]*?\\(chain_seed\\(rtdb_fold_persisted::catalog::database_id\\(self\\.database\\.options\\.database\\)\\), state\\.log_floor\\)"
       }
     }
   ]

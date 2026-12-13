@@ -10,14 +10,6 @@
         "a version strictly inside a kept or evicted restore's undone interval is undone, newest first, and the last marker chains": "pub\\s*fn\\s*undone_restore\\(&self,\\s*position:\\s*u64\\)\\s*->\\s*Option<RestoreMark>\\s*\\{\\s*self\\.restores\\.iter\\(\\)\\.rev\\(\\)\\.map\\(Restore::mark\\)\\.chain\\(self\\.evicted_restore\\)\\s*\\.find\\(\\|mark\\|\\s*mark\\.position\\s*<\\s*position\\s*&&\\s*position\\s*<\\s*mark\\.at\\)\\s*\\}(?:(?!\\n    \\}\\n)[\\s\\S])*?pub\\s*fn\\s*last_restore_marker\\(&self\\)\\s*->\\s*Option<u64>\\s*\\{\\s*self\\.restores\\.last\\(\\)\\.map\\(\\|restore\\|\\s*restore\\.at\\)\\s*\\.or_else\\(\\|\\|\\s*self\\.evicted_restore\\.map\\(\\|mark\\|\\s*mark\\.at\\)\\)\\s*\\}",
         "check_not_undone refuses a version a kept restore undid": "pub\\s*fn\\s*check_not_undone\\(&self,\\s*position:\\s*u64\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s*let\\s*Some\\(mark\\)\\s*=\\s*self\\.index\\.lineage\\.undone_restore\\(position\\)\\s*\\{"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/fold-persisted/src/head.rs"
-      ],
-      "require": {
-        "a shard at or below the cap restores its replica, one past it restores in place at home's position": "pub\\s*fn\\s*restored_shard\\(&self,\\s*restore:\\s*RestoreRecord\\)\\s*->\\s*Result<Self>\\s*\\{\\s*let\\s*cut\\s*=\\s*self\\.cut\\(\\);\\s*if\\s*cut\\.basis\\.position\\(\\)\\s*<=\\s*restore\\.position\\s*\\{\\s*let\\s*meta\\s*=\\s*Arc::new\\(self\\.meta\\.restored_global_replica\\(restore\\)\\?\\);\\s*return\\s*Ok\\(self\\.clone\\(\\)\\.with_meta\\(meta\\)\\);\\s*\\}\\s*let\\s*position\\s*=\\s*restore\\.position\\.min\\(cut\\.basis\\.position\\(\\)\\);\\s*self\\.restored\\(RestoreRecord\\s*\\{\\s*position,\\s*\\.\\.restore\\s*\\}\\)\\s*\\}"
-      }
     }
   ]
 }

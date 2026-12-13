@@ -150,9 +150,7 @@
       "paths": [
         "rust/crates/fold-persisted/src/persisted/read_set.rs"
       ],
-      "require": {
-        "a placed retry seeks only its digest range in the receipt rows": "fn stored_receipt_anchors\\([\\s\\S]*?let \\(lo, hi\\) = time_map::receipt_key_range\\(namespace, key\\);\\s*let lookup = ReadKey::Seek \\{ table: table\\.clone\\(\\), lo: lo\\.clone\\(\\), hi: hi\\.clone\\(\\) \\};\\s*let reads = prefetch\\(head, storage, &BTreeSet::from\\(\\[lookup\\]\\), at, admission\\)\\.await\\?;"
-      },
+      "require": {},
       "forbid": {
         "a placed retry never visits every receipt": "(?s)fn stored_receipt_anchors\\((?:(?!\\n\\}).)*EventSelection::Span\\(Iid::MIN, Iid::MAX\\)"
       }

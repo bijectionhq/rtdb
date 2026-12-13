@@ -12,9 +12,6 @@ pub const BASIS_UNRETAINED: Code = Code::new("rtdb/basis-unretained", Kind::NotF
 pub const BASIS_WINDOW: Code = Code::new("rtdb.read/basis-window", Kind::Incorrect(IncorrectKind::Invalid));
 pub const BIRTH_ROOT: Code = Code::new("rtdb/birth-root", Kind::Incorrect(IncorrectKind::Invalid));
 pub const CANCELLED: Code = Code::new("rtdb.derived/cancelled", Kind::Interrupted(InterruptedKind::Cancelled));
-/// A D′ birth at a cut below a kept-count replace carry made before carries were versioned (SHARD-v2 R60 P1 K-c): that carry
-/// overwrote the receiver's partial, so the partial as of the cut is gone.
-pub const CARRY_UNVERSIONED: Code = Code::new("rtdb.shard/carry-unversioned", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const COMPOUND_INDEX_RANGE: Code = Code::new("rtdb/compound-index-range", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const CONSTRAINT_KEY: Code = Code::new("rtdb/constraint-key", Kind::Incorrect(IncorrectKind::Invalid));
 pub const CORRUPT_PAGE: Code = Code::new("rtdb.catalog/corrupt-page", Kind::Fault(FaultKind::CorruptObject));
@@ -69,8 +66,6 @@ pub const INVALID_LIVE_INDEX: Code =
 pub const INVALID_OPTIONS: Code = Code::new("rtdb.node/invalid-options", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_PARTITION_TRANSITION: Code =
     Code::new("rtdb.index/invalid-partition-transition", Kind::Incorrect(IncorrectKind::Invalid));
-pub const INVALID_PLACEMENT_SNAPSHOT: Code =
-    Code::new("rtdb.shard/invalid-placement-snapshot", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_PUBLICATION: Code =
     Code::new("rtdb.format/invalid-publication", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_RANGE: Code = Code::new("rtdb/invalid-range", Kind::Incorrect(IncorrectKind::Invalid));
@@ -97,10 +92,6 @@ pub const PLACED_NOT_ID_KEYED: Code =
     Code::new("rtdb.index/placed-not-id-keyed", Kind::Incorrect(IncorrectKind::Invalid));
 pub const PLACEMENT_IMMUTABLE: Code =
     Code::new(rtdb_value::id::PLACEMENT_IMMUTABLE, Kind::Incorrect(IncorrectKind::Invalid));
-/// A rule that holds only for a place one shard owns met a place several shards own (SHARD-v2 R57 §3): refused, retryably,
-/// until the lane that writes the rule per owner lands. Nothing was decided.
-pub const PLACE_SPLIT: Code = Code::new("rtdb.shard/place-split", Kind::Busy(BusyKind::Busy));
-pub const PLACEMENT_TRIMMED: Code = Code::new("rtdb.shard/placement-trimmed", Kind::NotFound(NotFoundKind::NotFound));
 pub const RESERVATION_INVALID: Code = Code::new("rtdb/reservation-invalid", Kind::Incorrect(IncorrectKind::Invalid));
 pub const PLACEMENT_INVALID: Code = Code::new("rtdb.shard/placement-invalid", Kind::Incorrect(IncorrectKind::Invalid));
 /// R79 §3.1, CR6: a Mark whose fold digest is not the one the replay of home's log computes, or a zombie home's Mark under an
@@ -161,7 +152,6 @@ pub const SCHEMA_TYPE_CHANGE: Code = Code::new("rtdb/schema-type-change", Kind::
 pub const SCOPED_HOLD: Code = Code::new("rtdb/scoped-hold", Kind::NotFound(NotFoundKind::NotFound));
 pub const SCOPED_HOLD_QUOTA: Code = Code::new("rtdb/scoped-hold-quota", Kind::Busy(BusyKind::Busy));
 pub const SHARD_PLACES: Code = Code::new("rtdb.catalog/shard-places", Kind::Incorrect(IncorrectKind::Invalid));
-pub const SHARD_ROOTS: Code = Code::new("rtdb.catalog/shard-roots", Kind::Incorrect(IncorrectKind::Invalid));
 pub const SKETCH_READ_BOUND: Code =
     Code::new("rtdb.catalog/sketch-read-bound", Kind::Incorrect(IncorrectKind::Invalid));
 pub const SKETCH_UNREADABLE: Code = Code::new("rtdb.catalog/sketch-unreadable", Kind::Fault(FaultKind::Internal));

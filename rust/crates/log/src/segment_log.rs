@@ -301,16 +301,6 @@ pub struct Entry<R> {
 }
 
 impl<R> Entry<R> {
-    pub fn try_map_record<T>(self, map: impl FnOnce(R) -> Result<T>) -> Result<Entry<T>> {
-        Ok(Entry {
-            record: map(self.record)?,
-            epoch: self.epoch,
-            fork: self.fork,
-            sections: self.sections,
-            witnessed: self.witnessed,
-            coordinates: self.coordinates,
-        })
-    }
 }
 
 /// A fresh checked keeper round for one database's idle Beacon.
@@ -735,16 +725,6 @@ impl SegmentLog {
             _ => Vec::new(),
         };
         PreparedPlain::new(epoch, record, witnessed)
-    }
-
-    /// Seals prepared plaintext using the appender's address and signed header builder.
-    pub async fn seal_prepared(
-        &self, at: Lsn, address: rtdb_history::frame_header::FrameAddress, plain: PreparedPlain,
-        masking: bool, header: commitment::SealHeader<'_>,
-    ) -> Result<PreparedFrame> {
-        let protection = self.protection.as_ref().ok_or_else(crate::no_writer)?;
-        let (opening, ciphertext, restore) = protection.seal(at, address, header, plain.bytes()).await?;
-        plain.finish_frame(opening, ciphertext, restore, masking)
     }
 
     async fn seal_plain(

@@ -348,9 +348,6 @@ impl Slots {
         (Self(BTreeMap::from([(REACTION_PURPOSE.to_owned(), IndexedSlot::Reaction { slot: kept, observed_through: observed })])), dropped)
     }
 
-    /// Whether these slots hold a reaction custody slot.
-    pub fn holds_reaction(&self) -> bool { matches!(self.0.get(REACTION_PURPOSE), Some(IndexedSlot::Reaction { .. })) }
-
     fn immediate_reaction(observed_through: u64, previous: Uuid, event_id: Uuid) -> Result<(IndexedSlot, Armed), Refusal> {
         if event_id.is_nil() || event_id == previous { return Err(Refusal::StaleEvent); }
         let armed = Armed { at_micros: 0, event_id };

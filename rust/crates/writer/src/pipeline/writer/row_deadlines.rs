@@ -162,53 +162,10 @@ impl DeadlineEdits {
         }))
     }
 
-    /// [`Self::of_frame`], with the owner's reaction projection of the frame (SHARD-v2 R73 at N > 1): the owner that
-    /// appends the frame matches the effects of its own share against the enrollments of its own custody root, and
-    /// applies the frame's enrollment edits and cursor advances, in the same append, at the frame's record offset. A
-    /// participant's `Copy` covers its custody slots of an advanced cursor, which the coordinator's append guarded; any
-    /// other frame is the owner's own decision and guards its cursor advances, refusing a stale one before its append
-    /// commits. `keys` locates a row's placement coordinate. A refused, voided or empty share holds no transaction, so it
-    /// projects nothing; replay never appends, so nothing replayed projects either.
-    /// `staged` is the owner's automatic-expiry delta of the frame, as [`Self::of_frame`] settles it (SHARD-v2 R69).
-    /// `guarded` names the cursor advances of the owner's own decision whose pending firing another custody owner's slot
-    /// holds, which that owner's held copy consumes: the decision covers its own slot of each instead of guarding it
-    /// ([`GuardedElsewhere`]). A copy ignores it.
-    pub fn of_owner_frame(
-        record: &rtdb_format::log_record::ContinuingRecord, sections: &rtdb_history::Entry, staged: &AutomaticExpiryEdits,
-        facts: &dyn rtdb_format::log_record::RecordFacts,
-        keys: &rtdb_keys::lineage::LineageKeys, can_arm: bool, guarded: &GuardedElsewhere,
-    ) -> Result<Option<Self>> {
-        let projection = rtdb_format::log_record::record_projection(record, facts)?;
-        let Some(tx) = rtdb_tx::log_entry::frame_transaction(&projection, sections, facts)? else { return Ok(None) };
-        let custody = match projection {
-            rtdb_format::log_record::RecordProjection::Copy(_) => ReactionCustody::Copied,
-            _ => ReactionCustody::Decided(guarded.clone()),
-        };
-        let edits_registry = reaction_mutations(&tx)?.is_some_and(|(_, ops)| ops.iter().any(|edit| {
-            matches!(edit, ReactionMutation::Enroll(_) | ReactionMutation::Withdraw(_))
-        }));
-        let owner = OwnerProjection { tx: tx.clone(), keys: keys.clone(), custody, can_arm, edits_registry };
-        Ok(Some(Self {
-            owner: Some(owner),
-            ..Self::of_frame_transaction(&tx, staged)?.unwrap_or_else(|| Self::transaction(RowRemovals::default(), Vec::new()))
-        }))
-    }
-
-    /// Whether this frame's owner projection edits the custody root's enrollments (an enrollment or a withdrawal).
-    pub fn edits_reaction_registry(&self) -> bool { self.owner.as_ref().is_some_and(|owner| owner.edits_registry) }
-
     /// Whether this frame's owner projection advances a reaction cursor or edits an enrollment: a frame the owner must
     /// project even where its custody root holds no enrollment.
     pub fn has_reaction_edits(&self) -> bool {
         self.owner.as_ref().is_some_and(|owner| reaction_mutations(&owner.tx).ok().flatten().is_some())
-    }
-
-    /// These edits with no owner projection: what an owner whose custody root holds no enrollment appends for a frame
-    /// that edits none, which matches nothing. `None` where nothing else is left to settle.
-    pub fn without_projection(self) -> Option<Self> {
-        let edits = Self { owner: None, ..self };
-        (!edits.removals.is_empty() || !edits.edits.is_empty() || !edits.automatic.is_empty() || edits.reactions.is_some()
-            || edits.rewind.is_some() || !edits.lanes.is_empty() || edits.keyed.is_some()).then_some(edits)
     }
 
     fn of_transaction(tx: &rtdb_tx::transact::ResolvedTransact) -> Result<Option<Self>> {
@@ -656,58 +613,6 @@ impl WriterCore {
         index.reaction_lane_for_firing(roots, firing, principal, at).await
     }
 
-    /// Finish old wake conversion at the seated single writer before first Place assigns slots to other custodians.
-    pub async fn prepare_placed_reaction_layouts(&self) -> Result<()> {
-        let Some(objects) = &self.options().row_deadline_store else { return Ok(()); };
-        let seat = self.segment_log().seat().ok_or_else(rtdb_log::no_writer)?;
-        let log = &seat.log;
-        let authority = self.authority()?;
-        let head = self.head();
-        let at = head.cut().basis.version();
-        let pool = Pool::new(log.db.pool.name.as_str());
-        let index = RowDeadlineIndex::new(objects, &self.options().memory, &pool, Db(log.database()));
-        let limit = std::num::NonZeroUsize::new(32).expect("a reaction page is nonempty");
-        let mut moved = 0;
-        loop {
-            let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
-            if observed.writer_epoch != authority.epoch.0 { return Err(rtdb_log::no_writer()); }
-            let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed.head).await.map_err(rtdb_log::log_error)?
-                else { return Err(rtdb_log::no_writer()); };
-            index.require_placed_reaction_layouts(roots, None).await?;
-            let mut firings = Vec::new();
-            for entry in index.reaction_enrollments(roots).await? {
-                firings = index.superseded_reaction_slots(roots, &entry, limit).await?;
-                if !firings.is_empty() { break; }
-            }
-            if firings.is_empty() { return Ok(()); }
-            let reporter = self.options().due_reporter.as_ref().ok_or_else(timer_unavailable)?;
-            let mut next = roots;
-            let mut ended = Vec::new();
-            for firing in firings {
-                let address = firing.address();
-                let table = &address.row().table;
-                let (place, _) = ReactionAddress::parts(&address.row().row_key).ok_or_else(invalid_frame)?;
-                let place = head.snapshot().lineage_keys().change_place(table, place);
-                let Some(converted) = index.stage_reaction_conversion(next, &firing, at, DueTarget::Unsharded, |key, lane| {
-                    head.meta.newest_reaction_cursor(table, place, key, lane, at)
-                }).await? else { continue; };
-                for due in &converted.armed {
-                    reporter.arm_row_deadline(log.database(), &RowDeadlineDue::from(due)).await?;
-                }
-                ended.extend(converted.ended.iter().map(RowDeadlineDue::from));
-                next = converted.roots;
-            }
-            match log.compare_row_deadline_roots(observed.head, next).await {
-                Ok(_) => {
-                    moved = 0;
-                    reporter.row_deadlines_ended(log.database(), &ended).await?;
-                }
-                Err(WriteError::Definite(Refusal::HeadMoved { .. })) if moved < 7 => moved += 1,
-                Err(error) => return Err(rtdb_log::write_error(error)),
-            }
-        }
-    }
-
     pub(super) async fn lookup_reaction_layout(&self, id: Uuid, principal: [u8; 32]) -> Result<rtdb_tx::transact::LayoutRead> {
         let (log, roots, at) = self.keyed_read_head().await?;
         let objects = self.options().row_deadline_store.as_ref().ok_or_else(timer_unavailable)?;
@@ -829,13 +734,6 @@ pub struct DeadlineWriter {
 }
 
 impl DeadlineWriter {
-    /// The port of a shard's database `db`, over the sink its frames' deadlines settle into (SHARD-v2 R12, R16), reporting
-    /// them to the pool under `home` (SHARD-v2 R4).
-    pub fn of_shard(
-        seat: &SeatedLog, db: Db, home: Db, objects: &RegisterStore, memory: &Arc<MemoryBudget>, reporter: Option<&Arc<dyn DueReporter>>,
-    ) -> Self {
-        Self { seat: seat.clone(), db, reported: home, objects: objects.clone(), memory: Arc::clone(memory), reporter: reporter.cloned() }
-    }
 }
 
 impl Authority {
@@ -857,12 +755,6 @@ pub enum DeadlineAppendFailure {
 }
 
 impl DeadlineAppendFailure {
-    /// The failure as the attempt error it carries, whether or not anything was sent.
-    pub fn into_attempt(self) -> AttemptError {
-        match self {
-            Self::Unsent(error) | Self::Unknown(error) => error,
-        }
-    }
 
     fn from_write(error: WriteError) -> Self {
         match AppendFailure::of(error) {
@@ -1267,14 +1159,6 @@ fn keyed_custody_unavailable() -> Anomaly {
         "Keyed reaction custody requires a never-placed owner")
 }
 
-/// The anomaly of a failed settlement attempt, as a shard's log reports it.
-pub fn attempt_anomaly(error: AttemptError) -> Anomaly {
-    match error {
-        AttemptError::BeforeAppend(error) | AttemptError::Local(error) => error,
-        AttemptError::SegmentLog(error) => rtdb_log::segment_log::segment_log_error(error),
-    }
-}
-
 /// The row-deadline slots of a shard's database held in memory, for the memory logs of tests and the simulator: what a
 /// log's head annex holds with a Logkeeper database (SHARD-v2 R12). A frame's edits settle in the append that holds it:
 /// its removals end every slot on their rows, then its own edits arm and disarm.
@@ -1471,17 +1355,6 @@ impl MemoryDeadlines {
         let mut reactions = self.reactions.lock().unwrap_or_else(|error| error.into_inner());
         for entry in enrollments {
             reactions.enrollments.entry(entry.interest.id).or_insert(entry);
-        }
-    }
-
-    /// Makes the reaction custody slots of the rows `holds` names the reconciliation of `incoming`, the giver's, with this
-    /// database's own ([`Slots::reconcile_reaction`]).
-    pub fn adopt_reactions(&self, holds: &dyn Fn(&RowAddress) -> bool, incoming: &BTreeMap<RowAddress, Slots>) {
-        let mut reactions = self.reactions.lock().unwrap_or_else(|error| error.into_inner());
-        for (row, given) in incoming.iter().filter(|(row, _)| holds(row)) {
-            let held = reactions.slots.get(row).cloned().unwrap_or_default();
-            let (merged, _) = given.reconcile_reaction(&held);
-            if merged.is_empty() { reactions.slots.remove(row); } else { reactions.slots.insert(row.clone(), merged); }
         }
     }
 

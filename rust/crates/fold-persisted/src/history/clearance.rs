@@ -44,16 +44,6 @@ impl DbHead {
         if held.routing_generation == None { &held.index } else { EMPTY.get_or_init(Default::default) }
     }
 
-    pub(super) fn total_clearance_mut(&mut self) -> &mut ClearanceIndex {
-        let routing_generation = None;
-        let held = &mut self.index_mut().total_clearance;
-        if held.routing_generation != routing_generation {
-            *held = TotalClearance { routing_generation, ..TotalClearance::default() };
-        }
-        held.admitted = None;
-        &mut held.index
-    }
-
     /// Records the image a commit maintained. The contributions handed for a receiver and the receptions still owed stand.
     pub fn record_total_clearance(
         &mut self, index: ClearanceIndex, admitted: Option<(Arc<LineageErasures>, ClearanceIndex)>,

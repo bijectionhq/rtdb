@@ -130,17 +130,6 @@ impl HeadState {
         Ok(Self::new(snapshot, Arc::new(catalog), meta))
     }
 
-    /// This head's flushed image: its catalog, the files and fold metadata its newest root names, with an empty live index
-    /// whose flushed position is the catalog's frontier. A catalog without a head image has never flushed.
-    pub fn flushed_image(&self, codec: &dyn crate::HeadExtension) -> Result<Option<Self>> {
-        let catalog = self.catalog().as_ref().clone();
-        let Some(meta) = catalog.head_image_with(codec, &codec.inventory()?)? else { return Ok(None) };
-        let tx_id = i64::try_from(catalog.frontier().0).map(TxId)
-            .map_err(|_| Anomaly::from_code(crate::errors::HEAD_INSTALL, "A flushed image's frontier exceeds the transaction id range"))?;
-        let flushed = TransactionKey { tx_id, system_time: meta.head().system_time };
-        Self::from_parts(catalog, Arc::new(meta), LiveIndex::new(Some(flushed), TrieConfig::default()), self.snapshot().lineage_keys().clone()).map(Some)
-    }
-
     /// The head of a published image: the catalog installed from `root`, the head its register snapshots record, and `live`.
     pub async fn install(root: ObjectRef, store: &Arc<UnitStore>, cache: Arc<PageCache>, live: LiveIndex, lineage_keys: LineageKeys) -> Result<Self> {
         Self::install_with(root, store, cache, live, lineage_keys, &crate::BaseHead, |catalog| {
@@ -324,22 +313,6 @@ impl HeadState {
         Ok(Self::new(snapshot, catalog, meta))
     }
 
-    /// This shard's head after home's global `restore` (SHARD-v1 §8 "Restore", V6), which every shard applies before any
-    /// later version. The record's batch may be another stream's, so the shard restores to its own last batch at or
-    /// below it. A shard that wrote after the cap is restored in place as [`HeadState::restored`] restores a database,
-    /// its live index flushed first. One whose head is at or below the cap has no row or file to undo, and keeps them;
-    /// its global replica, the definitions and custody groups it took from home's global records, still goes back to
-    /// the cap, as home's does, to home's cut: the replica is stamped at home's versions ([`DbHead::restored_global_replica`]).
-    pub fn restored_shard(&self, restore: RestoreRecord) -> Result<Self> {
-        let cut = self.cut();
-        if cut.basis.position() <= restore.position {
-            let meta = Arc::new(self.meta.restored_global_replica(restore)?);
-            return Ok(self.clone().with_meta(meta));
-        }
-        let position = restore.position.min(cut.basis.position());
-        self.restored(RestoreRecord { position, ..restore })
-    }
-
     /// Installs the cover recorded on a restore after the owner has been rewound to the selected cut.
     pub fn with_restored_custody_edep(self, marker: Version, sections: &rtdb_history::Entry) -> Result<Self> {
         let cover = sections.decode_section::<crate::history::custody_edep::CustodyEdep>()?;
@@ -356,11 +329,6 @@ impl HeadState {
         let floor = self.catalog().fold().read_floor();
         self.meta = Arc::new(self.meta.as_ref().clone().with_edited_census(at, floor, census));
         self
-    }
-
-    /// The table oids declared off Home, in the order used by a placed trail leaf.
-    pub fn placed_table_oids(&self) -> BTreeSet<u32> {
-        self.snapshot().table_catalog().placements_by_oid().into_iter().map(|(oid, _)| oid).collect()
     }
 
     /// The census of the rows whose cell `keep` holds (SHARD-v2 R57 §1): a row is kept or dropped by the cell its iid
@@ -386,14 +354,6 @@ impl HeadState {
 
     pub fn census_for_split_receiver(&self, keep: impl Fn(rtdb_value::cell::Cell) -> bool) -> Result<Self> {
         Ok(self.census_for_places(keep)?.with_zero_census_moments())
-    }
-
-    /// The receiver of a split takes the giver's data cells and starts its own blocks of escrow (R87 §2.7.3).
-    pub fn without_giver_blocks_for_split(&self) -> Self {
-        let table = bound::bound_blocks_table().table.table_ref();
-        let catalog = self.catalog().without_split_table(&table);
-        let snapshot = self.snapshot().without_split_table(&table);
-        Self::new(snapshot, Arc::new(catalog), Arc::clone(&self.meta))
     }
 
     /// The census of a birth's child (SHARD-v2 R60 P1 §4, "Other head-meta at birth"): each of `listings`, home's image's head

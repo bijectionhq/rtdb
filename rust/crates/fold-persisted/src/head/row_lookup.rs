@@ -158,38 +158,6 @@ impl HeadState {
         Ok(captured)
     }
 
-    /// The visible rows of this head that carry a unit whose digest is one of `units`, over each typed table's `units` index,
-    /// read before a scoped erase's closure of them folds (SHARD-v2 §5.1 K6, R73): the rows the closure ends at this owner,
-    /// whether or not its share names them. The reaction interests whose selection holds one observe the closure at its
-    /// version. No content: an index entry names its row's key.
-    pub async fn closed_unit_rows(&self, storage: &Arc<BufferPool>, units: &BTreeSet<[u8; 32]>) -> Result<Vec<ErasedRow>> {
-        if units.is_empty() { return Ok(Vec::new()); }
-        let ranges: Vec<(Vec<u8>, Vec<u8>)> = units.iter().map(rtdb_typed::seek::digest_entries).collect();
-        let mut indexes = Vec::new();
-        let mut keys = BTreeSet::new();
-        for entry in self.snapshot().table_catalog().entries() {
-            let Some(name) = rtdb_typed::model::TableName::new(&entry.table.schema, &entry.table.table) else { continue };
-            let index = rtdb_typed::seek::Index::Units.of(&name);
-            if !self.snapshot().contains_table(&index) { continue; }
-            for (lo, hi) in &ranges {
-                keys.insert(ReadKey::Seek { table: index.clone(), lo: lo.clone(), hi: hi.clone() });
-            }
-            indexes.push((entry.table.clone(), index));
-        }
-        if keys.is_empty() { return Ok(Vec::new()); }
-        let read = read_with_limit(self, storage, &keys, self.cut(), 64 << 20).await?;
-        let mut rows = BTreeSet::new();
-        for (table, index) in indexes {
-            for (lo, hi) in &ranges {
-                for (entry, _) in read.seek(&index, lo, hi)? {
-                    if let Some(key) = rtdb_typed::seek::unit_row(entry) {
-                        rows.insert(ErasedRow { table: table.clone(), key });
-                    }
-                }
-            }
-        }
-        Ok(rows.into_iter().collect())
-    }
 }
 
 /// The address of one row an erase ends at its owner without a row effect naming it (SHARD-v2 R73): its table and typed storage

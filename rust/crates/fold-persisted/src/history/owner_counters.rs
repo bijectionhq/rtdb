@@ -447,12 +447,6 @@ impl DbHead {
         Ok(next)
     }
 
-    pub fn without_owner_counters(&self) -> Self {
-        let mut next = self.clone();
-        next.index_mut().owner_counters = OwnerCounterSnapshot::default();
-        next
-    }
-
     /// The giver's stream has ended. Its original addresses travel with the
     /// entire range to the sole owner that can still settle them.
     pub fn inherit_owner_counters(&self, giver: &Self, through: Version) -> Result<Self> {

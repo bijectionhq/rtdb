@@ -256,15 +256,9 @@ OWNER_CODES = (
     ('timed-global', 'WINDOW_EXPIRED is declared rtdb/window-expired with kind Kind::Conflict(ConflictKind::Conflict)',
      'pub const WINDOW_EXPIRED: Code = Code::new("rtdb/window-expired", Kind::Conflict(ConflictKind::Conflict));',
      ('pub const WINDOW_EXPIRED: Code = Code::new("rtdb/window-expired", Kind::Fault(FaultKind::Internal));', 'pub const WINDOW_EXPIRED: Code = Code::new("rtdb/window-expired-renamed", Kind::Conflict(ConflictKind::Conflict));')),
-    ('stream-order', 'STREAM_REGRESSED is declared rtdb/stream-regressed with kind Kind::Fault(FaultKind::Internal)',
-     'pub const STREAM_REGRESSED: Code = Code::new("rtdb/stream-regressed", Kind::Fault(FaultKind::Internal));',
-     ('pub const STREAM_REGRESSED: Code = Code::new("rtdb/stream-regressed", Kind::Unsupported(UnsupportedKind::Unsupported));', 'pub const STREAM_REGRESSED: Code = Code::new("rtdb/stream-regressed-renamed", Kind::Fault(FaultKind::Internal));')),
     ('placed-row-keys', 'PLACEMENT_LOCALITY is declared PLACEMENT_LOCALITY with kind Kind::Incorrect(IncorrectKind::Invalid)',
      'pub const PLACEMENT_LOCALITY: Code =\n    Code::new(rtdb_value::id::PLACEMENT_LOCALITY, Kind::Incorrect(IncorrectKind::Invalid));',
      ('pub const PLACEMENT_LOCALITY: Code =\n    Code::new(rtdb_value::id::PLACEMENT_LOCALITY, Kind::Fault(FaultKind::Internal));', 'pub const PLACEMENT_LOCALITY: Code =\n    Code::new("rtdb/renamed", Kind::Incorrect(IncorrectKind::Invalid));')),
-    ('multiplexed-replay', 'SHARD_FRAME_STALE is declared rtdb/shard-frame-stale with kind Kind::Fault(FaultKind::Internal)',
-     'pub const SHARD_FRAME_STALE: Code = Code::new("rtdb/shard-frame-stale", Kind::Fault(FaultKind::Internal));',
-     ('pub const SHARD_FRAME_STALE: Code = Code::new("rtdb/shard-frame-stale", Kind::Unsupported(UnsupportedKind::Unsupported));', 'pub const SHARD_FRAME_STALE: Code = Code::new("rtdb/shard-frame-stale-renamed", Kind::Fault(FaultKind::Internal));')),
     ('funded-clock-range', 'UNKNOWN_BASIS is declared rtdb/unknown-basis with kind Kind::Incorrect(IncorrectKind::UnknownBasis)',
      'pub const UNKNOWN_BASIS: Code = Code::new("rtdb/unknown-basis", Kind::Incorrect(IncorrectKind::UnknownBasis));',
      ('pub const UNKNOWN_BASIS: Code = Code::new("rtdb/unknown-basis", Kind::Fault(FaultKind::Internal));', 'pub const UNKNOWN_BASIS: Code = Code::new("rtdb/unknown-basis-renamed", Kind::Incorrect(IncorrectKind::UnknownBasis));')),
@@ -5943,8 +5937,6 @@ class ShellTests(unittest.TestCase):
             ("a version strictly inside a kept or evicted restore's undone interval is undone, newest first, and the last marker chains",
              ".find(|mark| mark.position < position && position < mark.at)\n    }\n\n    /// The marker position",
              ".find(|mark| mark.position <= position && position < mark.at)\n    }\n\n    /// The marker position"),
-            ("a shard at or below the cap restores its replica, one past it restores in place at home's position",
-             "let position = restore.position.min(cut.basis.position());", "let position = cut.basis.position();"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -6900,11 +6892,6 @@ class ShellTests(unittest.TestCase):
 
     def test_binding_premise_is_positive_and_invalidated_by_closure(self):
         shell = "erased-units"
-        self.check_rejected_replacements(
-            shell, "a carrier binding needs a positive premise and a marker at its place",
-            "let unit = *self.binding_premises.by_point.get(point)?;",
-            ("let unit = unit_if_closure_is_absent(point)?;",),
-        )
 
 
     def test_home_binding_at_the_selected_carrier(self):
@@ -7282,8 +7269,6 @@ class ShellTests(unittest.TestCase):
             (VISIBLE_DISPATCH,
              "Ok(()) if request.hold_units().is_some() =>\n                        self.order_ordinary(stream, ShardRequest::Granted { transact: request, expiry }, reply).await,",
              "Ok(()) if request.hold_units().is_some() => drop(reply),"),
-            ("a serving grant names home's writer epoch, is admitted by the register, and is refused once the witnessed upper bound reaches its expiry",
-             "?.upper() >= expiry {", "?.lower() >= expiry {"),
             ("a write whose not_before the window instant has not reached is not yet, with no decision",
              "crate::decide::check_not_before(not_before, now)\n    {", "crate::decide::check_not_before(not_before, Timestamp::MAX)\n    {"),
             ("SHARD-v2 §6 and R127 write decisions use grant time and validations use observed head time",
@@ -8286,8 +8271,6 @@ class ShellTests(unittest.TestCase):
              "adapter_frame: message.adapter_frame,\n            receipt_elsewhere: message.metadata.is_some(),"),
             ("publish stages the receipt row only where the receipt is not elsewhere",
              "let row = if tx.receipt_elsewhere() { None }", "let row = if false { None }"),
-            ("a later mark never clears an earlier one",
-             "self.receipt_elsewhere = self.receipt_elsewhere || elsewhere;", "self.receipt_elsewhere = elsewhere;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         self.check_forbidden_replacements(
@@ -9457,9 +9440,6 @@ class ShellTests(unittest.TestCase):
 
     def test_adapter_retries_use_the_recorded_receipt_anchor(self):
         for law, original, mutants in (
-            ("a placed retry seeks only its digest range in the receipt rows",
-             "let lookup = ReadKey::Seek { table: table.clone(), lo: lo.clone(), hi: hi.clone() };",
-             ("let selection = EventSelection::Span(Iid::MIN, Iid::MAX);",)),
             ("retained decoding gets its anchor from the stored row (receipt anchor ruling)",
              "StoredReceipt::decode(&row.encoded, row.anchor, reads.record_facts())",
              ("StoredReceipt::decode(&row.encoded, Place::Home, reads.record_facts())",)),
@@ -10395,12 +10375,9 @@ class ShellTests(unittest.TestCase):
             ("a participant's copy and a coordinator's Xact settle the share they carry, which holds the rows their shard owns alone (SHARD-v2 R12)",
              "    let TransactionRecord::Tx(tx) = share_transaction(share, facts)?;\n    Ok(Some(tx))",
              "    let TransactionRecord::Tx(tx) = share_transaction(&[], facts)?;\n    Ok(Some(tx))"),
-            ("both deadline paths settle the transaction selected from their own frame",
+            ("Home deadline settlement uses the transaction from its own frame",
              "let Some(tx) = rtdb_tx::log_entry::frame_transaction(&projection, sections, facts)? else { return Ok(None) };\n        Self::of_frame_transaction(&tx, staged)",
              "return Ok(None);"),
-            ("both deadline paths settle the transaction selected from their own frame",
-             "..Self::of_frame_transaction(&tx, staged)?.unwrap_or_else",
-             "..None.unwrap_or_else"),
         ):
             self.check_rejected_replacements("row-settle", law, original, (replacement,))
 
@@ -11399,8 +11376,6 @@ class ShellTests(unittest.TestCase):
             ("the attachment seals its recorded reads at the original linearizable cut",
              "let batch = batch_at(database, read, now, options, visibility.clone())?;",
              f"let batch = batch_at(database, {fresh}, now, options, visibility.clone())?;"),
-            ("part_at re-cuts a part only at or above its own cut, in its own database",
-             " || cut.basis.position() < part.cut.basis.position()", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -12235,8 +12210,6 @@ class ShellTests(unittest.TestCase):
             ("the installed record facts supply the retained receipt extension boundary",
              "let end = facts.receipt_extension_len(bytes)?;", "let end = (bytes[15] as usize) * 4 + 16;"),
             ("stored receipt reads verify a retained opening through the installed facts",
-             "facts.validate_receipt_extension(extension, receipt.basis.position())?;", ""),
-            ("forwarded receipt reads verify a retained opening through the installed facts",
              "facts.validate_receipt_extension(extension, receipt.basis.position())?;", ""),
         ):
             self.check_rejected_replacements("receipt-extension", law, original, (mutant,))
@@ -14410,8 +14383,8 @@ class ShellTests(unittest.TestCase):
              "at: Some(self.pin.at.0),",
              ("at: Some(0),",)),
             ("a registered root opens its exact digest-bound catalog",
-             "root_ref(self.database(), through, digest)",
-             ("root_ref(self.database(), from.frontier().0, digest)",)),
+             "(root.root_publish.through, root.root_publish.root) == self.identity()",
+             ("root.root_publish.through == self.identity().0",)),
         ):
             self.check_rejected_replacements("floor-raise", law, original, mutants)
 
@@ -16380,22 +16353,12 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("adapter-window", law, original, mutants)
 
-    def test_a_submission_s_time_comes_from_time_assign_on_the_keeper_witness(self):
-        # Pass A control: assign time from a caller field instead of `rtdb_tx::time::assign`.
+    def test_the_submission_judge_uses_the_ordered_grant_for_writes(self):
         self.check_rejected_replacements(
             "adapter-judge-step",
-            "SubmitJudge::judge assigns the submission's time through rtdb_tx::time::assign on the keeper witness",
-            "time::assign(previous, witnessed)",
-            (
-                "Ok::<_, Refusal>(SystemTime::from_persisted(observed).map_err(|_| Refusal::ClockExhausted)?)",
-                "time::assign(None, witnessed)",
-            ),
-        )
-        self.check_rejected_replacements(
-            "adapter-judge-step",
-            "SubmitJudge::judge assigns the submission's time through rtdb_tx::time::assign on the keeper witness",
-            "let observed = witnessed.upper();",
-            ("let observed = witnessed.lower();",),
+            "the submission judge uses the ordered grant and assigns an observed time only for a validation",
+            "Some(Ok(granted)) => Ok(granted),",
+            ("Some(Ok(_)) => Ok(now),",),
         )
 
     def test_adapter_callers_bind_the_pure_judge_step_functions(self):
@@ -18876,8 +18839,6 @@ class ShellTests(unittest.TestCase):
              ("tx.metadata.custody_edep = None;",)),
             ("R123 the owner applies its share stamp when its transaction folds",
              "head = head.with_custody_edep(stamp)?;", ("",)),
-            ("R123 each share retains a cover only for its own writes or erase",
-             "source.custody_edep.filter(|_| writes_edep(effects));", ("source.custody_edep;",)),
             ("PO-1 the two cover schemas are admitted only lazily",
              "inventory.add_lazy::<crate::history::custody_edep::CustodyEdepHistory>()",
              ("inventory.add::<crate::history::custody_edep::CustodyEdepHistory>()",)),
@@ -18999,8 +18960,6 @@ class ShellTests(unittest.TestCase):
               'let first = state.stream.version(first_lsn)?;\n                let first = Version(1);\n                state.transactions.fold_control(|head| head.with_edep_at(first, fork.custody_edep))?;')),
             ('R123 a created database joins the optional cover at genesis',
              'head.meta = Arc::new(meta.with_edep_at(Version(1), *custody_edep)?);', ('head.meta = Arc::new(meta);',)),
-            ('R123 a composed birth selects every source at the certified cut',
-             'let stamps = owners.into_iter().filter_map(|owner| owner.edep_at(cut));', ('let stamps = owners.into_iter().filter_map(|owner| owner.edep_at(Version(u64::MAX)));',)),
             ('PO-1 the client-cover birth envelope is omitted when unenrolled',
              'let Some(dependency) = dependency else { return Ok(bytes) };', ('let dependency = dependency.unwrap_or_default();',)),
         ):
@@ -19131,10 +19090,6 @@ class ShellTests(unittest.TestCase):
     def test_r87_a_split_receiver_keeps_no_giver_block_rows(self):
         shell = "escrow-fold-split-before-place"
         for law, original, mutants in (
-            ("only the owner-local block relation is excluded from both catalog and snapshot (R87 §2.7.3)",
-             "let catalog = self.catalog().without_split_table(&table);", ("let catalog = self.catalog().as_ref().clone();",)),
-            ("only the owner-local block relation is excluded from both catalog and snapshot (R87 §2.7.3)",
-             "let snapshot = self.snapshot().without_split_table(&table);", ("let snapshot = self.snapshot().clone();",)),
             ("the split image drops the owner-local block relation from all row views (R87 §2.7.3)",
              "visible.durable = Arc::new(visible.durable.without_split_table(table));", ("",)),
         ):

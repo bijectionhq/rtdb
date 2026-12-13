@@ -258,11 +258,6 @@ impl TransactState {
 
     pub fn record_facts(&self) -> &'static dyn rtdb_format::log_record::RecordFacts { self.receipt_replay.record_facts() }
 
-    pub fn with_receipt_replay(mut self, replay: &'static dyn ReceiptReplay) -> Self {
-        self.set_receipt_replay(replay);
-        self
-    }
-
     pub(crate) fn set_receipt_replay(&mut self, replay: &'static dyn ReceiptReplay) {
         self.receipt_replay = replay;
     }
@@ -526,15 +521,6 @@ impl TransactState {
         }
         self.head = head;
         Ok(())
-    }
-
-    /// Folds the placement classes `tx`, home's global record, declares into the head's table catalog (SHARD-v1 V6,
-    /// §7), as a shard other than home applies it; the cut is unchanged. Answers whether it declared any.
-    pub fn fold_declared_placements(&mut self, tx: &super::ResolvedTransact) -> Result<bool> {
-        let placements = tx.declared_placements();
-        if placements.is_empty() { return Ok(false); }
-        self.head = self.head.with_declared_placements(&placements)?;
-        Ok(true)
     }
 
 

@@ -63,12 +63,6 @@ impl RegisteredRetainedRoot {
     /// The catalog publication's physical position and digest.
     pub fn identity(self) -> (CatalogLsn, [u8; 32]) { (CatalogLsn(self.through.0), self.digest) }
 
-    /// Opens the digest-bound catalog, including the logical frontier selected by a pending fork pin.
-    pub async fn open_catalog(self, from: &BoundedCatalog) -> Result<BoundedCatalog> {
-        let (through, digest) = self.identity();
-        from.install_listed(root_ref(self.database(), through, digest)).await
-    }
-
     pub async fn image(self, store: &UnitStore) -> Result<(ColdImage, RootRef)> {
         let image = object_at(store, self.database, self.through).await?;
         let root = self.bind(&image)?;

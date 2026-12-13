@@ -29,15 +29,6 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/durable_roots/retained.rs"
-      ],
-      "note": "SHARD-v2 §1 and R104 RC-K11 G1. The selected frontier is read through the exact registered position and digest.",
-      "require": {
-        "a registered root opens its exact digest-bound catalog": "pub async fn open_catalog\\(self, from: &BoundedCatalog\\) -> Result<BoundedCatalog> \\{\\s*let \\(through, digest\\) = self\\.identity\\(\\);\\s*from\\.install_listed\\(root_ref\\(self\\.database\\(\\), through, digest\\)\\)\\.await"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/pipeline/floor_raise.rs"
       ],
       "require": {},
@@ -47,10 +38,10 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/errors.rs"
+        "rust/crates/fold-persisted/src/durable_roots/retained.rs"
       ],
       "require": {
-        "an unacknowledged raise is Busy and a repeat finishes it": "FLOOR_UNACKED:\\s+Code\\s+=\\s+Code::new\\(\"rtdb\\.shard/floor-unacked\",\\s+Kind::Busy\\(BusyKind::Busy\\)\\)"
+        "a registered root opens its exact digest-bound catalog": "let image = object_at\\(store, self\\.database, self\\.through\\)\\.await\\?;\\s*let root = self\\.bind\\(&image\\)\\?;[\\s\\S]*?if let ColdRoot::Root\\(root\\) = image\\.decode\\(\\)\\?\\s*&& \\(root\\.root_publish\\.through, root\\.root_publish\\.root\\) == self\\.identity\\(\\)\\s*&& root\\.through == self\\.through"
       }
     }
   ]

@@ -336,11 +336,6 @@ impl HoldFence {
 
     pub fn held(&self) -> &HeldUnits { &self.held }
 
-    /// The handle of an instance read from the slot: the due and recovery act on it by its full identity (H.12, H.19 G3).
-    pub fn of_instance(family: Uuid, instance: &FenceInstance) -> Self {
-        Self { family, identity: instance.identity, held: instance.held.clone() }
-    }
-
     /// Adds this hold instance in `Arming`, before any lease is read (H.8), by one CAS on the slot (H.2.2, H.19 U6):
     /// - the same request's instance below `Granted` is superseded (its later CAS to `Granted` fails, H.2.3);
     /// - the same request's `Granted { v }`, or the `Publishing` instance that replaced it, answers [`HoldOpen::Wait`];

@@ -55,14 +55,6 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/adapter.rs"
-      ],
-      "require": {
-        "SubmitJudge::judge assigns the submission's time through rtdb_tx::time::assign on the keeper witness": "pub\\s+fn\\s+judge_witnessed\\(\\s*view:\\s*&impl\\s+rtdb_typed::submit::Predecessor,\\s*visibility:\\s*&rtdb_value::labels::DecisionVisibility,\\s*principal:\\s*Digest,\\s*submit:\\s*&Submit,\\s*witnessed:\\s*&rtdb_log::Witnessed,\\s*\\)\\s*->\\s*Result<rtdb_typed::judge::Resolution,\\s*Refusal>\\s*\\{\\s*use crate::time::\\{self, SystemTime\\};\\s*let\\s+observed\\s*=\\s*witnessed\\.upper\\(\\);\\s*rtdb_typed::judge::SubmitJudge::judge_at\\(view,\\s*visibility,\\s*principal,\\s*submit,\\s*observed,\\s*fingerprint,\\s*\\|previous\\|\\s*\\{\\s*let\\s+previous\\s*=\\s*previous\\s*\\.map\\(\\|micros\\|\\s*SystemTime::from_persisted\\(Timestamp\\(micros\\)\\)\\)\\s*\\.transpose\\(\\)\\s*\\.map_err\\(\\|_\\|\\s*Refusal::ClockExhausted\\)\\?;\\s*time::assign\\(previous,\\s*witnessed\\)\\s*\\.map\\(SystemTime::into_persisted\\)\\s*\\.map_err\\(\\|_\\|\\s*Refusal::ClockExhausted\\)\\s*\\}\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/transact/adapter_resolve/rows.rs"
       ],
       "require": {
@@ -125,6 +117,14 @@
       ],
       "require": {
         "the hosted resolver supplies the append position to the same judge": "SubmitJudge::judge_at_with_fences\\(&predecessor, visibility, \\*principal, submit, now, fingerprint, assign,\\s*Some\\(Version\\(position\\)\\), adapter\\.work\\.as_ref\\(\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
+      ],
+      "require": {
+        "the submission judge uses the ordered grant and assigns an observed time only for a validation": "let assign = \\|previous\\| match time \\{\\s*Some\\(Ok\\(granted\\)\\) => Ok\\(granted\\),\\s*Some\\(Err\\(refusal\\)\\) => Err\\(refusal\\.into\\(\\)\\),\\s*None => crate::system_time::assign\\(None, previous, crate::system_time::TimeReq::Observed\\(now\\.0\\)\\)[\\s\\S]*?SubmitJudge::judge_at_with_fences\\(&predecessor, visibility, \\*principal, submit, now, fingerprint, assign,"
       }
     }
   ]

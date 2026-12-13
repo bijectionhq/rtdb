@@ -144,11 +144,6 @@ impl SealedDatabase {
         self.handle.adapter_frame_digest(position).await
     }
 
-    /// The frame and its Exact seal at a retained single-log version.
-    pub async fn exact_cut_frame(&self, position: u64) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
-        self.handle.adapter_cut_evidence(position).await
-    }
-
     /// Exact writer batch seal holding `position` (inline genesis), checked against `self.log`.
     pub async fn exact_seal(&self, position: u64) -> Result<Option<WriterSeal>> {
         if position == 0 { return Ok(None); }

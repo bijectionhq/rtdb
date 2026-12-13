@@ -318,18 +318,7 @@ pub struct WriterCore {
 impl WriterCore {
     pub fn options(&self) -> &WriterOptions { &self.options }
 
-    #[cfg(feature = "test-support")]
-    pub fn fixture_options(&mut self) -> &mut WriterOptions { &mut self.options }
-
-    #[cfg(feature = "test-support")]
-    pub fn fixture_install_committed(&mut self, state: Committed) { self.install_committed(state); }
-
     pub fn segment_log(&self) -> &SegmentLog { &self.db_log }
-
-    #[cfg(feature = "test-support")]
-    pub fn fixture_replace_seated_log(&mut self, seat: rtdb_log::segment_log::SeatedLog) {
-        self.db_log = self.db_log.seated(seat);
-    }
 
     pub fn unit_store(&self) -> &Arc<UnitStore> { &self.store }
 
@@ -338,8 +327,6 @@ impl WriterCore {
     pub fn erasure_reader(&self) -> &Arc<rtdb_fold_persisted::ledger::erase_ledger::ErasureReader> {
         &self.erasure_reader
     }
-
-    pub fn unpublished_budget(&self) -> &Arc<UnpublishedBudget> { &self.write_state.unpublished }
 
 
     /// A database over `db_log`, built from `options`' separate ports. It only reads until [`crate::SeatLifecycle::open_writer`] seats it.

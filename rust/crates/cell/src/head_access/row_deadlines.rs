@@ -401,33 +401,6 @@ impl HeadAccess {
         Ok(Some(RowDeadlineRead { log, observed, handle: DatabaseHandle::open(std::sync::Arc::new(opened)), terminal, roots }))
     }
 
-    pub async fn snapshot_row_dues(
-        &self, reader: &SealedChangesReader, pool: &str, database: Uuid, cut: u64,
-        selected: impl IntoIterator<Item = RowAddress>,
-    ) -> std::result::Result<(u64, BTreeMap<RowAddress, Vec<FiredRow>>), SealedChangesError> {
-        let Some(read) = self.row_deadline_read(reader, pool, database, false).await? else {
-            return Err(changed().into());
-        };
-        let writer_epoch = read.observed.writer_epoch;
-        let head = read.handle.current_head().await?;
-        if head.cut().basis.position() != cut { return Err(changed().into()); }
-        let files = read.handle.files();
-        let memory = &reader.opener.settings().memory;
-        let index = RowDeadlineIndex::new(self.registers.shared().objects(), memory, &reader.pool, Db(database));
-        let mut pending = BTreeMap::new();
-        if read.roots.fired.is_some() {
-            for row in selected {
-                let slots = index.slots(read.roots, &row).await?;
-                let fired: Vec<_> = slots.pending().map(|(role, slot)| FiredRow { row: row.clone(), role: role.to_owned(), slot }).collect();
-                if !fired.is_empty() && row_is_visible(&head, &files, &row, None).await? {
-                    pending.insert(row, fired);
-                }
-            }
-        }
-        read.confirm().await?;
-        Ok((writer_epoch, pending))
-    }
-
     pub async fn pending_row_dues(
         &self, reader: &SealedChangesReader, pool: &str, database: Uuid,
         scope: PendingScope<'_>, resume: Option<PendingResume>, limit: usize,

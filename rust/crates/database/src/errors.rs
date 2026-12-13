@@ -47,10 +47,6 @@ pub const NOT_A_TYPED_TABLE: Code = Code::new(
     "rtdb.adapter/not-a-typed-table",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const READ_EMPTY: Code = Code::new(
-    "rtdb.shard/read-empty",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const TRANSACTION_ORDER: Code = Code::new(
     "rtdb/transaction-order",
     Kind::Fault(FaultKind::Internal),

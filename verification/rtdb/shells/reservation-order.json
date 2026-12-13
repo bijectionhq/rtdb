@@ -341,22 +341,6 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history.rs"
-      ],
-      "require": {
-        "A restore fences the local journal through the durable issued floor": "self.rest.1.fence\\(restore.marker.0, restore.cap.0, Some\\(restore.cap_time.0\\), issued_floor\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/fold-persisted/src/history.rs"
-      ],
-      "require": {
-        "The base register folds and snapshots the dedicated reservation journal": "(?s)sections.extend\\(self.1.snapshot\\(\\)\\?\\);.*?Record::Reservation\\(record\\) => self.fold\\(cut, system_time, witness, entry, inventory\\)\\?\\.fold_reservation\\(record\\).*?next.rest.1.fold\\(record\\)\\?;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/fold-persisted/src/history/reservation.rs"
       ],
       "require": {
@@ -531,6 +515,14 @@
       ],
       "require": {
         "Conflict redemption goes through the writer's after-cut control": "self\\.call_after_cut\\(\\|reply\\| AfterCutControl::RedeemConflict \\{\\s*epoch, conflict, deadline, reply,\\s*\\}\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history.rs"
+      ],
+      "require": {
+        "The base register folds and snapshots the dedicated reservation journal": "(?s)sections.extend\\(self\\.1\\.snapshot\\(\\)\\?\\);.*?pub fn fold_reservation\\(.*?next\\.rest\\.1\\.fold\\(record\\)\\?;"
       }
     }
   ]

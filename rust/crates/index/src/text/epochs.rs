@@ -335,10 +335,6 @@ impl PlaceEpochs {
         self.sources.iter().flat_map(|sources| sources.iids())
     }
 
-    pub fn contains_source_version(&self, version: crate::projection::VersionId) -> bool {
-        self.sources.as_ref().is_some_and(|sources| sources.contains(version))
-    }
-
     /// Replaces the due labels' numeric images while keeping the ordinary changes to other labels.
     pub fn reconcile_sources(
         &self, due: &BTreeSet<TextLabel>, mut changes: SourceDeltas, observed: SourceDeltas,
@@ -574,28 +570,6 @@ impl PlaceEpochs {
             live.insert(label, correction.live);
         }
         Ok((next, live))
-    }
-
-    /// Whether `sum`, every owner's exact partial summed at a sample cut, differs from the live counts this history holds, label
-    /// by label (SHARD-v2 R57 §3.1): the drift a sample would fold in. A sample of a sum that does not differ changes no live
-    /// count and so, with no correction owed, publishes nothing the band could move: the anchor's tick skips it.
-    pub fn drifts_from(&self, sum: &BTreeMap<TextLabel, PartitionDelta>) -> bool {
-        let none = PartitionDelta::default();
-        let labels: BTreeSet<TextLabel> = sum.keys().copied().chain(self.images.partitions.keys().copied()).collect();
-        labels.into_iter().any(|label| {
-            let observed = sum.get(&label).unwrap_or(&none);
-            let live = self.images.partitions.get(&label).and_then(|epochs| epochs.live.as_ref()).map(|sampled| &sampled.value);
-            let (documents, length) = live.map_or((0, 0), |live| (live.documents, live.length));
-            let terms_differ = {
-                let held = live.map(|live| &live.terms);
-                observed.corpus.frequencies.iter().any(|(term, &count)| held.and_then(|held| held.get(term)).copied().unwrap_or(0) != count)
-                    || held.is_some_and(|held| held.iter().any(|(term, &count)| count != 0 && !observed.corpus.frequencies.contains_key(term)))
-            };
-            let deadlines = self.expiry.get(&label).and_then(|timeline| timeline.live.as_ref());
-            let expiries_differ = observed.expiries.iter().any(|(deadline, &count)| deadlines.and_then(|held| held.get(deadline)).copied().unwrap_or(0) != count)
-                || deadlines.is_some_and(|held| held.iter().any(|(deadline, &count)| count != 0 && !observed.expiries.contains_key(deadline)));
-            documents != observed.corpus.documents || length != observed.corpus.length || terms_differ || expiries_differ
-        })
     }
 
     /// Applies an owner's signed historical correction to this published history (SHARD-v2 R57 §3.1, R51): each label's

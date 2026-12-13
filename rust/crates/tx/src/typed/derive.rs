@@ -913,13 +913,6 @@ impl TypedProjections {
         Ok(())
     }
 
-    /// The indexes `head` maintains as the definitions stood at `cut` (SHARD-v2 ix-cut): the registry, the committed
-    /// routers and each table's generation are read at `cut` and its system time, never at the head's, so a definition
-    /// changed after the cut cannot reach a section's derivation. `maintained` is this at the head's own cut.
-    pub async fn maintained_at(&self, head: &HeadState, storage: &Arc<BufferPool>, cut: rtdb_value::coord::TimedCut) -> Result<Maintained> {
-        self.maintained_for(head, storage, cut, cut.system_time, None).await
-    }
-
     async fn maintained_for(
         &self, head: &HeadState, storage: &Arc<BufferPool>, cut: rtdb_value::coord::TimedCut,
         lease_time: Timestamp, table: Option<&TableRef>,

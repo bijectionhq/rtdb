@@ -281,34 +281,6 @@ pub(crate) async fn convert_reaction_firings(
     Ok(if page.len() == limit.get() { super::FireOutcome::NotYet } else { super::FireOutcome::Done })
 }
 
-/// Whether `holder`'s head holds `due`'s event in its slot, armed or fired and pending (SHARD-v2 R73): which custodian of a
-/// split reaction member place the due names, each custodian holding its own custody slot under the same address, and the
-/// event lying in at most one of them. A head whose deadline roots are settling or moving is retried; one that has ended
-/// or holds no deadline roots holds no event.
-pub(crate) async fn holds_event(registers: &Registers, logs: &PoolLog, pool: &Pool, holder: Db, due: &RowDeadlineTimer) -> Result<bool> {
-    let log = logs.database(holder.0);
-    let observed = match log.head().await {
-        Ok(observed) => observed,
-        Err(Refusal::NotFound) => return Ok(false),
-        Err(error) => return Err(rtdb_log::log_error(error)),
-    };
-    if observed.pool != log.db.pool { return Err(rtdb_log::log_error(Refusal::Busy)); }
-    let roots = match RowDeadlineHead::from_head(&observed) {
-        Ok(RowDeadlineHead::Open(roots)) => roots,
-        Err(Refusal::Busy) => return Err(rtdb_log::log_error(Refusal::Busy)),
-        Ok(_) => return Ok(false),
-        Err(error) => return Err(rtdb_log::log_error(error)),
-    };
-    let memory = MemoryBudget::new(1 << 20);
-    let index = RowDeadlineIndex::new(registers.shared().objects(), &memory, pool, holder);
-    let row = RowAddress { table: due.table.clone(), row_key: due.row_key.clone() };
-    Ok(match index.slots(roots, &row).await?.get(&due.role) {
-        Some(rtdb_history::row_deadline::Slot::Armed(armed)) => armed.event_id == due.event_id,
-        Some(rtdb_history::row_deadline::Slot::FiredPending(fired)) => fired.armed.event_id == due.event_id,
-        None => false,
-    })
-}
-
 
 fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::from_code(crate::errors::ROW_DEADLINE_PAYLOAD, message) }
 

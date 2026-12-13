@@ -69,14 +69,6 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/unit_scope.rs"
-      ],
-      "require": {
-        "a carrier binding needs a positive premise and a marker at its place": "let unit = \\*self\\.binding_premises\\.by_point\\.get\\(point\\)\\?;\\s*self\\.is_marked\\(&unit\\.anchor\\(\\)\\.digest\\(\\)\\.0, carrier\\)\\.then_some\\(unit\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/typed/src/judge.rs",
         "rust/crates/tx/src/transact/adapter_resolve.rs",
         "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
