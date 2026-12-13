@@ -70,7 +70,11 @@ pub(crate) fn floor_evidence(
             (0, None, Evidence::Genesis(genesis), None)
         }
         FloorEvidence::Fork(birth) => {
-            let (position, time_micros) = birth.forked()
+            let facts = verifier.map_or(
+                &rtdb_history::frame_facts::AlignedFacts as &dyn rtdb_history::frame_facts::FrameFacts,
+                |verifier| verifier.frame_facts(),
+            );
+            let (position, time_micros) = birth.forked(facts)?
                 .ok_or_else(rtdb_log::seal_pack::malformed)?
                 .point()
                 .map_or((0, None), |cut| (cut.cut.basis.version.0, cut.time_micros()));

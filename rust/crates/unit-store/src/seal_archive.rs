@@ -245,7 +245,7 @@ impl<'a> Archive<'a> {
         let range = pack.range;
         let Some(mut page) = self.page(range, &self.key(range)?, range.first, 1).await? else { return Ok(None); };
         let SealedFrames { witness, mut frames } = page.pop().ok_or_else(seal_pack::malformed)?;
-        let frame = frames.pop().filter(|frame| frames.is_empty() && frame.opening.header.birth().is_some())
+        let frame = frames.pop().filter(|frame| frames.is_empty() && frame.opening.header.is_genesis())
             .ok_or_else(seal_pack::malformed)?;
         Ok(Some((frame, witness)))
     }

@@ -401,7 +401,7 @@ impl Seats {
             None => None,
         };
         if let Some(published) = published {
-            let same_cut = published.branch().is_some_and(|point| {
+            let same_cut = published.branch(log.facts())?.is_some_and(|point| {
                 point.cut.basis.database.0 == parent.0.into_bytes()
                     && point.cut.basis.version.0 == cut.position
                     && point.time_micros() == cut.time_micros

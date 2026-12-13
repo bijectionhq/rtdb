@@ -8035,9 +8035,20 @@ class ShellTests(unittest.TestCase):
         verifier = 'a successor-birth end is authenticated and its F′ is the link the chain expects (SHARD-v2 R60 RV2)'
         birth = 'a successor birth is the Exact birth batch of this database whose frame places F′ above its log position (SHARD-v2 R60 RV2)'
         for shell, law, original, replacement in (
-            ("restore-scales", header, "coordinates.version(frame.at()).ok().filter(|first| first.0 > frame.at().0)", "coordinates.version(frame.at()).ok()"),
-            ("restore-scales", header, "ForkOrigin::SucceedsLoss { start: LossStart::At(_), .. }",
-             "ForkOrigin::SucceedsLoss { .. } | ForkOrigin::Branch { .. }"),
+            ("restore-scales", header, "|| !frame.opens_birth_of(birth.birth.child().0)", ""),
+            ("restore-scales", header, "if birth.at != frame.at()", "if false"),
+            ("restore-scales", "the critical successor carries only the canonical unfiltered loss birth and inherits below F′",
+             "if !header.is_successor_genesis()", "if !header.is_genesis()"),
+            ("restore-scales", "the critical successor carries only the canonical unfiltered loss birth and inherits below F′",
+             "if wire.encode_to_vec() != body", "if false"),
+            ("restore-scales", "the critical successor carries only the canonical unfiltered loss birth and inherits below F′",
+             "if first <= Version(version)", "if first < Version(version)"),
+            ("restore-scales", "a composed successor starts strictly above its physical birth position",
+             "if self.first.0 <= self.at.0", "if self.first.0 < self.at.0"),
+            ("restore-scales", "replay ties the signed successor to the exact registered composed root and first version",
+             "if fork.composed_root() != self.expected_composed_birth", "if false"),
+            ("restore-scales", "replay ties the signed successor to the exact registered composed root and first version",
+             "&& meta.birth_succession() != Some(frame_version)", "&& false"),
             ("restore-scales", producer, "if log.facts().succession_first(&opening)? == Some(version) {",
              "if log.facts().succession_first(&opening)?.is_some() {"),
             ("restore-scales", floors, "crate::seal_history::Predecessor::Succession(_) => None,",
@@ -21117,7 +21128,7 @@ class ShellTests(unittest.TestCase):
             ("archive-floor-coordinates", "archive floor matching authenticates line then requires a Home anchor",
              "found == version && kind == LineKind::Anchor", ("found == version",)),
         ):
-            occurrences = 4 if original == "        require_aligned(header)?;" else 1
+            occurrences = 5 if original == "        require_aligned(header)?;" else 1
             self.check_rejected_replacements(shell, law, original, mutants, occurrences=occurrences)
         self.check_forbidden_replacements(
             "frame-facts", "evidence services obtain frame facts through the installed interpreter",
@@ -21963,8 +21974,8 @@ class ShellTests(unittest.TestCase):
              "if position <= floor.position || restores.iter()"),
             ("loss floor reads the signed SucceedsLoss birth for its recorded predecessor",
              "if inherited != Some(point.cut.basis.version()) {", "if false {"),
-            ("the birth proof verifies the childs opening at its singleton batch", "if seal.last != genesis.base || seal.previous_last",
-             "if seal.last < genesis.base || seal.previous_last"),
+            ("the birth proof verifies the childs opening at its singleton batch", "|| seal.last != genesis.base || seal.previous_last",
+             "|| seal.last < genesis.base || seal.previous_last"),
             ("scoped cold restore replay compares the restored root and marker in physical log positions",
              "|| next(Lsn(at.0)).ok() != Some(lsn)", "|| at.0.checked_add(1) != Some(frame_version.0)"),
             ("a parked restore exposes its authenticated marker at the same physical LSN as the parked head",
@@ -22774,7 +22785,7 @@ class ShellTests(unittest.TestCase):
              "let trail = Peaks::from_parts(peaks, trail_size)?;", ("let trail = Peaks::of(&peaks);",)),
             ("a Mark's digest is the domain-separated hash of its fold's canonical bytes (R79 §3.1)",
              "pub fn digest(&self) -> [u8; 32] {\n        mark_fold_digest(&self.encode())", ("pub fn digest(&self) -> [u8; 32] {\n        mark_fold_digest(&[])",)),
-            ("PLACED rides only on a continuing frame's variant byte (R79 §3.1)",
+            ("the variant byte carries PLACED only for continuing placed frames and the critical successor genesis (R79 revised §3.1)",
              "[variant] if variant == CONTINUING | PLACED => (true, true, false),",
              ("[variant] if variant & PLACED != 0 => (variant & !PLACED == CONTINUING, true),",)),
             ("a header carries at most one commitment, and a restore commitment only untimed (R79 §3.1)",

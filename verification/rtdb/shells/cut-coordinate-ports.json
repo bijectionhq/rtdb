@@ -1,25 +1,33 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/log/src/sealed_frame.rs"],
+      "paths": [
+        "rust/crates/log/src/sealed_frame.rs"
+      ],
       "require": {
-        "fork birth evidence authenticates a logical version": "pub fn authenticates_fork_birth\\(proof: &\\[u8\\], database: \\[u8; 16\\], version: Version, time_micros: Option<i64>\\)[\\s\\S]*?point\\.cut\\.basis\\.version\\(\\) == version"
+        "fork birth evidence authenticates a logical version": "pub fn authenticates_fork_birth\\(\\s*proof: &\\[u8\\], database: \\[u8; 16\\], version: Version, time_micros: Option<i64>, facts: &dyn FrameFacts,\\s*\\) -> Result<bool>[\\s\\S]*?birth\\.forked\\(facts\\)\\?[\\s\\S]*?point\\.cut\\.basis\\.version\\(\\) == version"
       }
     },
     {
-      "paths": ["rust/crates/tx/src/restore_proof.rs"],
+      "paths": [
+        "rust/crates/tx/src/restore_proof.rs"
+      ],
       "require": {
-        "restore forwards its typed cut into birth evidence": "RestoreCutProof::ForkBirth\\(proof\\) => SealedBirth::authenticates_fork_birth\\(proof, database, version, time_micros\\)"
+        "restore forwards its typed cut into birth evidence": "RestoreCutProof::ForkBirth\\(proof\\) => SealedBirth::authenticates_fork_birth\\(proof, database, version, time_micros, facts\\)\\?"
       }
     },
     {
-      "paths": ["rust/crates/writer/src/pipeline/cut_evidence.rs"],
+      "paths": [
+        "rust/crates/writer/src/pipeline/cut_evidence.rs"
+      ],
       "require": {
         "receipt and restore project a version through the writer's stream map": "fn cut_lsn\\(&self, version: Version\\) -> Result<Lsn>[\\s\\S]*?state\\.home\\.lsn\\(version\\)[\\s\\S]*?state\\.stream\\.own_lsn\\(version\\)"
       }
     },
     {
-      "paths": ["rust/crates/writer/src/runtime.rs"],
+      "paths": [
+        "rust/crates/writer/src/runtime.rs"
+      ],
       "require": {
         "fork checks project a version through the observed parent's stream map": "pub enum ForkRequest<'a> \\{\\s*Position \\{[^}]*?version: Version,[\\s\\S]*?let stream = aligned_fork_stream\\(log, &observed\\.head\\.value\\)\\.await\\?;\\s*Ok\\(ForkComposition::LogPosition\\(stream\\.own_lsn\\(version\\)\\?\\)\\)"
       }

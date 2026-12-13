@@ -2054,7 +2054,7 @@ impl Writes<'_> {
     pub(super) async fn append_genesis(
         &mut self, writer_epoch: AppendAuthority, genesis: rtdb_tx::log_entry::GenesisAppend,
     ) -> Result<()> {
-        let inherited = if matches!(genesis, rtdb_tx::log_entry::GenesisAppend::Forked { .. }) {
+        let inherited = if matches!(genesis, rtdb_tx::log_entry::GenesisAppend::Forked { .. } | rtdb_tx::log_entry::GenesisAppend::ComposedSuccessor { .. }) {
             self.database.state().transactions.head().meta.inherited_birth_admission(self.database.catalogs.head_codec())?
         } else {
             None

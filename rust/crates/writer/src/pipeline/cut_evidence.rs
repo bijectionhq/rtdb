@@ -160,7 +160,7 @@ impl WriteView<'_> {
         let [(position, record)] = <[_; 1]>::try_from(page.records).map_err(|_| invalid_evidence())?;
         if position != at { return Err(invalid_evidence()); }
         let opening = StoredFrame::opening(&record.bytes)?;
-        if opening.commitment()? != record.plain_commit || opening.header.birth().is_none() {
+        if opening.commitment()? != record.plain_commit || !opening.header.is_genesis() {
             return Err(invalid_evidence());
         }
         let bytes = seal_pack::encode(&segment.genesis, &seals, &[opening])?;
@@ -427,7 +427,7 @@ impl ArchiveFeed {
                 }
             }
             let born = first == segment.genesis.base && birth;
-            if born != openings.first().is_some_and(|frame| frame.header.birth().is_some()) { return Err(invalid_evidence()); }
+            if born != openings.first().is_some_and(|frame| frame.header.is_genesis()) { return Err(invalid_evidence()); }
             let bytes = seal_pack::encode(&segment.genesis, &seals, &openings)?;
             let publication = super::flush::Publications::sealed(self.source.units.clone(), self.tag.clone()).publication();
             let range = SegmentRange { first, last, segment: segment.id.0 };

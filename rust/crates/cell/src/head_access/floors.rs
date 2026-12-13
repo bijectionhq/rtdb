@@ -158,7 +158,7 @@ pub(super) fn own_floor(observed: &rtdb_log::scoped_head::HeadObservation, log: 
     let mut floor = RestorableFloor::from_head(&observed.head).map_err(keeper_refusal)?;
     if floor.position == 0 {
         if let Some(birth) = observed.fork_birth(&log.db).map_err(keeper_refusal)? {
-            let fork = birth.forked().ok_or_else(rtdb_log::seal_pack::malformed)?;
+            let fork = birth.forked(log.facts())?.ok_or_else(rtdb_log::seal_pack::malformed)?;
             if let Some(cut) = fork.point() {
                 floor = RestorableFloor { position: cut.cut.basis.version.0, time_micros: cut.time_micros() };
             }

@@ -826,7 +826,7 @@ pub fn malformed(detail: &str) -> Anomaly {
 /// A composed loss also carries its authenticated selection with the exact catalog the publisher wrote.
 pub enum BirthEvidence {
     Witnessed(Witnessed),
-    ComposedLoss {
+    SelectedSource {
         witnessed: Witnessed,
         root: rtdb_value::object::ObjectRef,
         version: Version,
@@ -859,7 +859,7 @@ pub async fn put_birth_root(
     }
     let (t_birth_hi, composed_loss) = match evidence {
         Some(BirthEvidence::Witnessed(witnessed)) => (Some(witnessed.upper()), None),
-        Some(BirthEvidence::ComposedLoss { witnessed, root, version }) => (Some(witnessed.upper()), Some((root, version))),
+        Some(BirthEvidence::SelectedSource { witnessed, root, version }) => (Some(witnessed.upper()), Some((root, version))),
         None => (None, None),
     };
     let source = match (root.lost(), &root) {

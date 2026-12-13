@@ -6317,3 +6317,9 @@ Implementation only under owner items 31 and 33. The following commands and reca
 - s2 judgement. A DeclaredLoss birth is composed only if its registered image names the child's own catalog.
   An inherited loss delegates to the aligned deadline path even when its source recognizes placed catalog families.
   Qualify both an inherited placed family's single-log loss and a composed child's retry without its owner sources.
+### Revision R C1 signed successor genesis
+
+- Written and unrun: `cargo test --locked -p rtdb-history placed_is_bit_0x80_and_separates_critical_genesis_from_continuing`.
+- Written and unrun: `cargo test --locked -p rtdb-shard-proof only_a_signed_loss_successor_cut_above_its_log_position_names_a_first_version` covers the successor opening, old aligned-shaped genesis, wrong child, wrong physical position, and missing interpreter.
+- Written and unrun: `cargo test --locked -p rtdb-adapter-server a_loss_successor_restore_chain_ends_at_its_signed_birth_at_its_first_version`.
+- Owner qualification also owes placed birth append/retry, reopen before the first successor checkpoint, rejection of a mismatched registered birth digest, retained archive recovery, the cold Exact restore control, and immediate-input never-placed birth bytes.

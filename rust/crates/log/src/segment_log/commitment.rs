@@ -44,6 +44,17 @@ pub trait RecordProtection: Send + Sync {
         Err(rtdb_format::log_record::extension_unsupported())
     }
 
+    fn successor_genesis(&self, header: &FrameHeader) -> Result<Option<rtdb_history::frame_header::SuccessorGenesis>> {
+        if header.is_successor_genesis() { header.coordinates()?; }
+        Ok(None)
+    }
+
+    fn encode_successor_genesis(
+        &self, _: rtdb_history::frame_header::SuccessorGenesis, _: logkeeper_contract::SegmentId, _: [u8; 32],
+    ) -> Result<FrameHeader> {
+        Err(rtdb_history::frame_header::extension_unsupported())
+    }
+
     async fn seal(
         &self, at: Lsn, address: FrameAddress, header: SealHeader<'_>, plain: &[u8],
     ) -> Result<(FrameOpening, Bytes, Option<RestoredRecordOpening>)>;
@@ -115,10 +126,9 @@ impl<'a> StoredFrame<'a> {
         let length = u32::try_from(opening.len()).map_err(|_| invalid())?;
         let overhead = magic.len() + 4 + opening.len();
         let max_overhead = match &self.opening.header {
-            FrameHeader::Genesis { .. } => FRAME_OVERHEAD_MAX,
-            FrameHeader::Extension { .. } => CONTINUING_FRAME_OVERHEAD_MAX,
+            header if header.is_genesis() => FRAME_OVERHEAD_MAX,
             FrameHeader::Continuing(_) if self.opening.header.idle_witness().is_some() => super::APPEND_BYTES,
-            FrameHeader::Continuing(_) => CONTINUING_FRAME_OVERHEAD_MAX,
+            _ => CONTINUING_FRAME_OVERHEAD_MAX,
         };
         if overhead > max_overhead {
             return Err(invalid());
@@ -149,9 +159,9 @@ pub(super) fn verify_stored_frame<'a>(
     let path = batch.path(at).ok_or_else(invalid)?;
     let commit = opening.commitment()?;
     if opening.header.segment() != segment.id || commit != record.plain_commit
+        || (opening.header.is_genesis() && (path.index != 0 || batch.seal.last != at || segment.genesis.base != at))
         || opening.header.birth().is_some_and(|birth| {
-            birth.database().0 != segment.genesis.db.db.0.to_be_bytes() || path.index != 0
-                || batch.seal.last != at || segment.genesis.base != at
+            birth.database().0 != segment.genesis.db.db.0.to_be_bytes()
                 || (birth.created().is_some()
                     && !matches!(segment.genesis.predecessor, logkeeper_contract::Predecessor::Empty))
         })

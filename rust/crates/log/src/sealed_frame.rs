@@ -166,14 +166,15 @@ pub struct SealedBirth {
 }
 
 impl SealedBirth {
-    pub fn authenticates_fork_birth(proof: &[u8], database: [u8; 16], version: Version, time_micros: Option<i64>) -> bool {
-        Self::decode(proof).is_ok_and(|birth| {
-            birth.forked().is_some_and(|fork| fork.child().0 == database
-                && match fork.point() {
-                    Some(point) => point.cut.basis.version() == version && point.time_micros() == time_micros,
-                    None => version == Version(0) && time_micros.is_none(),
-                })
-        })
+    pub fn authenticates_fork_birth(
+        proof: &[u8], database: [u8; 16], version: Version, time_micros: Option<i64>, facts: &dyn FrameFacts,
+    ) -> Result<bool> {
+        let birth = Self::decode(proof)?;
+        Ok(birth.forked(facts)?.is_some_and(|fork| fork.child().0 == database
+            && match fork.point() {
+                Some(point) => point.cut.basis.version() == version && point.time_micros() == time_micros,
+                None => version == Version(0) && time_micros.is_none(),
+            }))
     }
 
     pub fn from_batch(batch: SealedFrames) -> Result<Self> {
@@ -184,20 +185,22 @@ impl SealedBirth {
         Ok(birth)
     }
 
-    pub fn birth(&self) -> Option<Birth> {
-        self.frame.opening.header.birth()
+    pub fn opened_birth(&self, facts: &dyn FrameFacts) -> Result<Birth> {
+        let birth = facts.birth(&self.verified()?)?.ok_or_else(malformed)?;
+        if birth.database().0 != self.witness.genesis.db.db.0.to_be_bytes() { return Err(malformed()); }
+        Ok(birth)
     }
 
     pub fn created(&self) -> Option<(DatabaseId, WriterEpoch)> {
-        self.birth().and_then(Birth::created)
+        self.frame.opening.header.birth().and_then(Birth::created)
     }
 
-    pub fn forked(&self) -> Option<ForkedBirth> {
-        self.birth().and_then(Birth::forked)
+    pub fn forked(&self, facts: &dyn FrameFacts) -> Result<Option<ForkedBirth>> {
+        Ok(self.opened_birth(facts)?.forked())
     }
 
-    pub fn branch(&self) -> Option<ForkPoint> {
-        self.forked().and_then(ForkedBirth::branch)
+    pub fn branch(&self, facts: &dyn FrameFacts) -> Result<Option<ForkPoint>> {
+        Ok(self.forked(facts)?.and_then(ForkedBirth::branch))
     }
 
     pub fn is_created(&self) -> bool {
@@ -205,30 +208,32 @@ impl SealedBirth {
     }
 
     pub fn is_forked(&self) -> bool {
-        self.forked().is_some()
+        self.frame.opening.header.is_genesis() && !self.is_created()
     }
 
-    pub fn verify(&self) -> Result<()> {
+    fn verified(&self) -> Result<VerifiedOpening> {
         let genesis = &self.witness.genesis;
         let seal = self.witness.seal.as_ref().ok_or_else(malformed)?;
-        let birth = self.frame.opening.header.birth().ok_or_else(malformed)?;
-        let valid_birth = birth.database() == DatabaseId::from(crate::log_address::database(&genesis.db))
-            && match birth {
-                Birth::Created { database, writer_epoch } => {
-                    matches!(genesis.predecessor, logkeeper_contract::Predecessor::Empty)
-                        && database != DatabaseId::default()
-                        && writer_epoch.0 > 0
-                }
-                Birth::Forked(_) => true,
-            };
-        if seal.last != genesis.base || seal.previous_last != genesis.predecessor_end()
-            || !valid_birth
-            || !genesis.well_formed()
+        let header = &self.frame.opening.header;
+        if !header.is_genesis() || seal.last != genesis.base || seal.previous_last != genesis.predecessor_end()
+            || self.frame.path.index != 0 || !genesis.well_formed()
+            || header.birth().is_some_and(|birth| {
+                birth.database() != DatabaseId::from(crate::log_address::database(&genesis.db))
+                    || match birth {
+                        Birth::Created { database, writer_epoch } => {
+                            !matches!(genesis.predecessor, logkeeper_contract::Predecessor::Empty)
+                                || database == DatabaseId::default() || writer_epoch.0 == 0
+                        }
+                        Birth::Forked(_) => false,
+                    }
+            })
         {
             return Err(malformed());
         }
-        self.frame.verify(&self.witness, genesis.base).map(|_| ())
+        self.frame.verify(&self.witness, genesis.base)
     }
+
+    pub fn verify(&self) -> Result<()> { self.verified().map(drop) }
 
     pub fn encode(&self) -> Result<Vec<u8>> {
         self.verify()?;

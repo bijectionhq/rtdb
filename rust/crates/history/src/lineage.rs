@@ -255,12 +255,20 @@ pub struct ForkGenesis {
     origin: ForkedBirth,
     catalog: ForkCatalog,
     point: ForkPoint,
+    composed_root: Option<[u8; 32]>,
 }
 
 impl ForkGenesis {
     pub fn origin(self) -> ForkedBirth { self.origin }
 
     pub fn catalog(self) -> ForkCatalog { self.catalog }
+
+    pub fn composed_root(self) -> Option<[u8; 32]> { self.composed_root }
+
+    pub fn with_composed_root(mut self, root: [u8; 32]) -> Self {
+        self.composed_root = Some(root);
+        self
+    }
 
     pub fn parent(self) -> DatabaseId { self.point.cut.basis.database }
 
@@ -301,7 +309,7 @@ impl ForkGenesis {
         if !opens_filter {
             return Err(invalid("The fork entry does not open its signed filter digest"));
         }
-        Ok(Self { origin, catalog, point })
+        Ok(Self { origin, catalog, point, composed_root: None })
     }
 }
 

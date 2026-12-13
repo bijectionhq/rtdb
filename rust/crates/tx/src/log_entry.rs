@@ -77,6 +77,7 @@ pub enum GenesisAppend {
     Created,
     EmptyLoss,
     Forked { catalog: ForkCatalog, opening: Option<ForkFilterOpening> },
+    ComposedSuccessor { catalog: ForkCatalog, first: Version, root: [u8; 32] },
 }
 
 /// The verified plaintext layout selected by the signed frame header.
@@ -142,31 +143,36 @@ impl RecordLog for SegmentLog {
         &self, lsn: Lsn, stream: FrameCoordinates, entry: &mut Entry<Record>, genesis: &GenesisAppend,
     ) -> Result<PreparedFrame> {
         let coordinates = stream.require_aligned()?;
-        let sections = genesis_qualifiers(&entry.sections, matches!(genesis, GenesisAppend::Forked { .. }))?;
-        let (birth, fork, body, filter) = match genesis {
+        let sections = genesis_qualifiers(&entry.sections, matches!(genesis, GenesisAppend::Forked { .. } | GenesisAppend::ComposedSuccessor { .. }))?;
+        let (birth, fork, body, filter, successor) = match genesis {
             GenesisAppend::Created => (
-                Birth::Created { database: self.database.into(), writer_epoch: entry.epoch }, None, sections, None,
+                Birth::Created { database: self.database.into(), writer_epoch: entry.epoch }, None, sections, None, None,
             ),
             GenesisAppend::EmptyLoss => {
                 let birth = self.fork_birth().ok_or_else(|| Anomaly::from_code(crate::errors::FORK_HEADER, "The loss successor has no authenticated birth"))?;
                 if !matches!(birth.origin(), rtdb_history::lineage::ForkOrigin::SucceedsLoss { start: rtdb_history::lineage::LossStart::Empty, .. }) {
                     return Err(invalid_genesis());
                 }
-                (Birth::Forked(birth), None, sections, None)
+                (Birth::Forked(birth), None, sections, None, None)
             }
             GenesisAppend::Forked { catalog, opening } => {
                 let birth = self.fork_birth().ok_or_else(|| Anomaly::from_code(crate::errors::FORK_HEADER, "The fork has no authenticated parent cut"))?;
                 let (fork, body) = ForkGenesis::encode(birth, *catalog, opening.as_ref())?;
                 let body = HistoryEntry::new(body.sections().iter().cloned().chain(sections.sections().iter().cloned()).collect())?;
-                (Birth::Forked(birth), Some(fork), body, opening.as_ref().map(|opening| &opening.filter))
+                (Birth::Forked(birth), Some(fork), body, opening.as_ref().map(|opening| &opening.filter), None)
+            }
+            GenesisAppend::ComposedSuccessor { catalog, first, root } => {
+                let birth = self.fork_birth().ok_or_else(invalid_genesis)?;
+                let successor = rtdb_history::frame_header::SuccessorGenesis { birth, at: lsn, first: *first, composed_root: *root };
+                if successor.coordinates()? != coordinates { return Err(invalid_genesis()); }
+                let (fork, body) = ForkGenesis::encode(birth, *catalog, None)?;
+                let body = HistoryEntry::new(body.sections().iter().cloned().chain(sections.sections().iter().cloned()).collect())?;
+                (Birth::Forked(birth), Some(fork.with_composed_root(*root)), body, None, Some(successor))
             }
         };
         let is_empty_loss = birth.forked().is_some_and(|fork| fork.point().is_none());
-        // Every genesis, created, forked or empty-loss, is sealed at offset 0: its version is its log position, the birth address a
-        // fork's filter is staged at. The exception is a birth forked at an unfiltered point whose birth root places its own line
-        // above its log position, through the aligned offset its replay fixes and checks: the successor `D′` of a lost home of
-        // shards at `F′`, above every version the lost line used (SHARD-v2 R60 RV2), and a fork child composed from a database of
-        // shards above its birth cap, its parent's root of roots' version frontier (R60 P1 §4).
+        // A fork at an unfiltered point can start above its physical birth position.
+        // A composed loss successor independently binds its first version in the critical genesis.
         let placed_at_point = birth.forked().is_some_and(|fork| fork.point().is_some_and(|point| point.filter.is_none()));
         let version = coordinates.version(lsn)?.0;
         let at_birth = version == lsn.0 || (placed_at_point && version > lsn.0);
@@ -178,7 +184,7 @@ impl RecordLog for SegmentLog {
         {
             return Err(invalid_genesis());
         }
-        let header = HeaderInput::Genesis { birth, filter };
+        let header = successor.map_or(HeaderInput::Genesis { birth, filter }, HeaderInput::SuccessorGenesis);
         let frame = self.frame(lsn, coordinates, entry.epoch, &body.encode()?, true, false, header).await?;
         entry.witnessed = frame.witnessed.clone();
         entry.coordinates = coordinates;
@@ -191,8 +197,14 @@ impl RecordLog for SegmentLog {
         if !created_header_matches(self.database, at, framed.epoch, &header)? {
             return Err(invalid_genesis());
         }
-        let (record, fork, sections) = if header.birth().is_some() {
-            match decode_body(&framed.record, &header, at)? {
+        let (record, fork, sections) = if header.is_genesis() {
+            let body = match self.successor_genesis(&header)? {
+                Some(birth) if birth.at == at && birth.birth.child().0 == self.database.into_bytes() =>
+                    decode_successor_body(&framed.record, birth)?,
+                Some(_) => return Err(invalid_genesis()),
+                None => decode_body(&framed.record, &header, at)?,
+            };
+            match body {
                 OpenedBody::Created(sections) | OpenedBody::EmptyLoss(_, sections) => (Record::Beacon, None, sections),
                 OpenedBody::Forked { genesis, sections, .. } => (Record::Beacon, Some(genesis), sections),
                 OpenedBody::Sections(_) | OpenedBody::Reservation(_, _) | OpenedBody::Extension(_) => return Err(invalid_genesis()),
@@ -315,15 +327,7 @@ pub fn decode_body(bytes: &[u8], header: &FrameHeader, _at: Lsn) -> Result<Opene
         Some(Birth::Forked(birth)) if birth.point().is_none() => Ok(OpenedBody::EmptyLoss(
             birth, genesis_qualifiers(&HistoryEntry::try_decode(bytes).map_err(|_| invalid_genesis())?, false)?,
         )),
-        Some(Birth::Forked(birth)) => {
-            let entry = HistoryEntry::try_decode(bytes).map_err(|_| invalid_genesis())?;
-            let (qualifiers, lineage): (Vec<_>, Vec<_>) = entry.sections().iter().cloned()
-                .partition(|section| genesis_qualifier(section.family()));
-            let sections = genesis_qualifiers(&HistoryEntry::new(qualifiers)?, true)?;
-            let lineage = HistoryEntry::new(lineage)?;
-            let (genesis, opening) = ForkGenesis::decode(birth, &lineage).map_err(|_| invalid_genesis())?;
-            Ok(OpenedBody::Forked { genesis, opening, sections })
-        }
+        Some(Birth::Forked(birth)) => decode_fork_body(bytes, birth, None),
         None => {
             header.coordinates()?;
             match decode_continuing_body(bytes)? {
@@ -333,6 +337,26 @@ pub fn decode_body(bytes: &[u8], header: &FrameHeader, _at: Lsn) -> Result<Opene
             }
         }
     }
+}
+
+pub fn decode_successor_body(bytes: &[u8], birth: rtdb_history::frame_header::SuccessorGenesis) -> Result<OpenedBody> {
+    let body = decode_fork_body(bytes, birth.birth, Some(birth.composed_root))?;
+    let OpenedBody::Forked { genesis, opening: None, .. } = &body else { return Err(invalid_genesis()); };
+    if genesis.catalog().through.0.checked_add(1) != Some(birth.at.0) { return Err(invalid_genesis()); }
+    Ok(body)
+}
+
+fn decode_fork_body(
+    bytes: &[u8], birth: rtdb_history::lineage::ForkedBirth, composed_root: Option<[u8; 32]>,
+) -> Result<OpenedBody> {
+    let entry = HistoryEntry::try_decode(bytes).map_err(|_| invalid_genesis())?;
+    let (qualifiers, lineage): (Vec<_>, Vec<_>) = entry.sections().iter().cloned()
+        .partition(|section| genesis_qualifier(section.family()));
+    let sections = genesis_qualifiers(&HistoryEntry::new(qualifiers)?, true)?;
+    let lineage = HistoryEntry::new(lineage)?;
+    let (genesis, opening) = ForkGenesis::decode(birth, &lineage).map_err(|_| invalid_genesis())?;
+    let genesis = composed_root.map_or(genesis, |root| genesis.with_composed_root(root));
+    Ok(OpenedBody::Forked { genesis, opening, sections })
 }
 
 pub fn created_header_matches(database: uuid::Uuid, at: Lsn, epoch: WriterEpoch, header: &FrameHeader) -> Result<bool> {

@@ -138,15 +138,14 @@ impl SealedFrame {
         Ok(Self { genesis, seal, opening: FrameOpening { header, record_leaf }, path: PlainCommitmentPath { index: batch_index, siblings } })
     }
 
-    pub fn forked_birth(&self) -> Result<crate::lineage::ForkedBirth, Invalid> {
-        let birth = self.opening.header.birth().and_then(crate::lineage::Birth::forked).ok_or(Invalid::Malformed)?;
+    pub fn forked_birth(&self, facts: &dyn crate::frame_facts::FrameFacts) -> rtdb_value::error::Result<crate::lineage::ForkedBirth> {
         let at = self.genesis.base;
-        if self.seal.last != at || self.seal.previous_last != self.genesis.predecessor_end()
-            || birth.child().0 != self.genesis.db.db.0.to_be_bytes()
-            || !self.opening.matches_seal(&self.genesis, &self.seal, at, &self.path).map_err(|_| Invalid::Malformed)?
-        {
-            return Err(Invalid::Seal);
+        if self.seal.last != at || self.seal.previous_last != self.genesis.predecessor_end() || self.path.index != 0 {
+            return Err(Invalid::Seal.anomaly());
         }
+        let verified = self.verified_opening().map_err(Invalid::anomaly)?;
+        let birth = facts.birth(&verified)?.and_then(crate::lineage::Birth::forked).ok_or_else(|| Invalid::Malformed.anomaly())?;
+        if birth.child().0 != self.genesis.db.db.0.to_be_bytes() { return Err(Invalid::Identity.anomaly()); }
         Ok(birth)
     }
 

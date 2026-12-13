@@ -289,8 +289,8 @@ impl HeadObservation {
             _ => return Err(invalid()),
         }
         let birth = decode_birth(source, &register.birth).map_err(crate::log_error)?;
-        let signed_version = birth.as_ref().and_then(SealedBirth::forked)
-            .and_then(rtdb_history::lineage::ForkedBirth::point)
+        let forked = birth.as_ref().map(|birth| birth.forked(self.facts())).transpose()?.flatten();
+        let signed_version = forked.and_then(rtdb_history::lineage::ForkedBirth::point)
             .map(|point| point.cut.basis.version());
         if signed_version != inherited_version
             || birth.as_ref().is_some_and(|birth| birth.witness.genesis.base > through)
@@ -303,15 +303,13 @@ impl HeadObservation {
         }
         if annex.floor.position == 0 {
             let has_floor = match origin {
-                Some(BirthOrigin::Fork(parent)) => birth.is_some_and(|birth| {
-                    birth.branch().is_some_and(|point| point.cut.basis.database.0 == parent.into_bytes())
+                Some(BirthOrigin::Fork(parent)) => forked.is_some_and(|fork| {
+                    fork.branch().is_some_and(|point| point.cut.basis.database.0 == parent.into_bytes())
                 }),
-                Some(BirthOrigin::DeclaredLoss(parent)) => birth.is_some_and(|birth| {
-                    birth.forked().is_some_and(|fork| matches!(
-                        fork.origin(),
-                        rtdb_history::lineage::ForkOrigin::SucceedsLoss { lost, .. } if lost.0 == parent.into_bytes()
-                    ))
-                }),
+                Some(BirthOrigin::DeclaredLoss(parent)) => forked.is_some_and(|fork| matches!(
+                    fork.origin(),
+                    rtdb_history::lineage::ForkOrigin::SucceedsLoss { lost, .. } if lost.0 == parent.into_bytes()
+                )),
                 None => birth.as_ref().is_none_or(SealedBirth::is_created)
                     && !matches!(self.head.value, Head::Cold(logkeeper_contract::ColdImage {
                         basis: RootBasis::Fork { .. } | RootBasis::Lost { .. }, ..

@@ -127,7 +127,7 @@ impl Seats {
                 .ok_or_else(|| {
                     Anomaly::from_code(crate::errors::FORK_BIRTH_PENDING, "The reserved split child's signed birth is unavailable")
                 })?;
-            let birth = birth.forked().ok_or_else(rtdb_log::seal_pack::malformed)?;
+            let birth = birth.forked(child_log.facts())?.ok_or_else(rtdb_log::seal_pack::malformed)?;
             let point = birth.branch().ok_or_else(rtdb_log::seal_pack::malformed)?;
             if point.cut.basis.database.0 != source_db.0.into_bytes() || birth.child().0 != child.0.into_bytes() {
                 return Err(not_reserved());

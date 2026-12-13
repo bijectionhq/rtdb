@@ -24,7 +24,7 @@
         "rust/crates/history/src/frame_header.rs"
       ],
       "require": {
-        "PLACED rides only on a continuing frame's variant byte (R79 §3.1)": "\\[GENESIS\\]\\s+=>\\s+\\(false,\\s+false,\\s+false\\),\\s*\\[CONTINUING\\]\\s+=>\\s+\\(true,\\s+false,\\s+false\\),\\s*\\[variant\\]\\s+if\\s+variant\\s+==\\s+CONTINUING\\s+\\|\\s+PLACED\\s+=>\\s+\\(true,\\s+true,\\s+false\\),"
+        "the variant byte carries PLACED only for continuing placed frames and the critical successor genesis (R79 revised §3.1)": "\\[GENESIS\\]\\s+=>\\s+\\(false,\\s+false,\\s+false\\),\\s*\\[CONTINUING\\]\\s+=>\\s+\\(true,\\s+false,\\s+false\\),\\s*\\[variant\\] if variant == GENESIS \\| PLACED => \\(false, true, false\\),\\s*\\[variant\\]\\s+if\\s+variant\\s+==\\s+CONTINUING\\s+\\|\\s+PLACED\\s+=>\\s+\\(true,\\s+true,\\s+false\\),"
       }
     },
     {

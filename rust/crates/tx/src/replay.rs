@@ -194,6 +194,7 @@ pub struct Committed {
     /// The parent root this database id was forked from, when its first record is `Forked`.
     pub forked: Option<(Uuid, ForkPin)>,
     expected_fork_filter_digest: Option<[u8; 32]>,
+    expected_composed_birth: Option<[u8; 32]>,
     pub records: Vec<Record>,
     pub entry_sections: Vec<rtdb_history::Entry>,
     record_charges: VecDeque<u64>,
@@ -360,6 +361,7 @@ impl Committed {
             epoch: WriterEpoch(0),
             forked: None,
             expected_fork_filter_digest: None,
+            expected_composed_birth: None,
             records: Vec::new(),
             entry_sections: Vec::new(),
             record_charges: VecDeque::new(),
@@ -422,6 +424,11 @@ impl Committed {
                     head.meta = Arc::new(DbHead::clone(&head.meta).succeeding_loss(*lost.as_bytes()));
                 }
                 let succession = head.meta.birth_succession();
+                if succession.is_some() && (!head.meta.placed() || fork.shared.is_none()
+                    || !matches!(fork.cut, rtdb_fold_persisted::durable_roots::ForkCut::DeclaredLoss { .. }))
+                {
+                    return Err(invalid("The fork catalog does not admit a composed loss successor"));
+                }
                 let first_lsn = next(birth.image().through)?;
                 let mut state = Self::over(head, catalogs, receipt_retention, first_lsn, None).await?;
                 // SHARD-v2 R60 RV2: the successor `D′` of a lost home of shards places its first frame at `F′`, through the aligned
@@ -434,6 +441,7 @@ impl Committed {
                 let first = state.stream.version(first_lsn)?;
                 state.transactions.fold_control(|head| head.with_edep_at(first, fork.custody_edep))?;
                 state.expected_fork_filter_digest = fork.filtered_child(fork.parent, database).map(|image| image.filter_digest);
+                state.expected_composed_birth = succession.map(|_| fork.catalog_root().digest);
                 // The child's window is the one its fork root names, not the parent's its fold copied.
                 state.born_with_window(fork.window)?;
                 state.root_catalog = Some(Arc::clone(state.transactions.head().catalog()));
@@ -599,9 +607,9 @@ impl Committed {
             }
             return Err(ReplayError::failed(invalid("The retained log names no published catalog root"), None));
         }
-        let (head, expected_fork_filter_digest) = match (&root, forked) {
+        let (head, expected_fork_filter_digest, expected_composed_birth) = match (&root, forked) {
             (Some(root), _) => (rtdb_fold_persisted::catalog::roots::open(root.root, &root.root_publish, catalogs).await
-                .map_err(|error| ReplayError::failed(error, None))?, None),
+                .map_err(|error| ReplayError::failed(error, None))?, None, None),
             (None, Some((parent, pin))) => {
                 let cold = rtdb_fold_persisted::durable_roots::object_at(catalogs.store.as_ref(), db_log.database, Lsn(0)).await
                     .and_then(|image| image.decode()).map_err(|error| ReplayError::failed(error, None))?;
@@ -612,15 +620,16 @@ impl Committed {
                 }
                 let birth = Self::from_cold(db_log.database, catalogs, receipt_retention, &cold).await
                     .map_err(|error| ReplayError::failed(error, None))?;
-                (birth.transactions.head().clone(), birth.expected_fork_filter_digest)
+                (birth.transactions.head().clone(), birth.expected_fork_filter_digest, birth.expected_composed_birth)
             }
-            (None, None) => (rtdb_fold_persisted::catalog::roots::empty(db_log.database, catalogs), None),
+            (None, None) => (rtdb_fold_persisted::catalog::roots::empty(db_log.database, catalogs), None, None),
         };
         let mut state = Self::over(head, catalogs, receipt_retention, floor, root).await
             .map_err(|error| ReplayError::failed(error, None))?;
         state.frame_facts = db_log.facts();
         state.set_placed_replay(placed_replay);
         state.expected_fork_filter_digest = expected_fork_filter_digest;
+        state.expected_composed_birth = expected_composed_birth;
         // Home's log of a database of shards reads with its versions from its headers, whatever shard count the node is
         // configured with: its root lists the other shards' roots, or it retains a record only shards write
         // (SHARD-v1 §8). A log of one stream reads as it always did.
@@ -1085,6 +1094,9 @@ impl Committed {
             return Ok(None);
         }
         let is_unwritten_birth = self.root.is_none() && lsn == self.log_floor;
+        if is_unwritten_birth && self.expected_composed_birth.is_some() && entry.fork.is_none() {
+            return Err(invalid("The composed birth has no signed successor genesis"));
+        }
         if let Some(fork) = entry.fork {
             let parent = Uuid::from(fork.parent());
             let catalog = fork.catalog();
@@ -1101,6 +1113,11 @@ impl Committed {
             {
                 return Err(invalid("A fork child's genesis must name its inherited catalog"));
             }
+            if fork.composed_root() != self.expected_composed_birth
+                || self.expected_composed_birth.is_some() && meta.birth_succession() != Some(frame_version)
+            {
+                return Err(invalid("The genesis does not bind the registered composed birth root and first version"));
+            }
             if fork.filter().map(|digest| digest.0) != self.expected_fork_filter_digest {
                 return Err(invalid("The genesis opens another filter than its birth root"));
             }
@@ -1109,6 +1126,7 @@ impl Committed {
                 return Err(invalid("The genesis does not admit exactly its inherited lazy families"));
             }
             self.expected_fork_filter_digest = None;
+            self.expected_composed_birth = None;
             self.forked = Some((parent, ForkPin { root_lsn: catalog.through, root: catalog.root, cap: catalog.cap_time.map(Timestamp), exact: None }));
         }
         let mut receipt = None;

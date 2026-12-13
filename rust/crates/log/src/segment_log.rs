@@ -424,6 +424,11 @@ impl SegmentLog {
             .validate_retained_operation(operation, header, at)
     }
 
+    pub fn successor_genesis(&self, header: &FrameHeader) -> Result<Option<rtdb_history::frame_header::SuccessorGenesis>> {
+        if !header.is_successor_genesis() { return Ok(None); }
+        self.protection.as_ref().ok_or_else(rtdb_history::frame_header::extension_unsupported)?.successor_genesis(header)
+    }
+
     /// The protection this log seals and opens its frames under: what a stage-2 shard's own database seals its frames
     /// under too, its keyring units named by the database and the stream (SHARD-v1 §3 step 4, §9 stage 2).
     pub fn protection(&self) -> Option<Arc<dyn commitment::RecordProtection>> { self.protection.clone() }
@@ -769,6 +774,11 @@ impl SegmentLog {
                     Ok(FrameHeader::Genesis { segment, birth, coordinates, digest })
                 };
                 protection.seal(lsn, address, SealHeader::Genesis { filter, encode: &encode }, plain.bytes()).await?
+            }
+            HeaderInput::SuccessorGenesis(birth) => {
+                if birth.at != lsn || birth.coordinates()? != coordinates { return Err(invalid_entry()); }
+                let encode = |digest, _| protection.encode_successor_genesis(birth, segment, digest);
+                protection.seal(lsn, address, SealHeader::Genesis { filter: None, encode: &encode }, plain.bytes()).await?
             }
             HeaderInput::Idle { time, rounds, tail } => {
                 let encode = |digest| {

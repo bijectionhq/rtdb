@@ -46,7 +46,7 @@
         "rust/crates/log/src/seal_pack.rs"
       ],
       "require": {
-        "HC3 authenticates physically interleaved streams without a log-wide time order": "if openings\\.iter\\(\\)\\.skip\\(1\\)\\.any\\(\\|opening\\| opening\\.header\\.birth\\(\\)\\.is_some\\(\\)\\) \\{ return Err\\(malformed\\(\\)\\); \\}\\s*let start = first_batch\\.previous_last;[\\s\\S]*?for opening in openings \\{\\s*payload\\.extend\\(opening\\.encode\\(\\)\\?\\);\\s*offsets\\.push\\(u32::try_from\\(payload\\.len\\(\\)\\)\\.map_err\\(\\|_\\| malformed\\(\\)\\)\\?\\);\\s*\\}"
+        "HC3 authenticates physically interleaved streams without a log-wide time order": "if openings\\.iter\\(\\)\\.skip\\(1\\)\\.any\\(\\|opening\\| opening\\.header\\.is_genesis\\(\\)\\) \\{ return Err\\(malformed\\(\\)\\); \\}\\s*let start = first_batch\\.previous_last;[\\s\\S]*?for opening in openings \\{\\s*payload\\.extend\\(opening\\.encode\\(\\)\\?\\);\\s*offsets\\.push\\(u32::try_from\\(payload\\.len\\(\\)\\)\\.map_err\\(\\|_\\| malformed\\(\\)\\)\\?\\);\\s*\\}"
       }
     },
     {

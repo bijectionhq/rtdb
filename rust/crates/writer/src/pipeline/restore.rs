@@ -642,7 +642,7 @@ impl Forks<'_> {
             let seat = Self::reserve_restore_segment(log, working.version, at).await?;
             let frame_log = self.restore_frame_log(log, seat.1.segment(), entry.epoch);
             let frame = if let Some(first) = first {
-                if matches!(first, rtdb_tx::log_entry::GenesisAppend::Forked { .. })
+                if matches!(first, rtdb_tx::log_entry::GenesisAppend::Forked { .. } | rtdb_tx::log_entry::GenesisAppend::ComposedSuccessor { .. })
                     && let Some(admission) = self.database.head().meta.inherited_birth_admission(self.database.catalogs.head_codec())?
                 {
                     let mut sections = entry.sections.sections().to_vec();
@@ -701,7 +701,7 @@ impl Forks<'_> {
             publication.keys.publish().await?;
             archive.publish(pack).await?;
         }
-        if opening.header.birth().is_some() && let Some(registers) = &log.scoped_heads {
+        if opening.header.is_genesis() && let Some(registers) = &log.scoped_heads {
             let witness = WriterSeal { genesis: segment.genesis, seal: Some(seal) };
             let batch = rtdb_log::sealed_frame::SealedFrames::open(witness, vec![opening])?;
             let birth = SealedBirth::from_batch(batch)?;
@@ -1175,7 +1175,7 @@ impl ForkHistory<'_> {
             return self.unwoken_fork_floor(version).await;
         }
         let birth = self.fork_birth_proof(log, observed, root_lsn).await?;
-        let fork = birth.forked().ok_or_else(invalid_restore)?;
+        let fork = birth.forked(log.facts())?.ok_or_else(invalid_restore)?;
         let cut = fork.branch().ok_or_else(invalid_restore)?;
         if fork.child().0 != log.database().into_bytes() || meta.inherited_birth_version() != Some(cut.cut.basis.version()) {
             return Err(invalid_restore());
@@ -1213,7 +1213,7 @@ impl ForkHistory<'_> {
 
     async fn loss_floor(&self, log: &DatabaseLog, observed: &HeadObservation, predecessor: [u8; 16], root_lsn: Lsn) -> Result<RestorableFloor> {
         let birth = self.fork_birth_proof(log, observed, root_lsn).await?;
-        let fork = birth.forked().ok_or_else(invalid_restore)?;
+        let fork = birth.forked(log.facts())?.ok_or_else(invalid_restore)?;
         let rtdb_history::lineage::ForkOrigin::SucceedsLoss { lost, start } = fork.origin() else {
             return Err(invalid_restore());
         };

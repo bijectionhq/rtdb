@@ -47,6 +47,10 @@ pub const UNSUPPORTED_CUT_EXTENSION: Code =
 /// its implementation, which `rtdb-shard-proof` owns; without one, a critical placed opening is refused typed as
 /// [`UNSUPPORTED_CUT_EXTENSION`] before any client floor rises.
 pub trait CutVerifier: Send + Sync {
+    fn frame_facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts {
+        &rtdb_history::frame_facts::AlignedFacts
+    }
+
     fn carry_edep(&self, version: u64) -> PlacedEvidence;
     fn encode_edep(&self, evidence: &PlacedEvidence) -> Result<proto::PlacedEdepEvidence>;
     fn admit_edep(&self, wire: &proto::PlacedEdepEvidence) -> Result<(PlacedEvidence, u64)>;
@@ -294,7 +298,10 @@ pub fn verify_fork_birth(
     let frame = SealedFrame::decode_birth(
         &sealed.segment_id, &sealed.genesis, &sealed.seal, &opened.header, &opened.record_leaf, opened.batch_index, &opened.siblings,
     ).map_err(Invalid::anomaly)?;
-    let birth = frame.forked_birth().map_err(Invalid::anomaly)?;
+    let facts = parent_state.verifier.map_or(
+        &rtdb_history::frame_facts::AlignedFacts as &dyn rtdb_history::frame_facts::FrameFacts, CutVerifier::frame_facts,
+    );
+    let birth = frame.forked_birth(facts)?;
     if birth.child().0 != child { return Err(Invalid::Identity.anomaly()); }
     match (birth.point(), evidence.parent_certificate.as_ref()) {
         (Some(point), Some(certificate)) => {

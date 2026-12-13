@@ -11,6 +11,7 @@ use crate::frame_header::{ContinuingHeader, ContinuingTime, FrameHeader, FrameOp
 pub struct VerifiedOpening {
     at: Lsn,
     opening: FrameOpening,
+    singleton_birth_of: Option<[u8; 16]>,
 }
 
 impl VerifiedOpening {
@@ -18,10 +19,17 @@ impl VerifiedOpening {
         at: Lsn, opening: FrameOpening, genesis: &SegmentGenesis, seal: &BatchSeal, path: &PlainCommitmentPath,
     ) -> std::result::Result<Self, Invalid> {
         crate::writer_evidence::authenticate_frame(genesis, seal, &opening, path, at)?;
-        Ok(Self { at, opening })
+        let singleton_birth_of = (opening.header.is_genesis() && genesis.base == at && seal.last == at
+            && seal.previous_last == genesis.predecessor_end() && path.index == 0)
+            .then(|| genesis.db.db.0.to_be_bytes());
+        Ok(Self { at, opening, singleton_birth_of })
     }
 
     pub fn at(&self) -> Lsn { self.at }
+
+    pub fn opens_birth_of(&self, database: [u8; 16]) -> bool {
+        self.singleton_birth_of == Some(database)
+    }
     pub fn opening(&self) -> &FrameOpening { &self.opening }
     pub fn into_opening(self) -> FrameOpening { self.opening }
 }
@@ -68,6 +76,9 @@ pub trait FrameFacts: Send + Sync {
     fn clock(&self, frame: &VerifiedOpening) -> Result<FrameClock>;
     fn restore_commitment(&self, frame: &VerifiedOpening) -> Result<Option<RestoreCommitment>>;
     fn fence_time(&self, frame: &VerifiedOpening) -> Result<FenceTime>;
+    /// The lineage identity from an authenticated birth frame.
+    fn birth(&self, frame: &VerifiedOpening) -> Result<Option<crate::lineage::Birth>>;
+
     /// The first independent version named by a signed loss successor birth.
     fn succession_first(&self, frame: &VerifiedOpening) -> Result<Option<Version>>;
 }
@@ -102,6 +113,12 @@ impl FrameFacts for AlignedFacts {
             FrameHeader::Continuing(ContinuingHeader { time: ContinuingTime::Committed(time), .. }) => FenceTime::Batch(time.0),
             _ => FenceTime::Skip,
         })
+    }
+
+    fn birth(&self, frame: &VerifiedOpening) -> Result<Option<crate::lineage::Birth>> {
+        let header = &frame.opening().header;
+        require_aligned(header)?;
+        Ok(header.birth())
     }
 
     fn succession_first(&self, frame: &VerifiedOpening) -> Result<Option<Version>> {

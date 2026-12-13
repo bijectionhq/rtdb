@@ -825,7 +825,7 @@ impl Seats {
         };
         let requested = Version(target.cut.position);
         if let Some(birth) = birth {
-            let point = birth.branch().ok_or_else(conflict)?;
+            let point = birth.branch(log.facts())?.ok_or_else(conflict)?;
             if !birth.witness.genesis.db.same_database(&log.db)
                 || birth.witness.genesis.feed_key != feed_key
                 || point.cut.basis.database.0 != target.parent.0.into_bytes()
@@ -1257,7 +1257,7 @@ impl Seats {
             && matches!(self.birth_origin(db).await?, Some(rtdb_log::scoped_head::BirthOrigin::DeclaredLoss(_)))
         {
             let time_micros = match &birth {
-                Some(birth) => birth.forked().and_then(|fork| fork.point()).and_then(|point| point.time_micros()),
+                Some(birth) => birth.forked(log.facts())?.and_then(|fork| fork.point()).and_then(|point| point.time_micros()),
                 None => observed.cut.time_micros,
             };
             // The surviving version the carried certificate certifies, read by the shard runtime where it is admitted (SHARD

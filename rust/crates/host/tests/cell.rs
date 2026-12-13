@@ -470,7 +470,7 @@ async fn rewind_fork_floor(move_pools: bool) {
     };
     birth.verify().unwrap();
     assert_eq!(birth.witness.genesis.db.pool.name.as_str(), POOL);
-    let inherited = birth.branch().unwrap();
+    let inherited = birth.branch(&rtdb_history::frame_facts::AlignedFacts).unwrap().unwrap();
     let to = TerminalCut { position: inherited.cut.basis.version.0, time_micros: inherited.time_micros() };
     assert_eq!(to, TerminalCut { position, time_micros: Some(time) });
     let below = TerminalCut { position: position - 1, time_micros: None };
@@ -633,7 +633,7 @@ async fn rewind_loss_floor(move_pools: bool) {
         ConfirmedKind::Parked { restorable_floor: FloorEvidence::Fork(birth), .. } if move_pools => birth,
         _ => panic!("Heads reports the signed loss birth"),
     };
-    let fork = birth.forked().expect("declared-loss birth");
+    let fork = birth.forked(&rtdb_history::frame_facts::AlignedFacts).unwrap().expect("declared-loss birth");
     let rtdb_history::lineage::ForkOrigin::SucceedsLoss { lost: predecessor, start: rtdb_history::lineage::LossStart::At(point) } = fork.origin()
         else { panic!("expected SucceedsLoss birth") };
     assert_eq!(predecessor.0, lost.0.into_bytes());
@@ -2491,7 +2491,7 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
         else { panic!("expected Forked outcome") };
     assert_eq!(prepared_child, child);
     let birth = SealedBirth::decode(&birth_bytes).unwrap();
-    let header = birth.forked().unwrap();
+    let header = birth.forked(&rtdb_history::frame_facts::AlignedFacts).unwrap().unwrap();
     let point = header.branch().unwrap();
     assert_eq!((point.cut.basis.database.0, header.child().0, point.cut.basis.version.0, point.time_micros()),
         (parent.0.into_bytes(), child.0.into_bytes(), position, Some(time)));
@@ -2514,7 +2514,7 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
         expires_at: now_micros().div_euclid(1_000) + 60_000,
     }).await.unwrap() else { panic!("expected Forked outcome") };
     assert_eq!(prepared_end, end_child);
-    let end_birth = SealedBirth::decode(&end_birth_bytes).unwrap().branch().unwrap();
+    let end_birth = SealedBirth::decode(&end_birth_bytes).unwrap().branch(&rtdb_history::frame_facts::AlignedFacts).unwrap().unwrap();
     assert_eq!((end_birth.cut.basis.version.0, end_birth.time_micros()), (end, expected.time_micros));
     assert_eq!(log.head().await.unwrap(), sealed);
 

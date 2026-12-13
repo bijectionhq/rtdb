@@ -15,7 +15,7 @@ mod verifier;
 pub use certificate::{
     AckRoster, Certificate, CertifiedVersionCut, VerifiedAckRoster, certified_cut, reuse_page, verify, verify_and_remember_page,
 };
-pub use frame::{AdmittedFrame, PlacedCommitment, PlacedFrameFacts, PlacedFrameHeader, PlacedTime, admit_for_decision, admit_retained_frame};
+pub use frame::{AdmittedFrame, PlacedCommitment, PlacedFrameFacts, PlacedFrameHeader, PlacedTime, admit_for_decision, admit_retained_frame, decode_successor_genesis, encode_successor_genesis};
 pub use mark::{AdmittedMark, HomeProof, admit_mark};
 pub use record::{PlacedRecordFacts, XactCutoverScan, scan_xact_cutover};
 pub use receipt::XactOpening;

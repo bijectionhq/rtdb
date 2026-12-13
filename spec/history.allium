@@ -69,6 +69,11 @@
 -- The coordinate flag 0x04 is reserved, and a frame with that flag is refused before its coordinate payload is decoded.
 -- The restore or control commitment or canonical birth follows the coordinates.
 -- Home frames at and after first Place carry PLACED.
+-- A composed loss successor uses GENESIS | PLACED for its singleton signed birth.
+-- The placed interpreter opens the child, predecessor, surviving cut, physical birth position, F′, and exact composed catalog digest.
+-- F′ is strictly above the physical birth position and surviving cut.
+-- Replay accepts this genesis only against the authenticated composed birth catalog and its recorded first version.
+-- Base loss births and ordinary forks keep the existing Birth encoding.
 -- The critical v10 extension arm carries its tag, hiding digest, and the original signed header bytes.
 -- The common digest chain spans aligned and extension frames.
 -- The aligned writer retains the v10 encoding of a database whose catalog has never admitted a placed family.

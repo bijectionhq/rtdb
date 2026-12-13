@@ -162,7 +162,11 @@ Until collection reaches the admitted raise, the signed answer reports the last 
 A raise is monotone and never passes a cut something still reads: it is clamped to the lowest of a live hold's cursor, a scoped hold's floor, a pinned read, a pending fork's pin and a linked fork child's birth cut, and its answer, sealed by the pool signer under `rtdb.data.v1/raised-floor/v1`, names the holder.
 The adapter checks that the returned floor names the admitted database and that the reply echoes the requested cut.
 A database of more than one shard raises through one gating global `HistoryFloorRaised` (SHARD-v2 A13, A21, V6'): visible-class, so no shard is granted above it before folding it; each shard clamps by its own pins and the reply's clamp names the shard; the reply waits for every shard's acknowledgement (a keyed `forwarded` call), bounded by one detection interval (`rtdb.shard/floor-unacked`, a repeat finishes it); then home's and each shard database's restorable floor are raised and their roots published.
-Under SHARD-v1, home-scope aligned replays switch to multiplexed on encountering another stream or stage-2 record, and every genesis frame is sealed at aligned offset 0 so `version == position` at birth.
+Home-scope replay selects the placed runtime from the authenticated catalog, and the first Place establishes the placed continuing stream.
+Created, empty-loss and filtered births have aligned offset zero, while a shared ordinary fork can begin above its physical position.
+A composed loss successor uses v10 `GENESIS | PLACED`.
+Its canonical opening binds the loss predecessor, inherited cut and exact composed catalog digest to the physical birth position and the higher first version F′.
+The placed interpreter opens this lineage after seal verification, and replay checks the opening against the registered composed birth root.
 A fork filter's canonical form is the compact JSON of its sorted (table, place selector, optional id range) entries, committed in the signed birth as `SHA-256("rtdb/fork-filter/v3\0" || salt_f || canonical_filter)`; the domain moved to v3 when byte-range filters were removed.
 
 ## Feed history pins

@@ -174,7 +174,8 @@ pub fn created_birth(birth: &rtdb_log::sealed_frame::SealedBirth) -> rtdb_value:
 pub fn fork_birth(
     birth: &rtdb_log::sealed_frame::SealedBirth, verifier: Option<&'static dyn CutVerifier>,
 ) -> rtdb_value::error::Result<proto::ForkBirthEvidence> {
-    if !birth.is_forked() { return Err(rtdb_log::seal_pack::malformed()); }
+    let facts = verifier.map_or(&rtdb_history::frame_facts::AlignedFacts as &dyn FrameFacts, CutVerifier::frame_facts);
+    if birth.forked(facts)?.is_none() { return Err(rtdb_log::seal_pack::malformed()); }
     Ok(proto::ForkBirthEvidence {
         sealed: Some(seal_evidence(&birth.witness.genesis, birth.witness.seal.as_ref(), proto::SealKind::Exact)),
         frame: Some(frame_evidence(&birth.frame)?),
@@ -187,9 +188,10 @@ pub fn birth_evidence(
     birth: &rtdb_log::sealed_frame::SealedBirth, verifier: Option<&'static dyn CutVerifier>,
 ) -> rtdb_value::error::Result<proto::BirthEvidence> {
     use proto::birth_evidence::Birth as WireBirth;
-    let birth = match birth.birth().ok_or_else(rtdb_log::seal_pack::malformed)? {
-        Birth::Created { .. } => WireBirth::Created(created_birth(birth)?),
-        Birth::Forked(_) => WireBirth::Forked(fork_birth(birth, verifier)?),
+    let birth = if birth.is_created() {
+        WireBirth::Created(created_birth(birth)?)
+    } else {
+        WireBirth::Forked(fork_birth(birth, verifier)?)
     };
     Ok(proto::BirthEvidence { birth: Some(birth) })
 }
@@ -281,7 +283,9 @@ pub fn verify_fork_birth_with_genesis(
         return Err(SealRefused::Discontinuous);
     }
     let header = verify_frame(frame, sealed, genesis.base)?;
-    let birth = header.opening().header.birth().and_then(Birth::forked).ok_or(SealRefused::Malformed)?;
+    let facts = verifier.map_or(&rtdb_history::frame_facts::AlignedFacts as &dyn FrameFacts, CutVerifier::frame_facts);
+    let birth = facts.birth(&header).map_err(|error| frame_fact_error(error, SealRefused::Malformed))?
+        .and_then(Birth::forked).ok_or(SealRefused::Malformed)?;
     if birth.child().0 != genesis.db.db.0.to_be_bytes() { return Err(SealRefused::Discontinuous); }
     if let Some(certificate) = &evidence.parent_certificate {
         let verifier = verifier.ok_or(SealRefused::UnsupportedExtension)?;
@@ -310,7 +314,8 @@ pub fn verify_succession_birth(database_id: &[u8], evidence: &proto::ForkBirthEv
         return Err(SealRefused::Discontinuous);
     }
     let header = verify_frame(frame, sealed, genesis.base)?;
-    let birth = header.opening().header.birth().and_then(Birth::forked).ok_or(SealRefused::Malformed)?;
+    let birth = facts.birth(&header).map_err(|error| frame_fact_error(error, SealRefused::Malformed))?
+        .and_then(Birth::forked).ok_or(SealRefused::Malformed)?;
     if birth.child().0 != genesis.db.db.0.to_be_bytes() || birth.child().0.as_slice() != database_id {
         return Err(SealRefused::Discontinuous);
     }

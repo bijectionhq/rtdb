@@ -9,10 +9,12 @@ use logkeeper_contract::Lsn;
 use rtdb_history::certificate::{Invalid, SealedFrame};
 use rtdb_history::frame_facts::{AlignedFacts, FenceTime, FrameClock, FrameFacts, LineKind, LinePosition, RestoreCommitment, VerifiedOpening};
 use rtdb_history::frame_header::{ControlCommitment, ControlKind, FrameHeader, FrameStream, xact_control_digest};
-use rtdb_history::lineage::{Birth, ForkOrigin, LossStart};
+use rtdb_history::lineage::Birth;
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 
 mod codec;
+mod successor_genesis;
+pub use successor_genesis::{decode_successor_genesis, encode_successor_genesis};
 pub use codec::{PlacedCommitment, PlacedFrameHeader, PlacedTime};
 
 /// Interprets authenticated extension frames and delegates aligned frames to the base codec.
@@ -21,6 +23,9 @@ pub struct PlacedFrameFacts;
 impl FrameFacts for PlacedFrameFacts {
     fn line(&self, frame: &VerifiedOpening) -> Result<LinePosition> {
         let header = &frame.opening().header;
+        if let Some(birth) = checked_successor(frame)? {
+            return Ok(LinePosition { version: birth.first, kind: LineKind::Anchor });
+        }
         let Some(bytes) = header.extension_bytes() else { return AlignedFacts.line(frame) };
         let coordinates = PlacedFrameHeader::decode(bytes)?.coordinates;
         let kind = match (coordinates.stream, coordinates.ordinal) {
@@ -33,6 +38,7 @@ impl FrameFacts for PlacedFrameFacts {
 
     fn clock(&self, frame: &VerifiedOpening) -> Result<FrameClock> {
         let header = &frame.opening().header;
+        if checked_successor(frame)?.is_some() { return Ok(FrameClock::Untimed); }
         let Some(bytes) = header.extension_bytes() else { return AlignedFacts.clock(frame) };
         let placed = PlacedFrameHeader::decode(bytes)?;
         Ok(match (placed.coordinates.stream, placed.time) {
@@ -43,6 +49,7 @@ impl FrameFacts for PlacedFrameFacts {
 
     fn restore_commitment(&self, frame: &VerifiedOpening) -> Result<Option<RestoreCommitment>> {
         let header = &frame.opening().header;
+        if checked_successor(frame)?.is_some() { return Ok(None); }
         let Some(bytes) = header.extension_bytes() else { return AlignedFacts.restore_commitment(frame) };
         let placed = PlacedFrameHeader::decode(bytes)?;
         if placed.coordinates.stream != FrameStream::Home || placed.time != PlacedTime::Untimed {
@@ -54,6 +61,7 @@ impl FrameFacts for PlacedFrameFacts {
 
     fn fence_time(&self, frame: &VerifiedOpening) -> Result<FenceTime> {
         let header = &frame.opening().header;
+        if checked_successor(frame)?.is_some() { return Ok(FenceTime::Skip); }
         let Some(bytes) = header.extension_bytes() else { return AlignedFacts.fence_time(frame) };
         let placed = PlacedFrameHeader::decode(bytes)?;
         if placed.coordinates.stream == FrameStream::Control {
@@ -67,15 +75,23 @@ impl FrameFacts for PlacedFrameFacts {
         })
     }
 
-    fn succession_first(&self, frame: &VerifiedOpening) -> Result<Option<Version>> {
-        let FrameHeader::Genesis { birth: Birth::Forked(fork), coordinates, .. } = &frame.opening().header else {
-            return Ok(None);
-        };
-        if !matches!(fork.origin(), ForkOrigin::SucceedsLoss { start: LossStart::At(_), .. }) {
-            return Ok(None);
-        }
-        Ok(coordinates.version(frame.at()).ok().filter(|first| first.0 > frame.at().0))
+    fn birth(&self, frame: &VerifiedOpening) -> Result<Option<Birth>> {
+        if let Some(birth) = checked_successor(frame)? { return Ok(Some(Birth::Forked(birth.birth))); }
+        if frame.opening().header.is_genesis() { return AlignedFacts.birth(frame); }
+        Ok(None)
     }
+
+    fn succession_first(&self, frame: &VerifiedOpening) -> Result<Option<Version>> {
+        Ok(checked_successor(frame)?.map(|birth| birth.first))
+    }
+}
+
+fn checked_successor(frame: &VerifiedOpening) -> Result<Option<rtdb_history::frame_header::SuccessorGenesis>> {
+    let Some(birth) = decode_successor_genesis(&frame.opening().header)? else { return Ok(None); };
+    if birth.at != frame.at() || !frame.opens_birth_of(birth.birth.child().0) {
+        return Err(rtdb_value::error::Anomaly::from_code(rtdb_history::errors::FRAME_HEADER, "The signed successor names a different birth position"));
+    }
+    Ok(Some(birth))
 }
 
 /// A frame authenticated under its Exact seal, with what a decision may read from it.
@@ -148,7 +164,7 @@ pub fn admit_for_decision(frame: &SealedFrame) -> Result<AdmittedFrame> {
 
 pub(crate) fn admit_continuing(frame: &SealedFrame) -> std::result::Result<AdmittedFrame, Invalid> {
     let opened = frame.verified_opening()?;
-    if opened.opening().header.birth().is_some() {
+    if opened.opening().header.is_genesis() {
         return Err(Invalid::Malformed);
     }
     admitted(&opened, &frame.genesis)
@@ -157,7 +173,7 @@ pub(crate) fn admit_continuing(frame: &SealedFrame) -> std::result::Result<Admit
 /// Authenticates a retained opening for placed stream search. Genesis never occupies a continuing stream slot.
 pub fn admit_retained_frame(frame: &rtdb_log::sealed_frame::SealedFrame) -> Result<Option<AdmittedFrame>> {
     let opened = frame.frame.verify(&frame.witness, frame.position()?)?;
-    if opened.opening().header.birth().is_some() { return Ok(None); }
+    if opened.opening().header.is_genesis() { return Ok(None); }
     admitted(&opened, &frame.witness.genesis).map(Some).map_err(Invalid::anomaly)
 }
 
@@ -241,28 +257,33 @@ mod tests {
 
     #[test]
     fn only_a_signed_loss_successor_cut_above_its_log_position_names_a_first_version() -> Result<()> {
-        use rtdb_history::lineage::{ForkPoint, ForkedBirth};
-        use rtdb_value::coord::{Cut, DatabaseId, TimedCut, WriterEpoch};
+        use rtdb_history::{frame_header::SuccessorGenesis, lineage::{ForkOrigin, ForkPoint, ForkedBirth, LossStart}};
+        use rtdb_value::coord::{Cut, DatabaseId, TimedCut};
 
         let child = DatabaseId(1_u128.to_be_bytes());
         let lost = DatabaseId([3; 16]);
         let point = ForkPoint { cut: TimedCut { basis: Cut::new(lost.0, 30), system_time: Timestamp(300) }, filter: None };
-        let successor = |start| Birth::Forked(ForkedBirth::new(child, ForkOrigin::SucceedsLoss { lost, start }).unwrap());
-        let fork = Birth::Forked(ForkedBirth::new(child, ForkOrigin::Branch { from: point }).unwrap());
+        let birth = ForkedBirth::new(child, ForkOrigin::SucceedsLoss { lost, start: LossStart::At(point) })?;
         let base = Lsn(1);
-        let placed = FrameCoordinates::aligned_at(base, Version(51))?;
-        for (birth, coordinates, first) in [
-            (successor(LossStart::At(point)), placed, Some(Version(51))),
-            (successor(LossStart::At(point)), FrameCoordinates::default(), None),
-            (successor(LossStart::Empty), placed, None),
-            (fork, placed, None),
-            (Birth::Created { database: child, writer_epoch: WriterEpoch(1) }, placed, None),
-        ] {
-            let frame = seal_opening(base.0, |segment| FrameHeader::Genesis { segment, birth, coordinates, digest: [3; 32] });
-            let opening = frame.verified_opening().unwrap();
-            assert_eq!(PlacedFrameFacts.succession_first(&opening)?, first);
-            assert_eq!(AlignedFacts.succession_first(&opening)?, None);
-        }
+        let successor = SuccessorGenesis { birth, at: base, first: Version(51), composed_root: [7; 32] };
+        let signed = seal_opening(base.0, |segment| encode_successor_genesis(successor, segment, [3; 32]).unwrap());
+        let opening = signed.verified_opening().unwrap();
+        assert_eq!(PlacedFrameFacts.succession_first(&opening)?, Some(Version(51)));
+        assert_eq!(PlacedFrameFacts.birth(&opening)?, Some(Birth::Forked(birth)));
+        assert_eq!(AlignedFacts.succession_first(&opening).unwrap_err().code, rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED);
+
+        let legacy = seal_opening(base.0, |segment| FrameHeader::Genesis {
+            segment, birth: Birth::Forked(birth), coordinates: successor.coordinates().unwrap(), digest: [3; 32],
+        });
+        assert_eq!(PlacedFrameFacts.succession_first(&legacy.verified_opening().unwrap())?, None);
+
+        let wrong_position = seal_opening(base.0 + 1, |segment| encode_successor_genesis(successor, segment, [3; 32]).unwrap());
+        assert!(PlacedFrameFacts.succession_first(&wrong_position.verified_opening().unwrap()).is_err());
+        let wrong_child = ForkedBirth::new(DatabaseId([4; 16]), birth.origin())?;
+        let signed = seal_opening(base.0, |segment| encode_successor_genesis(
+            SuccessorGenesis { birth: wrong_child, ..successor }, segment, [3; 32],
+        ).unwrap());
+        assert!(PlacedFrameFacts.succession_first(&signed.verified_opening().unwrap()).is_err());
         let continuing = sealed(4, 9, PlacedTime::Untimed).verified_opening().unwrap();
         assert_eq!(PlacedFrameFacts.succession_first(&continuing)?, None);
         assert_eq!(AlignedFacts.succession_first(&continuing).unwrap_err().code, rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED);

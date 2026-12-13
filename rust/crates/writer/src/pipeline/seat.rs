@@ -247,7 +247,17 @@ impl WriterCore {
                 let catalog = rtdb_history::lineage::ForkCatalog {
                     through: rtdb_value::coord::Lsn(fork.at), root: fork.root, cap_time: fork.as_of().map(|cap| cap.0),
                 };
-                Some(rtdb_tx::log_entry::GenesisAppend::Forked { catalog, opening })
+                if let Some(first) = self.state().transactions.head().meta.birth_succession() {
+                    if !self.state().transactions.head().meta.placed()
+                        || !matches!(fork.cut, rtdb_fold_persisted::durable_roots::ForkCut::DeclaredLoss { .. })
+                        || fork.shared.is_none() || opening.is_some()
+                    {
+                        return Err(rtdb_tx::log_entry::invalid_genesis());
+                    }
+                    Some(rtdb_tx::log_entry::GenesisAppend::ComposedSuccessor { catalog, first, root: fork.catalog_root().digest })
+                } else {
+                    Some(rtdb_tx::log_entry::GenesisAppend::Forked { catalog, opening })
+                }
             }
             _ => None,
         })

@@ -30,7 +30,7 @@ pub fn authenticates_restore(
                 && sealed.digest() == exact.seal.frame_digest
                 && sealed.line(facts)?.version == version
         }
-        RestoreCutProof::ForkBirth(proof) => SealedBirth::authenticates_fork_birth(proof, database, version, time_micros),
+        RestoreCutProof::ForkBirth(proof) => SealedBirth::authenticates_fork_birth(proof, database, version, time_micros, facts)?,
         RestoreCutProof::DeclaredLoss => true,
     };
     if authentic { Ok(()) } else { Err(invalid()) }

@@ -237,7 +237,7 @@
         "rust/crates/shard-proof/src/frame.rs"
       ],
       "require": {
-        "a loss successor's signed birth places its first version F′ above its log position, and only its (SHARD-v2 R60 RV2)": "fn succession_first\\(&self, frame: &VerifiedOpening\\) -> Result<Option<Version>> \\{\\s*let FrameHeader::Genesis \\{ birth: Birth::Forked\\(fork\\), coordinates, \\.\\. \\} = &frame\\.opening\\(\\)\\.header else \\{\\s*return Ok\\(None\\);\\s*\\};\\s*if !matches!\\(fork\\.origin\\(\\), ForkOrigin::SucceedsLoss \\{ start: LossStart::At\\(_\\), \\.\\. \\}\\) \\{\\s*return Ok\\(None\\);\\s*\\}\\s*Ok\\(coordinates\\.version\\(frame\\.at\\(\\)\\)\\.ok\\(\\)\\.filter\\(\\|first\\| first\\.0 > frame\\.at\\(\\)\\.0\\)\\)"
+        "a loss successor's signed birth places its first version F′ above its log position, and only its (SHARD-v2 R60 RV2)": "fn succession_first\\(&self, frame: &VerifiedOpening\\) -> Result<Option<Version>> \\{\\s*Ok\\(checked_successor\\(frame\\)\\?\\.map\\(\\|birth\\| birth\\.first\\)\\)[\\s\\S]*?let Some\\(birth\\) = decode_successor_genesis\\(&frame\\.opening\\(\\)\\.header\\)\\? else \\{ return Ok\\(None\\); \\};\\s*if birth\\.at != frame\\.at\\(\\) \\|\\| !frame\\.opens_birth_of\\(birth\\.birth\\.child\\(\\)\\.0\\) \\{"
       }
     },
     {
@@ -288,6 +288,30 @@
       ],
       "require": {
         "a restore in place of shards keeps the writer's epoch and names the marker's home LSN on its receipt (SHARD-v2 R60 S7)": "let marker = restored\\.marker\\.or\\(restored\\.stamped_head\\);[\\s\\S]*?predecessor: scope\\.clone\\(\\),\\s+successor: scope,[\\s\\S]*?marker_home_lsn: marker\\.map\\(\\|marker\\| Lsn\\(marker\\.0\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-proof/src/frame/successor_genesis.rs"
+      ],
+      "require": {
+        "the critical successor carries only the canonical unfiltered loss birth and inherits below F′": "if !header\\.is_successor_genesis\\(\\) \\{ return Ok\\(None\\); \\}[\\s\\S]*?if wire\\.encode_to_vec\\(\\) != body \\{ return Err\\(invalid\\(\\)\\); \\}[\\s\\S]*?if first <= Version\\(version\\) \\{ return Err\\(invalid\\(\\)\\); \\}[\\s\\S]*?ForkedBirth::new\\(child, ForkOrigin::SucceedsLoss \\{ lost, start \\}\\)\\?[\\s\\S]*?opening\\.coordinates\\(\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/frame_header.rs"
+      ],
+      "require": {
+        "a composed successor starts strictly above its physical birth position": "impl SuccessorGenesis \\{[\\s\\S]*?if self\\.first\\.0 <= self\\.at\\.0 \\{ return Err\\(malformed\\(\\)\\); \\}\\s*FrameCoordinates::aligned_at\\(self\\.at, self\\.first\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "replay ties the signed successor to the exact registered composed root and first version": "state\\.expected_composed_birth = succession\\.map\\(\\|_\\| fork\\.catalog_root\\(\\)\\.digest\\);[\\s\\S]*?if fork\\.composed_root\\(\\) != self\\.expected_composed_birth\\s*\\|\\| self\\.expected_composed_birth\\.is_some\\(\\) && meta\\.birth_succession\\(\\) != Some\\(frame_version\\)"
       }
     }
   ]

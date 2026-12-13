@@ -100,6 +100,17 @@ pub trait FrameAgreement: Send + Sync {
         Err(rtdb_format::log_record::extension_unsupported())
     }
 
+    fn successor_genesis(&self, header: &FrameHeader) -> Result<Option<rtdb_history::frame_header::SuccessorGenesis>> {
+        if header.is_successor_genesis() { return Err(rtdb_history::frame_header::extension_unsupported()); }
+        Ok(None)
+    }
+
+    fn encode_successor_genesis(
+        &self, _: rtdb_history::frame_header::SuccessorGenesis, _: logkeeper_contract::SegmentId, _: [u8; 32],
+    ) -> Result<FrameHeader> {
+        Err(rtdb_history::frame_header::extension_unsupported())
+    }
+
     fn admit(&self, database: uuid::Uuid, at: Lsn, header: &FrameHeader, payload: &RecordPayload, facts: &dyn RecordFacts) -> Result<OpenedBody>;
 }
 
@@ -162,6 +173,16 @@ impl RecordProtection for LogRecordProtection {
         &self, operation: &rtdb_format::log_record::Record, header: &FrameHeader, at: Lsn,
     ) -> Result<()> {
         self.agreement.validate_retained_operation(operation, header, at)
+    }
+
+    fn successor_genesis(&self, header: &FrameHeader) -> Result<Option<rtdb_history::frame_header::SuccessorGenesis>> {
+        self.agreement.successor_genesis(header)
+    }
+
+    fn encode_successor_genesis(
+        &self, birth: rtdb_history::frame_header::SuccessorGenesis, segment: logkeeper_contract::SegmentId, digest: [u8; 32],
+    ) -> Result<FrameHeader> {
+        self.agreement.encode_successor_genesis(birth, segment, digest)
     }
 
     async fn seal(

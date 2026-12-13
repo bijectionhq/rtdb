@@ -139,7 +139,7 @@ fn classify_cutover_body(bytes: &[u8], header: &FrameHeader, at: Lsn) -> Result<
     let coordinates = scan_coordinates(header)?;
     let stream = coordinates.stream;
     let version = coordinates.version(at)?;
-    if header.birth().is_some() {
+    if header.is_genesis() {
         crate::write::agreement::strict_body(bytes, header, at)?;
         return Ok(CutoverFrame { stream, version, operation: XactCutoverScan::Ready });
     }

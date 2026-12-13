@@ -29,6 +29,10 @@ impl VerifiedRoster for VerifiedAckRoster {
 }
 
 impl CutVerifier for PlacedCutVerifier {
+    fn frame_facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts {
+        &crate::PlacedFrameFacts
+    }
+
     fn carry_edep(&self, version: u64) -> PlacedEvidence {
         crate::codec::carry_edep(version)
     }

@@ -24,7 +24,7 @@
         "rust/crates/log/src/segment_log/commitment.rs"
       ],
       "require": {
-        "no stored frame exceeds its ciphertext and FRAME_OVERHEAD_MAX": "let overhead = magic\\.len\\(\\) \\+ 4 \\+ opening\\.len\\(\\);\\s*let max_overhead = match &self\\.opening\\.header \\{\\s*FrameHeader::Genesis \\{ \\.\\. \\} => FRAME_OVERHEAD_MAX,\\s*FrameHeader::Extension \\{ \\.\\. \\} => CONTINUING_FRAME_OVERHEAD_MAX,\\s*FrameHeader::Continuing\\(_\\) if self\\.opening\\.header\\.idle_witness\\(\\)\\.is_some\\(\\) => super::APPEND_BYTES,\\s*FrameHeader::Continuing\\(_\\) => CONTINUING_FRAME_OVERHEAD_MAX,\\s*\\};\\s*if overhead > max_overhead \\{\\s*return Err\\(invalid\\(\\)\\);\\s*\\}\\s*let mut bytes = Vec::with_capacity\\(overhead \\+ self\\.ciphertext\\.len\\(\\)\\);"
+        "no stored frame exceeds its ciphertext and FRAME_OVERHEAD_MAX": "let overhead = magic\\.len\\(\\) \\+ 4 \\+ opening\\.len\\(\\);\\s*let max_overhead = match &self\\.opening\\.header \\{\\s*header if header\\.is_genesis\\(\\) => FRAME_OVERHEAD_MAX,\\s*FrameHeader::Continuing\\(_\\) if self\\.opening\\.header\\.idle_witness\\(\\)\\.is_some\\(\\) => super::APPEND_BYTES,\\s*_ => CONTINUING_FRAME_OVERHEAD_MAX,\\s*\\};\\s*if overhead > max_overhead \\{\\s*return Err\\(invalid\\(\\)\\);\\s*\\}\\s*let mut bytes = Vec::with_capacity\\(overhead \\+ self\\.ciphertext\\.len\\(\\)\\);"
       }
     }
   ]

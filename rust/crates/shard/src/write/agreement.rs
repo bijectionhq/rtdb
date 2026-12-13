@@ -130,7 +130,7 @@ fn placed_time(time: ContinuingTime) -> Result<PlacedTime> {
 
 fn placed_header(header: &FrameHeader) -> Result<Option<PlacedFrameHeader>> {
     match header {
-        FrameHeader::Genesis { .. } => Ok(None),
+        header if header.is_genesis() => Ok(None),
         FrameHeader::Continuing(next) if next.idle_rounds.is_empty() && !matches!(next.time, ContinuingTime::Idle(_)) => Ok(Some(PlacedFrameHeader {
             segment: next.segment,
             digest: next.digest,
@@ -140,6 +140,7 @@ fn placed_header(header: &FrameHeader) -> Result<Option<PlacedFrameHeader>> {
             placed: false,
         })),
         FrameHeader::Continuing(_) => Ok(None),
+        FrameHeader::Genesis { .. } => Ok(None),
         FrameHeader::Extension { .. } => header.extension_bytes().map(PlacedFrameHeader::decode).transpose(),
     }
 }
@@ -149,6 +150,7 @@ pub(crate) struct PlacedAgreement;
 impl FrameAgreement for PlacedAgreement {
 
     fn coordinates(&self, header: &FrameHeader) -> Result<FrameCoordinates> {
+        if let Some(birth) = self.successor_genesis(header)? { return birth.coordinates(); }
         match header.extension_bytes() {
             Some(bytes) => Ok(PlacedFrameHeader::decode(bytes)?.coordinates),
             None => header.coordinates(),
@@ -156,6 +158,7 @@ impl FrameAgreement for PlacedAgreement {
     }
 
     fn restore_commitment(&self, header: &FrameHeader) -> Result<Option<[u8; 32]>> {
+        if self.successor_genesis(header)?.is_some() { return Ok(None); }
         match header.extension_bytes() {
             Some(bytes) => Ok(match PlacedFrameHeader::decode(bytes)?.commitment {
                 Some(PlacedCommitment::Restore(digest)) => Some(digest),
@@ -163,6 +166,16 @@ impl FrameAgreement for PlacedAgreement {
             }),
             None => header.restore_digest(),
         }
+    }
+
+    fn successor_genesis(&self, header: &FrameHeader) -> Result<Option<rtdb_history::frame_header::SuccessorGenesis>> {
+        rtdb_shard_proof::decode_successor_genesis(header).map_err(|_| rtdb_writer::record_protection::invalid_opening())
+    }
+
+    fn encode_successor_genesis(
+        &self, birth: rtdb_history::frame_header::SuccessorGenesis, segment: logkeeper_contract::SegmentId, digest: [u8; 32],
+    ) -> Result<FrameHeader> {
+        rtdb_shard_proof::encode_successor_genesis(birth, segment, digest)
     }
 
     fn validate_retained_operation(
@@ -177,6 +190,13 @@ impl FrameAgreement for PlacedAgreement {
         &self, database: uuid::Uuid, at: Lsn, header: &FrameHeader,
         payload: &rtdb_unit_store::record_payload::RecordPayload, facts: &dyn rtdb_format::log_record::RecordFacts,
     ) -> Result<OpenedBody> {
+        if let Some(birth) = self.successor_genesis(header)? {
+            if birth.at != at || birth.birth.child().0 != database.into_bytes() {
+                return Err(rtdb_writer::record_protection::invalid_opening());
+            }
+            let framed = rtdb_log::segment_log::unframe_frame_payload(payload.plaintext(), header)?;
+            return rtdb_tx::log_entry::decode_successor_body(&framed.record, birth);
+        }
         let Some(next) = placed_header(header)? else {
             return rtdb_writer::record_protection::AlignedAgreement.admit(database, at, header, payload, facts);
         };
@@ -207,6 +227,10 @@ impl FrameAgreement for PlacedAgreement {
 }
 
 pub(crate) fn strict_body(bytes: &[u8], header: &FrameHeader, at: Lsn) -> Result<OpenedBody> {
+    if let Some(birth) = PlacedAgreement.successor_genesis(header)? {
+        if birth.at != at { return Err(rtdb_writer::record_protection::invalid_opening()); }
+        return rtdb_tx::log_entry::decode_successor_body(bytes, birth);
+    }
     match placed_header(header)? {
         Some(next) => decode_placed_body(bytes, &next, at).map(PlacedBody::into_opened),
         None => rtdb_tx::log_entry::decode_body(bytes, header, at),
@@ -214,6 +238,7 @@ pub(crate) fn strict_body(bytes: &[u8], header: &FrameHeader, at: Lsn) -> Result
 }
 
 pub(crate) fn committed_time(header: &FrameHeader) -> Result<Option<Timestamp>> {
+    if PlacedAgreement.successor_genesis(header)?.is_some() { return Ok(None); }
     match header.extension_bytes() {
         Some(bytes) => Ok(match PlacedFrameHeader::decode(bytes)?.time {
             PlacedTime::Committed(time) => Some(time),

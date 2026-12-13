@@ -5,7 +5,7 @@
         "rust/crates/history/src/frame_facts.rs"
       ],
       "require": {
-        "a verified opening has private fields and is built after seal authentication": "pub struct VerifiedOpening \\{\\s+at: Lsn,\\s+opening: FrameOpening,\\s+\\}\\s+impl VerifiedOpening \\{\\s+pub fn verify\\([\\s\\S]*?authenticate_frame\\(genesis, seal, &opening, path, at\\)\\?;\\s+Ok\\(Self \\{ at, opening \\}\\)"
+        "a verified opening has private fields and is built after seal authentication": "pub struct VerifiedOpening \\{\\s+at: Lsn,\\s+opening: FrameOpening,\\s+singleton_birth_of: Option<\\[u8; 16\\]>,\\s+\\}\\s+impl VerifiedOpening \\{\\s+pub fn verify\\([\\s\\S]*?authenticate_frame\\(genesis, seal, &opening, path, at\\)\\?;\\s+let singleton_birth_of = \\(opening\\.header\\.is_genesis\\(\\) && genesis\\.base == at && seal\\.last == at\\s*&& seal\\.previous_last == genesis\\.predecessor_end\\(\\) && path\\.index == 0\\)[\\s\\S]*?Ok\\(Self \\{ at, opening, singleton_birth_of \\}\\)"
       }
     },
     {
@@ -29,7 +29,7 @@
         "rust/crates/history/src/frame_facts.rs"
       ],
       "require": {
-        "each fact takes exactly one verified opening": "pub trait FrameFacts: Send \\+ Sync \\{\\s+fn line\\(&self, frame: &VerifiedOpening\\) -> Result<LinePosition>;\\s+fn clock\\(&self, frame: &VerifiedOpening\\) -> Result<FrameClock>;\\s+fn restore_commitment\\(&self, frame: &VerifiedOpening\\) -> Result<Option<RestoreCommitment>>;\\s+fn fence_time\\(&self, frame: &VerifiedOpening\\) -> Result<FenceTime>;\\s+///[^\\n]*\\s+fn succession_first\\(&self, frame: &VerifiedOpening\\) -> Result<Option<Version>>;\\s+\\}"
+        "each fact takes exactly one verified opening": "pub trait FrameFacts: Send \\+ Sync \\{\\s+fn line\\(&self, frame: &VerifiedOpening\\) -> Result<LinePosition>;\\s+fn clock\\(&self, frame: &VerifiedOpening\\) -> Result<FrameClock>;\\s+fn restore_commitment\\(&self, frame: &VerifiedOpening\\) -> Result<Option<RestoreCommitment>>;\\s+fn fence_time\\(&self, frame: &VerifiedOpening\\) -> Result<FenceTime>;\\s+///[^\\n]*\\s+fn birth\\(&self, frame: &VerifiedOpening\\) -> Result<Option<crate::lineage::Birth>>;\\s+///[^\\n]*\\s+fn succession_first\\(&self, frame: &VerifiedOpening\\) -> Result<Option<Version>>;\\s+\\}"
       }
     },
     {
