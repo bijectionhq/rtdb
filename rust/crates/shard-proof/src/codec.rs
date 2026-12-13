@@ -5,15 +5,16 @@
 use bytes::Bytes;
 use rtdb_adapter_api::data::v1::{self as proto, cut_certificate::Opening};
 use rtdb_adapter_api::evidence::certificate::{
-    encode_frame, encode_home_proof, encode_range, leaves, placed_opening, range, required, sealed_frame,
+    encode_frame, encode_range, leaves, placed_opening, range, required, sealed_frame,
 };
-use rtdb_history::certificate::{ClientState as HistoryState, HomeProof, Invalid, ReadKind, SealedFrame};
+use rtdb_history::certificate::{ClientState as HistoryState, Invalid, ReadKind, SealedFrame};
 use rtdb_history::evidence::PlacedEvidence;
 use rtdb_history::mark_fold::{FoldLeaf, MarkFold, UndoneLeaf};
 use rtdb_history::merkle::RangeProof;
 use rtdb_value::error::Result;
 
 use crate::certificate::{AckRoster, Certificate, reuse_page};
+use crate::mark::{AdmittedMark, HomeProof, admit_mark};
 use crate::proof::{
     OwnerEvidence, OwnerProof, PlacementProof, ProvenRow, RowAtU, SealedOwner, SegmentProof, TableClass, TenureProof, TimeWitness,
     TrailProof,
@@ -86,6 +87,23 @@ fn decode_sealed_owner(opened: &proto::owner_frame::Sealed) -> Result<SealedOwne
 pub(crate) fn decode_home_proof(judge: &proto::HomeProof) -> Result<HomeProof> {
     let fold = MarkFold::decode(&judge.fold).ok_or_else(|| Invalid::Malformed.anomaly())?;
     Ok(HomeProof { frame: sealed_frame(required(&judge.sealed)?, required(&judge.frame)?)?, fold })
+}
+
+/// The wire form of a Mark: its sealed frame and its encoded fold.
+pub(crate) fn encode_home_proof(judge: &HomeProof) -> Result<proto::HomeProof> {
+    let (sealed, frame) = encode_frame(&judge.frame)?;
+    Ok(proto::HomeProof { sealed: Some(sealed), frame: Some(frame), fold: Bytes::from(judge.fold.encode()) })
+}
+
+/// Admits a delivered first placement Mark for `database` (its boundary is what the head observation names).
+pub(crate) fn admit_wire_mark(wire: &proto::HomeProof, database: [u8; 16]) -> Result<AdmittedMark> {
+    AdmittedMark::admit(decode_home_proof(wire)?, database).map_err(Invalid::anomaly)
+}
+
+/// Re-admits a retained first placement Mark for `database` and renders it with the first placed version it authenticates.
+pub(crate) fn encode_mark(mark: &PlacedEvidence, database: [u8; 16]) -> Result<(u64, proto::HomeProof)> {
+    let admitted = admit_mark(mark, database).map_err(Invalid::anomaly)?;
+    Ok((admitted.placed_from(), encode_home_proof(admitted.proof())?))
 }
 
 /// Decodes only the authenticated R79 fields. The wire client's `verify_wire` checks a reply.

@@ -459,7 +459,7 @@ impl PoolWatch {
         {
             return Err(incomplete());
         }
-        let head = wire_head(&observed, &change.db, &id)?;
+        let head = wire_head(&observed, &change.db, &id, self.cut_verifier)?;
         let is_lost = matches!(change.kind, FeedChangeKind::Ended(TerminalDecision::Lost { .. }));
 
         if state.head.as_ref().is_none_or(|before| head.version > before.version) {
@@ -605,7 +605,9 @@ fn wire_change_kind(kind: &FeedChangeKind, forked: bool) -> proto::pool_watch_li
     }
 }
 
-pub(super) fn wire_head(observed: &HeadObservation, db: &DbRef, id: &Bytes) -> Reply<proto::PoolWatchHead> {
+pub(super) fn wire_head(
+    observed: &HeadObservation, db: &DbRef, id: &Bytes, verifier: Option<&'static dyn CutVerifier>,
+) -> Reply<proto::PoolWatchHead> {
     use proto::{
         pool_watch_ended::{Cause, Destination, Loss, Split, Terminal, split},
         pool_watch_head::Head as WireHead,
@@ -674,10 +676,9 @@ pub(super) fn wire_head(observed: &HeadObservation, db: &DbRef, id: &Bytes) -> R
             })
         }
     };
-    let proof = observed.placement_mark(db).map_err(|error| super::refusal(&rtdb_log::log_error(error)))?;
-    let placed_from = proof.as_ref().map(|proof| proof.fold.placed_from);
-    let placement_mark = proof.as_ref().map(rtdb_adapter_api::evidence::certificate::encode_home_proof)
-        .transpose().map_err(|error| super::refusal(&error))?;
+    let (placed_from, placement_mark) = observed.placement_mark()
+        .map(|mark| rtdb_adapter_api::evidence::certificate::encode_mark(&mark, db.db.0.to_be_bytes(), verifier))
+        .transpose().map_err(|error| super::refusal(&error))?.unzip();
     Ok(proto::PoolWatchHead {
         placed_from, placement_mark,
         version: observed.head.version.0,

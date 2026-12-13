@@ -296,7 +296,7 @@ impl Seats {
     ) -> Result<()> {
         let log = self.log(parent);
         let observed = self.observe(parent).await?.ok_or_else(evidence_mismatch)?;
-        if observed.placement_mark(&log.db).map_err(log_error)?.is_none() {
+        if observed.placement_mark().is_none() {
             return Ok(());
         }
         let fork = registered.fork();
@@ -657,7 +657,8 @@ impl Seats {
     ) -> Result<()> {
         let log = self.log(parent);
         let head = &observed.head.value;
-        if observed.placement_mark(&log.db).map_err(log_error)?.is_some_and(|mark| Version(mark.fold.placed_from) <= Version(cut.position)) {
+        let placed_from = observed.placement_mark().map(|mark| rtdb_shard::mark_placed_from(&mark, log.db.db.0.to_be_bytes())).transpose()?;
+        if placed_from.is_some_and(|first| first <= Version(cut.position)) {
             return Err(evidence_mismatch());
         }
         let asked = WriterSeal::decode(seal).ok_or_else(evidence_mismatch)?;

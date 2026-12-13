@@ -28,7 +28,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_adapter_api::evidence::certificate::AckVerdict;
 use rtdb_history::certificate::{
-    AckCommit, CachedPage, ClientState, HomeProof, Invalid, KnownLoss, OpenedFrame, OwnerIdentity, PageSequence, ReadKind,
+    AckCommit, CachedPage, ClientState, Invalid, KnownLoss, OpenedFrame, OwnerIdentity, PageSequence, ReadKind,
     SINGLE_LOG_TILE, Selection, Verified, VerifiedBoundary, VerifiedOwnerPage, XactOpening,
 };
 use rtdb_history::evidence::{CarriedVersionCut, EvidenceTag, PlacedEvidence};
@@ -37,6 +37,7 @@ use rtdb_history::mark_fold::{FoldLeaf, MarkFold, OwnerRow, PlacementLeaf, Segme
 use rtdb_history::merkle::TreeRoot;
 use rtdb_value::{cell::CellRange, coord::Lsn as HomeLsn, timestamp::Timestamp};
 
+use crate::mark::HomeProof;
 use crate::proof::{
     OwnerEvidence, OwnerProof, PlacementProof, ProvenRow, SealedOwner, SegmentProof, TableClass, TimeWitness, TrailProof,
 };

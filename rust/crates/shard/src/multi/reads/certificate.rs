@@ -5,11 +5,11 @@ use std::collections::BTreeSet;
 use rtdb_fold_persisted::{head::HeadState, history::ShardPlacement};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_history::{
-    certificate::{self, ClientState, HomeProof, ReadKind, Selection},
+    certificate::{self, ClientState, ReadKind, Selection},
     merkle::RangeProof,
 };
 use rtdb_history::evidence::PlacedEvidence;
-use rtdb_shard_proof::{Certificate, OwnerEvidence, OwnerProof, SealedOwner, TimeWitness, TrailProof};
+use rtdb_shard_proof::{Certificate, HomeProof, OwnerEvidence, OwnerProof, SealedOwner, TimeWitness, TrailProof};
 use rtdb_value::{cell::CellRange, coord::{Lsn, Version}, error::{Anomaly, Result}};
 use rtdb_writer::errors::INCOMPLETE;
 use uuid::Uuid;
@@ -287,6 +287,13 @@ pub async fn authenticate_retained_evidence(
 /// decisions 1 and 3): malformed content is refused typed, and base never opens the certificate itself.
 pub fn certified_cut(evidence: &PlacedEvidence) -> Result<(Version, Lsn)> {
     rtdb_shard_proof::certified_cut(evidence).map(|(version, incarnation)| (Version(version), incarnation))
+        .map_err(certificate::Invalid::anomaly)
+}
+
+/// The first placed version a retained first placement Mark authenticates, re-admitted for `database` in the shard runtime
+/// for base lifecycle code: the log carries the Mark's bytes only, and malformed or foreign content is refused typed.
+pub fn mark_placed_from(mark: &PlacedEvidence, database: [u8; 16]) -> Result<Version> {
+    rtdb_shard_proof::admit_mark(mark, database).map(|admitted| Version(admitted.placed_from()))
         .map_err(certificate::Invalid::anomaly)
 }
 

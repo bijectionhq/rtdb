@@ -146,9 +146,8 @@ async fn a_fork_child_s_composed_files_are_re_purged_before_it_serves() {
     }).await.unwrap();
     assert!(matches!(split, LifecycleOutcome::ShardSplit { receiver: 1, .. }));
     let parent_head = node.head_evidence(parent).await.unwrap();
-    let first_mark = parent_head.placement_mark.unwrap();
-    assert!(first_mark.fold.placed_from > 0);
-    first_mark.authenticates(*parent.0.as_bytes()).unwrap();
+    let first_mark = rtdb_shard_proof::admit_mark(&parent_head.placement_mark.unwrap(), *parent.0.as_bytes()).unwrap();
+    assert!(first_mark.placed_from() > 0);
     let before_erase = parent_head.position;
     node.erase(parent, &[1]).await.unwrap();
     let time = rtdb_log::KeeperTime::new(&node.log().database(parent.0));

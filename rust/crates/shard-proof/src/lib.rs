@@ -4,6 +4,7 @@ mod certificate;
 mod codec;
 mod frame;
 mod judge;
+mod mark;
 mod proof;
 mod verifier;
 
@@ -12,6 +13,7 @@ pub use certificate::{
     verify_placed_ack,
 };
 pub use frame::{AdmittedFrame, admit_for_decision};
+pub use mark::{AdmittedMark, HomeProof, admit_mark};
 pub use proof::{
     OwnerEvidence, OwnerProof, PlacementProof, ProvenRow, RowAtU, SealedOwner, SegmentProof, TableClass, TenureProof, TimeWitness,
     TrailProof,

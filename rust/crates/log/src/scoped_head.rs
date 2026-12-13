@@ -174,13 +174,11 @@ pub enum BirthOrigin {
 }
 
 impl HeadObservation {
-    pub fn placement_mark(&self, db: &DbRef) -> ReadResult<Option<rtdb_history::certificate::HomeProof>> {
-        let Some(evidence) = self.register.as_ref().filter(|register| !register.placement_mark.is_empty())
-            .map(|register| register.placement_mark.as_ref()) else { return Ok(None) };
-        let proof: rtdb_history::certificate::HomeProof = serde_json::from_slice(evidence).map_err(|_| Refusal::Corrupted)?;
-        proof.authenticates(db.db.0.to_be_bytes()).map_err(|_| Refusal::Corrupted)?;
-        if proof.fold.placed_from == 0 || proof.fold.w < proof.fold.placed_from { return Err(Refusal::Corrupted); }
-        Ok(Some(proof))
+    /// The first placed Mark retained beside this head, carried opaque: the log stores and compares its bytes only, and every
+    /// consumer re-admits it through the placed verifier (`rtdb_shard_proof::admit_mark`).
+    pub fn placement_mark(&self) -> Option<rtdb_history::evidence::PlacedEvidence> {
+        self.register.as_ref().filter(|register| !register.placement_mark.is_empty())
+            .map(|register| placement_mark(&register.placement_mark))
     }
 
     /// The parent's cut certificate retained beside a fork birth, carried opaque (SHARD decision 1): the extension refuses
@@ -554,13 +552,15 @@ impl ScopedHeadRegisters {
         Err(Refusal::Busy)
     }
 
-    /// Retains the first placed Mark from this database's own signed prefix.
+    /// Retains the first placed Mark from this database's own signed prefix, admitted by the placed verifier before it reaches
+    /// here (`rtdb_shard_proof::AdmittedMark::evidence`). The log writes it once and compares bytes only.
     pub async fn publish_placement_mark(
-        &self, db: &DbRef, writer_epoch: u64, proof: &rtdb_history::certificate::HomeProof,
+        &self, db: &DbRef, writer_epoch: u64, mark: &rtdb_history::evidence::PlacedEvidence,
     ) -> ReadResult<()> {
-        proof.authenticates(db.db.0.to_be_bytes()).map_err(|_| Refusal::Corrupted)?;
-        if proof.fold.placed_from == 0 || proof.fold.w < proof.fold.placed_from { return Err(Refusal::Corrupted); }
-        let evidence = serde_json::to_vec(proof).map_err(|_| Refusal::Corrupted)?;
+        if mark.tag() != rtdb_history::evidence::EvidenceTag::PLACEMENT_MARK || mark.bytes().is_empty() {
+            return Err(Refusal::Corrupted);
+        }
+        let evidence = mark.bytes();
         let key = head_key(db);
         for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
             let (bytes, tag) = self.store.get(&key).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
@@ -568,9 +568,9 @@ impl ScopedHeadRegisters {
             let (head, epoch, cut, raw, last_seal) = decode(&bytes).ok_or(Refusal::Corrupted)?;
             if head.db != *db || epoch != writer_epoch || !matches!(head.head, Head::Hot { .. }) { return Err(Refusal::Busy); }
             if !prior.placement_mark.is_empty() {
-                return if prior.placement_mark == evidence.as_slice() { Ok(()) } else { Err(Refusal::Corrupted) };
+                return if prior.placement_mark == evidence { Ok(()) } else { Err(Refusal::Corrupted) };
             }
-            let next = encode_with_birth(epoch, cut, raw, BirthEvidence { placement_mark: &evidence, ..prior }, last_seal);
+            let next = encode_with_birth(epoch, cut, raw, BirthEvidence { placement_mark: evidence, ..prior }, last_seal);
             match self.write_head(&key, next, Condition::Matches(tag)).await {
                 Ok(_) => return Ok(()),
                 Err(RegisterError::Lost) => continue,
@@ -848,6 +848,11 @@ pub fn decode_head_record(bytes: &[u8]) -> Option<HeadRecord> {
 
 fn put_option(out: &mut Vec<u8>, present: bool) {
     out.push(u8::from(present));
+}
+
+/// The retained first-Mark slot as the opaque carrier: its bytes are the slot's, unread.
+fn placement_mark(slot: &[u8]) -> rtdb_history::evidence::PlacedEvidence {
+    rtdb_history::evidence::PlacedEvidence::framed(rtdb_history::evidence::EvidenceTag::PLACEMENT_MARK, slot)
 }
 
 /// The retained parent-certificate slot as the opaque carrier: its bytes are the slot's, unread.

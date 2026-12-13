@@ -436,7 +436,7 @@ fn a_split_feed_head_carries_only_the_ordered_child_digests() {
         },
         annex: Bytes::new(),
     }, 2, logkeeper_contract::HeadVersion(3), RecordedCut::parked(Some(40), [7; 32]));
-    let entry = wire_head(&observed, &parent, &Bytes::copy_from_slice(&parent.db.0.to_be_bytes())).unwrap();
+    let entry = wire_head(&observed, &parent, &Bytes::copy_from_slice(&parent.db.0.to_be_bytes()), Some(&rtdb_shard_proof::PlacedCutVerifier)).unwrap();
     let encoded = entry.encode_to_vec();
     let clear = b"private split filter";
     assert!(!encoded.windows(clear.len()).any(|window| window == clear));
@@ -461,7 +461,7 @@ async fn pool_watch_round_trips_a_terminal_head_with_its_segment_genesis() {
     let observation = HeadObservation::from_parts(ended.clone(), head.version.0, ended.version, RecordedCut::default());
     let id = Bytes::copy_from_slice(database.0.as_bytes());
     let cursor = proto::PoolWatchDatabaseCursor {
-        database_id: id.clone(), head: Some(wire_head(&observation, &db, &id).unwrap()), ..Default::default()
+        database_id: id.clone(), head: Some(wire_head(&observation, &db, &id, Some(&rtdb_shard_proof::PlacedCutVerifier)).unwrap()), ..Default::default()
     };
     let verifier = fixture.heads.access.feed_verifier("pool").await.unwrap().unwrap();
     assert_eq!(cursor_head(&verifier, &db, &cursor).unwrap(), Some(expected));
@@ -788,7 +788,7 @@ async fn pool_watch_checks_each_entries_signature_against_the_returned_genesis()
     let observed = verifier.current_head(&address).await.unwrap();
     let id = Bytes::copy_from_slice(db.0.as_bytes());
     let cursor = proto::PoolWatchDatabaseCursor {
-        database_id: id.clone(), head: Some(wire_head(&observed, &address, &id).unwrap()), ..Default::default()
+        database_id: id.clone(), head: Some(wire_head(&observed, &address, &id, Some(&rtdb_shard_proof::PlacedCutVerifier)).unwrap()), ..Default::default()
     };
     let feed_key: Bytes = genesis.feed_key.clone().into();
     assert_eq!(seal_step(&verifier, &cursor, &feed_key, &genesis, &seal).await, Ok(SealStep::Advance));
@@ -1238,7 +1238,7 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
     let database_id = query(db).database_id;
     let db_cursor = proto::PoolWatchDatabaseCursor {
         database_id: database_id.clone(),
-        head: Some(super::pool_watch::wire_head(&observed, &db_address, &database_id).unwrap()),
+        head: Some(super::pool_watch::wire_head(&observed, &db_address, &database_id, Some(&rtdb_shard_proof::PlacedCutVerifier)).unwrap()),
         committed: Some(proto::Cut { database_id: database_id.clone(), position: 1, time_micros: Some(1) }),
         last: Some(seal_evidence(&segment.genesis, Some(&held_seal), proto::SealKind::Covering)),
     };
@@ -3272,7 +3272,7 @@ async fn pool_head_replay_repairs_only_the_expired_keeper_range_and_the_watch_re
     let held_seal = fixture.log.seal_holding(&segment, Lsn(1)).await.unwrap();
     let held = proto::PoolWatchDatabaseCursor {
         database_id: database_id.clone(),
-        head: Some(super::pool_watch::wire_head(&observed, &db_address, &database_id).unwrap()),
+        head: Some(super::pool_watch::wire_head(&observed, &db_address, &database_id, Some(&rtdb_shard_proof::PlacedCutVerifier)).unwrap()),
         committed: Some(proto::Cut { database_id: database_id.clone(), position: 1, time_micros: Some(1) }),
         last: Some(seal_evidence(&segment.genesis, Some(&held_seal), proto::SealKind::Covering)),
     };

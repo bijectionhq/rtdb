@@ -22,7 +22,7 @@ use rtdb_value::{cell::CellRange, coord::{Lsn as HomeLsn, Version}, error::Anoma
 
 use crate::frame_header::{ControlKind, FrameHeader, FrameOpening, FrameStream, xact_control_digest};
 use crate::mark_fold::{
-    MarkFold, PlacementLeaf, TrailKind, UndoneLeaf, segment_genesis_digest,
+    PlacementLeaf, TrailKind, UndoneLeaf, segment_genesis_digest,
 };
 use crate::evidence::PlacedEvidence;
 use crate::writer_evidence::authenticate_frame;
@@ -216,51 +216,6 @@ pub mod sealed_frame_serde {
 
     pub fn deserialize_boxed<'de, D: Deserializer<'de>>(decoder: D) -> Result<Box<SealedFrame>, D::Error> {
         deserialize(decoder).map(Box::new)
-    }
-}
-
-mod mark_fold_serde {
-    use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
-    use super::MarkFold;
-
-    pub(super) fn serialize<S: Serializer>(fold: &MarkFold, encoder: S) -> Result<S::Ok, S::Error> {
-        fold.encode().serialize(encoder)
-    }
-
-    pub(super) fn deserialize<'de, D: Deserializer<'de>>(decoder: D) -> Result<MarkFold, D::Error> {
-        MarkFold::decode(&Vec::<u8>::deserialize(decoder)?).ok_or_else(|| D::Error::custom("Malformed Mark fold"))
-    }
-}
-
-/// The judge: home's Mark frame and the fold its control commitment names.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct HomeProof {
-    #[serde(with = "sealed_frame_serde")]
-    pub frame: SealedFrame,
-    #[serde(with = "mark_fold_serde")]
-    pub fold: MarkFold,
-}
-
-impl HomeProof {
-    /// Authenticates the keyless Mark opening and the database that published it.
-    pub fn authenticates(&self, database: [u8; 16]) -> Result<(), Invalid> {
-        self.authenticated_header(database).map(|_| ())
-    }
-
-    /// The authenticated Mark header, whose committed time the placed verifier reads.
-    pub fn authenticated_header(&self, database: [u8; 16]) -> Result<FrameHeader, Invalid> {
-        let judge = self.frame.open()?;
-        let fold = &self.fold;
-        let marks_fold = judge.header.control().is_some_and(|control| control.kind == ControlKind::Mark && control.digest == fold.digest());
-        if judge.database != database || !matches!(judge.header.coordinates().stream, FrameStream::Control | FrameStream::Home)
-            || !judge.header.placed() || !marks_fold || fold.w > judge.version
-            // R87 X.36.1: only a Control Mark certifies below its position, and such a Mark carries no line time.
-            || (fold.w < judge.version
-                && (judge.header.coordinates().stream != FrameStream::Control || judge.header.system_time().is_some()))
-        {
-            return Err(Invalid::Judge);
-        }
-        Ok(judge.header)
     }
 }
 

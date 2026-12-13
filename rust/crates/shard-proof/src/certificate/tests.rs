@@ -883,6 +883,19 @@ fn a_placement_mark_authenticates_the_boundary_from_its_own_home() {
     assert_eq!(changed.authenticates(database(HOME)), Err(Invalid::Judge));
 }
 
+#[test]
+fn a_retained_mark_is_readmitted_from_its_bytes_for_its_own_database_only() {
+    let world = World::new();
+    let admitted = crate::AdmittedMark::admit(world.judge(), database(HOME)).unwrap();
+    let carried = admitted.evidence().unwrap();
+    assert_eq!(carried.bytes(), serde_json::to_vec(&world.judge()).unwrap().as_slice(), "the log keeps today's Mark bytes");
+    assert_eq!(crate::admit_mark(&carried, database(HOME)), Ok(admitted.clone()));
+    assert_eq!(admitted.placed_from(), world.judge().fold.placed_from);
+    assert_eq!(crate::admit_mark(&carried, database(2)), Err(Invalid::Judge));
+    let certificate = rtdb_history::evidence::PlacedEvidence::framed(rtdb_history::evidence::EvidenceTag::CUT_CERTIFICATE, carried.bytes().to_vec());
+    assert_eq!(crate::admit_mark(&certificate, database(HOME)), Err(Invalid::Malformed));
+}
+
 
 #[test]
 fn first_placement_junction_refuses_a_previously_admitted_single_log_cut_at_place() {

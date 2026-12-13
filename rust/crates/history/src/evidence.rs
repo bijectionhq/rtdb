@@ -25,6 +25,8 @@ impl EvidenceTag {
     pub const ACK_ROSTER: Self = Self(2);
     /// The time witness of a placed owner page.
     pub const TIME_WITNESS: Self = Self(3);
+    /// The first placed Mark a database retains beside its head (the log stores and compares its bytes only).
+    pub const PLACEMENT_MARK: Self = Self(4);
 
     pub const fn get(self) -> u16 { self.0 }
 }

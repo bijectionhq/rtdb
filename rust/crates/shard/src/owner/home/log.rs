@@ -495,14 +495,19 @@ impl HomeLog for SegmentHomeLog {
 
     async fn publish_first_placement_mark(&self, fold: &rtdb_history::mark_fold::MarkFold) -> Result<()> {
         use std::sync::atomic::Ordering::{Acquire, Release};
-        use rtdb_history::{certificate::{HomeProof, SealedFrame}, frame_header::FrameStream};
+        use rtdb_history::{certificate::SealedFrame, frame_header::FrameStream};
+        use rtdb_shard_proof::{AdmittedMark, HomeProof};
+        // The retained Mark is admitted here, by the placed verifier, before the log stores its bytes and after it reads them.
+        let corrupted = |_: rtdb_history::certificate::Invalid| rtdb_log::log_error(Refusal::Corrupted);
 
         if self.placement_mark_published.load(Acquire) { return Ok(()); }
         let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
         let Some(registers) = &seat.log.scoped_heads else { return Ok(()) };
         let observed = seat.log.observe_head().await.map_err(rtdb_log::log_error)?;
-        if let Some(proof) = observed.placement_mark(&seat.log.db).map_err(rtdb_log::log_error)? {
-            if &proof.fold != fold { return Err(Anomaly::from_code(crate::errors::CERTIFICATE_REQUIRED,
+        let database = seat.log.db.db.0.to_be_bytes();
+        if let Some(mark) = observed.placement_mark() {
+            let admitted = rtdb_shard_proof::admit_mark(&mark, database).map_err(corrupted)?;
+            if admitted.fold() != fold { return Err(Anomaly::from_code(crate::errors::CERTIFICATE_REQUIRED,
                 "The installed placement Mark differs from the first Mark in the folded prefix")); }
             self.placement_mark_published.store(true, Release);
             return Ok(());
@@ -529,7 +534,8 @@ impl HomeLog for SegmentHomeLog {
             frame: SealedFrame { genesis: frame.witness.genesis, seal, opening: frame.frame.opening, path: frame.frame.path },
             fold: fold.clone(),
         };
-        registers.publish_placement_mark(&seat.log.db, self.epoch.0, &proof).await.map_err(rtdb_log::log_error)?;
+        let mark = AdmittedMark::admit(proof, database).and_then(|admitted| admitted.evidence()).map_err(corrupted)?;
+        registers.publish_placement_mark(&seat.log.db, self.epoch.0, &mark).await.map_err(rtdb_log::log_error)?;
         self.placement_mark_published.store(true, Release);
         Ok(())
     }

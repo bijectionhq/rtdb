@@ -35,14 +35,6 @@
     },
     {
       "paths": [
-        "rust/crates/history/src/certificate.rs"
-      ],
-      "require": {
-        "X.36.1 a judge authenticates at or above its certified cut": "\\|\\| !marks_fold \\|\\| fold\\.w > judge\\.version\\s*(?://[^\\n]*\\n\\s*)*\\|\\| \\(fold\\.w < judge\\.version"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/shard-proof/src/certificate.rs"
       ],
       "require": {
@@ -64,6 +56,14 @@
       ],
       "require": {
         "X.36.1 the first placement Mark is found at or above the cut it certifies": "let at = Version\\(fold\\.w\\);\\s*let frame = certificate_in_stream\\(\\s*Lsn\\(1\\), end, at, Version\\(u64::MAX\\), \\|stream\\| stream == FrameStream::Home, Some\\(fold\\.digest\\(\\)\\),[\\s\\S]*?Lsn\\(1\\), end, at, Version\\(u64::MAX\\), \\|stream\\| stream == FrameStream::Control, Some\\(fold\\.digest\\(\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-proof/src/mark.rs"
+      ],
+      "require": {
+        "X.36.1 a judge authenticates at or above its certified cut": "\\|\\| !marks_fold \\|\\| fold\\.w > judge\\.version\\s*(?://[^\\n]*\\n\\s*)*\\|\\| \\(fold\\.w < judge\\.version"
       }
     }
   ]

@@ -66,14 +66,6 @@
     },
     {
       "paths": [
-        "rust/crates/history/src/certificate.rs"
-      ],
-      "require": {
-        "only a Control or legacy Home Mark can judge": "control\\.kind\\s*==\\s*ControlKind::Mark\\s*\\&\\&\\s*control\\.digest\\s*==\\s*fold\\.digest\\(\\)[\\s\\S]*?!matches!\\(judge\\.header\\.coordinates\\(\\)\\.stream,\\s*FrameStream::Control\\s*\\|\\s*FrameStream::Home\\)[\\s\\S]*?!marks_fold\\s*\\|\\|\\s*fold\\.w\\s*>\\s*judge\\.version"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/shard-proof/src/lib.rs"
       ],
       "require": {
@@ -191,6 +183,14 @@
       ],
       "require": {
         "batch-at finds recorded transaction times and ignores Control frames": "let\\s*at\\s*=\\s*rtdb_fold_persisted::persisted::batch_at\\(head,\\s*buffers,\\s*time\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-proof/src/mark.rs"
+      ],
+      "require": {
+        "only a Control or legacy Home Mark can judge": "control\\.kind\\s*==\\s*ControlKind::Mark\\s*\\&\\&\\s*control\\.digest\\s*==\\s*fold\\.digest\\(\\)[\\s\\S]*?!matches!\\(judge\\.header\\.coordinates\\(\\)\\.stream,\\s*FrameStream::Control\\s*\\|\\s*FrameStream::Home\\)[\\s\\S]*?!marks_fold\\s*\\|\\|\\s*fold\\.w\\s*>\\s*judge\\.version"
       }
     }
   ]

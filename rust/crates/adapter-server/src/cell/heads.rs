@@ -37,9 +37,10 @@ pub fn confirmed(
         .map(|restore| last_restore_evidence(&database_id, restore))
         .transpose()
         .map_err(|_| Reason::Unavailable(proto::Empty {}))?;
-    let placed_from = head.placement_mark.as_ref().map(|proof| proof.fold.placed_from);
-    let placement_mark = head.placement_mark.as_ref().map(rtdb_adapter_api::evidence::certificate::encode_home_proof)
-        .transpose().map_err(|error| crate::cell::lifecycle::refusal(&error))?;
+    let database = <[u8; 16]>::try_from(database_id.as_ref()).map_err(|_| Reason::Unavailable(proto::Empty {}))?;
+    let (placed_from, placement_mark) = head.placement_mark.as_ref()
+        .map(|mark| rtdb_adapter_api::evidence::certificate::encode_mark(mark, database, verifier))
+        .transpose().map_err(|error| crate::cell::lifecycle::refusal(&error))?.unzip();
     Ok(proto::HeadEvidence {
         database_id, version: head.version, head: Some(kind), scope: Some(scope), cut: Some(cut),
         frame_digest: head.frame_digest.map(|digest| Bytes::copy_from_slice(&digest)),

@@ -6,13 +6,13 @@ use rtdb_adapter_api::cell::v1::RestoreUndone;
 use rtdb_adapter_api::data::v1 as proto;
 use rtdb_adapter_api::evidence::certificate::{AckVerdict, CutVerifier, FeedReducer, VerifiedRoster};
 use rtdb_history::certificate::{
-    ClientState as HistoryState, HomeProof, Invalid, OpenedFrame, ReadKind, SealedFrame, Selection, Verified,
+    ClientState as HistoryState, Invalid, OpenedFrame, ReadKind, SealedFrame, Selection, Verified,
 };
 use rtdb_history::evidence::{CarriedVersionCut, PlacedEvidence};
 use rtdb_value::{coord::{Cut, Lsn}, error::Result};
 
 use crate::codec::{
-    decode_home_proof, decode_time_witness_evidence, encode_evidence, encode_roster, encode_time_witness_evidence, exact_owner, placed_tables,
+    admit_wire_mark, decode_time_witness_evidence, encode_mark, encode_evidence, encode_roster, encode_time_witness_evidence, exact_owner, placed_tables,
 };
 use crate::certificate::{VerifiedAckRoster, certified_cut, verify_placed_ack};
 use crate::judge::{self, PlacedFeed};
@@ -29,8 +29,12 @@ impl VerifiedRoster for VerifiedAckRoster {
 }
 
 impl CutVerifier for PlacedCutVerifier {
-    fn decode_home(&self, judge: &proto::HomeProof) -> Result<HomeProof> {
-        decode_home_proof(judge)
+    fn admit_mark(&self, mark: &proto::HomeProof, database: [u8; 16]) -> Result<u64> {
+        admit_wire_mark(mark, database).map(|admitted| admitted.placed_from())
+    }
+
+    fn encode_mark(&self, mark: &PlacedEvidence, database: [u8; 16]) -> Result<(u64, proto::HomeProof)> {
+        encode_mark(mark, database)
     }
 
     fn incarnation(&self, wire: &proto::CutCertificate) -> Result<Lsn> {

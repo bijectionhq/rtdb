@@ -12,7 +12,7 @@ use sha2::{Digest as _, Sha256};
 use rtdb_history::{
     AlignedFrames, FrameExtension,
     frame_header::FrameHeader,
-    certificate::{self as core, ClientState as HistoryState, CutEvidence, HomeProof, Invalid, ReadKind, SealedFrame, Selection,
+    certificate::{self as core, ClientState as HistoryState, CutEvidence, Invalid, ReadKind, SealedFrame, Selection,
         Verdict, Verified},
     mark_fold::FoldLeaf,
     merkle::RangeProof,
@@ -49,7 +49,11 @@ pub const UNSUPPORTED_CUT_EXTENSION: Code =
 /// its implementation, which `rtdb-shard-proof` owns; without one, a critical placed opening is refused typed as
 /// [`UNSUPPORTED_CUT_EXTENSION`] before any client floor rises.
 pub trait CutVerifier: Send + Sync {
-    fn decode_home(&self, judge: &proto::HomeProof) -> Result<HomeProof>;
+    /// Admits a delivered first placement Mark for `database` and answers the first placed version it authenticates.
+    fn admit_mark(&self, mark: &proto::HomeProof, database: [u8; 16]) -> Result<u64>;
+    /// Re-admits a retained first placement Mark (the log's bytes) for `database`, answering its first placed version and
+    /// its wire form.
+    fn encode_mark(&self, mark: &PlacedEvidence, database: [u8; 16]) -> Result<(u64, proto::HomeProof)>;
     /// The incarnation a delivered placed certificate names, unverified; the caller binds it to what it verifies next.
     fn incarnation(&self, wire: &proto::CutCertificate) -> Result<Lsn>;
     /// Verifies a delivered placed page (R79 §3.3, R105 reuse), raising `state` only on success and remembering its opening
@@ -257,11 +261,10 @@ pub fn verify_head_placement(
     match (placed_from, mark) {
         (None, None) if state.history.placed_from.is_none() => Ok(()),
         (Some(first), Some(mark)) => {
-            let proof = state.require_verifier()?.decode_home(mark)?;
-            proof.authenticates(database).map_err(Invalid::anomaly)?;
-            if first == 0 || first > proof.fold.w || proof.fold.placed_from != first
-                || state.history.placed_from.is_some_and(|known| first != known)
-            {
+            // The installed verifier authenticates the Mark for `database` and refuses a fold that names no placement or does
+            // not cover it (`0 < placed_from <= w`).
+            let placed_from = state.require_verifier()?.admit_mark(mark, database)?;
+            if placed_from != first || state.history.placed_from.is_some_and(|known| first != known) {
                 return Err(Invalid::Membership.anomaly());
             }
             if state.history.single_log_high >= first {
@@ -396,9 +399,12 @@ pub fn range<L: FoldLeaf>(wire: &proto::RangeProof) -> Result<(Vec<L>, RangeProo
     Ok((leaves(&wire.leaves)?, RangeProof { first: wire.first, left: hashes(&wire.left)?, right: hashes(&wire.right)? }))
 }
 
-pub fn encode_home_proof(judge: &HomeProof) -> Result<proto::HomeProof> {
-    let (sealed, frame) = encode_frame(&judge.frame)?;
-    Ok(proto::HomeProof { sealed: Some(sealed), frame: Some(frame), fold: Bytes::from(judge.fold.encode()) })
+/// Renders a retained first placement Mark through the installed verifier, which re-admits it for `database`; refused typed
+/// without one.
+pub fn encode_mark(
+    mark: &PlacedEvidence, database: [u8; 16], verifier: Option<&'static dyn CutVerifier>,
+) -> Result<(u64, proto::HomeProof)> {
+    require(verifier)?.encode_mark(mark, database)
 }
 
 pub fn page_digest(wire: &proto::CutCertificate) -> [u8; 32] {
