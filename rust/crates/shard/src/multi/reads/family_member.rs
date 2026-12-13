@@ -1,16 +1,124 @@
 //! Certified owner routing for authorized family member pages and binding points.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_fold_persisted::{head::HeadState, history::Registration};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_history::certificate::{self, ClientState, ReadKind, Selection, SingleLogTimeWitness};
 use rtdb_typed::query::Query;
-use rtdb_value::{cell::{Cell, CellRange}, coord::Cut, error::{Anomaly, Result}};
+use rtdb_unit_store::cache::BufferPool;
+use rtdb_value::{cell::{Cell, CellRange}, coord::{Cut, Version}, error::{Anomaly, Result}};
 use uuid::Uuid;
 
 use crate::{ArchiveOwnerCertificate, CertificateFrames};
 use super::certificate::build;
+
+/// Whether the caller fixed the ceiling or is opening the latest cut of a dormant member.
+pub enum MemberCeiling {
+    Exact(Version),
+    Dormant(Version),
+}
+
+/// Read decisions that depend on the placement and composed catalog of a captured family member.
+pub struct MemberHistory<'a> {
+    home: &'a HeadState,
+}
+
+impl<'a> MemberHistory<'a> {
+    pub fn new(home: &'a HeadState) -> Self { Self { home } }
+
+    pub fn uses_owner_pages(&self) -> bool {
+        self.home.meta.shard_placement().registers_units()
+    }
+
+    pub fn storage_database(&self, home_database: Uuid, owner_database: Uuid, at: Version) -> Uuid {
+        let composed = self.home.meta.shard_placement().merged_stream(owner_database).is_some_and(|merge| {
+            at.0 < merge.place() && (merge.ended().is_some() || self.home.catalog().merge_composed(Version(merge.place())))
+        });
+        if composed { home_database } else { owner_database }
+    }
+
+    /// The final Mark covers a dormant binding lookup only if no later batch or Place makes it stale.
+    pub async fn dormant_binding_ceiling(&self, files: &Arc<BufferPool>) -> Result<Version> {
+        let placement = self.home.meta.shard_placement();
+        let mark = placement.mark_w().ok_or_else(incomplete)?;
+        let at = self.home.cut().basis.version();
+        if at.0 > mark {
+            let last = rtdb_fold_persisted::persisted::recorded_batch(self.home, files, at).await?;
+            if !placement.held_by_home() || placement.placed_between(mark, at.0)
+                || last.is_some_and(|(version, _)| version.0 > mark)
+            {
+                return Err(incomplete());
+            }
+        }
+        Ok(Version(mark))
+    }
+
+    /// Catalog publications above a dormant Home's final Mark leave its latest certified page at the Mark.
+    pub async fn subject_ceiling(&self, files: &Arc<BufferPool>, request: MemberCeiling) -> Result<Version> {
+        let placement = self.home.meta.shard_placement();
+        let ceiling = match request {
+            MemberCeiling::Exact(ceiling) => ceiling,
+            MemberCeiling::Dormant(ceiling) => {
+                if placement.held_by_home() && let Some(mark) = placement.mark_w().filter(|mark| *mark < ceiling.0) {
+                    let last = rtdb_fold_persisted::persisted::recorded_batch(self.home, files, ceiling).await?;
+                    if last.is_some_and(|(version, _)| version.0 > mark) {
+                        return Err(incomplete());
+                    }
+                    Version(mark)
+                } else {
+                    ceiling
+                }
+            }
+        };
+        let upper = self.home.cut().basis.position().max(placement.mark_w().unwrap_or_default());
+        if ceiling.0 > upper {
+            return Err(incomplete());
+        }
+        Ok(ceiling)
+    }
+}
+
+fn incomplete() -> Anomaly {
+    Anomaly::from_code(
+        rtdb_writer::errors::INCOMPLETE,
+        "The family member has no settled coverage at its intake ceiling",
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_fold_persisted::{catalog::{PageCache, database_id}, history::DbHead};
+    use rtdb_format::log_record::shard::PlaceRange;
+    use rtdb_value::cell::CellMask;
+
+    #[test]
+    fn member_storage_uses_the_composed_home_only_below_the_merge_place() -> Result<()> {
+        let home = Uuid::from_u128(1);
+        let owner = Uuid::from_u128(2);
+        let shard = ShardId(1);
+        let places = [PlaceRange::Prefixes { start: [1, 0, 0, 0], end: Some([2, 0, 0, 0]) }];
+        let on_owner = DbHead::genesis(*home.as_bytes());
+        let merging = on_owner.shard_placement().with_prepared_stream(shard, owner, 3, 5)?
+            .with_transfer(&places, shard, 1, None, 6)?.with_stream(shard, owner, 7)?
+            .with_transfer(&places, ShardId::HOME, 1, None, 8)?;
+        let closed = merging.with_stream(shard, Uuid::nil(), 9)?;
+        let store = rtdb_unit_store::memory::writer();
+        let head = HeadState::empty(database_id(home), on_owner.with_shard_placement(merging), &store,
+            PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)), Default::default(), rtdb_keys::memory::lineage_keys());
+
+        assert_eq!(MemberHistory::new(&head).storage_database(home, owner, Version(7)), owner);
+        let catalog = head.catalog().with_pending_merge(Version(8), CellMask::all())
+            .compose_merge(Version(9), Version(8), head.catalog()).unwrap();
+        let composed = head.clone().with_catalog(Arc::new(catalog));
+        assert_eq!(MemberHistory::new(&composed).storage_database(home, owner, Version(7)), home);
+        assert_eq!(MemberHistory::new(&composed).storage_database(home, owner, Version(8)), owner);
+        let ended = head.with_meta(Arc::new(on_owner.with_shard_placement(closed)));
+        assert_eq!(MemberHistory::new(&ended).storage_database(home, owner, Version(7)), home);
+        Ok(())
+    }
+}
 
 /// A selection and its logical keyset, already resolved against the member's catalog by MR.
 pub struct FamilyMemberPage<'a, D> {

@@ -556,6 +556,8 @@ rule ErasedUnitsStayClosed {
     -- A subject scan fixes its admitted place selection and upper issuance position at intake.
     -- The exclusive row keyset remains a valid boundary if its row closes, and an incarnation issued later lies above the bound.
     -- FS1 (CU0) extends subject scans from one database to an entire family.
+    -- For a member cut below a composed merge, the selected owner read checks the floor of Home's physical history.
+    -- Dormant member intake can use a final Mark below catalog-only publications when the retained history has no later batch.
     -- Data Read accepts Query.family_subjects alone at a database with no open ancestor.
     -- The public caller requires typed.family-subject-hits so a unit-only client cannot treat unrecognized hits as an empty page.
     -- The predicate selects sys.unit_bindings and explicit places or families.

@@ -6035,6 +6035,11 @@ Rust regressions are written and remain unrun under resume item 31.
 - Run `cargo test --locked -p rtdb-shard --lib a_captured_deadline_holder_requires_a_listing_strictly_above_the_place`.
 - Run `cargo test --locked -p rtdb-cell --lib head_access::row_deadlines` for pending and fired lookup through the captured holder.
 
+## Seam R A1 family-member catalog handoff
+
+- Run `cargo test --locked -p rtdb-shard --lib member_storage_uses_the_composed_home_only_below_the_merge_place`.
+- Run the hosted family-member page and binding-point regressions for dormant and seated coverage at the same ceiling.
+
 ## S2 parked Move floor evidence
 
 - Run the hosted parked Move floor-evidence and sealed-history reader regressions and the pool Move ownership and floor mutants.

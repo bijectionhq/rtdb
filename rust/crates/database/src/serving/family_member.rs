@@ -7,7 +7,7 @@ use rtdb_history::certificate::Selection;
 use rtdb_log::{DatabaseLog, log_error, restorable_floor::RestorableFloor};
 use rtdb_shard::{
     FamilyMemberOwnerPage, FamilyMemberOwnerPoint, FamilyMemberOwnerPointRead, FamilyMemberOwnerRead,
-    FamilyMemberPage, FamilyMemberPoint, FamilyMemberPoints, LogShardDatabases, ReadLease, ShardPort,
+    FamilyMemberPage, FamilyMemberPoint, FamilyMemberPoints, LogShardDatabases, MemberCeiling, MemberHistory, ReadLease, ShardPort,
 };
 use rtdb_typed::{
     erase::binding::{self, BindingRef, DescendantBindingProbe, SubjectHit, SubjectScan, require_subject_routes},
@@ -177,25 +177,8 @@ impl<'a> FamilyMemberOwnerRead for OwnerReader<'a> {
         }
         let at = page.ceiling.version();
         self.admission.require_cut(at.0)?;
-        // A composed merge can retain the old owner's rows in Home's root.
-        let composed = self
-            .home
-            .shard_placement()
-            .merged_stream(page.owner_database)
-            .is_some_and(|merge| {
-                at.0 < merge.place()
-                    && (merge.ended().is_some()
-                        || self
-                            .home
-                            .state()
-                            .catalog()
-                            .merge_composed(Version(merge.place())))
-            });
-        let storage_db = if composed {
-            self.history.log.database()
-        } else {
-            page.owner_database
-        };
+        let storage_db = MemberHistory::new(self.home.state())
+            .storage_database(self.history.log.database(), page.owner_database, at);
         check_owner_floor(self.history, self.databases, storage_db, at).await?;
         let owner = self
             .databases
@@ -421,9 +404,9 @@ impl HostedDatabase {
                     MemberRead::Writer => handle.linearizable_head().await?,
                     MemberRead::Dormant => CapturedHead::from(handle.writes.replayed_head().await?.1),
                 };
-                let first_place = head.shard_placement().mark_fold_state().placed_from();
+                let first_place = head.placed_from();
                 let (at, port) = match source {
-                    MemberRead::Writer if first_place != 0 => {
+                    MemberRead::Writer if first_place.is_some() => {
                         let reads = handle.shard_reads_under(&admission).await?.ok_or_else(incomplete)?;
                         let at = handle.mark_rounds.certify_for(&reads, Some(grant.mark_principal())).await?;
                         let home = reads.readers.get(&ShardId::HOME).ok_or_else(incomplete)?;
@@ -431,23 +414,8 @@ impl HostedDatabase {
                         head = handle.linearizable_head().await?;
                         (at, Some(home.port()))
                     }
-                    MemberRead::Dormant if first_place != 0 => {
-                        let mark = head.shard_placement().mark_w().ok_or_else(incomplete)?;
-                        let at = head.cut().basis.version();
-                        if at.0 > mark {
-                            // Catalog publications may follow the final Mark, but a later batch or Place makes it stale.
-                            let last = rtdb_fold_persisted::persisted::recorded_batch(
-                                head.state(), self.storage.engine_files(), at,
-                            ).await?;
-                            if !head.shard_placement().held_by_home()
-                                || head.shard_placement().placed_between(mark, at.0)
-                                || last.is_some_and(|(version, _)| version.0 > mark)
-                            {
-                                return Err(incomplete());
-                            }
-                        }
-                        (Version(mark), None)
-                    }
+                    MemberRead::Dormant if first_place.is_some() =>
+                        (MemberHistory::new(head.state()).dormant_binding_ceiling(self.storage.engine_files()).await?, None),
                     MemberRead::Writer | MemberRead::Dormant => (head.cut().basis.version(), None),
                 };
                 admission.require_cut(at.0)?;
@@ -465,7 +433,7 @@ impl HostedDatabase {
                         {
                             return Err(ProtectedRowUnreadable.into());
                         }
-                        let placed = fold.meta.shard_placement().registers_units();
+                        let placed = MemberHistory::new(fold).uses_owner_pages();
                         let form = admission.family_closure().applied_ledger_mark(member.0);
                         let basis = form.0.into_iter().filter_map(|(issuer, mark)| {
                             // Only the member's own ledger shares the ceiling's version space.
@@ -554,12 +522,11 @@ impl HostedDatabase {
                             CapturedHead::from(handle.writes.replayed_head().await?.1)
                         }
                     };
-                    let first_place = head.shard_placement().mark_fold_state().placed_from();
+                    let first_place = head.placed_from();
                     let position = head.cut().basis.position();
                     let requested_ceiling = ceiling;
                     let ceiling = if matches!(source, MemberRead::Writer)
-                        && first_place > 0
-                        && ceiling.is_none_or(|at| at >= first_place)
+                        && first_place.is_some_and(|first| ceiling.is_none_or(|at| at >= first))
                     {
                         let reads = handle
                             .shard_reads_under(&admission)
@@ -598,39 +565,16 @@ impl HostedDatabase {
                             |head, ctx| async move {
                                 let storage = self.storage.with_read_context(&ctx);
                                 let current = head.cut();
-                                let placement = head.shard_placement();
-                                let ceiling = if matches!(source, MemberRead::Dormant)
-                                    && requested_ceiling.is_none()
-                                    && placement.held_by_home()
-                                    && let Some(mark) =
-                                        placement.mark_w().filter(|mark| *mark < ceiling)
-                                {
-                                    // A parked or ended Home can have catalog records after its final Mark.
-                                    // Use the Mark only if the composed history attests that it covers the last batch.
-                                    let last = rtdb_fold_persisted::persisted::recorded_batch(
-                                        head.state(),
-                                        storage.engine_files(),
-                                        Version(ceiling),
-                                    )
-                                    .await?;
-                                    if last.is_some_and(|(version, _)| version.0 > mark) {
-                                        return Err(incomplete());
-                                    }
-                                    mark
+                                let member_history = MemberHistory::new(head.state());
+                                let request = if matches!(source, MemberRead::Dormant) && requested_ceiling.is_none() {
+                                    MemberCeiling::Dormant(Version(ceiling))
                                 } else {
-                                    ceiling
+                                    MemberCeiling::Exact(Version(ceiling))
                                 };
-                                if ceiling
-                                    > current
-                                        .basis
-                                        .position()
-                                        .max(head.shard_placement().mark_w().unwrap_or_default())
-                                {
-                                    return Err(incomplete());
-                                }
+                                let ceiling = member_history.subject_ceiling(storage.engine_files(), request).await?.0;
                                 admission.require_cut(ceiling)?;
                                 head.fold().meta.check_retained_version(Version(ceiling))?;
-                                let placed = head.shard_placement().registers_units();
+                                let placed = member_history.uses_owner_pages();
                                 head.check_not_undone(ceiling)?;
                                 let cut = if ceiling != current.basis.position() {
                                     let time = storage
@@ -671,7 +615,7 @@ impl HostedDatabase {
                                     readable[index] = exists(cut.basis);
                                 }
                                 let evidence = head.owner_read_evidence();
-                                let placed_opening = first_place > 0 && ceiling >= first_place;
+                                let placed_opening = first_place.is_some_and(|first| ceiling >= first);
                                 let custody_edep = if placed_opening {
                                     evidence.mask_covers().max()
                                 } else {

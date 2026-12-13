@@ -132,7 +132,8 @@ pub use owner::reads::fresh::monitor::{GrantRequested, ShardProgress};
 pub use multi::reads::certified::CertifiedRounds;
 pub use multi::reads::family_member::{
     FamilyMemberOwnerPage, FamilyMemberOwnerPoint, FamilyMemberOwnerPointRead, FamilyMemberOwnerRead,
-    FamilyMemberPage, FamilyMemberPoint, FamilyMemberPoints, read_placed_family_member, read_placed_family_member_points,
+    FamilyMemberPage, FamilyMemberPoint, FamilyMemberPoints, MemberCeiling, MemberHistory,
+    read_placed_family_member, read_placed_family_member_points,
 };
 pub use multi::reads::keyed::PinnedKeyedHistory;
 pub use placement::custody::{EventAddress, EventPosition, admits_historical, authenticate_carried_predecessor, historical_owners};

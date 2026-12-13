@@ -40,9 +40,22 @@
         "rust/crates/database/src/serving/family_member.rs"
       ],
       "require": {
-        "MR sends placed registrations through the fixed certified owner tiling": "let placed = head\\.shard_placement\\(\\)\\.registers_units\\(\\);[\\s\\S]*?if placed \\{[\\s\\S]*?ceiling: cut\\.basis,[\\s\\S]*?rtdb_shard::read_placed_family_member\\(\\s*databases\\.as_ref\\(\\),\\s*head\\.state\\(\\),\\s*request,\\s*&reader,\\s*\\)\\s*\\.await\\?",
+        "MR sends placed registrations through the fixed certified owner tiling": "let placed = member_history\\.uses_owner_pages\\(\\);[\\s\\S]*?if placed \\{[\\s\\S]*?ceiling: cut\\.basis,[\\s\\S]*?rtdb_shard::read_placed_family_member\\(\\s*databases\\.as_ref\\(\\),\\s*head\\.state\\(\\),\\s*request,\\s*&reader,\\s*\\)\\s*\\.await\\?",
+        "MR checks the selected physical database's floor before opening a certified page": "let storage_db = MemberHistory::new\\(self\\.home\\.state\\(\\)\\)\\s*\\.storage_database\\(self\\.history\\.log\\.database\\(\\), page\\.owner_database, at\\);\\s*check_owner_floor\\(self\\.history, self\\.databases, storage_db, at\\)\\.await\\?;",
+        "MR fixes explicit subject ceilings before reading the selected owner's history": "let request = if matches!\\(source, MemberRead::Dormant\\) && requested_ceiling\\.is_none\\(\\) \\{\\s*MemberCeiling::Dormant\\(Version\\(ceiling\\)\\)\\s*\\} else \\{\\s*MemberCeiling::Exact\\(Version\\(ceiling\\)\\)\\s*\\};\\s*let ceiling = member_history\\.subject_ceiling\\(storage\\.engine_files\\(\\), request\\)\\.await\\?\\.0;\\s*admission\\.require_cut\\(ceiling\\)\\?;",
         "MR admits each certified owner page with the current grant and family mask": "async fn admit_owner\\(\\s*&self,\\s*grant: &Self::Delegation,\\s*page: &FamilyMemberOwnerPage<'_>,\\s*\\) -> Result<Self::Admission> \\{\\s*grant\\.check\\(\\)\\.await\\?;[\\s\\S]*?check_owner_floor\\(self\\.history, self\\.databases, storage_db, at\\)\\.await\\?;\\s*let owner = self\\s*\\.databases\\s*\\.archive_owner_head\\(\\s*&self\\.history\\.opener,\\s*self\\.home\\.state\\(\\),\\s*page\\.certificate,\\s*page\\.owner,\\s*\\)\\s*\\.await\\?;\\s*let owner = Arc::new\\(self\\.admission\\.admit_owner\\(&owner\\.into\\(\\)\\)\\);",
         "MR checks the physical pool and live history floor of every certified owner": "async fn check_owner_floor\\([\\s\\S]*?if log\\.db\\.pool != history\\.log\\.db\\.pool \\{[\\s\\S]*?rtdb_log::checked_head\\(&log, &observed\\.head\\.value\\)\\?;\\s*let floor = RestorableFloor::from_head\\(&observed\\.head\\)\\.map_err\\(log_error\\)\\?;\\s*require_floor\\(at\\.0, floor\\.position\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/reads/family_member.rs"
+      ],
+      "require": {
+        "MR selects owner pages from the captured unit registration": "pub fn uses_owner_pages\\(&self\\) -> bool \\{\\s*self\\.home\\.meta\\.shard_placement\\(\\)\\.registers_units\\(\\)",
+        "MR selects Home storage only for a composed owner before its merge Place": "let composed = self\\.home\\.meta\\.shard_placement\\(\\)\\.merged_stream\\(owner_database\\)\\.is_some_and\\(\\|merge\\| \\{\\s*at\\.0 < merge\\.place\\(\\) && \\(merge\\.ended\\(\\)\\.is_some\\(\\) \\|\\| self\\.home\\.catalog\\(\\)\\.merge_composed\\(Version\\(merge\\.place\\(\\)\\)\\)\\)\\s*\\}\\);\\s*if composed \\{ home_database \\} else \\{ owner_database \\}",
+        "MR refuses a dormant binding Mark superseded by a batch or Place or independent owner": "let mark = placement\\.mark_w\\(\\)\\.ok_or_else\\(incomplete\\)\\?;\\s*let at = self\\.home\\.cut\\(\\)\\.basis\\.version\\(\\);\\s*if at\\.0 > mark \\{\\s*let last = rtdb_fold_persisted::persisted::recorded_batch\\(self\\.home, files, at\\)\\.await\\?;\\s*if !placement\\.held_by_home\\(\\) \\|\\| placement\\.placed_between\\(mark, at\\.0\\)\\s*\\|\\| last\\.is_some_and\\(\\|\\(version, _\\)\\| version\\.0 > mark\\)\\s*\\{\\s*return Err\\(incomplete\\(\\)\\);",
+        "MR falls back to a dormant final Mark only for catalog publications above it": "MemberCeiling::Exact\\(ceiling\\) => ceiling,\\s*MemberCeiling::Dormant\\(ceiling\\) => \\{\\s*if placement\\.held_by_home\\(\\) && let Some\\(mark\\) = placement\\.mark_w\\(\\)\\.filter\\(\\|mark\\| \\*mark < ceiling\\.0\\) \\{\\s*let last = rtdb_fold_persisted::persisted::recorded_batch\\(self\\.home, files, ceiling\\)\\.await\\?;\\s*if last\\.is_some_and\\(\\|\\(version, _\\)\\| version\\.0 > mark\\) \\{\\s*return Err\\(incomplete\\(\\)\\);\\s*\\}\\s*Version\\(mark\\)"
       }
     },
     {
