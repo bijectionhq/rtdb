@@ -43,7 +43,14 @@ impl AuthUsers for Runtime {
 }
 impl CatalogMetrics for Runtime {
     fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> {
-        Ok(CatalogRows::new(vec![CatalogMetric::Gauge { name: "rtdb.query.open".into(), tags: BTreeMap::from([("db".into(), "rtdb".into())]), unit: None, value: 2.0 }], self.0.reserve(4096)?))
+        let gauge = |name: &str, database: &str, value| CatalogMetric::Gauge {
+            name: name.into(), tags: BTreeMap::from([("database".into(), database.into())]), unit: None, value,
+        };
+        Ok(CatalogRows::new(vec![
+            gauge("local", "rtdb", 2.0),
+            gauge("foreign", "other", 3.0),
+            gauge("process", "", 4.0),
+        ], self.0.reserve(4096)?))
     }
 }
 #[async_trait]
@@ -123,7 +130,13 @@ async fn catalog_roles_share_a_namespace_and_sort_login_names_before_granted_rol
 async fn metrics_tags_stream_as_arrow_and_declared_empty_catalogs_keep_their_schemas() {
     let missing = context(false, None);
     let context = context(true, None);
-    assert_eq!(query(&context, "SELECT name, tags, value FROM xt.metrics_gauges").await, vec![vec![Value::Utf8("rtdb.query.open".into()), Value::Map { entries: vec![(Value::Utf8("db".into()), Value::Utf8("rtdb".into()))], sorted: false }, Value::F64(2.0)]]);
+    let gauge = |name: &str, database: &str, value| vec![
+        Value::Utf8(name.into()),
+        Value::Map { entries: vec![(Value::Utf8("database".into()), Value::Utf8(database.into()))], sorted: false },
+        Value::F64(value),
+    ];
+    assert_eq!(query(&context, "SELECT name, tags, value FROM xt.metrics_gauges ORDER BY name").await,
+        vec![gauge("local", "rtdb", 2.0), gauge("process", "", 4.0)]);
     let prepared = PreparedSql::prepare("SELECT classid, refobjid FROM pg_depend", &context, Default::default()).unwrap();
     assert_eq!(prepared.prepared_schema().unwrap().len(), 2);
     assert!(query(&context, "SELECT * FROM pg_depend").await.is_empty());
