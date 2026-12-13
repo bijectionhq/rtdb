@@ -126,6 +126,15 @@ impl FloorFrameRead for PlacedRead {
 
 #[async_trait]
 impl ReadPipeline for PlacedRead {
+    fn feed_placement(
+        &self, head: &rtdb_fold_persisted::history::DbHead, after: Version,
+    ) -> rtdb_writer::runtime::FeedPlacement {
+        rtdb_writer::runtime::FeedPlacement {
+            first: crate::placed_from(head),
+            next_boundary: crate::feed_boundary(head, after),
+        }
+    }
+
     async fn applied_head(&self) -> Result<rtdb_fold_persisted::head::HeadState> {
         let capture = match self.seated.capture() {
             Some(capture) => capture,

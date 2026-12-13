@@ -366,8 +366,17 @@ pub trait OwnerFeed: Send + Sync {
     async fn request_mark(&self, through: Version, principal: Option<[u8; 32]>) -> Result<Version>;
 }
 
+/// Placement boundaries of the captured head used to decide a feed window.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FeedPlacement {
+    pub first: Option<Version>,
+    pub next_boundary: Option<Version>,
+}
+
 #[async_trait]
 pub trait ReadPipeline: FloorFrameRead {
+    fn feed_placement(&self, _head: &DbHead, _after: Version) -> FeedPlacement { FeedPlacement::default() }
+
     async fn applied_head(&self) -> Result<rtdb_fold_persisted::head::HeadState>;
 
     async fn followed_stream(&self) -> Result<Option<FollowedStream>> { Ok(None) }

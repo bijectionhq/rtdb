@@ -123,6 +123,10 @@ pub struct SealedDatabase {
 impl SealedDatabase {
     pub fn head(&self) -> &CapturedHead { &self.head }
 
+    pub async fn feed_placement(&self, after: u64) -> Result<rtdb_writer::runtime::FeedPlacement> {
+        self.handle.feed_placement(&self.head, after).await
+    }
+
     /// An encoded page may have taken long enough for a new closure to overtake its read.
     pub async fn check_family_closure(&self, report: Option<&rtdb_typed::read::ReadReport>) -> Result<()> {
         let basis = rtdb_database::read_progress::InflightBasis::of(&self.head);

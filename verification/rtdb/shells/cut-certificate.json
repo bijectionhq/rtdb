@@ -38,7 +38,7 @@
       ],
       "require": {
         "a placed feed caps each page before the next trail leaf or serves that leaf on a single-version boundary page (R79 §3.3)": "let cap = boundary\\.into_iter\\(\\)\\.chain\\(proof_boundary\\)\\.min\\(\\)\\s*\\.map\\(\\|at\\| if request.after.checked_add\\(1\\) == Some\\(at\\) \\{ at \\} else \\{ at - 1 \\}\\);[\\s\\S]*?through: cap,[\\s\\S]*?ReadKind::FeedBoundary \\{ after: request.after \\}[\\s\\S]*?page.certificate = Some\\(rtdb_adapter_api::evidence::certificate::encode",
-        "R112 SF1 stops at the next retained placement boundary": "head\\.feed_boundary\\(request\\.after\\)[\\s\\S]*?adapter_evidence\\(through\\.position, selection, &kind,"
+        "R112 SF1 stops at the next retained placement boundary": "let boundary = selection\\.as_ref\\(\\)\\.and\\(placement\\.next_boundary\\)\\.map\\(\\|at\\| at\\.0\\);[\\s\\S]*?adapter_evidence\\(through\\.position, selection, &kind,"
       }
     },
     {

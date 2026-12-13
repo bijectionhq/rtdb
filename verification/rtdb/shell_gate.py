@@ -18047,8 +18047,8 @@ class ShellTests(unittest.TestCase):
         shell = "shard-due-route"
         self.check_rejected_replacements(
             shell, "a captured deadline lookup passes the captured Home head to the holder judgment",
-            "address.holders_at(&self.0, home)",
-            ("address.holders_at(&self.0, uuid::Uuid::nil())",),
+            "address.holders_at(head.state(), home)",
+            ("address.holders_at(head.state(), uuid::Uuid::nil())",),
         )
         for law, original, replacement in (
             ("a deadline-only submit names the deadline row's table for owner routing",
@@ -21485,6 +21485,22 @@ class ShellTests(unittest.TestCase):
              "if opening.admits_placed_family() != self.placed {", ("if false {",)),
         ):
             self.check_rejected_replacements("database-runtime", law, original, mutants)
+
+    def test_feed_placement_uses_the_selected_reader(self):
+        for law, original, mutant in (
+            ("a seat and its reader share the same installation slot",
+             "DatabaseHandle::open_seated(Arc::clone(&writes), Arc::clone(&runtime))",
+             "DatabaseHandle::open(Arc::clone(&writes))"),
+            ("the feed judges placement through the read pipeline selected for its attachment",
+             "runtime.read.feed_placement(&head.state().meta, rtdb_value::coord::Version(after))",
+             "rtdb_shard::feed_boundary(&head.state().meta, rtdb_value::coord::Version(after))"),
+        ):
+            self.check_rejected_replacements("database-runtime", law, original, (mutant,))
+        self.check_forbidden_replacements(
+            "database-runtime", "the base captured head never calls the shard feed implementation directly",
+            "self.0.meta.placed_decide().first_place().map(|version| version.0)",
+            ("rtdb_shard::placed_from(&self.0.meta).map(|version| version.0)",),
+        )
 
     def test_runtime_move_floor_uses_the_captured_reader(self):
         self.check_rejected_replacements(
@@ -31634,9 +31650,9 @@ class ShellTests(unittest.TestCase):
 
     def test_r112_feed_boundary_filters_the_certified_selection(self):
         self.check_rejected_replacements(
-            "cut-certificate", "R112 SF1 stops at the next retained placement boundary",
+            "cut-certificate", "R112 SF1 stops at the next retained placement boundary in the captured Mark trail",
             "leaves.find(|leaf| leaf.version > after && leaf.version >= placed_from)",
-            (".find(|_| true)",),
+            ("leaves.find(|_| true)",),
         )
 
     def test_r112_sub_readers_stop_at_the_certified_upper_cut(self):

@@ -20,14 +20,15 @@ use self::maintenance::DatabaseMaintenance;
 pub struct Seat {
     handle: Arc<DatabaseHandle>,
     writes: Arc<WriterHandle>,
-    runtime: Mutex<RuntimeSlot>,
+    runtime: Arc<Mutex<RuntimeSlot>>,
 }
 
 impl Seat {
     pub fn new(writes: WriterHandle) -> Self {
         let writes = Arc::new(writes);
-        let handle = Arc::new(DatabaseHandle::open(Arc::clone(&writes)));
-        Self { handle, writes, runtime: Mutex::default() }
+        let runtime = Arc::new(Mutex::default());
+        let handle = Arc::new(DatabaseHandle::open_seated(Arc::clone(&writes), Arc::clone(&runtime)));
+        Self { handle, writes, runtime }
     }
 
     pub fn handle(&self) -> &Arc<DatabaseHandle> { &self.handle }

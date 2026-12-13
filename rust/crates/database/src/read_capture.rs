@@ -118,9 +118,9 @@ impl CapturedHead {
     /// The owner register contributes once the delivered window reaches this owner.
     /// The mask still contributes if this scan admitted it.
     pub(crate) fn owner_read_evidence_from(&self, first: Option<Version>) -> OwnerReadEvidence {
-        let placed_from = self.placement_view().first_place();
+        let placed_from = self.placed_from();
         OwnerReadEvidence {
-            placed_from: (placed_from > 0).then_some(placed_from),
+            placed_from,
             owners: first.into_iter().map(|version| (version, Arc::clone(self.0.meta.index()))).collect(),
             masks: self.0.snapshot().lineage_erasures().admitted_custody_edeps().collect(),
         }
@@ -202,21 +202,12 @@ impl CapturedHead {
     }
 
     pub fn placed_from(&self) -> Option<u64> {
-        rtdb_shard::placed_from(&self.0.meta).map(|version| version.0)
-    }
-
-    pub fn feed_boundary(&self, after: u64) -> Option<u64> {
-        rtdb_shard::feed_boundary(&self.0.meta, rtdb_value::coord::Version(after)).map(|version| version.0)
+        self.0.meta.placed_decide().first_place().map(|version| version.0)
     }
 
     /// The placement this head folded: which shard owns each place.
     pub fn placement_view(&self) -> &PlacementView {
         self.0.meta.placement_view()
-    }
-
-    /// Deadline holders judged from this head's placement and durable adoption evidence.
-    pub fn deadline_holders(&self, home: uuid::Uuid, address: rtdb_shard::DeadlineAddress) -> Result<rtdb_shard::DeadlineHolders> {
-        address.holders_at(&self.0, home)
     }
 
     pub fn all_tables(&self) -> Result<Vec<TableRef>> {

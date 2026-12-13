@@ -61,7 +61,7 @@
         "rust/crates/cell/src/head_access/row_deadlines.rs"
       ],
       "require": {
-        "the hot-home replay resolves a synthetic reaction address by its member place's custody (SHARD-v2 R73)": "if let Some\\(\\(member, _\\)\\) = rtdb_typed::submit::reaction::ReactionAddress::parts\\(row_key\\) \\{\\s*let place = head\\.row_iids\\(table\\)\\.place\\(&rtdb_value::id::EntityId::Binary\\(member\\.to_vec\\(\\)\\)\\);\\s*rtdb_shard::DeadlineAddress::Reaction\\(place\\)[\\s\\S]*?head\\.deadline_holders\\(home, address\\)"
+        "the hot-home replay resolves a synthetic reaction address by its member place's custody (SHARD-v2 R73)": "if let Some\\(\\(member, _\\)\\) = rtdb_typed::submit::reaction::ReactionAddress::parts\\(row_key\\) \\{\\s*let place = head\\.row_iids\\(table\\)\\.place\\(&rtdb_value::id::EntityId::Binary\\(member\\.to_vec\\(\\)\\)\\);\\s*rtdb_shard::DeadlineAddress::Reaction\\(place\\)[\\s\\S]*?address\\.holders_at\\(head\\.state\\(\\), home\\)"
       }
     },
     {

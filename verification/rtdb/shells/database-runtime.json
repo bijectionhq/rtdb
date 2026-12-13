@@ -154,7 +154,7 @@
         "rust/crates/cell/src/seat.rs"
       ],
       "require": {
-        "a seat orders authenticated openings through its one runtime slot": "runtime: Mutex<RuntimeSlot>,[\\s\\S]*?let mut runtime = self\\.runtime\\.lock\\(\\)\\.await;\\s*let base = BaseCapabilities::authenticated\\(self\\.writes\\.clone\\(\\)\\)\\.await\\?;\\s*runtime\\.open\\(opener\\.database_runtimes\\(\\), base\\)"
+        "a seat orders authenticated openings through its one runtime slot": "runtime: Arc<Mutex<RuntimeSlot>>,[\\s\\S]*?let mut runtime = self\\.runtime\\.lock\\(\\)\\.await;\\s*let base = BaseCapabilities::authenticated\\(self\\.writes\\.clone\\(\\)\\)\\.await\\?;\\s*runtime\\.open\\(opener\\.database_runtimes\\(\\), base\\)"
       }
     },
     {
@@ -295,6 +295,38 @@
       ],
       "require": {
         "the seated Home and its owner logs share their deadline sink": "let runtime = self\\.shard_runtime_with_deadlines\\(databases\\.reaction_deadlines\\(\\)\\.cloned\\(\\)\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/seat.rs"
+      ],
+      "require": {
+        "a seat and its reader share the same installation slot": "DatabaseHandle::open_seated\\(Arc::clone\\(&writes\\), Arc::clone\\(&runtime\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/lib.rs"
+      ],
+      "require": {
+        "the feed judges placement through the read pipeline selected for its attachment": "let runtime = match self\\.follower_runtime\\(\\)\\? \\{[\\s\\S]*?runtime\\.open\\(self\\.writes\\.database_runtimes\\(\\), base\\)\\?[\\s\\S]*?runtime\\.read\\.feed_placement\\(&head\\.state\\(\\)\\.meta, rtdb_value::coord::Version\\(after\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/database_runtime.rs"
+      ],
+      "require": {
+        "the placed reader projects the first Place and next boundary from one captured head": "first: crate::placed_from\\(head\\),\\s*next_boundary: crate::feed_boundary\\(head, after\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/read_capture.rs"
+      ],
+      "forbid": {
+        "the base captured head never calls the shard feed implementation directly": "\\brtdb_shard\\s*::\\s*(placed_from|feed_boundary)\\b"
       }
     }
   ]

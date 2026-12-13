@@ -62,10 +62,10 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/read_capture.rs"
+        "rust/crates/cell/src/head_access/row_deadlines.rs"
       ],
       "require": {
-        "a captured deadline lookup passes the captured Home head to the holder judgment": "pub fn deadline_holders\\([^{]*\\{\\s*address\\.holders_at\\(&self\\.0, home\\)"
+        "a captured deadline lookup passes the captured Home head to the holder judgment": "address\\.holders_at\\(head\\.state\\(\\), home\\)"
       }
     },
     {

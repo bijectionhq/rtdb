@@ -84,9 +84,10 @@ impl BoundHeads {
         if let Some(requested) = request.through {
             sealed.head().check_not_undone(requested).map_err(|error| refusal(&error))?;
         }
-        let placed_from = sealed.head().placed_from().unwrap_or(0);
+        let placement = sealed.feed_placement(request.after).await.map_err(|error| refusal(&error))?;
+        let placed_from = placement.first.map_or(0, |first| first.0);
         let mut target = request.through.unwrap_or(terminal);
-        let boundary = sealed.head().placed_from().and_then(|_| sealed.head().feed_boundary(request.after));
+        let boundary = placement.first.and(placement.next_boundary).map(|boundary| boundary.0);
         if placed_from != 0 && request.after.saturating_add(1) < placed_from {
             target = target.min(placed_from - 1);
         }

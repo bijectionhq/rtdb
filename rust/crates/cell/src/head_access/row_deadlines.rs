@@ -202,7 +202,7 @@ pub(crate) fn deadline_holders_at_head(
         let cell = row_cell_at_head(head, table, row_key)?;
         rtdb_shard::DeadlineAddress::Row(cell)
     };
-    head.deadline_holders(home, address).map(|holders| SlotHolders::of(&holders))
+    address.holders_at(head.state(), home).map(|holders| SlotHolders::of(&holders))
 }
 
 /// A typed row's cell, located by its table's placement in the head: `Home` for a table no placement declares.

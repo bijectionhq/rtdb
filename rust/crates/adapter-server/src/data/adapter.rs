@@ -804,15 +804,15 @@ impl ReadCall {
         } else {
             None
         };
-        let selection = evidence_head.as_ref().filter(|head| head.placed_from().is_some())
-            .map(|head| feed_certificate_selection(head, request.interests)).transpose()?;
-        let boundary = evidence_head.as_ref().zip(selection.as_ref())
-            .and_then(|(head, _)| head.feed_boundary(request.after));
-        let proof_boundary = if request.open.reuse_certificates {
-            evidence_head.as_ref().and_then(|head| head.feed_boundary(request.after))
-        } else {
-            None
+        let placement = match &evidence_head {
+            Some(head) => self.attachment().handle().feed_placement(head, request.after).await
+                .map_err(|error| refusal_of(&error))?,
+            None => Default::default(),
         };
+        let selection = evidence_head.as_ref().filter(|_| placement.first.is_some())
+            .map(|head| feed_certificate_selection(head, request.interests)).transpose()?;
+        let boundary = selection.as_ref().and(placement.next_boundary).map(|at| at.0);
+        let proof_boundary = placement.next_boundary.filter(|_| request.open.reuse_certificates).map(|at| at.0);
         let cap = boundary.into_iter().chain(proof_boundary).min()
             .map(|at| if request.after.checked_add(1) == Some(at) { at } else { at - 1 });
         let cap = cap.into_iter().chain(request.open.through).min();
@@ -863,7 +863,7 @@ impl ReadCall {
         let RowChangeResponse::Page(mut page) = polled else { return Ok(polled) };
         if let Some((kind, head)) = request.open.seal.zip(evidence_head.as_ref()) {
             let through = page.through.clone().ok_or_else(|| Reason::IncompleteHistory(proto::Empty {}))?;
-            if let Some(selection) = selection.as_ref().filter(|_| head.placed_from().is_some_and(|first| through.position >= first)) {
+            if let Some(selection) = selection.as_ref().filter(|_| placement.first.is_some_and(|first| through.position >= first.0)) {
                 use rtdb_history::certificate::ReadKind;
                 page.placement_boundary = boundary == Some(through.position) && request.after.checked_add(1) == Some(through.position);
                 let kind = if page.placement_boundary {

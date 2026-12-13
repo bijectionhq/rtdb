@@ -82,6 +82,7 @@ pub struct DatabaseHandle {
     quorum_head: FreshViewCoalescer<MirrorEvidence>,
     bound: Mutex<BoundTasks>,
     writes: Arc<WriterHandle>,
+    stream_runtime: Arc<tokio::sync::Mutex<RuntimeSlot>>,
     reader: Option<Arc<dyn ReaderScope>>,
     /// The replica this handle reads from when it follows the database rather than writing it.
     follower: Option<Followed>,
@@ -120,6 +121,13 @@ pub enum AttachmentHealth {
 impl DatabaseHandle {
     pub fn open(writes: Arc<WriterHandle>) -> Self {
         Self::assembled(writes, None, None)
+    }
+
+    /// Shares the authenticated stream runtime with the seat that owns this handle.
+    pub fn open_seated(writes: Arc<WriterHandle>, runtime: Arc<tokio::sync::Mutex<RuntimeSlot>>) -> Self {
+        let mut handle = Self::open(writes);
+        handle.stream_runtime = runtime;
+        handle
     }
 
     /// Follows the database `writes` reads from a read-only seat: a replica it owns folds the database's log as the
@@ -176,6 +184,21 @@ impl DatabaseHandle {
         current.open(&follower.runtimes, base).map(Some)
     }
 
+    /// Reads feed placement through the same installation used by this attachment.
+    pub async fn feed_placement(
+        &self, head: &CapturedHead, after: u64,
+    ) -> Result<rtdb_writer::runtime::FeedPlacement> {
+        let runtime = match self.follower_runtime()? {
+            Some(runtime) => runtime,
+            None => {
+                let mut runtime = self.stream_runtime.lock().await;
+                let base = BaseCapabilities::authenticated(self.writes.clone()).await?;
+                runtime.open(self.writes.database_runtimes(), base)?
+            }
+        };
+        Ok(runtime.read.feed_placement(&head.state().meta, rtdb_value::coord::Version(after)))
+    }
+
     fn assembled(writes: Arc<WriterHandle>, reader: Option<Arc<dyn ReaderScope>>, follower: Option<Followed>) -> Self {
         let database_id = writes.database_id();
         let monotonic = writes.monotonic();
@@ -192,7 +215,7 @@ impl DatabaseHandle {
         let exact_mirror = writes.exact_mirror();
         Self {
             writes, database_id, tokens, features, buffers, monotonic, wall, exact_mirror, reader, follower,
-            bound: Mutex::default(),
+            bound: Mutex::default(), stream_runtime: Arc::default(),
             mark_rounds: rtdb_shard::CertifiedRounds::new(),
             heads: FreshViewCoalescer::default(), quorum_head: FreshViewCoalescer::default(),
         }
