@@ -2099,7 +2099,7 @@ entity ScopeDueAdvance {
 -- The host selects the database runtime when it assembles a process.
 -- In a one-log installation the ordinary listener, operator verbs and due worker remain available.
 -- A critical Cell operator or lifecycle extension order refuses with rtdb.cell/extension-unsupported before receipt lookup, writer wake, or dispatch.
--- A retired due operation is refused with the same code.
+-- A retired due operation refuses with the same code before claiming its invitation.
 -- Database-wide declared loss keeps its base authorization, private JSON, and retry fingerprint.
 -- Terminal split keeps its own lifecycle order and verified evidence.
 -- A peer enters a registered protocol only after the common certificate checks and the protocol's own admission checks.

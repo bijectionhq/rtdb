@@ -11,7 +11,7 @@
 -- An authenticated operation that requires a retired record interpreter refuses before releasing plaintext, applying or puncturing the operation, or caching a successful verdict.
 -- The refusal uses RECORD_EXTENSION_UNSUPPORTED and does not record equivocation or withdraw the writer.
 -- A read rechecks the operation after a prior refusal.
--- Positioned admission uses those same facts to refuse an uninstalled critical operation before opening its opaque bytes.
+-- Positioned admission refuses a retired critical operation before opening its opaque bytes.
 -- Authenticated admission and retained decode share the positioned operation rules.
 -- The dedicated register checkpoints its live turns, redemptions, sequence floor and restore fence in rtdb.fold.DedicatedTurnSnapshot.
 -- A finished turn cannot be reissued after reopening a checkpoint because the checkpoint retains its sequence floor.
@@ -194,9 +194,8 @@ entity HistoryFold {
 -- The owner stores the first observation and later strict increases.
 -- A cap selects the retained prefix and a trim keeps the predecessor at its floor.
 -- A checkpoint authenticates admission and validates strict increases on reopen.
--- The installed head codec supplies ownership facts and an optional routing generation to the common fold.
--- The aligned codec supplies Home ownership and an absent routing generation.
--- Scoped closure folds the common index and its installed extension at the same decision.
+-- The head codec supplies Home ownership to the common fold.
+-- A closure folds the common index at the decision.
 -- A database that never enrolls uses the same transaction, admission and checkpoint bytes (PO-1).
 entity CustodyEdepHistory {
     increases: Map<Version, Integer>
@@ -325,13 +324,14 @@ entity FeedPin {
     -- R45. Ordering counts one member per live key in the database's shared pin register under the keeper witness.
     -- A new ordinary or cursor pin needs a free slot, and a renewal or acknowledgement retains that key's slot.
     -- A full quota refuses CapacityExceeded without count or pin details.
-    -- Before it is ordered, after is bounded by the retained certified cut home certifies and takes its time from the version line; no owner's reader is needed, a seated owner's included, since a hold is admitted by every owner's durable floor and never by the cursor read cover (R62 is a cursor read's).
+    -- Before it is ordered, after is bounded by the retained cut and takes its time from the version line.
+    -- The hold is admitted against the database's durable floor.
     -- An owner refuses CutRetired to take a hold below the history it already retired, and a new hold so refused is released again.
     -- An ordered named hold keeps its retained cut on the database's own stream.
-    -- No owner trims its own log above the lowest cursor of a named hold it keeps, and its compaction horizon and collection read the same register, past any read lease's maximum.
-    -- At a seated owner every such path reads its own durable floor: its trim, the horizon of any job at its catalog, its restorable floor raise, and the root image its flush records, whose pins bound the retirement of its roots; its scoped compaction rewrites only the anchors of purged units, which erasure reaches as it reaches any history.
-    -- A receiver keeps the set before its Adopted, so the floor follows the data across a move; a merge gives the places back to home, whose record is the floor.
-    -- An unhold frees the floor at every owner before it answers.
+    -- The database never trims above the lowest named hold it keeps.
+    -- Its compaction horizon, restorable floor raise, flush and collection use the same durable register.
+    -- The hold stays on the database through writer takeover and pool movement.
+    -- An unhold releases the durable floor before answering.
     -- R112 live and sealed change requests can name the reader's admitted pin and start at or above its pinned cursor.
     -- The page checks the same enrollment before and after the read under a keeper-witnessed lower bound.
     -- A released, replaced or expired enrollment refuses CursorExpired.
@@ -339,10 +339,10 @@ entity FeedPin {
     after: LogPosition
     -- The pin is live and its database is not disposed.
     holds: Boolean
-    -- Every owner the placement covers keeps the hold as a durable floor of its own (R76).
-    every_owner_holds: Boolean
+    -- The database keeps the hold as a durable floor (R76).
+    durable_floor_held: Boolean
     readable_at_after: Boolean
-    -- The hold is present on a fork child of its database, a split child among them.
+    -- The hold is present on a fork child of its database.
     child_holds: Boolean
     -- The database is terminally sealed, by a successor fork or a split.
     terminal: Boolean
@@ -354,9 +354,9 @@ entity FeedPin {
         holds implies readable_at_after
     }
 
-    invariant AnAdmittedHoldIsEveryOwnersFloor {
-        -- R76: no owner trims, compacts or collects below an admitted named floor.
-        holds implies every_owner_holds
+    invariant AnAdmittedHoldIsTheDatabaseFloor {
+        -- R76: the database respects the admitted named floor in trim, compaction and collection.
+        holds implies durable_floor_held
     }
 
     invariant AHoldNeverPassesToAForkChild {
@@ -484,9 +484,7 @@ rule RecordInPlaceRestore {
     -- The Beacon binds the admitted cover and retry digest, joins the owner register and preserves the incarnation and masks.
     -- An unstamped restore to head appends no record.
     -- A scoped cold restore marker is the first frame after the root it restores in the home log.
-    -- A parked Home that merged its owners keeps the private cold-restore receipt on either side of its first Place.
-    -- Its Exact source and singleton marker authenticate the successor epoch's restore.
-    -- A receipt carrying a CutCertificate uses the topology at the certified cut.
+    -- The private cold-restore receipt authenticates the successor epoch's restore with its Exact source and singleton marker.
     -- Replay checks adjacency in log positions and records the marker and surviving cut in database versions.
     -- Exposing or retrying a parked restore requires the parked head to record the marker's signed LSN.
     -- The parked restore publishes the cap time authenticated by that marker, including its absence when the surviving cut has no time.

@@ -187,8 +187,6 @@ entity TypedRead {
     -- The primary path records erasure subjects from admitted page inputs without a second data seek.
     -- A Rows page with an unresolved continuation has no answer witness.
     -- Live row histories check the header allowance before collecting candidates for a key.
-    -- The page takes the owners' merged keys only up to the least frontier of an owner whose window stopped early, at most the window, so no trailing owner's key sorts before a returned one.
-    -- Each merged key is read from every owner that returned it, keeping the versions that owner owned at the cut.
     -- A query is sought at its places alone: every row at each place, or the rows named by an ordered index's entries at the cut.
     -- When resolving nominated row histories, a data page can be omitted if its authenticated system-time upper bound is strictly older than every candidate key's settling version that the page could contain.
     -- A key settles at an erase or when the versions already read cover every valid instant.

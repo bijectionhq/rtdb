@@ -635,7 +635,7 @@ rule FamilyEraseCompletesInTwoPhases {
     -- The pending answer reports family_masked once the issuer's live masking mark covers the erase entry.
     -- Each member must apply that mask or refuse admission, including before its own resolving entry is published.
     -- From then on no admitted read returns a version carrying the unit.
-    -- It answers purged, with its receipt, only once its family window is purged, read from durable records alone (SHARD-v2 R53): never a wake due, a peer's reply or a member's resolution.
+    -- It answers purged with its receipt only when durable records establish that its family window is purged.
     -- Each purge pass records the window before its first rewrite using the family member roots and previously claimed members.
     -- A member named by an earlier claim still requires its own disposal evidence after its roots disappear, including when the issuer is the only rooted member.
     -- Disposal must settle and its regional key leases must have elapsed on witnessed keeper time.

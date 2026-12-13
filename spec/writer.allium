@@ -211,8 +211,9 @@ use "./read.allium" as read
 -- A count or lease-time excess refuses ReservationStockExhausted without issuing a turn or consuming the conflict.
 -- A Shared database has no turn journal and refuses dedicated ticket and grant requests.
 -- A replay of the same redemption returns the original grant without taking another charge.
--- At N > 1 Home charges every fresh grant of its book against the same database limits, after the replay lookup and under the lock that issues the sequence, against every turn its book holds live including records still in flight.
--- A Home that takes over charges each restored turn the full lease its Redeemed record carries, and a settled or lapsed turn releases its charge once.
+-- The writer checks for replay before charging a fresh grant against the database's live turns, including grants still in flight.
+-- On takeover, each restored turn is charged the full lease its Redeemed record carries.
+-- A settled or lapsed turn releases its charge once.
 
 -- The database's seated ordering task polls the cell's authenticated terminal revocation prefix at mount and periodically while it owns the writer epoch.
 -- A completed observation reserves the next unassigned position when it exposes new rows.

@@ -28,12 +28,10 @@
 -- A zero-query evidenced head read can refresh the roster and judge the retained acknowledgement.
 -- Only an authenticated contradictory owner row or segment range is an acknowledgement integrity contradiction.
 -- Applied tag 14 is reserved; a reply carrying the retired evidence arm is refused before advancing a client floor.
--- Retained receipts preserve their extension bytes and the installed runtime checks the opening against the receipt basis.
--- The selected record facts supply the boundary of the retained opening.
--- A reader without those facts refuses a retained extension with RECORD_EXTENSION_UNSUPPORTED.
--- Receipt evidence opens the signed Home frame at the receipt basis.
--- A database's selected runtime judges receipt ownership and the base route belongs to the single local owner.
--- A copied decision rechecks the owner’s binding predecessor before staging, as classified by the installed receipt interpreter.
+-- A retained receipt names its signed Home frame at the receipt basis.
+-- Retired critical receipt openings refuse with RECORD_EXTENSION_UNSUPPORTED.
+-- The database's runtime judges receipt ownership on the single local route.
+-- Replay rechecks the binding predecessor before staging a binding creation.
 -- Covering acknowledgements carry neither the frame nor the Xact opening.
 -- A Submit's claims and expected database incarnation enter its retry fingerprint.
 -- R123 binds an optional custody dependency to the same decision fingerprint.
@@ -181,7 +179,7 @@ rule CommitTransaction {
 }
 
 -- A complete row, count or group answer can carry an authenticated observation for an answer guard.
--- At ordering, every owner contributes its witness part at the same predecessor, and any required re-evaluation uses that cut.
+-- Ordering judges the full witness at the ordered predecessor and uses that cut for any required re-evaluation.
 -- Ordering authenticates the observation against the retained cut and effective read scope.
 -- The signed dependency determines which observations can have changed, including expiry before the assigned time.
 -- Without a signed section, use the admitted change and expiry evidence for the selected places and families.
