@@ -563,17 +563,15 @@ impl Forks<'_> {
             && let Some(segment) = log.parked_undropped(checkpoint).await.map_err(log_anomaly)?
         {
             let roots = std::sync::Arc::clone(&self.database.options.parent_roots);
-            let _restore = log.scope_restore_register();
-            logkeeper_contract::admit_drop(log.head_reads.as_ref(), log.segments.as_ref(), &segment, checkpoint, log.verifier.as_ref(), roots.as_ref())
-                .await.map_err(log_anomaly)?;
-            drop(_restore);
-            self.database.write_view().puncture_segment_records(log, &segment, checkpoint.through, checkpoint).await?;
+            let writes = self.database.write_view();
             use rtdb_log::segment_log::{DropCoveredError, DropDisposition, segment_log_error};
-            let disposition = self.database.write_view().drop_admitted_history(log, &segment, checkpoint.through, checkpoint).await
-                .map_err(|error| match error {
-                    DropCoveredError::Evidence(error) => error,
-                    DropCoveredError::Log(error) => segment_log_error(error),
-                })?;
+            let disposition = super::cut_evidence::drop_journalled_segment(
+                self.database.store.as_ref(), log, &segment, checkpoint.through, checkpoint, roots.as_ref(),
+                || writes.puncture_segment_records(log, &segment, checkpoint.through, checkpoint),
+            ).await.map_err(|error| match error {
+                DropCoveredError::Evidence(error) => error,
+                DropCoveredError::Log(error) => segment_log_error(error),
+            })?;
             // Still needed: the drop left no pending record, and the restore refuses as the drop did before the journal.
             if matches!(disposition, DropDisposition::StillNeeded) {
                 return Err(segment_log_error(rtdb_log::segment_log::log_error(logkeeper_contract::Refusal::Needed {

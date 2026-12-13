@@ -561,33 +561,10 @@ impl SegmentLog {
         }
     }
 
-    /// Drops each fenced tail segment whose every record `coverage` covers, oldest first.
-    /// Stops at the first the log still needs: the head's predecessor chain reaching it reaches every newer one too.
-    /// Drops no segment that ends above `through` either: a suspended writer's segment whose records it has not read.
-    pub async fn drop_covered<Keep>(
-        &self, coverage: &logkeeper_contract::Checkpoint, roots: &dyn logkeeper_contract::RootFetch, through: Lsn,
-        keep_evidence: impl Fn(SegmentRef, Lsn) -> Keep + Send,
-    ) -> std::result::Result<(), DropCoveredError>
-    where
-        Keep: Future<Output = Result<()>> + Send,
-    {
-        let log = &self.seated_on().map_err(DropCoveredError::Log)?.log;
-        self.drop_covered_with(coverage, roots, through, move |segment, end| {
-            let keep = keep_evidence(segment.clone(), end);
-            async move {
-                keep.await.map_err(DropCoveredError::Evidence)?;
-                match log.maintenance.drop_segment(&segment, coverage).await {
-                    Ok(()) => Ok(DropDisposition::Dropped),
-                    Err(WriteError::Definite(Refusal::Needed { .. })) => Ok(DropDisposition::StillNeeded),
-                    Err(error) => Err(DropCoveredError::Log(write_error(error))),
-                }
-            }
-        }).await
-    }
-
-    /// Performs each covered drop through the owning runtime's settlement operation after Logkeeper admits it.
-    pub async fn drop_covered_with<Drop>(
-        &self, coverage: &logkeeper_contract::Checkpoint, roots: &dyn logkeeper_contract::RootFetch, through: Lsn,
+    /// Attempts every fenced tail segment within the checkpoint and the writer's read bound.
+    /// Each drop must obtain admission and settle independently.
+    pub async fn drop_covered<Drop>(
+        &self, coverage: &logkeeper_contract::Checkpoint, through: Lsn,
         drop_segment: impl Fn(SegmentRef, Lsn) -> Drop + Send,
     ) -> std::result::Result<(), DropCoveredError>
     where
@@ -597,23 +574,20 @@ impl SegmentLog {
         let stand = seat.stand();
         let bases = stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment)).map(|segment| segment.genesis.base);
         let mut dropped = Vec::new();
+        let mut failure = None;
         for (segment, next) in stand.tail.iter().zip(bases) {
             let end = Lsn(next.0.saturating_sub(1));
             if end > coverage.through.min(through) {
                 break;
             }
-            match logkeeper_contract::admit_drop(seat.log.head_reads.as_ref(), seat.log.segments.as_ref(), segment, coverage, seat.log.verifier.as_ref(), roots).await {
-                Ok(()) => {}
-                Err(Refusal::Needed { .. }) => break,
-                Err(error) => return Err(DropCoveredError::Log(log_error(error))),
-            }
-            match drop_segment(segment.clone(), end).await? {
-                DropDisposition::Dropped => dropped.push(segment.id),
-                DropDisposition::StillNeeded => break,
+            match drop_segment(segment.clone(), end).await {
+                Ok(DropDisposition::Dropped) => dropped.push(segment.id),
+                Ok(DropDisposition::StillNeeded) => {}
+                Err(error) => { failure.get_or_insert(error); }
             }
         }
         seat.writer.forget(&dropped);
-        Ok(())
+        failure.map_or(Ok(()), Err)
     }
 
     /// Samples the seated log's keepers for an on-demand Beacon.

@@ -18,7 +18,9 @@ use std::{
 };
 
 use sha2::{Digest, Sha256};
-use logkeeper_contract::Lsn;
+use logkeeper_contract::{Lsn, Predecessor, SegmentId};
+use rtdb_effects::Tick;
+use rtdb_unit_store::reclaim_ledger::{CollectionRecords, SegmentExtent, SegmentRetirementState};
 use rtdb_log::SegmentLogError;
 use rtdb_store::register::{Cell, Db, RegisterStore};
 use rtdb_value::coord::{DatabaseId, LogId, SpeculativeGeneration, WriterEpoch};
@@ -1043,6 +1045,11 @@ struct Writer {
     controls: mpsc::Receiver<Control>,
 }
 
+enum RecoveryShipment {
+    Settled,
+    RetryAt(Tick),
+}
+
 impl Writer {
     async fn run(self) {
         let Self { mut database, status, mut input, mut controls } = self;
@@ -1054,9 +1061,9 @@ impl Writer {
         // The flush cut whose files are uploading while groups go on committing, and the derived publications it holds back.
         let mut upload: Option<AbortOnDropHandle<Result<UploadedCut>>> = None;
         let mut waiting = Waiting::default();
-        let mut recovery_ship: Option<futures::future::BoxFuture<'static, (Arc<rtdb_log::seat::Stand>, Result<()>)>> = None;
-        let mut shipped_stand = None::<Arc<rtdb_log::seat::Stand>>;
-        let mut recovery_due = database.monotonic().now();
+        let mut recovery_ship: Option<futures::future::BoxFuture<'static, (SegmentId, Result<()>)>> = None;
+        let mut recovery_stand = None::<Arc<rtdb_log::seat::Stand>>;
+        let mut shipments = BTreeMap::<SegmentId, RecoveryShipment>::new();
         #[cfg(test)]
         {
             waiting.held = Arc::clone(&database.write_state.waiting_held);
@@ -1078,12 +1085,29 @@ impl Writer {
             let expiry_delay = database.row_expiry_delay();
             let monotonic = database.monotonic();
             let recovery = database.db_log.seat().and_then(|seat| {
-                let shipper = seat.log.recovery_shipper()?.clone();
+                let shipper = seat.log.recovery_shipper()?;
                 let stand = seat.stand();
-                if stand.tail.is_empty() || shipped_stand.as_ref().is_some_and(|shipped| Arc::ptr_eq(shipped, &stand)) {
-                    return None;
+                if recovery_stand.as_ref().is_none_or(|previous| !Arc::ptr_eq(previous, &stand)) {
+                    let retained: BTreeSet<_> = stand.tail.iter().map(|segment| segment.id).collect();
+                    shipments.retain(|id, _| retained.contains(id));
+                    recovery_stand = Some(Arc::clone(&stand));
                 }
-                Some((shipper, stand, Arc::clone(&seat.log.verifier)))
+                let successors = stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment));
+                stand.tail.iter().zip(successors).filter_map(|(segment, successor)| {
+                    let Predecessor::Segment { id, end, .. } = &successor.genesis.predecessor else { return None };
+                    if *id != segment.id {
+                        return None;
+                    }
+                    let due = match shipments.get(id) {
+                        None => None,
+                        Some(RecoveryShipment::Settled) => return None,
+                        Some(RecoveryShipment::RetryAt(due)) => Some(*due),
+                    };
+                    Some((due, segment, successor, *end))
+                }).min_by_key(|(due, ..)| *due).map(|(due, segment, successor, end)| {
+                    (due.unwrap_or_else(|| monotonic.now()), shipper.clone(), segment.clone(), successor.clone(),
+                        end, Arc::clone(&seat.log.verifier))
+                })
             });
             let submission = if let Some(control) = pending.take() {
                 match control {
@@ -1114,22 +1138,37 @@ impl Writer {
                         Box::pin(finish_cut(&mut database, &status, uploaded, &mut waiting)).await;
                         continue;
                     }
-                    () = monotonic.sleep_until(recovery_due), if recovery.is_some() && recovery_ship.is_none() => {
-                        let (shipper, stand, verifier) = recovery.expect("armed recovery ship");
+                    () = async { monotonic.sleep_until(recovery.as_ref().expect("armed recovery ship").0).await },
+                        if recovery.is_some() && recovery_ship.is_none() =>
+                    {
+                        let (_, shipper, segment, successor, end, verifier) = recovery.expect("armed recovery ship");
+                        let store = Arc::clone(&database.store);
                         recovery_ship = Some(Box::pin(async move {
-                            let result = shipper.ship_rolled(&stand, verifier.as_ref()).await;
-                            (stand, result)
+                            let id = segment.id;
+                            let outcome = async {
+                                let extent = SegmentExtent::fenced(&segment.genesis, end);
+                                let records = CollectionRecords::new(store.as_ref());
+                                let retirement = records.segment_drop(Uuid::from_u128(segment.db().db.0), Uuid::from_u128(id.0), extent).await?;
+                                if matches!(retirement, Some(SegmentRetirementState::Settled(_))) {
+                                    return Ok(());
+                                }
+                                shipper.ship_predecessor(&segment, &successor, verifier.as_ref()).await
+                            }.await;
+                            (id, outcome)
                         }));
                         continue;
                     }
-                    (stand, result) = async { recovery_ship.as_mut().expect("started recovery ship").await }, if recovery_ship.is_some() => {
+                    (id, result) = async { recovery_ship.as_mut().expect("started recovery ship").await }, if recovery_ship.is_some() => {
                         recovery_ship = None;
-                        match result {
-                            Ok(()) => shipped_stand = Some(stand),
+                        let shipment = match result {
+                            Ok(()) => RecoveryShipment::Settled,
                             Err(error) => {
-                                recovery_due = monotonic.now() + std::time::Duration::from_secs(2);
-                                tracing::warn!(code = %error.code, "The sealed log segment could not ship to recovery history");
+                                tracing::warn!(segment = ?id, code = %error.code, "The sealed log segment could not ship to recovery history");
+                                RecoveryShipment::RetryAt(monotonic.now() + std::time::Duration::from_secs(2))
                             }
+                        };
+                        if recovery_stand.as_ref().is_some_and(|stand| stand.tail.iter().any(|segment| segment.id == id)) {
+                            shipments.insert(id, shipment);
                         }
                         continue;
                     }

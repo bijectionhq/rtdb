@@ -26,18 +26,9 @@ impl SegmentShipper {
         Self { port, history }
     }
 
-    pub async fn ship_rolled(&self, stand: &crate::seat::Stand, verifier: &dyn IdentityVerifier) -> Result<()> {
-        for (prior, next) in stand.tail.iter().zip(stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment))) {
-            if matches!(&next.genesis.predecessor, Predecessor::Segment { id, .. } if *id == prior.id) {
-                self.ship_predecessor(prior, next, verifier).await?;
-            }
-        }
-        Ok(())
-    }
-
     /// The installed successor supplies the fence of this predecessor. Only the exact chain
     /// that fence authenticates is published, in the encoded ciphertext returned by keepers.
-    async fn ship_predecessor(
+    pub async fn ship_predecessor(
         &self, segment: &SegmentRef, successor: &SegmentRef, verifier: &dyn IdentityVerifier,
     ) -> Result<()> {
         let Predecessor::Segment { id, base, end, chain, members, fence, .. } = &successor.genesis.predecessor

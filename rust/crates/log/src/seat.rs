@@ -647,15 +647,18 @@ impl Seat {
         Ok(Lsn(end.0.saturating_sub(1)))
     }
 
-    /// Forgets the tail segments `dropped`: a covered drop deleted them, so they hold nothing to read again.
+    /// Releases the settled prefix while keeping the successor evidence for every remaining segment.
     pub fn forget(&self, dropped: &[SegmentId]) {
         if dropped.is_empty() {
             return;
         }
         let mut published = lock(&self.stand);
-        let mut kept = Stand::clone(&published);
-        kept.tail.retain(|segment| !dropped.contains(&segment.id));
-        *published = Arc::new(kept);
+        let count = published.tail.iter().take_while(|segment| dropped.contains(&segment.id)).count();
+        if count != 0 {
+            let mut kept = Stand::clone(&published);
+            kept.tail.drain(..count);
+            *published = Arc::new(kept);
+        }
     }
 
     /// Takes the capability out for a reseal, once every call in flight has returned. `None` once withdrawn.
@@ -1277,6 +1280,24 @@ mod tests {
             }
             assert!(!writer.needs_reseal(), "the fresh segment is young");
         });
+    }
+
+    #[tokio::test]
+    async fn a_settled_segment_keeps_its_predecessors_fence_until_the_prefix_settles() {
+        let (_, _, writer) = hot_writer().await;
+        let seat = Seat::new(writer, Vec::new(), std::time::Instant::now);
+        let first = seat.segment();
+        seat.append(first.genesis.base, record(), AppendKind::Other).await.unwrap();
+        seat.roll(first.id, None).await.unwrap();
+        let second = seat.segment();
+        seat.append(second.genesis.base, record(), AppendKind::Other).await.unwrap();
+        seat.roll(second.id, None).await.unwrap();
+
+        seat.forget(&[second.id]);
+        assert_eq!(seat.stand().tail, vec![first.clone(), second.clone()]);
+
+        seat.forget(&[first.id, second.id]);
+        assert!(seat.stand().tail.is_empty());
     }
 
     #[tokio::test]

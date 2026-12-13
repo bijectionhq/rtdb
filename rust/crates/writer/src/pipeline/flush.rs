@@ -746,11 +746,11 @@ impl FlushWriter<'_> {
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         let coverage = rtdb_fold_persisted::durable_roots::newest_checkpoint(self.database.store.as_ref(), self.database.options.database).await?;
         // A resumed drop asks the keepers to drop the segment's bytes under the newest checkpoint, not only its key.
-        let dropped = CollectionRecords::new(self.database.store.as_ref()).resume_segment_drops(&seat.log, coverage.as_ref()).await?;
-        let dropped: Vec<_> = dropped.into_iter().map(|id| logkeeper_contract::SegmentId(id.as_u128())).collect();
-        seat.writer.forget(&dropped);
+        let resumed = CollectionRecords::new(self.database.store.as_ref()).resume_segment_drops(
+            &seat.log, coverage.as_ref(), |dropped| seat.writer.forget(dropped),
+        ).await;
         let Some(coverage) = coverage else {
-            return Ok(());
+            return resumed;
         };
         // An unreachable log fails only the drop, which the next flush retries: it fences nothing, so the writer stays.
         use rtdb_log::segment_log::DropCoveredError;
@@ -758,14 +758,15 @@ impl FlushWriter<'_> {
         let database = &*self.database;
         let log = &database.db_log.seat().ok_or_else(no_writer)?.log;
         let head = log.head().await.map_err(rtdb_log::log_error)?;
-        let roots = Arc::clone(&database.options.parent_roots);
+        let roots = database.options.parent_roots.as_ref();
         let head = &head;
         let checkpoint = &coverage;
-        let result = database.db_log.drop_covered_with(&coverage, roots.as_ref(), database.drop_limit(), |segment, end| async move {
-            let writes = database.write_view();
-            writes.keep_segment_evidence(writer_epoch, log, head, &segment, end).await.map_err(DropCoveredError::Evidence)?;
-            writes.puncture_segment_records(log, &segment, end, checkpoint).await.map_err(DropCoveredError::Evidence)?;
-            writes.drop_admitted_history(log, &segment, end, checkpoint).await
+        let result = database.db_log.drop_covered(&coverage, database.drop_limit(), |segment, end| async move {
+            super::cut_evidence::drop_journalled_segment(database.store.as_ref(), log, &segment, end, checkpoint, roots, || async {
+                let writes = database.write_view();
+                writes.keep_segment_evidence(writer_epoch, log, head, &segment, end).await?;
+                writes.puncture_segment_records(log, &segment, end, checkpoint).await
+            }).await
         }).await;
         match result {
             Ok(()) => {}
@@ -775,6 +776,7 @@ impl FlushWriter<'_> {
             }
             Err(DropCoveredError::Log(error)) => return Err(self.database.writes().mutation_failed(error)),
         }
+        resumed?;
         self.database.refresh().await
     }
 

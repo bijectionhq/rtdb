@@ -244,9 +244,10 @@ impl WriteView<'_> {
     ) -> Result<()> {
         use rtdb_log::segment_log::{DropCoveredError, DropDisposition, segment_log_error};
 
-        // `puncture_parked_records` runs `admit_drop` first, so the pending record below follows an admission.
-        self.puncture_parked_records(log, segment, coverage).await?;
-        match self.drop_admitted_history(log, segment, coverage.through, coverage).await {
+        let roots = &self.database.options.parent_roots;
+        let drop = drop_journalled_segment(self.database.store.as_ref(), log, segment, coverage.through, coverage, roots.as_ref(),
+            || self.puncture_segment_records(log, segment, coverage.through, coverage)).await;
+        match drop {
             Ok(DropDisposition::Dropped) => Ok(()),
             // The refused intent stays withdrawn; the park still receives the refusal.
             Ok(DropDisposition::StillNeeded) => {
@@ -255,13 +256,6 @@ impl WriteView<'_> {
             Err(DropCoveredError::Evidence(error)) => Err(error),
             Err(DropCoveredError::Log(error)) => Err(segment_log_error(error)),
         }
-    }
-
-    /// Called only after the floor-independent drop guard (`admit_drop`) and record protection have completed.
-    pub(super) async fn drop_admitted_history(
-        &self, log: &DatabaseLog, segment: &SegmentRef, end: Lsn, coverage: &logkeeper_contract::Checkpoint,
-    ) -> std::result::Result<rtdb_log::segment_log::DropDisposition, rtdb_log::segment_log::DropCoveredError> {
-        drop_journalled_segment(self.database.store.as_ref(), log, segment, end, coverage).await
     }
 
     pub(super) async fn puncture_segment_records(
@@ -318,20 +312,43 @@ impl WriteView<'_> {
 /// recorded before Logkeeper deletes the segment, and the key tombstones settle in both regions after it, so a crash at
 /// any step resumes ([`rtdb_unit_store::reclaim_ledger::CollectionRecords::resume_segment_drops`]) and the settled extents
 /// tile the log a disposal receipt needs (SHARD-v2 R1). Home's drops and every shard database's drops take this one path.
-/// The caller has run `admit_drop` under `coverage`. Logkeeper's `drop_segment` admits again before it deletes `K_S`, so a
+/// A fresh drop must pass `admit_drop` under `coverage` and prepare its evidence before writing the intent.
+/// Logkeeper's `drop_segment` admits again before it deletes `K_S`, so a
 /// refusal as still needed there means the key was not deleted: the record this attempt made is withdrawn, since a resume
 /// would delete `K_S` on its strength, and the drop answers `StillNeeded`. A record an earlier attempt left stays pending
 /// for the resume to finish, as that attempt may have sent the key deletion.
-pub async fn drop_journalled_segment(
-    store: &rtdb_unit_store::unit_store::UnitStore, log: &DatabaseLog, segment: &SegmentRef, end: Lsn,
-    coverage: &logkeeper_contract::Checkpoint,
-) -> std::result::Result<rtdb_log::segment_log::DropDisposition, rtdb_log::segment_log::DropCoveredError> {
+pub async fn drop_journalled_segment<Prepare>(
+    store: &UnitStore, log: &DatabaseLog, segment: &SegmentRef, end: Lsn,
+    coverage: &logkeeper_contract::Checkpoint, roots: &dyn logkeeper_contract::RootFetch,
+    prepare: impl FnOnce() -> Prepare + Send,
+) -> std::result::Result<rtdb_log::segment_log::DropDisposition, rtdb_log::segment_log::DropCoveredError>
+where
+    Prepare: std::future::Future<Output = Result<()>> + Send,
+{
     use rtdb_log::segment_log::{DropCoveredError, DropDisposition, write_error};
     use rtdb_unit_store::reclaim_ledger::{CollectionRecords, SegmentExtent, SegmentRetirementState};
 
     let segment_id = Uuid::from_u128(segment.id.0);
     let records = CollectionRecords::new(store);
     let extent = SegmentExtent::fenced(&segment.genesis, end);
+    match records.segment_drop(log.database(), segment_id, extent).await.map_err(DropCoveredError::Evidence)? {
+        Some(SegmentRetirementState::Settled(_)) => return Ok(DropDisposition::Dropped),
+        Some(SegmentRetirementState::Pending) => {
+            records.resume_segment_drop(log, segment_id, extent, Some(coverage)).await.map_err(DropCoveredError::Evidence)?;
+            return Ok(DropDisposition::Dropped);
+        }
+        Some(SegmentRetirementState::Withdrawn) | None => {}
+    }
+    let admission = {
+        let _restore = log.scope_restore_register();
+        logkeeper_contract::admit_drop(log.head_reads.as_ref(), log.segments.as_ref(), segment, coverage, log.verifier.as_ref(), roots).await
+    };
+    match admission {
+        Ok(()) => {}
+        Err(Refusal::Needed { .. }) => return Ok(DropDisposition::StillNeeded),
+        Err(error) => return Err(DropCoveredError::Log(rtdb_log::segment_log::log_error(error))),
+    }
+    prepare().await.map_err(DropCoveredError::Evidence)?;
     let (retirement, started) = records.begin_segment_drop(log.database(), segment_id, extent).await
         .map_err(DropCoveredError::Evidence)?;
     if matches!(retirement.state, SegmentRetirementState::Settled(_)) {

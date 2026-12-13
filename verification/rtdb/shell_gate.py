@@ -10853,15 +10853,15 @@ class ShellTests(unittest.TestCase):
         shell = "shard-disposal"
         trim = "every segment a shard's trim drops is journalled through the drop-intent path, after a pending drop resumes (SHARD-v2 R1)"
         self.check_rejected_replacements(
-            shell, trim, "rtdb_writer::cut_evidence::drop_journalled_segment(store, log, &segment, end, covering).await\n        }).await.map_err",
+            shell, trim, "rtdb_writer::cut_evidence::drop_journalled_segment(store, log, &segment, end, covering, roots, || async { Ok(()) }).await\n        }).await.map_err",
             ("}).await.map_err",))
         self.check_rejected_replacements(
-            shell, trim, "let dropped = CollectionRecords::new(self.store.as_ref()).resume_segment_drops(&seat.log, Some(&checkpoint)).await?;",
-            ("let dropped = Vec::<uuid::Uuid>::new(); let _ = &seat.log;", "let dropped = CollectionRecords::new(self.store.as_ref()).resume_segment_drops(&seat.log, None).await?;"))
+            shell, trim, "let resumed = inventory.resume_segment_drops(&seat.log, Some(&checkpoint), |dropped| seat.writer.forget(dropped)).await;",
+            ("let resumed = Ok(());", "let resumed = inventory.resume_segment_drops(&seat.log, None, |dropped| seat.writer.forget(dropped)).await;"))
         self.check_forbidden_replacements(
             shell, "a shard's trim never drops a segment without its journal entry (SHARD-v2 R1)",
-            "db_log.drop_covered_with(&checkpoint, &fetch, through, |segment, end| async move {",
-            ("db_log.drop_covered(&checkpoint, &fetch, through, |segment, end| async move {",))
+            "db_log.drop_covered(&checkpoint, through, |segment, end| async move {",
+            ("db_log.drop_segment(&checkpoint, through, |segment, end| async move {",))
         journal = "a segment drop records its admitted extent before Logkeeper deletes it, and settles its keys after (SHARD-v2 R1)"
         self.check_rejected_replacements(
             shell, journal, "records.begin_segment_drop(log.database(), segment_id, extent)",
@@ -10874,7 +10874,7 @@ class ShellTests(unittest.TestCase):
             ("", "records.acknowledge_segment_drop(log, segment_id, other_extent).await.map_err(DropCoveredError::Evidence)?;"))
         self.check_rejected_replacements(
             shell, "home's drop takes the same journalled path as every shard database's (SHARD-v2 R1)",
-            "drop_journalled_segment(self.database.store.as_ref(), log, segment, end, coverage).await",
+            "super::cut_evidence::drop_journalled_segment(database.store.as_ref(), log, &segment, end, checkpoint, roots, || async {",
             ("log.maintenance.drop_segment(segment, coverage).await.map_err(|error| DropCoveredError::Log(rtdb_log::segment_log::write_error(error)))",))
         driven = "a retired shard database is ended, then disposed of through the one path every ended database takes, and settled only on its Gone (SHARD-v2 R1)"
         self.check_rejected_replacements(
@@ -13110,7 +13110,7 @@ class ShellTests(unittest.TestCase):
             ("match Ok::<(), Anomaly>(()) {\n            Ok(()) => *self.trimmed",))
         self.check_rejected_replacements(
             shell, "a shard database's trim drops each covered segment through drop_journalled_segment, so the settled extents tile the log and the collection evidence advances (SHARD-v2 R1)",
-            "rtdb_writer::cut_evidence::drop_journalled_segment(store, log, &segment, end, covering).await\n        }).await.map_err",
+            "rtdb_writer::cut_evidence::drop_journalled_segment(store, log, &segment, end, covering, roots, || async { Ok(()) }).await\n        }).await.map_err",
             ("log.maintenance.drop_segment(&segment, covering).await.map_err(|error| DropCoveredError::Log(segment_log_error(log_error(error))))\n        }).await.map_err", "}).await.map_err"))
 
     def test_r90_cursor_floors_are_live_and_owner_local(self):
@@ -19784,9 +19784,9 @@ class ShellTests(unittest.TestCase):
             ("the archive encoder accepts a birth only in the first singleton batch",
              "if birth && (first != genesis.base || first_batch.last != first) { return Err(malformed()); }", ""),
             ("the rolled segment archives evidence before its per-record punctures",
-             "writes.keep_segment_evidence(writer_epoch, log, head, &segment, end).await.map_err(DropCoveredError::Evidence)?;", ""),
+             "writes.keep_segment_evidence(writer_epoch, log, head, &segment, end).await?;", ""),
             ("the rolled segment archives evidence before its per-record punctures",
-             "writes.puncture_segment_records(log, &segment, end, checkpoint).await.map_err(DropCoveredError::Evidence)?;",
+             "writes.puncture_segment_records(log, &segment, end, checkpoint).await",
              ""),
             ("archive retirement applies to birth packs", retired,
              f"{retired}.filter(|pack| !pack.birth)"),
@@ -20303,7 +20303,7 @@ class ShellTests(unittest.TestCase):
     def test_loss_collection_requires_the_marker_under_either_head_observation(self):
         for law, original, replacement in (
             ("a fresh lost head waits on the release marker",
-             "CollectionRecords::new(self.storage.store().as_ref()).resume_segment_drops(log, None).await?;",
+             "CollectionRecords::new(self.storage.store().as_ref()).resume_segment_drops(log, None, |_| {}).await?;",
              ""),
             ("a fresh lost head waits on the release marker",
              "} else if lost {\n            return Ok(Collected::default());\n        }",
@@ -21086,11 +21086,11 @@ class ShellTests(unittest.TestCase):
              "let SegmentRetirementState::Settled(until) = record.state else { return None };",
              "let until = match record.state { SegmentRetirementState::Settled(until) => until,\n"
              "            _ => rtdb_log::WitnessedDeadline::from_micros(i64::MIN) };"),
-            (resume, "SegmentRetirementState::Withdrawn => continue,", "SegmentRetirementState::Withdrawn => {}"),
-            (resume, "Err(WriteError::Definite(_)) => false,", "Err(WriteError::Definite(_)) => true,"),
-            (resume, "if !key_deletion_acknowledged {\n                        log.settle_admitted_segment_drop(segment).await?;\n                    }", ""),
-            (resume, "self.acknowledge_segment_drop(log, segment, retirement.extent).await?;",
-             "self.acknowledge_segment_drop(log, segment, other_extent).await?;"),
+            (resume, "SegmentRetirementState::Withdrawn => return Ok(None),", "SegmentRetirementState::Withdrawn => {}"),
+            (resume, "Err(WriteError::Definite(_)) => {}", "Err(WriteError::Definite(_)) => return Ok(()),"),
+            (resume, "log.settle_admitted_segment_drop(segment).await?;", ""),
+            (resume, "self.acknowledge_segment_drop(log, segment, extent).await\n    }",
+             "self.acknowledge_segment_drop(log, segment, other_extent).await\n    }"),
             (resume, "logkeeper_contract::Lsn(extent.base), logkeeper_contract::Lsn(extent.end)).await?;",
              "logkeeper_contract::Lsn(extent.base), logkeeper_contract::Lsn(extent.end)).await.ok();"),
             (resume, "logkeeper_contract::Lsn(extent.base), logkeeper_contract::Lsn(extent.end)).await?;",
@@ -24134,12 +24134,11 @@ class ShellTests(unittest.TestCase):
              "StandingEvent::BeginResume { expected_head, retire_through }",
              "StandingEvent::BeginResume { expected_head, retire_through: 0 }"),
             ("dropping covered segments honours suspension retention",
-             "drop_covered_with(&coverage, roots.as_ref(), database.drop_limit(),",
-             "drop_covered_with(&coverage, roots.as_ref(), Lsn(u64::MAX),"),
+             "drop_covered(&coverage, database.drop_limit(),",
+             "drop_covered(&coverage, Lsn(u64::MAX),"),
             ("dropping covered segments honours suspension retention",
-             "writes.drop_admitted_history(log, &segment, end, checkpoint).await\n        }).await;",
-             "let _ = writes.drop_admitted_history(log, &segment, end, checkpoint).await?;\n"
-             "            Ok(DropDisposition::Dropped)\n        }).await;"),
+             "super::cut_evidence::drop_journalled_segment(database.store.as_ref(), log, &segment, end, checkpoint, roots, || async {",
+             "let _ = &segment;"),
             ("a suspended scan starts at or above the fence",
              "retry_from.unwrap_or_else(|| self.database.drop_limit().0).max(fence.position)",
              "retry_from.unwrap_or_else(|| self.database.drop_limit().0)"),
@@ -24158,7 +24157,7 @@ class ShellTests(unittest.TestCase):
     def test_covered_drop_does_not_forget_a_segment_still_needed(self):
         self.check_rejected_replacements(
             "seat-roll", "a covered drop advances only through full tail segments and forgets the successful drops",
-            "DropDisposition::StillNeeded => break,", ("DropDisposition::StillNeeded => dropped.push(segment.id),",),
+            "Ok(DropDisposition::StillNeeded) => {}", ("Ok(DropDisposition::StillNeeded) => dropped.push(segment.id),",),
         )
 
     def test_suspension_scan_retries_gaps_without_releasing_an_unread_range(self):

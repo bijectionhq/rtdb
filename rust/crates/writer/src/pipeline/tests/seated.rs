@@ -942,7 +942,7 @@ async fn a_drop_refused_as_still_needed_withdraws_its_own_pending_record_and_kee
     assert_eq!(withdrawn.len(), 1);
     assert_eq!(withdrawn[0].0, Uuid::from_u128(segment.id.0));
     assert_eq!(withdrawn[0].1.state, SegmentRetirementState::Withdrawn);
-    assert!(records.resume_segment_drops(&log, Some(coverage)).await.unwrap().is_empty());
+    records.resume_segment_drops(&log, Some(coverage), |dropped| assert!(dropped.is_empty())).await.unwrap();
     assert!(world.holds_key(segment.id));
     assert!(log.segments.genesis(segment.id, &segment.genesis.members).await.is_ok());
 
@@ -974,8 +974,7 @@ async fn a_resumed_segment_drop_asks_the_keepers_to_drop_the_bytes_under_its_cov
     let records = CollectionRecords::new(cell.store.as_ref());
     assert_eq!(records.segment_retirements(DATABASE).await.unwrap()[0].1.state, SegmentRetirementState::Pending);
 
-    let dropped = records.resume_segment_drops(&log, Some(coverage)).await.unwrap();
-    assert_eq!(dropped, vec![Uuid::from_u128(segment.id.0)]);
+    records.resume_segment_drops(&log, Some(coverage), |dropped| assert_eq!(dropped, &[segment.id])).await.unwrap();
     assert!(!world.holds_key(segment.id));
     assert!(matches!(log.segments.genesis(segment.id, &segment.genesis.members).await, Err(Refusal::NotFound)));
     let settled = records.segment_retirements(DATABASE).await.unwrap();

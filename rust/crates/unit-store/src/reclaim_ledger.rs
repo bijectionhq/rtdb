@@ -1084,6 +1084,19 @@ impl<'a> CollectionRecords<'a> {
         }
     }
 
+    /// Reads the drop journal for this exact database, segment and fenced extent.
+    pub async fn segment_drop(
+        &self, database: Uuid, segment: Uuid, extent: SegmentExtent,
+    ) -> Result<Option<SegmentRetirementState>> {
+        let key = CollectionKey::SegmentRetirement { database, segment }.encode()?;
+        let Some((bytes, _)) = self.store.get_tagged(&key).await? else { return Ok(None) };
+        let record = SegmentRetirement::decode(&bytes)?;
+        if record.extent != extent {
+            return Err(malformed_retirement());
+        }
+        Ok(Some(record.state))
+    }
+
     /// Loads the retirement evidence independently of Logkeeper's predecessor descriptions.
     pub async fn segment_retirements(&self, database: Uuid) -> Result<Vec<(Uuid, SegmentRetirement)>> {
         let prefix = ObjectKey::new(segment_retirement_prefix(database))?;
@@ -1117,44 +1130,57 @@ impl<'a> CollectionRecords<'a> {
     /// `drop_segment`, which deletes `K_S` and asks every keeper to drop its bytes too. Any definite refusal there
     /// (bytes already gone, a weaker coverage than the admission's) falls back to deleting `K_S` with the key home,
     /// which the record authorizes; an unknown outcome is retried by the next resume.
-    /// Returns the dropped identities so a seated writer can release any cached tail references.
+    /// Reports every settled identity to the seat even when another journal entry fails.
     pub async fn resume_segment_drops(
         &self, log: &rtdb_log::DatabaseLog, coverage: Option<&logkeeper_contract::Checkpoint>,
-    ) -> Result<Vec<Uuid>> {
+        forget: impl FnOnce(&[logkeeper_contract::SegmentId]) + Send,
+    ) -> Result<()> {
+        let prefix = ObjectKey::new(segment_retirement_prefix(log.database()))?;
+        let mut dropped = Vec::new();
+        let mut failure = None;
+        for object in self.store.list(Some(&prefix)).await? {
+            let outcome = async {
+                let CollectionKey::SegmentRetirement { segment, .. } = CollectionKey::parse(&object.key, log.database())? else {
+                    return Err(bad_key(&object.key, "unexpected key under segment retirement prefix"));
+                };
+                let bytes = self.store.read_object(&object.key, ObjectRead::Fresh).await?;
+                let retirement = SegmentRetirement::decode(&bytes)?;
+                match retirement.state {
+                    SegmentRetirementState::Withdrawn => return Ok(None),
+                    SegmentRetirementState::Settled(_) => {}
+                    SegmentRetirementState::Pending => self.resume_segment_drop(log, segment, retirement.extent, coverage).await?,
+                }
+                Ok(Some(logkeeper_contract::SegmentId(segment.as_u128())))
+            }.await;
+            match outcome {
+                Ok(Some(segment)) => dropped.push(segment),
+                Ok(None) => {}
+                Err(error) => { failure.get_or_insert(error); }
+            }
+        }
+        forget(&dropped);
+        failure.map_or(Ok(()), Err)
+    }
+
+    /// Completes one exact admission whose journal entry is pending.
+    pub async fn resume_segment_drop(
+        &self, log: &rtdb_log::DatabaseLog, segment: Uuid, extent: SegmentExtent,
+        coverage: Option<&logkeeper_contract::Checkpoint>,
+    ) -> Result<()> {
         use logkeeper_contract::{Lsn, WriteError};
 
-        let mut dropped = Vec::new();
-        for (segment, retirement) in self.segment_retirements(log.database()).await? {
-            match retirement.state {
-                SegmentRetirementState::Withdrawn => continue,
-                SegmentRetirementState::Settled(_) => {}
-                SegmentRetirementState::Pending => {
-                    let described = match coverage {
-                        Some(coverage) if retirement.extent.end <= coverage.through.0 => {
-                            match log.segment_holding(Lsn(retirement.extent.base)).await {
-                                Ok(Some(described)) if described.id.0 == segment.as_u128() => Some((described, coverage)),
-                                _ => None,
-                            }
-                        }
-                        _ => None,
-                    };
-                    let key_deletion_acknowledged = match described {
-                        Some((described, coverage)) => match log.maintenance.drop_segment(&described, coverage).await {
-                            Ok(()) => true,
-                            Err(WriteError::Definite(_)) => false,
-                            Err(error) => return Err(rtdb_log::write_error(error)),
-                        },
-                        None => false,
-                    };
-                    if !key_deletion_acknowledged {
-                        log.settle_admitted_segment_drop(segment).await?;
-                    }
-                    self.acknowledge_segment_drop(log, segment, retirement.extent).await?;
-                }
+        if let Some(coverage) = coverage.filter(|coverage| extent.end <= coverage.through.0)
+            && let Ok(Some(described)) = log.segment_holding(Lsn(extent.base)).await
+            && described.id.0 == segment.as_u128()
+        {
+            match log.maintenance.drop_segment(&described, coverage).await {
+                Ok(()) => return self.acknowledge_segment_drop(log, segment, extent).await,
+                Err(WriteError::Definite(_)) => {}
+                Err(error) => return Err(rtdb_log::write_error(error)),
             }
-            dropped.push(segment);
         }
-        Ok(dropped)
+        log.settle_admitted_segment_drop(segment).await?;
+        self.acknowledge_segment_drop(log, segment, extent).await
     }
 
     // --- FinalRetirement (create-only, one per database, Disposer::Retire only) ---

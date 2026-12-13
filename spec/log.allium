@@ -178,6 +178,9 @@ entity LogTier {
 -- The installed successor's verified quorum fence binds the end and the full ciphertext chain.
 -- Recovery shipping publishes the manifest only after every chain-checked chunk is durable.
 -- The admitted drop journal settles the regional history copy and the regional key tombstones before recording settlement.
+-- Only a settled journal entry for the exact fenced extent is terminal retirement for the shipper.
+-- An unfinished shipment or covered drop leaves that segment owed while other eligible segments can proceed.
+-- The seat releases a settled prefix together so each remaining segment retains its successor evidence.
 
 ---- Rules
 
