@@ -214,7 +214,7 @@ mod tests {
     fn native_unit_and_layout_limits_are_checked_without_large_allocations() {
         let byte = Layout::new::<u8>();
         assert!(allocation_bound(i32::MAX as usize, byte).is_ok());
-        assert_eq!(allocation_bound(i32::MAX as usize + 1, byte).unwrap_err().code, "rtdb.types/java-text-size");
+        assert_eq!(allocation_bound(i32::MAX as usize + 1, byte).unwrap_err().code, crate::errors::PATTERN_LIMIT);
         assert!(Layout::array::<u16>(usize::MAX).is_err());
         assert!(Layout::array::<u8>(isize::MAX as usize + 1).is_err());
     }
