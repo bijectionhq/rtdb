@@ -8,7 +8,7 @@ use parking_lot::Mutex;
 use rtdb_blob::key::ObjectKey;
 use {rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, lru::Lru}, rtdb_value::object::ObjectRef, rtdb_keys::lineage::ObjectNameKey, rtdb_value::error::Result};
 
-use crate::{HeadExtension, catalog::CatalogMasks};
+use crate::HeadExtension;
 
 use super::{LeafPage, PageRef, TableCat, TopPage,
     census_pages::CensusPage, corrupt, decode, decode_table, decode_top_at, masks::MaskPage, root::InstalledImage, stored_key,
@@ -104,7 +104,7 @@ fn walk_pages(root: ObjectRef, store: Arc<UnitStore>, names: ObjectNameKey, cach
     -> impl futures::Stream<Item = Result<ObjectKey>> + Send + 'static
 {
     let store = PageStore { objects: store, names, codec };
-    let walk = ReachWalk { roots: vec![root], seen_roots: Default::default(), ready: Vec::new(), census: Vec::new(), tables: Vec::new().into_iter() };
+    let walk = ReachWalk { root: Some(root.into()), ready: Vec::new(), census: Vec::new(), tables: Vec::new().into_iter() };
     futures::stream::try_unfold(walk, move |walk| {
         let (store, cache) = (store.clone(), Arc::clone(&cache));
         async move { walk.step(&store, &cache, sketches).await }
@@ -112,12 +112,10 @@ fn walk_pages(root: ObjectRef, store: Arc<UnitStore>, names: ObjectNameKey, cach
 }
 
 struct ReachWalk {
-    /// The roots still to walk: the one asked for, then each shard root a root of roots lists.
-    roots: Vec<ObjectRef>,
-    seen_roots: std::collections::BTreeSet<(rtdb_value::object::ObjectName, [u8; 32])>,
+    root: Option<PageRef>,
     ready: Vec<PageRef>,
     census: Vec<PageRef>,
-    tables: std::vec::IntoIter<(PageRef, Option<CatalogMasks>)>,
+    tables: std::vec::IntoIter<PageRef>,
 }
 
 impl ReachWalk {
@@ -129,34 +127,17 @@ impl ReachWalk {
                 self.census.extend(body.children().into_iter().map(|(_, page)| page));
                 return Ok(Some((store.key(page)?, self)));
             }
-            if let Some((table, masks)) = self.tables.next() {
-                self.ready = match (masks, cache.table(&store.cache_key(table))) {
-                    (None, Some(body)) if body.masks.is_empty() => body.leaves.values().copied().collect(),
-                    (masks, _) => {
-                        let page = decode_table(&store.fetch(table).await?)?;
-                        let mut refs = Vec::new();
-                        if let Some(masks) = masks {
-                            page.require_masks(&masks.pages)?;
-                            for mask in masks.pages.into_values() {
-                                let mask = PageRef::from(mask);
-                                store.fetch(mask).await?;
-                                refs.push(mask);
-                            }
-                        }
-                        refs.extend(page.leaves.into_iter().map(|(_, page)| page.into_ref()));
-                        refs
-                    }
+            if let Some(table) = self.tables.next() {
+                self.ready = match cache.table(&store.cache_key(table)) {
+                    Some(body) if body.masks.is_empty() => body.leaves.values().copied().collect(),
+                    _ => decode_table(&store.fetch(table).await?)?
+                        .leaves.into_iter().map(|(_, page)| page.into_ref()).collect(),
                 };
                 self.ready.push(table);
                 continue;
             }
-            let Some(root) = self.roots.pop() else { return Ok(None); };
-            if !self.seen_roots.insert((root.name, root.digest)) { continue; }
-            let root = PageRef::from(root);
-            let super::root::CheckedTop { top, refs, .. } = store.checked_top(root).await?;
-            let mut masks = refs.masks;
-            let dependencies = top.dependencies(refs.roots.into_iter().map(|listed| listed.root).collect());
-            self.roots.extend(dependencies.roots);
+            let Some(root) = self.root.take() else { return Ok(None); };
+            let dependencies = store.checked_top(root).await?.top.dependencies();
             self.ready.extend(dependencies.meta);
             self.census.extend(dependencies.census);
             self.ready.extend(dependencies.schema);
@@ -165,7 +146,7 @@ impl ReachWalk {
                 self.ready.extend(dependencies.sketches);
             }
             self.ready.push(root);
-            self.tables = dependencies.tables.into_iter().map(|(oid, table)| (table, masks.remove(&oid))).collect::<Vec<_>>().into_iter();
+            self.tables = dependencies.tables.into_iter();
         }
     }
 }

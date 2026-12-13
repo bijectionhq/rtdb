@@ -18,14 +18,6 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/fork_child.rs"
-      ],
-      "require": {
-        "a fork child drops the parent's shard placement, born at one shard, which is why a Fork durable point is never sharded": "_,\\s+//\\s+\\(2\\)\\s+the\\s+shard\\s+placement:\\s+the\\s+child\\s+is\\s+born\\s+at\\s+one\\s+shard\\s+\\(SHARD\\-v1\\s+§8\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/fold-persisted/src/durable_roots.rs"
       ],
       "require": {

@@ -107,7 +107,6 @@ impl DbHead {
                     filtered_birth: _, // (2)
                     persisted: _, // (2): the child's census pages are its own
                 },
-                _, // (2) the shard placement: the child is born at one shard (SHARD-v1 §8)
                 _, // (2) the child begins with its own reservation journal
             ),
         } = parent;
@@ -198,7 +197,7 @@ impl DbHead {
         };
         let fork_caps = fork_caps.iter().copied().chain(cap).collect::<Vec<_>>();
         let fresh = DbHead::genesis(child).with_edge(edge).with_ancestors(parent_id, census_cutoff, parent).with_limits(limits);
-        let Head { index: fresh, rest: HostRegisters(fresh_census, fresh_placement, fresh_reservations) } = fresh;
+        let Head { index: fresh, rest: HostRegisters(fresh_census, fresh_reservations) } = fresh;
         let fresh = Arc::unwrap_or_clone(fresh);
         let mut erasure_at_birth = super::Erasure::default();
         let through = (selected.system_time, selected.basis.position());
@@ -224,7 +223,6 @@ impl DbHead {
         };
         let rest = HostRegisters(
             CensusHostRegister { history: Arc::new(census_registers), ..fresh_census },
-            fresh_placement,
             fresh_reservations,
         );
         let meta = Head { index: Arc::new(index), rest };

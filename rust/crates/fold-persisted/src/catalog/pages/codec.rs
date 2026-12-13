@@ -76,7 +76,7 @@ impl TopPage {
             schema: self.schema.map(WireRef::into_ref),
             stats: self.stats.map(WireRef::into_ref),
             sketches: self.sketches.into_iter().map(|sketch| sketch.page.into_ref()).collect(),
-            tables: self.tables.into_iter().map(|table| (table.oid, table.page.into_ref())).collect(),
+            tables: self.tables.into_iter().map(|table| table.page.into_ref()).collect(),
         }
     }
 }
@@ -87,7 +87,7 @@ pub(super) struct TopDependencies {
     pub(super) schema: Option<PageRef>,
     pub(super) stats: Option<PageRef>,
     pub(super) sketches: Vec<PageRef>,
-    pub(super) tables: Vec<(u32, PageRef)>,
+    pub(super) tables: Vec<PageRef>,
 }
 
 /// The catalog's name-bearing page: each table's oid with its name, slug and column types, and the head's register

@@ -181,7 +181,7 @@ impl CatalogDelta {
         top.require_distinct_table_oids()?;
         let TopDependencies { meta, census, schema, stats, sketches, tables } = top.dependencies();
         let mut edges = BTreeMap::new();
-        let root_children = tables.iter().map(|(_, page)| page).chain(&meta).chain(&census).chain(&schema).chain(&stats)
+        let root_children = tables.iter().chain(&meta).chain(&census).chain(&schema).chain(&stats)
             .chain(&sketches).copied().map(PageRef::edge).collect();
         edges.insert(root.name, root_children);
         if let Some(census) = census {
@@ -203,25 +203,14 @@ impl CatalogDelta {
                 edges.insert(page.name, Vec::new());
             }
         }
-        for (oid, table) in tables {
+        for table in tables {
             let Some(bytes) = delta_bytes(&pages, table)? else { continue };
             let page = decode_table(bytes)?;
-            let masks = if let Some(masks) = masks.get(&oid) {
-                page.require_masks(&masks.pages)?;
-                masks.pages.values().copied().map(PageRef::from).collect::<Vec<_>>()
-            } else {
-                Vec::new()
-            };
             let leaves: Vec<_> = page.leaves.into_iter().map(|(_, leaf)| leaf.into_ref()).collect();
-            edges.insert(table.name, leaves.iter().chain(&masks).copied().map(PageRef::edge).collect());
+            edges.insert(table.name, leaves.iter().copied().map(PageRef::edge).collect());
             for leaf in leaves {
                 let Some(page): Option<LeafPage> = delta_page(&pages, leaf)? else { continue };
                 edges.insert(leaf.name, page.life_edges()?);
-            }
-            for mask in masks {
-                if delta_page::<MaskPage>(&pages, mask)?.is_some() {
-                    edges.insert(mask.name, Vec::new());
-                }
             }
         }
         if edges.len() != pages.len() {

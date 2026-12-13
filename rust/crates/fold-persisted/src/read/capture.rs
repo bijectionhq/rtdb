@@ -136,7 +136,7 @@ impl Partition {
             PartitionPin::Missing(_) if self.read.snapshot().placement(table).is_home() => Ok(()),
             PartitionPin::Missing(shard) => Err(Anomaly::from_code(crate::errors::PIN_MISSING,
                 "A placed table's SQL scan reads an owner whose pin at the read's cut is missing")
-                .with_context("shard", shard.into())),
+                .with_context("shard", (*shard).into())),
             PartitionPin::Owner(owner) => {
                 if self.read.cut().basis.position() > owner.cut.basis.position() {
                     return Err(Anomaly::from_code(crate::errors::PIN_MISSING, "An owner's part reads above the cut its pin holds")

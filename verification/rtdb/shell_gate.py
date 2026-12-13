@@ -9225,22 +9225,13 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_collection_walks_the_mask_pages_of_a_composed_root(self):
-        """SHARD-v2 R60 P1 §5-§6: the page walk and the table load follow the mask pages a table page names."""
-        shell = "owned-mask"
-        walk = "collection follows each authenticated mask association and the exact leaf references"
-        for law, original, replacement in (
-            (walk, "(table, masks.remove(&oid))", "(table, None)"),
-            ("mask pages for a reached table are validated and included even with a warm cache",
-             "(None, Some(body)) if body.masks.is_empty()", "(_, Some(body))"),
-            ("mask pages for a reached table are validated and included even with a warm cache",
-             "refs.push(mask);", "let _ = mask;"),
-            ("mask pages for a reached table are validated and included even with a warm cache",
-             "store.fetch(mask).await?;", ""),
-            ("a table read from the store restores each leaf's masks from the mask page beside it (SHARD-v2 R60 P1 §5)",
-             "            mask.restore(Arc::make_mut(leaf))?;\n", "            let _ = (mask, leaf);\n"),
-        ):
-            self.check_rejected_replacements(shell, law, original, (replacement,))
+    def test_the_table_load_restores_each_leafs_masks(self):
+        self.check_rejected_replacements(
+            "owned-mask",
+            "a table read from the store restores each leaf's masks from the mask page beside it (SHARD-v2 R60 P1 §5)",
+            "            mask.restore(Arc::make_mut(leaf))?;\n",
+            ("            let _ = (mask, leaf);\n",),
+        )
 
     def test_a_never_placed_database_never_composes_or_masks(self):
         """SHARD-v2 R60 P1 §8, BYTES: the N = 1 structural law covers the masked format, merges and masks."""
