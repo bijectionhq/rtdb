@@ -145,9 +145,9 @@ Each variable is optional, and a flag given on the command line overrides the on
 The image entry point supplies `--trust` from `RTDB_TRUST` for ingress, which holds no private key and splices client TLS unchanged.
 A node presents its own identity to clients, following its renewals: a data pool's certificate also names `<pool>.<client domain>` when the issuance function runs with `RTDB_ISSUER_CLIENT_DOMAIN`, and a fixed certificate must name it itself; there is no separate client certificate or key.
 Use the Logkeeper keeper and reconcile images, at the Logkeeper revision in RTDB's `Cargo.lock`, for the log: Logkeeper places segments and extends logs by itself, so RTDB never chooses keepers.
-RTDB format 152 uses Logkeeper segment wire version `0xE8`.
-Prepare keeper volumes for WAL `LKSEGW26`, manifest `LKCUT007` and slot `LKSLOT07` before starting the pinned keeper images.
-The pinned keeper refuses the previous WAL, manifest and slot versions at open.
+The pinned Logkeeper uses segment wire version `0xD8` and keeper store version 5.
+Keeper volumes must use store version 5 before starting the pinned keeper images.
+The pinned keeper refuses files with the previous store version at open.
 Key generations live in the storage domain's primary and replica key buckets under its multi-Region KMS key (`domainStorage.keyService`); there is no key vault to mount.
 
 == Release evidence

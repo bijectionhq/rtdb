@@ -9,7 +9,7 @@ Spec: [log.allium](../../spec/log.allium) · Lean namespace: `RTDB.Log` · Crate
 The history checkpoint binder checks the database, epoch, cut and chain, while native fence evidence verifies the bound checkpoint against trusted keeper identities.
 Seal pack headers, archive ranges and page cursors carry `Lsn` across the log, unit store, writer and lifecycle ports.
 The pack decoder derives object byte ranges from those LSNs and the encoded opening index.
-The Logkeeper pin admits contract 0.14.0, log format 24, segment wire version `0xD9` and keeper store version 4.
+The Logkeeper pin admits contract 0.14.0, log format 24, segment wire version `0xD8` and keeper store version 5.
 Every genesis and segment header commits to its storage domain.
 Each node holds one Logkeeper client whose pool identity carries the domain from its `PoolDomain` record.
 The domain is also the key home's scope and is immutable for a database.

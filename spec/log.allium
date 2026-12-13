@@ -8,7 +8,7 @@
 -- In-process memory media pin keeper signing keys generated for that cell and reuse them across keeper restarts within the cell.
 -- In-process memory media supply regional AWS Availability Zone IDs for keeper placement and segment genesis members.
 -- A keeper scope refusal maps to permission denied, and a writer that observes it withdraws its seat.
--- Logkeeper admits contract 0.14.0 with log format 24, head tag v23, retired-unborn tag v2, keeper segment wire 0xD9, keeper store version 4 and directory delta LKVIEW05.
+-- Logkeeper admits contract 0.14.0 with log format 24, head tag v23, retired-unborn tag v2, keeper segment wire 0xD8, keeper store version 5 and directory delta LKVIEW05.
 -- Each data pool carries the storage domain assigned by the cell's create-only PoolDomain registry.
 -- Data pool names are cell-unique and exclude control, ingress and keepers.
 -- Keepers and control have distinct certificate roles.

@@ -31,7 +31,7 @@ Logkeeper accepts only `K_S` envelope v3, which authenticates the wrapping pool 
 Listing keys is database-wide within the storage domain, and reading a listed key requires its recorded pool's KEK.
 Coverage follows a recorded move to a checkpoint of the same database and domain, and an unreadable successor prevents collection.
 Orphan collection retains the parked predecessor's key, and a Hot split retains the parent while any successor still needs it.
-At Logkeeper pin `e30d697f48`, the same drop call admits the fenced segment under verified coverage and sends its live key deletion.
+Logkeeper's drop call admits the fenced segment under verified coverage and sends its live key deletion.
 A covered retry verifies coverage and reopens the exact segment before asking Logkeeper to drop it again.
 Without that coverage or after a definite refusal, RTDB can only reconcile an existing key tombstone.
 The host reads the exact `db/<db>/seg/<segment>` object from its domain key home and follows an observed tombstone with `Change::Keep`.
