@@ -60,7 +60,7 @@
         "rust/crates/cell/src/head_access/row_deadlines.rs"
       ],
       "require": {
-        "unrestricted pending due visibility needs no owner row image": "async fn row_visible\\([^\\n]+\\n\\s*if \\*self\\.scope\\.reader == ReaderScope::Unrestricted \\{\\s*return Ok\\(true\\);\\s*\\}\\s*let \\(handle, head\\)",
+        "unrestricted pending dues check masked liveness at HOME without a declaration": "async fn row_visible\\([^\\n]+\\n\\s*if \\*self\\.scope\\.reader == ReaderScope::Unrestricted \\{\\s*return if shard == ShardId::HOME \\{\\s*row_is_visible\\(&self\\.head, &self\\.read\\.handle\\.files\\(\\), row, None\\)\\.await\\s*\\} else \\{\\s*Ok\\(true\\)\\s*\\};\\s*\\}\\s*let \\(handle, head\\)",
         "pending due disclosure uses the selected owner image and its captured reader scope": "row_is_visible\\(head, &handle\\.files\\(\\), row, Some\\(self\\.scope\\.reader\\)\\)\\.await"
       }
     },

@@ -633,7 +633,11 @@ impl PendingDuesRead<'_> {
 
     async fn row_visible(&self, shard: ShardId, row: &RowAddress) -> Result<bool> {
         if *self.scope.reader == ReaderScope::Unrestricted {
-            return Ok(true);
+            return if shard == ShardId::HOME {
+                row_is_visible(&self.head, &self.read.handle.files(), row, None).await
+            } else {
+                Ok(true)
+            };
         }
         let (handle, head) = if shard == ShardId::HOME {
             (&self.read.handle, &self.head)

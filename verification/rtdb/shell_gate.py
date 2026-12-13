@@ -2659,10 +2659,20 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("pending-dues-scope", law, original, mutants)
 
+    def test_unrestricted_pending_dues_check_masked_home_liveness(self):
+        home_check = "row_is_visible(&self.head, &self.read.handle.files(), row, None).await"
+        branch = f"return if shard == ShardId::HOME {{\n                {home_check}"
+        self.check_rejected_replacements(
+            "fired-row-dues", "unrestricted pending dues check masked liveness at HOME without a declaration",
+            branch, (
+                branch.replace(home_check, "Ok(true)"),
+                branch.replace(", None)", ", Some(self.scope.reader))"),
+                branch.replace("shard == ShardId::HOME", "true"),
+            ),
+        )
+
     def test_raw_deadline_disclosure_requires_unrestricted_visibility(self):
         for law, original, mutant in (
-            ("unrestricted pending due visibility needs no owner row image",
-             "if *self.scope.reader == ReaderScope::Unrestricted {\n            return Ok(true);\n        }", ""),
             ("deadline disclosure requires the same unrestricted read scope as native admission",
              "rtdb_auth::require_unrestricted_read(&capability.reader_scope())", "Ok(())"),
             ("deadline discovery checks the shared disclosure admission",

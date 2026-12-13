@@ -1401,8 +1401,8 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
         assert!(!opaque.windows(b"1-allowed".len()).any(|bytes| bytes == b"1-allowed"));
     }
 
-    let (fired, _) = index.stage_fire(roots, later_hidden, "ready", later_event, 10_000).await.unwrap().unwrap();
-    log.compare_row_deadline_roots(version, fired).await.unwrap();
+    let (fired_with_hidden_row, _) = index.stage_fire(roots, later_hidden, "ready", later_event, 10_000).await.unwrap().unwrap();
+    log.compare_row_deadline_roots(version, fired_with_hidden_row).await.unwrap();
     let resume = |continuation, watermark| proto::PendingRowDuesRequest { continuation, watermark, ..request.clone() };
     let public_two = page(client.pending_row_dues(directory_request("public", resume(Some(public_cursor), None)))
         .await.unwrap().into_inner());
@@ -1415,15 +1415,28 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
         assert!(matches!(next.remainder, Some(Remainder::Complete(_))));
         reopens(client.pending_row_dues(directory_request("public", resume(cursor, mark))).await.unwrap().into_inner());
     }
+    let hidden_range = proto::KeyRange {
+        table: Some(proto::Table { schema: "app".into(), name: "regulated".into() }),
+        start: Bytes::from_static(b"4-hidden"), end: None,
+    };
     let restricted_range = proto::PendingRowDuesRequest {
-        range: Some(proto::KeyRange {
-            table: Some(proto::Table { schema: "app".into(), name: "regulated".into() }),
-            start: Bytes::from_static(b"4-hidden"), end: None,
-        }), ..request.clone()
+        range: Some(hidden_range.clone()), ..request.clone()
     };
     let empty = page(client.pending_row_dues(directory_request("label-a", restricted_range)).await.unwrap().into_inner());
     assert!(empty.dues.is_empty() && empty.watermark.is_none() && empty.through.is_none());
     assert!(matches!(empty.remainder, Some(Remainder::Complete(_))));
+
+    let hidden_row_request = proto::PendingRowDuesRequest {
+        range: Some(proto::KeyRange { end: Some(Bytes::from_static(b"4-hidden\0")), ..hidden_range }),
+        ..request.clone()
+    };
+    let before_erase = page(client.pending_row_dues(directory_request("full", hidden_row_request.clone()))
+        .await.unwrap().into_inner());
+    assert_eq!(before_erase.dues.len(), 1);
+    assert_eq!(key(&before_erase.dues[0]), b"4-hidden");
+    assert_eq!(before_erase.dues[0].event_id.as_ref(), later_event.as_bytes());
+    assert_eq!(before_erase.dues[0].owner, Some(0));
+    assert!(!before_erase.dues[0].ticket.is_empty());
 
     let writer = cell.writer(db.0, 2).await;
     let epoch = writer.adapter_writer().await.unwrap().epoch;
@@ -1438,6 +1451,14 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
     drop(writer);
     reopens(client.pending_row_dues(directory_request("label-a", resume(Some(label_cursor), None))).await.unwrap().into_inner());
     reopens(client.pending_row_dues(directory_request("label-a", resume(None, Some(watermark)))).await.unwrap().into_inner());
+
+    let erased_head = log.head().await.unwrap();
+    log.compare_row_deadline_roots(erased_head, fired_with_hidden_row).await.unwrap();
+    let after_erase = page(client.pending_row_dues(directory_request("full", hidden_row_request))
+        .await.unwrap().into_inner());
+    assert!(after_erase.dues.is_empty());
+    assert!(after_erase.watermark.is_none());
+    assert!(matches!(after_erase.remainder, Some(Remainder::Complete(_))));
 
     let request = proto::PendingRowDuesRequest {
         range: Some(proto::KeyRange {

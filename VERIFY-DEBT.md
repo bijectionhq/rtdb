@@ -5709,6 +5709,11 @@ Runtime, placement, admission, loss and replay regressions listed in the design 
 - Run `cargo test --locked -p rtdb-host --features shard --test flight exact_replica_` to verify the existing native behavior through the shared unrestricted authorization rule.
 - The Rust commands and the Cargo-backed vocabulary lint were left to the checkpoint lane under resume item 31.
 
+## Unrestricted HOME pending dues (live-d3c)
+
+- Run `cargo test --locked -p rtdb-host --features shard --test sealed_changes pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_rows` for the erased HOME row with a retained fired index entry.
+- Run `cargo test --locked -p rtdb-host --features shard --test cell a_custody_duty_fires_at_the_receiver_after_source_erase_and_closure` for the unrestricted shard custodian path.
+
 ## P9 escrow activation gate
 
 - Run `cargo test --locked -p rtdb-cell --lib create_refuses_escrow_issuer_designation_until_activation`.
