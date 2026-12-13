@@ -442,6 +442,15 @@ Retained R62, R73 and R79 admission, receipt identity, erasure-mask, pin and pla
 
 S3-R7 and reconciliation C.1 assign these moves to the B4 pre-lands.
 
+## PC-D21 closed-unit redaction
+
+| Shell | Law | Disposition | Binding and controls |
+|---|---|---|---|
+| `captured-erasure` | Read and frozen flush retain the masked valid-time overlay and hide its signed entries | MOVED | Decoded reads, encoded scans and frozen rows consume the shared event mask. The controls bypass attachment reads, use the wrong disposition, and retain removed index entries. |
+| `held-image-erasure` | Hold and generation attachments reach the same operation in reads and compaction | MOVED | Compaction persists the mask result for the stored attachment selection. The controls require all units to match, select the ordinary attachment column for held postings, and substitute a delete in the merge. |
+| `erasure-removal` | X20 checks every merge under a closure and removes the put payload without an exact report | MOVED | The encoded mask checks the same attachment column used by storage evidence and emits redaction on a match. The controls skip the mask, ignore closures, require every attachment to match, and keep the put. |
+| `captured-erasure` | A redaction preserves its original event identity and nonempty extent | NEW | The event batch validates position or origin and writes the null operation leg. The controls allow a redaction with no identity or an empty extent. |
+
 ## PC-D4 scalar characterization
 
 | Law | Disposition | Binding and mutation |

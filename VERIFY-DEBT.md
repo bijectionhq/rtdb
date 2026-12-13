@@ -84,6 +84,11 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- live-d21 pc-d21 A1 closed-unit redaction (unrun).
+  Run `cargo test --locked -p rtdb-maintenance --lib a_closed_unit_reads_as_erased_before_and_after_compaction`.
+  Run `cargo test --locked -p rtdb-fold-persisted --lib snapshot::event_masks` and `cargo test --locked -p rtdb-fold-persisted --lib a_frozen_cut_masks_unit_versions_and_their_signed_entries_without_a_resolution`.
+  Run `cargo test --locked -p rtdb-format --lib a_redacted_event_retains_its_original_identity_and_valid_slice` and `cargo test --locked -p rtdb-query --test scan` for the serving projection and temporal path.
+
 - dr-revert law rebindings (unrun).
   Run `python3 -B verification/rtdb/shell_gate.py --selftest` for the writer activation, cold birth, erase publication, lost release, and segment-drop mutation controls.
   Run `dev/lint-vocabulary.sh` with Cargo metadata available.

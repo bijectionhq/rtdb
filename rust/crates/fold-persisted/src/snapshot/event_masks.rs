@@ -1,38 +1,78 @@
-use std::sync::Arc;
-
-use rtdb_budget::memory::MemoryBudget;
-use rtdb_format::event::{EventRef, StoredEvent, StoredOperation};
+use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_fold_core::erasure::{LineageErasures, Slot};
-use rtdb_typed::{erase::unit_columns, model::typed_table};
-use rtdb_value::{error::Result, id::TableRef};
+use rtdb_typed::erase::unit_columns;
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, time::{EventHeader, EventOp}, unit_digest::UnitDigest};
 
 /// The additional put columns required to apply the captured family mask.
 pub fn unit_mask_columns(masks: &LineageErasures, table: &TableRef) -> &'static [&'static str] {
-    if masks.has_closed_units() && (typed_table(&table.schema, &table.table) || rtdb_typed::seek::is_held_units(table)) {
+    if masks.has_closed_units() {
         unit_columns(table)
     } else {
         &[]
     }
 }
 
-/// Reads only the attachment columns of a put when a scan has a current unit mask.
-pub fn borrowed_event_unit_masked(
-    masks: &LineageErasures, columns: &[&str], event: &EventRef<'_>, memory: &Arc<MemoryBudget>,
-) -> Result<bool> {
-    Ok(crate::catalog::encoded_unit_digests(event, columns, memory)?.iter().any(|unit| masks.closes(&unit.0)))
+#[derive(Clone, Copy)]
+pub(crate) enum EventMask {
+    Retain,
+    Erase,
+    Delete,
+    Redact,
 }
 
-/// The masking operation for this version, including a direct match against its attached units.
-pub fn stored_event_slot(masks: &LineageErasures, table: &TableRef, event: &StoredEvent) -> Option<Slot> {
-    if matches!(event.operation, StoredOperation::Erase) { return None }
-    masks.slot(table, event.iid, event.system_from, event.header().version().transaction_version().0, event.header().ordinal()).or_else(|| {
-        let StoredOperation::Put(cells) = &event.operation else { return None };
-        let columns = unit_mask_columns(masks, table);
-        let [column] = columns else { return None };
-        crate::catalog::attachment_digests(columns, cells.get(*column))
-            .map_or(true, |units| units.iter().any(|unit| masks.closes(&unit.0)))
-            .then_some(Slot::Tombstone)
+fn event_mask<E>(
+    masks: &LineageErasures, table: &TableRef, header: EventHeader,
+    attached_unit_closed: impl FnOnce(&[&str]) -> std::result::Result<bool, E>,
+) -> std::result::Result<EventMask, E> {
+    if header.op == EventOp::Erase { return Ok(EventMask::Retain); }
+    let version = header.version();
+    Ok(match masks.slot(table, header.iid, header.system_from, version.transaction_version().0, version.ordinal()) {
+        Some(Slot::Erased) => EventMask::Erase,
+        Some(Slot::Tombstone) => EventMask::Delete,
+        None => {
+            let columns = unit_mask_columns(masks, table);
+            if header.op == EventOp::Put && !columns.is_empty() && attached_unit_closed(columns)? {
+                EventMask::Redact
+            } else {
+                EventMask::Retain
+            }
+        }
     })
+}
+
+fn closes_any(masks: &LineageErasures, units: &[UnitDigest]) -> bool {
+    units.iter().any(|unit| masks.closes(&unit.0))
+}
+
+/// The operation to resolve or persist, with attachments opened only when the mask needs them.
+pub fn masked_event_op(
+    masks: &LineageErasures, table: &TableRef, header: EventHeader,
+    read_event_units: impl FnOnce() -> Result<Vec<UnitDigest>>,
+) -> Result<Option<EventOp>> {
+    Ok(match event_mask::<Anomaly>(masks, table, header, |_| Ok(closes_any(masks, &read_event_units()?)))? {
+        EventMask::Retain => Some(header.op),
+        EventMask::Erase => None,
+        EventMask::Delete => Some(EventOp::Delete),
+        EventMask::Redact => Some(EventOp::Redacted),
+    })
+}
+
+pub(crate) fn stored_event_mask(masks: &LineageErasures, table: &TableRef, event: &StoredEvent) -> EventMask {
+    event_mask::<std::convert::Infallible>(masks, table, event.header(), |columns| {
+        let StoredOperation::Put(cells) = &event.operation else { unreachable!("the mask opens attachments only for a put") };
+        let [column] = columns else { unreachable!("a unit mask selects one attachment column") };
+        Ok(crate::catalog::attachment_digests(columns, cells.get(*column))
+            .map_or(true, |units| closes_any(masks, &units)))
+    }).unwrap()
+}
+
+/// The masking slot for callers that only need to know whether a version has a visible value.
+pub fn stored_event_slot(masks: &LineageErasures, table: &TableRef, event: &StoredEvent) -> Option<Slot> {
+    match stored_event_mask(masks, table, event) {
+        EventMask::Retain => None,
+        EventMask::Erase => Some(Slot::Erased),
+        EventMask::Delete | EventMask::Redact => Some(Slot::Tombstone),
+    }
 }
 
 /// Applies lineage erasure masks to a decoded event while retaining erase markers.
@@ -40,23 +80,20 @@ pub fn hides_stored_event(masks: &LineageErasures, table: &TableRef, event: &Sto
     stored_event_slot(masks, table, event).is_some()
 }
 
-/// A decoded event as the lineage's erasure masks leave it: `None` where an erase of its entity hides it, and a
-/// payload-free tombstone over its own valid-time slice where an erase by unit reaches it, so that what it overlaid
-/// stays overlaid. Erase markers are kept.
+/// A decoded event under the lineage mask. A masked assertion covers its original valid-time slice.
 pub fn masked_stored_event(masks: &LineageErasures, table: &TableRef, event: StoredEvent) -> Option<StoredEvent> {
-    match stored_event_slot(masks, table, &event) {
-        None => Some(event),
-        Some(Slot::Tombstone) if masks.slot(table, event.iid, event.system_from, event.header().version().transaction_version().0, event.header().ordinal()).is_none() => {
-            Some(StoredEvent { operation: StoredOperation::Redacted, ..event })
-        }
-        Some(Slot::Tombstone) => Some(StoredEvent { operation: StoredOperation::Delete, ..event }),
-        Some(Slot::Erased) => None,
+    match stored_event_mask(masks, table, &event) {
+        EventMask::Retain => Some(event),
+        EventMask::Erase => None,
+        EventMask::Delete => Some(StoredEvent { operation: StoredOperation::Delete, ..event }),
+        EventMask::Redact => Some(StoredEvent { operation: StoredOperation::Redacted, ..event }),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_budget::memory::MemoryBudget;
     use rtdb_typed::model::UNITS;
     use rtdb_value::{id::Iid, ordered::StructFields, time::Interval, timestamp::Timestamp, unit_digest::UnitDigest, value::Value};
     use rtdb_typed::erase::{HELD_IMAGE, HOLD_ID, hold_unit};
@@ -81,7 +118,7 @@ mod tests {
         assert_eq!(tombstone, StoredEvent { operation: StoredOperation::Redacted, ..erased.clone() });
         let kept = StoredEvent { system_from: Timestamp(9), ..make(&[b"kept"]) };
         assert_eq!(masked_stored_event(&masks, &table, kept.clone()), Some(kept.clone()));
-        assert_eq!(masked_stored_event(&masks, &TableRef::new("public", "rows"), erased.clone()), Some(erased.clone()));
+        assert_eq!(masked_stored_event(&masks, &TableRef::new("public", "rows"), erased.clone()), Some(tombstone));
 
         let fields = StructFields::from([
             (UNITS.into(), Value::list(vec![Value::Binary(vec![1])]).logical_type()),
@@ -90,8 +127,11 @@ mod tests {
         let rows = rtdb_format::batch::build_event_batch(&[erased, kept], Some(fields), None).unwrap();
         let rows = rtdb_format::batch::EventBatch::new(rows).unwrap();
         let memory = MemoryBudget::new(1 << 20);
-        assert!(borrowed_event_unit_masked(&masks, &[UNITS], &rows.borrow_event(0).unwrap(), &memory).unwrap());
-        assert!(!borrowed_event_unit_masked(&masks, &[UNITS], &rows.borrow_event(1).unwrap(), &memory).unwrap());
+        let masked_op = |index| masked_event_op(&masks, &table, rows.header(index).unwrap(), || {
+            crate::catalog::erasure_units_of(&table, &rows.borrow_event(index)?, &memory)
+        }).unwrap();
+        assert_eq!(masked_op(0), Some(EventOp::Redacted));
+        assert_eq!(masked_op(1), Some(EventOp::Put));
     }
 
     #[test]
@@ -121,12 +161,15 @@ mod tests {
         let columns = unit_mask_columns(&masks, &table);
         assert_eq!(columns, [UNITS]);
         assert!(!hides_stored_event(&masks, &table, &event));
-        assert!(!borrowed_event_unit_masked(&masks, columns, &borrowed, &memory).unwrap());
+        let masked_op = |masks| masked_event_op(masks, &table, event.header(), || {
+            crate::catalog::erasure_units_of(&table, &borrowed, &memory)
+        }).unwrap();
+        assert_eq!(masked_op(&masks), Some(EventOp::Put));
         for unit in [hold_unit(b"standing"), next.to_unit()] {
             let mut closed = masks.clone();
             closed.close_units([UnitDigest::of(&unit).0], Timestamp(50));
             assert!(hides_stored_event(&closed, &table, &event));
-            assert!(borrowed_event_unit_masked(&closed, columns, &borrowed, &memory).unwrap());
+            assert_eq!(masked_op(&closed), Some(EventOp::Redacted));
         }
     }
 }

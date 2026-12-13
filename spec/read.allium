@@ -690,6 +690,8 @@ entity TypedFeedPage {
     -- Event pages preserve writer order and deliver erasure markers before their replacement images.
     -- For an erase with a recorded version, range replacement images and visibility use the erasing version, including at a time shared with later writes.
     -- A live typed feed in a fork family retains its admitted ancestor mask across pages and idle waits, including when its tables are placed.
+    -- A put masked directly by a closed attachment covers its original valid-time slice with an erased image, whether it comes from live memory, a flushed page or a compacted page.
+    -- SQL readers restricted to selected row labels see the coverage of a redaction without learning that an erased assertion occupied it.
     -- Each owner of a placed page uses the shared closure, and delivery rechecks it after the owners' pages have been merged.
     -- An ancestor mask advance ends a live stream with incomplete history before a local apply or owner resolution is required.
     -- A historical event with an admitted address retains its receipt when an erase replaces its images with an address-only event.

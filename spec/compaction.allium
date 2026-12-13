@@ -67,8 +67,11 @@ rule PlanAvailableJob {
 }
 
 rule ExecuteAndPublishCompaction {
-    -- Merge outputs preserve answers at every admitted basis (CompactionPreservesAnswers), keep erase markers until all older inputs are rewritten,
-    -- and record run-end encoded IIDs and recency bounds in historical outputs while keeping current outputs plain.
+    -- Merge outputs preserve answers at every admitted basis (CompactionPreservesAnswers).
+    -- Reads and merge use the same event mask, including its precedence for an erase that names an exact event coordinate.
+    -- A put masked directly by a closed attachment becomes a payload-free redaction over its original valid-time slice and retains its event identity.
+    -- Merge keeps erase markers until all older inputs are rewritten.
+    -- Historical outputs record run-end encoded IIDs and recency bounds while current outputs stay plain.
     when: CompactionCompleted(compactor, job, answers_preserved)
     requires: compactor.queued_jobs.contains(job) and answers_preserved
 

@@ -49,7 +49,24 @@
         "rust/crates/fold-persisted/src/snapshot/event_masks.rs"
       ],
       "require": {
-        "an attachment-only tombstone preserves its original event as redacted": "Some\\(Slot::Tombstone\\) if masks\\.slot\\(table, event\\.iid, event\\.system_from, event\\.header\\(\\)\\.version\\(\\)\\.transaction_version\\(\\)\\.0, event\\.header\\(\\)\\.ordinal\\(\\)\\)\\.is_none\\(\\) => \\{\\s*Some\\(StoredEvent \\{ operation: StoredOperation::Redacted, \\.\\.event \\}\\)\\s*\\}"
+        "a decoded redaction preserves its original event without the payload": "match stored_event_mask\\(masks, table, &event\\) \\{[\\s\\S]*?EventMask::Redact => Some\\(StoredEvent \\{ operation: StoredOperation::Redacted, \\.\\.event \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/snapshot/event_masks.rs"
+      ],
+      "require": {
+        "the shared encoded mask emits redacted for attachment matches": "event_mask::<Anomaly>\\(masks, table, header,[\\s\\S]*?EventMask::Retain => Some\\(header\\.op\\),\\s*EventMask::Erase => None,\\s*EventMask::Delete => Some\\(EventOp::Delete\\),\\s*EventMask::Redact => Some\\(EventOp::Redacted\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/batch.rs"
+      ],
+      "require": {
+        "redactions require their original position or origin and a nonempty slice": "if op == EventOp::Redacted && \\(\\(origin\\.is_none\\(\\) && position\\.is_none\\(\\)\\) \\|\\| valid\\.is_empty\\(\\)\\) \\{\\s*return Err\\(invalid\\(",
+        "encoded redactions carry the original coordinates and null payload": "EventOp::Redacted => \\{\\s*EventBatch::require_redacted_position\\(header\\.op, event\\.origin\\(\\), header\\.position, header\\.valid_time\\)\\?;[\\s\\S]*?if include_redacted \\{\\s*children\\.push\\(Arc::new\\(NullArray::new\\(redacted\\)\\)\\);"
       }
     },
     {
@@ -97,9 +114,9 @@
         "rust/crates/fold-persisted/src/snapshot/event_masks.rs"
       ],
       "require": {
-        "decoded row masks match any attached unit by digest": "\\.map_or\\(true, \\|units\\| units\\.iter\\(\\)\\.any\\(\\|unit\\| masks\\.closes\\(&unit\\.0\\)\\)\\)",
-        "a directly masked put becomes a tombstone without a coordinate match": "masks\\.slot\\(table, event\\.iid, event\\.system_from, event\\.header\\(\\)\\.version\\(\\)\\.transaction_version\\(\\)\\.0, event\\.header\\(\\)\\.ordinal\\(\\)\\)\\.or_else\\(\\|\\| \\{\\s*let StoredOperation::Put\\(cells\\) = &event\\.operation else \\{ return None \\};\\s*let columns = unit_mask_columns\\(masks, table\\);\\s*let \\[column\\] = columns else \\{ return None \\};\\s*crate::catalog::attachment_digests\\(columns, cells\\.get\\(\\*column\\)\\)\\s*\\.map_or\\(true, \\|units\\| units\\.iter\\(\\)\\.any\\(\\|unit\\| masks\\.closes\\(\\&unit\\.0\\)\\)\\)\\s*\\.then_some\\(Slot::Tombstone\\)",
-        "a tombstone keeps the original valid slice and discards the payload": "Some\\(Slot::Tombstone\\) => Some\\(StoredEvent \\{ operation: StoredOperation::Delete, \\.\\.event \\}\\)"
+        "decoded and encoded row masks match any attached unit by digest": "fn closes_any\\(masks: &LineageErasures, units: &\\[UnitDigest\\]\\) -> bool \\{\\s*units\\.iter\\(\\)\\.any\\(\\|unit\\| masks\\.closes\\(&unit\\.0\\)\\)\\s*\\}[\\s\\S]*?event_mask::<Anomaly>\\(masks, table, header, \\|_\\| Ok\\(closes_any\\(masks, &read_event_units\\(\\)\\?\\)\\)\\)[\\s\\S]*?attachment_digests\\(columns, cells\\.get\\(\\*column\\)\\)\\s*\\.map_or\\(true, \\|units\\| closes_any\\(masks, &units\\)\\)",
+        "an attachment-only match redacts after checking the exact event coordinate": "match masks\\.slot\\(table, header\\.iid, header\\.system_from, version\\.transaction_version\\(\\)\\.0, version\\.ordinal\\(\\)\\) \\{\\s*Some\\(Slot::Erased\\) => EventMask::Erase,\\s*Some\\(Slot::Tombstone\\) => EventMask::Delete,\\s*None => \\{\\s*let columns = unit_mask_columns\\(masks, table\\);\\s*if header\\.op == EventOp::Put && !columns\\.is_empty\\(\\) && attached_unit_closed\\(columns\\)\\? \\{\\s*EventMask::Redact\\b",
+        "an exact tombstone keeps the original valid slice and discards the payload": "EventMask::Delete => Some\\(StoredEvent \\{ operation: StoredOperation::Delete, \\.\\.event \\}\\)"
       }
     },
     {
@@ -107,8 +124,8 @@
         "rust/crates/fold-persisted/src/live/state.rs"
       ],
       "require": {
-        "a flush examines typed attachments even when its table has no coordinate mask": "if erased\\.table\\(table\\)\\.is_none\\(\\) && unit_mask_columns\\(erased, table\\)\\.is_empty\\(\\) \\{ continue; \\}\\s*if let Some\\(\\(rebuilt, versions\\)\\) = live\\.masking_erased\\(erased, memory\\)\\?",
-        "a frozen row's unit match becomes a tombstone and removes that version's entries": "let slot = stored_event_slot\\(erased, &self\\.table, &event\\);[\\s\\S]*?Some\\(Slot::Tombstone\\) if !matches!\\(event\\.operation, StoredOperation::Delete\\) => \\{\\s*tombstones\\.insert\\(VersionId \\{[\\s\\S]*?event\\.operation = StoredOperation::Delete;[\\s\\S]*?let masked = head\\.masking\\(\\|version\\| \\{\\s*crate::index::hidden\\(erased, &key\\.table, version\\) \\|\\| local\\.is_some_and\\(\\|versions\\| versions\\.contains\\(version\\)\\)"
+        "a flush examines stored attachments even when its table has no coordinate mask": "if erased\\.table\\(table\\)\\.is_none\\(\\)\\s*&& unit_mask_columns\\(erased, table\\)\\.iter\\(\\)\\.all\\(\\|&column\\| !live\\.column_types\\.contains_key\\(column\\)\\)\\s*\\{\\s*continue;\\s*\\}\\s*if let Some\\(\\(rebuilt, versions\\)\\) = live\\.masking_erased\\(erased, memory\\)\\?",
+        "a frozen row uses the shared mask to redact an attachment match and remove its entries": "match stored_event_mask\\(erased, &self\\.table, &event\\) \\{[\\s\\S]*?mask @ \\(EventMask::Delete \\| EventMask::Redact\\)[^\\n]*\\{\\s*tombstones\\.insert\\(VersionId \\{[\\s\\S]*?event\\.operation = if matches!\\(mask, EventMask::Redact\\) \\{\\s*StoredOperation::Redacted\\s*\\} else \\{\\s*StoredOperation::Delete\\s*\\};[\\s\\S]*?let masked = head\\.masking\\(\\|version\\| \\{\\s*crate::index::hidden\\(erased, &key\\.table, version\\) \\|\\| local\\.is_some_and\\(\\|versions\\| versions\\.contains\\(version\\)\\)"
       }
     },
     {
@@ -124,7 +141,23 @@
         "rust/crates/query-scan/src/partition.rs"
       ],
       "require": {
-        "SQL fetches masked attachments and overlays deletes before temporal resolution": "unit_mask_columns\\(self\\.read\\.snapshot\\.lineage_erasures\\(\\), &scan\\.table\\.name\\.table\\)[\\s\\S]*?columns\\.push\\(column\\.to_owned\\(\\)\\);[\\s\\S]*?if borrowed_event_unit_masked\\(&erasures, unit_columns, &event, self\\.read\\.evaluator\\.memory\\(\\)\\)\\? \\{\\s*header\\.op = EventOp::Delete;[\\s\\S]*?resolver\\.resolve\\(header\\)\\?"
+        "SQL fetches masked attachments and uses the shared operation before temporal resolution": "unit_mask_columns\\(self\\.read\\.snapshot\\.lineage_erasures\\(\\), &scan\\.table\\.name\\.table\\)[\\s\\S]*?columns\\.push\\(column\\.to_owned\\(\\)\\);[\\s\\S]*?let Some\\(op\\) = masked_event_op\\(&erasures, table, header, \\|\\| \\{[\\s\\S]*?erasure_units_of\\(table, &event, self\\.read\\.evaluator\\.memory\\(\\)\\)\\s*\\}\\)\\? else \\{ continue \\};\\s*header\\.op = op;[\\s\\S]*?resolver\\.resolve\\(header\\)\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query-scan/src/visibility.rs"
+      ],
+      "require": {
+        "a redacted row can be disclosed only with table-wide row authority": "fn discloses_redactions\\(&self\\) -> bool \\{\\s*!self\\.visibility\\.restricts_table\\(self\\.column\\.is_some\\(\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query-scan/src/partition.rs"
+      ],
+      "require": {
+        "SQL preserves redaction coverage under a restricted row scope": "header\\.op = op;\\s*//[^\\n]*\\n\\s*if header\\.op == EventOp::Redacted && !self\\.visibility\\.discloses_redactions\\(\\) \\{\\s*header\\.op = EventOp::Delete;\\s*\\}\\s*let point"
       }
     },
     {

@@ -170,9 +170,9 @@ impl EventBatch {
         }
         if let Some((id, field)) = operations.next()
             && (id != next_tag || field.name() != "redacted" || field.data_type() != &DataType::Null
-                || entity_keys.is_none() || origins.is_none() || operations.next().is_some())
+                || operations.next().is_some())
         {
-            return Err(invalid("The final operation can only be redacted with an owned identity and null payload"));
+            return Err(invalid("The final event operation must be redacted with a null payload"));
         }
         Ok(Self { batch, iid, system_from, valid_from, valid_to, op, recency, entity_keys, commit_positions, origins, event_positions, put_type: Default::default() })
     }
@@ -271,11 +271,11 @@ impl EventBatch {
                 EventOrigin(origins.value(row).try_into().expect("validated event origin width"))
             });
             let valid_time = Interval::new(Timestamp(valid_from[row]), Timestamp(valid_to[row]))?;
-            Self::require_redacted_position(op, origin, valid_time)?;
             let iid = iids.get(row)?;
             let position = event_positions.map(|positions| {
                 positions.value(row).try_into().map(EventPosition::from_bytes).map_err(invalid)
             }).transpose()?;
+            Self::require_redacted_position(op, origin, position, valid_time)?;
             Ok(PageEvent { page: Arc::clone(&page), offset: union.value_offset(row), row, iid, system_from: Timestamp(system_from[row]),
                 position,
                 commit_position: positions.map_or(0, |positions| positions.value(row)),
@@ -416,11 +416,12 @@ impl EventBatch {
             name => return Err(invalid(format!("Unknown event operation: {name}"))),
         };
         let valid_time = Interval::new(self.timestamp(self.valid_from, row)?, self.timestamp(self.valid_to, row)?)?;
+        let position = self.event_position(row)?;
         if op == EventOp::Redacted {
-            Self::require_redacted_position(op, self.origin(row)?, valid_time)?;
+            Self::require_redacted_position(op, self.origin(row)?, position, valid_time)?;
         }
         Ok(EventHeader {
-            position: self.event_position(row)?,
+            position,
             commit_position: self.positions().map_or(0, |positions| positions.value(row)),
             iid: self.iid(row)?,
             system_from: self.timestamp(self.system_from, row)?,
@@ -429,9 +430,11 @@ impl EventBatch {
         })
     }
 
-    fn require_redacted_position(op: EventOp, origin: Option<EventOrigin>, valid: Interval) -> Result<()> {
-        if op == EventOp::Redacted && (origin.is_none() || valid.is_empty()) {
-            return Err(invalid("A redacted assertion requires its original event origin and nonempty extent"));
+    fn require_redacted_position(
+        op: EventOp, origin: Option<EventOrigin>, position: Option<EventPosition>, valid: Interval,
+    ) -> Result<()> {
+        if op == EventOp::Redacted && ((origin.is_none() && position.is_none()) || valid.is_empty()) {
+            return Err(invalid("A redacted assertion requires its original event identity and nonempty extent"));
         }
         Ok(())
     }
@@ -910,10 +913,7 @@ fn event_batch<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<Lo
             EventOp::Delete => { let offset = deletes; deletes += 1; (0, offset) }
             EventOp::Erase => { let offset = erases; erases += 1; (1, offset) }
             EventOp::Redacted => {
-                if event.entity_key().is_none() {
-                    return Err(invalid("A redacted assertion requires a retained identity"));
-                }
-                EventBatch::require_redacted_position(header.op, event.origin(), header.valid_time)?;
+                EventBatch::require_redacted_position(header.op, event.origin(), header.position, header.valid_time)?;
                 let offset = redacted;
                 redacted += 1;
                 (redacted_id, offset)
@@ -1370,6 +1370,31 @@ mod tests {
             batch.summary(|_| None).unwrap().unwrap().position_range(),
             None
         );
+    }
+
+    #[test]
+    fn a_redacted_event_retains_its_original_identity_and_valid_slice() {
+        let position = EventPosition { transaction: rtdb_value::position::TxId(17), ordinal: 2 };
+        let origin = EventOrigin::at([7; 16], 2, rtdb_value::coord::Version(17));
+        let event = StoredEvent {
+            position: None, origin: None, entity_key: None, commit_position: 0,
+            iid: Iid([1; 16]), system_from: Timestamp(10),
+            valid_time: Interval::from_micros(20, 30).unwrap(),
+            operation: StoredOperation::Redacted, recency: None,
+        };
+        assert!(build_event_batch(std::slice::from_ref(&event), None, None).is_err());
+        for event in [
+            StoredEvent { position: Some(position), ..event.clone() },
+            StoredEvent { origin: Some(origin), ..event },
+        ] {
+            let batch = EventBatch::new(build_event_batch(std::slice::from_ref(&event), None, None).unwrap()).unwrap();
+            assert_eq!(batch.read_event(0).unwrap(), event);
+            let page_event = &batch.page_events().unwrap()[0];
+            assert_eq!(page_event.header(), event.header());
+            assert_eq!(page_event.origin(), event.origin);
+            let empty = StoredEvent { valid_time: Interval::from_micros(20, 20).unwrap(), ..event };
+            assert!(build_event_batch(&[empty], None, None).is_err());
+        }
     }
 
     #[test]

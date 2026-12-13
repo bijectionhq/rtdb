@@ -5,12 +5,11 @@ use arrow_schema::{DataType, Field as ArrowField};
 use async_trait::async_trait;
 use futures::StreamExt;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_fold_persisted::{catalog::{CatalogTrie, TrieState}, live::{IndexBatch, LiveTable, LocatedRows, RowSource}};
-use rtdb_fold_core::erasure::Slot;
+use rtdb_fold_persisted::{catalog::{CatalogTrie, TrieState, erasure_units_of}, live::{IndexBatch, LiveTable, LocatedRows, RowSource}};
 use rtdb_fold_core::temporal::{HistoryResolver, ResolvedRow, basis::Basis, repr::{PointCell as AsOfResolver, covers_history}};
 use rtdb_format::metadata::{LeafStatistics, MetadataNode, iid_path::{MAX_IID_DEPTH, path_range}};
 use rtdb_format::trie::{PageSummary, PruningOptions, TemporalSummary, select_pages_from_iter, select_pages_with_scratch};
-use rtdb_fold_persisted::snapshot::{Snapshot, borrowed_event_unit_masked, unit_mask_columns};
+use rtdb_fold_persisted::snapshot::{Snapshot, masked_event_op, unit_mask_columns};
 use rtdb_fold_persisted::meta::ForkCap;
 use rtdb_value::cell::{Cell, CellMask};
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
@@ -844,8 +843,6 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let active: Vec<&ActiveRows> = selected.iter().map(|index| &self.loaded[index].rows).collect();
         let erasures = Arc::clone(self.read.snapshot.lineage_erasures());
         let table = &self.read.scan.table.name.table;
-        let erased = erasures.table(table);
-        let unit_columns = unit_mask_columns(&erasures, table);
         let caps: Vec<PageHide> = selected.iter().map(|index| match self.pages.entries[*index].source {
             PageSource::File { cap, ref owned, .. } => PageHide { cap, owned: owned.clone() },
             PageSource::Live { .. } => PageHide::default(),
@@ -891,20 +888,15 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 continue;
             }
             let mut header = head.header;
-            if header.op != EventOp::Erase {
-                match erased.and_then(|masks| masks.slot(header.iid, header.system_from, header.version().transaction_version().0, header.ordinal())) {
-                    Some(Slot::Erased) => continue,
-                    Some(Slot::Tombstone) => header.op = EventOp::Delete,
-                    None => {
-                        if !unit_columns.is_empty() && header.op == EventOp::Put {
-                            let (_, batch, row) = rows.batch(head.ordinal)?;
-                            let event = batch.view().borrow_event(row as usize)?;
-                            if borrowed_event_unit_masked(&erasures, unit_columns, &event, self.read.evaluator.memory())? {
-                                header.op = EventOp::Delete;
-                            }
-                        }
-                    }
-                }
+            let Some(op) = masked_event_op(&erasures, table, header, || {
+                let (_, batch, row) = rows.batch(head.ordinal)?;
+                let event = batch.view().borrow_event(row as usize)?;
+                erasure_units_of(table, &event, self.read.evaluator.memory())
+            })? else { continue };
+            header.op = op;
+            // A redacted row has no label to authorize disclosing the erased assertion.
+            if header.op == EventOp::Redacted && !self.visibility.discloses_redactions() {
+                header.op = EventOp::Delete;
             }
             let point = if let Some(resolver) = &mut as_of {
                 match resolver.resolve(header)? {

@@ -144,6 +144,15 @@ struct OutputSchema {
 }
 
 impl OutputSchema {
+    fn with_unit_redaction(mut self, job: &CompactionJob) -> Self {
+        self.redacted_leg |= job.mask.as_ref().is_some_and(|mask| {
+            rtdb_fold_persisted::snapshot::unit_mask_columns(mask, &job.table).iter().any(|&column| {
+                self.put.as_ref().is_some_and(|fields| fields.contains_key(column))
+            })
+        });
+        self
+    }
+
     fn with_recency_layout(mut self, partition: Option<CivilDate>) -> Self {
         self.recency = partition.is_some();
         self.iid_encoding = self.recency.then_some(RunEndWidth::I32);
@@ -590,7 +599,7 @@ impl SegmentCompactor {
         let initial_recency = if job.recency_mode == RecencyMode::Partition { None } else { job.output.recency() };
         let initial_schema = OutputSchema {
             put, iid_encoding: None, recency: false, include_origins, include_positions, redacted_leg,
-        }.with_recency_layout(initial_recency);
+        }.with_unit_redaction(job).with_recency_layout(initial_recency);
         let retain_multiple = job.recency_mode == RecencyMode::Preserve
             && (2..=RETAINED_MERGE_TASKS).contains(&tasks.len());
         let mut retain = initial_schema.supports_retention() && (tasks.len() == 1 || retain_multiple);
@@ -659,33 +668,21 @@ impl SegmentCompactor {
                 }
                 let path = if job.part.len() > task.path.len() { &job.part } else { &task.path };
                 events.retain(|event| planner::matches_path(event.iid, path));
+                if let Some(mask) = &job.mask {
+                    let mut retained = 0;
+                    for row in 0..events.len() {
+                        let event = &mut events[row];
+                        let Some(op) = rtdb_fold_persisted::snapshot::masked_event_op(mask, &job.table, event.header(), || {
+                            rtdb_fold_persisted::catalog::erasure_units_of(&job.table, event, &self.memory)
+                        })? else { continue };
+                        event.op = op;
+                        events.swap(row, retained);
+                        retained += 1;
+                    }
+                    events.truncate(retained);
+                }
                 charges.push(event_reservation(&self.memory, &events, 2)?);
                 pages.push((page.segment, events));
-            }
-            if let Some(mask) = &job.mask {
-                for (_, events) in &mut pages {
-                    // A version its entity's erase hides is dropped; one an erase by unit named stays as a payload-free
-                    // delete over its own valid-time slice, so what it overlaid stays overlaid.
-                    events.retain_mut(|event| {
-                        if event.op == EventOp::Erase { return true; }
-                        match mask.slot(&job.table, event.iid, event.system_from, event.header().version().transaction_version().0, event.header().ordinal()) {
-                            None => true,
-                            Some(rtdb_fold_core::erasure::Slot::Tombstone) => {
-                                event.op = EventOp::Delete;
-                                true
-                            }
-                            Some(rtdb_fold_core::erasure::Slot::Erased) => false,
-                        }
-                    });
-                    // A version attached to a closed unit is removed whether or not an erase reported it (SHARD-v2 §5.1 K11): the
-                    // erase's reports are a first purge, and this is the exact one, so no version of the unit survives a merge.
-                    if mask.has_closed_units() {
-                        for event in events.iter_mut().filter(|event| event.op == EventOp::Put) {
-                            let units = rtdb_fold_persisted::catalog::erasure_units_of(&job.table, event, &self.memory)?;
-                            if units.iter().any(|unit| mask.closes(&unit.0)) { event.op = EventOp::Delete; }
-                        }
-                    }
-                }
             }
             for (segment, events) in pages {
                 if job.recency_mode == RecencyMode::Partition || job.horizon.is_some() {
@@ -1039,10 +1036,10 @@ mod tests {
     const UNITS_COLUMN: &str = "_units";
 
     #[tokio::test]
-    async fn a_merge_removes_every_version_attached_to_a_closed_unit_and_its_unit_set_forgets_it() -> Result<()> {
-        use rtdb_fold_core::erasure::LineageErasures;
-        use rtdb_fold_persisted::catalog::unit_fingerprint;
-        use rtdb_value::{coord::Version, unit_digest::UnitDigest};
+    async fn a_closed_unit_reads_as_erased_before_and_after_compaction() -> Result<()> {
+        use rtdb_fold_core::{erasure::LineageErasures, temporal::{HistoryResolver, ResolvedImage}};
+        use rtdb_fold_persisted::{catalog::unit_fingerprint, snapshot::masked_stored_event};
+        use rtdb_value::{coord::Version, position::TxId, time::{EventPosition, TemporalBounds}, unit_digest::UnitDigest};
 
         let memory = MemoryBudget::new(8 << 20);
         let compactor = SegmentCompactor::new(
@@ -1054,42 +1051,75 @@ mod tests {
         let units_type = Value::List(vec![Value::Binary(vec![1])].into()).logical_type();
         let fields = StructFields::from([(UNITS_COLUMN.into(), units_type)]);
         let row = |n: u8, units: &[&[u8]]| StoredEvent {
-            position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([n; 16]),
+            position: Some(EventPosition { transaction: TxId(3), ordinal: u64::from(n) }),
+            origin: None, commit_position: 0, entity_key: None, iid: Iid([n; 16]),
             system_from: Timestamp(10), valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Put(StructFields::from([(
                 UNITS_COLUMN.into(), Value::List(units.iter().map(|unit| Value::Binary(unit.to_vec())).collect::<Vec<_>>().into()),
             )])),
         };
-        let rows = [row(1, &[b"gone", b"shared"]), row(2, &[b"kept", b"shared"]), row(3, &[b"other", b"gone"])];
+        let closed = StoredEvent { valid_time: Interval::from_micros(20, 30)?, ..row(1, &[b"gone", b"shared"]) };
+        let older = StoredEvent {
+            system_from: Timestamp(9), position: Some(EventPosition { transaction: TxId(2), ordinal: 1 }),
+            ..row(1, &[b"kept"])
+        };
+        let rows = [closed.clone(), older, row(2, &[b"kept", b"shared"]), row(3, &[b"other", b"gone"])];
         let batch = build_event_batch(&rows, Some(fields.clone()), None)?;
+        let input_page = EventBatch::new(batch.clone())?;
+        let original = (0..input_page.len()).map(|row| input_page.read_event(row)).collect::<Result<Vec<_>>>()?;
         let bytes: Arc<[u8]> = rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch))?.into();
         let plan = MergePlan {
             tasks: vec![planner::Task { path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0 }] }],
             source_precedence: vec![0],
         };
-        let schema = OutputSchema { put: Some(Arc::new(fields)), iid_encoding: None, recency: false, include_origins: false, include_positions: false, redacted_leg: false };
         let mut erased = LineageErasures::default();
         erased.close_units([UnitDigest::of(b"gone").0], Timestamp(100));
+        let erased = Arc::new(erased);
         let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: ArrowFile::open(Arc::clone(&bytes), None)? };
         let mut inputs = [InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None, owned: None }];
         let job = CompactionJob {
             table: TableRef::new("public", "docs"), base: Version(5), inputs: Vec::new(), part: Vec::new(),
             output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
-            absorbs_erase: None, horizon: None, certifies_pruning: false, mask: Some(Arc::new(erased)), purge: Some(Timestamp(5)),
+            absorbs_erase: None, horizon: None, certifies_pruning: false, mask: Some(Arc::clone(&erased)), purge: Some(Timestamp(5)),
         };
-        let initial = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema);
-        let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, &CancellationToken::new()).await?;
+        let cancellation = CancellationToken::new();
+        let schema = OutputSchema {
+            put: Some(Arc::new(fields)), iid_encoding: None, recency: false,
+            include_origins: false, include_positions: true, redacted_leg: false,
+        }.with_unit_redaction(&job);
+        let mut initial = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema);
+        initial.start_spill(&memory, &cancellation)?;
+        let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, &cancellation).await?;
         let [current] = <[MergeOutput; 1]>::try_from(output).ok().expect("expected one current output");
-        let MergePages::Retained(pages) = &current.pages else { panic!("expected a retained page") };
+        let current = current.finish(&memory, &cancellation)?;
+        let normalized = current.normalize(&job.table, &MergeConfig::default(), &memory, rtdb_keys::memory::stats_seed(), &cancellation)?;
+        let mut file = ArrowFile::open(normalized.data.read_all().map_err(crate::invalid)?.into(), None)?;
         let mut merged = Vec::new();
-        for page in &pages.batches {
-            let events = EventBatch::new(page.as_record_batch().clone())?;
+        for page in 0..file.page_count() {
+            let events = EventBatch::new(file.read_page(page)?)?;
             for index in 0..events.len() { merged.push(events.read_event(index)?); }
         }
-        let operation = |iid: u8| merged.iter().find(|event| event.iid == Iid([iid; 16])).map(|event| matches!(event.operation, StoredOperation::Put(_)));
-        assert_eq!((operation(1), operation(2), operation(3)), (Some(false), Some(true), Some(false)),
-            "a version attached to the closed unit is no longer a put, whether or not an erase reported it");
-        let normalized = current.normalize(&rtdb_value::id::TableRef::new("public", "rows"), &MergeConfig::default(), &memory, rtdb_keys::memory::stats_seed(), &CancellationToken::new())?;
+        let answer = |events: &[StoredEvent], valid_at| -> Result<_> {
+            let bounds = TemporalBounds { valid_time: Interval::at(Timestamp(valid_at))?, system_time: Interval::at(Timestamp(110))? };
+            let mut resolver = HistoryResolver::new_in(bounds, true, Arc::clone(&memory));
+            let mut images = Vec::new();
+            for event in events.iter().filter(|event| event.iid == closed.iid) {
+                if let Some(event) = masked_stored_event(&erased, &job.table, event.clone()) {
+                    resolver.visit_winners(&event.header(), |image, _| {
+                        images.push(image);
+                        Ok(())
+                    })?;
+                }
+            }
+            Ok(images)
+        };
+        for (valid_at, image) in [(25, ResolvedImage::Erased), (35, ResolvedImage::Value)] {
+            let before = answer(&original, valid_at)?;
+            assert_eq!(before, [image]);
+            assert_eq!(answer(&merged, valid_at)?, before);
+        }
+        assert_eq!(merged[0], StoredEvent { operation: StoredOperation::Redacted, ..closed });
+        assert_eq!(merged[3], StoredEvent { operation: StoredOperation::Redacted, ..rows[3].clone() });
         let held = |unit: &[u8]| normalized.unit_set.contains(unit_fingerprint(&UnitDigest::of(unit).0));
         assert!(held(b"kept") && held(b"shared"), "the units of the rows that remain stay in the set");
         assert!(!held(b"gone") && !held(b"other"), "no unit of a removed version stays in the output's set");

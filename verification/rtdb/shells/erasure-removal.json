@@ -66,11 +66,19 @@
     },
     {
       "paths": [
+        "rust/crates/fold-persisted/src/snapshot/event_masks.rs"
+      ],
+      "require": {
+        "a closed attachment loses its payload even without an exact report (X20)": "if header\\.op == EventOp::Put && !columns\\.is_empty\\(\\) && attached_unit_closed\\(columns\\)\\? \\{\\s*EventMask::Redact[\\s\\S]*?units\\.iter\\(\\)\\.any\\(\\|unit\\| masks\\.closes\\(&unit\\.0\\)\\)[\\s\\S]*?EventMask::Redact => Some\\(EventOp::Redacted\\)",
+        "a committed closure examines the same attachment column used by storage evidence (X20)": "if masks\\.has_closed_units\\(\\) \\{\\s*unit_columns\\(table\\)\\s*\\} else \\{\\s*&\\[\\]"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/maintenance/src/merge.rs"
       ],
       "require": {
-        "every version attached to a closed unit leaves a merge, whether or not an erase reported it (X20)": "if\\ units\\.iter\\(\\)\\.any\\(\\|unit\\|\\ mask\\.closes\\(\\&unit\\.0\\)\\)\\ \\{\\ event\\.op\\ =\\ EventOp::Delete;\\ \\}",
-        "the closed-unit predicate runs in every merge under a mask that closes a unit (X20)": "if\\ mask\\.has_closed_units\\(\\)\\ \\{"
+        "the closed-unit predicate runs in every merge under a mask that closes a unit (X20)": "if let Some\\(mask\\) = &job\\.mask \\{\\s*let mut retained = 0;\\s*for row in 0\\.\\.events\\.len\\(\\) \\{\\s*let event = &mut events\\[row\\];\\s*let Some\\(op\\) = rtdb_fold_persisted::snapshot::masked_event_op\\(mask, &job\\.table, event\\.header\\(\\), \\|\\| \\{\\s*rtdb_fold_persisted::catalog::erasure_units_of\\(&job\\.table, event, &self\\.memory\\)\\s*\\}\\)\\? else \\{ continue \\};\\s*event\\.op = op;\\s*events\\.swap\\(row, retained\\);\\s*retained \\+= 1;\\s*\\}\\s*events\\.truncate\\(retained\\);"
       }
     },
     {

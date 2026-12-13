@@ -9,7 +9,7 @@ use arrow_schema::{DataType, Field, SchemaRef, UnionMode};
 use rtdb_columnar::{FundedBatch, FundedBufferBuilder, FundedColumn, copy_event_cells, estimate_event_copy_cell_bytes, event_relayout_bound, from_field, relayout_event_column};
 use rtdb_budget::credit::{Credit, FundedVec, try_funded_vec_with_capacity, try_push};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_fold_core::erasure::{LineageErasures, Slot};
+use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_format::event::{EventRef, StoredEvent, StoredOperation};
 use rtdb_format::batch::owned_event_batch;
 use rtdb_format::trie::{Bucketer, EventRow, MemoryHashTrie, TrieConfig, TrieNode};
@@ -21,7 +21,7 @@ use {
 use crate::live::prepared_order::{same_stage_order, shift_metadata_position};
 use crate::live::{IndexBatch, LiveRelation, LiveRowLineage, RowSource};
 use crate::catalog::TableMeta;
-use crate::snapshot::{stored_event_slot, unit_mask_columns};
+use crate::snapshot::{EventMask, stored_event_mask, unit_mask_columns};
 use rtdb_format::relation_types::{absent_type, declare_column_types, merge_column_types};
 
 #[derive(Clone, Debug)]
@@ -307,19 +307,22 @@ impl LiveTable {
         for (_, batch) in self.relation.iter() {
             for row in 0..batch.len() {
                 let mut event = batch.view().read_event(row)?;
-                let slot = stored_event_slot(erased, &self.table, &event);
-                match slot {
-                    Some(Slot::Erased) => {
+                match stored_event_mask(erased, &self.table, &event) {
+                    EventMask::Erase => {
                         event.operation = StoredOperation::Erase;
                         event.valid_time = Interval::ALL;
                         event.recency = None;
                         masked = true;
                     }
-                    Some(Slot::Tombstone) if !matches!(event.operation, StoredOperation::Delete) => {
+                    mask @ (EventMask::Delete | EventMask::Redact) if !matches!(event.operation, StoredOperation::Delete) => {
                         tombstones.insert(VersionId {
                             iid: event.iid.0, system_from: event.system_from.0, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal(),
                         });
-                        event.operation = StoredOperation::Delete;
+                        event.operation = if matches!(mask, EventMask::Redact) {
+                            StoredOperation::Redacted
+                        } else {
+                            StoredOperation::Delete
+                        };
                         event.entity_key = None;
                         masked = true;
                     }
@@ -1065,7 +1068,11 @@ impl FrozenLive {
         let mut tables = self.tables.clone();
         let mut tombstones: BTreeMap<TableRef, BTreeSet<VersionId>> = BTreeMap::new();
         for (table, live) in &self.tables {
-            if erased.table(table).is_none() && unit_mask_columns(erased, table).is_empty() { continue; }
+            if erased.table(table).is_none()
+                && unit_mask_columns(erased, table).iter().all(|&column| !live.column_types.contains_key(column))
+            {
+                continue;
+            }
             if let Some((rebuilt, versions)) = live.masking_erased(erased, memory)? {
                 tables.insert(table.clone(), Arc::new(rebuilt));
                 tombstones.insert(table.clone(), versions);
@@ -1360,7 +1367,8 @@ mod tests {
         let table = TableRef::new("app", "rows");
         let at = Timestamp(10);
         let put = |id, unit: &[u8]| StoredEvent {
-            position: None, origin: None, entity_key: None, commit_position: 0, iid: Iid([id; 16]), system_from: at,
+            position: Some(EventPosition { transaction: TxId(1), ordinal: u64::from(id) }),
+            origin: None, entity_key: None, commit_position: 0, iid: Iid([id; 16]), system_from: at,
             valid_time: Interval::new(Timestamp(12), Timestamp(19)).unwrap(), recency: None,
             operation: StoredOperation::Put(StructFields::from([
                 (rtdb_typed::model::UNITS.into(), Value::list(vec![Value::Binary(unit.to_vec())])),
@@ -1393,7 +1401,7 @@ mod tests {
         let masked = frozen.masking_erased(&masks, &memory).unwrap();
         let events: BTreeMap<_, _> = masked.tables.get(&table).unwrap().ordered_events().unwrap().into_iter()
             .map(|row| (row.header.iid, row.source.event().unwrap())).collect();
-        assert_eq!(events[&closed.iid], StoredEvent { operation: StoredOperation::Delete, ..closed });
+        assert_eq!(events[&closed.iid], StoredEvent { operation: StoredOperation::Redacted, ..closed });
         assert_eq!(events[&kept.iid], kept);
         assert_eq!(masked.sections.get(&index).unwrap().section().entries(), &[signed(&kept, Sign::Plus)]);
     }

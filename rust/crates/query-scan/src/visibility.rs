@@ -26,6 +26,10 @@ impl RowVisibility {
         self.visibility.requires_inspection(self.column.is_some())
     }
 
+    pub(crate) fn discloses_redactions(&self) -> bool {
+        !self.visibility.restricts_table(self.column.is_some())
+    }
+
     /// The label column that must be decoded from put pages.
     pub fn label_column(&self) -> Option<&str> {
         self.column.as_deref().filter(|_| self.visibility.needs_label(true))
