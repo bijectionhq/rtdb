@@ -48,9 +48,9 @@ fn dedicated_turn_records_round_trip_and_refuse_the_retired_outer_tag() {
     use rtdb_value::schema::{Framed, Schema};
 
     for record in reservation_records() {
-        let section = Framed::encode(&record).unwrap();
+        let section = Framed::encode(&record).unwrap().into_untyped();
         assert_eq!(section.family(), ReservationRecord::NAME);
-        assert_eq!(section.into_untyped().decode::<ReservationRecord>().unwrap(), record);
+        assert_eq!(section.decode::<ReservationRecord>().unwrap(), record);
     }
 
     let mut stock = Vec::new();
