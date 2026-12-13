@@ -16,8 +16,7 @@ pub use rtdb_budget::escrow::tenure::{
 };
 
 fn escrow_activation_complete() -> bool {
-    // Activation requires the loss barrier and restore/loss reconciliation,
-    // atomic refunds on fence ends, and ordered reads of principal revocations.
+    // Activation still requires atomic refunds on fence ends and ordered reads of principal revocations.
     false
 }
 

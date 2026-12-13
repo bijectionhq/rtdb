@@ -504,6 +504,8 @@ rule RecordInPlaceRestore {
     -- RestoreChain admits a typed database and an optional positive starting marker.
     -- A page's signed entries, continuation and end are checked against that admitted chain start.
     -- An in-place restore records a RestoreLink chaining to the previous restore head so cuts strictly inside (cap, marker) are refused Undone.
+    -- In-place restore requires an empty escrow membership set in the live head annex, including when a parked restore claims its private head by CAS.
+    -- A nonempty set refuses with rtdb/escrow-obligations-unknown before the rewind and preserves the ordered prefix.
     -- A restore of a database of shards names its predecessor by version only once it resolves through the retained restore index to a signed opening at its own home LSN, or is the first mark of a loss successor's birth.
     -- A chain whose oldest entry names a loss successor's first version F′ ends at that successor's signed SucceedsLoss birth, whose frame places its own line at F′ above its log position; no Restored record holds F′, and the incarnation it opened is the birth.
     -- A restore requested by time selects the last surviving version at or before that time.

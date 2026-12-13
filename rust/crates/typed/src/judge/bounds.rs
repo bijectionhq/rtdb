@@ -744,13 +744,13 @@ pub(super) fn require_reservation_fit<V: Predecessor>(
 
 pub(super) fn reservation_end<V: Predecessor>(
     view: &AtCommit<'_, V>, table: &TableName, key: &[u8],
-) -> Result<ReservationEffect, Refusal> {
+) -> Result<(ReservationEffect, Option<BoundKey>), Refusal> {
     let invalid = || Refusal::InvalidMutation { mutation: 1 };
     let defined = view.definition(table)?.ok_or_else(invalid)?;
     if defined.def.valid_time { return Err(invalid()); }
     let address = reservation_address(table, key);
     let Some(row) = view.stored_row(table, key)? else {
-        return Ok(ReservationEffect::End { address, stored: None });
+        return Ok((ReservationEffect::End { address, stored: None }, None));
     };
     view.require_visible(table, &row)?;
     let mut bounds = bound::bounded(&defined.def).filter(|(_, total)| quantity(total, &row) != 0);
@@ -758,9 +758,9 @@ pub(super) fn reservation_end<V: Predecessor>(
     if bounds.next().is_some() { return Err(invalid()); }
     let deadline = row.expires.ok_or_else(invalid)?;
     let created_at = view.view.expiry_version(table, key, view.time)?.system_from;
-    Ok(ReservationEffect::End { address, stored: Some(Reservation {
-        address, created_at, deadline, installation_bound: BoundKey::of(table, index, total, &row).id(),
-    }) })
+    let installation = BoundKey::of(table, index, total, &row);
+    let stored = Reservation { address, created_at, deadline, installation_bound: installation.id() };
+    Ok((ReservationEffect::End { address, stored: Some(stored) }, Some(installation)))
 }
 
 pub(super) fn external<V: Predecessor>(

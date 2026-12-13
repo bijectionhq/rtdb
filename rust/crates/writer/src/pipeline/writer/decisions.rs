@@ -216,6 +216,8 @@ impl Writes<'_> {
         writer.took(stream, grant, &decision)?;
         let mut planned = plan(decision, writer_epoch, stream, writer.pipeline.newest_staged(), family_mask_read)?.holding(admission);
         if let Planned::Append(write) = &mut planned {
+            write.escrow_bounds = writer.pipeline.escrow_bounds_at(write.version)
+                .ok_or_else(|| order_error("The decided append has no escrow decision at its version"))?.clone();
             write.reaction_edits = reaction_edits;
             if reaction_edits {
                 write.reaction_receipts = Some(Arc::clone(writer.pipeline.meta().index()));
@@ -297,8 +299,12 @@ impl Writes<'_> {
                     |pipeline, reads| into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?),
                 ).await?;
                 writer.took(stream, grant, &decision)?;
-                plan(decision, writer_epoch, stream, writer.pipeline.newest_staged(), family_mask_read.clone())
-                    .map(|planned| planned.holding(admission))
+                let mut planned = plan(decision, writer_epoch, stream, writer.pipeline.newest_staged(), family_mask_read.clone())?;
+                if let Planned::Append(write) = &mut planned {
+                    write.escrow_bounds = writer.pipeline.escrow_bounds_at(write.version)
+                        .ok_or_else(|| order_error("The decided append has no escrow decision at its version"))?.clone();
+                }
+                Ok(planned.holding(admission))
             }.await;
             decisions.push(decision);
         }

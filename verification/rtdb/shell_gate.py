@@ -6450,8 +6450,8 @@ class ShellTests(unittest.TestCase):
              "let kernel = Request::Write(Box::new(self.database.with_local_fence_gate(admitted, head)?));",
              "let kernel = Request::Write(Box::new(request.clone()));"),
             ("a grouped witnessed write decides at its witnessed grant's frame",
-             "                writer.took(stream, grant, &decision)?;\n                plan(decision, writer_epoch, stream,",
-             "                plan(decision, writer_epoch, stream,"),
+             "                writer.took(stream, grant, &decision)?;\n                let mut planned = plan(decision, writer_epoch, stream,",
+             "                let mut planned = plan(decision, writer_epoch, stream,"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -19480,8 +19480,8 @@ class ShellTests(unittest.TestCase):
     def test_external_escrow_reservation_orders_and_replays_both_effects(self):
         for law, original, mutants in (
             ("external debit is staged after the common point guard and appended only with the successful primary arm",
-             "(Some((escrow_writes, receipt)), BatchOutcome::Writes { branch: Branch::Primary, writes, .. }) => {",
-             ("(Some((escrow_writes, receipt)), BatchOutcome::Writes { writes, .. }) => {",)),
+             "(Some((escrow_writes, receipt, installation)), BatchOutcome::Writes { branch: Branch::Primary, writes, .. }) => {",
+             ("(Some((escrow_writes, receipt, installation)), BatchOutcome::Writes { writes, .. }) => {",)),
             ("the create-once row spends against its independent installation bound only",
              "contributes |= key == expected && units > 0;",
              ("contributes |= key == expected;", "contributes |= units > 0;")),
@@ -19505,6 +19505,25 @@ class ShellTests(unittest.TestCase):
              ("None, adapter.work.as_ref(),",)),
         ):
             self.check_rejected_replacements("external-escrow-reservation", law, original, mutants)
+
+    def test_p9_escrow_loss_refuses_rewind_of_an_affected_append(self):
+        for law, original, mutant in (
+            ("Issue and both linked movements carry the parent and the ordered installation declaration",
+             "std::iter::once(&parent).chain(batch.escrow_installation())",
+             "std::iter::once(&parent)"),
+            ("the writer awaits one live head CAS for all affected declarations before preparing a send",
+             ".await.map_err(|error| AttemptError::BeforeAppend(rtdb_log::write_anomaly(error)))?;",
+             ".await.ok();"),
+            ("a nonempty live escrow set refuses recovery with its typed error",
+             "if annex.external_escrow_bounds.is_empty() {", "if true {"),
+            ("a loss retry cannot replace a head whose annex was marked after the initial check",
+             "match HeadAnnex::require_escrow_rewind(&current.annex) {",
+             "match HeadAnnex::require_escrow_rewind(&next.annex) {"),
+            ("cold restore checks the exact base before claiming the private register",
+             "HeadAnnex::require_escrow_rewind(&base.annex)?;\n            let staged = PendingRestore",
+             "let staged = PendingRestore"),
+        ):
+            self.check_rejected_replacements("p9-escrow-loss", law, original, (mutant,))
 
     def test_external_escrow_reclaim_binds_the_generation_and_never_credits_twice(self):
         for law, original, mutants in (

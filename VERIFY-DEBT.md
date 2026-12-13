@@ -5777,3 +5777,12 @@ The advisory `dev/lint-vocabulary.sh` remains owed because it invokes Cargo meta
   Run `cargo test --locked -p rtdb-host --features hosted,shard --test placed_typed_reads stamped_placed_publish_and_merged_changes_use_the_selected_owners` for the placed caller.
   The implementation lane ran the cargo-free static checks only.
   The vocabulary advisory and full shell selftest remain owed.
+## P9 escrow loss barrier (p9-loss)
+
+Written and unrun under resume item 31. No Cargo commands were invoked.
+
+- `cargo test --locked -p rtdb-log a_lost_escrow_suffix_cannot_open_a_successor_at_pre_debit_stock`
+- `cargo test --locked -p rtdb-log a_marked_cold_head_refuses_the_private_restore_claim`
+- `cargo test --locked -p rtdb-tx external_redemption_and_installation_fit_share_the_create_once_decision`
+- `cargo test --locked -p rtdb-writer pipelined_redeems_use_the_first_durable_revocation_position`
+- `cargo test --locked -p rtdb-writer first_external_issue_is_refused_before_opening_the_founder`

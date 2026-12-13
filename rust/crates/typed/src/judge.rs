@@ -48,13 +48,23 @@ pub struct PreparedBatch {
     fingerprint: Digest,
     outcome: BatchOutcome,
     reclaimed_bounds: Vec<Write>,
-    escrow: Option<crate::escrow::Receipt>,
+    escrow: Option<AppliedEscrow>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct AppliedEscrow {
+    receipt: crate::escrow::Receipt,
+    installation: Option<crate::bound::BoundKey>,
 }
 
 impl PreparedBatch {
     /// Escrow-only maintenance committed with a capacity refusal.
     pub fn reclaimed_bounds(&self) -> &[Write] { &self.reclaimed_bounds }
-    pub fn escrow(&self) -> Option<crate::escrow::Receipt> { self.escrow }
+    pub fn escrow(&self) -> Option<crate::escrow::Receipt> { self.escrow.as_ref().map(|escrow| escrow.receipt) }
+    /// The bound the applied linked put or delete affected at the ordered predecessor.
+    pub fn escrow_installation(&self) -> Option<&crate::bound::BoundKey> {
+        self.escrow.as_ref()?.installation.as_ref()
+    }
 
     /// Binds the decided batch to its reserved log position without changing the cut its guards observed.
     pub fn at_log_position(mut self, position: Version) -> Option<Self> {
@@ -1708,24 +1718,26 @@ impl SubmitJudge {
         let identity = BatchIdentity { fingerprint: &fingerprint, time, position };
         use crate::escrow::{Order, ReservationEffect};
         let movement = escrow_order.map(|order| {
-            let effect = match &order {
+            let (effect, installation) = match &order {
                 Order::Reservation { movement, table, row, fit } => {
                     let defined = judged.definition(table)?.ok_or_else(|| Refusal::UnknownTable { table: (*table).clone() })?;
                     let row = identity.row(&defined.def, row, 1)?;
-                    bounds::require_reservation_fit(&judged, movement, fit, &defined.def, &row)?
+                    let effect = bounds::require_reservation_fit(&judged, movement, fit, &defined.def, &row)?;
+                    (effect, Some(fit.bound_key()))
                 }
                 Order::Release { table, place, id, .. } => bounds::reservation_end(&judged, table, &row_key(place, id))?,
-                Order::Standalone(_) => ReservationEffect::Standalone,
+                Order::Standalone(_) => (ReservationEffect::Standalone, None),
             };
-            bounds::external(&judged, principal, order.movement(), effect, due)
+            let (writes, receipt) = bounds::external(&judged, principal, order.movement(), effect, due)?;
+            Ok::<_, Refusal>((writes, receipt, installation))
         }).transpose()?;
         let mut reclaims = bounds::Reclaims::default();
         let mut outcome = judge_arm(&judged, submit, branch, writes, ops, identity, &mut reclaims)?;
         require_arm_observations(&judged, head, submit, &outcome)?;
         let escrow = match (movement, &mut outcome) {
-            (Some((escrow_writes, receipt)), BatchOutcome::Writes { branch: Branch::Primary, writes, .. }) => {
+            (Some((escrow_writes, receipt, installation)), BatchOutcome::Writes { branch: Branch::Primary, writes, .. }) => {
                 writes.extend(escrow_writes);
-                Some(receipt)
+                Some(AppliedEscrow { receipt, installation })
             }
             _ => None,
         };

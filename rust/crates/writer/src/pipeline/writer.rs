@@ -2238,6 +2238,7 @@ impl Writes<'_> {
             _admission: None,
             head_removals: Default::default(),
             automatic_expiries: BTreeMap::new(),
+            escrow_bounds: BTreeSet::new(),
             reaction_edits: false,
             reaction_receipts: None,
             armed_expiry_micros: None,
@@ -2367,6 +2368,7 @@ fn plan(
             family_mask_read,
             _admission: None,
             head_removals: Default::default(),
+            escrow_bounds: BTreeSet::new(),
             automatic_expiries: staged.filter(|(staged, _)| *staged == position)
                 .ok_or_else(|| order_error("The decided append has no staged write at its version"))?.1
                 .automatic_expiries().clone(),

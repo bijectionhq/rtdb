@@ -81,7 +81,7 @@ pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, 
         escrow_issuer: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None,
         appended: None,
     };
-    Ok(Decision::Append { position, tx, cut })
+    Ok(Decision::Append { position, tx, cut, escrow_bounds: Default::default() })
 }
 
 /// The receipt of the member's resolution of the same erase, where it committed one: a resolution decides once.

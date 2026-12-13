@@ -1,6 +1,6 @@
 //! The error codes `rtdb-log` raises, each bound to its `Kind` at declaration (Pass N §3.2).
 
-use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, LimitKind, NotFoundKind, RouteRefusal, UnavailableKind};
+use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, LimitKind, NotFoundKind, RouteRefusal, UnavailableKind, UnsupportedKind};
 
 /// The log moved backwards: its head is below what this process applied,
 /// or a position it applied holds a different record. A log never
@@ -15,6 +15,7 @@ pub const DATABASE_ENDED: Code = Code::new("rtdb/database-ended", Kind::NotFound
 pub const DATABASE_EXISTS: Code = Code::new("rtdb/database-exists", Kind::Conflict(ConflictKind::Conflict));
 pub const DEADLINE_OVERFLOW: Code = Code::new("rtdb.clock/deadline-overflow", Kind::Fault(FaultKind::Internal));
 pub const END_MISMATCH: Code = Code::new("rtdb/end-mismatch", Kind::Conflict(ConflictKind::Conflict));
+pub const ESCROW_OBLIGATIONS_UNKNOWN: Code = Code::new("rtdb/escrow-obligations-unknown", Kind::Unsupported(UnsupportedKind::Unsupported));
 /// The code of a head whose fence certificate or root basis does not admit the end and chain it records.
 pub const FENCE_CERTIFICATE: Code = Code::new("rtdb/fence-certificate", Kind::Fault(FaultKind::Internal));
 pub const FORK_DISPOSITION: Code = Code::new("rtdb.multi/fork-disposition", Kind::Conflict(ConflictKind::Conflict));

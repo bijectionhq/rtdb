@@ -50,6 +50,9 @@ A dominating writer may wait up to the number of queued reservations on its foot
 
 Every write reaches the writer's Active Object through one ordered queue, typed submits and serving writes included; each queued write carries its origin, which names the order it is decided under (local, scoped, a grant, or a typed submit's bound epoch) and the reply it owes.
 An unplaced fork child folds inherited escrow blocks through that writer's local order after installation and before starting fence enrollment or completing open.
+For an applied external escrow Issue or linked Redeem or Release, the ordered decision carries the exact parent and any contributing installation bound to append preparation.
+The writer records their declaration identities in the live head annex by one CAS before it sends the affected group.
+The join preserves existing memberships, checks the live writer on every retry, and refuses the append if it cannot confirm coverage.
 The hosted Submit adapter retains the admitted first frame when it classifies a suspended open and orders that same typed transaction with its decoded reservation ticket and yield set.
 A batchable write (no erase, not validation-only) is decided in arrival order on the speculative head, so a later write's guards read an earlier write's staged effects, and the group's decided writes append as one batch.
 `multi/writer/decisions.rs` owns serial and grouped admission and predecessor decisions.

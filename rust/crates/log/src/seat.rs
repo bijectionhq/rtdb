@@ -698,22 +698,23 @@ async fn verify_loss_link(log: &DatabaseLog, lost: DatabaseId, child_basis: &Roo
     }
     let predecessor = log.sibling(lost.uuid());
     let head = match predecessor.head().await {
-        Ok(versioned) => versioned.value,
+        Ok(versioned) => versioned,
         Err(Refusal::NotFound) => return Err(loss_undeclared(log.database())),
         Err(error) => return Err(crate::log_error(error)),
     };
-    predecessor.check_head(&head).map_err(crate::log_error)?;
+    predecessor.check_head(&head.value).map_err(crate::log_error)?;
     let Head::End {
         basis: RootBasis::Lost { durable, .. },
         cause: EndCause::Lost { successor: Some((pool, successor)) },
         ..
-    } = &head
+    } = &head.value
     else {
         return Err(loss_undeclared(log.database()));
     };
     if pool.domain != log.db.pool.domain || *successor != log.db.db || !matches_loss_basis(lost, durable, child_basis) {
         return Err(loss_undeclared(log.database()));
     }
+    crate::head_annex::HeadAnnex::require_escrow_rewind(&head.annex).map_err(crate::log_error)?;
     Ok(())
 }
 
@@ -1479,6 +1480,45 @@ mod tests {
         assert!(writer.holds().await, "the capability stays for the teardown to withdraw");
         let Some(Head::Hot { segment, .. }) = logkeeper_contract::HeadReads::head(&log, old.db()).await.unwrap().map(|head| head.value) else { panic!("still awake") };
         assert_eq!(segment, old.id, "the head is unchanged");
+    }
+
+    #[tokio::test]
+    async fn a_lost_escrow_suffix_cannot_open_a_successor_at_pre_debit_stock() {
+        use bytes::Bytes;
+        use logkeeper_contract::{Ending, LossEvidence, Scope};
+        use std::num::NonZeroU64;
+
+        let (world, handle, writer) = hot_writer().await;
+        let seat = Seat::new(writer, Vec::new(), std::time::Instant::now);
+        let segment = seat.segment();
+        let scope = Scope { cell: segment.db().cell.clone(), pool: segment.db().pool.clone() };
+        let lost = uuid::Uuid::from_u128(segment.db().db.0);
+        let (keys, identities) = {
+            let world = world.lock().unwrap();
+            (world.segment_keys(), world.identities())
+        };
+        let log = DatabaseLog::over(Arc::new(handle), keys, identities, crate::CellLimits::TEST_DEFAULT, &scope, lost);
+        let base = log.observe_head().await.unwrap();
+        let installation = crate::head_annex::EscrowBound::new(b"installation".as_slice().into(), NonZeroU64::MIN).unwrap();
+        log.mark_external_escrow_bounds(base.writer_epoch, segment.id, &[installation].into()).await.unwrap();
+        let marked = log.head().await.unwrap();
+        let debit = seat.append(segment.genesis.base, record(), AppendKind::Other).await.unwrap().end;
+        assert!(debit > marked.value.recorded());
+
+        let child = log.sibling(uuid::Uuid::from_u128(20));
+        let born = child.create(Bytes::from_static(b"pre-debit stock")).await.unwrap();
+        let keepers = segment.genesis.members[..2].iter().map(|member| member.keeper).collect();
+        world.lock().unwrap().lose_quorum(segment.id);
+        let error = log.seal(marked.version, Next::End(Ending::Lost {
+            evidence: LossEvidence { keepers, statement: Bytes::from_static(b"lost acknowledged debit") },
+            durable: None,
+            successor: Some((scope.pool, child.db.db)),
+        })).await.err().expect("marked loss must be refused");
+        assert_eq!(crate::write_error(error).code, crate::errors::ESCROW_OBLIGATIONS_UNKNOWN);
+        assert_eq!(log.head().await.unwrap(), marked);
+        let refused = Seat::seal_hot(&child, born.version, Some(DatabaseId::from(lost))).await.unwrap_err();
+        assert_eq!(refused.code, crate::errors::LOSS_UNDECLARED);
+        assert!(matches!(child.head().await.unwrap().value, Head::Cold(..)));
     }
 
     #[tokio::test]

@@ -2,7 +2,7 @@ use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64};
 
 use bytes::Bytes;
 
-use logkeeper_contract::Lsn;
+use logkeeper_contract::{Lsn, ReadResult, Refusal};
 
 use rtdb_value::{coord::Version, error::{Anomaly, Kind, Result, UnavailableKind}};
 
@@ -97,6 +97,18 @@ pub struct HeadAnnex {
 }
 
 impl HeadAnnex {
+    /// A loss or rewind may discard charges that the live annex says can exist.
+    pub fn require_escrow_rewind(bytes: &[u8]) -> ReadResult<()> {
+        let annex = Self::decode(bytes).ok_or(Refusal::Corrupted)?;
+        if annex.external_escrow_bounds.is_empty() {
+            return Ok(());
+        }
+        Err(Refusal::JudgeRefused {
+            code: crate::errors::ESCROW_OBLIGATIONS_UNKNOWN.name.into(),
+            detail: "Declared loss and in-place restore require reconciliation of marked escrow obligations".into(),
+        })
+    }
+
     /// Installs a verified founder revision, returning whether the stored floor advances.
     pub(crate) fn advance_founder_revision(&mut self, founder: [u8; 16], candidate: FounderRevision) -> Result<bool> {
         if founder == [0; 16] {

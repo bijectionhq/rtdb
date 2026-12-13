@@ -40,6 +40,7 @@ pub struct PreparedAppend {
     /// The owner sections of the record's metadata, as its staged write built them.
     pub(super) sections: super::MetadataSections,
     pub(super) cut: Cut,
+    pub(super) escrow_bounds: BTreeSet<rtdb_log::head_annex::EscrowBound>,
 }
 
 impl PreparedAppend {
@@ -55,6 +56,8 @@ impl PreparedAppend {
     }
     /// The cut the record publishes at.
     pub fn cut(&self) -> Cut { self.cut }
+    /// The live-head memberships this decision requires before its append.
+    pub fn escrow_bounds(&self) -> &BTreeSet<rtdb_log::head_annex::EscrowBound> { &self.escrow_bounds }
 }
 
 /// What [`TransactState::apply_staged`] hands the writer: the reply, and the rows to absorb.
@@ -936,7 +939,7 @@ pub(crate) fn prepare(
     match result? {
         super::decide::Decision::Answer(receipt) => Ok(Resolved::Answered(receipt)),
         super::decide::Decision::NotYet { retry_after } => Ok(Resolved::NotYet { retry_after }),
-        super::decide::Decision::Append { position, mut tx, cut } => {
+        super::decide::Decision::Append { position, mut tx, cut, escrow_bounds } => {
             if tx.adapter_frame.is_none() {
                 let cancelled = super::adapter_resolve::cancelled_deadlines(&view, &tx.row_removals());
                 let misses = reads.misses();
@@ -997,7 +1000,7 @@ pub(crate) fn prepare(
                 tx.appended = Some(sections.clone());
             }
             let record = TransactionRecord::Tx(tx);
-            Ok(Resolved::Decided(PreparedAppend { position, record, meta, sections, cut }, write))
+            Ok(Resolved::Decided(PreparedAppend { position, record, meta, sections, cut, escrow_bounds }, write))
         }
     }
 }

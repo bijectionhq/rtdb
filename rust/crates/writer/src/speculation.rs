@@ -132,6 +132,7 @@ struct InFlight {
     write: Arc<StagedWrite>,
     meta: Arc<DbHead>,
     cut: Cut,
+    escrow_bounds: BTreeSet<rtdb_log::head_annex::EscrowBound>,
 }
 
 /// The writer actor's transient speculative head over the durable [`TransactState`].
@@ -360,6 +361,11 @@ impl SpeculativeHead {
         self.staged.back().map(|(position, write)| (*position, write.as_ref()))
     }
 
+    pub(crate) fn escrow_bounds_at(&self, position: Version) -> Option<&BTreeSet<rtdb_log::head_annex::EscrowBound>> {
+        self.in_flight.back().filter(|entry| entry.position == position.0)
+            .map(|entry| &entry.escrow_bounds)
+    }
+
     /// The head a decision of `request` reads at.
     pub fn read_head(&self, request: &GuardedWrite) -> Result<HeadState> {
         if request.validates_only() { self.durable_read() } else { self.speculative() }
@@ -539,6 +545,7 @@ impl SpeculativeHead {
         let cut = prepared.cut();
         let meta = Arc::clone(prepared.meta());
         let footprint = ReadFootprint::of(cut.basis.position(), &write)?;
+        let escrow_bounds = prepared.escrow_bounds().clone();
         let TransactionRecord::Tx(tx) = prepared.into_record();
         self.push_staged(cut.basis.position(), Arc::clone(&write), Arc::clone(&meta), cut);
         let bytes = write.retained_batch_bytes();
@@ -549,7 +556,7 @@ impl SpeculativeHead {
             self.written_bytes -= removed.bytes;
         }
         self.deciding.insert(identity.clone(), position);
-        self.in_flight.push_back(InFlight { position, key: identity, tx, write, meta, cut });
+        self.in_flight.push_back(InFlight { position, key: identity, tx, write, meta, cut, escrow_bounds });
         Ok(Decision::Append { position, entry })
     }
 

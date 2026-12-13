@@ -18,7 +18,10 @@ pub(crate) enum Decision {
     /// Non-terminal refusal when `witnessed_lo < not_before`: writes nothing and receipts nothing.
     NotYet { retry_after: std::time::Duration },
     /// `cut` is where the record publishes: its own position.
-    Append { position: u64, tx: ResolvedTransact, cut: Cut },
+    Append {
+        position: u64, tx: ResolvedTransact, cut: Cut,
+        escrow_bounds: BTreeSet<rtdb_log::head_annex::EscrowBound>,
+    },
 }
 
 pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_retention: std::time::Duration) -> Result<Decision> {
@@ -123,7 +126,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
         fingerprint, receipt, metadata, effects, receipt_namespace, admitted_at: now, commit_ts,
         request: Some(canonical_request), adapter_frame: None, escrow_issuer: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
-    Ok(Decision::Append { position, tx, cut })
+    Ok(Decision::Append { position, tx, cut, escrow_bounds: Default::default() })
 }
 
 pub(super) struct OpsDecisionInput<'a> {

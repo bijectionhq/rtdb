@@ -759,6 +759,9 @@ rule ClearQuarantineRollsDirectlyWithoutWriter {
 
 rule DeclareLostWaitsQuietWindowAndCleansUpOnNotLost {
     -- DeclareLost verifies confirmed operator termination evidence and waits out the non-zero quiet window derived from the keepers' required limits before birthing the successor and sealing End.Lost.
+    -- A nonempty escrow membership set in the live head annex refuses DeclaredLoss with rtdb/escrow-obligations-unknown before preparing a successor.
+    -- The End CAS rechecks the exact head annex it replaces, including on an annex-only retry.
+    -- A successor may seat only from an authenticated End.Lost whose annex has an empty escrow membership set.
     -- The lost database's due report uses EndDisposition.moved so declared loss does not arm disposal on the lost database.
     -- If a quorum answers the fence (NOT_LOST), the prepared unbound successor is ended and disposed cleanly.
     when: LossDeclared(db)

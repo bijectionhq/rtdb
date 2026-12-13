@@ -1,0 +1,60 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/log/src/head_annex.rs"],
+      "require": {
+        "a nonempty live escrow set refuses recovery with its typed error": "pub fn require_escrow_rewind\\(bytes: &\\[u8\\]\\) -> ReadResult<\\(\\)> \\{\\s*let annex = Self::decode\\(bytes\\).ok_or\\(Refusal::Corrupted\\)\\?;\\s*if annex.external_escrow_bounds.is_empty\\(\\) \\{\\s*return Ok\\(\\(\\)\\);\\s*\\}\\s*Err\\(Refusal::JudgeRefused \\{\\s*code: crate::errors::ESCROW_OBLIGATIONS_UNKNOWN.name.into\\(\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/typed/src/judge.rs"],
+      "require": {
+        "only applied primary effects carry the linked installation bound": "require_reservation_fit\\(&judged, movement, fit, &defined.def, &row\\)\\?;\\s*\\(effect, Some\\(fit.bound_key\\(\\)\\)\\)[\\s\\S]*?Order::Release \\{ table, place, id, \\.\\. \\} => bounds::reservation_end[\\s\\S]*?\\(Some\\(\\(escrow_writes, receipt, installation\\)\\), BatchOutcome::Writes \\{ branch: Branch::Primary, writes, \\.\\. \\}\\) => \\{\\s*writes.extend\\(escrow_writes\\);\\s*Some\\(AppliedEscrow \\{ receipt, installation \\}\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve/judgment.rs"],
+      "require": {
+        "Issue and both linked movements carry the parent and the ordered installation declaration": "\\(Some\\(Receipt::Issued \\{ \\.\\. \\}\\), Some\\(Order::Standalone\\(movement\\)\\)\\)\\s*\\| \\(Some\\(Receipt::Redeemed \\{ \\.\\. \\}\\), Some\\(Order::Reservation \\{ movement, \\.\\. \\}\\)\\)\\s*\\| \\(Some\\(Receipt::Released \\{ \\.\\. \\}\\), Some\\(Order::Release \\{ movement, \\.\\. \\}\\)\\) => \\{\\s*let parent = movement.bound.bound_key\\(\\);\\s*std::iter::once\\(&parent\\).chain\\(batch.escrow_installation\\(\\)\\).map\\(\\|key\\| \\{\\s*let declaration = predecessor.table\\(&key.table.table_ref\\(\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/writer/src/pipeline/writer/append.rs"],
+      "require": {
+        "the writer awaits one live head CAS for all affected declarations before preparing a send": "let escrow_bounds: BTreeSet<_> = writes.iter\\(\\).flat_map\\(\\|write\\| write.escrow_bounds.iter\\(\\).cloned\\(\\)\\).collect\\(\\);\\s*if !escrow_bounds.is_empty\\(\\) \\{[\\s\\S]*?seat.log.mark_external_escrow_bounds\\(self.writer_epoch.epoch.0, seat.segment\\(\\).id, &escrow_bounds\\)\\s*\\.await.map_err\\(\\|error\\| AttemptError::BeforeAppend\\(rtdb_log::write_anomaly\\(error\\)\\)\\)\\?;\\s*\\}[\\s\\S]*?Ok\\(Prepared \\{"
+      }
+    },
+    {
+      "paths": ["rust/crates/log/src/database_scope.rs"],
+      "require": {
+        "marker retries verify live authority and all memberships": "pub async fn mark_external_escrow_bounds\\([\\s\\S]*?for _ in 0\\.\\.8 \\{\\s*let observed = self.observe_head\\(\\).await\\?;\\s*if \\(self.scoped_heads.is_some\\(\\) && observed.writer_epoch != writer_epoch\\)\\s*\\|\\| !matches!\\(&observed.head.value, Head::Hot \\{ segment: live, \\.\\. \\} if \\*live == segment\\)[\\s\\S]*?annex.external_escrow_bounds.is_superset\\(bounds\\)[\\s\\S]*?annex.external_escrow_bounds.extend\\(bounds.iter\\(\\).cloned\\(\\)\\);[\\s\\S]*?self.heads.set_annex\\(&self.db, observed.head.version, encoded\\).await[\\s\\S]*?kept.annex[\\s\\S]*?annex.external_escrow_bounds.is_superset\\(bounds\\)",
+        "each outward loss seal attempt checks its own observed annex": "for _ in 0\\.\\.MAX_ANNEX_RETRY \\{\\s*if matches!\\(&next, Next::End\\(Ending::Lost \\{ \\.\\. \\}\\)\\) \\{\\s*crate::head_annex::HeadAnnex::require_escrow_rewind\\(&observed.head.annex\\)\\?;\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/log/src/scoped_head.rs"],
+      "require": {
+        "a loss retry cannot replace a head whose annex was marked after the initial check": "if matches!\\(&next.head, Head::End \\{ cause: logkeeper_contract::EndCause::Lost \\{ \\.\\. \\}, \\.\\. \\}\\) \\{\\s*let \\(current, \\.\\.\\) = before.as_ref\\(\\).ok_or_else\\(malformed\\)\\?;\\s*//[^\\n]*\\n\\s*match HeadAnnex::require_escrow_rewind\\(&current.annex\\) \\{\\s*Ok\\(\\(\\)\\) => \\{\\}\\s*Err\\(Refusal::JudgeRefused \\{ code, detail \\}\\) => return Err\\(RegisterError::Refused \\{ code, detail \\}\\)",
+        "cold restore checks the exact base before claiming the private register": "HeadAnnex::require_escrow_rewind\\(&base.annex\\)\\?;\\s*let staged = PendingRestore \\{ retry, predecessor_epoch, base: &bytes, working: &bytes \\}.encode\\(\\).map_err\\(read_error\\)\\?;\\s*match self.write_head\\(&key, staged, Condition::Matches\\(tag\\)\\).await"
+      }
+    },
+    {
+      "paths": ["rust/crates/writer/src/pipeline/erasure/hold.rs"],
+      "require": {
+        "awake rewind preflight checks the live head under the writer turn": "pub async fn take_restore_hold_party\\(&self\\) -> Result<RestoreHoldParty> \\{\\s*if let Some\\(seat\\) = self.db_log.seat\\(\\) \\{\\s*seat.log.require_escrow_rewind\\(\\).await\\?;"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/lifecycle/seats.rs"],
+      "require": {
+        "loss successor preparation first checks the predecessor's live annex": "async fn loss_successor_root\\([\\s\\S]*?self.require_escrow_rewind\\(lost\\).await\\?;\\s*let \\(durable, _\\) = self.durable\\(lost\\).await\\?"
+      }
+    },
+    {
+      "paths": ["rust/crates/log/src/seat.rs"],
+      "require": {
+        "a successor verifies the predecessor's non-rewound annex even when the birth predates escrow": "!matches_loss_basis\\(lost, durable, child_basis\\) \\{\\s*return Err\\(loss_undeclared\\(log.database\\(\\)\\)\\);\\s*\\}\\s*crate::head_annex::HeadAnnex::require_escrow_rewind\\(&head.annex\\).map_err\\(crate::log_error\\)\\?;"
+      }
+    }
+  ]
+}

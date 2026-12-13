@@ -259,6 +259,10 @@ impl Seats {
 
     fn log(&self, db: Db) -> DatabaseLog { self.own.database(db.0) }
 
+    pub(super) async fn require_escrow_rewind(&self, db: Db) -> Result<()> {
+        self.log(db).require_escrow_rewind().await
+    }
+
     /// `db`'s checked head and writer epoch, or `None` before its birth.
     pub async fn observe(&self, db: Db) -> Result<Option<HeadObservation>> {
         let log = self.log(db);
@@ -660,6 +664,7 @@ impl Seats {
 
     pub(super) async fn restore_frontier(&self, db: Db, expected: HeadVersion) -> Result<(Version, WriterEpoch)> {
         let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        rtdb_log::head_annex::HeadAnnex::require_escrow_rewind(&observed.head.annex).map_err(log_error)?;
         if observed.head.version != expected {
             return Err(head_moved(db, "the restore's recorded head changed"));
         }
@@ -1121,6 +1126,7 @@ impl Seats {
             Loss::SealedOnward => return Err(decide::not_lost(&name, db)),
             Loss::Refused(refused) => return Err(refused),
         }
+        rtdb_log::head_annex::HeadAnnex::require_escrow_rewind(&current.head.annex).map_err(log_error)?;
         if current.head.version.0 != version {
             return Err(head_moved(db, format!("expected version {version}, found {}", current.head.version.0)));
         }
@@ -1135,6 +1141,11 @@ impl Seats {
             },
         };
         let sealed = self.seal_end(db, current.head.version, decide::lost(evidence, Some(continued))).await?;
+        if let Err(Refusal::JudgeRefused { code, detail }) = &sealed
+            && code == rtdb_log::errors::ESCROW_OBLIGATIONS_UNKNOWN.name
+        {
+            return Err(Anomaly::from_code(rtdb_log::errors::ESCROW_OBLIGATIONS_UNKNOWN, detail.clone()));
+        }
         self.release(db).await;
         match sealed {
             Ok(head) => Ok(SealOutcome::Sealed { version: head.version.0, lsn: head.value.recorded().0, writer_epoch: current.writer_epoch }),
@@ -1410,6 +1421,7 @@ impl Seats {
     async fn loss_successor_root(
         &self, lost: Db, successor: Db, custody_edep: Option<u64>,
     ) -> Result<(Bytes, RootBasis, Option<rtdb_writer::plane::SuccessorSources>)> {
+        self.require_escrow_rewind(lost).await?;
         let (durable, _) = self.durable(lost).await?
             .ok_or_else(|| Anomaly::from_code(crate::errors::LOSS_DURABLE_PENDING, format!("{lost} has no durable point a successor can continue; retry")))?;
         let lost_log = self.own.database(lost.0);
@@ -1485,6 +1497,7 @@ impl Seats {
         if !serving.writer().is_sharded() {
             return Ok(None);
         }
+        self.require_escrow_rewind(db).await?;
         let restored = serving.writer().restore_shards_to(version, retry_digest, custody_edep).await?;
         let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
         Ok(Some((observed.writer_epoch, restored)))

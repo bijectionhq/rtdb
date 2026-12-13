@@ -1928,10 +1928,12 @@ async fn a_later_typed_submit_in_a_group_is_judged_after_the_earlier_one_it_conf
 #[tokio::test]
 async fn pipelined_redeems_use_the_first_durable_revocation_position() {
     use std::{collections::BTreeSet, num::NonZeroU64};
+    use rtdb_log::head_annex::{EscrowBound, HeadAnnex};
     use rtdb_typed::{
-        escrow::{AccountId, Action, Movement, Receipt as EscrowReceipt, Request},
+        escrow::{AccountId, Action, Movement, Receipt as EscrowReceipt, Request, reservation_address},
         fence::{FenceClaim, FenceId, FenceIssuer, FenceKey, FenceLineage, FenceNamespace, FenceValue, FenceWrite, LineageStamp},
-        model::{IndexDef, IndexKind, TotalBound},
+        filter::{Column, Compare, Filter},
+        model::{IndexDef, IndexKind, TableName, TotalBound, Value as TypedValue},
     };
     use rtdb_tx::founder_authority::{FounderAuthority, FounderOpening};
     use rtdb_value::{
@@ -1985,12 +1987,18 @@ async fn pipelined_redeems_use_the_first_durable_revocation_position() {
     writer.options.principal_revocations = Some(control);
     writer.writes().admit_revocation_schemas(authority).await.unwrap();
 
-    let mut definition = adapter_definition();
-    definition.indexes.push(IndexDef { name: "cap".into(), kind: IndexKind::Total {
+    let total = |max| IndexDef { name: "cap".into(), kind: IndexKind::Total {
         group_by: Vec::new(), sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(),
-        bound: Some(TotalBound::new(String::new(), 8, Vec::new())),
-    } });
-    let declared = submission(&cell, &writer, 1, vec![], vec![adapter::Mutation::Define(definition)]);
+        bound: Some(TotalBound::new(String::new(), max, Vec::new())),
+    } };
+    let mut definition = adapter_definition();
+    definition.indexes.push(total(8));
+    let mut installation = adapter_definition();
+    installation.table = TableName::new("app", "installation").unwrap();
+    installation.expires = true;
+    installation.indexes.push(total(1));
+    let installation_bound = adapter::BoundGroup { table: installation.table.clone(), index: "cap".into(), scope: Vec::new() };
+    let declared = submission(&cell, &writer, 1, vec![], vec![adapter::Mutation::Define(definition), adapter::Mutation::Define(installation)]);
     assert!(matches!(submit(&mut writer, epoch, declared).await.adapter, Some(Evidence::Applied { .. })));
 
     let key = FenceKey { lineage, slot: 1 };
@@ -2049,9 +2057,40 @@ async fn pipelined_redeems_use_the_first_durable_revocation_position() {
         table: rtdb_typed::bound::bounds_table().table.table_ref(), rows: vec![row], if_absent: false,
     });
     assert_eq!(writer.apply_transaction(&seed).await.unwrap().outcome, Outcome::Then);
+    writer.flush_writer().flush().await.unwrap();
+    let before_link = writer.head().cut();
 
-    let mut queued = Vec::new();
-    for retry in 5..=7 {
+    let installation_put = |id: &[u8]| {
+        let adapter::Mutation::Put { mut row, .. } = put_value(id, b"effect") else { unreachable!() };
+        row.bound_debits = adapter::BoundDebits::new(vec![adapter::BoundDebit {
+            group: installation_bound.clone(), disposition: adapter::BoundDisposition::Refuse,
+        }]).unwrap();
+        adapter::Mutation::Put { table: installation_bound.table.clone(), row }
+    };
+    let linked = b"linked";
+    let reservation = reservation_address(&installation_bound.table, &adapter_key(linked));
+    let adapter::Mutation::Put { table, mut row } = installation_put(linked) else { unreachable!() };
+    row.expires = Some(adapter::Instant::At(before_link.system_time.0 + 1_000_000));
+    let mut absent = at_place(Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: TypedValue::Id(linked.to_vec()) }));
+    absent.table = table.clone();
+    let mut linked_submit = submission(&cell, &writer, 5, vec![Guard::Absent { predicate: absent }], vec![
+        adapter::Mutation::ExternalEscrow(Movement {
+            request: Request { action: Action::Redeem { reservation, units: 2, fence }, ..movement.request },
+            ..movement
+        }),
+        adapter::Mutation::Put { table, row },
+    ]);
+    linked_submit.alternative = Some(adapter::Alternative {
+        condition: adapter::Condition::AdmittedBoundFit(adapter::AdmittedBoundFit::new(vec![installation_bound.clone()]).unwrap()),
+        on_false: Vec::new(),
+    });
+    let linked_request = GuardedWrite::adapter_admitted(holder, linked_submit,
+        DecisionVisibility::unrestricted().with_bound_authority(BoundAuthority::EscrowHold))
+        .with_fence_premises(premises.clone()).unwrap();
+
+    let reads = writer.writes().prefetch_at_snapshot(&linked_request, &claims).await.unwrap();
+    let mut queued = vec![(linked_request, reads)];
+    for retry in 6..=7 {
         let request = escrow(&writer, holder, retry, BoundAuthority::EscrowHold,
             Action::Redeem { reservation: [retry; 32], units: 2, fence });
         let reads = writer.writes().prefetch_at_snapshot(&request, &claims).await.unwrap();
@@ -2064,6 +2103,15 @@ async fn pipelined_redeems_use_the_first_durable_revocation_position() {
     let (_, committed) = writer.writes().commit_one(authority, write).await.unwrap();
     let [accepted] = committed.as_slice() else { panic!("one Redeem receipt") };
     assert!(matches!(accepted.adapter, Some(Evidence::Applied { escrow: Some(EscrowReceipt::Redeemed { units: 2, .. }), .. })));
+    let head = cell.logs.head(DATABASE).await.unwrap();
+    let membership = |group: &adapter::BoundGroup| {
+        let generation = writer.head().meta.table(&group.table.table_ref()).unwrap().generation;
+        EscrowBound::new(group.bound_key().canonical_bytes().into_boxed_slice(), NonZeroU64::new(generation + 1).unwrap()).unwrap()
+    };
+    assert_eq!(HeadAnnex::decode(&head.annex).unwrap().external_escrow_bounds, [membership(&bound), membership(&installation_bound)].into());
+    let refusal = writer.forks().restore_to(before_link.system_time, None).await.unwrap_err();
+    assert_eq!(refusal.code, rtdb_log::errors::ESCROW_OBLIGATIONS_UNKNOWN);
+    assert_eq!(cell.logs.head(DATABASE).await.unwrap(), head);
 
     let row = TerminalPrincipalRevocation::new("cell".into(), holder, Uuid::from_u128(42)).unwrap();
     let mut observed = PrincipalRevocations::empty("cell".into());
@@ -2097,6 +2145,10 @@ async fn pipelined_redeems_use_the_first_durable_revocation_position() {
     assert_eq!(retried.basis.version(), refused_at);
     assert_eq!(retried.adapter, refused.adapter);
     assert_eq!(writer.state().head.0, refused_at.0);
+
+    let native = submission(&cell, &writer, 10, vec![], vec![installation_put(b"excess")]);
+    let refused = submit(&mut writer, epoch, native).await;
+    assert!(matches!(refused.adapter, Some(Evidence::Refused(cause)) if cause.bound_denial().is_some()));
 
     writer.flush_writer().park().await.unwrap();
     let reopened = cell.reader(DATABASE).await;

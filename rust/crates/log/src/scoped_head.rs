@@ -680,6 +680,7 @@ impl ScopedHeadRegisters {
                 let base = pending.base(db).ok_or(Refusal::Corrupted)?;
                 let (working, _, _, _, _) = decode(pending.working).ok_or(Refusal::Corrupted)?;
                 if working.db != *db { return Err(Refusal::Corrupted); }
+                HeadAnnex::require_escrow_rewind(&base.annex)?;
                 return Ok((base.into(), working.into()));
             }
             let (base, epoch, _, _, last_seal) = decode(&bytes).ok_or(Refusal::Corrupted)?;
@@ -687,6 +688,7 @@ impl ScopedHeadRegisters {
             if epoch != predecessor_epoch || !(last_seal..=base.version).contains(&expected) || !matches!(base.head, Head::Cold(..)) {
                 return Err(Refusal::HeadMoved { current: Box::new(base.into()) });
             }
+            HeadAnnex::require_escrow_rewind(&base.annex)?;
             let staged = PendingRestore { retry, predecessor_epoch, base: &bytes, working: &bytes }.encode().map_err(read_error)?;
             match self.write_head(&key, staged, Condition::Matches(tag)).await {
                 Ok(_) => return Ok((base.clone().into(), base.into())),
@@ -1295,6 +1297,15 @@ impl Objects for ScopedHeadRegisters {
                 }
                 Ok((head, epoch, cut, last_seal))
             }).transpose()?;
+            if matches!(&next.head, Head::End { cause: logkeeper_contract::EndCause::Lost { .. }, .. }) {
+                let (current, ..) = before.as_ref().ok_or_else(malformed)?;
+                // Logkeeper may retry an End over a newer annex after losing its first CAS.
+                match HeadAnnex::require_escrow_rewind(&current.annex) {
+                    Ok(()) => {}
+                    Err(Refusal::JudgeRefused { code, detail }) => return Err(RegisterError::Refused { code, detail }),
+                    Err(_) => return Err(malformed()),
+                }
+            }
             let mut birth = if let Some(prior) = prior.as_deref() {
                 let working = PendingRestore::decode(prior).map_or(prior, |pending| pending.working);
                 split_birth(working).ok_or_else(malformed)?.0
@@ -1626,6 +1637,28 @@ mod tests {
         let bytes = Bytes::from(record.bytes());
         store.put_if(&head_key(&db), bytes, Condition::Absent).await.unwrap();
         assert_eq!(registers.read(&db, None).await, Err(Refusal::Corrupted));
+    }
+
+    #[tokio::test]
+    async fn a_marked_cold_head_refuses_the_private_restore_claim() {
+        use crate::head_annex::EscrowBound;
+        use std::num::NonZeroU64;
+
+        let store = Arc::new(MemoryRegisters::new());
+        let registers = ScopedHeadRegisters::new(store.clone());
+        let db = DbRef { cell: CellId::new("c").unwrap(), pool: logkeeper_testkit::test_pool("p"), db: DbId(1) };
+        let installation = EscrowBound::new(b"installation".as_slice().into(), NonZeroU64::MIN).unwrap();
+        let annex = HeadAnnex { external_escrow_bounds: [installation].into(), ..HeadAnnex::default() }.encode();
+        let record = HeadRecord {
+            db: db.clone(), feed_key: logkeeper_contract::FeedKey::for_database(db.db), version: HeadVersion(1), nonce: 0, annex,
+            head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
+        };
+        store.put_if(&head_key(&db), encode(1, RecordedCut::default(), &record.bytes()), Condition::Absent).await.unwrap();
+
+        let error = registers.begin_restore(&db, record.version, [9; 32], 1).await.unwrap_err();
+        assert_eq!(crate::log_anomaly(error).code, crate::errors::ESCROW_OBLIGATIONS_UNKNOWN);
+        assert_eq!(registers.read(&db, None).await.unwrap().head, record.into());
+        assert!(registers.pending_restore(&db).await.unwrap().is_none());
     }
 
     #[tokio::test]

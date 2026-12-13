@@ -311,6 +311,7 @@ impl Forks<'_> {
                 }
             }
         };
+        rtdb_log::head_annex::HeadAnnex::require_escrow_rewind(&base.annex).map_err(log_anomaly)?;
         if working.version > base.version && matches!(working.value, Head::Cold(..)) {
             if let Some(recorded) = &saved_head {
                 self.expose_stamped_head(log, &working, recorded).await?;

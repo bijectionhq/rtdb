@@ -749,6 +749,7 @@ fn external_redemption_and_installation_fit_share_the_create_once_decision() {
     let reservation = reservation_address(&seats(), &rtdb_value::place::row_key(b"home", b"attempt"));
     for (max, expected, booked) in [(1, Branch::Primary, true), (0, Branch::Alternative, false)] {
         let Resolution::Append(batch) = judge(&setup(max), &request).unwrap() else { panic!("recorded decision") };
+        assert_eq!(batch.escrow_installation().cloned(), booked.then(|| installation.bound_key()));
         let frame = crate::adapter::SubmitFrame::from_batch(batch.at_log_position(rtdb_value::coord::Version(9)).unwrap());
         let frame = crate::adapter::SubmitFrame::decode(&frame.encode().unwrap()).unwrap();
         let BatchOutcome::Writes { branch, writes, fit_denials, .. } = frame.outcome() else { panic!("writes") };
@@ -777,6 +778,7 @@ fn external_redemption_and_installation_fit_share_the_create_once_decision() {
     assert_eq!(judge(&held, &submit(vec![release.clone()])), Err(Refusal::ExternalEscrow(rtdb_typed::escrow::Refusal::Invalid)));
     let end = submit(vec![release, delete_seat(b"attempt")]);
     let Resolution::Append(batch) = judge(&held, &end).unwrap() else { panic!("ordered release") };
+    assert_eq!(batch.escrow_installation(), Some(&installation.bound_key()));
     assert_eq!(batch.escrow(), Some(Receipt::Released { reservation, returned: 2 }));
     assert!(matches!(batch.outcome(), BatchOutcome::Writes { writes, .. } if writes.iter()
         .any(|write| matches!(write, Write::Delete { table, .. } if *table == seats()))));

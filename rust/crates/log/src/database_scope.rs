@@ -4,9 +4,9 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use logkeeper_contract::{
-    BatchSeal, Birth, Checkpoint, CheckpointEvidence, Clock, ColdImage, Cut, DbRef, Digest32, EndCause, FeedKey,
+    BatchSeal, Birth, Checkpoint, CheckpointEvidence, Clock, ColdImage, Cut, DbRef, Digest32, EndCause, Ending, FeedKey,
     FenceCertificate, Head, HeadReads, HeadVersion, Heads, IdentityVerifier, Lsn, Maintenance, Next, ReadResult, Refusal,
-    RootBasis, Scope, Sealed, SegmentGenesis, SegmentKeys, SegmentReads, SegmentRef, Versioned, WriteError, WriteResult, fork_chain,
+    RootBasis, Scope, Sealed, SegmentGenesis, SegmentId, SegmentKeys, SegmentReads, SegmentRef, Versioned, WriteError, WriteResult, fork_chain,
 };
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::coord::Version;
@@ -273,11 +273,14 @@ impl DatabaseLog {
         &self, version: HeadVersion, next: Next, cut: Option<RecordedCut>, row_deadlines: Option<RowDeadlineRoots>,
     ) -> WriteResult<Sealed> {
         let mut observed = self.observe_head().await?;
-        if version < observed.last_seal || version > observed.head.version {
-            return Err(Refusal::HeadMoved { current: Box::new(observed.head) }.into());
-        }
         const MAX_ANNEX_RETRY: usize = 16;
         for _ in 0..MAX_ANNEX_RETRY {
+            if matches!(&next, Next::End(Ending::Lost { .. })) {
+                crate::head_annex::HeadAnnex::require_escrow_rewind(&observed.head.annex)?;
+            }
+            if version < observed.last_seal || version > observed.head.version {
+                return Err(Refusal::HeadMoved { current: Box::new(observed.head) }.into());
+            }
             let expected = observed.head.version;
             let _restore = self.scope_restore_register();
             let _row_deadlines = row_deadlines.zip(self.scoped_heads.as_ref())
@@ -318,6 +321,12 @@ impl DatabaseLog {
         Ok(crate::head_annex::HeadAnnex::decode(&observed.annex).ok_or(Refusal::Corrupted)?.control)
     }
 
+    /// Preflights a recovery operation against the current head even if its data cut predates escrow.
+    pub async fn require_escrow_rewind(&self) -> Result<()> {
+        let observed = self.observe_head().await.map_err(crate::log_anomaly)?;
+        crate::head_annex::HeadAnnex::require_escrow_rewind(&observed.head.annex).map_err(crate::log_anomaly)
+    }
+
     /// Marks a namespace in its ledger's head before appending its first lineage stamp.
     pub async fn mark_lineage_stamp(&self, writer_epoch: u64, namespace: Digest32) -> WriteResult<()> {
         for _ in 0..8 {
@@ -352,12 +361,14 @@ impl DatabaseLog {
 
     /// Checks or records every affected declaration under the caller's live writer epoch before its first affected append.
     pub async fn mark_external_escrow_bounds(
-        &self, writer_epoch: u64, bounds: &std::collections::BTreeSet<crate::head_annex::EscrowBound>,
+        &self, writer_epoch: u64, segment: SegmentId, bounds: &std::collections::BTreeSet<crate::head_annex::EscrowBound>,
     ) -> WriteResult<()> {
         if bounds.is_empty() { return Ok(()); }
         for _ in 0..8 {
             let observed = self.observe_head().await?;
-            if observed.writer_epoch != writer_epoch || !matches!(&observed.head.value, Head::Hot { .. }) {
+            if (self.scoped_heads.is_some() && observed.writer_epoch != writer_epoch)
+                || !matches!(&observed.head.value, Head::Hot { segment: live, .. } if *live == segment)
+            {
                 return Err(Refusal::HeadMoved { current: Box::new(observed.head) }.into());
             }
             let mut annex = crate::head_annex::HeadAnnex::decode(&observed.head.annex).ok_or(Refusal::Corrupted)?;

@@ -13,7 +13,7 @@
         "rust/crates/cell/src/lifecycle/node_heads.rs"
       ],
       "require": {
-        "a loss waits out its quiet window on the monotonic clock": "async\\s+fn\\s+await_quiet\\(&self,\\s*_db:\\s*Db\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*let\\s+quiet\\s*=\\s*self\\.heads\\.quiet_window\\(\\)\\?;\\s*self\\.monotonic\\.sleep\\(quiet\\.duration\\(\\)\\)\\.await;\\s*Ok\\(\\(\\)\\)\\s*\\}"
+        "a loss waits out its quiet window on the monotonic clock": "async\\s+fn\\s+await_quiet\\(&self,\\s*db:\\s*Db\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*self\\.seats\\.require_escrow_rewind\\(db\\)\\.await\\?;\\s*let\\s+quiet\\s*=\\s*self\\.heads\\.quiet_window\\(\\)\\?;\\s*self\\.monotonic\\.sleep\\(quiet\\.duration\\(\\)\\)\\.await;\\s*Ok\\(\\(\\)\\)\\s*\\}"
       }
     },
     {

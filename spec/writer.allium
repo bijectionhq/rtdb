@@ -26,6 +26,10 @@
 -- The namespace is invariant across verbs and travels with comparisons, in-flight joins, fresh decisions, folded receipts and ordinary or anchored status.
 -- Native receipt lookup uses only that admitted namespace, including when a legacy unnamespaced row has the same raw key.
 -- The writer refuses a fresh escrow Issue before opening founder authority while escrow activation is incomplete.
+-- Before an applied Issue or linked Redeem or Release appends, the writer records the external parent and any linked row's contributing installation bound together in the live head annex.
+-- Each membership uses the exact bound key and the table declaration generation at the ordered predecessor.
+-- The live writer's annex CAS adds every missing membership for the decision, and an append requires a confirmed CAS or a live head already containing them.
+-- Membership survives an interrupted append, a refund, release, failover, park and pool move.
 -- An erasure receipt still waits for home to settle the erase ledger before it is returned at ingress.
 -- A cold park archives Exact evidence through the proposed cut while the seated segment is still readable.
 -- The park invalidates the segment lease before asking the keepers to fence and returns a parked root only if the fence recovers the archived end.
