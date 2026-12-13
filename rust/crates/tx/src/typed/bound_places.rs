@@ -197,11 +197,10 @@ mod tests {
 
     /// Shards 3 and 5 placed, each on its own range.
     fn placed() -> ShardPlacement {
-        use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+        use rtdb_format::log_record::shard::{PlaceRange};
         [(3u32, 0x40u8), (5, 0x80)].into_iter().enumerate().fold(ShardPlacement::default(), |placement, (n, (shard, start))| {
             let place = PlaceRange::Prefixes { start: [start, 0, 0, 0], end: Some([start + 0x20, 0, 0, 0]) };
-            let record = ShardRecord::Place { places: vec![place], shard: ShardId(shard), epoch: 1, seat: None };
-            placement.fold_record(&record, 1 + n as u64).expect("a Place folds")
+            placement.with_transfer(&[place], ShardId(shard), 1, None, 1 + n as u64).expect("a Place folds")
         })
     }
 
@@ -215,15 +214,12 @@ mod tests {
 
     #[test]
     fn a_block_lies_at_the_shard_its_key_names_and_a_borrow_follows_the_parents_cell() {
-        use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+        use rtdb_format::log_record::shard::{PlaceRange};
         let before = head(placed());
         let own_block = put(&bound_blocks_table(), key().block_key(3));
         let parent = put(&bounds_table(), key().parent_key());
         let Some(Cell::At(cell)) = parent_cell(&before, &parent) else { panic!("a bound parent has a key cell") };
-        let placement = before.meta.shard_placement().fold_record(&ShardRecord::Place {
-            places: vec![PlaceRange::Cells { start: cell.to_be_bytes(), end: cell.checked_add(1).map(u64::to_be_bytes) }],
-            shard: ShardId(6), epoch: 1, seat: None,
-        }, 3).unwrap();
+        let placement = before.meta.shard_placement().with_transfer(&[PlaceRange::Cells { start: cell.to_be_bytes(), end: cell.checked_add(1).map(u64::to_be_bytes) }], ShardId(6), 1, None, 3).unwrap();
         let after = head(placement);
         assert_eq!(block_shard(&own_block), Some(ShardId(3)));
         assert!(bound_shards(std::slice::from_ref(&own_block), &after, ShardId(3)).is_empty());

@@ -13,7 +13,7 @@
         "rust/crates/shard/src/multi/home/mark.rs"
       ],
       "require": {
-        "X.36.1 a Mark composes its record and fold at the capped cut, never below the durable one": "pub\\(super\\) fn mark_cut\\(&self, top: Version\\) -> Version \\{\\s*let capped = self\\.xacts\\.certifiable_through\\(\\)\\.map_or\\(top, \\|cap\\| cap\\.min\\(top\\)\\);\\s*capped\\.max\\(self\\.marks\\.durable_w\\(\\)\\.min\\(top\\)\\)\\s*\\}[\\s\\S]*?let w = self\\.mark_cut\\(top\\);\\s*let vector = last_grants\\(self\\);\\s*let last_grant = self\\.marks\\.compose\\(w, vector, &self\\.xacts, force_full\\);\\s*let fold = prefix\\.shard_placement\\(\\)\\.compose_control_mark_fold\\(w\\.0, &last_grant, epoch, tenure_from\\)\\?;",
+        "X.36.1 a Mark composes its record and fold at the capped cut, never below the durable one": "pub\\(super\\) fn mark_cut\\(&self, top: Version\\) -> Version \\{\\s*let capped = self\\.xacts\\.certifiable_through\\(\\)\\.map_or\\(top, \\|cap\\| cap\\.min\\(top\\)\\);\\s*capped\\.max\\(self\\.marks\\.durable_w\\(\\)\\.min\\(top\\)\\)\\s*\\}[\\s\\S]*?let w = self\\.mark_cut\\(top\\);\\s*let vector = last_grants\\(self\\);\\s*let last_grant = self\\.marks\\.compose\\(w, vector, &self\\.xacts, force_full\\);\\s*let fold = prefix\\.shard_placement\\(\\)\\.compose_control_mark_fold\\(w\\.0, grant_listing\\(&last_grant, &grant_bounds\\(&last_grant\\)\\), epoch, tenure_from\\)\\?;",
         "X.36 a caller that answers a certified cut waits until a Mark reaches it": "pub\\(crate\\) async fn mark_reaching\\(self: &Arc<Self>, through: Version\\) -> Result<Version> \\{[\\s\\S]*?let marked = self\\.mark_through\\(through\\)\\.await\\?;\\s*if marked >= through\\.min\\(self\\.lock\\(\\)\\.sequencer\\.last\\(\\)\\) \\{\\s*return Ok\\(marked\\);\\s*\\}"
       }
     },
@@ -30,7 +30,7 @@
         "rust/crates/fold-persisted/src/history/shard_placement.rs"
       ],
       "require": {
-        "X.36.1 replay folds a Control Mark at its position, certifying at or below it and never below an earlier Mark": "if control \\{\\s*(?://[^\\n]*\\n\\s*)*if \\*w > at \\|\\| self\\.mark_w\\.is_some_and\\(\\|held\\| \\*w < held\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FOLD_MISMATCH,"
+        "X.36.1 replay folds a Control Mark at its position, certifying at or below it and never below an earlier Mark": "if control \\{\\s*(?://[^\\n]*\\n\\s*)*if w > at \\|\\| self\\.mark_w\\.is_some_and\\(\\|held\\| w < held\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FOLD_MISMATCH,"
       }
     },
     {

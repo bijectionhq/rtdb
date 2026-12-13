@@ -35,6 +35,7 @@
 //! A step that fails leaves the declaration standing and home *Restoring*: a repeat of the declaration, or a restore to a time,
 //! joins the procedure and finishes it (L7). At N = 1 no home runs, and nothing here exists.
 
+use crate::write::placement::HeadFold;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_fold_persisted::{head::HeadState, history::DbHead};

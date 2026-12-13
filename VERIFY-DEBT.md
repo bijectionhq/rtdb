@@ -5850,3 +5850,7 @@ Rust regressions are written and remain unrun under resume item 31.
 ## Head register H3 replay
 
 - Run `cargo test --locked -p rtdb-shard --lib multi::replay`, `cargo test --locked -p rtdb-tx --lib schema_admission_tests`, and the Control and Held replay shell mutants.
+## Record-family placement folds
+
+- Run `cargo test --locked -p rtdb-shard --lib write::placement`, `cargo test --locked -p rtdb-shard --test placed_head`, `cargo test --locked -p rtdb-fold-persisted --lib history::shard_placement`, `cargo test --locked -p rtdb-fold-persisted --lib a_root_image_prunes_a_composed_merge_once_its_stream_ended_it`, and `cargo test --locked -p rtdb-tx --lib typed`.
+- rec-fam judgement. The workspace forbids upward test dependencies. Tests that exercise private checkpoint and transaction state use the same field-level transitions as the shard runtime. Tests of typed operation dispatch live with that runtime.

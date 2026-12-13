@@ -85,7 +85,7 @@
         "rust/crates/fold-persisted/src/history/shard_placement.rs"
       ],
       "require": {
-        "Control Mark uses the durable lease and checks its fold digest": "if\\s*\\*w\\s*>\\s*at\\s*\\|\\|\\s*self\\.mark_w\\.is_some_and\\(\\|held\\|\\s*\\*w\\s*<\\s*held\\)\\s*\\{[\\s\\S]*?next\\.mark_grants\\(\\*w,\\s*last_grant\\);[\\s\\S]*?next\\.lease\\.map_or\\(\\(0,\\s*0\\)[\\s\\S]*?if\\s*opening\\.digest\\(\\)\\s*!=\\s*\\*fold\\s*\\{"
+        "Control Mark uses the durable lease and checks its fold digest": "if\\s*w\\s*>\\s*at\\s*\\|\\|\\s*self\\.mark_w\\.is_some_and\\(\\|held\\|\\s*w\\s*<\\s*held\\)\\s*\\{[\\s\\S]*?next\\.mark_grants\\(w,\\s*last_grant\\);[\\s\\S]*?next\\.lease\\.map_or\\(\\(0,\\s*0\\)[\\s\\S]*?if\\s*opening\\.digest\\(\\)\\s*!=\\s*fold\\s*\\{"
       }
     },
     {

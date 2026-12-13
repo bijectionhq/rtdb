@@ -1,3 +1,4 @@
+use crate::write::placement::HeadFold;
 use std::sync::Arc;
 
 use rtdb_format::log_record::shard::{ShardId, ShardRecord};

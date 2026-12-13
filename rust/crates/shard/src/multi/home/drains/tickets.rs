@@ -1,3 +1,4 @@
+use crate::write::placement::PlacementFold;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 

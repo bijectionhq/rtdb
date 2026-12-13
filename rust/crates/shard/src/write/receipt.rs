@@ -1,5 +1,6 @@
 //! The receipt extension and adapter replay route of a placed database.
 
+use crate::write::placement::HeadFold;
 use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryBudget;

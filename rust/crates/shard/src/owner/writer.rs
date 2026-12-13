@@ -34,6 +34,7 @@
 //! place another shard owns is refused [`SHARD_MISROUTED`](crate::SHARD_MISROUTED), definitely, at its admission and
 //! again at its decision.
 
+use crate::write::placement::HeadFold;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::log_record::{ContinuingRecord as Record, shard::{ShardId, ShardRecord}};

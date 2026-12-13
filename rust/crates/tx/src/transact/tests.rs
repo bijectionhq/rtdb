@@ -509,7 +509,7 @@ fn only_erasure_effects_leave_a_suspension_unbroken() {
 #[tokio::test]
 async fn k3_an_attach_s_registration_and_marker_are_each_kept_and_folded_at_their_own_owner() -> Result<()> {
     use rtdb_fold_persisted::history::{AnchorChange};
-    use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
 
     let idempotency_key = b"attach-replay-key";
     let receipt = Receipt { erasure: None, ..receipt(idempotency_key) };
@@ -518,10 +518,7 @@ async fn k3_an_attach_s_registration_and_marker_are_each_kept_and_folded_at_thei
     let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
     let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
     // Shard 1 owns the places [0x40.., 0x80..): the unit's anchor lies there, the writing cell at 0x10.. is home's.
-    let placement = ShardRecord::Place {
-        places: vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], shard: ShardId(1), epoch: 1, seat: None,
-    };
-    let meta = DbHead::genesis(before.basis.database_id()).advance(before)?.fold_shard_record(&placement, 1)?;
+    let meta = DbHead::genesis(before.basis.database_id()).advance(before)?.with_placement_transfer(&[PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1, None, 1)?;
     let head = HeadState::empty(
         rtdb_value::coord::SpaceId([3; 32]), meta, &store,
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), rtdb_format::trie::TrieConfig::default(),
@@ -672,7 +669,7 @@ fn retaining_places_marks_the_receipt_elsewhere_only_where_the_anchor_is_not_own
 
 #[test]
 fn a_shard_folds_only_its_bound_deletes_from_a_definition() -> Result<()> {
-    use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
     let store = rtdb_unit_store::memory::writer();
     let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
     let head = HeadState::empty(rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
@@ -681,10 +678,7 @@ fn a_shard_folds_only_its_bound_deletes_from_a_definition() -> Result<()> {
     let blocks = rtdb_typed::bound::bound_blocks_table().table.table_ref();
     let parents = rtdb_typed::bound::bounds_table().table.table_ref();
     let RowCell::At(cell) = crate::typed::placer::declared_cell(&head, &parents, &key.parent_key()) else { panic!("a parent's key cell") };
-    let placement = head.meta.shard_placement().fold_record(&ShardRecord::Place {
-        places: vec![PlaceRange::Cells { start: cell.to_be_bytes(), end: cell.checked_add(1).map(u64::to_be_bytes) }],
-        shard: ShardId(5), epoch: 1, seat: None,
-    }, 1)?;
+    let placement = head.meta.shard_placement().with_transfer(&[PlaceRange::Cells { start: cell.to_be_bytes(), end: cell.checked_add(1).map(u64::to_be_bytes) }], ShardId(5), 1, None, 1)?;
     let meta = Arc::new(head.meta.with_shard_placement(placement));
     let head = head.with_meta(meta);
     let delete = |table: &TableRef, key: Vec<u8>| Effect::Delete { table: table.clone(), id: EntityId::Binary(key), valid: Interval::ALL };
@@ -1066,14 +1060,10 @@ fn a_record_declaring_or_writing_a_typed_table_reads_the_registry_and_each_writt
 #[test]
 fn text_evidence_tracks_the_cells_each_owner_holds() -> Result<()> {
     use rtdb_fold_persisted::{history::ShardPlacement, sections::TextEvidenceShare};
-    use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
 
     let place = Place::At(9u32.to_be_bytes());
-    let record = ShardRecord::Place {
-        places: vec![PlaceRange::Cells { start: (9u64 << 32).to_be_bytes(), end: Some(((9u64 << 32) + 10).to_be_bytes()) }],
-        shard: ShardId(1), epoch: 1, seat: None,
-    };
-    let placement = ShardPlacement::default().fold_record(&record, 1)?;
+    let placement = ShardPlacement::default().with_transfer(&[PlaceRange::Cells { start: (9u64 << 32).to_be_bytes(), end: Some(((9u64 << 32) + 10).to_be_bytes()) }], ShardId(1), 1, None, 1)?;
     for shard in [ShardId::HOME, ShardId(1)] {
         let owns = OwnedBy { placement: &placement, shard };
         assert_eq!(keep_text_evidence(&placement, &owns, place), TextEvidenceShare::Cells);
@@ -1089,7 +1079,7 @@ fn text_evidence_tracks_the_cells_each_owner_holds() -> Result<()> {
 async fn placed_owner_authors_and_replays_its_own_text_erase() -> Result<()> {
     use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
     use rtdb_fold_persisted::{live::sql_placed, sections::TextEraseCorrections};
-    use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
     use rtdb_history::admission::SchemaAdmitted;
     use rtdb_index::{projection::VersionId, section::SectionKey, text::epochs::{CorpusDelta, PartitionDelta, PlaceEpochs}};
     use rtdb_value::{id::PlacementClass, schema::Schema};
@@ -1113,12 +1103,8 @@ async fn placed_owner_authors_and_replays_its_own_text_erase() -> Result<()> {
     let key = SectionKey { table: table.clone(), identity: [2; 32], generation: 1 };
     let owner = ShardId(1);
     let place_end = u32::from_be_bytes(prefix).checked_add(1).map(u32::to_be_bytes);
-    let placement = ShardRecord::Place {
-        places: vec![PlaceRange::Prefixes { start: prefix, end: place_end }],
-        shard: owner, epoch: 1, seat: None,
-    };
     let mut meta = DbHead::genesis(before.basis.database_id()).advance(before)?
-        .fold_shard_record(&placement, 1)?
+        .with_placement_transfer(&[PlaceRange::Prefixes { start: prefix, end: place_end }], owner, 1, None, 1)?
         .admit_schemas(
             SchemaAdmitted::from_single(TextEraseCorrections::NAME, TextEraseCorrections::ID),
             &rtdb_fold_persisted::catalog::roots::host_inventory(),

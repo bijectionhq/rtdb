@@ -29,7 +29,7 @@ use rtdb_store::register::{Cell, Db, RegisterStore};
 use rtdb_value::coord::{DatabaseId, LogId, SpeculativeGeneration, WriterEpoch};
 use rtdb_keys::tokens::TokenKeyRing;
 use rtdb_unit_store::crypt::tokens::{VerifiedClaims, verify_claims_in};
-use rtdb_format::log_record::{ContinuingRecord as Record, reservation::{ReservationEvent, ReservationRecord}, shard::ShardRecord};
+use rtdb_format::log_record::{ContinuingRecord as Record, reservation::{ReservationEvent, ReservationRecord}};
 use rtdb_fold_persisted::catalog::PublishRecord;
 use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, Decision, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, WriteAuthority, GuardedWrite, Lookup, TransactState, TransactionRecord, TxKey, read_until};
 use rtdb_fold_persisted::head::HeadState;
@@ -3308,11 +3308,12 @@ mod waiting_tests {
         let plan = [9; 32];
         let attempt = AnchorAttempt::Unqualified;
         let pipeline = &mut writer.write_state.writer.as_mut().unwrap().pipeline;
-        pipeline.fold_control(|head| head.fold_shard_record(
-            &ShardRecord::Prepare { shard: ShardId(1), database: Uuid::from_u128(7), capacity: 16 }, cut.basis.position(),
-        )?.fold_anchor(&unit.anchor(), &AnchorChange::Erasing {
-            plan, since_micros: cut.system_time.0, attempt,
-        })).unwrap();
+        pipeline.fold_control(|head| {
+            let placement = head.shard_placement().with_prepared_stream(ShardId(1), Uuid::from_u128(7), 16, cut.basis.position())?;
+            head.with_shard_placement(placement).fold_anchor(&unit.anchor(), &AnchorChange::Erasing {
+                plan, since_micros: cut.system_time.0, attempt,
+            })
+        }).unwrap();
 
         let error = writer.stage_publication_part(admission, &id, key, None, part, 8192).await.unwrap_err();
         assert_eq!(error.code, rtdb_tx::errors::BINDING_REPLAN);

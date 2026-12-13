@@ -5,7 +5,7 @@
         "rust/crates/fold-persisted/src/history/shard_placement.rs"
       ],
       "require": {
-        "every replay of home's log recomputes a Mark's fold and refuses a digest it does not compute (R79 §3.1, CR6)": "next\\.mark_step\\(\\*w,\\s+lease,\\s+last_grant,\\s+issued,\\s+\\*home_epoch,\\s+at\\)\\?;[\\s\\S]*?let\\s+opening\\s+=\\s+next\\.mark_fold\\(\\*w,\\s+fold_lease_v,\\s+fold_lease_t,\\s+\\*home_epoch\\);\\s*if\\s+opening\\.digest\\(\\)\\s+!=\\s+\\*fold\\s+\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::FOLD_MISMATCH,",
+        "every replay of home's log recomputes a Mark's fold and refuses a digest it does not compute (R79 §3.1, CR6)": "next\\.mark_step\\(w,\\s+lease,\\s+last_grant,\\s+issued,\\s+home_epoch,\\s+at\\)\\?;[\\s\\S]*?let\\s+opening\\s+=\\s+next\\.mark_fold\\(w,\\s+fold_lease_v,\\s+fold_lease_t,\\s+home_epoch\\);\\s*if\\s+opening\\.digest\\(\\)\\s+!=\\s+fold\\s+\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::FOLD_MISMATCH,",
         "a merge fences the giver it empties at its final version (R79 §3.1)": "if\\s+emptied\\s+\\{\\s*self\\.merge_fence\\(\\*giver,\\s+at\\);\\s*\\}",
         "roster-changing records are trail leaves (R79 §3.1)": "next\\.push_trail\\(rtdb_history::mark_fold::TrailKind::Place,\\s+at\\);[\\s\\S]*?next\\.push_trail\\(rtdb_history::mark_fold::TrailKind::Stream,\\s+at\\);[\\s\\S]*?next\\.push_trail\\(rtdb_history::mark_fold::TrailKind::ShardLossDeclared,\\s+at\\);[\\s\\S]*?next\\.push_trail\\(rtdb_history::mark_fold::TrailKind::ShardSuccession,\\s+at\\);"
       }
@@ -32,7 +32,7 @@
         "rust/crates/shard/src/multi/home/mark.rs"
       ],
       "require": {
-        "every Mark carries its home epoch and the fold home composed (R79 §3.1)": "let\\s+epoch\\s+=\\s+self\\.sequencer\\.home_epoch\\(\\)\\.0;[\\s\\S]*?let\\s+fold\\s+=\\s+prefix\\.shard_placement\\(\\)\\.compose_control_mark_fold\\(w\\.0,\\s+\\&last_grant,\\s+epoch,\\s+tenure_from\\)\\?;[\\s\\S]*?home_epoch:\\s+epoch,\\s+fold,\\s+time_floor,\\s+tenure_from,"
+        "every Mark carries its home epoch and the fold home composed (R79 §3.1)": "let\\s+epoch\\s+=\\s+self\\.sequencer\\.home_epoch\\(\\)\\.0;[\\s\\S]*?let\\s+fold\\s+=\\s+prefix\\.shard_placement\\(\\)\\.compose_control_mark_fold\\(w\\.0,\\s+grant_listing\\(&last_grant, &grant_bounds\\(&last_grant\\)\\),\\s+epoch,\\s+tenure_from\\)\\?;[\\s\\S]*?home_epoch:\\s+epoch,\\s+fold,\\s+time_floor,\\s+tenure_from,"
       }
     },
     {

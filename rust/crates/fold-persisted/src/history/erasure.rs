@@ -955,7 +955,7 @@ mod tests {
 
     #[test]
     fn an_inherited_expiry_carry_uses_the_original_erase_time_and_the_owner_of_its_cell() {
-        use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
+        use rtdb_format::log_record::shard::{PlaceRange, ShardId};
         use rtdb_index::projection::{Kind, Ordered};
         use rtdb_value::cell::Cell;
 
@@ -968,9 +968,7 @@ mod tests {
         let cell = 1u64 << 32;
         let meta = erase(&DbHead::genesis(INC), 5, 120)
             .define(table.clone(), crate::meta::BranchTable::default(), Timestamp::MIN).unwrap()
-            .fold_shard_record(&ShardRecord::Place {
-                places: vec![PlaceRange::of_cells(cell, u128::from(cell) + 1)], shard: ShardId(1), epoch: 1, seat: None,
-            }, 6).unwrap();
+            .with_placement_transfer(&[PlaceRange::of_cells(cell, u128::from(cell) + 1)], ShardId(1), 1, None, 6).unwrap();
         let generation = meta.table(&table).unwrap().generation;
         let mut iid = [7; 16];
         iid[..8].copy_from_slice(&cell.to_be_bytes());

@@ -1194,7 +1194,7 @@ mod registration_tests {
     use std::sync::Arc;
 
     use rtdb_fold_persisted::{history::AnchorChange, persisted::{ReadKey, prefetch}};
-    use rtdb_format::log_record::shard::{ShardId, ShardRecord};
+    use rtdb_format::log_record::shard::{ShardId};
     use rtdb_unit_store::unit_store::UnitStore;
     use rtdb_fold_persisted::head::HeadState;
     use rtdb_value::{cell::Cell, unit_digest::UnitDigest};
@@ -1213,7 +1213,8 @@ mod registration_tests {
         let mut meta = DbHead::genesis([1; 16]);
         if registering {
             // The first split's `Prepare` turns registration on, for good (SHARD-v2 §5.1 K3).
-            meta = meta.fold_shard_record(&ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_u128(7), capacity: 16 }, 1).unwrap();
+            let placement = meta.shard_placement().with_prepared_stream(ShardId(1), uuid::Uuid::from_u128(7), 16, 1).unwrap();
+            meta = meta.with_shard_placement(placement);
         }
         for change in anchor {
             meta = meta.fold_anchor(&key(), change).unwrap();

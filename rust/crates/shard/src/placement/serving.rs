@@ -1,3 +1,4 @@
+use crate::write::placement::HeadFold;
 use std::collections::BTreeSet;
 
 use rtdb_fold_persisted::history::ShardPlacement;

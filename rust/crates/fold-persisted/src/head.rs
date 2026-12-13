@@ -1214,7 +1214,7 @@ mod tests {
     #[tokio::test]
     async fn merge_adoption_reopens_signed_keyed_receipts_from_both_owners() -> Result<()> {
         use crate::sections::{KeyedRowAddress, RowAddress, RowAddresses};
-        use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
+        use rtdb_format::log_record::shard::{PlaceRange, ShardId};
         use rtdb_typed::changes::KeySelector;
         use rtdb_value::cell::{Cell, CellMask, CellRange, KeyHashRange};
         use rtdb_value::coord::{Cut as Basis, TimedCut};
@@ -1236,9 +1236,7 @@ mod tests {
             RowAddresses::from_writer([1; 16], Version(at), addresses)?.with_keyed_rows(keyed)
         };
         let at = |version| TimedCut { basis: Basis::new([1; 16], version), system_time: Timestamp(version as i64) };
-        let owner = |shard, at, meta: &DbHead| meta.fold_shard_record(
-            &ShardRecord::Place { places: ranges.clone(), shard, epoch: 1, seat: None }, at,
-        );
+        let owner = |shard, at, meta: &DbHead| meta.with_placement_transfer(&ranges, shard, 1, None, at);
         // Unrun fixture assumes the in-memory catalog composes a merge with signed receipt stock and no files.
         let mut own = owner(ShardId(1), 1, &base.meta)?.advance(at(2))?;
         own.record_row_addresses(positioned(2, &[(0, 9, 1)])?)?;

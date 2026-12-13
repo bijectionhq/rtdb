@@ -233,7 +233,7 @@ pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
 mod tests {
     use std::sync::Arc;
 
-    use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+    use rtdb_format::log_record::shard::{PlaceRange};
     use rtdb_fold_persisted::history::DbHead;
     use rtdb_typed::submit::{Key, RowDeadlineAddress, RowDeadlineEdit};
     use rtdb_history::row_deadline::Edit;
@@ -242,10 +242,7 @@ mod tests {
     use super::*;
 
     fn placement(shard: u32, start: u8, end: u8) -> ShardPlacement {
-        let record = ShardRecord::Place {
-            places: vec![PlaceRange::Prefixes { start: [start, 0, 0, 0], end: Some([end, 0, 0, 0]) }], shard: ShardId(shard), epoch: 1, seat: None,
-        };
-        DbHead::genesis([1; 16]).fold_shard_record(&record, 5).unwrap().shard_placement().clone()
+        DbHead::genesis([1; 16]).with_placement_transfer(&[PlaceRange::Prefixes { start: [start, 0, 0, 0], end: Some([end, 0, 0, 0]) }], ShardId(shard), 1, None, 5).unwrap().shard_placement().clone()
     }
 
     fn reaching(places: &[Place], open: bool) -> Reach {
@@ -336,10 +333,7 @@ mod tests {
         let Cell::At(reservation_cell) = cell_in(keys, &bookings.table_ref(), attempt_place, &key) else { panic!("placed row") };
         let placement = [role_cell, installation_cell, reservation_cell].into_iter().enumerate()
             .fold(ShardPlacement::default(), |placement, (i, cell)| {
-                placement.fold_record(&ShardRecord::Place {
-                    places: vec![PlaceRange::Cells { start: cell.to_be_bytes(), end: cell.checked_add(1).map(u64::to_be_bytes) }],
-                    shard: ShardId(i as u32 + 1), epoch: 1, seat: None,
-                }, i as u64 + 1).unwrap()
+                placement.with_transfer(&[PlaceRange::Cells { start: cell.to_be_bytes(), end: cell.checked_add(1).map(u64::to_be_bytes) }], ShardId(i as u32 + 1), 1, None, i as u64 + 1).unwrap()
             });
         let submit = Submit {
             database_id: [0; 32], retry_key: vec![1; 16], within: None,

@@ -26,6 +26,7 @@
 //! At one shard the inventory is home alone: its coverage is home over every cell, it carries no certificate, and its one page
 //! lists home's earliest pending due where home holds one.
 
+use crate::write::placement::PlacementFold;
 use std::{collections::BTreeSet, num::NonZeroUsize};
 
 use rtdb_fold_persisted::history::ShardPlacement;

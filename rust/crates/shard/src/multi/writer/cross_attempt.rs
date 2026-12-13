@@ -1,5 +1,6 @@
 //! Allocation, predecessor judgment and settlement of a framed cross-owner attempt.
 
+use crate::write::placement::PlacementFold;
 use super::*;
 use super::super::{Admitted, Planned, replies_of};
 use crate::{AppendTerms, ShardFrame, XactAsk, multi::{erase_turn::{EraseCross, EraseWork}, xacts::XactEnd}};

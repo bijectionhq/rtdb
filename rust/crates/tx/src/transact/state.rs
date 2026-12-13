@@ -541,7 +541,7 @@ impl TransactState {
 
     /// Folds what a control frame carries, which no transaction does, into the head's metadata through `fold`: its
     /// keeper witness ([`DbHead::witnessed`]), a control section ([`DbHead::fold_control`]) or a SHARD-v1 record
-    /// ([`DbHead::fold_shard_record`]). The cut is unchanged.
+    /// The cut is unchanged.
     /// A `HistoryFloorRaised` moves the head catalog's read floor in the same fold
     /// ([`rtdb_fold_persisted::catalog::BoundedCatalog::with_floor_raised`]), so a read below the raised floor is refused
     /// from the record on, on the writer and on every replica that applies it (spec/history.allium `RaiseFloor`).

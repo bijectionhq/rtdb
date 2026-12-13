@@ -1,5 +1,6 @@
 //! Reconstructs home sequencing and outstanding obligations from committed frames.
 
+use crate::write::placement::HeadFold;
 use super::*;
 
 /// Where a new or reseated home resumes over a log that already holds frames (SHARD-v1 §5 "After home failover", §9
@@ -195,6 +196,8 @@ pub(super) fn admit_lazy_schemas(meta: DbHead, sections: &rtdb_history::Entry) -
 
 #[cfg(test)]
 mod tests {
+    use crate::write::placement::{grant_bounds, grant_listing};
+
     use super::*;
     use rtdb_format::log_record::shard::{CopyKind, LastGrant, MarkGrant, MarkIssued};
     use rtdb_history::frame_header::FrameCoordinates;
@@ -232,7 +235,7 @@ mod tests {
             fold: [0; 32], time_floor: Some(65), tenure_from: None };
         // The authenticated owner row carries the owed copy. Compose it from the same legacy listing for the fixture.
         let ShardRecord::Mark { last_grant, fold, .. } = &mut mark else { unreachable!() };
-        *fold = folded.shard_placement().compose_mark_fold(10, 30, 90, 10, last_grant, &[], 7, 10).unwrap();
+        *fold = folded.shard_placement().compose_mark_fold(10, 30, 90, 10, grant_listing(last_grant, &grant_bounds(last_grant)), &[], 7, 10).unwrap();
         let mark = logged(Lsn(4), Version(10), 1, FrameStream::Control, mark);
         let copy = logged(Lsn(5), Version(8), 0, FrameStream::Home, ShardRecord::Copy { v: 8, kind: CopyKind::Void });
         let prepare = logged(Lsn(2), Version(2), 0, FrameStream::Home, prepare);
@@ -270,7 +273,7 @@ mod tests {
         let leased = prepared.fold_shard_control(&lease, 10).unwrap();
         let mark = |prefix: &DbHead, w: u64| {
             let last_grant = LastGrant::Full(vec![MarkGrant { shard: ShardId(1), version: 9, owed: None }]);
-            let fold = prefix.shard_placement().compose_control_mark_fold(w, &last_grant, 7, None).unwrap();
+            let fold = prefix.shard_placement().compose_control_mark_fold(w, grant_listing(&last_grant, &grant_bounds(&last_grant)), 7, None).unwrap();
             ShardRecord::Mark { w, lease_v: 0, lease_t: 0, lease_r: 0, last_grant, issued: vec![], home_epoch: 7, fold,
                 time_floor: None, tenure_from: None }
         };

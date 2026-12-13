@@ -48,6 +48,7 @@ mod write {
     pub(crate) mod appender;
     pub(crate) mod agreement;
     pub(crate) mod receipt;
+    pub(crate) mod placement;
 }
 #[cfg(test)]
 mod test_support;
@@ -99,6 +100,7 @@ pub use multi::reads::certificate::{authenticate_retained_cut, authenticate_reta
 pub use owner::reads::evidence::CertificateFrames;
 pub use due_inventory::{DueInventoryPage, InventoryCursor, OwnerCoverage, OwnerDueSource, OwnerDues, inventory_page};
 pub use placement::tiling::Answer;
+pub use write::placement::HeadFold;
 pub use multi::remote::stream_merge::{FollowerMerge, MergeCore, StreamRead, fences, merge_streams, merge_streams_over};
 pub use catalog_flush::CatalogFlush;
 pub use owner::reads::census::{OwnerOccupancy, census_erasure, merged_occupancy, offer_owner_occupancy};

@@ -16,6 +16,7 @@
 //! [`XactLedger::undo_by_cut`]: crate::multi::xacts::XactLedger
 //! [`ShardPlacement::succeed`]: rtdb_fold_persisted::history::ShardPlacement
 
+use crate::write::placement::HeadFold;
 use std::sync::Arc;
 
 use rtdb_format::log_record::{ContinuingRecord as Record, shard::{AdoptedTail, LossBatchOwner, LossDecision, ShardId, ShardRecord, XactOutcome}};

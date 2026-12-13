@@ -1,5 +1,6 @@
 //! An R74 lane read at one R79-certified cut, with the current R73 custody slots.
 
+use crate::write::placement::PlacementFold;
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,

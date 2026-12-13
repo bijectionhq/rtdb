@@ -363,16 +363,12 @@ mod tests {
     #[test]
     fn a_placed_part_can_use_a_local_batch_older_than_the_admitted_global_floor() -> Result<()> {
         use crate::sections::HistoryFloorRaised;
-        use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
+        use rtdb_format::log_record::shard::{PlaceRange, ShardId};
         use rtdb_value::{coord::Version, schema::Framed};
 
         let cut = Cut { basis: Basis::new([7; 16], 1), system_time: Timestamp(100) };
-        let place = ShardRecord::Place {
-            places: vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: None }],
-            shard: ShardId(1), epoch: 1, seat: None,
-        };
         let raise = Framed::encode(&HistoryFloorRaised { position: Version(2), time: 100 })?.into_untyped();
-        let meta = DbHead::genesis([7; 16]).advance(cut)?.fold_shard_record(&place, 1)?.fold_control(&raise, 3)?;
+        let meta = DbHead::genesis([7; 16]).advance(cut)?.with_placement_transfer(&[PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: None }], ShardId(1), 1, None, 1)?.fold_control(&raise, 3)?;
         assert!(meta.check_retained_version(cut.basis.version()).is_err());
         let root = head();
         let catalog = Arc::new(root.catalog().with_floor_raised(Timestamp(100)));

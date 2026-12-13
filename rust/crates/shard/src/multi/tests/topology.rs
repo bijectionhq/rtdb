@@ -1,3 +1,4 @@
+use crate::write::placement::HeadFold;
 use std::sync::Mutex;
 
 use rtdb_value::{coord::{Lsn as RootLsn, SpaceId}, object::ObjectRef};

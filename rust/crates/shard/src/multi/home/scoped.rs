@@ -15,6 +15,7 @@
 //!
 //! Nothing here runs at N = 1, where no home runs, or in a database never placed, which is not scoped yet.
 
+use crate::write::placement::PlacementFold;
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_format::log_record::shard::{SLOT_WINDOW_MAX, ScopedErase, Share, ShardId};

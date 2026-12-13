@@ -84,7 +84,7 @@ pub use restore::{FeedRestore, KeptFork, MAX_RESTORES, Restore, RestoreCoverage,
 pub use schema::{DeclaredSchema, TEMPORAL_COLUMNS, TableSchema};
 pub use snapshots::{CatalogHead, HeadCut, HeadWitness, logical_fields, logical_fields_of};
 pub use shard_placement::{
-    Custody, MarkOpening, MarkFoldState, TrailOpening, MergedStream, OwnStream, OwnerDatabases, Owner as PlaceOwner, PLACEMENT_INVALID, PlacedRange, PlacementChange, PlacementSnapshot, PlacementTrailSnapshot, ShardPlacement, Tenure,
+    Custody, GrantBound, GrantBounds, MarkOpening, MarkFoldState, TrailOpening, MergedStream, OwnStream, OwnerDatabases, Owner as PlaceOwner, PLACEMENT_INVALID, PlacedRange, PlacementChange, PlacementSnapshot, PlacementTrailSnapshot, ShardPlacement, Tenure,
     VersionLease,
 };
 
@@ -103,7 +103,7 @@ use crate::{
         KeyedRowAddress, RootPublish, RowAddresses, SketchesDropped, TxBatch,
     },
 };
-use rtdb_format::log_record::{ContinuingRecord as Record, reservation::ReservationRecord, shard::ShardRecord};
+use rtdb_format::log_record::{ContinuingRecord as Record, reservation::ReservationRecord};
 use rtdb_value::{
     coord::{Cut, TimedCut, Version},
     error::{Anomaly, Result},
@@ -1046,26 +1046,13 @@ impl Head<HostRegisters> {
         Ok(next)
     }
 
-    /// Folds the SHARD-v1 record `record` at `version` into the placement map (SHARD-v1 §9, V7): a `Place`, `Prepare`,
-    /// `Stream` or `Mark` moves it, every other record folds nothing. The head's cut and every other register
-    /// stay. A refusal leaves this head standing.
-    pub fn fold_shard_record(&self, record: &ShardRecord, version: u64) -> Result<Self> {
-        let mut next = self.clone();
-        // R79 §3.1: home's owner row names the database itself, which the head knows and the map learns at a `Place`.
-        let placement = if matches!(record, ShardRecord::Place { .. }) {
-            self.rest.1.with_home_database(self.index.cut.basis.database_id())
-        } else {
-            self.rest.1.clone()
-        };
-        next.rest.1 = placement.fold_record(record, version)?;
-        Ok(next)
-    }
-
-    /// Folds a prepared home's Control frame at its position in the physical log prefix.
-    pub fn fold_shard_control(&self, record: &ShardRecord, version: u64) -> Result<Self> {
-        let mut next = self.clone();
-        next.rest.1 = self.rest.1.fold_control_frame(record, version)?;
-        Ok(next)
+    /// Replaces the ownership of a range and advances its placement trail.
+    pub fn with_placement_transfer(
+        &self, places: &[rtdb_format::log_record::shard::PlaceRange], shard: rtdb_format::log_record::shard::ShardId,
+        epoch: u64, seat: Option<&str>, at: u64,
+    ) -> Result<Self> {
+        let placement = self.shard_placement().with_home_database(self.head().basis.database_id());
+        Ok(self.with_shard_placement(placement.with_transfer(places, shard, epoch, seat, at)?))
     }
 
     /// Fences the base reservation journal and folds the placed restore under the same marker (SHARD-v2 R60 §3, R79 §6).

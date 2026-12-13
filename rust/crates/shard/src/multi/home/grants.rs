@@ -1,5 +1,6 @@
 //! Admission and settlement of version and time grants at Home.
 
+use crate::write::placement::HeadFold;
 use super::*;
 
 impl HomeState {

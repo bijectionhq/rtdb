@@ -28,6 +28,7 @@
 //!
 //! Control has its own stream. A Mark cannot stand in for the home copy it lists as owed.
 
+use crate::write::placement::{grant_bounds, grant_listing};
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Weak, atomic::Ordering}, time::{Duration, Instant}};
 
 use rtdb_format::log_record::shard::{LastGrant, MarkGrant, MarkIssued, ShardId, ShardRecord};
@@ -495,7 +496,7 @@ impl HomeState {
         let w = self.mark_cut(top);
         let vector = last_grants(self);
         let last_grant = self.marks.compose(w, vector, &self.xacts, force_full);
-        let fold = prefix.shard_placement().compose_control_mark_fold(w.0, &last_grant, epoch, tenure_from)?;
+        let fold = prefix.shard_placement().compose_control_mark_fold(w.0, grant_listing(&last_grant, &grant_bounds(&last_grant)), epoch, tenure_from)?;
         // The Control slot holds the sequencer lock from capturing w through reserving this time floor. A Mark that certifies
         // below its position knows no line time at its cut, since versions above the cut may share it: it carries none and
         // reserves none.

@@ -18,6 +18,7 @@
 //! giver's disposal. A database no merge retired (one a `Prepare` orphaned, one lost to a successor) answers nothing below any
 //! cut a birth can take, and is disposed of as before.
 
+use crate::write::placement::PlacementFold;
 use rtdb_fold_persisted::history::MergedStream;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::coord::Version;

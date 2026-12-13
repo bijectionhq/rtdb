@@ -247,7 +247,7 @@ mod tests {
     #[test]
     fn a_place_hint_follows_handoff_while_a_base_rows_cell_stays_the_same() {
         use rtdb_fold_persisted::{catalog::PageCache, history::DbHead};
-        use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
+        use rtdb_format::log_record::shard::{PlaceRange, ShardId};
         let store = rtdb_unit_store::memory::writer();
         let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
         let table = rtdb_typed::bound::bounds_table().table;
@@ -255,10 +255,7 @@ mod tests {
             PageCache::new(budget), rtdb_format::trie::TrieConfig::default(), LineageKeys::derive(&KEYS_SECRET).unwrap());
         let key = rtdb_value::place::row_key(b"bound", b"unwritten-parent");
         let (Cell::At(cell), ShardId::HOME) = place_row(&before, &table, &key).unwrap() else { panic!("a placed key at home's range") };
-        let moved = before.meta.fold_shard_record(&ShardRecord::Place {
-            places: vec![PlaceRange::Cells { start: cell.to_be_bytes(), end: cell.checked_add(1).map(u64::to_be_bytes) }],
-            shard: ShardId(1), epoch: 1, seat: None,
-        }, 1).unwrap();
+        let moved = before.meta.with_placement_transfer(&[PlaceRange::Cells { start: cell.to_be_bytes(), end: cell.checked_add(1).map(u64::to_be_bytes) }], ShardId(1), 1, None, 1).unwrap();
         let after = before.with_meta(std::sync::Arc::new(moved));
         assert_eq!(place_row(&after, &table, &key).unwrap(), (Cell::At(cell), ShardId(1)));
         assert_eq!(place_row(&after, &table, b"bad").unwrap_err().code, rtdb_fold_persisted::errors::PLACEMENT_LOCALITY);

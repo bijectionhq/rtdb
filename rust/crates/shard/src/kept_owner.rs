@@ -10,6 +10,7 @@
 //! anything: the event's database, its ending version and its owner must be the evidence's, and its expiry evidence must show
 //! the row unexpired at the cut.
 
+use crate::write::placement::HeadFold;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_fold_persisted::{head::HeadState, history::{DbHead, MaskedRow}};
 use rtdb_index::kept_total::KeptEvent;

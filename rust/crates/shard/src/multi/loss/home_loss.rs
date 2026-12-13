@@ -24,6 +24,7 @@
 //!
 //! Nothing here runs at N = 1: a database of one shard has no placement, and its declared loss is today's.
 
+use crate::write::placement::PlacementFold;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) mod disposal;

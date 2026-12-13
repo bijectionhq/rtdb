@@ -1,5 +1,6 @@
 //! Resumes Home replay once the authenticated catalog selects the placed stream.
 
+use crate::write::placement::HeadFold;
 use std::{sync::Arc, time::Duration};
 
 use logkeeper_contract::Lsn;
@@ -288,6 +289,8 @@ fn adopted_frame(
 
 #[cfg(test)]
 mod tests {
+    use crate::write::placement::{grant_bounds, grant_listing, issued_bounds};
+
     use super::*;
     use rtdb_fold_persisted::history::DbHead;
     use rtdb_history::frame_header::FrameCoordinates;
@@ -464,7 +467,7 @@ mod tests {
                 ShardRecord::Mark { w, lease_v, lease_t, lease_r, last_grant, issued, home_epoch, time_floor, .. } => ShardRecord::Mark {
                     time_floor: *time_floor, tenure_from: None, w: *w, lease_v: *lease_v, lease_t: *lease_t, lease_r: *lease_r, last_grant: last_grant.clone(), issued: issued.clone(),
                     home_epoch: *home_epoch,
-                    fold: meta.shard_placement().compose_mark_fold(*w, *lease_v, *lease_t, *lease_r, last_grant, issued, *home_epoch, at).unwrap(),
+                    fold: meta.shard_placement().compose_mark_fold(*w, *lease_v, *lease_t, *lease_r, grant_listing(last_grant, &grant_bounds(last_grant)), &issued_bounds(issued), *home_epoch, at).unwrap(),
                 },
                 other => other.clone(),
             };

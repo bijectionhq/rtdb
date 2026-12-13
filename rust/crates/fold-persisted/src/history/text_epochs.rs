@@ -1147,7 +1147,7 @@ mod tests {
 
     #[test]
     fn numeric_erase_replay_accepts_an_unplaced_aggregate_checkpoint() -> Result<()> {
-        use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
+        use rtdb_format::log_record::shard::{PlaceRange, ShardId};
         use rtdb_index::text::epochs::{SampleSubtraction, StatisticsAxis};
 
         let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
@@ -1172,10 +1172,7 @@ mod tests {
             })]),
         )]))?;
 
-        let placed = crate::catalog::roots::admit_placed_birth(&head)?.fold_shard_record(&ShardRecord::Place {
-            places: vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: None }],
-            shard: ShardId(1), epoch: 1, seat: None,
-        }, erase.basis.position())?.advance(erase)?;
+        let placed = crate::catalog::roots::admit_placed_birth(&head)?.with_placement_transfer(&[PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: None }], ShardId(1), 1, None, erase.basis.position())?.advance(erase)?;
         assert!(placed.with_text_erase_corrections(evidence.clone()).is_err());
         assert!(placed.with_owner_text_erase_corrections(1, evidence.clone()).is_err());
         let staged = head.advance(erase)?;

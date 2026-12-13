@@ -1,5 +1,6 @@
 //! First-open Xact cutover decision over authenticated retained sections and Home debt.
 
+use crate::write::placement::PlacementFold;
 use std::{collections::{BTreeMap, BTreeSet}, future::Future};
 
 use logkeeper_contract::Lsn;
@@ -434,6 +435,8 @@ fn check_operation(
 
 #[cfg(test)]
 mod tests {
+    use crate::write::placement::{grant_bounds, grant_listing};
+
     use super::*;
     use rtdb_format::log_record::{RecordCodec, shard::{AdoptedTail, MarkGrant}};
 
@@ -774,7 +777,7 @@ mod tests {
             }, 6).unwrap();
         let mark = |owed| {
             let last_grant = LastGrant::Full(vec![MarkGrant { shard: owner, version: V.0, owed }]);
-            let fold = placement.compose_mark_fold(12, 20, 200, 0, &last_grant, &[], 1, 12).unwrap();
+            let fold = placement.compose_mark_fold(12, 20, 200, 0, grant_listing(&last_grant, &grant_bounds(&last_grant)), &[], 1, 12).unwrap();
             ShardRecord::Mark {
                 w: 12, lease_v: 20, lease_t: 200, lease_r: 0, last_grant, issued: vec![], home_epoch: 1,
                 fold, time_floor: None, tenure_from: None,

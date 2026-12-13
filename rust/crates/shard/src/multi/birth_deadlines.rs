@@ -15,6 +15,7 @@
 //! (`fold_persisted::row_deadlines`). At N = 1, and wherever no shard other than home held a cell at `u`, there is nothing to
 //! compose: [`BirthDeadlines::at`] answers `None` and the child's deadline state is the parent's alone, as today.
 
+use crate::write::placement::PlacementFold;
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_format::log_record::shard::ShardId;

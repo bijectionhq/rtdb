@@ -17,6 +17,7 @@
 //! A shard seated on another node is not maintained here: its own node's writer runs its jobs. At N = 1 there is no shard other
 //! than home and none of this runs.
 
+use crate::write::placement::PlacementFold;
 use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_fold_persisted::{
     catalog::{CatalogEvent, Decision, PublicationView, PublishRecord},

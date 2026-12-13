@@ -1,5 +1,6 @@
 //! R87 X.28 Z8. Plan the remaining work from a checked cutover marker.
 
+use crate::write::placement::PlacementFold;
 use rtdb_fold_persisted::history::ShardPlacement;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};

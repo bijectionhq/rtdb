@@ -1,5 +1,6 @@
 //! R87 X.28 Z3. Coordinate a placed history floor using the owners' retained batch rows.
 
+use crate::write::placement::HeadFold;
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_fold_persisted::{

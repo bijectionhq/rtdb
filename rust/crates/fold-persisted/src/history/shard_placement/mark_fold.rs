@@ -493,15 +493,15 @@ impl ShardPlacement {
         self.owner_index = OwnerIndex(Arc::new(OnceLock::from(rows)));
     }
 
-    pub(super) fn fold_owner_grants(&mut self, listing: &rtdb_format::log_record::shard::LastGrant) {
+    pub(super) fn fold_owner_grants(&mut self, listing: super::GrantBounds<'_>) {
         let Some(previous) = self.owner_index.0.get() else { return };
         let mut rows = previous.clone();
-        if listing.is_full() {
+        if matches!(listing, super::GrantBounds::Full(_)) {
             for row in &previous.rows {
                 rows.set_grant(row.shard, self.last_grants.get(&row.shard).copied().unwrap_or(0));
             }
         } else {
-            for grant in listing.grants() {
+            for grant in listing.bounds() {
                 rows.set_grant(grant.shard.0, self.last_grant(grant.shard).unwrap_or(0));
             }
         }
@@ -806,9 +806,9 @@ mod tests {
 
     #[test]
     fn incremental_owner_fold_matches_the_ordered_rebuild() {
-        use rtdb_format::log_record::shard::{LastGrant, MarkGrant};
+        use super::super::{GrantBound, GrantBounds};
         let range = |start| super::super::PlacedRange::Cells { start, end: Some(start + 10) };
-        let grant = |shard, version| MarkGrant { shard: ShardId(shard), version, owed: None };
+        let grant = |shard, version| GrantBound { shard: ShardId(shard), version, owed: false };
         let mut placement = ShardPlacement::default().with_home_database([7; 16]);
         placement.prepare_owner_index();
         placement.place(&[range(20)], ShardId(2), 1, 1).unwrap();
@@ -819,16 +819,16 @@ mod tests {
         placement = placement.with_placed_tables(BTreeSet::from([9, 2]), 5);
         let lease = super::super::VersionLease { through_version: 100, through_micros: 10, through_reservation: 0 };
         let listing = [
-            LastGrant::Full(vec![grant(2, 8), grant(3, 10), grant(5, 15)]),
-            LastGrant::Delta(vec![grant(3, 6), grant(2, 10)]),
-            LastGrant::Full(vec![grant(5, 13)]),
+            GrantBounds::Full(&[grant(2, 8), grant(3, 10), grant(5, 15)]),
+            GrantBounds::Delta(&[grant(3, 6), grant(2, 10)]),
+            GrantBounds::Full(&[grant(5, 13)]),
         ];
         for (i, listing) in listing.iter().enumerate() {
             let at = 16 + i as u64;
             let prior = placement.mark_fold(at, 100, 10, 1);
             let prior_rows = placement.build_owner_rows();
             let mut next = placement.clone();
-            next.marked(at, lease, listing, &[]);
+            next.marked(at, lease, *listing, &[]);
             let actual = next.mark_fold(at, 100, 10, 1);
             let expected = next.build_owner_rows();
             assert_eq!(actual.owners, tree_of(&expected));

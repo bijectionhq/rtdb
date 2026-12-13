@@ -121,7 +121,7 @@ pub fn require_owned_holds(
 mod tests {
     use std::sync::Arc;
 
-    use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+    use rtdb_format::log_record::shard::{PlaceRange};
     use rtdb_fold_persisted::history::DbHead;
     use rtdb_unit_store::unit_store::UnitStore;
     use rtdb_value::{id::Place, ordered::StructFields, time::Interval};
@@ -207,10 +207,7 @@ mod tests {
     }
 
     fn shard_two_owns_the_upper_half() -> ShardPlacement {
-        let record = ShardRecord::Place {
-            places: vec![PlaceRange::Prefixes { start: [0x80, 0, 0, 0], end: None }], shard: ShardId(2), epoch: 1, seat: None,
-        };
-        DbHead::genesis([1; 16]).fold_shard_record(&record, 5).unwrap().shard_placement().clone()
+        DbHead::genesis([1; 16]).with_placement_transfer(&[PlaceRange::Prefixes { start: [0x80, 0, 0, 0], end: None }], ShardId(2), 1, None, 5).unwrap().shard_placement().clone()
     }
 
     fn near(_: &HeadState, _: &TableRef, _: &[u8]) -> Place { Place::At([0x10, 0, 0, 0]) }
@@ -281,11 +278,7 @@ mod tests {
 
     /// Guessed fixture: shard 2 owns the upper half of the cells of place `0x90000000`, home the lower half.
     fn shard_two_owns_half_of_the_far_place() -> ShardPlacement {
-        let record = ShardRecord::Place {
-            places: vec![PlaceRange::Cells { start: (0x9000_0000u64 << 32 | 0x8000_0000).to_be_bytes(), end: Some((0x9000_0001u64 << 32).to_be_bytes()) }],
-            shard: ShardId(2), epoch: 1, seat: None,
-        };
-        DbHead::genesis([1; 16]).fold_shard_record(&record, 5).unwrap().shard_placement().clone()
+        DbHead::genesis([1; 16]).with_placement_transfer(&[PlaceRange::Cells { start: (0x9000_0000u64 << 32 | 0x8000_0000).to_be_bytes(), end: Some((0x9000_0001u64 << 32).to_be_bytes()) }], ShardId(2), 1, None, 5).unwrap().shard_placement().clone()
     }
 
     #[test]

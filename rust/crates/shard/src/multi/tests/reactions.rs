@@ -4,6 +4,7 @@
 //!
 //! Fixtures are GUESSED where marked: these tests are written unrun, under the implement-first rule.
 
+use crate::write::placement::PlacementFold;
 use rtdb_fold_persisted::row_deadlines::enrollments::ReactionEnrollment;
 use rtdb_history::row_deadline::{REACTION_PURPOSE, Slot};
 use rtdb_typed::submit::{self as adapter, reaction::{ReactionAddress, ReactionInterest, ReactionMutation}};

@@ -4,6 +4,7 @@
 //! below its decision's (§6.3 step 3), so its claims may reach any place; a writer without peers refuses a claim whose
 //! footprint reaches a place another shard owns [`SHARD_CROSS_SHARD`].
 
+use crate::write::placement::HeadFold;
 use std::sync::Arc;
 
 use rtdb_format::log_record::shard::ShardId;

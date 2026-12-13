@@ -12,6 +12,7 @@
 //! difference: an owner's sweep reads its own index by time, so the giver releases what it handed over once the receiver
 //! holds it, and the receiver's adoption only adds, so a handoff repeated after the release keeps what the first adopted.
 
+use crate::write::placement::PlacementFold;
 use std::collections::BTreeMap;
 
 use rtdb_format::log_record::shard::PlaceRange;

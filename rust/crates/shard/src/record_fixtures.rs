@@ -1,5 +1,6 @@
 //! Test placement constructed by the production fold.
 
+use crate::write::placement::PlacementFold;
 use rtdb_fold_persisted::history::ShardPlacement;
 use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
 use uuid::Uuid;

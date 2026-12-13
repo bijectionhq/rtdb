@@ -2,6 +2,7 @@
 //! over, a shard refuses a new grant of an older home epoch, and a frame the old home granted stays valid across the
 //! failover only while the frame-validity conditions hold.
 
+use crate::write::placement::HeadFold;
 use std::{collections::{BTreeMap, BTreeSet}, sync::atomic::{AtomicBool, Ordering}, time::Duration};
 
 use super::*;

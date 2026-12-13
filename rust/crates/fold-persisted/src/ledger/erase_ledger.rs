@@ -1472,7 +1472,7 @@ mod tests {
     #[tokio::test]
     async fn a_closed_anchor_reads_its_historical_partition_at_the_captured_mark() {
         use crate::history::{PlaceOwner, PlacedRange, ShardPlacement, UnitAnchor};
-        use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
+        use rtdb_format::log_record::shard::{PlaceRange, ShardId};
         use rtdb_value::unit_digest::{UnitAnchorKey, UnitDigest};
 
         let (raw, units) = sealed_store().await;
@@ -1481,11 +1481,9 @@ mod tests {
         let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
         let ledger = EraseLedger::new(Arc::clone(&units), units.as_ref().clone(), "test".into(), issuer, Some(marks.clone()));
         let key = UnitAnchorKey::from_parts(12, UnitDigest([3; 32]));
-        let place = |shard, epoch| ShardRecord::Place {
-            places: vec![PlaceRange::of_cells(10, 30)], shard, epoch, seat: None,
-        };
-        let before = ShardPlacement::default().fold_record(&place(ShardId(1), 1), 5).unwrap();
-        let trail = before.fold_record(&place(ShardId::HOME, 0), 11).unwrap();
+        let places = [PlaceRange::of_cells(10, 30)];
+        let before = ShardPlacement::default().with_transfer(&places, ShardId(1), 1, None, 5).unwrap();
+        let trail = before.with_transfer(&places, ShardId::HOME, 0, None, 11).unwrap();
         let row = UnitAnchor { closed: Some(9), ..Default::default() };
         let giver = before.with_anchors(BTreeMap::from([(key, row)]));
         let receiver = trail.with_carried_scopes(&giver.moved_scopes(&[PlacedRange::of_cells(10, 30)]));

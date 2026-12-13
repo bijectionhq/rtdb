@@ -11,7 +11,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU32, sync::Arc};
 
 use prost::Message;
-use rtdb_format::log_record::shard::{LastGrant, MarkIssued, PlaceRange, ShardId, ShardRecord};
+use rtdb_format::log_record::shard::{PlaceRange, ShardId};
 use rtdb_value::schema::{Framed, Schema, SchemaId};
 use rtdb_history::{Entry, Section};
 use rtdb_value::{coord::Version, cell::{Cell, CellMask, CellRange}, error::{Anomaly, Result}, id::Place, timestamp::Timestamp, unit_digest::UnitAnchorKey};
@@ -29,6 +29,27 @@ pub use mark_fold::{MarkFoldState, MarkOpening, TrailOpening};
 /// The refusal of a `Place` record that the placement map cannot fold: an empty cell range, `Home` given to a shard
 /// other than home, an epoch below the shard's current one, or a range map that is not in canonical form.
 pub const PLACEMENT_INVALID: &str = "rtdb.shard/placement-invalid";
+
+/// A grant bound projected into the owner register.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct GrantBound {
+    pub shard: ShardId,
+    pub version: u64,
+    pub owed: bool,
+}
+
+/// The change to the owner grant register, in its original ordering.
+#[derive(Clone, Copy)]
+pub enum GrantBounds<'a> {
+    Full(&'a [GrantBound]),
+    Delta(&'a [GrantBound]),
+}
+
+impl<'a> GrantBounds<'a> {
+    fn bounds(self) -> &'a [GrantBound] {
+        match self { Self::Full(bounds) | Self::Delta(bounds) => bounds }
+    }
+}
 
 /// The interval map of the placement map: by a range's first cell, its exclusive end and its owner. A persistent map, so the
 /// trail's steps share structure and a `Place` costs the ranges it changes, not a clone of the map (SHARD-v2 R57 §7).
@@ -139,7 +160,7 @@ pub struct Owner {
 /// the `Place` that gave the owner the cell, and whether the owner's durable stream holds that `Place`'s `Adopted`.
 ///
 /// **One rule of adoption.** A `Place` is adopted by its receiver once home recorded the receiver's `Adopted`
-/// ([`ShardRecord::Adoption`], folded here), or a root of the receiver's own that home lists lies above the `Place` (the
+/// (`Adoption`, folded here), or a root of the receiver's own that home lists lies above the `Place` (the
 /// root was written after the adoption). A cell no `Place` the map holds moved to its owner, and a cell home owns, are
 /// adopted from the start.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -760,19 +781,19 @@ impl ShardPlacement {
     /// predicted participant (an entry with `owed`) is at least the version it owes its copy at.
     ///
     /// Its issued bounds raise each shard's (SHARD-v2 R60 §1 F1), and never lower one, whether the Mark is full or a delta.
-    pub(crate) fn marked(&mut self, w: u64, lease: VersionLease, last_grant: &LastGrant, issued: &[MarkIssued]) {
+    pub(crate) fn marked(&mut self, w: u64, lease: VersionLease, last_grant: GrantBounds<'_>, issued: &[(ShardId, u64)]) {
         self.lease_step(lease, issued);
         self.mark_grants(w, last_grant);
     }
 
-    fn mark_grants(&mut self, w: u64, last_grant: &LastGrant) {
-        if last_grant.is_full() {
+    fn mark_grants(&mut self, w: u64, last_grant: GrantBounds<'_>) {
+        if matches!(last_grant, GrantBounds::Full(_)) {
             self.last_grants = imbl::OrdMap::new();
         }
-        for grant in last_grant.grants().iter().filter(|grant| grant.owed.is_none()) {
+        for grant in last_grant.bounds().iter().filter(|grant| !grant.owed) {
             self.last_grants.insert(grant.shard.0, grant.version);
         }
-        for grant in last_grant.grants().iter().filter(|grant| grant.owed.is_some()) {
+        for grant in last_grant.bounds().iter().filter(|grant| grant.owed) {
             let held = self.last_grant(grant.shard).unwrap_or(0);
             self.last_grants.insert(grant.shard.0, held.max(grant.version));
         }
@@ -780,13 +801,13 @@ impl ShardPlacement {
         self.mark_w = Some(self.mark_w.map_or(w, |held| held.max(w)));
     }
 
-    fn lease_step(&mut self, lease: VersionLease, issued: &[MarkIssued]) {
+    fn lease_step(&mut self, lease: VersionLease, issued: &[(ShardId, u64)]) {
         if lease.through_version > 0 {
             self.leased(lease);
         }
-        for bound in issued {
-            let held = self.issued(bound.shard).unwrap_or(0);
-            self.issued.insert(bound.shard.0, held.max(bound.version));
+        for &(shard, version) in issued {
+            let held = self.issued(shard).unwrap_or(0);
+            self.issued.insert(shard.0, held.max(version));
         }
     }
 
@@ -807,7 +828,7 @@ impl ShardPlacement {
     }
 
     /// Folds a Mark of `home_epoch` at version `at`: its tenure (R79 §3.1, V9′), then its lease and listing.
-    fn mark_step(&mut self, w: u64, lease: VersionLease, last_grant: &LastGrant, issued: &[MarkIssued], home_epoch: u64, at: u64) -> Result<()> {
+    fn mark_step(&mut self, w: u64, lease: VersionLease, last_grant: GrantBounds<'_>, issued: &[(ShardId, u64)], home_epoch: u64, at: u64) -> Result<()> {
         let lease_before = self.lease.map_or(0, |lease| lease.through_version);
         self.tenure(home_epoch, at, lease_before)?;
         self.marked(w, lease, last_grant, issued);
@@ -818,7 +839,7 @@ impl ShardPlacement {
     /// the Mark it composes, and what every replay of home's log recomputes when it folds it.
     #[allow(clippy::too_many_arguments)]
     pub fn compose_mark_fold(
-        &self, w: u64, lease_v: u64, lease_t: i64, lease_r: u64, last_grant: &LastGrant, issued: &[MarkIssued], home_epoch: u64, at: u64,
+        &self, w: u64, lease_v: u64, lease_t: i64, lease_r: u64, last_grant: GrantBounds<'_>, issued: &[(ShardId, u64)], home_epoch: u64, at: u64,
     ) -> Result<[u8; 32]> {
         self.prepare_owner_index();
         let mut next = self.clone();
@@ -828,7 +849,7 @@ impl ShardPlacement {
 
     /// The digest for a Control Mark over this prefix, after any Lease in its append group.
     pub fn compose_control_mark_fold(
-        &self, w: u64, last_grant: &LastGrant, home_epoch: u64, tenure_from: Option<u64>,
+        &self, w: u64, last_grant: GrantBounds<'_>, home_epoch: u64, tenure_from: Option<u64>,
     ) -> Result<[u8; 32]> {
         self.prepare_owner_index();
         let mut next = self.clone();
@@ -1375,153 +1396,155 @@ impl ShardPlacement {
 }
 
 impl ShardPlacement {
-    /// Folds the SHARD-v1 record of the frame at version `at` (Pass B §3.4, SHARD-v1 §9, V7): a `Place`, `Prepare`,
-    /// `Stream` or `Mark` changes the map, and every other shard record leaves it as it was. A refusal leaves
-    /// the map as it was.
-    pub fn fold_record(&self, record: &ShardRecord, at: u64) -> Result<Self> {
-        self.fold_frame(record, at, false)
-    }
-
-    pub(super) fn fold_control_frame(&self, record: &ShardRecord, at: u64) -> Result<Self> {
-        if self.is_absent() || !record.is_control_entry() {
-            return Err(Anomaly::from_code(crate::errors::FOLD_MISMATCH, "A Control frame requires a prepared home and a placement-control record"));
-        }
-        self.fold_frame(record, at, true)
-    }
-
-    fn fold_frame(&self, record: &ShardRecord, at: u64, control: bool) -> Result<Self> {
+    pub fn with_transfer(&self, places: &[PlaceRange], shard: ShardId, epoch: u64, seat: Option<&str>, at: u64) -> Result<Self> {
         let mut next = self.clone();
-        match record {
-            ShardRecord::CutoverChecked { time } => next.fold_xact_cutover(Version(at), *time)?,
-            ShardRecord::Place { places, shard, epoch, seat } => {
-                next.place(&places.iter().map(PlacedRange::from).collect::<Vec<_>>(), *shard, *epoch, at)?;
-                if let Some(seat) = seat {
-                    next.seat(*shard, seat)?;
-                }
-                // SHARD-v2 §5.1 K1 (R56): from the first `Place` on an erase by unit is a scoped `Xact`, for good.
-                next.scopes = Arc::new(next.scopes.registered(Registration::Placed));
-                next.push_trail(rtdb_history::mark_fold::TrailKind::Place, at);
-            }
-            ShardRecord::Prepare { shard, database, capacity } => {
-                let capacity = NonZeroU32::new(*capacity).filter(|width| shard.0 < width.get())
-                    .ok_or_else(|| invalid_snapshot("A Prepare requires a capacity that includes its receiver"))?;
-                if next.capacity.is_some_and(|held| held != capacity) {
-                    return Err(invalid_snapshot("A Prepare cannot change Home's capacity"));
-                }
-                next.prepare(*shard, database.into_bytes(), at)?;
-                next.capacity = Some(capacity);
-                // SHARD-v2 §5.1 K3 (R56): from the first split's `Prepare` on every write and stage registers, for good.
-                next.scopes = Arc::new(next.scopes.registered(Registration::Scanning));
-            }
-            ShardRecord::ScanCovered { places } => {
-                if !next.scopes.registers() {
-                    return Err(invalid_snapshot("First-split coverage follows the first Prepare"));
-                }
-                let added = FirstSplitCoverage::from_places(places)?;
-                let coverage = Arc::make_mut(&mut next.mark_fold.first_split_coverage);
-                coverage.home |= added.home;
-                coverage.cells = coverage.cells.union(&added.cells);
-            }
-            ShardRecord::Stream { shard, database } => {
-                next.stream(*shard, database.into_bytes(), at)?;
-                next.push_trail(rtdb_history::mark_fold::TrailKind::Stream, at);
-            }
-            ShardRecord::Mark { w, lease_v, lease_t, lease_r, last_grant, issued, home_epoch, fold, time_floor, tenure_from } => {
-                let lease = VersionLease { through_version: *lease_v, through_micros: *lease_t, through_reservation: *lease_r };
-                if control {
-                    // R87 X.36.1: a Control Mark keeps its Control position `at`; `w` is the cut it certifies, at or below that
-                    // position and never below an earlier Mark's cut.
-                    if *w > at || self.mark_w.is_some_and(|held| *w < held) {
-                        return Err(Anomaly::from_code(crate::errors::FOLD_MISMATCH,
-                            "A Control Mark certifies a cut at or below its header version and at or above the previous Mark's"));
-                    }
-                    next.control_tenure(*home_epoch, *tenure_from)?;
-                    next.mark_grants(*w, last_grant);
-                } else {
-                    if tenure_from.is_some() {
-                        return Err(Anomaly::from_code(crate::errors::FOLD_MISMATCH, "An explicit Mark tenure start requires Control"));
-                    }
-                    next.mark_step(*w, lease, last_grant, issued, *home_epoch, at)?;
-                }
-                // R79 §3.1, CR6: the fold is a function of home's log; a Mark whose digest is not the one this replay
-                // computes is a writer fault.
-                let (fold_lease_v, fold_lease_t) = if control {
-                    next.lease.map_or((0, 0), |lease| (lease.through_version, lease.through_micros))
-                } else {
-                    (*lease_v, *lease_t)
-                };
-                let opening = next.mark_fold(*w, fold_lease_v, fold_lease_t, *home_epoch);
-                if opening.digest() != *fold {
-                    return Err(Anomaly::from_code(crate::errors::FOLD_MISMATCH, format!(
-                        "The Mark at version {at} commits to a fold this replay of home's log does not compute",
-                    )));
-                }
-                if next.mark_w == Some(*w) {
-                    next.mark_fold.time_floor = *time_floor;
-                }
-                if opening.placed_from > 0 {
-                    next.retain_mark_opening(opening);
-                }
-            }
-            ShardRecord::Lease { lease_v, lease_t, lease_r, issued, home_epoch, tenure_from } => {
-                if !control {
-                    return Err(Anomaly::from_code(crate::errors::PLACEMENT_INVALID, "A Lease must be on Control"));
-                }
-                next.control_tenure(*home_epoch, *tenure_from)?;
-                next.lease_step(VersionLease { through_version: *lease_v, through_micros: *lease_t, through_reservation: *lease_r }, issued);
-            }
-            ShardRecord::FenceIntent { shard, epoch, .. } => {
-                if !control || !next.registers_units() || *epoch == 0
-                    || next.epoch(*shard) != Some(*epoch)
-                    || !fenceable_stream(*shard, next.stream_of(*shard).is_some(), &next.ranges)
-                {
-                    return Err(Anomaly::from_code(crate::errors::PLACEMENT_INVALID,
-                        "A FenceIntent belongs to the current epoch of a placed owner on Home Control"));
-                }
-                Arc::make_mut(&mut next.fence_intents).insert(shard.0, *epoch);
-            }
-            ShardRecord::LossBatch { .. } | ShardRecord::LossOwnerDecided { .. } => {
-                if !control || !next.scopes_erasure() {
-                    return Err(Anomaly::from_code(crate::errors::PLACEMENT_INVALID,
-                        "Owner loss batches and decisions require placed Home Control"));
-                }
-            }
-            ShardRecord::Adoption { place, shard } => next.adoption(*shard, *place, at)?,
-            ShardRecord::Xact { .. } | ShardRecord::Held { .. } | ShardRecord::Copy { .. } | ShardRecord::Adopted { .. } => {}
-            // SHARD-v2 R60 L1: a declared loss changes no placement; home holds the pause it begins, and a resumed home derives it
-            // again from the lost database's ended head.
-            // R79 §3.1: it is a trail leaf, and sets the restoring bound the certificate's `known_loss` is judged by.
-            ShardRecord::ShardLossDeclared { c0, .. } => {
-                next.declared_loss(*c0, at);
-                next.push_trail(rtdb_history::mark_fold::TrailKind::ShardLossDeclared, at);
-            }
-            ShardRecord::ShardSuccession { shard, database, epoch, cut: _ } => {
-                let previous = next.epochs.get(&shard.0).copied();
-                next.succeed(*shard, database.into_bytes(), *epoch, at)?;
-                if previous != Some(*epoch) {
-                    next.push_trail(rtdb_history::mark_fold::TrailKind::ShardSuccession, at);
-                }
-            }
-            // R79 §3.2 (S2): an owner segment indexes only under its shard's current epoch, as the prefix it follows decides it: one
-            // whose epoch a fence overtook before it landed indexes nothing (home answers its writer refused), so a zombie seat's
-            // segment is never registered. It is no trail leaf: a segment is judged under the judging Mark (S1).
-            ShardRecord::OwnerSegment { shard, epoch, segment, genesis_digest, base_lsn } => {
-                if *shard != ShardId::HOME && next.epochs.get(&shard.0) == Some(epoch)
-                    && !next.has_fence_intent(*shard, *epoch)
-                {
-                    next = next.with_segment(rtdb_history::mark_fold::SegmentEntry {
-                        shard: shard.0, epoch: *epoch, base_lsn: *base_lsn, segment: *segment, genesis_digest: *genesis_digest,
-                    });
-                }
-            }
-            ShardRecord::ScopedGrant { v, coordinator, participants, scope, marked } => {
-                let entry = ScopedGrantEntry {
-                    coordinator: coordinator.0, participants: participants.iter().map(|shard| shard.0).collect(),
-                    units: scope.units.clone(), plan: scope.plan, resolves: scope.resolves,
-                };
-                next.scopes = Arc::new(next.scopes.granted(*v, entry, *marked));
-            }
+        next.place(&places.iter().map(PlacedRange::from).collect::<Vec<_>>(), shard, epoch, at)?;
+        if let Some(seat) = seat {
+            next.seat(shard, seat)?;
         }
+        // SHARD-v2 §5.1 K1 (R56): from the first `Place` on an erase by unit is a scoped `Xact`, for good.
+        next.scopes = Arc::new(next.scopes.registered(Registration::Placed));
+        next.push_trail(rtdb_history::mark_fold::TrailKind::Place, at);
+        Ok(next)
+    }
+
+    pub fn with_prepared_stream(&self, shard: ShardId, database: uuid::Uuid, capacity: u32, at: u64) -> Result<Self> {
+        let mut next = self.clone();
+        let capacity = NonZeroU32::new(capacity).filter(|width| shard.0 < width.get())
+            .ok_or_else(|| invalid_snapshot("A Prepare requires a capacity that includes its receiver"))?;
+        if next.capacity.is_some_and(|held| held != capacity) {
+            return Err(invalid_snapshot("A Prepare cannot change Home's capacity"));
+        }
+        next.prepare(shard, database.into_bytes(), at)?;
+        next.capacity = Some(capacity);
+        // SHARD-v2 §5.1 K3 (R56): from the first split's `Prepare` on every write and stage registers, for good.
+        next.scopes = Arc::new(next.scopes.registered(Registration::Scanning));
+        Ok(next)
+    }
+
+    pub fn with_scan_coverage(&self, places: &[PlaceRange]) -> Result<Self> {
+        let mut next = self.clone();
+        if !next.scopes.registers() {
+            return Err(invalid_snapshot("First-split coverage follows the first Prepare"));
+        }
+        let added = FirstSplitCoverage::from_places(places)?;
+        let coverage = Arc::make_mut(&mut next.mark_fold.first_split_coverage);
+        coverage.home |= added.home;
+        coverage.cells = coverage.cells.union(&added.cells);
+        Ok(next)
+    }
+
+    pub fn with_stream(&self, shard: ShardId, database: uuid::Uuid, at: u64) -> Result<Self> {
+        let mut next = self.clone();
+        next.stream(shard, database.into_bytes(), at)?;
+        next.push_trail(rtdb_history::mark_fold::TrailKind::Stream, at);
+        Ok(next)
+    }
+
+    pub fn with_mark(&self, w: u64, lease: VersionLease, last_grant: GrantBounds<'_>, issued: &[(ShardId, u64)],
+        home_epoch: u64, fold: [u8; 32], time_floor: Option<i64>, tenure_from: Option<u64>, at: u64, control: bool,
+    ) -> Result<Self> {
+        let mut next = self.clone();
+        if control {
+            // R87 X.36.1: a Control Mark keeps its Control position `at`; `w` is the cut it certifies, at or below that
+            // position and never below an earlier Mark's cut.
+            if w > at || self.mark_w.is_some_and(|held| w < held) {
+                return Err(Anomaly::from_code(crate::errors::FOLD_MISMATCH,
+                    "A Control Mark certifies a cut at or below its header version and at or above the previous Mark's"));
+            }
+            next.control_tenure(home_epoch, tenure_from)?;
+            next.mark_grants(w, last_grant);
+        } else {
+            if tenure_from.is_some() {
+                return Err(Anomaly::from_code(crate::errors::FOLD_MISMATCH, "An explicit Mark tenure start requires Control"));
+            }
+            next.mark_step(w, lease, last_grant, issued, home_epoch, at)?;
+        }
+        // R79 §3.1, CR6: the fold is a function of home's log; a Mark whose digest is not the one this replay
+        // computes is a writer fault.
+        let (fold_lease_v, fold_lease_t) = if control {
+            next.lease.map_or((0, 0), |lease| (lease.through_version, lease.through_micros))
+        } else {
+            (lease.through_version, lease.through_micros)
+        };
+        let opening = next.mark_fold(w, fold_lease_v, fold_lease_t, home_epoch);
+        if opening.digest() != fold {
+            return Err(Anomaly::from_code(crate::errors::FOLD_MISMATCH, format!(
+                "The Mark at version {at} commits to a fold this replay of home's log does not compute",
+            )));
+        }
+        if next.mark_w == Some(w) {
+            next.mark_fold.time_floor = time_floor;
+        }
+        if opening.placed_from > 0 {
+            next.retain_mark_opening(opening);
+        }
+        Ok(next)
+    }
+
+    pub fn with_lease(&self, lease: VersionLease, issued: &[(ShardId, u64)], home_epoch: u64, tenure_from: Option<u64>) -> Result<Self> {
+        let mut next = self.clone();
+        next.control_tenure(home_epoch, tenure_from)?;
+        next.lease_step(lease, issued);
+        Ok(next)
+    }
+
+    pub fn with_fence_intent(&self, shard: ShardId, epoch: u64) -> Result<Self> {
+        let mut next = self.clone();
+        if !next.registers_units() || epoch == 0
+            || next.epoch(shard) != Some(epoch)
+            || !fenceable_stream(shard, next.stream_of(shard).is_some(), &next.ranges)
+        {
+            return Err(Anomaly::from_code(crate::errors::PLACEMENT_INVALID,
+                "A FenceIntent belongs to the current epoch of a placed owner on Home Control"));
+        }
+        Arc::make_mut(&mut next.fence_intents).insert(shard.0, epoch);
+        Ok(next)
+    }
+
+    pub fn with_declared_loss(&self, c0: u64, at: u64) -> Result<Self> {
+        let mut next = self.clone();
+        next.declared_loss(c0, at);
+        next.push_trail(rtdb_history::mark_fold::TrailKind::ShardLossDeclared, at);
+        Ok(next)
+    }
+
+    pub fn with_succession(&self, shard: ShardId, database: uuid::Uuid, epoch: u64, at: u64) -> Result<Self> {
+        let mut next = self.clone();
+        let previous = next.epochs.get(&shard.0).copied();
+        next.succeed(shard, database.into_bytes(), epoch, at)?;
+        if previous != Some(epoch) {
+            next.push_trail(rtdb_history::mark_fold::TrailKind::ShardSuccession, at);
+        }
+        Ok(next)
+    }
+
+    pub fn with_owner_segment(&self, entry: rtdb_history::mark_fold::SegmentEntry) -> Result<Self> {
+        let mut next = self.clone();
+        let shard = ShardId(entry.shard);
+        if shard != ShardId::HOME && next.epoch(shard) == Some(entry.epoch)
+            && !next.has_fence_intent(shard, entry.epoch)
+        {
+            next = next.with_segment(entry);
+        }
+        Ok(next)
+    }
+
+    pub fn with_adoption(&self, shard: ShardId, place: u64, at: u64) -> Result<Self> {
+        let mut next = self.clone();
+        next.adoption(shard, place, at)?;
+        Ok(next)
+    }
+
+    pub fn with_cutover(&self, at: Version, time: Timestamp) -> Result<Self> {
+        let mut next = self.clone();
+        next.fold_xact_cutover(at, time)?;
+        Ok(next)
+    }
+
+    pub fn with_scoped_grant(&self, at: u64, entry: ScopedGrantEntry, marked: u64) -> Result<Self> {
+        let mut next = self.clone();
+        next.scopes = Arc::new(next.scopes.granted(at, entry, marked));
         Ok(next)
     }
 }
@@ -2244,11 +2267,8 @@ mod tests {
 
     fn prefixes(start: u32, end: Option<u32>) -> PlacedRange { PlacedRange::Prefixes { start, end } }
 
-    /// The `Place` record giving the prefixes `[start, end)` to shard 1 under epoch 1.
-    fn place_record(start: u32, end: u32) -> ShardRecord {
-        ShardRecord::Place {
-            places: vec![PlaceRange::Prefixes { start: start.to_be_bytes(), end: Some(end.to_be_bytes()) }], shard: ShardId(1), epoch: 1, seat: None,
-        }
+    fn range(start: u32, end: u32) -> PlaceRange {
+        PlaceRange::Prefixes { start: start.to_be_bytes(), end: Some(end.to_be_bytes()) }
     }
 
     fn at(prefix: u32) -> Place { Place::At(prefix.to_be_bytes()) }
@@ -2470,7 +2490,7 @@ mod tests {
         let inventory = crate::catalog::roots::host_inventory();
         let meta = DbHead::genesis([1; 16]);
         assert!(meta.snapshots().unwrap().section(PLACED_HEAD_SNAPSHOT_NAME).is_none(), "N = 1 writes no placement byte");
-        let placed = meta.fold_shard_record(&place_record(1, 9), 4).unwrap();
+        let placed = meta.with_placement_transfer(&[range(1, 9)], ShardId(1), 1, None, 4).unwrap();
         let snapshots = placed.snapshots().unwrap();
         let placement = snapshots.section(PLACED_HEAD_SNAPSHOT_NAME).unwrap();
         assert_eq!(placement.schema(), PlacementSnapshot::ID);
@@ -2543,16 +2563,11 @@ mod tests {
         assert_eq!(family.retired, BTreeSet::from([id([5; 16])]), "a database current in a member is never settled as retired");
     }
 
-    fn seated(shard: u32, epoch: u64, seat: Option<&str>) -> ShardRecord {
-        ShardRecord::Place {
-            places: vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }],
-            shard: ShardId(shard), epoch, seat: seat.map(str::to_owned),
-        }
-    }
+    const SEATED_RANGE: PlaceRange = PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) };
 
     #[test]
     fn a_place_records_the_shard_s_seat_in_the_same_record_and_a_failover_moves_it() {
-        let placed = ShardPlacement::default().fold_record(&seated(1, 1, Some("node-a")), 4).unwrap();
+        let placed = ShardPlacement::default().with_transfer(&[SEATED_RANGE], ShardId(1), 1, Some("node-a"), 4).unwrap();
         assert_eq!(placed.epoch(ShardId(1)), Some(1));
         assert_eq!(placed.seat_of(ShardId(1)), Some("node-a"), "the Place that gives the ranges seats the writer");
         assert!(placed.is_seated(ShardId(1), "node-a") && !placed.is_seated(ShardId(1), "node-b"));
@@ -2561,22 +2576,21 @@ mod tests {
         assert_eq!(owner_at(&placed, Place::At([0x40, 0, 0, 0]), 4).unwrap(), Owner { shard: ShardId(1), epoch: Some(1) },
             "the owner and its seat are of the one record");
 
-        let failed_over = placed.fold_record(&seated(1, 2, Some("node-b")), 9).unwrap();
+        let failed_over = placed.with_transfer(&[SEATED_RANGE], ShardId(1), 2, Some("node-b"), 9).unwrap();
         assert_eq!(failed_over.epoch(ShardId(1)), Some(2));
         assert_eq!(failed_over.seat_of(ShardId(1)), Some("node-b"), "the failover's Place reseats the successor's node");
 
-        let home = ShardRecord::Place { places: vec![PlaceRange::Home], shard: ShardId::HOME, epoch: 0, seat: Some("node-a".to_owned()) };
-        assert_eq!(placed.fold_record(&home, 10).unwrap_err().code.name, PLACEMENT_INVALID, "home has no seat");
-        let unseated = placed.fold_record(&seated(1, 3, None), 12).unwrap();
+        assert_eq!(placed.with_transfer(&[PlaceRange::Home], ShardId::HOME, 0, Some("node-a"), 10).unwrap_err().code.name, PLACEMENT_INVALID, "home has no seat");
+        let unseated = placed.with_transfer(&[SEATED_RANGE], ShardId(1), 3, None, 12).unwrap();
         assert_eq!(unseated.seat_of(ShardId(1)), Some("node-a"), "a Place that names no seat leaves the recorded one");
     }
 
     #[test]
     fn a_placement_without_a_seat_is_byte_identical_and_a_seat_survives_a_snapshot() {
-        let plain = ShardPlacement::default().fold_record(&seated(1, 1, None), 4).unwrap();
+        let plain = ShardPlacement::default().with_transfer(&[SEATED_RANGE], ShardId(1), 1, None, 4).unwrap();
         assert_eq!(plain.seat_of(ShardId(1)), None);
         assert!(plain.placement_snapshot().unwrap().0.seats.is_empty(), "no seat, no seat byte");
-        let with_seat = plain.fold_record(&seated(1, 2, Some("node-a")), 9).unwrap();
+        let with_seat = plain.with_transfer(&[SEATED_RANGE], ShardId(1), 2, Some("node-a"), 9).unwrap();
         let decoded = ShardPlacement::decode_placement(&with_seat.encode_placement().unwrap()).unwrap();
         assert_eq!(decoded, with_seat);
         assert_eq!(decoded.seat_of(ShardId(1)), Some("node-a"));
@@ -2586,49 +2600,46 @@ mod tests {
         assert_eq!(ShardPlacement::from_snapshot(refused, None).unwrap_err().code.name, crate::errors::INVALID_PLACEMENT_SNAPSHOT.name, "a seat names a placed shard");
     }
 
-    fn mark(w: u64, lease_v: u64, last_grant: LastGrant) -> ShardRecord {
-        ShardRecord::Mark { time_floor: None, tenure_from: None, issued: Vec::new(), w, lease_v, lease_t: 50, lease_r: 0, last_grant, home_epoch: 1, fold: [0; 32] }
+    fn seal_mark(
+        placement: &ShardPlacement, w: u64, lease: VersionLease, listing: GrantBounds<'_>,
+        issued: &[(ShardId, u64)], floor: Option<i64>, at: u64,
+    ) -> Result<ShardPlacement> {
+        let fold = placement.compose_mark_fold(w, lease.through_version, lease.through_micros,
+            lease.through_reservation, listing, issued, 1, at)?;
+        placement.with_mark(w, lease, listing, issued, 1, fold, floor, None, at, false)
+    }
+
+    fn grant(shard: u32, version: u64) -> GrantBound {
+        GrantBound { shard: ShardId(shard), version, owed: false }
+    }
+
+    fn lease(version: u64, time: i64, reservation: u64) -> VersionLease {
+        VersionLease { through_version: version, through_micros: time, through_reservation: reservation }
     }
 
     impl ShardPlacement {
-        /// Folds `record`, a Mark sealed with the fold this map computes for it (R79 §3.1), as home writes one.
-        fn fold_sealed(&self, record: &ShardRecord, at: u64) -> Result<Self> { self.fold_record(&sealed(self, record, at), at) }
-    }
-
-    /// `record` with the fold digest `placement` computes for it at `at`, where it is a Mark.
-    fn sealed(placement: &ShardPlacement, record: &ShardRecord, at: u64) -> ShardRecord {
-        match record {
-            ShardRecord::Mark { w, lease_v, lease_t, lease_r, last_grant, issued, home_epoch, time_floor, .. } => ShardRecord::Mark {
-                time_floor: *time_floor, tenure_from: None, w: *w, lease_v: *lease_v, lease_t: *lease_t, lease_r: *lease_r, last_grant: last_grant.clone(), issued: issued.clone(),
-                home_epoch: *home_epoch,
-                fold: placement.compose_mark_fold(*w, *lease_v, *lease_t, *lease_r, last_grant, issued, *home_epoch, at).unwrap(),
-            },
-            other => other.clone(),
+        fn sealed(&self, w: u64, version: u64, listing: GrantBounds<'_>, at: u64) -> Result<Self> {
+            seal_mark(self, w, lease(version, 50, 0), listing, &[], None, at)
         }
-    }
-
-    fn grant(shard: u32, version: u64) -> rtdb_format::log_record::shard::MarkGrant {
-        rtdb_format::log_record::shard::MarkGrant { shard: ShardId(shard), version, owed: None }
     }
 
     #[test]
     fn a_mark_s_lease_never_shrinks_and_a_lease_of_version_zero_is_none() {
         let placement = ShardPlacement::default()
-            .fold_sealed(&mark(5, 0, LastGrant::Delta(vec![])), 5).unwrap();
+            .sealed(5, 0, GrantBounds::Delta(&[]), 5).unwrap();
         assert_eq!(placement.lease(), None, "a Mark written before any lease carries none");
-        let placement = placement.fold_sealed(&mark(9, 100, LastGrant::Delta(vec![])), 9).unwrap()
-            .fold_sealed(&ShardRecord::Mark { time_floor: None, tenure_from: None, issued: Vec::new(), w: 12, lease_v: 90, lease_t: 70, lease_r: 0, last_grant: LastGrant::Delta(vec![]), home_epoch: 1, fold: [0; 32] }, 12).unwrap();
+        let placement = placement.sealed(9, 100, GrantBounds::Delta(&[]), 9).unwrap();
+        let placement = seal_mark(&placement, 12, lease(90, 70, 0), GrantBounds::Delta(&[]), &[], None, 12).unwrap();
         assert_eq!(placement.lease(), Some(VersionLease { through_version: 100, through_micros: 70, through_reservation: 0 }));
     }
 
     #[test]
     fn checkpoint_retains_only_the_current_mark_floor() -> Result<()> {
-        let with_floor = |w, time_floor| ShardRecord::Mark {
-            w, lease_v: 0, lease_t: 50, lease_r: 0, last_grant: LastGrant::Delta(vec![]),
-            issued: Vec::new(), home_epoch: 1, fold: [0; 32], time_floor, tenure_from: None,
+        let with_floor = |placement: &ShardPlacement, w, floor, at| {
+            seal_mark(placement, w, lease(0, 50, 0), GrantBounds::Delta(&[]), &[], floor, at)
         };
-        let placement = ShardPlacement::default().fold_sealed(&with_floor(10, Some(40)), 10)?
-            .fold_sealed(&with_floor(9, Some(30)), 11)?;
+        let placement = with_floor(&ShardPlacement::default(), 10, Some(40), 10)?;
+        let placement = with_floor(&placement, 9, Some(30), 11)?;
         let bytes = placement.encode_placement()?;
         assert_eq!(ShardPlacement::decode_placement(&bytes)?.mark_time_floor(), Some(40));
 
@@ -2636,7 +2647,7 @@ mod tests {
         wire.mark_w = None;
         assert_eq!(ShardPlacement::from_snapshot(wire, None).unwrap_err().code,
             crate::errors::INVALID_PLACEMENT_SNAPSHOT);
-        let next = placement.fold_sealed(&with_floor(12, None), 12)?;
+        let next = with_floor(&placement, 12, None, 12)?;
         assert_eq!(ShardPlacement::decode_placement(&next.encode_placement()?)?.mark_time_floor(), None);
         Ok(())
     }
@@ -2646,19 +2657,14 @@ mod tests {
     /// of them.
     #[test]
     fn issued_bounds_only_rise_and_survive_a_snapshot() {
-        use rtdb_format::log_record::shard::MarkIssued;
-        let issued = |w: u64, last_grant: LastGrant, bounds: &[(u32, u64)]| ShardRecord::Mark {
-            time_floor: None, tenure_from: None, w, lease_v: 0, lease_t: 50, lease_r: 0, last_grant,
-            issued: bounds.iter().map(|&(shard, version)| MarkIssued { shard: ShardId(shard), version }).collect(),
-            home_epoch: 1, fold: [0; 32],
-        };
-        let none = ShardPlacement::default().fold_sealed(&mark(5, 0, LastGrant::Delta(vec![grant(1, 4)])), 5).unwrap();
+        let none = ShardPlacement::default().sealed(5, 0, GrantBounds::Delta(&[grant(1, 4)]), 5).unwrap();
         assert_eq!(none.issued(ShardId(1)), None, "a Mark that names no bound raises none");
         let wire = none.placement_snapshot().unwrap().0;
         assert!(wire.issued.is_empty(), "no bound, no byte");
 
-        let raised = none.fold_sealed(&issued(10, LastGrant::Delta(vec![grant(1, 9)]), &[(1, 1_000)]), 10).unwrap()
-            .fold_sealed(&issued(20, LastGrant::Full(vec![grant(1, 3)]), &[(1, 700), (2, 2_000)]), 20).unwrap();
+        let raised = seal_mark(&none, 10, lease(0, 50, 0), GrantBounds::Delta(&[grant(1, 9)]), &[(ShardId(1), 1_000)], None, 10).unwrap();
+        let raised = seal_mark(&raised, 20, lease(0, 50, 0), GrantBounds::Full(&[grant(1, 3)]),
+            &[(ShardId(1), 700), (ShardId(2), 2_000)], None, 20).unwrap();
         assert_eq!(raised.issued(ShardId(1)), Some(1_000), "a full Mark naming a lower bound lowers nothing");
         assert_eq!(raised.issued(ShardId(2)), Some(2_000));
         assert_eq!(raised.last_grant(ShardId(1)), Some(3), "the last grant, unlike the bound, falls with a release");
@@ -2669,18 +2675,18 @@ mod tests {
     #[test]
     fn a_delta_mark_sets_the_last_grants_it_lists_and_a_full_one_replaces_the_vector() {
         let placement = ShardPlacement::default()
-            .fold_sealed(&mark(10, 0, LastGrant::Full(vec![grant(1, 7), grant(2, 9)])), 10).unwrap()
-            .fold_sealed(&mark(20, 0, LastGrant::Delta(vec![grant(1, 15), grant(3, 18)])), 20).unwrap();
+            .sealed(10, 0, GrantBounds::Full(&[grant(1, 7), grant(2, 9)]), 10).unwrap()
+            .sealed(20, 0, GrantBounds::Delta(&[grant(1, 15), grant(3, 18)]), 20).unwrap();
         assert_eq!(placement.mark_w(), Some(20));
         assert_eq!(placement.last_grants().collect::<Vec<_>>(), vec![(ShardId(1), 15), (ShardId(2), 9), (ShardId(3), 18)]);
-        let full = placement.fold_sealed(&mark(30, 0, LastGrant::Full(vec![grant(2, 25)])), 30).unwrap();
+        let full = placement.sealed(30, 0, GrantBounds::Full(&[grant(2, 25)]), 30).unwrap();
         assert_eq!(full.last_grants().collect::<Vec<_>>(), vec![(ShardId(2), 25)], "a full Mark lists every shard");
         assert_eq!(full.last_grant(ShardId(1)), None);
         assert!(!full.is_absent());
-        let released = placement.fold_sealed(&mark(40, 0, LastGrant::Delta(vec![grant(1, 8)])), 40).unwrap();
+        let released = placement.sealed(40, 0, GrantBounds::Delta(&[grant(1, 8)]), 40).unwrap();
         assert_eq!(released.last_grant(ShardId(1)), Some(8), "a grant released since lowers the shard's last grant");
-        let owed = rtdb_format::log_record::shard::MarkGrant { shard: ShardId(2), version: 33, owed: Some(ShardId(1)) };
-        let predicted = placement.fold_sealed(&mark(50, 0, LastGrant::Delta(vec![owed])), 50).unwrap();
+        let owed = GrantBound { shard: ShardId(2), version: 33, owed: true };
+        let predicted = placement.sealed(50, 0, GrantBounds::Delta(&[owed]), 50).unwrap();
         assert_eq!(predicted.last_grant(ShardId(2)), Some(33), "a predicted participant owes its copy at the transaction's version");
     }
 
@@ -2702,9 +2708,7 @@ mod tests {
     #[test]
     fn a_prepared_placement_requires_current_scan_coverage() {
         let moving = PlaceRange::of_cells(10, 30);
-        let prepared = ShardPlacement::default().fold_record(
-            &ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_u128(1), capacity: 16 }, 1,
-        ).unwrap();
+        let prepared = ShardPlacement::default().with_prepared_stream(ShardId(1), uuid::Uuid::from_u128(1), 16, 1).unwrap();
         let bytes = prepared.encode_placement().unwrap();
         let reopened = ShardPlacement::decode_placement(&bytes).unwrap();
         assert_eq!(reopened.first_split_unscanned(std::slice::from_ref(&moving)).unwrap(), vec![moving]);
@@ -2722,84 +2726,26 @@ mod tests {
     }
 
     #[test]
-    fn fence_intent_survives_the_control_checkpoint_and_bars_only_its_epoch() {
-        let shard = ShardId(1);
-        let database = uuid::Uuid::from_u128(2);
-        let place = |epoch| ShardRecord::Place {
-            places: vec![PlaceRange::of_cells(1, 5)], shard, epoch, seat: Some("writer".to_owned()),
-        };
-        let open = ShardPlacement::default()
-            .fold_record(&ShardRecord::Prepare { shard, database, capacity: 16 }, 1).unwrap()
-            .fold_record(&ShardRecord::Stream { shard, database }, 2).unwrap()
-            .fold_record(&place(1), 3).unwrap()
-            .fold_record(&ShardRecord::CutoverChecked { time: Timestamp(24) }, 4).unwrap();
-        let intent = ShardRecord::FenceIntent { shard, epoch: 1, batch: None };
-        assert_eq!(open.fold_record(&intent, 3).unwrap_err().code, crate::errors::PLACEMENT_INVALID);
-
-        let pending = open.fold_control_frame(&intent, 4).unwrap();
-        assert_eq!(pending.fold_control_frame(&intent, 4).unwrap(), pending);
-        let projected = open.clone().with_home_controls(&pending);
-        let recovered = ShardPlacement::decode_placement(&projected.encode_placement().unwrap()).unwrap();
-        assert_eq!(recovered.xact_cutover(), Some((Version(4), Timestamp(24))));
-        assert_eq!(recovered.mark_fold_state(), open.mark_fold_state());
-        assert!(recovered.has_fence_intent(shard, 1));
-        assert!(!recovered.accepts_segment(shard, 1, Some("writer")));
-        assert!(!recovered.has_fence_intent(shard, 2));
-        let zombie = ShardRecord::OwnerSegment {
-            shard, epoch: 1, segment: [5; 16], genesis_digest: [6; 32], base_lsn: 1,
-        };
-        assert_eq!(recovered.fold_control_frame(&zombie, 4).unwrap(), recovered);
-
-        let successor = recovered.fold_record(&place(2), 5).unwrap();
-        assert!(!successor.has_fence_intent(shard, 1));
-        assert!(successor.accepts_segment(shard, 2, Some("writer")));
-    }
-
-    #[test]
-    fn a_home_log_owner_fence_intent_round_trips_until_its_new_place() {
-        let shard = ShardId(1);
-        let place = |shard, epoch| ShardRecord::Place { shard, epoch, places: vec![PlaceRange::of_cells(1, 5)], seat: None };
-        let open = ShardPlacement::default()
-            .fold_record(&ShardRecord::Prepare { shard, database: uuid::Uuid::from_u128(2), capacity: 16 }, 1).unwrap()
-            .fold_record(&place(shard, 1), 2).unwrap();
-        assert!(open.stream_of(shard).is_none());
-        let intent = ShardRecord::FenceIntent { shard, epoch: 1, batch: None };
-        assert!(open.fold_control_frame(&ShardRecord::FenceIntent { shard: ShardId::HOME, epoch: 1, batch: None }, 2).is_err());
-        let pending = open.fold_control_frame(&intent, 2).unwrap();
-        let recovered = ShardPlacement::decode_placement(&pending.encode_placement().unwrap()).unwrap();
-        assert!(recovered.has_fence_intent(shard, 1));
-        assert!(!recovered.fold_record(&place(shard, 2), 3).unwrap().has_fence_intent(shard, 1));
-        let merged = open.fold_record(&place(ShardId::HOME, 0), 3).unwrap();
-        assert!(merged.fold_control_frame(&intent, 3).is_err());
-        let merged = recovered.fold_record(&place(ShardId::HOME, 0), 3).unwrap();
-        let reopened = ShardPlacement::decode_placement(&merged.encode_placement().unwrap()).unwrap();
-        assert!(!reopened.has_fence_intent(shard, 1));
-    }
-
-    #[test]
     fn cutover_checked_is_a_placed_snapshot_field_with_the_same_mark_bytes() {
         let never = ShardPlacement::default();
-        let marker = ShardRecord::CutoverChecked { time: Timestamp(0) };
-        assert_eq!(never.fold_record(&marker, 2).unwrap_err().code, crate::errors::INVALID_PLACEMENT_SNAPSHOT);
+        assert_eq!(never.with_cutover(Version(2), Timestamp(0)).unwrap_err().code, crate::errors::INVALID_PLACEMENT_SNAPSHOT);
         let never_wire = never.placement_snapshot().unwrap().0;
         assert!(never_wire.mark_fold.is_none());
 
-        let prepared = never.fold_record(
-            &ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_u128(1), capacity: 16 }, 1,
-        ).unwrap();
+        let prepared = never.with_prepared_stream(ShardId(1), uuid::Uuid::from_u128(1), 16, 1).unwrap();
         let before = prepared.encode_placement().unwrap();
         let wire_before = prepared.placement_snapshot().unwrap().0;
         let mark = prepared.mark_fold_state().encode();
         assert_eq!(wire_before.mark_fold.as_deref(), Some(mark.as_slice()));
         assert_eq!(ShardPlacement::decode_placement(&before).unwrap().xact_cutover(), None);
 
-        let checked = prepared.fold_record(&marker, 2).unwrap();
+        let checked = prepared.with_cutover(Version(2), Timestamp(0)).unwrap();
         let after = checked.encode_placement().unwrap();
         let opened = ShardPlacement::decode_placement(&after).unwrap();
         assert_eq!(opened.xact_cutover(), Some((Version(2), Timestamp(0))));
         assert_eq!(opened.mark_fold_state(), checked.mark_fold_state());
-        assert_eq!(opened.fold_record(&marker, 2).unwrap().encode_placement().unwrap(), after);
-        assert!(opened.fold_record(&marker, 3).is_err());
+        assert_eq!(opened.with_cutover(Version(2), Timestamp(0)).unwrap().encode_placement().unwrap(), after);
+        assert!(opened.with_cutover(Version(3), Timestamp(0)).is_err());
 
         let mut forged = checked.placement_snapshot().unwrap().0;
         let mut incomplete = forged.clone();
@@ -2818,12 +2764,10 @@ mod tests {
     fn scan_coverage_keeps_half_open_cell_boundaries_through_a_placement_snapshot() {
         let moving = PlaceRange::of_cells(10, 30);
         let keep = PlaceRange::of_cells(30, 40);
-        let prepared = ShardPlacement::default().fold_record(
-            &ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_u128(1), capacity: 16 }, 1,
-        ).unwrap();
-        let placement = prepared.fold_record(&ShardRecord::ScanCovered { places: vec![PlaceRange::of_cells(10, 20)] }, 2).unwrap()
-            .fold_record(&ShardRecord::ScanCovered { places: vec![PlaceRange::of_cells(20, 30)] }, 3).unwrap()
-            .fold_record(&ShardRecord::Place { places: vec![moving.clone()], shard: ShardId(1), epoch: 1, seat: None }, 4).unwrap();
+        let prepared = ShardPlacement::default().with_prepared_stream(ShardId(1), uuid::Uuid::from_u128(1), 16, 1).unwrap();
+        let placement = prepared.with_scan_coverage(&[PlaceRange::of_cells(10, 20)]).unwrap()
+            .with_scan_coverage(&[PlaceRange::of_cells(20, 30)]).unwrap()
+            .with_transfer(&vec![moving.clone()], ShardId(1), 1, None, 4).unwrap();
         let reopened = ShardPlacement::decode_placement(&placement.encode_placement().unwrap()).unwrap();
         assert!(reopened.first_split_incomplete());
         assert!(reopened.first_split_unscanned(&[moving]).unwrap().is_empty());
@@ -2833,8 +2777,7 @@ mod tests {
 
     #[test]
     fn prepare_capacity_survives_a_checkpoint_without_a_stream() {
-        let first = ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_u128(4), capacity: 8 };
-        let placed = ShardPlacement::default().fold_record(&first, 1).unwrap();
+        let placed = ShardPlacement::default().with_prepared_stream(ShardId(1), uuid::Uuid::from_u128(4), 8, 1).unwrap();
         assert_eq!(placed.own_streams().next(), None);
         let restored = ShardPlacement::decode_placement(&placed.encode_placement().unwrap()).unwrap();
         assert_eq!(restored.capacity(), NonZeroU32::new(8));
@@ -2843,8 +2786,7 @@ mod tests {
         missing.capacity = None;
         assert_eq!(ShardPlacement::from_snapshot(missing, None).unwrap_err().code, crate::errors::INVALID_PLACEMENT_SNAPSHOT);
 
-        let grow = ShardRecord::Prepare { shard: ShardId(3), database: uuid::Uuid::from_u128(6), capacity: 9 };
-        assert_eq!(restored.fold_record(&grow, 2).unwrap_err().code, crate::errors::INVALID_PLACEMENT_SNAPSHOT);
+        assert_eq!(restored.with_prepared_stream(ShardId(3), uuid::Uuid::from_u128(6), 9, 2).unwrap_err().code, crate::errors::INVALID_PLACEMENT_SNAPSHOT);
         assert!(ShardPlacement::default().placement_snapshot().unwrap().0.capacity.is_none());
     }
 
@@ -2853,16 +2795,15 @@ mod tests {
     /// A database never placed encodes none of them.
     #[test]
     fn unit_scopes_round_trip_a_snapshot_without_their_anchors_and_a_never_placed_database_encodes_none() {
-        use rtdb_format::log_record::shard::ScopedErase;
         let never = ShardPlacement::default();
         let wire = never.placement_snapshot().unwrap().0;
         assert!(wire.registration.is_none() && wire.markers.is_empty() && wire.scoped_grants.is_empty());
         assert!(wire.mark_fold.is_none());
         assert!(!never.registers_units() && !never.scopes_erasure());
 
-        let prepared = never.fold_record(&ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_u128(9), capacity: 16 }, 3).unwrap();
+        let prepared = never.with_prepared_stream(ShardId(1), uuid::Uuid::from_u128(9), 16, 3).unwrap();
         assert!(prepared.registers_units() && !prepared.scopes_erasure(), "the first split's scan runs before any erase is scoped");
-        let placed = prepared.fold_record(&seated(1, 1, None), 4).unwrap();
+        let placed = prepared.with_transfer(&[SEATED_RANGE], ShardId(1), 1, None, 4).unwrap();
         assert!(placed.registers_units() && placed.scopes_erasure());
         let scoped = placed
             .fold_anchor(&UnitAnchorKey::of(&[1; 8]).unwrap(), &AnchorChange::Register { place: Place::At([0x40, 0, 0, 1]) }).unwrap()
@@ -2872,10 +2813,10 @@ mod tests {
             .fold_anchor(&UnitAnchorKey::of(&[2; 8]).unwrap(), &AnchorChange::Close { plan: [8; 32], at: 9, attempt: crate::history::AnchorAttempt::Unqualified }).unwrap()
             .fold_anchor(&UnitAnchorKey::of(&[2; 8]).unwrap(), &AnchorChange::Compact).unwrap()
             .fold_marker(&[1; 32], Place::At([0x40, 0, 0, 1])).fold_marker(&[2; 32], Place::Home)
-            .fold_record(&ShardRecord::ScopedGrant {
-                v: 12, coordinator: ShardId(1), participants: vec![ShardId::HOME, ShardId(1)],
-                scope: ScopedErase { units: vec![UnitAnchorKey::of(&[1; 8]).unwrap()], plan: [7; 32], resolves: Some(([3; 16], 40)) }, marked: 0,
-            }, 11).unwrap();
+            .with_scoped_grant(12, ScopedGrantEntry {
+                coordinator: 1, participants: BTreeSet::from([0, 1]),
+                units: vec![UnitAnchorKey::of(&[1; 8]).unwrap()], plan: [7; 32], resolves: Some(([3; 16], 40)),
+            }, 0).unwrap();
         assert_eq!(scoped.unit_scopes().grants().len(), 1);
         assert!(scoped.unit_scopes().is_marked(&[1; 32], Place::At([0x40, 0, 0, 1])));
         let bytes = scoped.encode_placement().unwrap();
@@ -2926,12 +2867,10 @@ mod tests {
         assert_eq!(settled.unit_scopes().binding_at(&point, carrier), None);
 
         let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }];
-        let away = reopened.fold_record(&ShardRecord::Place {
-            places: places.clone(), shard: ShardId(1), epoch: 1, seat: None,
-        }, 12).unwrap();
+        let away = reopened.with_transfer(&places, ShardId(1), 1, None, 12).unwrap();
         assert!(away.unit_scopes().is_marked(&digest, carrier));
         assert_eq!(away.unit_scopes().binding_at(&point, carrier), None);
-        let back = away.fold_record(&ShardRecord::Place { places, shard: ShardId::HOME, epoch: 0, seat: None }, 20).unwrap();
+        let back = away.with_transfer(&places, ShardId::HOME, 0, None, 20).unwrap();
         assert_eq!(back.unit_scopes().binding_at(&point, carrier), None);
     }
 
@@ -2954,10 +2893,10 @@ mod tests {
     #[test]
     fn a_place_that_bumps_an_epoch_fences_the_shard_at_its_version() {
         let placement = ShardPlacement::default()
-            .fold_record(&ShardRecord::Place { places: vec![PlaceRange::Prefixes { start: [0, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], shard: ShardId(1), epoch: 1, seat: None }, 4).unwrap();
+            .with_transfer(&[PlaceRange::Prefixes { start: [0, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1, None, 4).unwrap();
         assert_eq!(placement.fenced_through(ShardId(1)), 0, "a first Place fences nothing");
         let fenced = placement
-            .fold_record(&ShardRecord::Place { places: vec![PlaceRange::Prefixes { start: [0, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], shard: ShardId(1), epoch: 2, seat: None }, 9).unwrap();
+            .with_transfer(&[PlaceRange::Prefixes { start: [0, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 2, None, 9).unwrap();
         assert_eq!(fenced.fenced_through(ShardId(1)), 9);
         let decoded = ShardPlacement::decode_placement(&fenced.encode_placement().unwrap()).unwrap();
         assert_eq!(decoded, fenced, "the fence and the last grants survive a snapshot");
@@ -2967,36 +2906,19 @@ mod tests {
     fn a_placement_snapshot_without_stage_2_holds_no_stream_and_round_trips_one() {
         use crate::history::DbHead;
         use prost::Message as _;
-        let placed = DbHead::genesis([1; 16]).fold_shard_record(&place_record(1, 9), 4).unwrap();
+        let placed = DbHead::genesis([1; 16]).with_placement_transfer(&[range(1, 9)], ShardId(1), 1, None, 4).unwrap();
         let wire = placed.shard_placement().placement_snapshot().unwrap().0;
         assert!(wire.streams.is_empty() && wire.prepared.is_empty() && wire.lease.is_none() && wire.last_grants.is_empty(), "stage 1 writes no stage-2 entry");
-        let streamed = placed.fold_shard_record(&ShardRecord::Stream { shard: ShardId(1), database: uuid::Uuid::from_u128(5) }, 6).unwrap();
-        let mark = ShardRecord::Mark { time_floor: None, tenure_from: None, issued: Vec::new(), w: 7, lease_v: 1_000, lease_t: 2_000, lease_r: 30, last_grant: LastGrant::Full(vec![grant(1, 6)]), home_epoch: 1, fold: [0; 32] };
-        let moved = streamed.fold_shard_record(&sealed(streamed.shard_placement(), &mark, 7), 7).unwrap();
+        let streamed = placed.with_shard_placement(placed.shard_placement().with_stream(ShardId(1), uuid::Uuid::from_u128(5), 6).unwrap());
+        let placement = seal_mark(streamed.shard_placement(), 7, lease(1_000, 2_000, 30),
+            GrantBounds::Full(&[grant(1, 6)]), &[], None, 7).unwrap();
+        let moved = streamed.with_shard_placement(placement);
         let decoded = DbHead::restore(&moved.snapshots().unwrap(), &crate::catalog::roots::host_inventory()).unwrap();
         assert_eq!(decoded.shard_placement(), moved.shard_placement());
         assert_eq!(decoded.shard_placement().stream_of(ShardId(1)).unwrap().since, 6);
         assert_eq!(decoded.shard_placement().lease(), Some(VersionLease { through_version: 1_000, through_micros: 2_000, through_reservation: 30 }),
             "the reservation bound survives the snapshot (SHARD-v2 R40)");
         assert_eq!(decoded.shard_placement().last_grant(ShardId(1)), Some(6));
-    }
-
-    #[test]
-    fn the_placement_register_folds_the_frame_s_shard_record_and_round_trips_its_snapshot() {
-        let empty = ShardPlacement::default();
-        let place = ShardRecord::Place {
-            places: vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], shard: ShardId(1), epoch: 2, seat: None,
-        };
-        let placed = empty.fold_record(&place, 5).unwrap();
-        assert_eq!(owner(&placed, at(0x4000_0000)), Owner { shard: ShardId(1), epoch: Some(2) });
-        let staged = placed.fold_record(&ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_u128(7), capacity: 16 }, 6).unwrap()
-            .fold_record(&ShardRecord::Stream { shard: ShardId(1), database: uuid::Uuid::from_u128(7) }, 7).unwrap()
-            .fold_sealed(&ShardRecord::Mark { time_floor: None, tenure_from: None, issued: Vec::new(), w: 8, lease_v: 9, lease_t: 10, lease_r: 0, last_grant: LastGrant::Delta(vec![]), home_epoch: 1, fold: [0; 32] }, 8).unwrap()
-            .fold_record(&ShardRecord::Copy { v: 3, kind: rtdb_format::log_record::shard::CopyKind::Void }, 9).unwrap();
-        assert_eq!(staged.stream_of(ShardId(1)).map(|stream| stream.since), Some(7));
-        assert_eq!(ShardPlacement::decode_placement(&staged.encode_placement().unwrap()).unwrap(), staged);
-        assert_eq!(ShardPlacement::decode_placement(&empty.encode_placement().unwrap()).unwrap(), empty);
-        assert_eq!(placed.fold_record(&place, 5).unwrap_err().code.name, "rtdb/transaction-order", "a refused Place leaves the map");
     }
 
     #[test]
@@ -3214,16 +3136,6 @@ mod tests {
     }
 
     #[test]
-    fn a_non_canonical_trail_is_refused_on_replay() {
-        // An empty range is refused by the fold, as the replay of a record stream runs it.
-        let record = ShardRecord::Place {
-            places: vec![PlaceRange::Cells { start: (9u64 << 32).to_be_bytes(), end: Some((9u64 << 32).to_be_bytes()) }],
-            shard: ShardId(1), epoch: 1, seat: None,
-        };
-        assert_eq!(ShardPlacement::default().fold_record(&record, 1).unwrap_err().code.name, PLACEMENT_INVALID);
-    }
-
-    #[test]
     fn the_split_owners_are_every_owner_of_a_place_a_range_cuts_and_none_while_no_place_is_cut() {
         let mut placement = ShardPlacement::default();
         assert!(placement.split_owners().is_empty(), "N = 1: no range, no split place");
@@ -3297,27 +3209,26 @@ mod tests {
     }
 
     // Fixtures are guesses (unrun): shard 1 takes prefix 5 at version 10 under epoch 1.
-    fn adoption_record(shard: u32, place: u64) -> ShardRecord { ShardRecord::Adoption { place, shard: ShardId(shard) } }
 
     #[test]
     fn an_adoption_folds_once_below_its_record_for_a_placed_shard_and_is_refused_otherwise() {
         let mut placement = ShardPlacement::default();
         placement.place(&[prefixes(5, Some(6))], ShardId(1), 1, 10).unwrap();
         assert!(!placement.adopted(ShardId(1), 10));
-        let adopted = placement.fold_record(&adoption_record(1, 10), 12).unwrap();
+        let adopted = placement.with_adoption(ShardId(1), 10, 12).unwrap();
         assert!(adopted.adopted(ShardId(1), 10));
         assert_eq!(adopted.adopted_places(ShardId(1)).collect::<Vec<_>>(), vec![10]);
-        let again = adopted.fold_record(&adoption_record(1, 10), 15).unwrap();
+        let again = adopted.with_adoption(ShardId(1), 10, 15).unwrap();
         assert_eq!(again, adopted, "a repeated adoption keeps the version of its first record");
-        for (record, why) in [
-            (adoption_record(0, 10), "home adopts nothing"),
-            (adoption_record(2, 10), "a shard no Place named"),
-            (adoption_record(1, 11), "a Place the map has not folded"),
-            (adoption_record(1, 0), "no Place at version 0"),
+        for ((shard, place), why) in [
+            ((ShardId(0), 10), "home adopts nothing"),
+            ((ShardId(2), 10), "a shard no Place named"),
+            ((ShardId(1), 11), "a Place the map has not folded"),
+            ((ShardId(1), 0), "no Place at version 0"),
         ] {
-            assert_eq!(placement.fold_record(&record, 12).unwrap_err().code.name, PLACEMENT_INVALID, "{why}");
+            assert_eq!(placement.with_adoption(shard, place, 12).unwrap_err().code.name, PLACEMENT_INVALID, "{why}");
         }
-        assert_eq!(placement.fold_record(&adoption_record(1, 10), 10).unwrap_err().code.name, PLACEMENT_INVALID, "below its record");
+        assert_eq!(placement.with_adoption(ShardId(1), 10, 10).unwrap_err().code.name, PLACEMENT_INVALID, "below its record");
     }
 
     #[test]
@@ -3327,7 +3238,7 @@ mod tests {
         let moved = Cell::in_place(at(5), 0);
         let before = placement.custody_at(moved, 11, &[]).unwrap();
         assert_eq!((before.owner.shard, before.place, before.adopted), (ShardId(1), Some(10), false), "a committed Place before Adopted");
-        let adopted = placement.fold_record(&adoption_record(1, 10), 12).unwrap();
+        let adopted = placement.with_adoption(ShardId(1), 10, 12).unwrap();
         assert!(!adopted.custody_at(moved, 11, &[]).unwrap().adopted, "a cut below the record had not adopted");
         let after = adopted.custody_at(moved, 12, &[]).unwrap();
         assert_eq!((after.place, after.adopted), (Some(10), true));
@@ -3342,7 +3253,7 @@ mod tests {
         placement.place(&[prefixes(5, Some(6))], ShardId(1), 1, 10).unwrap();
         assert!(placement.placement_snapshot().unwrap().0.adoptions.is_empty(), "no adoption, no byte");
         assert!(!serde_json::to_string(&placement).unwrap().contains("adoptions"));
-        let adopted = placement.fold_record(&adoption_record(1, 10), 12).unwrap();
+        let adopted = placement.with_adoption(ShardId(1), 10, 12).unwrap();
         let decoded = ShardPlacement::decode_placement(&adopted.encode_placement().unwrap()).unwrap();
         assert_eq!(decoded, adopted);
         assert!(decoded.adopted(ShardId(1), 10), "the evidence survives a restart from a root");
@@ -3394,54 +3305,18 @@ mod tests {
 
     #[test]
     fn ledger_publishers_use_the_anchor_owners_before_the_grant_after_merge_and_loss() {
-        let placed = |shard, epoch| ShardRecord::Place {
-            places: vec![PlaceRange::of_cells(10, 30)], shard, epoch, seat: None,
-        };
+        let places = [PlaceRange::of_cells(10, 30)];
         let old_owner = ShardId(1);
         let anchor = UnitAnchorKey::from_parts(12, rtdb_value::unit_digest::UnitDigest([2; 32]));
         let grant = ScopedGrantEntry {
             coordinator: 1, participants: BTreeSet::from([1]), units: vec![anchor], plan: [7; 32], resolves: None,
         };
-        let before = ShardPlacement::default().fold_record(&placed(old_owner, 1), 5).unwrap();
-        let lost = uuid::Uuid::from_u128(10);
+        let before = ShardPlacement::default().with_transfer(&places, old_owner, 1, None, 5).unwrap();
         let successor = uuid::Uuid::from_u128(11);
-        let succeeded = before.fold_record(&ShardRecord::ShardLossDeclared {
-            shard: old_owner, lost, successor, c0: 6, batch: None,
-        }, 7).unwrap().fold_record(&ShardRecord::ShardSuccession {
-            shard: old_owner, database: successor, epoch: 2, cut: 6,
-        }, 10).unwrap();
-        let merged = succeeded.fold_record(&placed(ShardId::HOME, 0), 11).unwrap();
+        let succeeded = before.with_declared_loss(6, 7).unwrap().with_succession(old_owner, successor, 2, 10).unwrap();
+        let merged = succeeded.with_transfer(&places, ShardId::HOME, 0, None, 11).unwrap();
         assert_eq!(merged.scoped_erase_publishers(9, &grant).unwrap(), BTreeSet::from([old_owner]));
         assert!(merged.scoped_erase_publishers(12, &grant).is_err());
-    }
-
-    /// R79 §3.1, CR6: a Mark's fold is recomputed by every replay; a forged or stale digest, and a zombie home's Mark under an
-    /// older home epoch, are refused `rtdb.shard/fold-mismatch`, and the trail, the merge fence and the tenure rows follow home's log.
-    #[test]
-    fn a_mark_whose_fold_is_not_the_replay_s_is_refused_and_the_fold_follows_home_s_log() {
-        let place = |shard: u32, epoch: u64, start: u8| ShardRecord::Place {
-            places: vec![PlaceRange::Prefixes { start: [start, 0, 0, 0], end: Some([start + 1, 0, 0, 0]) }], shard: ShardId(shard), epoch, seat: None,
-        };
-        let placed = ShardPlacement::default().fold_record(&place(1, 1, 0x40), 5).unwrap();
-        assert_eq!(placed.mark_fold_state().placed_from(), 5);
-        assert_eq!(placed.mark_fold_state().trail_hashes().len(), 1, "the Place is a trail leaf");
-        let marked = placed.fold_sealed(&mark(6, 0, LastGrant::Full(vec![grant(1, 6)])), 6).unwrap();
-        let forged = ShardRecord::Mark { time_floor: None, tenure_from: None, issued: Vec::new(), w: 7, lease_v: 0, lease_t: 50, lease_r: 0, last_grant: LastGrant::Delta(vec![]), home_epoch: 1, fold: [1; 32] };
-        assert_eq!(marked.fold_record(&forged, 7).unwrap_err().code, crate::errors::FOLD_MISMATCH, "a forged fold");
-        let stale = sealed(&placed, &mark(7, 0, LastGrant::Delta(vec![])), 7);
-        assert_eq!(marked.fold_record(&stale, 7).unwrap_err().code, crate::errors::FOLD_MISMATCH, "a fold composed over an older prefix");
-        let resumed = marked.fold_sealed(&ShardRecord::Mark { time_floor: None, tenure_from: None, issued: Vec::new(), w: 8, lease_v: 0, lease_t: 50, lease_r: 0, last_grant: LastGrant::Delta(vec![]), home_epoch: 2, fold: [0; 32] }, 8).unwrap();
-        assert_eq!(resumed.mark_fold_state().tenures().len(), 2, "a new home epoch opens a tenure row");
-        let zombie = mark(9, 0, LastGrant::Delta(vec![]));
-        assert_eq!(resumed.compose_mark_fold(9, 0, 50, 0, &LastGrant::Delta(vec![]), &[], 1, 9).unwrap_err().code, crate::errors::FOLD_MISMATCH);
-        assert_eq!(resumed.fold_record(&zombie, 9).unwrap_err().code, crate::errors::FOLD_MISMATCH, "a zombie home's Mark");
-        assert_eq!(ShardPlacement::decode_placement(&resumed.encode_placement().unwrap()).unwrap(), resumed, "the fold state survives a root");
-        let merged = resumed.fold_record(&ShardRecord::Place {
-            places: vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x41, 0, 0, 0]) }], shard: ShardId::HOME, epoch: 0, seat: None,
-        }, 12).unwrap();
-        let giver = merged.owner_rows().into_iter().find(|row| row.shard == 1).unwrap();
-        assert_eq!(giver.fenced_through, 11, "a merge fences its giver at its final version");
-        assert_eq!(merged.mark_fold_state().trail_hashes().len(), 2);
     }
 
     /// R79 §3.1, CR8: a database never placed folds no trail, tenure or segment, and its snapshot carries no byte of them.
@@ -3457,20 +3332,20 @@ mod tests {
     /// indexes nothing), a later registration at the same or a lower base supersedes, and the index survives a root snapshot.
     #[test]
     fn owner_segments_index_under_the_current_epoch_supersede_and_survive_a_snapshot() {
-        let registered = |shard, epoch, segment: u8, base_lsn| ShardRecord::OwnerSegment {
-            shard: ShardId(shard), epoch, segment: [segment; 16], genesis_digest: [segment; 32], base_lsn,
+        let registered = |shard, epoch, segment: u8, base_lsn| rtdb_history::mark_fold::SegmentEntry {
+            shard, epoch, segment: [segment; 16], genesis_digest: [segment; 32], base_lsn,
         };
         let mut placement = ShardPlacement::default();
         placement.place(&[PlacedRange::Prefixes { start: 5, end: Some(6) }], ShardId(1), 1, 10).unwrap();
-        let indexed = placement.fold_record(&registered(1, 1, 7, 30), 11).unwrap();
+        let indexed = placement.with_owner_segment(registered(1, 1, 7, 30)).unwrap();
         assert_eq!(indexed.segment_holding(1, 1, 31).map(|entry| entry.segment), Some([7; 16]));
         assert!(indexed.accepts_segment(ShardId(1), 1, None));
         assert!(!indexed.accepts_segment(ShardId(1), 2, None), "a later epoch the map does not hold (forged)");
         assert!(!indexed.accepts_segment(ShardId(1), 1, Some("zombie")), "another seat than the Place recorded");
         assert!(!indexed.accepts_segment(ShardId::HOME, 0, None), "home's segments are not indexed");
-        let zombie = indexed.fold_record(&registered(1, 9, 8, 40), 12).unwrap();
+        let zombie = indexed.with_owner_segment(registered(1, 9, 8, 40)).unwrap();
         assert_eq!(zombie.owner_segments().count(), 1, "a registration under an epoch the map does not hold indexes nothing");
-        let retried = indexed.fold_record(&registered(1, 1, 8, 50), 12).unwrap().fold_record(&registered(1, 1, 9, 45), 13).unwrap();
+        let retried = indexed.with_owner_segment(registered(1, 1, 8, 50)).unwrap().with_owner_segment(registered(1, 1, 9, 45)).unwrap();
         assert_eq!(retried.owner_segments().map(|entry| (entry.base_lsn, entry.segment[0])).collect::<Vec<_>>(), [(30, 7), (45, 9)],
             "a retried roll at a lower base supersedes: one segment per log range");
         let decoded = ShardPlacement::decode_placement(&retried.encode_placement().unwrap()).unwrap();
@@ -3511,9 +3386,9 @@ mod tests {
     fn retained_certificate_openings_survive_newer_topology_and_a_snapshot() {
         use crate::history::DbHead;
 
-        let placed = DbHead::genesis([1; 16]).fold_shard_record(&place_record(1, 9), 4).unwrap();
+        let placed = DbHead::genesis([1; 16]).with_placement_transfer(&[range(1, 9)], ShardId(1), 1, None, 4).unwrap();
         let placement = placed.shard_placement();
-        let marked = placement.fold_sealed(&mark(5, 400, LastGrant::Full(vec![])), 5).unwrap();
+        let marked = placement.sealed(5, 400, GrantBounds::Full(&[]), 5).unwrap();
         let original = marked.mark_fold_state().judge().unwrap().clone();
         let changed = marked.with_placed_tables([17].into(), 6);
         let snapshot = MarkFoldState::decode(&changed.mark_fold_state().encode()).unwrap();
@@ -3529,7 +3404,7 @@ mod tests {
 
         let seeded = ShardPlacement::default().with_placed_tables([7].into(), 4);
         assert!(seeded.mark_fold_state().trail().is_empty(), "before the first Place the set is seeded, no leaf");
-        let placed = seeded.fold_record(&place_record(5, 6), 10).unwrap();
+        let placed = seeded.with_transfer(&[range(5, 6)], ShardId(1), 1, None, 10).unwrap();
         let first = placed.mark_fold_state().trail().values().next().copied().unwrap();
         assert_eq!(first.tables, rtdb_history::mark_fold::tree_of(&[rtdb_history::mark_fold::TableLeaf { oid: 7 }]),
             "the first Place's leaf commits to the tables placed before it");

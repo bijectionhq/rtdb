@@ -14,7 +14,7 @@
         "rust/crates/tx/src/replay/placed.rs"
       ],
       "forbid": {
-        "no shard writer or home appends an idle marker, and no replay or read knows one (SHARD-v2 \u00a73)": "\\b(?:mark_idle|close_holes|append_idle_marker|idle_marker|is_idle_marker|is_marker_with_data|append_marker|IdleMarker|MarkerMap|MARKERS_KEPT)\\b"
+        "no shard writer or home appends an idle marker, and no replay or read knows one (SHARD-v2 §3)": "\\b(?:mark_idle|close_holes|append_idle_marker|idle_marker|is_idle_marker|is_marker_with_data|append_marker|IdleMarker|MarkerMap|MARKERS_KEPT)\\b"
       }
     },
     {
@@ -25,7 +25,7 @@
         "rust/crates/shard/src/multi/home/own.rs"
       ],
       "forbid": {
-        "no shard lane or unsharded writer runs an idle timer (SHARD-v2 \u00a73 and R96)": "tokio::time::interval"
+        "no shard lane or unsharded writer runs an idle timer (SHARD-v2 §3 and R96)": "tokio::time::interval"
       }
     },
     {
@@ -33,7 +33,7 @@
         "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "forbid": {
-        "a database of one stream writes no Mark (SHARD-v2 \u00a79): only home's own Mark writer builds the record": "ShardRecord::Mark\\s*\\{"
+        "a database of one stream writes no Mark (SHARD-v2 §9): only home's own Mark writer builds the record": "ShardRecord::Mark\\s*\\{"
       }
     },
     {
@@ -145,7 +145,7 @@
         "rust/crates/fold-persisted/src/history/shard_placement.rs"
       ],
       "require": {
-        "a full Mark replaces the vector a root checkpoint carries, a delta sets the shards it lists": "if\\s+last_grant\\.is_full\\(\\)\\s*\\{\\s*self\\.last_grants\\s*=\\s*imbl::OrdMap::new\\(\\);\\s*\\}"
+        "a full Mark replaces the vector a root checkpoint carries, a delta sets the shards it lists": "if\\s+matches!\\(last_grant, GrantBounds::Full\\(_\\)\\)\\s*\\{\\s*self\\.last_grants\\s*=\\s*imbl::OrdMap::new\\(\\);\\s*\\}"
       }
     },
     {
@@ -153,7 +153,7 @@
         "rust/crates/shard/src/multi/home/own.rs"
       ],
       "require": {
-        "a Control Lease is durable before grant above its bound (R87 \u00a72.10.7 V7)": "match\\s+self\\.append_control\\(Control::Lease\\(lease\\)\\)\\.await\\s+\\{[\\s\\S]*?result\\s+=>\\s+break\\s+result\\.map\\(drop\\),"
+        "a Control Lease is durable before grant above its bound (R87 §2.10.7 V7)": "match\\s+self\\.append_control\\(Control::Lease\\(lease\\)\\)\\.await\\s+\\{[\\s\\S]*?result\\s+=>\\s+break\\s+result\\.map\\(drop\\),"
       }
     },
     {
@@ -297,7 +297,7 @@
         "rust/crates/shard/src/multi/home/mark.rs"
       ],
       "require": {
-        "home answers a registration a finite lease of ATTACH_TTL, in process and over the wire (SHARD-v2 \u00a73)": "Registration\\s*\\{\\s*id,\\s*ttl:\\s*ATTACH_TTL\\s*\\}"
+        "home answers a registration a finite lease of ATTACH_TTL, in process and over the wire (SHARD-v2 §3)": "Registration\\s*\\{\\s*id,\\s*ttl:\\s*ATTACH_TTL\\s*\\}"
       }
     },
     {
@@ -309,7 +309,7 @@
         "rust/crates/shard-api/src/client.rs"
       ],
       "forbid": {
-        "a remote Register is never answered an unbounded ttl: Duration::MAX is only the default port's, which writes no Mark (SHARD-v2 \u00a73)": "Duration::MAX"
+        "a remote Register is never answered an unbounded ttl: Duration::MAX is only the default port's, which writes no Mark (SHARD-v2 §3)": "Duration::MAX"
       }
     },
     {

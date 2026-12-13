@@ -1,3 +1,4 @@
+use rtdb_shard::HeadFold;
 use rtdb_fold_persisted::{history::{DbHead, HostRegisters, PLACEMENT_INVALID}, sections::HistoryFloorRaised};
 use rtdb_format::log_record::ContinuingRecord as Record;
 use rtdb_history::Entry;

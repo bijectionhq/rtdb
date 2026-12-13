@@ -986,12 +986,12 @@ async fn a_file_keeps_its_source_catalog_across_composition_reopen_and_fork() {
     assert_eq!(tries.files().iter().find(|file| file.meta.object.name == output(200).name).map(|file| file.source_catalog), Some(child));
 }
 
-/// SHARD-v2 R60 P1 §3 (unrun; GUESSED fixture: the merge's records fold through `DbHead::fold_shard_record` alone): a root's image
+/// SHARD-v2 R60 P1 §3 (unrun; GUESSED fixture: the merge's placement and stream transitions fold directly): a root's image
 /// keeps a composed merge until the head shows its procedure finished, then names none of it, and the image is the same
 /// whether the head composed it live or a replay composed it again from an older root: composed pruning keeps replay identical.
 #[tokio::test]
 async fn a_root_image_prunes_a_composed_merge_once_its_stream_ended_it() {
-    use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+    use rtdb_format::log_record::shard::{PlaceRange};
     let store = rtdb_unit_store::memory::writer();
     let cache = PageCache::new(MemoryBudget::new(1 << 20));
     let names = rtdb_keys::memory::object_name_key();
@@ -1000,13 +1000,13 @@ async fn a_root_image_prunes_a_composed_merge_once_its_stream_ended_it() {
     let merged = home.with_pending_merge(Version(4), CellMask::all()).compose_merge(Version(5), Version(4), &giver).unwrap();
     let places = vec![PlaceRange::Prefixes { start: [0, 0, 0, 0], end: None }];
     let database = uuid::Uuid::from_bytes([9; 16]);
-    let merging = DbHead::genesis([1; 16])
-        .fold_shard_record(&ShardRecord::Stream { shard: ShardId(1), database }, 1).unwrap()
-        .fold_shard_record(&ShardRecord::Place { places: places.clone(), shard: ShardId(1), epoch: 1, seat: None }, 2).unwrap()
-        .fold_shard_record(&ShardRecord::Place { places, shard: ShardId::HOME, epoch: 0, seat: None }, 4).unwrap();
+    let start = DbHead::genesis([1; 16]);
+    let merging = start.with_shard_placement(start.shard_placement().with_stream(ShardId(1), database, 1).unwrap())
+        .with_placement_transfer(&places, ShardId(1), 1, None, 2).unwrap()
+        .with_placement_transfer(&places, ShardId::HOME, 0, None, 4).unwrap();
     let in_flight = merged.with_head_image(&merging).unwrap();
     assert!(in_flight.merge_composed(Version(4)), "a merge whose Stream has not folded stays composed in the image");
-    let finished = merging.fold_shard_record(&ShardRecord::Stream { shard: ShardId(1), database: uuid::Uuid::nil() }, 6).unwrap();
+    let finished = merging.with_shard_placement(merging.shard_placement().with_stream(ShardId(1), uuid::Uuid::nil(), 6).unwrap());
     let image = merged.with_head_image(&finished).unwrap();
     assert!(!image.merge_composed(Version(4)) && image.pending_merges().is_empty(), "the image names no finished merge");
     // A replay from a root below the Adopted composes the merge again and reaches the same root image.

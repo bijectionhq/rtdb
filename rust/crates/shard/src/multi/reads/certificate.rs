@@ -1,5 +1,6 @@
 //! Opens a durable home Mark and the owner frames it judges (R79 §3.3).
 
+use crate::write::placement::PlacementFold;
 use std::collections::BTreeSet;
 
 use rtdb_fold_persisted::{head::HeadState, history::ShardPlacement};
@@ -705,6 +706,8 @@ pub(crate) async fn build(
 
 #[cfg(test)]
 mod tests {
+    use crate::write::placement::{grant_bounds, grant_listing};
+
     use std::num::NonZeroU32;
 
     use logkeeper_contract::{
@@ -762,7 +765,7 @@ mod tests {
     }
 
     fn mark(placement: &ShardPlacement, w: u64, last_grant: LastGrant) -> (ShardPlacement, [u8; 32]) {
-        let fold = placement.compose_mark_fold(w, 30, 0, 0, &last_grant, &[], 1, w).unwrap();
+        let fold = placement.compose_mark_fold(w, 30, 0, 0, grant_listing(&last_grant, &grant_bounds(&last_grant)), &[], 1, w).unwrap();
         let marked = placement.fold_record(&ShardRecord::Mark {
             w, lease_v: 30, lease_t: 0, lease_r: 0, last_grant, issued: Vec::new(), home_epoch: 1,
             fold, time_floor: None, tenure_from: None,

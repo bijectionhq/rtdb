@@ -32,6 +32,7 @@
 //! appended in `(root, C]` (definitions, erases, restores) fold into each survivor's replay in version order; the placement
 //! records among them are the checkpoint's map's already and fold from nowhere else.
 
+use crate::write::placement::{HeadFold, PlacementFold};
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU32, sync::Arc};
 
 use logkeeper_contract::Lsn;

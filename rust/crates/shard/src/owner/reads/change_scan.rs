@@ -32,6 +32,7 @@
 //! which a database of shards appends with each commit ([`address_events`] reads it); this module is the scan and the merge over
 //! whatever the owner keeps ([`ScanEvent`]).
 
+use crate::write::placement::PlacementFold;
 use std::collections::BTreeMap;
 
 use rtdb_fold_persisted::{history::ShardPlacement, sections::RowAddresses};

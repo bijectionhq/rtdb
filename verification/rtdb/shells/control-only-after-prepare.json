@@ -26,10 +26,10 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+        "rust/crates/shard/src/write/placement.rs"
       ],
       "require": {
-        "placement Control requires non-absent predecessor placement": "if\\s+self\\.is_absent\\(\\)\\s*\\|\\|\\s*!record\\.is_control_entry\\(\\)\\s*\\{\\s*return\\s*Err\\("
+        "placement Control requires non-absent predecessor placement": "if\\s+placement\\.is_absent\\(\\)\\s*\\|\\|\\s*!record\\.is_control_entry\\(\\)\\s*\\{\\s*return\\s*Err\\("
       }
     }
   ]

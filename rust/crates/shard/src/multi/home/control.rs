@@ -1,5 +1,6 @@
 //! R87 HC1 and HC2: one slot composes and appends the next group of home's Control stream.
 
+use crate::write::placement::HeadFold;
 use std::{collections::VecDeque, sync::Arc};
 
 use logkeeper_contract::Lsn;
