@@ -6269,3 +6269,6 @@ Implementation only under owner items 31 and 33. The following commands and reca
 
 - S2 ordered park, floor and live restore. Run `cargo test --locked -p rtdb-shard --lib floor_raise`, `cargo test --locked -p rtdb-shard --lib park`, and `cargo test --locked -p rtdb-host --features shard,hosted --test shard_lifecycle_guard restore`.
   Check an interrupted floor raise, a pending placement that refuses park, a remote merge and Home's handback, and restoration across an earlier restore or birth marker.
+## Live D18 lifecycle settlement
+
+- R3. Run `cargo test --locked -p rtdb-cell --lib racing_terminal_seals_are_indeterminate_when_the_head_stays_live` and `cargo test --locked -p rtdb-cell --lib terminal_seal_writes_its_evidence_before_the_end_it_references_and_is_refused_while_quarantined` from `rust/` during final qualification.

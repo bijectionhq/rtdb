@@ -725,6 +725,9 @@ rule TerminalSealWritesEvidenceBeforeEnd {
     -- LifecycleDesk refuses a hold above HistoryPolicy.max_window before it reserves a retry receipt or dispatches SealTerminal.
     -- LifecycleActs refuses a terminal seal while quarantined or suspended, verifies the successor fork or ordered filtered split children and cut time, measures retain_until from keeper upper time when retain_for is positive, writes create-only TerminalSealEvidenceRecord before sealing End, and brackets the seal with cover and exact due reports.
     -- The terminal order's expected time is checked against the observation that reports its recorded physical end.
+    -- An evidence conflict or lost End CAS reopens the committed head to settle the order.
+    -- A matching recorded End replays its original decision, and a different recorded End can refuse the order as ended.
+    -- A live head or a source-pool move projection leaves the terminal order indeterminate even when evidence was staged.
     -- ReplayTerminal reads the committed head and verifies TerminalSealEvidenceRecord by content digest without mutating state or writing a receipt.
     when: TerminalSealed(db)
     requires: db.standing != ended and db.standing != suspended

@@ -43,6 +43,27 @@ fn ended(db: Db) -> Anomaly {
     Anomaly::from_code(crate::errors::STANDING_STATE, format!("{db} has ended"))
 }
 
+fn terminal_unsettled(db: Db) -> Anomaly {
+    Anomaly::from_code(rtdb_log::errors::LOG_UNKNOWN, format!("{db}: no terminal seal is recorded; retry"))
+}
+
+fn terminal_outcome(db: Db, decision: &TerminalDecision) -> Result<(u64, LifecycleOutcome)> {
+    match decision {
+        TerminalDecision::Sealed { successor, end_position, .. } => Ok((*end_position, LifecycleOutcome::TerminalSealed {
+            database: db,
+            successor: *successor,
+            end_position: *end_position,
+        })),
+        TerminalDecision::Split { children, end_position, .. } => Ok((*end_position, LifecycleOutcome::TerminalSplit {
+            database: db,
+            children: children.iter().map(|(id, digest)| (Db(*id), *digest)).collect(),
+            end_position: *end_position,
+        })),
+        TerminalDecision::Dropped { .. } | TerminalDecision::Lost { .. } => Err(ended(db)),
+        TerminalDecision::Moved { .. } => Err(terminal_unsettled(db)),
+    }
+}
+
 fn discard_fence_bytes(fence: &ForkDiscardFence) -> Result<Vec<u8>> {
     match fence {
         ForkDiscardFence::Unborn(bytes) => Ok(bytes.clone()),
@@ -576,28 +597,8 @@ impl LifecycleActs {
     pub async fn seal_terminal(&self, db: Db, mut evidence: TerminalSealEvidenceRecord) -> Result<LifecycleOutcome> {
         let (version, lsn, current) = self.heads.read_standing(db).await?;
         let evidence_digest = evidence.digest();
-        let after = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
-        match &current {
-            Standing::Ended(TerminalDecision::Sealed { successor, evidence_digest: sealed, end_position, .. }) => {
-                if evidence.is_split() || *sealed != evidence_digest {
-                    return Err(ended(db));
-                }
-                self.finish_standing_seal(db, version, *end_position, &after, Vec::new()).await?;
-                return Ok(LifecycleOutcome::TerminalSealed { database: db, successor: *successor, end_position: *end_position });
-            }
-            Standing::Ended(TerminalDecision::Split { children, evidence_digest: sealed, end_position }) => {
-                if !evidence.is_split() || *sealed != evidence_digest {
-                    return Err(ended(db));
-                }
-                self.finish_standing_seal(db, version, *end_position, &after, Vec::new()).await?;
-                return Ok(LifecycleOutcome::TerminalSplit {
-                    database: db,
-                    children: children.iter().map(|(id, digest)| (Db(*id), *digest)).collect(),
-                    end_position: *end_position,
-                });
-            }
-            Standing::Ended(_) => return Err(ended(db)),
-            Standing::Live { .. } => {}
+        if let Standing::Ended(decision) = &current {
+            return self.finish_terminal_winner(db, version, decision, evidence_digest).await;
         }
         evidence.validate_split()?;
         let decision = if evidence.is_split() {
@@ -636,34 +637,46 @@ impl LifecycleActs {
         if let CasOutcome::Conflict = self.records.terminal_evidence().create(&key, &evidence).await? {
             let recorded = self.records.terminal_evidence().read(&key).await?.map(|tagged| tagged.value);
             if recorded.as_ref().is_none_or(|recorded| recorded.digest() != evidence_digest) {
-                return Err(ended(db));
+                return self.settle_terminal_seal(db, evidence_digest).await;
             }
         }
         let standing = self.heads.derive(db, self.standing_disposition(db)).await?;
+        let after = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
+        let (_, outcome) = terminal_outcome(db, &decision)?;
         let plan = SealPlan::bracketed(
             &standing,
             after,
             SealOp::End { expected_version: version, decision },
             version + 1,
         );
-        match self.execute_seal_plan(db, plan, Vec::new()).await? {
-            SealOutcome::Sealed { .. } => {
-                if evidence.is_split() {
-                    Ok(LifecycleOutcome::TerminalSplit {
-                        database: db,
-                        children: evidence.split_children,
-                        end_position: lsn,
-                    })
-                } else {
-                    Ok(LifecycleOutcome::TerminalSealed {
-                        database: db,
-                        successor: evidence.successor,
-                        end_position: lsn,
-                    })
-                }
+        match self.execute_seal_plan(db, plan, Vec::new()).await {
+            Ok(SealOutcome::Sealed { .. }) => Ok(outcome),
+            Ok(SealOutcome::Equivocated(_)) => Err(quarantined_during("terminal seal")),
+            Err(error) if error.is_gone() || [rtdb_log::errors::HEAD_MOVED, rtdb_log::errors::LOG_UNKNOWN, crate::errors::STANDING_STATE].contains(&error.code) => {
+                self.settle_terminal_seal(db, evidence_digest).await
             }
-            SealOutcome::Equivocated(_) => Err(quarantined_during("terminal seal")),
+            Err(error) => Err(error),
         }
+    }
+
+    async fn settle_terminal_seal(&self, db: Db, evidence_digest: [u8; 32]) -> Result<LifecycleOutcome> {
+        let (version, _, standing) = self.heads.read_standing(db).await?;
+        match standing {
+            Standing::Ended(decision) => self.finish_terminal_winner(db, version, &decision, evidence_digest).await,
+            Standing::Live { .. } => Err(terminal_unsettled(db)),
+        }
+    }
+
+    async fn finish_terminal_winner(&self, db: Db, version: u64, decision: &TerminalDecision, requested_digest: [u8; 32]) -> Result<LifecycleOutcome> {
+        if let TerminalDecision::Sealed { evidence_digest, .. } | TerminalDecision::Split { evidence_digest, .. } = decision
+            && *evidence_digest != requested_digest
+        {
+            return Err(ended(db));
+        }
+        let (end_position, outcome) = terminal_outcome(db, decision)?;
+        let after = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
+        self.finish_standing_seal(db, version, end_position, &after, Vec::new()).await?;
+        Ok(outcome)
     }
 
     /// Declared loss: waits the non-zero quiet window, births the successor from the lost

@@ -589,6 +589,7 @@ mod tests {
     use std::pin::Pin;
 
     use parking_lot::Mutex;
+    use tokio::sync::Notify;
     use uuid::Uuid;
 
     use super::*;
@@ -600,6 +601,12 @@ mod tests {
     const UNAVAILABLE: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.test/unavailable", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable));
 
     #[derive(Default)]
+    struct TerminalCasGate {
+        reached: Notify,
+        proceed: Notify,
+    }
+
+    #[derive(Default)]
     struct Trace {
         events: Mutex<Vec<String>>,
         reports: Mutex<Vec<ReportPosition>>,
@@ -608,6 +615,7 @@ mod tests {
         fail_next_seat: Mutex<bool>,
         fail_next_exact_report: Mutex<bool>,
         fail_next_hygiene: Mutex<bool>,
+        terminal_cas_gate: Mutex<Option<Arc<TerminalCasGate>>>,
         restore_marker_lsn: Mutex<Option<u64>>,
         restore_frontier: Mutex<Option<Version>>,
         epoch: Mutex<u64>,
@@ -682,6 +690,13 @@ mod tests {
         }
 
         async fn apply_seal(&self, _db: Db, op: SealOp) -> Result<SealOutcome> {
+            if matches!(&op, SealOp::End { .. }) {
+                let gate = self.terminal_cas_gate.lock().take();
+                if let Some(gate) = gate {
+                    gate.reached.notify_one();
+                    gate.proceed.notified().await;
+                }
+            }
             if *self.equivocate_next.lock() {
                 *self.equivocate_next.lock() = false;
                 self.events.lock().push("equivocated".into());
@@ -712,7 +727,9 @@ mod tests {
                     self.events.lock().push(format!("seat:v{}:e{writer_epoch}", state.0));
                 }
                 SealOp::End { expected_version, decision } => {
-                    assert_eq!(state.0, expected_version, "end expected_version mismatch");
+                    if state.0 != expected_version {
+                        return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, "The head moved before End"));
+                    }
                     state.0 += 1;
                     state.2 = Standing::Ended(decision);
                     self.events.lock().push(format!("end:v{}", state.0));
@@ -1449,6 +1466,41 @@ mod tests {
             panic!("the End carries the terminal decision");
         };
         assert_eq!(evidence_digest, evidence.digest());
+    }
+
+    #[tokio::test]
+    async fn racing_terminal_seals_are_indeterminate_when_the_head_stays_live() {
+        let (trace, acts, records, _) = harness((4, 10, Standing::default()));
+        let gate = Arc::new(TerminalCasGate::default());
+        *trace.terminal_cas_gate.lock() = Some(Arc::clone(&gate));
+        let db = Db(Uuid::from_u128(50));
+        let first = TerminalSealEvidenceRecord {
+            database: db,
+            successor: Uuid::from_u128(51),
+            cut_position: 10,
+            cut_time_micros: None,
+            capture_digest: [7; 32],
+            sealed_batch: None,
+            split_children: Vec::new(),
+            split_source: None,
+            retain_for: 0,
+            retain_until_micros: None,
+        };
+        let second = TerminalSealEvidenceRecord { cut_position: 11, successor: Uuid::from_u128(52), ..first.clone() };
+
+        let (first_result, second_result) = tokio::join!(acts.seal_terminal(db, first.clone()), async {
+            gate.reached.notified().await;
+            *trace.standing.lock() = (5, 11, Standing::default());
+            let result = acts.seal_terminal(db, second).await;
+            gate.proceed.notify_one();
+            result
+        });
+
+        assert_eq!(first_result.unwrap_err().code, rtdb_log::errors::LOG_UNKNOWN);
+        assert_eq!(second_result.unwrap_err().code, rtdb_log::errors::LOG_UNKNOWN);
+        assert_eq!(*trace.standing.lock(), (5, 11, Standing::default()));
+        let key = ControlFamily::TerminalSealEvidence.key("c1", &[&db.to_string()]).unwrap();
+        assert_eq!(records.terminal_evidence().read(&key).await.unwrap().unwrap().value, first);
     }
 
     #[tokio::test]
