@@ -21,13 +21,16 @@ pub fn enroll(address: &DutyAddress, payload: Vec<u8>, units: BTreeSet<Vec<u8>>,
     let enrollment = address.enrollment(payload, units, at_micros)
         .ok_or_else(|| invalid("a duty requires valid erasure units and due time"))?;
     let table = Some(table_to_wire(address.table()));
-    let put = |row| proto::Mutation { op: Some(Op::Put(proto::Put { table: table.clone(), row, terms: vec![], generation_units: vec![] })) };
+    let put = |row| proto::Mutation {
+        op: Some(Op::Put(proto::Put { table: table.clone(), row, terms: vec![], generation_units: vec![] })),
+        bound_debits: Vec::new(),
+    };
     let deadline = proto::Mutation { op: Some(Op::RowDeadline(proto::RowDeadlineEdit {
         address: Some(proto::RowDeadlineAddress {
             table: table.clone(), row_key: enrollment.deadline.address.key.bytes, purpose: enrollment.deadline.address.role,
         }),
         edit: Some(proto::row_deadline_edit::Edit::SetAtMicros(at_micros)),
-    })) };
+    })), bound_debits: Vec::new() };
     let mutations = [put(0), put(1), deadline];
     let arrow_ipc = rows::encode(&duty::definition(address.table().clone()), &enrollment.rows, None)?;
     Ok(Enrollment { guard: guard_to_wire(&enrollment.guard)?, rows: proto::TableRows { table, arrow_ipc }, mutations })
@@ -49,6 +52,7 @@ pub fn complete(address: &DutyAddress, wake: &Row, since: u64) -> Result<(proto:
         op: Some(proto::mutation::Op::Delete(proto::RowId {
             table: Some(table_to_wire(address.table())), id: Bytes::from(id), place: Bytes::copy_from_slice(address.place()),
         })),
+        bound_debits: Vec::new(),
     });
     Ok((guard_to_wire(&guard)?, mutations))
 }

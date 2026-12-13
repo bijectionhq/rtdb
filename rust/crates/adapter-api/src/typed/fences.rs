@@ -206,7 +206,7 @@ mod tests {
         let issued_under = FenceIssuer { store_epoch: 7, generation: NonZeroU64::MIN, lineage };
         let key = FenceKey { lineage, slot: 2 };
         let original = FenceWrite::Raise { key, value: FenceValue::at(5).unwrap(), issued_under: Some(issued_under) };
-        let encoded = proto::Mutation { op: Some(mutation_to_wire(&original)) }.encode_to_vec();
+        let encoded = proto::Mutation { op: Some(mutation_to_wire(&original)), bound_debits: Vec::new() }.encode_to_vec();
         assert_eq!(encoded[0], 14 << 3 | 2);
         let Some(proto::mutation::Op::RaiseFence(mut wire)) = proto::Mutation::decode(encoded.as_slice()).unwrap().op
         else { panic!("raise_fence") };
@@ -219,6 +219,7 @@ mod tests {
     fn tenure_fence_wire_keeps_distinct_escrow_and_fence_tags() {
         let escrow = proto::Mutation {
             op: Some(proto::mutation::Op::EscrowTenure(proto::EscrowTenure::default())),
+            bound_debits: Vec::new(),
         }.encode_to_vec();
         assert_eq!(escrow, [0x9a, 0x01, 0x00]);
         let applied = proto::Applied {

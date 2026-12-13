@@ -132,6 +132,7 @@ pub fn prepare_index(wire: &proto::PrepareIndex) -> Result<Mutation, Status> {
 
 pub fn prepare_index_to_wire(def: &TableDef, lease: &StageLease) -> proto::Mutation {
     proto::Mutation {
+        bound_debits: Vec::new(),
         op: Some(proto::mutation::Op::PrepareIndex(proto::PrepareIndex {
             def: Some(definition_to_wire(def, None)),
             owner: Bytes::copy_from_slice(&lease.owner),

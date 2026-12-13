@@ -646,7 +646,6 @@ fn instant_of(instant: proto::Instant) -> Result<Instant> {
 fn put_row(row: &PutRow) -> proto::PutRow {
     use proto::term::Kind;
     proto::PutRow {
-        bound_debits: Default::default(),
         id: Some(row.id.clone()),
         place: Some(row.place.clone()),
         units: set(&row.units),
@@ -2136,7 +2135,7 @@ mod tests {
         row.units.push(row.units[0].clone());
         let mut unknown_schema = submit(&submit_value());
         unknown_schema.guards.clear();
-        unknown_schema.ops = vec![proto::Mutation { kind: Some(proto::mutation::Kind::Delete(proto::mutation::Delete {
+        unknown_schema.ops = vec![proto::Mutation { bound_debits: Vec::new(), kind: Some(proto::mutation::Kind::Delete(proto::mutation::Delete {
             table: Some(proto::TypedTable { schema: Some("other".into()), name: Some("notes".into()) }),
             place: Some(b"p".to_vec()), id: Some(b"a".to_vec()),
         })) }];
