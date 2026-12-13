@@ -1169,12 +1169,20 @@ impl Principal {
             .with_bound_authority(if write { BoundAuthority::Write } else { BoundAuthority::None })
     }
 
+    /// Authorizes an operation that cannot enforce a configured label selection.
     pub fn authorize_right(&self, database: &str, right: Right) -> Result<()> {
         match &self.authority {
             Authority::Configured { account, policy, .. } => {
-                let rights = policy.rights_on(database);
+                let grant = policy.grant_on(database);
+                let rights = grant.rights;
                 if rights.contains(right) {
-                    return Ok(());
+                    return match &grant.labels {
+                        LabelCoverage::All => Ok(()),
+                        LabelCoverage::Only(_) => Err(Anomaly::from_code(
+                            crate::errors::DATABASE_NOT_GRANTED,
+                            "This operation cannot enforce the configured label grant",
+                        )),
+                    };
                 }
                 let user = account.subject();
                 if right == Right::Write && rights.contains(Right::Read) {
@@ -1395,6 +1403,23 @@ mod tests {
         .unwrap();
         assert!(caller.authorize_right("open", Right::Read).is_ok());
         assert!(caller.authorize_right("closed", Right::Read).is_err());
+    }
+
+    #[test]
+    fn right_checks_without_a_label_target_refuse_scoped_configured_grants() {
+        let both = RightSet::only(Right::Read).with(Right::Write);
+        let labels = LabelScope { read: [b"private".to_vec()].into(), write: [b"private".to_vec()].into() };
+        let policy = AccessPolicy::with_labels(
+            PolicyGrant::rights(both),
+            [("scoped".into(), PolicyGrant::scoped(both, labels))].into(),
+        );
+        let principal = Principal::configured(
+            AccountIdentity::Local(UserName::new("author").unwrap()), policy, &MemoryBudget::new(1 << 20),
+        ).unwrap();
+        for right in [Right::Read, Right::Write] {
+            assert_eq!(principal.authorize_right("scoped", right).unwrap_err().code, crate::errors::DATABASE_NOT_GRANTED);
+            assert!(principal.authorize_right("all-labels", right).is_ok());
+        }
     }
 
     #[tokio::test]

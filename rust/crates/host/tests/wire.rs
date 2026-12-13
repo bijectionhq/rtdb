@@ -2130,6 +2130,10 @@ async fn a_user_limited_by_grants_uses_only_the_databases_it_is_granted() {
     let grants = BTreeMap::from([
         ("rtdb".to_owned(), BTreeMap::from([("rtdb".to_owned(), PolicyGrant::rights(RightSet::only(Right::Read).with(Right::Write)))])),
         ("reader".to_owned(), BTreeMap::from([("rtdb".to_owned(), PolicyGrant::rights(RightSet::only(Right::Read)))])),
+        ("labelled".to_owned(), BTreeMap::from([("rtdb".to_owned(), PolicyGrant::scoped(
+            RightSet::only(Right::Read).with(Right::ReadProtected),
+            rtdb_value::labels::LabelScope { read: [b"private".to_vec()].into(), ..Default::default() },
+        ))])),
         ("outsider".to_owned(), BTreeMap::from([
             ("*".to_owned(), PolicyGrant::rights(RightSet::only(Right::Read).with(Right::Write))),
             ("rtdb".to_owned(), PolicyGrant::scoped(RightSet::NONE, Default::default())),
@@ -2141,6 +2145,8 @@ async fn a_user_limited_by_grants_uses_only_the_databases_it_is_granted() {
     assert!(!tags(&writer.query("INSERT INTO docs (_id) VALUES (1)").await).contains(&b'E'));
     let ungranted = start_as(&running.server, "ungranted").await.err().unwrap();
     assert!(ungranted.contains("database-not-granted"), "{ungranted}");
+    let labelled = start_as(&running.server, "labelled").await.err().unwrap();
+    assert!(labelled.contains("database-not-granted"), "{labelled}");
     let mut reader = start_as(&running.server, "reader").await.unwrap();
     assert_eq!(rows(&reader.query("SELECT _id FROM docs").await).len(), 1, "a read grant reads");
     let refused = reader.query("INSERT INTO docs (_id) VALUES (2)").await;

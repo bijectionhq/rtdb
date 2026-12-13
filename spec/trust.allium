@@ -138,6 +138,8 @@ rule RetireTokenKeyGeneration {
 -- Omitted or empty authentication rules match no login.
 -- A key-only capability still requires proof of its holder key and admission under a registered root.
 -- A configured user or OIDC subject has no data rights without an explicit database and label grant.
+-- A configured grant with a label selection fails any right check that cannot enforce that selection.
+-- An admitted sealed read applies the grant's reader scope to its projection.
 -- An account's database grant can assert reader scope when it explicitly grants that right, write access and all labels.
 -- OIDC grants match the subject only under the configured issuer.
 -- The configured single-root mode grants its built-in local account access independently of user-list and OIDC grants.

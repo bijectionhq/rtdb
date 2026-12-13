@@ -26,6 +26,8 @@ Holder work uses that ordered fold and can continue while discovery is pending.
 `rtdb-auth` owns `Principal`, native credentials, OIDC authentication and rights-based capability admission against `rtdb-trust`.
 User-list and OIDC account logins require an explicit matching authentication rule.
 A configured account has no rights on a database unless its grants name that database or include an explicit wildcard.
+An operation that checks only a database name and right refuses a grant restricted to specific labels.
+Sealed reads admit through a separate projection that enforces the grant's reader scope.
 `read_footprint` grants metering only.
 `assert-reader-scope` is an explicit right to assert an opaque submit scope token on an admitted database write.
 Assigned Write access preserves the right only when the underlying capability grants it.
