@@ -299,6 +299,14 @@ rule CommitTransaction {
 -- A fence-owned external block shares the parent balance with native owner blocks.
 -- A fresh Issue is refused with Unsupported until the loss barrier and restore and loss reconciliation, atomic fence-end refunds and ordered principal revocation reads are installed.
 -- Issue requires the database Write right and the authenticated Submit principal matching the Control-signed founder issuer term for the deciding database and writer epoch.
+-- The writer caches the verified founder opening for its logical epoch and rechecks it against the authenticated annex floor before use.
+-- Any later verified opening must match that epoch and advance the same annex floor before it can admit an issuer action.
+-- A holder uses the block's historical issuer, its original hold grant and its exact live fence across rotation.
+-- The current issuer's capacity decision counts remaining blocks and Held charges from every historical issuer of the bound.
+-- Replay checks a retained issuer opening against the authenticated writer epoch and the historical founder revision at the record's original predecessor.
+-- A verified lower revision or an unequal body at the same revision fails the historical fold.
+-- An authenticated root records the historical founder revision reached by the decisions that it covers.
+-- The historical fold starts from that root and joins the live annex by maximum after replay.
 -- The signed founder revision must meet the authenticated head floor before the writer uses it.
 -- Replay of a recorded issuer opening requires the original log cell and writer epoch as well as the founder, database and Submit principal.
 -- A fresh Issue names one authenticated holder and requires an exact live claim in the issuer's namespace and the current Store incarnation.

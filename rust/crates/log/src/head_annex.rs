@@ -29,6 +29,25 @@ pub struct FounderRevision {
     pub body_digest: [u8; 32],
 }
 
+impl FounderRevision {
+    /// Ordered ingress refuses rollback and equivocation even when the candidate signature verifies.
+    pub fn advances(self, known: Self) -> Result<bool> {
+        if self.revision < known.revision {
+            return Err(founder_unavailable("The verified founder revision is below the admission floor"));
+        }
+        if self.revision == known.revision {
+            return if self.body_digest == known.body_digest { Ok(false) } else {
+                Err(founder_unavailable("Two founder bodies claim the same revision"))
+            };
+        }
+        Ok(true)
+    }
+}
+
+fn founder_unavailable(message: &'static str) -> Anomaly {
+    Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(), message)
+}
+
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct EscrowBound {
     key: Box<[u8]>,
@@ -80,22 +99,14 @@ pub struct HeadAnnex {
 impl HeadAnnex {
     /// Installs a verified founder revision, returning whether the stored floor advances.
     pub(crate) fn advance_founder_revision(&mut self, founder: [u8; 16], candidate: FounderRevision) -> Result<bool> {
-        let unavailable = |message| Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(), message);
         if founder == [0; 16] {
-            return Err(unavailable("The verified founder has no database identity"));
+            return Err(founder_unavailable("The verified founder has no database identity"));
         }
-        if let Some(known) = self.founder_revisions.get(&founder) {
-            if candidate.revision < known.revision {
-                return Err(unavailable("The verified founder revision is below the admission floor"));
-            }
-            if candidate.revision == known.revision {
-                return if candidate.body_digest == known.body_digest { Ok(false) } else {
-                    Err(unavailable("Two founder bodies claim the same revision"))
-                };
-            }
+        if let Some(&known) = self.founder_revisions.get(&founder) && !candidate.advances(known)? {
+            return Ok(false);
         }
         if self.founder_revisions.len() >= usize::from(u16::MAX) && !self.founder_revisions.contains_key(&founder) {
-            return Err(unavailable("The founder revision annex is full"));
+            return Err(founder_unavailable("The founder revision annex is full"));
         }
         self.founder_revisions.insert(founder, candidate);
         Ok(true)

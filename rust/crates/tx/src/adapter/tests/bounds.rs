@@ -626,14 +626,15 @@ fn external_escrow_movement_requires_the_current_issuer_or_the_exact_holder() {
     let claim = FenceClaim { fence, value: NonZeroU64::MIN };
     let incarnation = FenceIncarnation { database, marker: Version(2) };
     let bound = BoundGroup { table: seats(), index: "charges".into(), scope: vec![Value::Utf8("l".into())] };
-    let order = |action| submit(vec![Mutation::ExternalEscrow(Movement {
+    let order = |account_issuer, action| submit(vec![Mutation::ExternalEscrow(Movement {
         bound: bound.clone(),
-        request: Request { account: AccountId { issuer, account: [6; 32] }, declaration_generation: NonZeroU64::MIN, action },
+        request: Request { account: AccountId { issuer: account_issuer, account: [6; 32] }, declaration_generation: NonZeroU64::MIN, action },
     })]);
     let judge = |view: &View, authority, principal, action| {
         let visibility = DecisionVisibility::unrestricted().with_bound_authority(authority);
         let at = Timestamp(NOW);
-        SubmitJudge::judge_at(view, &visibility, principal, &order(action), at, super::super::fingerprint, |_| Ok(at))
+        let account_issuer = if matches!(action, Action::SettleCapacity { .. }) { principal } else { issuer };
+        SubmitJudge::judge_at(view, &visibility, principal, &order(account_issuer, action), at, super::super::fingerprint, |_| Ok(at))
     };
     let issue = Action::Issue { holder, units: 7, fence };
     let mut predecessor = view(10, "", &[]);
@@ -647,6 +648,14 @@ fn external_escrow_movement_requires_the_current_issuer_or_the_exact_holder() {
     let parent = moved(&writes).0.unwrap();
     with_parent(&mut predecessor, &bound.bound_key(), &parent);
 
+    let replacement = [9; 32];
+    predecessor.escrow_issuer = Some(replacement);
+    assert_eq!(judge(&predecessor, BoundAuthority::Write, issuer, issue), Err(Refusal::ExternalEscrow(Denied::Unauthorized)));
+    let capacity = Action::SettleCapacity { units: 4 };
+    assert_eq!(judge(&predecessor, BoundAuthority::Write, issuer, capacity), Err(Refusal::ExternalEscrow(Denied::Unauthorized)));
+    let Resolution::Append(settled) = judge(&predecessor, BoundAuthority::Write, replacement, capacity).unwrap()
+        else { panic!("ordered capacity answer") };
+    assert_eq!(settled.escrow(), Some(Receipt::CapacitySettled { fits: false }));
     let reservation = [5; 32];
     let redeem = Action::Redeem { reservation, units: 2, fence };
     assert_eq!(judge(&predecessor, BoundAuthority::Write, holder, redeem), Err(Refusal::ExternalEscrow(Denied::Unauthorized)));
@@ -665,7 +674,6 @@ fn external_escrow_movement_requires_the_current_issuer_or_the_exact_holder() {
     assert_eq!(judge(&predecessor, BoundAuthority::Write, issuer, Action::AbandonCharge(charge)),
         Err(Refusal::Unsupported { feature: rtdb_typed::escrow::ABANDON_FEATURE }));
     let release = Action::Release(charge);
-    let replacement = [9; 32];
     predecessor.escrow_issuer = None;
     assert_eq!(judge(&predecessor, BoundAuthority::EscrowRelease, replacement, release),
         Err(Refusal::ExternalEscrow(Denied::Unauthorized)));
@@ -673,6 +681,7 @@ fn external_escrow_movement_requires_the_current_issuer_or_the_exact_holder() {
         else { panic!("matching holder settles without an issuer opening") };
     assert_eq!(holder_release.escrow(), Some(Receipt::Released { reservation, returned: 2 }));
     predecessor.escrow_issuer = Some(replacement);
+    assert_eq!(judge(&predecessor, BoundAuthority::Write, issuer, release), Err(Refusal::ExternalEscrow(Denied::Unauthorized)));
     let Resolution::Append(issuer_release) = judge(&predecessor, BoundAuthority::EscrowRelease, replacement, release).unwrap()
         else { panic!("current issuer settles the original issuer's charge") };
     assert_eq!(issuer_release.escrow(), holder_release.escrow());

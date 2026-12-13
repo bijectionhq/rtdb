@@ -807,6 +807,46 @@ async fn control_operator_repeats_a_terminal_principal_revocation_receipt() {
 }
 
 #[tokio::test]
+async fn control_operator_requires_all_issuer_rotation_expectations() {
+    use rtdb_adapter_api::RootAdminClient;
+    use rtdb_wire::admin::v1::RotateEscrowIssuerRequest;
+
+    let media = media();
+    let Providers::Control(operator) = media.control_providers().await.unwrap() else { panic!("expected control") };
+    let dialer = rtdb_cell::peer::Dialer::new(
+        operator.network.clone(), operator.identity.clone(), Duration::from_secs(5), operator.effects.wall().clone(),
+    ).unwrap();
+    let spec = ProcessSpec {
+        role: Role::Control(ControlSections {
+            listen: "127.0.0.1:0".parse().unwrap(), advertise_host: None, home_account: None, assignment_root: None,
+            genesis_databases: Vec::new(), legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
+        }),
+    };
+    let (handle, driver) = assemble(spec, media.control_providers().await.unwrap()).await.unwrap();
+    let mut lifecycle = handle.lifecycle();
+    let run = tokio::spawn(driver.run());
+    let address = tokio::time::timeout(Duration::from_secs(10), lifecycle.serving()).await.unwrap().unwrap().peer.unwrap();
+    let channel = rtdb_adapter_server::admin::root_admin::connect_operator(&dialer, &address.to_string()).await.unwrap();
+    let mut client = RootAdminClient::new(channel);
+    let order = RotateEscrowIssuerRequest {
+        database_id: vec![1; 16], new_principal: vec![2; 32], retry_key: vec![3; 32],
+        expected_writer_epoch: 1, expected_issuer_revision: 1, expected_entry_revision: 1,
+    };
+    for incomplete in [
+        RotateEscrowIssuerRequest { expected_writer_epoch: 0, ..order.clone() },
+        RotateEscrowIssuerRequest { expected_issuer_revision: 0, ..order.clone() },
+        RotateEscrowIssuerRequest { expected_entry_revision: 0, ..order.clone() },
+        RotateEscrowIssuerRequest { retry_key: Vec::new(), ..order },
+    ] {
+        assert_eq!(client.rotate_escrow_issuer(incomplete).await.unwrap_err().code(), tonic::Code::InvalidArgument);
+    }
+    drop(client);
+    handle.shutdown();
+    assert_eq!(lifecycle.stopped().await, HostExit::Drained);
+    run.await.unwrap().unwrap();
+}
+
+#[tokio::test]
 async fn control_operator_records_cell_accounts_over_cell_v1() {
     use rtdb_adapter_api::{CellClient, cell::v1 as proto};
     use rtdb_value::cell_account::AccountId;

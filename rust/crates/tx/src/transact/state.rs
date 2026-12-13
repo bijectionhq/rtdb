@@ -689,7 +689,13 @@ impl TransactState {
         {
             return Err(invalid_record());
         }
-        super::adapter_resolve::check_record(tx, &self.head, head)
+        super::adapter_resolve::check_record(tx, &self.head, head)?;
+        if let Some(authority) = tx.escrow_issuer.as_ref().map(|opening| opening.authority())
+            && let Some(floor) = self.head.meta.historical_founder_revision()
+        {
+            authority.revision_floor().advances(floor)?;
+        }
+        Ok(())
     }
 
     /// The writer's own decision, acknowledged: the same fold as [`Self::apply`] of its record,
@@ -704,6 +710,7 @@ impl TransactState {
         if cut != (Cut { basis: tx.receipt.basis, system_time: tx.receipt.system_time }) {
             return Err(invalid_record());
         }
+        let meta = fold_issuer_revision(meta, tx)?;
         let (taints, owed) = taints(&meta, tx, &tx.effects, &write, position)?;
         let head = HeadState::new(self.head.snapshot().with_applied(&write)?, Arc::clone(self.head.catalog()), meta);
         self.head = fold_placed_tables(head, position);
@@ -734,6 +741,7 @@ impl TransactState {
         }
         let Staged { write, meta, sections } =
             stage(&self.head, cut, tx.commit_ts, record, row, floor, &self.memory, tx.adapter_frame.as_deref(), &reads)?;
+        let meta = fold_issuer_revision(meta, tx)?;
         if tx.appended.as_ref().is_some_and(|appended| !appended.routed && *appended != sections) {
             return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "An entry's metadata sections differ from those staging its record builds"));
         }
@@ -945,6 +953,7 @@ pub(crate) fn prepare(
                 return Ok(Resolved::NeedReads(misses));
             }
             let Staged { write, meta, sections } = staged?;
+            let meta = fold_issuer_revision(meta, &tx)?;
             if sections.text_writes.is_some() || sections.text_erase.is_some() || sections.row_addresses.is_some() {
                 tx.appended = Some(sections.clone());
             }
@@ -952,6 +961,14 @@ pub(crate) fn prepare(
             Ok(Resolved::Decided(PreparedAppend { position, record, meta, sections, cut }, write))
         }
     }
+}
+
+fn fold_issuer_revision(mut meta: Arc<DbHead>, tx: &ResolvedTransact) -> Result<Arc<DbHead>> {
+    if let Some(opening) = &tx.escrow_issuer {
+        let authority = opening.authority();
+        Arc::make_mut(&mut meta).fold_founder_revision(authority.founder(), authority.revision_floor())?;
+    }
+    Ok(meta)
 }
 
 fn needs_legacy_typed_erase(tx: &ResolvedTransact, effect: &Effect) -> bool {

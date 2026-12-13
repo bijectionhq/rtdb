@@ -73,7 +73,7 @@
         "rust/crates/writer/src/pipeline/fences.rs"
       ],
       "require": {
-        "the live issuer opening binds the cell founder database epoch and advances the authenticated floor": "(?s)async fn authorize_escrow_issuer\\(.*?let founder = head\\.lineage_id\\(\\)\\.0;\\s*let opening = reader\\.read_founder_authority\\(&cell, Db\\(Uuid::from_bytes\\(founder\\)\\)\\)\\.await\\?;.*?if authority\\.cell\\(\\)\\.as_str\\(\\) != cell\\.as_str\\(\\) \\|\\| authority\\.founder\\(\\) != founder.*?term\\.database == \\*seat\\.log\\.database\\(\\)\\.as_bytes\\(\\) && term\\.writer_epoch\\.get\\(\\) != epoch.*?seat\\.log\\.advance_founder_revision\\(epoch, founder, rtdb_log::head_annex::FounderRevision \\{\\s*revision: authority\\.entry_revision\\(\\), body_digest: Sha256::digest\\(authority\\.canonical_body\\(\\)\\)\\.into\\(\\),\\s*\\}\\)\\.await\\?;\\s*Ok\\(opening\\)"
+        "the live issuer opening binds the cell founder database epoch and advances the authenticated floor": "(?s)async fn authorize_escrow_issuer\\(.*?match self\\.open_escrow_issuer\\(head\\.lineage_id\\(\\)\\.0\\)\\.await.*?let opening = reader\\.read_founder_authority\\(&cell, Db\\(Uuid::from_bytes\\(founder\\)\\)\\)\\.await\\?;\\s*self\\.install_issuer_opening\\(&cell, founder, opening\\)\\.await.*?if authority\\.cell\\(\\)\\.as_str\\(\\) != cell\\.as_str\\(\\) \\|\\| authority\\.founder\\(\\) != founder.*?term\\.database == \\*seat\\.log\\.database\\(\\)\\.as_bytes\\(\\) && term\\.writer_epoch\\.get\\(\\) != epoch.*?seat\\.log\\.advance_founder_revision\\(epoch, founder, authority\\.revision_floor\\(\\)\\)\\.await\\?;.*?Ok\\(opening\\)"
       }
     },
     {
@@ -105,7 +105,7 @@
         "rust/crates/writer/src/pipeline/fences.rs"
       ],
       "require": {
-        "only a dual grant Release can proceed to the holder judge without the issuer opening": "(?s)match self\\.open_escrow_issuer\\(head\\)\\.await \\{\\s*Ok\\(opening\\) => request\\.with_escrow_issuer\\(opening\\),\\s*Err\\(_\\) if request\\.allows_escrow_holder_release\\(\\) => Ok\\(request\\),\\s*Err\\(error\\) => Err\\(error\\),\\s*\\}"
+        "only a dual grant Release can proceed to the holder judge without the issuer opening": "(?s)match self\\.open_escrow_issuer\\(head\\.lineage_id\\(\\)\\.0\\)\\.await \\{\\s*Ok\\(opening\\) => request\\.with_escrow_issuer\\(opening\\),\\s*Err\\(_\\) if request\\.allows_escrow_holder_release\\(\\) => Ok\\(request\\),\\s*Err\\(error\\) => Err\\(error\\),\\s*\\}"
       }
     },
     {

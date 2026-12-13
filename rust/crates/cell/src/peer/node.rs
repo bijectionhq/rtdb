@@ -301,6 +301,18 @@ impl Handler for NodeHandler {
                 }
             }
             Request::SealHandoff { .. } => Answer::refused(&Anomaly::from_code(crate::errors::TAKEOVER_POOL, "Only a node of this pool seals over a handoff")),
+            Request::FenceEscrowIssuer { database, writer_epoch } if peer.scope.is_control() => {
+                match self.node.acts().fence_escrow_issuer(self.node.seats(), database, writer_epoch.get()).await {
+                    Ok(false) => Answer::Done,
+                    Ok(true) => match self.node.residency().wake(DatabaseId::from(database.0), crate::agent::residency::WakeKind::Takeover).await {
+                        Ok((Verdict::Accept { .. }, hold)) => { held = hold; Answer::Done }
+                        Ok(_) => Answer::refused(&Anomaly::from_code(crate::errors::HANDOFF_SEAL, "The issuer handoff has no seated successor yet")),
+                        Err(error) => Answer::refused(&error),
+                    },
+                    Err(error) => Answer::refused(&error),
+                }
+            }
+            Request::FenceEscrowIssuer { .. } => Answer::refused(&peer::unauthenticated()),
             Request::Maintain { db, work } if live_member => {
                 let claimant = NodeId::new(peer.node.to_string());
                 match self.node.mover().maintain_here(db, &work, &claimant).await {
@@ -366,7 +378,7 @@ impl Handler for NodeHandler {
             Request::Act(_) | Request::Read(_) => Answer::refused(&Anomaly::from_code(crate::errors::CONTROL_ONLY, "Only the control process dispatches lifecycle acts and reads")),
             Request::Admin(_) | Request::DisposeRegisters { .. } | Request::RetirePool { .. } | Request::RotateGrantRoot(_)
             | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::AppendRoutes { .. }
-            | Request::CreatePlaced { .. } | Request::AttachPlaced(_) => {
+            | Request::CreatePlaced { .. } | Request::AttachPlaced(_) | Request::BindEscrowIssuerEpoch { .. } => {
                 Answer::refused(&Anomaly::from_code(crate::errors::NOT_CONTROL, "This request goes to a control process"))
             }
         };
@@ -482,6 +494,7 @@ impl Handler for FollowerHandler {
                 Answer::Done
             }
             Request::Move { .. } | Request::Takeover { .. } | Request::SealHandoff { .. } | Request::Drain
+            | Request::FenceEscrowIssuer { .. }
             | Request::Act(_) | Request::Read(_) | Request::FenceRecovery(_) | Request::Maintain { .. }
             | Request::RunScopeJob { .. } | Request::RunOwnerScopeJob { .. } | Request::RunOwnerAfterErase { .. }
             | Request::RetireIndexStage { .. } => {
@@ -489,7 +502,7 @@ impl Handler for FollowerHandler {
             }
             Request::Admin(_) | Request::DisposeRegisters { .. } | Request::RetirePool { .. } | Request::RotateGrantRoot(_)
             | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::AppendRoutes { .. }
-            | Request::CreatePlaced { .. } | Request::AttachPlaced(_) => {
+            | Request::CreatePlaced { .. } | Request::AttachPlaced(_) | Request::BindEscrowIssuerEpoch { .. } => {
                 Answer::refused(&Anomaly::from_code(crate::errors::NOT_CONTROL, "This request goes to a control process"))
             }
         };

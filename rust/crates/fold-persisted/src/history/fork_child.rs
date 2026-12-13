@@ -150,6 +150,7 @@ impl DbHead {
             generation_floors, // (1): an older data cut cannot lower the parent's admission floor
             revocations, // The parent carries its terminal Control facts at the authenticated head.
             fence_floors, // (1): the parent's fence floors at its head, with fresh admission at birth
+            founder_revision, // (1): the issuer revision floor survives the chosen data cut
             purge_frontiers: _, // (2): the child's owners log the K11 completions of its own database
             versioned_carries: _, // (2): the child's kept counts are the parent's partial as of the cut, its carries folded in
             live, // (1)
@@ -220,6 +221,7 @@ impl DbHead {
             grouped_expiry_carries: grouped_expiry_carries.through(selected),
             global_generations: global_generations.through(selected.basis.version()),
             custody_edep: custody_edep.through(selected.basis.version()),
+            founder_revision: *founder_revision,
             live,
             ..fresh
         };

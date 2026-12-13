@@ -2740,9 +2740,9 @@ class ShellTests(unittest.TestCase):
         shell = "founder-revision-floor"
         for law, original, mutants in (
             ("the live founder floor rejects lower revisions and equal-revision conflicting bodies",
-             "if candidate.revision < known.revision {", ("if false {",)),
+             "if self.revision < known.revision {", ("if false {",)),
             ("the live founder floor rejects lower revisions and equal-revision conflicting bodies",
-             "candidate.body_digest == known.body_digest", ("true",)),
+             "self.body_digest == known.body_digest", ("true",)),
             ("the canonical founder floor carries the exact positive revision and body digest in founder order",
              "last >= founder", ("last > founder",)),
             ("the canonical founder floor carries the exact positive revision and body digest in founder order",
@@ -2764,6 +2764,35 @@ class ShellTests(unittest.TestCase):
              "if current.escrow_issuer != Some(departing) {", ("if false {",)),
             ("founder edits preserve the other field and each change advances the one revision by exactly one",
              "revision.checked_add(1)", ("revision.checked_add(2)",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_escrow_issuer_rotation_checks_the_fence_retry_and_original_predecessor(self):
+        shell = "escrow-issuer-rotation"
+        for law, original, mutants in (
+            ("the Control RPC requires positive expectations before calling the rotation",
+             "NonZeroU64::new(request.expected_entry_revision)", ("Some(NonZeroU64::MIN)",)),
+            ("a node fences only the requested logical epoch under its lifecycle turn and the reserved intent",
+             "Head::Hot { .. } if epoch == expected_epoch => {", ("Head::Hot { .. } => {",)),
+            ("the rotation resumes the recorded intent before checking the live epoch and binds after the keeper handoff",
+             "head.epoch_predecessor().ok_or_else(handoff_unavailable)?", ("[0; 32]",)),
+            ("a pending rotation wins over a same-principal rebind and completion shares the signed entry CAS",
+             "Some(order) => EscrowIssuerSuccessor::Rotate { writer_epoch, principal: order.principal },",
+             ("Some(_) => EscrowIssuerSuccessor::Rebind { writer_epoch },",)),
+            ("the next intent archives the complete exact receipt before displacing its slot",
+             "receipts.create(&key, slot).await?", ("CasOutcome::Applied(record.tag.clone())",)),
+            ("the head binds its logical predecessor from its keeper seal and retains it across physical rolls",
+             "let birth = if roll.is_none() { birth.after_seal(&next.head, epoch) } else { birth };",
+             ("let birth = birth.after_seal(&next.head, epoch);",)),
+            ("a cached opening remains scoped to its exact logical epoch and authenticated floor",
+             "cached.epoch == epoch && cached.opening.authority().founder() == founder",
+             ("cached.opening.authority().founder() == founder",)),
+            ("replay checks the opening at the frame epoch before folding the transaction",
+             "record.check_escrow_replay_scope(cell.map(|cell| (cell, entry.epoch)))?;", ("",)),
+            ("an authenticated opening must clear the original predecessor revision before it advances the floor",
+             "authority.revision_floor().advances(floor)?;", ("",)),
+            ("a root records a historical founder floor and refuses a missing or foreign admitted snapshot",
+             "floor.require_founder(lineage.id.0)?;", ("",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -19244,8 +19273,8 @@ class ShellTests(unittest.TestCase):
             ("the live issuer opening binds the cell founder database epoch and advances the authenticated floor",
              "term.writer_epoch.get() != epoch", ("false",)),
             ("the live issuer opening binds the cell founder database epoch and advances the authenticated floor",
-             "seat.log.advance_founder_revision(epoch, founder, rtdb_log::head_annex::FounderRevision {",
-             ("seat.log.advance_founder_revision(epoch, [0; 16], rtdb_log::head_annex::FounderRevision {",)),
+             "seat.log.advance_founder_revision(epoch, founder, authority.revision_floor()).await?;",
+             ("seat.log.advance_founder_revision(epoch, [0; 16], authority.revision_floor()).await?;",)),
             ("fresh issuer identity and epoch match the ordered database before the fence or capacity gates",
              "escrow_issuer != Some(*principal)", ("escrow_issuer.is_none()",)),
             ("fresh issuer identity and epoch match the ordered database before the fence or capacity gates",
@@ -23712,10 +23741,16 @@ class ShellTests(unittest.TestCase):
     def test_writer_tick_reseals_only_when_needed_and_rechecks_afterward(self):
         guard = "if self.needs_reseal(db) {\n"
         reseal = "            self.reseal(db).await;\n        }\n"
-        recheck = "        self.needs_reseal(db)"
+        retry = ("        let retry_issuer = match serving {\n"
+                 "            Some(seat) => self.seats.refresh_issuer_epoch(db, &seat).await,\n"
+                 "            None => false,\n"
+                 "        };\n")
+        recheck = "        retry_issuer || self.needs_reseal(db)"
         self.check_rejected_replacements(
             "seat-roll", "the writer tick requests reseal when the seat needs it",
-            guard + reseal + recheck, ("if true {\n" + reseal + recheck, guard + "        }\n" + recheck, guard + reseal + "        false"),
+            guard + reseal + retry + recheck,
+            ("if true {\n" + reseal + retry + recheck, guard + "        }\n" + retry + recheck,
+             guard + reseal + retry + "        retry_issuer"),
         )
 
     def test_append_error_schedules_the_writer_tick_even_while_another_use_holds_the_seat(self):

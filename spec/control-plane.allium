@@ -23,6 +23,15 @@
 -- A stale-work-bound raise preserves the latest issuer term, and an equal bound keeps the entry revision.
 -- Rebinding, rotating or transferring the issuer compares the departing term, preserves the latest stale-work bound and binds the authenticated predecessor end.
 -- Each change advances the entry revision by exactly one, with a second revision on the issuer term advancing only when that term changes.
+-- RotateEscrowIssuer requires the cell's Control mTLS role, an exact database and retry key, and positive expected writer epoch, issuer revision and entry revision.
+-- Control verifies the three expectations before reserving the rotation and asking the departing writer to fence.
+-- The durable reservation and the signed body share one conditional register so a normal rebind cannot bypass a pending rotation.
+-- The reservation leaves the signed authority body at its existing revision until the fenced successor is verified.
+-- An authorized handoff fences the departing writer through Logkeeper and admits only the logical Hot successor's authenticated predecessor end for binding.
+-- A physical segment roll preserves the logical predecessor opening and never advances the issuer term.
+-- On a racing whole-entry edit Control reapplies the pending rotation to the latest verified body if its departing issuer coordinates still agree.
+-- The winning issuer edit and the exact rotation reply land in the same conditional replacement.
+-- Control archives a winning reply before replacing its retry slot, and a repeated key with different expectations or principal conflicts.
 -- Control conditionally creates a terminal principal revocation in its own cell on an admitted mTLS operator request.
 -- Repeats return the first committed row identity.
 -- The operator receipt identifies the Control register row.

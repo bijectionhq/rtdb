@@ -17,6 +17,7 @@ use crate::segment_log::commitment::verify_opening;
 
 const TAG: &[u8] = b"rtdb/head-scope/v13\0";
 const TAG_R79: &[u8] = b"rtdb/head-scope/v14\0";
+const TAG_EPOCH_PREDECESSOR: &[u8] = b"rtdb/head-scope/v15\0";
 
 const RESTORE_TAG: &[u8] = b"rtdb/head-restore/v8\0";
 
@@ -188,6 +189,7 @@ struct ObservedRegister {
     restores: Bytes,
     placement_mark: Bytes,
     parent_certificate: Bytes,
+    epoch_predecessor: Option<(u64, Digest32)>,
     tag: Tag,
 }
 
@@ -199,6 +201,12 @@ pub enum BirthOrigin {
 
 impl HeadObservation {
     pub fn facts(&self) -> &'static dyn FrameFacts { self.facts }
+
+    /// The authenticated predecessor of the logical Hot seal. An in-place segment roll keeps it.
+    pub fn epoch_predecessor(&self) -> Option<Digest32> {
+        let (epoch, digest) = self.register.as_ref()?.epoch_predecessor?;
+        (epoch == self.writer_epoch && matches!(&self.head.value, Head::Hot { .. })).then_some(digest)
+    }
 
     /// The first placed Mark retained beside this head, carried opaque: the log stores and compares its bytes only, and every
     /// consumer re-admits it through the placed verifier (`rtdb_shard_proof::admit_mark`).
@@ -648,7 +656,7 @@ impl ScopedHeadRegisters {
         let register = Some(ObservedRegister {
             key, raw: bytes.slice_ref(raw), birth: bytes.slice_ref(birth.birth),
             restores: bytes.slice_ref(birth.restores), placement_mark: bytes.slice_ref(birth.placement_mark),
-            parent_certificate: bytes.slice_ref(birth.parent_certificate), tag,
+            parent_certificate: bytes.slice_ref(birth.parent_certificate), epoch_predecessor: birth.epoch_predecessor, tag,
         });
         Ok(HeadObservation { head: record.into(), writer_epoch, cut, last_seal, register, facts: self.facts })
     }
@@ -907,6 +915,17 @@ struct BirthEvidence<'a> {
     restores: &'a [u8],
     placement_mark: &'a [u8],
     parent_certificate: &'a [u8],
+    epoch_predecessor: Option<(u64, Digest32)>,
+}
+
+impl BirthEvidence<'_> {
+    fn after_seal(self, head: &Head, epoch: u64) -> Self {
+        let epoch_predecessor = match head {
+            Head::Hot { genesis, .. } => Some((epoch, genesis.predecessor.digest())),
+            Head::Cold(_) | Head::End { .. } => None,
+        };
+        Self { epoch_predecessor, ..self }
+    }
 }
 
 fn take_evidence(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
@@ -915,10 +934,12 @@ fn take_evidence(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
 }
 
 fn split_birth(bytes: &[u8]) -> Option<(BirthEvidence<'_>, &[u8])> {
-    let (extended, bytes) = if let Some(bytes) = bytes.strip_prefix(TAG_R79) {
-        (true, bytes)
+    let (extended, has_epoch_predecessor, bytes) = if let Some(bytes) = bytes.strip_prefix(TAG_EPOCH_PREDECESSOR) {
+        (true, true, bytes)
+    } else if let Some(bytes) = bytes.strip_prefix(TAG_R79) {
+        (true, false, bytes)
     } else {
-        (false, bytes.strip_prefix(TAG)?)
+        (false, false, bytes.strip_prefix(TAG)?)
     };
     let (_, bytes) = bytes.split_first_chunk::<HEADER_SIZE>()?;
     let (birth, bytes) = take_evidence(bytes)?;
@@ -926,12 +947,21 @@ fn split_birth(bytes: &[u8]) -> Option<(BirthEvidence<'_>, &[u8])> {
     let (placement_mark, parent_certificate, bytes) = if extended {
         let (placement_mark, bytes) = take_evidence(bytes)?;
         let (parent_certificate, bytes) = take_evidence(bytes)?;
-        if placement_mark.is_empty() && parent_certificate.is_empty() { return None; }
+        if !has_epoch_predecessor && placement_mark.is_empty() && parent_certificate.is_empty() { return None; }
         (placement_mark, parent_certificate, bytes)
     } else {
         (&bytes[..0], &bytes[..0], bytes)
     };
-    Some((BirthEvidence { birth, restores, placement_mark, parent_certificate }, bytes))
+    let (epoch_predecessor, bytes) = if has_epoch_predecessor {
+        let (epoch, bytes) = bytes.split_first_chunk::<8>()?;
+        let (digest, bytes) = bytes.split_first_chunk::<32>()?;
+        let epoch = u64::from_be_bytes(*epoch);
+        if epoch == 0 { return None; }
+        (Some((epoch, *digest)), bytes)
+    } else {
+        (None, bytes)
+    };
+    Some((BirthEvidence { birth, restores, placement_mark, parent_certificate, epoch_predecessor }, bytes))
 }
 
 fn decode_birth(db: &DbRef, bytes: &[u8]) -> ReadResult<Option<SealedBirth>> {
@@ -1020,12 +1050,17 @@ fn encode(epoch: u64, cut: RecordedCut, record: &[u8]) -> Bytes {
 fn encode_with_birth(epoch: u64, cut: RecordedCut, record: &[u8], birth: BirthEvidence<'_>, last_seal: HeadVersion) -> Bytes {
     let mut bytes = Vec::new();
     let sections = [birth.birth, birth.restores, birth.placement_mark, birth.parent_certificate];
-    let extended = !birth.placement_mark.is_empty() || !birth.parent_certificate.is_empty();
-    bytes.extend_from_slice(if extended { TAG_R79 } else { TAG });
+    let predecessor = birth.epoch_predecessor.filter(|(bound, _)| *bound == epoch);
+    let extended = predecessor.is_some() || !birth.placement_mark.is_empty() || !birth.parent_certificate.is_empty();
+    bytes.extend_from_slice(if predecessor.is_some() { TAG_EPOCH_PREDECESSOR } else if extended { TAG_R79 } else { TAG });
     bytes.extend_from_slice(Uuid::new_v4().as_bytes());
     for evidence in &sections[..if extended { 4 } else { 2 }] {
         bytes.extend_from_slice(&(evidence.len() as u32).to_be_bytes());
         bytes.extend_from_slice(evidence);
+    }
+    if let Some((epoch, digest)) = predecessor {
+        bytes.extend_from_slice(&epoch.to_be_bytes());
+        bytes.extend_from_slice(&digest);
     }
     bytes.extend_from_slice(&epoch.to_be_bytes());
     bytes.extend_from_slice(&last_seal.0.to_be_bytes());
@@ -1317,12 +1352,13 @@ impl Objects for ScopedHeadRegisters {
                     } else {
                         bytes
                     };
-                    let working = encode_with_birth(epoch, cut, &bytes, birth, next.version);
+                    let working = encode_with_birth(epoch, cut, &bytes, birth.after_seal(&next.head, epoch), next.version);
                     let staged = PendingRestore { working: &working, ..pending }.encode()?;
                     return self.write_head(key, staged, condition).await;
                 }
                 let current = &before.as_ref().ok_or_else(malformed)?.0;
-                let working = encode_with_birth(next.version.0, cut, &bytes, birth, next.version);
+                let epoch = next.version.0;
+                let working = encode_with_birth(epoch, cut, &bytes, birth.after_seal(&next.head, epoch), next.version);
                 let base = match (&current.head, &next.head) {
                     (Head::Hot { .. }, Head::Cold(..)) if turn.parking => Some(working.as_ref()),
                     (Head::Cold(..), Head::Hot { .. }) if !turn.parking => Some(prior),
@@ -1339,6 +1375,7 @@ impl Objects for ScopedHeadRegisters {
                 (Some(_), _, _) => return Err(RegisterError::Lost),
                 (None, _, _) => next.version.0,
             };
+            let birth = if roll.is_none() { birth.after_seal(&next.head, epoch) } else { birth };
             self.write_head(key, encode_with_birth(epoch, cut, &bytes, birth, next.version), condition).await
         })
     }
@@ -1563,6 +1600,18 @@ mod tests {
         assert_eq!(opened.parent_certificate, sections.parent_certificate);
         let empty = encode_with_birth(5, RecordedCut::default(), b"head", BirthEvidence::default(), HeadVersion(7));
         assert!(empty.starts_with(TAG));
+    }
+
+    #[test]
+    fn issuer_handoff_opening_is_bound_to_the_logical_epoch() {
+        let birth = BirthEvidence { birth: b"birth", restores: b"restore", epoch_predecessor: Some((5, [3; 32])), ..Default::default() };
+        let rolled = encode_with_birth(5, RecordedCut::default(), b"head", birth, HeadVersion(7));
+        assert!(rolled.starts_with(TAG_EPOCH_PREDECESSOR));
+        let (rolled, _) = split_birth(&rolled).unwrap();
+        assert_eq!(rolled.epoch_predecessor, Some((5, [3; 32])));
+        assert_eq!((rolled.birth, rolled.restores), (birth.birth, birth.restores));
+        let wrong_epoch = encode_with_birth(8, RecordedCut::default(), b"head", birth, HeadVersion(8));
+        assert_eq!(split_birth(&wrong_epoch).unwrap().0.epoch_predecessor, None);
     }
 
     #[tokio::test]

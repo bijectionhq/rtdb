@@ -1,0 +1,77 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/admin/root_admin.rs"
+      ],
+      "require": {
+        "the Control RPC requires positive expectations before calling the rotation": "(?s)impl UnaryService<proto::RotateEscrowIssuerRequest> for RotateIssuer.*?NonZeroU64::new\\(request.expected_writer_epoch\\).*?NonZeroU64::new\\(request.expected_issuer_revision\\).*?NonZeroU64::new\\(request.expected_entry_revision\\).*?if request.retry_key.is_empty\\(\\).*?control.rotate_escrow_issuer\\(RotateEscrowIssuer \\{.*?admin_paths::ROTATE_ESCROW_ISSUER => \\{.*?RotateIssuer\\(self.control.clone\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/control/issuer_rotation.rs"
+      ],
+      "require": {
+        "the rotation resumes the recorded intent before checking the live epoch and binds after the keeper handoff": "(?s)async fn rotate_escrow_issuer.*?match records.issuer_rotation_progress\\(cell, founder, &order\\).await\\?.*?head.writer_epoch != order.expected_writer_epoch.get\\(\\).*?records.reserve_issuer_rotation\\(cell, founder, &order\\).await\\?.*?RotationProgress::Complete.*?self.dispatch_issuer_handoff\\(&pool, &head, &order\\).await\\?;.*?let \\(_, successor\\) = self.issuer_head\\(order.database\\).await\\?;.*?if successor.writer_epoch <= order.expected_writer_epoch.get\\(\\).*?self.bind_issuer_head\\(founder, order.database, &successor\\).await\\?;.*?async fn bind_issuer_head.*?head.epoch_predecessor\\(\\).ok_or_else\\(handoff_unavailable\\)\\?.*?self.desk.records\\(\\).bind_issuer_epoch"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/acts/wake.rs"
+      ],
+      "require": {
+        "a node fences only the requested logical epoch under its lifecycle turn and the reserved intent": "(?s)fn fence_escrow_issuer.*?let _turn = tenancy.lock_turn\\(\\).await;.*?let epoch = current.writer_epoch;.*?issuer_rotation_pending\\(&self.cell, db, expected_epoch\\).await\\?.*?Head::Hot \\{ \\.\\. \\} if epoch == expected_epoch => \\{\\s*seats.fence_for_move\\(db\\).await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/records/founder_authority/rotation.rs"
+      ],
+      "require": {
+        "a pending rotation wins over a same-principal rebind and completion shares the signed entry CAS": "(?s)fn bind_issuer_epoch.*?register.cas_update\\(&key, DEFAULT_CAS_BUDGET, \\|signed\\|.*?signed.verify\\(cell, founder\\)\\?.*?order.expected_writer_epoch == departing.writer_epoch\\s*&& order.expected_issuer_revision == departing.revision => Some\\(order\\).*?Some\\(order\\) => EscrowIssuerSuccessor::Rotate \\{ writer_epoch, principal: order.principal \\},\\s*None => EscrowIssuerSuccessor::Rebind \\{ writer_epoch \\}.*?FounderEdit::BindEscrowIssuer \\{ departing, successor, predecessor_end \\}.apply\\(&authority\\)\\?.*?let mut replacement = signed.resign\\(&next, control\\)\\?;.*?replacement.issuer_rotation = Some\\(RotationSlot::Complete.*?Ok\\(Some\\(replacement\\)\\)",
+        "the next intent archives the complete exact receipt before displacing its slot": "(?s)fn reserve_issuer_rotation.*?RotationSlot::Complete \\{ order: previous, \\.\\. \\} = slot.*?self.issuer_rotation_key\\(cell, founder, &previous.retry\\)\\?.*?receipts.create\\(&key, slot\\).await\\?.*?!= Some\\(slot\\).*?issuer_rotation: Some\\(RotationSlot::Pending\\(order.clone\\(\\)\\)\\).*?register.cas\\(&key, Some\\(&record.tag\\), &next\\).await\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/scoped_head.rs"
+      ],
+      "require": {
+        "the head binds its logical predecessor from its keeper seal and retains it across physical rolls": "(?s)pub fn epoch_predecessor.*?epoch == self.writer_epoch && matches!\\(&self.head.value, Head::Hot \\{ \\.\\. \\}\\).*?Head::Hot \\{ genesis, \\.\\. \\} => Some\\(\\(epoch, genesis.predecessor.digest\\(\\)\\)\\).*?let birth = if roll.is_none\\(\\) \\{ birth.after_seal\\(&next.head, epoch\\) \\} else \\{ birth \\};\\s*self.write_head\\(key, encode_with_birth\\(epoch, cut, &bytes, birth, next.version\\), condition\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/fences.rs"
+      ],
+      "require": {
+        "a cached opening remains scoped to its exact logical epoch and authenticated floor": "(?s)let cached = self.seat.issuer_opening.lock\\(\\).*?cached.epoch == epoch && cached.opening.authority\\(\\).founder\\(\\) == founder.*?seat.log.advance_founder_revision\\(epoch, founder, opening.authority\\(\\).revision_floor\\(\\)\\).await.is_ok\\(\\).*?return Ok\\(opening\\);.*?let opening = reader.read_founder_authority.*?self.install_issuer_opening"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "replay checks the opening at the frame epoch before folding the transaction": "if !self.rooted\\(frame_version\\) \\{\\s*record.check_escrow_replay_scope\\(cell.map\\(\\|cell\\| \\(cell, entry.epoch\\)\\)\\)\\?;\\s*receipt = self.transactions.apply\\(frame_version.0, record\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/state.rs"
+      ],
+      "require": {
+        "an authenticated opening must clear the original predecessor revision before it advances the floor": "(?s)super::adapter_resolve::check_record\\(tx, &self.head, head\\)\\?;.*?self.head.meta.historical_founder_revision\\(\\).*?authority.revision_floor\\(\\).advances\\(floor\\)\\?;.*?let meta = fold_issuer_revision\\(meta, tx\\)\\?;.*?fold_founder_revision\\(authority.founder\\(\\), authority.revision_floor\\(\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history.rs"
+      ],
+      "require": {
+        "a root records a historical founder floor and refuses a missing or foreign admitted snapshot": "(?s)if let Some\\(floor\\) = self.founder_revision \\{\\s*sections.push\\(Framed::encode\\(&floor\\)\\?.into_untyped\\(\\)\\);.*?let founder_revision: Option<FounderRevisionFloor> = snapshots.decode_section\\(\\)\\?;.*?floor.require_founder\\(lineage.id.0\\)\\?;\\s*require_admitted_family::<FounderRevisionFloor>\\(&admitted\\)\\?;.*?return Err\\(invalid\\(\"The admitted founder revision snapshot is absent\"\\)\\);"
+      }
+    }
+  ]
+}

@@ -405,6 +405,9 @@ rule StoreIngressAdmitsOnlyTheStoreClientGroup {
 -- An escrow holder uses the normal capability chain and the key the connection proved.
 -- The admitted chain supplies an authenticated Submit principal and current scope to both redemption and read-only receipt recovery.
 -- Issue and capacity settlement require the database Write right and a separate issuer designation in the Control-signed founder entry.
+-- A rotation changes the issuer designation for the logical successor epoch and leaves the independent grants in force.
+-- A prior issuer can use its existing rights to end its own fences while any old blocks remain open.
+-- Terminal revocation and the subsequent ordered operator seal supply the alternate fence-end authority.
 
 rule GrantRootEditsRunUnderControlTenure {
     -- Grant roots are the cell's: one root set, registered once, under which every pool of the cell admits chains; no edit, read or register names a pool.

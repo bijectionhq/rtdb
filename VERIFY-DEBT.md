@@ -5714,3 +5714,14 @@ Runtime, placement, admission, loss and replay regressions listed in the design 
 - Owed `cargo test --locked -p rtdb-fold-persisted revocation_checkpoint_keeps_the_first_local_position`.
 - These Rust regressions were written and left unrun under resume item 31.
 - The coordinated placed and declared-loss replay coverage remains with the SHARD R/H integration.
+## P9 issuer rotation and historical founder openings
+
+- `cargo test --locked -p rtdb-adapter-api --lib every_trust_admin_rpc_travels_on_its_own_path`
+- `cargo test --locked -p rtdb-cell --lib issuer_rotation_retries_survive_a_raise_rebind_and_later_rotation`
+- `cargo test --locked -p rtdb-host --lib control_operator_requires_all_issuer_rotation_expectations`
+- `cargo test --locked -p rtdb-log --lib issuer_handoff_opening_is_bound_to_the_logical_epoch`
+- `cargo test --locked -p rtdb-fold-persisted --lib historical_founder_revision_survives_a_checkpoint_and_refuses_rollback_and_equivocation`
+- `cargo test --locked -p rtdb-tx --lib external_escrow_movement_requires_the_current_issuer_or_the_exact_holder`
+- Exercise a hosted operator rotation at a live keeper fence with an old-epoch append on each side, a lost response at each lifecycle stage, and a holder spending the surviving prior-issuer block.
+- Exercise logical rebind over park, ordinary handoff, same-epoch roll, and restore with a Control outage, including a stale signed body returned after the live floor advanced.
+- Run the advisory vocabulary check when Cargo is permitted.

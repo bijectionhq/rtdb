@@ -3,6 +3,7 @@
 use std::num::NonZeroU64;
 
 use prost::Message;
+use sha2::{Digest as _, Sha256};
 use rtdb_value::{
     error::{Anomaly, ConflictKind, IncorrectKind, Kind, Result}, hash::Digest, names::CellName,
 };
@@ -141,6 +142,12 @@ impl FounderAuthority {
     pub fn entry_revision(&self) -> NonZeroU64 { self.entry_revision }
     pub fn stale_work_bound_micros(&self) -> Option<u64> { self.stale_work_bound_micros }
     pub fn term(&self) -> Option<EscrowIssuerTerm> { self.escrow_issuer }
+
+    pub fn revision_floor(&self) -> rtdb_log::head_annex::FounderRevision {
+        rtdb_log::head_annex::FounderRevision {
+            revision: self.entry_revision, body_digest: Sha256::digest(self.canonical_body()).into(),
+        }
+    }
 
     pub fn canonical_body(&self) -> Vec<u8> {
         proto::FounderAuthority {

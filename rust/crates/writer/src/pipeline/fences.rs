@@ -64,40 +64,97 @@ pub(super) struct FenceDrain {
     completed: Option<Uuid>,
 }
 
+pub(super) struct CachedIssuerOpening {
+    epoch: u64,
+    opening: FounderOpening,
+}
+
 impl super::WriterCore {
     pub(super) async fn authorize_escrow_issuer(&self, request: GuardedWrite, head: &DbHead) -> Result<GuardedWrite> {
         if !request.opens_escrow_issuer() {
             return Ok(request);
         }
-        match self.open_escrow_issuer(head).await {
+        match self.open_escrow_issuer(head.lineage_id().0).await {
             Ok(opening) => request.with_escrow_issuer(opening),
             Err(_) if request.allows_escrow_holder_release() => Ok(request),
             Err(error) => Err(error),
         }
     }
 
-    async fn open_escrow_issuer(&self, head: &DbHead) -> Result<FounderOpening> {
-        use sha2::{Digest, Sha256};
-
+    async fn open_escrow_issuer(&self, founder: [u8; 16]) -> Result<FounderOpening> {
         let reader = self.options.founder_authority.as_ref().ok_or_else(registers_unavailable)?;
         let seat = self.db_log.seat().ok_or_else(super::no_writer)?;
         let cell = Cell::new(seat.log.scope().cell.as_str());
-        let founder = head.lineage_id().0;
+        let epoch = seat.epoch.0;
+        let cached = self.seat.issuer_opening.lock().expect("issuer opening cache").as_ref()
+            .filter(|cached| cached.epoch == epoch && cached.opening.authority().founder() == founder)
+            .map(|cached| cached.opening.clone());
+        if let Some(opening) = cached
+            && seat.log.advance_founder_revision(epoch, founder, opening.authority().revision_floor()).await.is_ok()
+        {
+            return Ok(opening);
+        }
         let opening = reader.read_founder_authority(&cell, Db(Uuid::from_bytes(founder))).await?;
+        self.install_issuer_opening(&cell, founder, opening).await
+    }
+
+    async fn install_issuer_opening(&self, cell: &Cell, founder: [u8; 16], opening: FounderOpening) -> Result<FounderOpening> {
+        let seat = self.db_log.seat().ok_or_else(super::no_writer)?;
+        let epoch = seat.epoch.0;
         let authority = opening.authority();
         if authority.cell().as_str() != cell.as_str() || authority.founder() != founder {
             return Err(registers_unavailable());
         }
-        let epoch = seat.epoch.0;
         if authority.term().is_some_and(|term| {
             term.database == *seat.log.database().as_bytes() && term.writer_epoch.get() != epoch
         }) {
             return Err(super::adapter_submit::fenced(Some(epoch)));
         }
-        seat.log.advance_founder_revision(epoch, founder, rtdb_log::head_annex::FounderRevision {
-            revision: authority.entry_revision(), body_digest: Sha256::digest(authority.canonical_body()).into(),
-        }).await?;
+        seat.log.advance_founder_revision(epoch, founder, authority.revision_floor()).await?;
+        *self.seat.issuer_opening.lock().expect("issuer opening cache") = Some(CachedIssuerOpening { epoch, opening: opening.clone() });
         Ok(opening)
+    }
+
+    /// The replay floor belongs to its original prefix. Join it into the live annex only after recovering that prefix.
+    pub(super) async fn recover_issuer_floor(&self) -> Result<()> {
+        let meta = &self.state().transactions.head().meta;
+        let founder = meta.lineage_id().0;
+        let seat = self.db_log.seat().ok_or_else(super::no_writer)?;
+        let mut recovered: BTreeMap<_, _> = meta.historical_founder_revision().map(|floor| (founder, floor)).into_iter().collect();
+        if self.options.founder_authority.is_some() {
+            let predecessors: BTreeSet<_> = meta.birth_edge().map(|edge| edge.predecessor.0).into_iter()
+                .chain(meta.succeeds_loss()).collect();
+            for predecessor in predecessors {
+                if let Ok(parent) = seat.log.sibling(Uuid::from_bytes(predecessor)).observe_head().await {
+                    let annex = rtdb_log::head_annex::HeadAnnex::decode(&parent.head.annex).ok_or_else(registers_unavailable)?;
+                    for (founder, candidate) in annex.founder_revisions {
+                        if let Some(&known) = recovered.get(&founder) {
+                            if candidate.revision < known.revision || !candidate.advances(known)? { continue; }
+                        }
+                        recovered.insert(founder, candidate);
+                    }
+                }
+            }
+        }
+        if !recovered.is_empty() {
+            let observed = seat.log.observe_head().await.map_err(rtdb_log::log_error)?;
+            let annex = rtdb_log::head_annex::HeadAnnex::decode(&observed.head.annex).ok_or_else(registers_unavailable)?;
+            for (founder, candidate) in recovered {
+                if annex.founder_revisions.get(&founder).is_none_or(|known| known.revision <= candidate.revision) {
+                    seat.log.advance_founder_revision(seat.epoch.0, founder, candidate).await?;
+                }
+            }
+        }
+        if let Some(reader) = &self.options.founder_authority {
+            let cell = Cell::new(seat.log.scope().cell.as_str());
+            let read = reader.read_founder_authority(&cell, Db(Uuid::from_bytes(founder)));
+            if let Ok(Ok(opening)) = tokio::time::timeout(Duration::from_secs(2), read).await
+                && opening.authority().term().is_some_and(|term| term.database == *seat.log.database().as_bytes())
+            {
+                let _ = self.install_issuer_opening(&cell, founder, opening).await;
+            }
+        }
+        Ok(())
     }
 
     /// The counter must still match when an approval from the cell store reaches the ordered append.
