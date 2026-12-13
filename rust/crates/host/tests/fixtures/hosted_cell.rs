@@ -122,9 +122,8 @@ impl HostedCell {
             row_deadline_store: Some(registers.objects().clone()),
             ..PoolPorts::default()
         };
-        #[cfg(feature = "hosted")]
         let opener = DatabaseOpener::new(OpenerParts {
-            interpreters: rtdb_host::database_runtime::install().interpreters(),
+            interpreters: rtdb_writer::OpenerInterpreters::aligned(),
             domain: domain.clone(),
             units: units.clone(),
             keys,
