@@ -7,6 +7,7 @@
 mod balancer;
 mod fence_recovery;
 use std::collections::BTreeSet;
+use std::num::NonZeroU64;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,6 +17,7 @@ use rtdb_effects::WallClock;
 use rtdb_format::census::CensusRegister;
 use rtdb_identity::Certified;
 use rtdb_store::register::{Cell, Db, Domain, NodeId, Pool};
+use rtdb_tx::founder_authority::FounderAuthority;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -32,7 +34,7 @@ use crate::name::DatabaseName;
 use crate::peer::{self, Answer, Dialer, Handler};
 use crate::pool_envelope::{PoolClass, placement_pool};
 use crate::records::{
-    ControlFamily, ControlRecords, DatabaseClass, DropOrigin, HistoryPolicy,
+    ControlFamily, ControlRecords, DatabaseClass, DropOrigin, FounderRaise, HistoryPolicy,
     JournalReply, JournalRequest, LifecycleOutcome, NameRecord, NamedRecord, Provisioned, QuarantineBound, QuarantineRecord, QuarantineStatus,
     ReceiptKey, RetryId, RouteAppender, RouteAppends,
     ScopeRef, ServingScope,
@@ -356,7 +358,7 @@ impl ControlPlane {
         let watermark = records.receipt_watermarks().read(&records.receipt_watermark_key(&pool)?).await?
             .map_or(i64::MIN, |record| record.value);
         order.check_admission(now, MAX_FUTURE_SKEW_MILLIS, watermark)?;
-        records.create_founder_authority(cell, db, self.dialer.identity()).await?;
+        records.create_founder_authority(cell, db, &pool, self.dialer.identity()).await?;
         if !records.receipts().read(&records.receipt_key(&pool, &order)?).await?.is_some_and(|receipt| receipt.value.outcome.is_some()) {
             records.require_open_route_pool(cell, &pool).await?;
             records.reserve_create_name(cell, &pool, request.name.as_str(), db).await?;
@@ -448,6 +450,21 @@ impl ControlPlane {
     pub fn membership(&self) -> &Arc<crate::membership::Membership> { self.edge.membership() }
     pub fn desk(&self) -> &LifecycleDesk { &self.desk }
     fn registers(&self) -> &Registers { &self.control.registers }
+
+    /// Opens the current signed authority for a founder in this cell.
+    pub async fn founder_authority(&self, founder: Db) -> Result<FounderAuthority> {
+        self.desk.records().founder_authority(self.desk.cell(), founder).await
+    }
+
+    /// Raises the bound for a founder after in-process operator admission.
+    pub async fn raise_stale_work_bound(
+        &self, caller: &CallerScope, founder: Db, expected_revision: NonZeroU64, bound_micros: u64,
+        receipt: &ReceiptKey,
+    ) -> Result<FounderAuthority> {
+        let request = FounderRaise { expected_revision, bound_micros };
+        let now = crate::wall_millis(self.wall.as_ref());
+        self.desk.raise_stale_work_bound(caller, founder, request, receipt, now, self.dialer.identity()).await
+    }
 
     /// Performs a forced lineage switch for the cell operator, within this cell.
     pub async fn force_swap_fence_lineage(

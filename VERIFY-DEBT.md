@@ -6741,3 +6741,8 @@ Rust regressions and the new static mutation control are written and remain unru
 
 - Written and unrun: `cargo test --locked -p rtdb-log --lib recovery_slots_retire_only_for_the_acknowledged_segment_and_database`.
 - At final qualification also run `cargo test --locked -p rtdb-log --lib segment_shipping_checks_the_fence_and_preserves_exact_ciphertext` and `cargo test --locked -p rtdb-writer --lib collector_resume_cannot_delete_a_key_while_writer_drop_is_refused_as_needed`.
+
+## pc-d2 founder administrative settlement
+
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib a_founder_retry_recovers_the_first_raise_after_lost_ack_and_a_second_raise` and `cargo test --locked -p rtdb-tx --lib founder_authority`.
+- The founder CAS and scope omission mutations are written and unrun. Run their focused shell self-tests and the vocabulary and persisted-registry checks at qualification.

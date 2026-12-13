@@ -3,9 +3,8 @@
 use std::num::NonZeroU64;
 
 use prost::Message;
-use rtdb_value::{
-    error::{Anomaly, IncorrectKind, Kind, Result}, names::CellName,
-};
+use rtdb_value::error::Result;
+use rtdb_value::names::CellName;
 
 use crate::family::{array, decode, invalid, proto};
 
@@ -25,23 +24,28 @@ pub enum FounderEdit {
     RaiseStaleWorkBound(u64),
 }
 
+pub enum FounderEditOutcome {
+    Raised(FounderAuthority),
+    Unchanged,
+    Lowered,
+}
+
 impl FounderEdit {
-    pub fn apply(self, current: &FounderAuthority) -> Result<Option<FounderAuthority>> {
+    pub fn apply(self, current: &FounderAuthority) -> Result<FounderEditOutcome> {
         let mut next = current.clone();
         match self {
             Self::RaiseStaleWorkBound(requested) => {
                 if let Some(held) = current.stale_work_bound_micros {
-                    if requested == held { return Ok(None); }
+                    if requested == held { return Ok(FounderEditOutcome::Unchanged); }
                     if requested < held {
-                        return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
-                            "A founder's declared stale-work bound cannot be lowered"));
+                        return Ok(FounderEditOutcome::Lowered);
                     }
                 }
                 next.stale_work_bound_micros = Some(requested);
             }
         }
         next.entry_revision = advance(current.entry_revision)?;
-        Ok(Some(next))
+        Ok(FounderEditOutcome::Raised(next))
     }
 }
 
@@ -102,13 +106,13 @@ mod tests {
         assert_eq!(birth.entry_revision(), NonZeroU64::MIN);
 
         let raise = FounderEdit::RaiseStaleWorkBound(100);
-        let current = raise.apply(&birth).unwrap().unwrap();
+        let FounderEditOutcome::Raised(current) = raise.apply(&birth).unwrap() else { panic!("expected a raise") };
         assert_eq!(current.cell(), &cell);
         assert_eq!(current.founder(), [1; 16]);
         assert_eq!(current.stale_work_bound_micros(), Some(100));
         assert_eq!(current.entry_revision().get(), 2);
-        assert_eq!(raise.apply(&current).unwrap(), None);
-        assert!(FounderEdit::RaiseStaleWorkBound(99).apply(&current).is_err());
+        assert!(matches!(raise.apply(&current).unwrap(), FounderEditOutcome::Unchanged));
+        assert!(matches!(FounderEdit::RaiseStaleWorkBound(99).apply(&current).unwrap(), FounderEditOutcome::Lowered));
     }
 
     #[test]

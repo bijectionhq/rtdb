@@ -85,6 +85,7 @@ pub enum LifecycleVerb {
     SealTerminal,
     DeclareLost,
     EditCensusRegister,
+    RaiseStaleWorkBound,
     /// Any [`LifecycleRead`]: it changes nothing, so it carries no receipt.
     Read,
 }

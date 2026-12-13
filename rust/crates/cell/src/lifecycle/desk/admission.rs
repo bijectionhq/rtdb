@@ -4,6 +4,20 @@ use super::*;
 use rtdb_value::{names::CellName, tenant::TenantSelectors};
 
 impl LifecycleDesk {
+    pub(crate) async fn raise_stale_work_bound(
+        &self, caller: &CallerScope, founder: Db, request: crate::records::FounderRaise,
+        receipt: &ReceiptKey, now_millis: i64, control: &rtdb_identity::NodeIdentity,
+    ) -> Result<rtdb_tx::founder_authority::FounderAuthority> {
+        if !matches!(caller, CallerScope::Control { .. }) || receipt.principal != caller.principal()
+            || !self.authorizer.admits(caller.principal(), LifecycleTarget::Database(founder), LifecycleVerb::RaiseStaleWorkBound).await?
+        {
+            return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "Caller is not authorized to raise this founder's bound"));
+        }
+        self.records.raise_stale_work_bound(
+            &self.cell, founder, request, receipt, now_millis, self.max_future_skew_millis, control,
+        ).await
+    }
+
     pub(crate) fn local_audience(&self, creator: &str, additional: Option<TenantSelectors>) -> Result<TenantSelectors> {
         TenantSelectors::for_local(CellName::try_from(self.cell.to_string())?, creator, additional)
     }

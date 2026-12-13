@@ -13,8 +13,16 @@
 -- A continuing successor carries the predecessor's provision, and an independent fork has its own provision.
 -- Control writes the signed founder entry before name publication and starts its entry revision at one.
 -- The signed founder body includes the stale-work bound and uses one whole-entry compare-and-swap revision.
--- The first comparison requires the caller's expected entry revision.
--- On a racing compare-and-swap, Control verifies the latest whole entry and rechecks the edit against it.
+-- The authenticated Control operator owns the retry key for the named cell founder.
+-- The founder's immutable commissioning pool supplies the receipt watermark throughout its life.
+-- Control verifies the entire CAS predecessor and checks the admitted key against the pool watermark.
+-- A matching retained key returns the original disposition before comparing the current revision or bound.
+-- A retained key used with a different raise returns a retry conflict.
+-- A fresh decision compares the caller's expected revision against the verified CAS predecessor.
+-- Control commits the decision and the signed founder authority in one tagged CAS.
+-- CAS contention repeats classification from the new predecessor.
+-- Only decisions at or below the confirmed receipt watermark can be removed.
+-- A key at or below that watermark cannot return a receipt or decide again.
 -- An equal stale-work bound keeps the entry revision.
 -- Each change advances the entry revision by exactly one.
 -- Control conditionally creates a terminal principal revocation in its own cell on an admitted mTLS operator request.

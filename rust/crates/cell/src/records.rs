@@ -34,6 +34,7 @@ pub(crate) mod control_members;
 mod drop;
 mod fork;
 mod founder_authority;
+pub(crate) use founder_authority::FounderRaise;
 mod loss;
 mod names;
 mod quarantine;
@@ -279,7 +280,7 @@ impl ControlFamily {
             Self::TerminalPrincipalRevocation => RegisterFamily::new(
                 ScopeKind::Cell, GrantClass::CellTrustCreateOnly, WriteDiscipline::CreateOnly, OWNER, "terminal-principal-revocation", 1,
             ),
-            Self::FounderAuthority => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "founder-authority", 1),
+            Self::FounderAuthority => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "founder-authority", 2),
             Self::PoolSigner => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "pool-signer", 1),
             Self::LifecycleRetry => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "lifecycle-retry", 5),
             Self::FenceEnrollment => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "fence-enrollment", 1),

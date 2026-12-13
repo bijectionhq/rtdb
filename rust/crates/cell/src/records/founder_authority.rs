@@ -3,11 +3,11 @@
 use std::num::NonZeroU64;
 
 use rtdb_identity::NodeIdentity;
-use rtdb_tx::founder_authority::{FounderAuthority, FounderEdit, signing_bytes};
-use rtdb_value::{error::{ConflictKind, Kind}, names::CellName};
+use rtdb_tx::founder_authority::{FounderAuthority, FounderEdit, FounderEditOutcome, signing_bytes};
+use rtdb_value::{error::{ConflictKind, IncorrectKind, Kind}, names::CellName};
 use serde::{Deserialize, Serialize};
 
-use super::{Anomaly, CasOutcome, Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Db, Register, Result, UpdateOutcome};
+use super::{Anomaly, CasOutcome, Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Db, Pool, ReceiptKey, Register, Result};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -49,64 +49,215 @@ impl SignedFounder {
     }
 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FounderRegister {
+    authority: SignedFounder,
+    receipt_pool: Pool,
+    decisions: Vec<FounderDecision>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct FounderRaise {
+    pub expected_revision: NonZeroU64,
+    pub bound_micros: u64,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FounderDecision {
+    key: ReceiptKey,
+    request: FounderRaise,
+    outcome: FounderOutcome,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum FounderOutcome {
+    Accepted(SignedFounder),
+    RevisionConflict,
+    BoundLowered,
+}
+
+impl FounderOutcome {
+    fn open(&self, cell: &Cell, db: Db) -> Result<FounderAuthority> {
+        match self {
+            Self::Accepted(signed) => signed.verify(cell, db),
+            Self::RevisionConflict => Err(Anomaly::from_code(Kind::Conflict(ConflictKind::OptimisticConflict).code(),
+                "The founder entry no longer has the expected revision")),
+            Self::BoundLowered => Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
+                "A founder's declared stale-work bound cannot be lowered")),
+        }
+    }
+}
+
 impl ControlRecords {
-    fn founders(&self) -> Register<SignedFounder> {
+    fn founders(&self) -> Register<FounderRegister> {
         self.store().family(ControlFamily::FounderAuthority.declaration())
     }
 
     pub(crate) async fn create_founder_authority(
-        &self, cell: &Cell, db: Db, control: &NodeIdentity,
+        &self, cell: &Cell, db: Db, pool: &Pool, control: &NodeIdentity,
     ) -> Result<()> {
         let register = self.founders();
         let key = register.key(cell.as_str(), &[&db.to_string()])?;
-        if let Some(record) = register.read(&key).await? {
-            record.value.verify(cell, db)?;
-            return Ok(());
-        }
         let value = FounderAuthority::birth(CellName::try_from(cell.as_str().to_owned())?, *db.0.as_bytes())?;
-        let signed = SignedFounder::sign(&value, control)?;
-        if let CasOutcome::Conflict = register.create(&key, &signed).await? {
-            let existing = register.read(&key).await?.ok_or_else(|| unavailable("The founder authority disappeared after its create"))?;
-            existing.value.verify(cell, db)?;
+        let fresh = FounderRegister {
+            authority: SignedFounder::sign(&value, control)?,
+            receipt_pool: pool.clone(),
+            decisions: Vec::new(),
+        };
+        if let CasOutcome::Conflict = register.create(&key, &fresh).await? {
+            let existing = register.read(&key).await?
+                .ok_or_else(|| unavailable("The founder authority disappeared after its create"))?;
+            existing.value.authority.verify(cell, db)?;
+            if &existing.value.receipt_pool != pool {
+                return Err(unavailable("The founder authority belongs to a different commissioning pool"));
+            }
         }
         Ok(())
     }
 
-    /// Performs one admitted lifecycle edit. The lifecycle receipt must settle an ambiguous result before retrying it.
-    pub(crate) async fn edit_founder_authority(
-        &self, cell: &Cell, db: Db, expected_entry_revision: NonZeroU64, edit: FounderEdit, control: &NodeIdentity,
+    pub(crate) async fn founder_authority(&self, cell: &Cell, db: Db) -> Result<FounderAuthority> {
+        let register = self.founders();
+        let key = register.key(cell.as_str(), &[&db.to_string()])?;
+        let record = register.read(&key).await?.ok_or_else(|| unavailable("The founder entry is unavailable"))?;
+        record.value.authority.verify(cell, db)
+    }
+
+    /// Commits the keyed decision and the signed authority under the same register tag.
+    pub(crate) async fn raise_stale_work_bound(
+        &self, cell: &Cell, db: Db, request: FounderRaise, receipt: &ReceiptKey,
+        now_millis: i64, max_future_skew_millis: i64, control: &NodeIdentity,
     ) -> Result<FounderAuthority> {
         let register = self.founders();
         let key = register.key(cell.as_str(), &[&db.to_string()])?;
-        let mut observed: Option<FounderAuthority> = None;
-        let outcome = register.cas_update(&key, DEFAULT_CAS_BUDGET, |signed| {
-            let signed = signed.ok_or_else(|| unavailable("The founder entry is unavailable"))?;
-            let current = signed.verify(cell, db)?;
-            let revision = current.entry_revision();
-            match observed {
-                None if revision != expected_entry_revision => {
-                    return Err(Anomaly::from_code(Kind::Conflict(ConflictKind::OptimisticConflict).code(),
-                        "The founder entry no longer has the expected revision"));
-                }
-                Some(ref previous) if revision < previous.entry_revision()
-                    || (revision == previous.entry_revision() && &current != previous) =>
-                {
-                    return Err(unavailable("The founder entry regressed or equivocated during replacement"));
-                }
-                _ => {}
+        let mut observed: Option<(FounderAuthority, Pool)> = None;
+        for _ in 0..DEFAULT_CAS_BUDGET {
+            let record = register.read(&key).await?.ok_or_else(|| unavailable("The founder entry is unavailable"))?;
+            let mut next = record.value;
+            let current = next.authority.verify(cell, db)?;
+            if let Some((previous, pool)) = &observed
+                && (current.entry_revision() < previous.entry_revision()
+                    || (current.entry_revision() == previous.entry_revision() && &current != previous)
+                    || &next.receipt_pool != pool)
+            {
+                return Err(unavailable("The founder entry regressed or equivocated during replacement"));
             }
-            let next = edit.apply(&current)?;
-            observed = Some(current);
-            next.map(|next| SignedFounder::sign(&next, control)).transpose()
-        }).await?;
-        match outcome {
-            UpdateOutcome::Applied(record) | UpdateOutcome::Unchanged(Some(record)) => record.value.verify(cell, db),
-            UpdateOutcome::Unchanged(None) | UpdateOutcome::Contended =>
-                Err(unavailable("Unable to settle the founder entry replacement")),
+
+            let watermark = self.founder_receipt_watermark(&next.receipt_pool).await?;
+            receipt.check_admission(now_millis, max_future_skew_millis, watermark)?;
+            if let Some(decision) = next.decisions.iter().find(|decision| &decision.key == receipt) {
+                if decision.request != request {
+                    return Err(Anomaly::from_code(crate::errors::RETRY_CONFLICT, "Retry key was already used for a different founder raise"));
+                }
+                return decision.outcome.open(cell, db);
+            }
+
+            let outcome = if current.entry_revision() == request.expected_revision {
+                match FounderEdit::RaiseStaleWorkBound(request.bound_micros).apply(&current)? {
+                    FounderEditOutcome::Raised(raised) => {
+                        next.authority = SignedFounder::sign(&raised, control)?;
+                        FounderOutcome::Accepted(next.authority.clone())
+                    }
+                    FounderEditOutcome::Unchanged => FounderOutcome::Accepted(next.authority.clone()),
+                    FounderEditOutcome::Lowered => FounderOutcome::BoundLowered,
+                }
+            } else {
+                FounderOutcome::RevisionConflict
+            };
+            next.decisions.retain(|decision| decision.key.issued_at_millis > watermark);
+            next.decisions.push(FounderDecision { key: receipt.clone(), request, outcome });
+            if let CasOutcome::Applied(_) = register.cas(&key, Some(&record.tag), &next).await? {
+                let watermark = self.founder_receipt_watermark(&next.receipt_pool).await?;
+                receipt.check_admission(now_millis, max_future_skew_millis, watermark)?;
+                return next.decisions.last().expect("the installed decision").outcome.open(cell, db);
+            }
+            observed = Some((current, next.receipt_pool));
         }
+        Err(unavailable("Unable to settle the founder entry replacement"))
+    }
+
+    async fn founder_receipt_watermark(&self, pool: &Pool) -> Result<i64> {
+        Ok(self.receipt_watermarks().read(&self.receipt_watermark_key(pool)?).await?
+            .map_or(i64::MIN, |record| record.value))
     }
 }
 
 fn unavailable(message: &'static str) -> Anomaly {
     Anomaly::from_code(rtdb_store::errors::STORE, message)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{sync::Arc, time::Duration};
+
+    use rtdb_blob::{StorageRoot, faulty::Faulty, memory::MemoryBlobStore};
+    use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
+    use rtdb_identity::{NodeSubject, PoolAddress, UrnSubjectCodec, local::LocalAuthority};
+    use rtdb_store::register::RegisterStore;
+    use rtdb_value::names::NodeId;
+    use uuid::Uuid;
+
+    use super::*;
+
+    #[test]
+    fn a_founder_retry_recovers_the_first_raise_after_lost_ack_and_a_second_raise() {
+        let faults = FaultPlan::empty().with_call_rule(CallRule {
+            process: None,
+            domain: "blob".into(),
+            operation: Some("replace".into()),
+            detail: None,
+            occurrence: Occurrence::At(0),
+            fault: CallFault::LoseAck,
+        });
+        let effects = DeterministicEffects::new(Seed(1), faults).unwrap();
+        let (opened, _) = MemoryBlobStore::new("founder-authority")
+            .open_decorated(&StorageRoot::root(), |inner| {
+                Arc::new(Faulty::new(inner, effects.consultation(), ProcessIdentity::new("control")))
+            }).unwrap();
+        let records = ControlRecords::on(RegisterStore::new(opened.registers));
+        effects.block_on(async {
+            let ports = effects.effects();
+            let wall = ports.wall();
+            let authority = LocalAuthority::new(Arc::clone(wall), Duration::from_secs(60), UrnSubjectCodec::rtdb()).unwrap();
+            let subject = NodeSubject::member(NodeId::new(Uuid::from_u128(1)).unwrap(), PoolAddress::control("c1").unwrap());
+            let identity = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), wall.now().to_system_time().unwrap()).await.unwrap();
+            let cell = Cell::new("c1");
+            let founder = Db(Uuid::from_u128(2));
+            let pool = Pool::new("commissioning");
+            records.create_founder_authority(&cell, founder, &pool, &identity).await.unwrap();
+
+            let retry = ReceiptKey { issued_at_millis: 100, principal: "operator".into(), key: "first".into() };
+            let first = FounderRaise { expected_revision: NonZeroU64::MIN, bound_micros: 10 };
+            let raise = |key, request| records.raise_stale_work_bound(&cell, founder, request, key, 102, 1_000, &identity);
+            assert_eq!(raise(&retry, first).await.unwrap_err().code, rtdb_store::errors::OUTCOME_UNKNOWN);
+            let original = records.founder_authority(&cell, founder).await.unwrap();
+            assert_eq!(original.stale_work_bound_micros(), Some(10));
+
+            let second_key = ReceiptKey { issued_at_millis: 101, key: "second".into(), ..retry.clone() };
+            let second = FounderRaise { expected_revision: original.entry_revision(), bound_micros: 20 };
+            let latest = raise(&second_key, second).await.unwrap();
+            assert_eq!(latest.stale_work_bound_micros(), Some(20));
+            assert_eq!(latest.entry_revision().get(), 3);
+
+            records.advance_receipt_watermark(&Pool::new("another-pool"), retry.issued_at_millis).await.unwrap();
+            assert_eq!(raise(&retry, first).await.unwrap(), original);
+            assert_eq!(raise(&retry, second).await.unwrap_err().code, crate::errors::RETRY_CONFLICT);
+            assert_eq!(records.founder_authority(&cell, founder).await.unwrap(), latest);
+
+            records.advance_receipt_watermark(&pool, retry.issued_at_millis).await.unwrap();
+            assert_eq!(raise(&retry, first).await.unwrap_err().code, crate::errors::RECEIPT_EXPIRED);
+            let equal_key = ReceiptKey { issued_at_millis: 102, key: "equal".into(), ..retry.clone() };
+            let equal = FounderRaise { expected_revision: latest.entry_revision(), bound_micros: 20 };
+            assert_eq!(raise(&equal_key, equal).await.unwrap(), latest);
+            assert_eq!(raise(&second_key, second).await.unwrap(), latest);
+
+            let register = records.founders();
+            let key = register.key(cell.as_str(), &[&founder.to_string()]).unwrap();
+            let retained = register.read(&key).await.unwrap().unwrap().value.decisions;
+            assert!(retained.iter().map(|decision| &decision.key).eq([&second_key, &equal_key]));
+        });
+    }
 }
