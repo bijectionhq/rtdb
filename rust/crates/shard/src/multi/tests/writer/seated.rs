@@ -2658,6 +2658,36 @@ async fn a_wake_with_a_shard_seated_elsewhere_opens_the_front_before_it_serves_a
     assert!(sharded.writer(ShardId(1)).is_none(), "node-a starts no shard seated on node-b");
 }
 
+#[tokio::test]
+async fn a_wake_before_the_first_place_uses_the_durable_prepare_width() {
+    use rtdb_format::log_record::shard::ShardId;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    let width = std::num::NonZeroU32::new(8).unwrap();
+    let plane = ShardPlane::default();
+    plane.start(&mut first, width).await.unwrap();
+    let home = Arc::clone(first.sharded().unwrap().home());
+    home.admit_shard_schemas().await.unwrap();
+    let (prepare, _) = home.begin_prepare(ShardId(1), DATABASE, width.get()).unwrap();
+    prepare.commit().await.unwrap();
+
+    let won = reseal(&cell, &mut first).await;
+    drop(home);
+    drop(first);
+    let mut successor = writer_database(&cell).await;
+    successor.fixture_options().plane = Arc::new(plane);
+    successor.seat_lifecycle().open_writer(won).await.unwrap();
+    let placement = successor.state().transactions.head().meta.shard_placement();
+    assert_eq!(placement.mark_fold_state().placed_from(), 0);
+    assert!(placement.registers_units());
+    assert_eq!(successor.sharded().unwrap().shard_count(), width);
+    assert_eq!(successor.start_shards_with(std::num::NonZeroU32::new(9).unwrap()).await.unwrap_err().code,
+        crate::errors::RUNTIME_RUNNING);
+}
+
 /// SHARD-v1 §3 at N = 4 (owed by lanes stage2 and xshard2; GUESSED fixtures): the four shard lanes run at once. One burst
 /// dispatches single-shard writes to every shard's queue with a home-only global record (a redeclaration of the table)
 /// among them, without waiting on any answer, so each non-home lane takes what home owes it (the global, framed on its

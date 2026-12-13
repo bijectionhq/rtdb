@@ -517,9 +517,8 @@ impl SeatLifecycle<'_> {
         let first = self.database.prepare_birth_append(&cold, cold_birth_version, cold_cut_time, unwritten).await?;
         let birth_at = is_birth.then(|| rtdb_log::segment_log::next(opened)).transpose()?;
         self.database.start_writer(writer_epoch, first, birth_at).await?;
-        // Home takes the log over, and every shard home's root of roots lists opens from its root (SHARD-v1 §0). The count
-        // is the configured one or, in production, what home's folded placement names (SHARD-v2 R4): the one constructor
-        // starts them, each node running the shards placement seats on it. At N = 1 the placement is absent and nothing starts.
+        // Home takes the log over at the width recorded by its durable Prepare.
+        // Before Prepare the base writer keeps serving, including for a catalog that already admits placement.
         // An unplaced database folds the blocks it inherited before it serves, as the shard runtime's home does over a placement
         // (SHARD-v2 R59): no write is admitted before the inherited fold.
         match self.database.placed_shards() {

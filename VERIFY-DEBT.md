@@ -5490,6 +5490,7 @@ Each row names a commit whose `Verify:` trailer cites removed crates or tests; t
 - `cargo test --locked -p rtdb-shard-proof frame::tests`
 - `cargo test --locked -p rtdb-shard-proof certificate::tests`
 - `cargo test --locked -p rtdb-shard cutover_classifies_kindless_retained_data_without_decoding_it_for_replay`
+- `cargo test --locked -p rtdb-shard a_wake_before_the_first_place_uses_the_durable_prepare_width`
 - `cargo test --locked -p rtdb-log sealed_frame`
 - `cargo test --locked -p rtdb-tx restore_proof`
 - `cargo test --locked -p rtdb-adapter-server adapter_contract_applied`

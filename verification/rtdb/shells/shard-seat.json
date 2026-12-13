@@ -6,7 +6,8 @@
       ],
       "require": {
         "a Place's seat is recorded by the fold of the Place, in the same record as its ranges and epoch": "next\\.place\\(&places\\.iter\\(\\)\\.map\\(PlacedRange::from\\)\\.collect::<Vec<_>>\\(\\),\\s+\\*shard,\\s+\\*epoch,\\s+at\\)\\?;\\s*if\\s+let\\s+Some\\(seat\\)\\s+=\\s+seat\\s+\\{\\s*next\\.seat\\(\\*shard,\\s+seat\\)\\?;\\s*\\}",
-        "a seat names a node and a placed shard other than home": "if\\s+shard\\s+==\\s+ShardId::HOME\\s+\\|\\|\\s+node\\.is_empty\\(\\)\\s+\\|\\|\\s+!self\\.epochs\\.contains_key\\(&shard\\.0\\)\\s+\\{\\s*return\\s+Err\\("
+        "a seat names a node and a placed shard other than home": "if\\s+shard\\s+==\\s+ShardId::HOME\\s+\\|\\|\\s+node\\.is_empty\\(\\)\\s+\\|\\|\\s+!self\\.epochs\\.contains_key\\(&shard\\.0\\)\\s+\\{\\s*return\\s+Err\\(",
+        "only a non-Home receiver below the recorded width can set the Prepare capacity": "fn prepare\\(&mut self, shard: ShardId,[\\s\\S]*?if shard == ShardId::HOME \\|\\| shard\\.0 == rtdb_history::frame_header::FrameStream::CONTROL_ORDINAL[\\s\\S]*?let capacity = NonZeroU32::new\\(\\*capacity\\)\\.filter\\(\\|width\\| shard\\.0 < width\\.get\\(\\)\\)[\\s\\S]*?next\\.prepare\\(\\*shard, database\\.into_bytes\\(\\), at\\)\\?;\\s*next\\.capacity = Some\\(capacity\\);"
       }
     },
     {
@@ -74,7 +75,7 @@
         "rust/crates/writer/src/pipeline.rs"
       ],
       "require": {
-        "N = 1 starts nothing: no count above one, no runtime": "std::num::NonZeroU32::new\\(count\\)\\.filter\\(\\|count\\|\\s*count\\.get\\(\\)\\s*>\\s*1\\)",
+        "N = 1 starts nothing: no count above one, no runtime": "fn placed_shards\\(&self\\) -> Option<[^>]+> \\{\\s*self\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.capacity\\(\\)\\s*\\}",
         "start_shards_with asks the writer's plane to start": "(?s)pub async fn start_shards_with\\(&mut self, shards: std::num::NonZeroU32\\) -> Result<\\(\\)> \\{\\s*self\\.plane\\(\\)\\.start\\(self, shards\\)\\.await\\s*\\}"
       }
     }

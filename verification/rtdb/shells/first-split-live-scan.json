@@ -69,7 +69,7 @@
         "rust/crates/writer/src/pipeline.rs"
       ],
       "require": {
-        "writable reopen uses recorded Prepare capacity (SHARD decision 10)": "pub fn placed_shards\\(&self\\) -> Option<[^>]+> \\{\\s*let placement = self\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.shard_placement\\(\\);\\s*let named = placement\\.shards\\(\\)\\.map\\(\\|shard\\| shard\\.0 \\+ 1\\)\\.max\\(\\)\\.unwrap_or\\(1\\);\\s*let count = self\\.options\\.shards\\.get\\(\\)\\.max\\(named\\);\\s*std::num::NonZeroU32::new\\(count\\)\\.filter\\(\\|count\\| count\\.get\\(\\) > 1\\)\\s*\\.map\\(\\|count\\| placement\\.capacity\\(\\)\\.unwrap_or\\(count\\)\\)"
+        "writable reopen uses recorded Prepare capacity (SHARD decision 10)": "pub fn placed_shards\\(&self\\) -> Option<[^>]+> \\{\\s*self\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.capacity\\(\\)\\s*\\}"
       }
     },
     {
