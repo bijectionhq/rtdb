@@ -521,23 +521,7 @@ impl<'a> ProgramRun<'a> {
 
             LoweredNode::Selection(sel) => self.eval_selection(sel, batch, mask, ctx),
 
-            LoweredNode::Field { input, name, .. } => {
-                if matches!(input.data_type(), LogicalType::Scalar(_)) && !selects_payload(input) {
-                    return Ok(vec![Value::Null; mask.len()]);
-                }
-                let vals = self.eval_node_masked(input, batch, mask, ctx)?;
-                let mut out = Vec::with_capacity(vals.len());
-                for v in vals {
-                    match v {
-                        Value::Null | Value::Undefined => out.push(Value::Null),
-                        Value::Struct(fields) => {
-                            out.push(fields.get(name).cloned().unwrap_or(Value::Null));
-                        }
-                        _ => out.push(Value::Null),
-                    }
-                }
-                Ok(out)
-            }
+            LoweredNode::Field { input, name, .. } => self.eval_field(input, name, batch, mask, ctx),
 
             LoweredNode::Subscript { input, index, base, .. } => {
                 let offset = match base { SubscriptBase::Zero => 0, SubscriptBase::One => 1 };
@@ -739,6 +723,32 @@ impl<'a> ProgramRun<'a> {
             };
         }
         Ok(result)
+    }
+
+    fn eval_field(&mut self, node: &ProgramNode, name: &str, input: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>) -> Result<Vec<Value>> {
+        match unwrap_run_const(node) {
+            ProgramNode::Lowered(LoweredNode::Struct { fields, .. }) => {
+                return fields.iter().find(|(field, _)| field == name).map_or_else(
+                    || Ok(vec![Value::Null; mask.len()]),
+                    |(_, value)| self.eval_node_masked(value, input, mask, ctx),
+                );
+            }
+            ProgramNode::Lowered(LoweredNode::Call { dispatch, args, .. })
+                if dispatch.scalar_id() == rtdb_lang::ScalarId::Patch
+                    && args.iter().all(|arg| arg.data_type() != &LogicalType::Nothing
+                        && arg.data_type().legs().iter().all(|ty| matches!(ty, LogicalType::Struct(_) | LogicalType::Null))) =>
+            {
+                let [base, updates] = args.as_slice() else { unreachable!("bound PATCH arity"); };
+                let base = self.eval_field(base, name, input, mask, ctx)?;
+                let updates = self.eval_field(updates, name, input, mask, ctx)?;
+                return Ok(base.into_iter().zip(updates).map(|(old, new)| if is_null(&new) { old } else { new }).collect());
+            }
+            _ => {}
+        }
+        Ok(self.eval_node_masked(node, input, mask, ctx)?.into_iter().map(|record| match record {
+            Value::Struct(fields) => fields.get(name).cloned().unwrap_or(Value::Null),
+            _ => Value::Null,
+        }).collect())
     }
 
     fn eval_call(
@@ -1192,6 +1202,15 @@ impl<'a> ProgramRun<'a> {
             }
         }
     }
+}
+
+fn unwrap_run_const(mut node: &ProgramNode) -> &ProgramNode {
+    while let ProgramNode::Lowered(LoweredNode::RunConst { inner, .. })
+    | ProgramNode::RowOnly(RowOnlyNode::RunConst { inner, .. }) = node
+    {
+        node = inner;
+    }
+    node
 }
 
 /// A selection decides which payload to demand even when the enclosing

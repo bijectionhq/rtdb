@@ -18,15 +18,6 @@ enum ArrayContents<'a> {
     Trimmed(Box<ArrayInput<'a>>),
 }
 
-fn unwrap_const(mut node: &ProgramNode) -> &ProgramNode {
-    while let ProgramNode::Lowered(LoweredNode::RunConst { inner, .. })
-    | ProgramNode::RowOnly(RowOnlyNode::RunConst { inner, .. }) = node
-    {
-        node = inner;
-    }
-    node
-}
-
 fn list_cast(input: &ProgramNode, plan: &CastPlan) -> bool {
     matches!(plan.target, CastTarget::List(_))
         && input
@@ -37,7 +28,7 @@ fn list_cast(input: &ProgramNode, plan: &CastPlan) -> bool {
 }
 
 fn deferred_array(node: &ProgramNode) -> bool {
-    match unwrap_const(node) {
+    match unwrap_run_const(node) {
         ProgramNode::Lowered(LoweredNode::List { .. }) => true,
         ProgramNode::Lowered(LoweredNode::Call { dispatch, .. }) => {
             dispatch.scalar_id() == ScalarId::TrimArray
@@ -161,7 +152,7 @@ impl ProgramRun<'_> {
         row: &RowMask,
         ctx: &EvalContext<'_>,
     ) -> Result<Option<ArrayInput<'a>>> {
-        match unwrap_const(node) {
+        match unwrap_run_const(node) {
             ProgramNode::Lowered(LoweredNode::List { items, .. }) => {
                 return Ok(Some(ArrayInput {
                     len: items.len(),
@@ -248,7 +239,7 @@ impl ProgramRun<'_> {
         ctx: &EvalContext<'_>,
         overflow: Anomaly,
     ) -> Result<Value> {
-        match unwrap_const(count) {
+        match unwrap_run_const(count) {
             ProgramNode::Lowered(LoweredNode::Selection(SelectionNode::Case {
                 branches,
                 otherwise,
