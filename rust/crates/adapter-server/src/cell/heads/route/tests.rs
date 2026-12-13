@@ -453,7 +453,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
     let backend = BoundHeads { heads: fixture.heads, principal: reader(&["child"]).await, writer_epoch: None };
     let child_id = DatabaseId(child.into_bytes());
     let opening = backend.fork_filter_opening(child_id).await.unwrap();
-    assert_eq!(crate::protocol::seal_evidence::verify_fork_filter_opening(&birth, &opening, None).unwrap(), filter);
+    assert_eq!(crate::protocol::seal_evidence::verify_fork_filter_opening(&birth, &opening).unwrap(), filter);
 
     let (_, ciphertext) = log.fork_birth_ciphertext().await.unwrap().unwrap();
     let keys = rtdb_unit_store::record_payload::RecordKeys::new(
@@ -1978,7 +1978,7 @@ async fn heads_reports_the_fork_cut_until_the_first_own_raise() {
     let floor = awake.restorable_floor.unwrap();
     assert_eq!(floor.cut, Some(proto::Cut { database_id: query(child).database_id, position: 1, time_micros: Some(5) }));
     let Some(Evidence::ForkBirth(proof)) = floor.evidence else { panic!("expected the child's sealed birth") };
-    assert_eq!(verify_fork_birth(&proof, None).unwrap(), fork);
+    assert_eq!(verify_fork_birth(&proof).unwrap(), fork);
     assert_eq!(awake.birth, Some(proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Forked(proof.clone())) }));
 
     let at = Lsn(at.0 + 1);
@@ -2104,7 +2104,7 @@ fn heads_reports_the_declared_loss_successors_surviving_basis() {
     let floor = answered.restorable_floor.unwrap();
     assert_eq!(floor.cut, Some(proto::Cut { database_id: query(successor).database_id, position: 1, time_micros: Some(5) }));
     let Some(Evidence::ForkBirth(evidence)) = floor.evidence else { panic!("expected signed loss birth evidence") };
-    assert_eq!(verify_fork_birth(&evidence, None).unwrap(), loss_birth);
+    assert_eq!(verify_fork_birth(&evidence).unwrap(), loss_birth);
     });
 }
 

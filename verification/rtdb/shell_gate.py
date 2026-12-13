@@ -515,6 +515,17 @@ class ShellTests(unittest.TestCase):
             "    Shard(u32),\n}", ("    Shard(u64),\n}",),
         )
 
+    def test_deadline_holder_uses_the_local_or_registered_home(self):
+        for original, mutant in (
+            ("let holder = SlotHolders::One(HOME_OWNER, home);", "let holder = SlotHolders::One(1, home);"),
+            ("Err(Refusal::NotFound) => Ok(None),\n            Err(error) => Err(log_error(error)),",
+             "Err(error) => Err(log_error(error)),"),
+        ):
+            self.check_rejected_replacements(
+                "shard-due-route", "a held or registered Home owns its row deadline slots", original, (mutant,),
+            )
+
+
     def test_s3e_refuses_retired_artifacts_before_interpreting_them(self):
         for law, original, mutant in (
             ("a top page refuses the retired anchor-table reference",
@@ -12493,19 +12504,19 @@ class ShellTests(unittest.TestCase):
         )
 
 
-    def test_followed_runtime_switches_at_authenticated_catalog_admission(self):
+    def test_followed_runtime_requires_authenticated_home_admission(self):
         for law, original, mutants in (
             ("a follower replaces one cached bundle only after its own replica authenticates the admission",
              "let opening = follower.replica.runtime_opening()?;",
              ("let opening = self.writes.authenticated_runtime_opening().await?;",)),
-            ("a live attachment keeps its bundle generation until authenticated admission and refuses regression",
-             "if current.admits_placed_family() == opening.admits_placed_family() {", ("if true {", "if false {")),
-            ("a live attachment keeps its bundle generation until authenticated admission and refuses regression",
-             "if current.admits_placed_family() {", ("if false {",)),
+            ("a live attachment checks the catalog and database before reusing its Home bundle",
+             "base.opening.require_home()?;", ("let _ = base.opening.require_home();",)),
+            ("a live attachment checks the catalog and database before reusing its Home bundle",
+             "if current.database() != base.opening.database() {", ("if false {",)),
             ("a seat orders authenticated openings through its one runtime slot",
              "let mut runtime = self.runtime.lock().await;", ("let mut runtime = RuntimeSlot::default();",)),
             ("a follower read rejects a superseded installation generation",
-             "if opening.admits_placed_family() != self.placed {", ("if false {",)),
+             "if opening.admits_placed_family() {", ("if false {",)),
         ):
             self.check_rejected_replacements("database-runtime", law, original, mutants)
 
@@ -12923,7 +12934,8 @@ class ShellTests(unittest.TestCase):
             "                Ok(Some((_, OpenedBody::Sections(sections), _)))\n"
             "                    if sections.section(<rtdb_history::lineage::Restored as Schema>::NAME).is_some() => return Ok(()),\n"
             "                Ok(Some(_)) => {}\n"
-            "                Err(error) if error.category() == AnomalyCategory::Unavailable => return Err(error),\n"
+            "                Err(error) if error.category() == AnomalyCategory::Unavailable\n"
+            "                    || error.code == rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED => return Err(error),\n"
             "                Err(_) => {}\n"
             "            }\n"
             "        }"
