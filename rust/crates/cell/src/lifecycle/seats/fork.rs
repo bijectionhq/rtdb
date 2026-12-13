@@ -7,14 +7,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
-use logkeeper_contract::{CheckpointEvidence, Head, Lsn, Refusal, RootBasis, WriteError};
+use logkeeper_contract::{CheckpointEvidence, Head, Lsn, Refusal, RootBasis, Versioned, WriteError};
 use rtdb_fold_persisted::persisted::history::ForkFrom;
 use rtdb_fold_persisted::durable_roots::{ColdImage as RootImage, ColdRoot};
 use rtdb_fold_persisted::durable_roots::retained::RegisteredForkBirth;
 use rtdb_history::fork_filter::ForkFilter;
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_log::writer_seal::WriterSeal;
-use rtdb_log::{log_error, write_error};
+use rtdb_log::{DatabaseLog, log_error, write_error};
 use rtdb_value::coord::TerminalCut;
 use rtdb_log::terminal_register::TerminalRecord;
 use rtdb_store::fork_upload::staging::WritingForkStaging;
@@ -31,6 +31,7 @@ use super::Seats;
 use crate::decide::{self, Place};
 use crate::due_queue::{DueKind, DueMarker};
 use crate::lifecycle::acts::{Born, ForkParentEvidence, PreparedFork};
+use crate::lifecycle::pool_heads::standing_of;
 use crate::records::ParkedSeal;
 
 /// How long a fork edge stays open before its due item closes it if the preparer crashes after adopting.
@@ -38,6 +39,13 @@ const FORK_EDGE_BOUND: Duration = Duration::from_secs(300);
 
 fn evidence_mismatch() -> Anomaly {
     Anomaly::from_code(crate::errors::FORK_EVIDENCE, "The evidence does not anchor the parent's exact cut")
+}
+
+pub(super) fn require_fork_parent_unsuspended(log: &DatabaseLog, head: &Versioned<Head>) -> Result<()> {
+    if matches!(&head.value, Head::End { .. }) {
+        return Ok(());
+    }
+    standing_of(head, None)?.writer_admission().require_unsuspended(&log.db)
 }
 
 /// Admits the carried parent certificate (SHARD decision 1): the shard runtime opens it, refusing malformed content typed, and
@@ -132,6 +140,7 @@ impl Seats {
         let observed = self.observe(parent).await?.ok_or_else(|| {
             Anomaly::from_code(crate::errors::UNKNOWN_DATABASE, format!("{parent} does not exist"))
         })?;
+        require_fork_parent_unsuspended(&parent_log, &observed.head)?;
         let current = observed.head.clone();
         let place = decide::place(&current, self.me, &self.pool);
         match &place {

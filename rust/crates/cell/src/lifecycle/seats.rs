@@ -1288,6 +1288,9 @@ impl Seats {
         &self, parent: Db, child: Db, cut_position: u64, filter: Option<&ForkFilter>, window: Duration,
         custody_edep: Option<u64>,
     ) -> Result<(Bytes, RootBasis)> {
+        if let Some(observed) = self.observe(parent).await? {
+            fork::require_fork_parent_unsuspended(&self.log(parent), &observed.head)?;
+        }
         let selection = match filter {
             Some(filter) => {
                 rtdb_history::fork_filter::admit_fork_filter(filter)?;

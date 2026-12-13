@@ -6272,3 +6272,5 @@ Implementation only under owner items 31 and 33. The following commands and reca
 ## Live D18 lifecycle settlement
 
 - R3. Run `cargo test --locked -p rtdb-cell --lib racing_terminal_seals_are_indeterminate_when_the_head_stays_live` and `cargo test --locked -p rtdb-cell --lib terminal_seal_writes_its_evidence_before_the_end_it_references_and_is_refused_while_quarantined` from `rust/` during final qualification.
+- R5. Run `cargo test --locked -p rtdb-cell --test lifecycle_cutover an_applied_restore_replays_its_unfinished_receipt_after_suspension` and `cargo test --locked -p rtdb-cell --test lifecycle_cutover restore_returns_cut_proof_receipt_handles_at_head_and_refuses_while_suspended` from `rust/` during final qualification.
+  Run `cargo test --locked -p rtdb-host --features hosted --test cell a_suspended_parent_replays_a_prepared_fork_and_refuses_a_fresh_fork` for both new-fork entry points and the prepared-fork replay.

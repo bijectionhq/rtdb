@@ -745,9 +745,6 @@ impl LifecycleActs {
         if let Standing::Ended(_) = current {
             return Err(ended(db));
         }
-        if matches!(current, Standing::Live { service: Service::Suspending { .. } | Service::Suspended { .. }, .. }) {
-            return Err(Anomaly::from_code(rtdb_writer::errors::SUSPENDED, format!("{db} is suspended; it restores nothing until it resumes")));
-        }
         self.records.require_rebuildable(&self.cell, db).await?;
         if let Some((recorded_kept, receipt)) = self.heads.recorded_restore(db, retry_digest).await? {
             let marker_position = receipt.restored.as_ref().map(crate::records::RestoredCut::marker_lsn)
@@ -760,6 +757,11 @@ impl LifecycleActs {
                 marker_position,
                 receipt: Some(Box::new(receipt)),
             });
+        }
+        if let Standing::Live { service: Service::Suspending { identity, cut, .. } | Service::Suspended { identity, cut, .. }, .. } = &current {
+            return Err(Anomaly::suspended(
+                *identity.database_id.as_bytes(), identity.writer_epoch, Some((cut.head_position, cut.time_micros)),
+            ).with_context("pool", self.pool.as_str().into()).with_context("cell", self.cell.as_str().into()));
         }
         // SHARD-v2 R60 §4: a database of shards this node serves rewinds awake, in place to the version asked on home's line, and
         // its receipt names that version and the marker's home LSN. Keeping the undone head forks it first, through the cold path.

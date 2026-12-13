@@ -30,7 +30,7 @@ use rtdb_cell::records::{
     ServingScope, TerminalSealEvidenceRecord,
 };
 use rtdb_cell::residency::Residency;
-use rtdb_cell::standing::{Standing, TerminalDecision};
+use rtdb_cell::standing::{Standing, SuspensionId, TerminalDecision};
 use rtdb_format::census::CensusRegister;
 use rtdb_value::place::Selector;
 use rtdb_history::fork_filter::{ForkFilter, ForkFilterEntry};
@@ -57,6 +57,7 @@ struct FakeHeads {
     births: Mutex<std::collections::BTreeMap<Db, Vec<u8>>>,
     end_on_second_head_view: Mutex<Option<Db>>,
     restores: Mutex<std::collections::BTreeMap<(Db, [u8; 32]), (Option<Db>, RestoreReceipt)>>,
+    fail_next_exact_report: Mutex<bool>,
     occupied_children: Mutex<BTreeSet<Db>>,
     fork_time_lo: Mutex<i64>,
     wakes: Mutex<Vec<Db>>,
@@ -76,6 +77,9 @@ impl DueReporter for FakeHeads {
         _set: &'a DueSet,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
         self.events.lock().push(format!("report:v{}:cover={}", position.head_version, position.is_cover()));
+        if !position.is_cover() && std::mem::take(&mut *self.fail_next_exact_report.lock()) {
+            return Box::pin(async { Err(Anomaly::from_code(rtdb_cell::errors::ACT_OUTCOME, "The exact report was interrupted")) });
+        }
         Box::pin(async { Ok(()) })
     }
 }
@@ -757,6 +761,43 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_refuses_while_sus
         .await
         .unwrap_err();
     assert_eq!(err.code.name, rtdb_value::error::SUSPENDED);
+}
+
+#[tokio::test]
+async fn an_applied_restore_replays_its_unfinished_receipt_after_suspension() {
+    let (records, heads, acts, _, desk) = harness();
+    let db = Db(Uuid::from_u128(402));
+    let pool = Pool::new("p1");
+    let caller = CallerScope::Pool { principal: "alice".into(), pool: pool.clone() };
+    let key = ReceiptKey { issued_at_millis: 4_000, principal: "alice".into(), key: "restore-before-suspend".into() };
+    let request = LifecycleRequest::Restore {
+        custody_edep: None,
+        name: DatabaseName::parse("orders").unwrap(),
+        pool: pool.clone(),
+        db,
+        target_position: 8,
+        keep_as: None,
+        history_window: None,
+    };
+    heads.insert_live(db, 4, 15, 3);
+    *heads.fail_next_exact_report.lock() = true;
+    let lost = desk.admit(&caller, &key, 4_000, request.clone()).await.unwrap_err();
+    assert_eq!(lost.code, rtdb_cell::errors::ACT_OUTCOME);
+    let stored_key = records.receipt_key(&pool, &key).unwrap();
+    let pending = records.receipts().read(&stored_key).await.unwrap().unwrap().value;
+    assert!(pending.outcome.is_none());
+    let (kept, receipt) = heads.recorded_restore(db, pending.request_fingerprint).await.unwrap().unwrap();
+
+    let id = SuspensionId { database_id: db.0, writer_epoch: 4, retry_key: b"suspend".to_vec() };
+    assert!(matches!(acts.suspend(db, id, DueSet::empty()).await.unwrap(), LifecycleOutcome::Suspended { .. }));
+    let suspended_head = heads.heads.lock()[&db].clone();
+    let replayed = desk.admit(&caller, &key, 4_001, request).await.unwrap();
+
+    assert_eq!(replayed, LifecycleOutcome::Restored {
+        database: db, writer_epoch: 4, kept, marker_position: 16, receipt: Some(Box::new(receipt)),
+    });
+    assert_eq!(records.receipts().read(&stored_key).await.unwrap().unwrap().value.outcome, Some(replayed));
+    assert_eq!(heads.heads.lock()[&db], suspended_head);
 }
 
 #[tokio::test]

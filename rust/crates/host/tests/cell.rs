@@ -2550,6 +2550,44 @@ async fn a_plain_drop_cannot_supply_a_reserved_fork_even_with_exact_evidence() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_suspended_parent_replays_a_prepared_fork_and_refuses_a_fresh_fork() {
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let parent = node.create("parent").await.unwrap();
+    let (position, time) = node.put_recorded(parent, &[(1, "inherited")]).await.unwrap();
+    node.park(parent).await.unwrap();
+    let evidence = node.seats().cut_seal_for(parent, Lsn(position)).await.unwrap().unwrap().bytes().unwrap();
+    let fork = PreparedFork {
+        parent,
+        cut: rtdb_value::coord::TerminalCut { position, time_micros: Some(time) },
+        evidence: ForkParentEvidence::LogSeal(evidence),
+        filter: None,
+        feed_key: b"reserved-before-suspension".to_vec(),
+        window: rtdb_history::history_pin::MAX_HISTORY_WINDOW,
+        expires_at: now_micros().div_euclid(1_000) + 60_000,
+        custody_edep: None,
+    };
+    let child = Db(uuid::Uuid::new_v4());
+    let prepared = node.acts().prepare_fork(child, fork.clone()).await.unwrap();
+
+    node.put(parent, &[(2, "parent only")]).await.unwrap();
+    let epoch = node.serving_scope(parent).await.unwrap().r#ref.writer_epoch;
+    let id = SuspensionId { database_id: parent.0, writer_epoch: epoch, retry_key: vec![7; 16] };
+    assert!(matches!(node.suspend(parent, id).await.unwrap(), LifecycleOutcome::Suspended { .. }));
+
+    assert_eq!(node.acts().prepare_fork(child, fork.clone()).await.unwrap(), prepared);
+    let fresh = Db(uuid::Uuid::new_v4());
+    let fresh_refused = node.acts().prepare_fork(fresh, fork.clone()).await.unwrap_err();
+    assert_eq!(fresh_refused.code.name, rtdb_value::error::SUSPENDED);
+    let name = DatabaseName::parse("named-child").unwrap();
+    let named_refused = node.acts().fork(parent, fresh, &name, position, None, fork.window, None).await.unwrap_err();
+    assert_eq!(named_refused.code.name, rtdb_value::error::SUSPENDED);
+    assert!(node.seats().observe(fresh).await.unwrap().is_none());
+
+    node.kill().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_family_erase_purges_idle_members_without_waking_or_resolving_them() {
     use rtdb_database::DatabaseHandle;
     use rtdb_typed::purge::ErasureState;

@@ -838,6 +838,7 @@ rule ResumeDatabaseWithCas {
 rule RestoreDatabaseAdvancesWriterEpoch {
     -- Completion and retry report the cold marker's physical successor of the authenticated source checkpoint, and the proof reports the signed marker version separately.
     -- Cell.Restore admits a typed serving scope, a target in that database, the retry key, and the optional kept name before lifecycle dispatch.
+    -- Restore replays the receipt for its original retry digest before suspension can refuse a new restore.
     -- The adapter checks the returned rewind evidence against the admitted scope and target.
     -- An in-place rewind retains the serving epoch and certifies the surviving version and the undone interval through the signed marker version.
     -- Its home LSN names the signed incarnation.
@@ -905,6 +906,8 @@ rule RouteIsTheAuthorityForAPool {
 
 rule AttachPublishesAReservedFork {
     -- Cell.Fork and Cell.DiscardFork decode the child, exact parent cut and its verified evidence, bounded filter, feed key, and retry key before lifecycle dispatch.
+    -- Fork and PrepareFork reopen an existing child birth before checking whether the parent is suspended.
+    -- A suspended or suspending parent refuses a fresh fork before staging a new child, while an existing reservation can still be attached under the child's identity.
     -- An unplaced parent cut uses an Exact batch seal checked at the physical position obtained from the parent's version map.
     -- A placed parent cut uses a full R79 certificate over the database version and enters the Home composition port.
     -- Home judges the request in its current incarnation and resolves the cut's time over every owner.
