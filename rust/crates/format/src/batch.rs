@@ -1172,7 +1172,11 @@ fn put_columns<E: EncodedEvent>(
             let bytes = read_bytes.map_or_else(read_size, Ok)?;
             memory.reserve(bytes)
         }).transpose()?;
-        let cells = documents.iter().map(|doc| doc.put_cell(&name, &ty)).collect::<Result<Vec<_>>>()?;
+        let absent = if ty == LogicalType::Nothing { Value::Undefined } else { Value::Null };
+        let cells = documents.iter().map(|doc| match doc.put_column(&name) {
+            Some(PutColumn::Absent) => Ok(std::borrow::Cow::Borrowed(&absent)),
+            _ => doc.put_cell(&name, &ty),
+        }).collect::<Result<Vec<_>>>()?;
         let values = cells.iter().map(|cell| cell.as_ref()).collect::<Vec<_>>();
         let column = match memory {
             Some(memory) => {

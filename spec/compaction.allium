@@ -76,6 +76,7 @@ rule ExecuteAndPublishCompaction {
     -- The rewrite retains a position or origin the event already carries and persists a content-derived origin when both are absent.
     -- Merge keeps erase markers until all older inputs are rewritten.
     -- Historical outputs record run-end encoded IIDs and recency bounds while current outputs stay plain.
+    -- The encoder takes known absent cells from the page layout and funds typed null padding before allocating the output.
     when: CompactionCompleted(compactor, job, answers_preserved)
     requires: compactor.queued_jobs.contains(job) and answers_preserved
 
