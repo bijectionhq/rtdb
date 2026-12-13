@@ -29,7 +29,7 @@ impl Seats {
         let folded = reader.applied_head().await?;
         if !folded.holds_full_history() {
             return Err(Anomaly::from_code(rtdb_database::errors::BASIS_UNRETAINED,
-                "Terminal sealing requires a parked head whose full shard history is held by home"));
+                "Terminal sealing requires a parked head whose full history is held by Home"));
         }
         Ok(())
     }
