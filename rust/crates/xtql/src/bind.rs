@@ -657,6 +657,12 @@ fn scalar_call(name: &str, args: Vec<PExpr>) -> Result<PExpr> {
         return Ok(PExpr::Case { branches: vec![(args[0].clone(), args[1].clone())], otherwise: Box::new(args[2].clone()) });
     }
     let name = normal(name);
+    if name == "get_field" {
+        let [object]: [PExpr; 1] = args.try_into()
+            .map_err(|_| error(crate::errors::MALFORMED_CALL, "GET_FIELD requires one argument"))?;
+        let data_type = field_type(&object.data_type(), "");
+        return Ok(PExpr::Field { expr: Box::new(object), name: String::new(), data_type });
+    }
     if name == "generate_series" {
         return PExpr::call(rtdb_plan::ScalarId::GenerateSeries, args);
     }

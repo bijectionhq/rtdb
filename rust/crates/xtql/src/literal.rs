@@ -63,10 +63,21 @@ fn tagged(tag: &str, form: &Edn) -> Result<Value> {
         "xt/time" => {
             Ok(Value::Time { value: rtdb_value::calendar::parse_iso_local_time(string(form)?)? as i64, unit: TimeUnit::Nanosecond, bit_width: 64 })
         }
-        "inst" | "xt/instant" | "xt/zoned-date-time" | "xt/zdt" | "xt/offset-date-time" | "xt/odt" => {
+        "inst" => {
+            let text = string(form)?;
+            let full_date = match text.as_bytes() {
+                [year @ .., b'-', m1, m2] if year.len() == 4 && year.iter().all(u8::is_ascii_digit)
+                    && m1.is_ascii_digit() && m2.is_ascii_digit() => Some(format!("{text}-01")),
+                year if year.len() == 4 && year.iter().all(u8::is_ascii_digit) => Some(format!("{text}-01-01")),
+                _ => None,
+            };
+            let instant = rtdb_value::sql_time::parse_sql_timestamp_instant(full_date.as_deref().unwrap_or(text), "UTC")?;
+            Ok(Value::Timestamp { value: instant.as_micros()?.0, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) })
+        }
+        "xt/instant" | "xt/zoned-date-time" | "xt/zdt" | "xt/offset-date-time" | "xt/odt" => {
             let text = string(form)?;
             let (instant, zone) = rtdb_value::sql_time::parse_sql_zoned_datetime(text)?;
-            let timezone = if matches!(tag, "inst" | "xt/instant") {
+            let timezone = if tag == "xt/instant" {
                 "UTC".into()
             } else if matches!(tag, "xt/offset-date-time" | "xt/odt") {
                 zone.offset_at(instant.seconds())?.to_string()
