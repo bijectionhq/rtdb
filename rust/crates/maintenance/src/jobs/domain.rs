@@ -580,7 +580,7 @@ mod tests {
     }
 
     async fn check_legacy_erasure_rewrite(mixed: bool) -> Result<()> {
-        use rtdb_blob::{BlobStore, ReadContext, key::ObjectKey};
+        use rtdb_blob::key::ObjectKey;
         use rtdb_fold_persisted::{PartitionState, catalog::{CatalogEvent, TableCatalog, publish::Publication}};
         use rtdb_format::{
             batch::{EventBatch, build_event_batch},
@@ -692,7 +692,7 @@ mod tests {
         let tries = catalog.tries(&table).await?;
         let [output] = tries.files() else { panic!("expected one live replacement") };
         let key = rtdb_fold_persisted::catalog::CatalogTrie::published(&output.descriptor)?.data_key(&entry.slug)?;
-        let bytes = store.read(&key, None, &ReadContext::foreground()).await?;
+        let bytes = store.read_object(&key, rtdb_store::ObjectRead::Whole).await?;
         let mut file = ArrowFile::open(bytes.to_vec().into(), None)?;
         assert_eq!(EventPositionLayout::from_schema(&file.schema()),
             if mixed { EventPositionLayout::Mixed } else { EventPositionLayout::Unpositioned });
