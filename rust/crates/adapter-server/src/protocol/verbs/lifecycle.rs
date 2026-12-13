@@ -132,8 +132,7 @@ pub(crate) fn forked(
     let birth_incarnation = match &forked.birth.parent_certificate {
         Some(wire) => {
             let verifier = verifier.ok_or_else(|| internal("adapter fork has a placed parent certificate and no cut verifier"))?;
-            let certificate = verifier.decode(wire).map_err(|_| internal("adapter fork has invalid parent certificate"))?;
-            Some(rtdb_value::coord::Lsn(certificate.judge.fold.incarnation.marker_lsn))
+            Some(verifier.incarnation(wire).map_err(|_| internal("adapter fork has invalid parent certificate"))?)
         }
         None => None,
     };

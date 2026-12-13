@@ -778,11 +778,10 @@ pub enum CutOpening {
     CriticalPlaced(#[serde(with = "crate::evidence::cut_certificate")] PlacedEvidence),
 }
 
-/// The evidence a reply carries of its cut.
+/// The base evidence a reply carries of its cut. A placed certificate is judged only by the installed cut verifier
+/// (`rtdb_shard_proof`), never here.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CutEvidence {
-    /// A placed database's certificate.
-    Certified(Box<Certificate>),
     /// A single-log database's anchor frame at `v` under its Exact seal.
     SingleLog { frame: Box<SealedFrame> },
     /// The embedded database: one stream and no log, so no frame by construction (N = 1).
@@ -804,7 +803,6 @@ pub fn judge(
     keepers: Option<&dyn IdentityVerifier>,
 ) -> Result<Verdict, Invalid> {
     match evidence {
-        CutEvidence::Certified(certificate) => verify(certificate, database, v, selection, kind, state).map(Verdict::Certified),
         CutEvidence::SingleLog { frame } => {
             state.require_single_log(v)?;
             if matches!(kind, ReadKind::OwnerPage { .. } | ReadKind::PlacedOwnerPage { .. }) {

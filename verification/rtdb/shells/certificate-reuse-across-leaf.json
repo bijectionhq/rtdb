@@ -10,10 +10,10 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-api/src/evidence/certificate.rs"
+        "rust/crates/shard-proof/src/judge.rs"
       ],
       "require": {
-        "R105 cached evidence is expanded before applying the shared verifier to the new selection and cut": "core::verify_and_remember_page\\(certificate,\\s+page_digest\\(wire\\),\\s+database,\\s+v,\\s+selection,\\s+kind,\\s+&mut state\\.history\\)"
+        "R105 cached evidence is expanded before applying the shared verifier to the new selection and cut": "core::verify_and_remember_page\\(certificate,\\s+page_digest\\(wire\\),\\s+database,\\s+v,\\s+selection,\\s+kind,\\s+state\\)"
       }
     },
     {

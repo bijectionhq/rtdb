@@ -2,15 +2,17 @@
 //! adapter-api names only the interface; host installs this implementation, and a composition without it refuses a
 //! critical placed opening typed.
 
+use rtdb_adapter_api::cell::v1::RestoreUndone;
 use rtdb_adapter_api::data::v1 as proto;
-use rtdb_adapter_api::evidence::certificate::CutVerifier;
-use rtdb_history::certificate::{Certificate, ClientState as HistoryState, HomeProof, ReadKind, SealedFrame, TimeWitness};
-use rtdb_history::evidence::PlacedEvidence;
-
-use crate::codec::{
-    decode_home_proof, decode_page, decode_placed, decode_time_witness, encode_evidence, encode_roster, encode_time_witness, exact_owner,
+use rtdb_adapter_api::evidence::certificate::{CutVerifier, FeedReducer};
+use rtdb_history::certificate::{
+    CertifiedVersionCut, ClientState as HistoryState, HomeProof, ReadKind, SealedFrame, Selection, TimeWitness, Verified, VerifiedAckRoster,
 };
-use rtdb_value::error::Result;
+use rtdb_history::evidence::PlacedEvidence;
+use rtdb_value::{coord::{Cut, Lsn}, error::Result};
+
+use crate::codec::{decode_home_proof, decode_time_witness, encode_evidence, encode_roster, encode_time_witness, exact_owner};
+use crate::judge::{self, PlacedFeed};
 
 /// The R79 placed cut verifier.
 pub struct PlacedCutVerifier;
@@ -20,14 +22,48 @@ impl CutVerifier for PlacedCutVerifier {
         decode_home_proof(judge)
     }
 
-    fn decode(&self, wire: &proto::CutCertificate) -> Result<Certificate> {
-        decode_placed(wire)
+    fn incarnation(&self, wire: &proto::CutCertificate) -> Result<Lsn> {
+        judge::incarnation(wire)
     }
 
-    fn decode_page(
-        &self, wire: &proto::CutCertificate, database: [u8; 16], version: u64, kind: &ReadKind, state: &HistoryState,
-    ) -> Result<Certificate> {
-        decode_page(wire, database, version, kind, state)
+    fn verify_page(
+        &self, wire: &proto::CutCertificate, database: [u8; 16], v: u64, selection: &Selection, kind: &ReadKind,
+        state: &mut HistoryState,
+    ) -> Result<Verified> {
+        judge::verify_page(wire, database, v, selection, kind, state)
+    }
+
+    fn verify_evidence(
+        &self, evidence: &PlacedEvidence, database: [u8; 16], v: u64, selection: &Selection, kind: &ReadKind,
+        state: &mut HistoryState,
+    ) -> Result<Verified> {
+        judge::verify_evidence(evidence, database, v, selection, kind, state)
+    }
+
+    fn verify_exact(&self, wire: &proto::CutCertificate, evidence: &proto::ReadCutEvidence, position: u64) -> Result<()> {
+        judge::verify_exact(wire, evidence, position)
+    }
+
+    fn verify_ack_refresh(
+        &self, opening: &proto::CutCertificate, roster: &Option<proto::AckRoster>, database: [u8; 16], version: u64,
+        state: &mut HistoryState,
+    ) -> Result<VerifiedAckRoster> {
+        judge::verify_ack_refresh(opening, roster, database, version, state)
+    }
+
+    fn verify_restore(
+        &self, wire: &proto::CutCertificate, cut: &proto::Cut, undone: &RestoreUndone, marker_lsn: Lsn, database: [u8; 16],
+        state: &mut HistoryState,
+    ) -> Result<Verified> {
+        judge::verify_restore(wire, cut, undone, marker_lsn, database, state)
+    }
+
+    fn certified_version_cut(&self, cut: Cut, wire: &proto::CutCertificate) -> Result<CertifiedVersionCut> {
+        judge::certified_version_cut(cut, wire)
+    }
+
+    fn feed_reducer(&self) -> Box<dyn FeedReducer> {
+        Box::new(PlacedFeed::default())
     }
 
     fn decode_time_witness(&self, wire: &proto::TimeWitness) -> Result<TimeWitness> {
@@ -57,8 +93,6 @@ mod tests {
     use prost::Message as _;
     use rtdb_adapter_api::data::v1::cut_certificate::Opening;
     use rtdb_adapter_api::evidence::certificate::{CERTIFICATE_INVALID, ClientState, verify_wire};
-    use rtdb_history::certificate::Selection;
-
     use super::*;
 
     #[test]
@@ -102,6 +136,6 @@ mod tests {
         let error = verify_wire(&wire, [1; 16], 11, &Selection::default(), &ReadKind::Feed { after: 10 }, &mut state).unwrap_err();
         assert_eq!(error.code, CERTIFICATE_INVALID);
         assert_eq!(state.history, HistoryState::default());
-        assert!(PlacedCutVerifier.decode(&wire).is_err());
+        assert!(PlacedCutVerifier.incarnation(&wire).is_err());
     }
 }

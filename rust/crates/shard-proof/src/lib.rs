@@ -2,6 +2,7 @@
 
 mod codec;
 mod frame;
+mod judge;
 mod verifier;
 
 pub use frame::{AdmittedFrame, admit_for_decision};

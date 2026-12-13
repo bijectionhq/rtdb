@@ -1941,8 +1941,7 @@ async fn first_placement_junction_opens_the_live_home_predecessor_and_the_split_
         Version(after), Version(fixture.through), &selection, Some(home.shard), None, false,
     ).await.unwrap() else { panic!("expected the first placement boundary") };
     let mut state = rtdb_host::database_runtime::install().evidence_client();
-    let edge = rtdb_history::certificate::Certificate::open(&edge).unwrap();
-    let boundary = certificate::verify(&edge, database, fixture.after, &selection, &ReadKind::FeedBoundary { after }, &mut state.history).unwrap();
+    let boundary = certificate::verify_evidence(&edge, database, fixture.after, &selection, &ReadKind::FeedBoundary { after }, &mut state).unwrap();
     assert!(boundary.boundary.unwrap().first_placement);
 
     let driver = rtdb_database::serving::HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&fixture.writer))),

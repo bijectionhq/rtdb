@@ -22,9 +22,16 @@
         "rust/crates/adapter-api/src/evidence/certificate.rs"
       ],
       "require": {
-        "the restore's Mark binds the cap version and the marker's home log position before changing incarnation (R79 §6)": "incarnation\\.marker_position\\(\\) != marker_lsn[\\s\\S]*?Version\\(incarnation\\.cap_version\\) != cap_version[\\s\\S]*?Version\\(incarnation\\.marker_version\\) != marker_version[\\s\\S]*?next\\.history\\.incarnation_lsn = marker_lsn;\\s*let verified = verify\\(&certificate, database, cap_version\\.0, &coverage\\(\\), &ReadKind::Coverage, &mut next\\.history\\)\\?;\\s*\\*state = next;",
-        "the Cap and Mark delimit the version interval authenticated by the fold (R79 §6)": "let cap_version = Version\\(cut\\.position\\);\\s*let marker_version = Version\\(undone\\.through\\);[\\s\\S]*?marker_version <= cap_version[\\s\\S]*?marker_version > Version\\(certificate\\.judge\\.fold\\.w\\)[\\s\\S]*?!certificate\\.undone\\.contains\\(&UndoneLeaf \\{ cap_version: cap_version\\.0, marker_version: marker_version\\.0 \\}\\)",
         "a single-log restore opening is accepted only below the authenticated first Place (SHARD decision 11.1)": "if let Some\\(Opening::SingleLog\\(frame\\)\\) = &wire\\.opening \\{[\\s\\S]*?cut\\.position != undone\\.after[\\s\\S]*?state\\.history\\.require_single_log\\(cut\\.position\\)\\.map_err\\(Invalid::anomaly\\)\\?;[\\s\\S]*?core::verify_single_log_owner_cut\\(\\s*&frame, database, cut\\.position, &coverage\\(\\), &ReadKind::Coverage, &mut next\\.history,\\s*next\\.keepers\\.as_deref\\(\\),\\s*\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-proof/src/judge.rs"
+      ],
+      "require": {
+        "the restore's Mark binds the cap version and the marker's home log position before changing incarnation (R79 §6)": "incarnation\\.marker_position\\(\\) != marker_lsn[\\s\\S]*?Version\\(incarnation\\.cap_version\\) != cap_version[\\s\\S]*?Version\\(incarnation\\.marker_version\\) != marker_version[\\s\\S]*?next\\.incarnation_lsn = marker_lsn;\\s*let verified = core::verify\\(&certificate, database, cap_version\\.0, &coverage\\(\\), &ReadKind::Coverage, &mut next\\)\\s*\\.map_err\\(Invalid::anomaly\\)\\?;\\s*\\*state = next;",
+        "the Cap and Mark delimit the version interval authenticated by the fold (R79 §6)": "let cap_version = Version\\(cut\\.position\\);\\s*let marker_version = Version\\(undone\\.through\\);[\\s\\S]*?marker_version <= cap_version[\\s\\S]*?marker_version > Version\\(certificate\\.judge\\.fold\\.w\\)[\\s\\S]*?!certificate\\.undone\\.contains\\(&UndoneLeaf \\{ cap_version: cap_version\\.0, marker_version: marker_version\\.0 \\}\\)"
       }
     },
     {

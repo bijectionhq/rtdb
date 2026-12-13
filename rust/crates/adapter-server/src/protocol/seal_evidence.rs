@@ -280,12 +280,10 @@ pub fn verify_fork_birth_with_genesis(
     if birth.child().0 != genesis.db.db.0.to_be_bytes() { return Err(SealRefused::Discontinuous); }
     if let Some(certificate) = &evidence.parent_certificate {
         let verifier = verifier.ok_or(SealRefused::UnsupportedExtension)?;
-        let certificate = verifier.decode(certificate).map_err(|_| SealRefused::Discontinuous)?;
+        let incarnation_lsn = verifier.incarnation(certificate).map_err(|_| SealRefused::Discontinuous)?;
         let mut state = rtdb_adapter_api::evidence::certificate::ClientState::with_verifier(
             verifier,
-            rtdb_history::certificate::ClientState {
-                incarnation_lsn: certificate.judge.fold.incarnation.marker_position(), ..Default::default()
-            },
+            rtdb_history::certificate::ClientState { incarnation_lsn, ..Default::default() },
         );
         rtdb_adapter_api::evidence::certificate::verify_fork_birth(evidence, birth.child().0, &mut state)
             .map_err(|_| SealRefused::Discontinuous)?;
