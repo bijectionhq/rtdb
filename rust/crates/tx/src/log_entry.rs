@@ -1414,11 +1414,10 @@ mod tests {
         assert!(!gates_shard_grants(&entry_of(Record::Beacon)).unwrap());
     }
 
-    /// R79 §7, CR8: a database never placed seals today's bytes: its log was never preceded by a `Place`, none of its
-    /// records carries a control commitment, and its continuing header is version 8, variant 1, with no `PLACED` bit and no
-    /// trailer.
+    /// An unplaced database's continuing header binds its segment and digest
+    /// without placement flags or a control trailer.
     #[test]
-    fn a_database_never_placed_seals_today_s_header_bytes() {
+    fn an_unplaced_database_seals_the_single_log_header() {
         use rtdb_history::frame_header::ContinuingHeader;
         let log = SegmentLog::new(uuid::Uuid::from_u128(1));
         assert!(!log.placed(), "no Place precedes a fresh log's frames");
@@ -1427,11 +1426,13 @@ mod tests {
             time: ContinuingTime::Committed(rtdb_value::timestamp::Timestamp(5)), coordinates: FrameCoordinates::default(),
             digest: [3; 32], placed: log.placed(), commitment: None,
         });
-        let mut today = vec![8_u8, 1];
-        today.extend([3; 32]);
-        today.push(1);
-        today.extend(5_i64.to_be_bytes());
-        assert_eq!(header.encode().unwrap(), today);
+        let mut expected = vec![10_u8, 1];
+        expected.extend(0_u128.to_be_bytes());
+        expected.extend([3; 32]);
+        expected.push(1);
+        expected.extend(5_i64.to_be_bytes());
+        assert_eq!(header.encode().unwrap(), expected);
+        assert_eq!(FrameHeader::decode(&expected).unwrap(), header);
     }
 
     /// R79 §3.1: CONTROL appears only on a Mark's and a coordinator's `Xact`'s frame, and commits to its record: a Mark frame
