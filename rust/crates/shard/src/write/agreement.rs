@@ -323,7 +323,6 @@ mod tests {
     use rtdb_history::{Entry as HistoryEntry, frame_header::ControlKind};
     use rtdb_tx::log_entry::{copied_frame, decode_copied, encode_continuing_with};
     use rtdb_value::{coord::Version, schema::Schema};
-    use rtdb_value::coord::Version;
     #[test]
     fn a_copied_adopted_frame_round_trips_its_version_record_and_sections() {
         use rtdb_format::log_record::shard::{PlaceRange, ShardId};
