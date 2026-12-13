@@ -18,6 +18,8 @@ Protocol ==
                                    "authorize", "settle"}
       [] Scenario = "source" -> {"close-x", "register-source", "release-source",
                                   "authorize", "settle"}
+      [] Scenario = "publication" -> {"prepare-catalog", "publish-root", "release-root",
+                                       "close-range", "authorize", "settle"}
       [] OTHER -> {}
 
 NoAttempt == [op |-> "", revision |-> 0]
@@ -47,7 +49,12 @@ Init ==
         audited |-> FALSE, pages |-> {}, output |-> FALSE, destroyed |-> FALSE,
         replacement |-> FALSE, source |-> TRUE, copied |-> FALSE, lateCopy |-> FALSE,
         readers |-> {}, bucket |-> {},
-        shipmentEnded |-> FALSE, custodyGap |-> FALSE
+        shipmentEnded |-> FALSE, custodyGap |-> FALSE,
+        stagedCatalog |-> "absent", rootExposed |-> FALSE, walkNext |-> 0,
+        rewalked |-> FALSE, coveringGrant |-> FALSE, grantAboveFloor |-> FALSE,
+        writerFenced |-> FALSE, createPending |-> TRUE,
+        retirementFloor |-> 0, replacementAllocated |-> FALSE,
+        destroyedGeneration |-> 0
     ]
 
 DirtyRestore == "restore" \in Ops /\ "rewalk" \notin Ops
@@ -58,6 +65,20 @@ PhysicalCoverage ==
     /\ state.output /\ ("settle" \in Ops) /\ ~DirtyRestore
 ReplicaCoverage ==
     state.fence /\ ~CanShip /\ ("ship" \notin Ops \/ state.bucket = BucketEvidence)
+
+(* One candidate is both a catalog dependency and the segment/seal effect's
+   exact predecessor. "omitted" violates the authenticated catalog diff. *)
+CatalogPrepared == "prepare-catalog" \in Ops
+CatalogReleased == "release-root" \in Ops
+RootPublished == "publish-root" \in Ops /\ ~CatalogReleased
+CatalogProtects == CatalogPrepared /\ ~CatalogReleased
+KnownCatalogProtects == CatalogProtects /\ state.stagedCatalog = "verified"
+CheckedFloor == state.retirementFloor > 4
+RangeClosed == "close-range" \in Ops
+ProofReusable ==
+    /\ state.walkNext > 0
+    /\ \A i \in DOMAIN state.journal :
+           i >= state.walkNext => state.journal[i].op \notin {"prepare-catalog", "publish-root"}
 
 Enabled(op) ==
     /\ op \notin Ops
@@ -74,11 +95,22 @@ Enabled(op) ==
          [] op = "release-source" -> (Scenario = "source" /\ HolderReach)
                                   \/ (Scenario = "custody" /\ state.source /\
                                       (state.replacement \/ Mutation = "release_first"))
-         [] op = "authorize" -> Closed /\ ~Reach
-                             /\ (~Pinned \/ Mutation = "omit_attachment")
-                             /\ (Scenario = "purge" \/ ~state.source)
+         [] op = "prepare-catalog" ->
+               state.stagedCatalog \in {"verified", "omitted"} /\ ~Authorized
+         [] op = "publish-root" -> CatalogPrepared /\ ~CatalogReleased /\ ~Authorized
+         [] op = "release-root" -> CatalogPrepared
+         [] op = "close-range" -> state.writerFenced /\
+                                 (~state.createPending \/ Mutation = "skip_allocation_gap")
+         [] op = "authorize" ->
+               IF Scenario = "publication" THEN
+                   /\ (CheckedFloor \/ (Mutation = "floor_equality" /\ state.retirementFloor = 4))
+                   /\ ~KnownCatalogProtects
+                   /\ (RangeClosed \/ Mutation = "grant_without_watermark")
+                   /\ (ProofReusable \/ (Mutation = "current_delta_only" /\ state.walkNext > 0))
+               ELSE Closed /\ ~Reach /\ (~Pinned \/ Mutation = "omit_attachment")
+                    /\ (Scenario = "purge" \/ ~state.source)
          [] op = "settle" -> state.destroyed /\
-                            (state.output \/ Scenario \in {"custody", "source"}
+                            (state.output \/ Scenario \in {"custody", "source", "publication"}
                              \/ Mutation = "unverified_rewrite")
          [] op = "ship" -> ~Frozen \/ Mutation = "late_destination"
          [] op = "certify" ->
@@ -117,7 +149,11 @@ Advance(a) ==
                    !.replacement = @ \/ a.op \in {"fork", "loss"},
                    !.source = @ /\ a.op # "release-source",
                    !.custodyGap = @ \/ (a.op = "release-source" /\
-                                     Scenario = "custody" /\ ~state.replacement)]
+                                     Scenario = "custody" /\ ~state.replacement),
+                   !.rootExposed = (@ \/ a.op = "publish-root") /\ a.op # "release-root",
+                   !.coveringGrant = @ \/ (a.op = "authorize" /\ ProofReusable /\
+                                          ~CatalogProtects),
+                   !.grantAboveFloor = @ \/ (a.op = "authorize" /\ CheckedFloor)]
 
 Recover(a) ==
     /\ Quorum /\ (Won(a) \/ Lost(a))
@@ -169,6 +205,34 @@ Destroy ==
     /\ Authorized /\ ~state.destroyed
     /\ (state.output \/ Scenario \in {"custody", "source"} \/ Mutation = "unverified_rewrite")
     /\ state' = [state EXCEPT !.destroyed = TRUE]
+
+StageCatalog ==
+    /\ state.stagedCatalog = "absent" /\ ~Authorized
+    /\ state' = [state EXCEPT !.stagedCatalog =
+                   IF Mutation = "omit_catalog_diff" THEN "omitted" ELSE "verified"]
+ExposeEarly ==
+    /\ Mutation = "split_root_publication" /\ CatalogProtects /\ ~state.rootExposed
+    /\ state' = [state EXCEPT !.rootExposed = TRUE]
+Walk ==
+    /\ ~KnownCatalogProtects /\ state.walkNext <= Len(state.journal)
+    /\ state' = [state EXCEPT !.walkNext = Len(state.journal) + 1,
+                   !.rewalked = @ \/ (state.walkNext > 0 /\ ~ProofReusable)]
+FenceAllocator == ~state.writerFenced /\ state' = [state EXCEPT !.writerFenced = TRUE]
+ResolveCreate ==
+    /\ state.writerFenced /\ state.createPending
+    /\ state' = [state EXCEPT !.createPending = FALSE]
+AdvanceFloor(floor) ==
+    /\ floor > state.retirementFloor
+    /\ state' = [state EXCEPT !.retirementFloor = floor]
+AllocateReplacement ==
+    /\ RangeClosed /\ Authorized /\ ~state.replacementAllocated
+    /\ state' = [state EXCEPT !.replacementAllocated = TRUE]
+ExecuteSegmentEffect ==
+    /\ ~state.destroyed
+    /\ (Authorized \/ (CheckedFloor /\ Mutation = "log_intent_deletes"))
+    /\ state' = [state EXCEPT !.destroyed = TRUE,
+                   !.destroyedGeneration =
+                       IF state.replacementAllocated /\ Mutation = "reuse_locator" THEN 2 ELSE 1]
 RefuseDirtyRestore ==
     /\ Mutation = "refuse_dirty_restore" /\ Frozen /\ ~Purged /\ ~state.refusedEligibleRestore
     /\ state' = [state EXCEPT !.refusedEligibleRestore = TRUE]
@@ -194,6 +258,10 @@ Next ==
          (Seal \/ AppendSealed \/ Beacon \/ InspectTail \/ ReopenOutput \/
           RefuseDirtyRestore \/ (\E p \in ExpectedPages : Visit(p)))
     \/ Scenario \in {"purge", "custody", "source"} /\ Destroy
+    \/ Scenario = "publication" /\
+         (StageCatalog \/ ExposeEarly \/ Walk \/ FenceAllocator \/ ResolveCreate \/
+          AllocateReplacement \/ ExecuteSegmentEffect \/
+          (\E floor \in {4, 5} : AdvanceFloor(floor)))
     \/ Scenario = "shipping" /\
          (Copy \/ EndShipment \/ (\E evidence \in BucketEvidence : SettleBucket(evidence)))
 
@@ -217,6 +285,17 @@ CompleteReplica == Scenario = "shipping" /\ Purged => ReplicaCoverage
 NoUnregisteredCopy == Purged /\ Scenario = "shipping" /\ state.copied => "ship" \in Ops
 RetirementFollowsPurge == Retired => Purged /\ state.expiry
 
+CatalogDiffVerified == CatalogPrepared => state.stagedCatalog = "verified"
+AtomicRootPublication == state.rootExposed = RootPublished
+AuthorizationCoversChain == Scenario = "publication" /\ Authorized => state.coveringGrant
+WatermarkClosesContiguousRange == RangeClosed => state.writerFenced /\ ~state.createPending
+GrantAfterWatermark == Scenario = "publication" /\ Authorized =>
+    \A i \in DOMAIN state.journal : state.journal[i].op = "authorize" =>
+        \E j \in 1..(i - 1) : state.journal[j].op = "close-range"
+SegmentEffectsRequireFamilyGrant == Scenario = "publication" /\ state.destroyed => Authorized
+GrantBelowFloor == Scenario = "publication" /\ Authorized => state.grantAboveFloor
+ExactPhysicalPredecessor == state.destroyedGeneration \in {0, 1}
+
 (* A lost or ambiguous reply converges once a successor is journaled and quorum remains. *)
 RecoverOutcomes == \E a \in state.candidates : Recover(a)
 RecoverySpec == Spec /\ WF_state(RecoverOutcomes)
@@ -230,5 +309,7 @@ NoCompetingRetry ==
     ~(\E a, b \in state.recovered : a.revision = b.revision /\ Won(a) /\ Lost(b))
 NoDirtyRestoreCompletion == ~(Purged /\ "rewalk" \in Ops /\ state.accepted /\ state.audited)
 NoLateShipmentCompletion == ~(Purged /\ state.lateCopy /\ "ship" \in Ops)
+NoRewalkAndExactSettlement ==
+    ~("settle" \in Ops /\ state.replacementAllocated /\ state.rewalked /\ state.coveringGrant)
 
 =============================================================================

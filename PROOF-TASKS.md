@@ -6086,5 +6086,6 @@ Model reseal as replacement by an injective generation unit and prove that closi
   Recover the exact candidate from its original revision after later commits, and require quorum-backed selection for reads.
 - The purge and shipping scenarios keep a pre-close seal, forced tenure fence, attached-version hold, exact output reopen, catalogue coverage, dirty restore, and exact bucket settlement on that same journal.
   Each case abstracts page and bucket evidence to finite facts.
-- Extend the shared state at the #15 and #10 proof slices for catalog diffs, full-chain reach deltas, allocation fences, source-proof scope, retired-through time, and carried historical issuance proof.
+- The #15 publication scenario adds the catalog diff, root and inventory visibility, intervening reach additions, allocation closure and exact segment/seal effect controls to the same journal.
+  Extend the model at the #10 proof slice for source-proof scope, retired-through time and carried historical issuance proof.
 - Use the baseline, mutation and progress witness cases in `verification/cases/tla-FamilyHead.json`.

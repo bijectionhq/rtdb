@@ -174,3 +174,10 @@ Coverage from an earlier selector cannot certify a mask until a new audit passes
 The family purge retires held answer dependency records for the issuer, its members and their owner databases before it records settlement.
 The purge retires recognized answers issued under the obsolete held-image attachment premise.
 Recognized evidence that fails decoding or violates its declared current premise aborts the purge before settlement.
+
+## Ordered reachability proof preparation
+
+The PC-D15 scenario of `FamilyHead.tla` uses the K11 witness journal for verified catalog preparation, atomic root publication, and authorization.
+An exact reach addition invalidates an older negative proof even if the added reference has since been released.
+The model separates Logkeeper's checked floor from the family grant, and resolves a delayed effect against the condemned incarnation after a fresh allocation.
+Production adoption of these transitions waits for the E4 cutover and the joint recovery and producer contracts.

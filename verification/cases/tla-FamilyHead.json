@@ -200,6 +200,104 @@
       },
       "check_only": "NoLateShipmentCompletion",
       "violation": "NoLateShipmentCompletion"
+    },
+    {
+      "name": "tlc-family-head-publication",
+      "order": 1450,
+      "mutation": {
+        "find": "Scenario = \"journal\"",
+        "replace": "Scenario = \"publication\""
+      }
+    },
+    {
+      "name": "tlc-family-head-omit-catalog-diff",
+      "order": 1451,
+      "mutation": {
+        "find": "Scenario = \"journal\"\n  Mutation = \"none\"",
+        "replace": "Scenario = \"publication\"\n  Mutation = \"omit_catalog_diff\""
+      },
+      "check_only": "CatalogDiffVerified",
+      "violation": "CatalogDiffVerified"
+    },
+    {
+      "name": "tlc-family-head-split-root-publication",
+      "order": 1452,
+      "mutation": {
+        "find": "Scenario = \"journal\"\n  Mutation = \"none\"",
+        "replace": "Scenario = \"publication\"\n  Mutation = \"split_root_publication\""
+      },
+      "check_only": "AtomicRootPublication",
+      "violation": "AtomicRootPublication"
+    },
+    {
+      "name": "tlc-family-head-current-delta-only",
+      "order": 1453,
+      "mutation": {
+        "find": "Scenario = \"journal\"\n  Mutation = \"none\"",
+        "replace": "Scenario = \"publication\"\n  Mutation = \"current_delta_only\""
+      },
+      "check_only": "AuthorizationCoversChain",
+      "violation": "AuthorizationCoversChain"
+    },
+    {
+      "name": "tlc-family-head-skip-allocation-gap",
+      "order": 1454,
+      "mutation": {
+        "find": "Scenario = \"journal\"\n  Mutation = \"none\"",
+        "replace": "Scenario = \"publication\"\n  Mutation = \"skip_allocation_gap\""
+      },
+      "check_only": "WatermarkClosesContiguousRange",
+      "violation": "WatermarkClosesContiguousRange"
+    },
+    {
+      "name": "tlc-family-head-grant-without-watermark",
+      "order": 1455,
+      "mutation": {
+        "find": "Scenario = \"journal\"\n  Mutation = \"none\"",
+        "replace": "Scenario = \"publication\"\n  Mutation = \"grant_without_watermark\""
+      },
+      "check_only": "GrantAfterWatermark",
+      "violation": "GrantAfterWatermark"
+    },
+    {
+      "name": "tlc-family-head-log-intent-deletes",
+      "order": 1456,
+      "mutation": {
+        "find": "Scenario = \"journal\"\n  Mutation = \"none\"",
+        "replace": "Scenario = \"publication\"\n  Mutation = \"log_intent_deletes\""
+      },
+      "check_only": "SegmentEffectsRequireFamilyGrant",
+      "violation": "SegmentEffectsRequireFamilyGrant"
+    },
+    {
+      "name": "tlc-family-head-floor-equality",
+      "order": 1457,
+      "mutation": {
+        "find": "Scenario = \"journal\"\n  Mutation = \"none\"",
+        "replace": "Scenario = \"publication\"\n  Mutation = \"floor_equality\""
+      },
+      "check_only": "GrantBelowFloor",
+      "violation": "GrantBelowFloor"
+    },
+    {
+      "name": "tlc-family-head-reuse-locator",
+      "order": 1458,
+      "mutation": {
+        "find": "Scenario = \"journal\"\n  Mutation = \"none\"",
+        "replace": "Scenario = \"publication\"\n  Mutation = \"reuse_locator\""
+      },
+      "check_only": "ExactPhysicalPredecessor",
+      "violation": "ExactPhysicalPredecessor"
+    },
+    {
+      "name": "tlc-family-head-publication-witness",
+      "order": 1459,
+      "mutation": {
+        "find": "Scenario = \"journal\"\n  Mutation = \"none\"",
+        "replace": "Scenario = \"publication\"\n  Mutation = \"none\""
+      },
+      "check_only": "NoRewalkAndExactSettlement",
+      "violation": "NoRewalkAndExactSettlement"
     }
   ]
 }

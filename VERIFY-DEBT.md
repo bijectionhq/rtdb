@@ -5949,3 +5949,7 @@ Rust regressions are written and remain unrun under resume item 31.
 - head-reg judgement: The holder recovery RPC was retired by dfcd5613b8. The direct Submit retry uses the stored receipt identity, preserving the existing retained row encoding.
 
 - `refactor(fences): remove the ordered operator namespace seal` (escrow-delete). Run `cargo test --locked -p rtdb-fold-persisted retired_operator_range_seal_tag_is_refused`, `cargo test --locked -p rtdb-fold-persisted a_fence_edit_folds_its_enrollment_issuer_and_point_once`, and `cargo test --locked -p rtdb-tx an_ordered_fence_end_refunds_and_replays_its_exact_predecessor` while the external refund test exists. Rust unrun in the implementation lane.
+
+- PC-D15 shared family-head model.
+  Use the owner-phase `verification/run.py` command above and check the publication scenario and its nine controls in `verification/cases/tla-FamilyHead.json`.
+  Qualify the provider-specific upload, exact-version delete and issued-key effects against the mounted implementation at E4.
