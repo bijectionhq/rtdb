@@ -785,6 +785,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "arrow")]
     #[test]
     fn interval_literal_parses_iso_and_postgres_forms() {
         assert_eq!(parse_interval_literal("P1Y2M").unwrap(), crate::value::Value::IntervalYearMonth(14));
