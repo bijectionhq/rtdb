@@ -15,6 +15,7 @@
 //! A declared loss chooses its cut from the durable bound ([`Home::issued`]): `c_s` is the head when `issued_s ≤ f_s`, else
 //! `f_s`. The vector of last grants, which a release lowers, never chooses a cut.
 
+use crate::HeadPlacement as _;
 use std::collections::BTreeMap;
 
 use rtdb_format::log_record::shard::ShardId;

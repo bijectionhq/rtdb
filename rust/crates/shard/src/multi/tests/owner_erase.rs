@@ -35,7 +35,7 @@ async fn a_cross_shard_erase_settles_each_owners_text_corrections_once_per_decis
         let delta = PartitionDelta { corpus: CorpusDelta { documents: 1, length: 3, frequencies: BTreeMap::new() }, expiries: BTreeMap::new() };
         let mut meta = head.meta.admit_schemas(
             SchemaAdmitted::from_single(TextEraseCorrections::NAME, TextEraseCorrections::ID),
-            &rtdb_fold_persisted::catalog::roots::host_inventory(),
+            &crate::PlacedHead::schemas().unwrap(),
         ).unwrap();
         meta.install_text_epochs(key.clone(), place.clone(), PlaceEpochs::from_sources(head.cut(), None, BTreeMap::from([(source, (None, delta))])).unwrap());
         writer.rebase(head.with_meta(Arc::new(meta))).unwrap();

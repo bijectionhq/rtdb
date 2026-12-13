@@ -34,7 +34,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+        "rust/crates/shard/src/shard_placement.rs"
       ],
       "require": {
         "R97 a checkpoint preserves the cells of owed grants (K5, K8)": "unit_cells:\\ grant\\.units\\.iter\\(\\)\\.map\\(\\|unit\\|\\ unit\\.cell_number\\(\\)\\)\\.collect\\(\\),",
@@ -110,8 +110,15 @@
         "rust/crates/fold-persisted/src/catalog/roots.rs"
       ],
       "require": {
-        "the current transaction batch descriptor is admitted on open": "inventory\\.add::<crate::sections::TxBatch>\\(\\)\\.expect\\(\"unique schema family\"\\);",
-        "the placement snapshot family is admitted lazily": "inventory\\.add_lazy::<crate::history::PlacementSnapshot>\\(\\)\\?;"
+        "the current transaction batch descriptor is admitted on open": "inventory\\.add::<crate::sections::TxBatch>\\(\\)\\.expect\\(\"unique schema family\"\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/head_extension.rs"
+      ],
+      "require": {
+        "the placement snapshot family is admitted lazily": "inventory\\.add_lazy::<PlacementSnapshot>\\(\\)\\?;"
       }
     },
     {
@@ -132,7 +139,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+        "rust/crates/shard/src/shard_placement.rs"
       ],
       "require": {
         "placement snapshots always use the current descriptor when written": "fn encode_sections\\(&self\\) -> Result<Vec<Section>> \\{\\s*let mut sections = vec!\\[Framed::encode\\(&self.placement_snapshot\\(\\)\\)\\?\\.into_untyped\\(\\)\\];"

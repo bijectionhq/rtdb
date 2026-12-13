@@ -34,6 +34,7 @@
 //! place another shard owns is refused [`SHARD_MISROUTED`](crate::SHARD_MISROUTED), definitely, at its admission and
 //! again at its decision.
 
+use crate::HeadPlacement as _;
 use crate::write::placement::HeadFold;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
@@ -957,7 +958,7 @@ impl ShardWriter {
     /// version.
     #[allow(clippy::too_many_arguments)]
     pub async fn publish_text_sample(
-        &mut self, reader: &rtdb_fold_persisted::history::ShardPlacement, cut: &crate::owner::reads::pinned::PinnedCut,
+        &mut self, reader: &crate::shard_placement::ShardPlacement, cut: &crate::owner::reads::pinned::PinnedCut,
         sample: rtdb_value::coord::TimedCut, key: &rtdb_index::section::SectionKey, name: &[u8], place: rtdb_value::id::Place,
     ) -> Result<Version> {
         let record = crate::owner::reads::text_sum::anchor_sample(reader, self.shard, cut, sample, &self.head().meta, key, name, place)?;
@@ -1486,7 +1487,7 @@ impl ShardWriter {
             match section.family() {
                 <rtdb_history::admission::SchemaAdmitted as Schema>::NAME => {
                     let admission: rtdb_history::admission::SchemaAdmitted = section.decode()?;
-                    let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
+                    let inventory = crate::PlacedHead::schemas().unwrap();
                     self.pipeline.fold_control(|owner| owner.admit_schemas(admission.clone(), &inventory))?;
                 }
                 <rtdb_fold_persisted::history::custody_edep::EdepHeadRestore as Schema>::NAME => {
@@ -1797,7 +1798,7 @@ pub(crate) fn reacts(request: &GuardedWrite) -> bool {
 /// Every owner holds the enrollments and their stock, and a logical cursor's custody slots lie at the owners of its member
 /// place's cells, which an advance names no table to locate by, so a reaction edit, inline, staged or published, reaches
 /// all of them in its one `Xact`.
-pub(crate) fn custody_owners(placement: &rtdb_fold_persisted::history::ShardPlacement) -> impl Iterator<Item = ShardId> + '_ {
+pub(crate) fn custody_owners(placement: &crate::shard_placement::ShardPlacement) -> impl Iterator<Item = ShardId> + '_ {
     placement.shards().filter(|shard| !placement.ranges_of(*shard).is_empty()).chain([ShardId::HOME])
 }
 

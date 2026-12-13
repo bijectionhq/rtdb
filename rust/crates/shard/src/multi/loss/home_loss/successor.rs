@@ -32,11 +32,13 @@
 //! appended in `(root, C]` (definitions, erases, restores) fold into each survivor's replay in version order; the placement
 //! records among them are the checkpoint's map's already and fold from nowhere else.
 
+use crate::HeadPlacement as _;
+use crate::shard_placement::{PlacementSnapshot, ShardPlacement};
 use crate::write::placement::{HeadFold, PlacementFold};
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU32, sync::Arc};
 
 use logkeeper_contract::Lsn;
-use rtdb_fold_persisted::{catalog::ShardRoot, head::HeadState, history::{DbHead, PlacementSnapshot, ShardPlacement}, meta::HeadLimits};
+use rtdb_fold_persisted::{catalog::ShardRoot, head::HeadState, history::{DbHead}, meta::HeadLimits};
 use rtdb_fold_persisted::durable_roots::retained::RegisteredRetainedRoot;
 use crate::multi::registered_roots::{RegisteredHomeRoot, RegisteredOwnerRoot};
 use crate::multi::xacts::cutover::floor::CutoverFloor;
@@ -409,7 +411,7 @@ impl TransientSeat {
         if root.shard != shard || root.frontier < cut {
             return Err(unflushed(shard));
         }
-        let head = writer.head().flushed_image()?.ok_or_else(|| unflushed(shard))?;
+        let head = writer.head().flushed_image(&crate::PlacedHead)?.ok_or_else(|| unflushed(shard))?;
         Ok((root, head))
     }
 }
@@ -712,12 +714,12 @@ mod tests {
         let highest = Version(24);
         let survivor = head(owner, DbHead::genesis(*parent.as_bytes()).advance(make_cut(highest, Timestamp(250))).unwrap());
         let through = rtdb_value::coord::Lsn(7);
-        let image = survivor.image().unwrap().with_frontier(highest, through);
+        let image = crate::PlacedHead::checkpoint_catalog(survivor.catalog(), &survivor.meta).unwrap().with_frontier(highest, through);
         let (root, _) = write_root(&image, survivor.catalog(), through, &store).await.unwrap();
         let root = ShardRoot { shard: owner, places: places(0x40, 0x80), root, frontier: highest, through };
         let frontier = Version(20);
         let plan_at = |cut| HomeLossPlan::of(&placement, std::slice::from_ref(&root), frontier, &BTreeMap::new(), &[], |_| Ok(cut)).unwrap();
-        let mut heads = vec![(ShardId::HOME, home.clone()), (owner, home.shard_root_head(&root).await.unwrap())];
+        let mut heads = vec![(ShardId::HOME, home.clone()), (owner, home.shard_root_head(&root, &crate::PlacedHead).await.unwrap())];
         let resolved = if time_only_owner {
             let bound = plan_at(frontier);
             assert!(bound.placed.contains_key(&extra));
@@ -734,7 +736,7 @@ mod tests {
             assert!(plan.survivors.iter().any(|survivor| survivor.shard == extra));
             assert!(!plan.placed.contains_key(&extra));
         }
-        let listed = SuccessorOwner { database: A, head: home.shard_root_head(&root).await.unwrap(), root };
+        let listed = SuccessorOwner { database: A, head: home.shard_root_head(&root, &crate::PlacedHead).await.unwrap(), root };
         let listings = successor_listings(&[listed], &placement, plan.cut).unwrap();
         assert_eq!(listings.iter().map(|listing| listing.shard).collect::<Vec<_>>(), [owner]);
         let time = crate::multi::sharded::restore::line_time(&heads, &buffers, plan.cut).await.unwrap();

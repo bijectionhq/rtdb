@@ -1696,12 +1696,12 @@ mod tests {
                 expires: false, place_by: Some(PlaceBy::place()),
             })], None).await;
             let head = raw.confirmed_head().await.unwrap();
-            let placement = head.meta.shard_placement();
+            let placement = head.meta.placed_decide();
             let by_owner: std::collections::BTreeMap<_, _> = (0..256).map(|id| format!("place-{id}").into_bytes())
                 .map(|name| {
                     let key = rtdb_value::place::row_key(&name, b"row");
                     let cell = rtdb_tx::typed::placer::declared_cell(&head, &table.table_ref(), &key);
-                    (placement.owner(cell).shard, name)
+                    (placement.owner_shard(cell), name)
                 }).collect();
             let home = by_owner[&ShardId::HOME].clone();
             let remote = by_owner[&ShardId(1)].clone();
@@ -1789,12 +1789,12 @@ mod tests {
                 expires: false, place_by: Some(PlaceBy::place()),
             })]).await;
             let head = raw.confirmed_head().await.unwrap();
-            let placement = head.meta.shard_placement();
+            let placement = head.meta.placed_decide();
             let by_owner: std::collections::BTreeMap<_, _> = (0..256).map(|id| format!("place-{id}").into_bytes())
                 .map(|name| {
                     let key = rtdb_value::place::row_key(&name, b"row");
                     let cell = rtdb_tx::typed::placer::declared_cell(&head, &table.table_ref(), &key);
-                    (placement.owner(cell).shard, name)
+                    (placement.owner_shard(cell), name)
                 }).collect();
             let (home, remote) = (by_owner[&ShardId::HOME].clone(), by_owner[&ShardId(1)].clone());
             let put = |place: &Vec<u8>| typed::Mutation::Put {
@@ -1963,7 +1963,7 @@ mod tests {
             let registry_place = |owner| (0..256).map(|id| format!("registry-{id}").into_bytes()).find(|place| {
                 let key = rtdb_value::place::row_key(place, b"grant");
                 let cell = rtdb_tx::typed::placer::declared_cell(&head, &registry.table_ref(), &key);
-                head.meta.shard_placement().owner(cell).shard == owner
+                head.meta.placed_decide().owner_shard(cell) == owner
             }).unwrap();
             let membership = |owner, member: &[u8]| IndexedMembership {
                 registry: MembershipRegistry {

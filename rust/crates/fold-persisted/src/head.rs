@@ -128,9 +128,9 @@ impl HeadState {
     /// §8): its catalog installed through this head's store, page cache and lineage keys, the head its image records,
     /// and an empty live index whose flushed position is the root's version frontier. The shard's stream
     /// suffix above the root continues it.
-    pub async fn shard_root_head(&self, root: &crate::catalog::ShardRoot) -> Result<Self> {
+    pub async fn shard_root_head(&self, root: &crate::catalog::ShardRoot, codec: &dyn crate::HeadExtension) -> Result<Self> {
         let catalog = self.catalog().install_listed(root.root).await?;
-        let meta = catalog.head_image()?
+        let meta = catalog.head_image_with(codec, &codec.inventory()?)?
             .ok_or_else(|| Anomaly::from_code(crate::errors::HEAD_INSTALL, "A shard's root records no head"))?;
         let tx_id = i64::try_from(root.frontier.0).map(TxId)
             .map_err(|_| Anomaly::from_code(crate::errors::HEAD_INSTALL, "A shard root's frontier exceeds the transaction id range"))?;
@@ -141,9 +141,9 @@ impl HeadState {
     /// This head's flushed image: its catalog, the files and fold metadata its newest root names, with an empty live index
     /// whose flushed position is the catalog's frontier, as [`Self::shard_root_head`] reads a shard's listed root. `None`
     /// where the catalog records no head image yet, which is a shard that never flushed.
-    pub fn flushed_image(&self) -> Result<Option<Self>> {
+    pub fn flushed_image(&self, codec: &dyn crate::HeadExtension) -> Result<Option<Self>> {
         let catalog = self.catalog().as_ref().clone();
-        let Some(meta) = catalog.head_image()? else { return Ok(None) };
+        let Some(meta) = catalog.head_image_with(codec, &codec.inventory()?)? else { return Ok(None) };
         let tx_id = i64::try_from(catalog.frontier().0).map(TxId)
             .map_err(|_| Anomaly::from_code(crate::errors::HEAD_INSTALL, "A flushed image's frontier exceeds the transaction id range"))?;
         let flushed = TransactionKey { tx_id, system_time: meta.head().system_time };
@@ -1236,7 +1236,7 @@ mod tests {
             RowAddresses::from_writer([1; 16], Version(at), addresses)?.with_keyed_rows(keyed)
         };
         let at = |version| TimedCut { basis: Basis::new([1; 16], version), system_time: Timestamp(version as i64) };
-        let owner = |shard, at, meta: &DbHead| meta.with_placement_transfer(&ranges, shard, 1, None, at);
+        let owner = |shard, at, meta: &DbHead| crate::history::test_head::transfer(meta, &ranges, shard, 1, at);
         // Unrun fixture assumes the in-memory catalog composes a merge with signed receipt stock and no files.
         let mut own = owner(ShardId(1), 1, &base.meta)?.advance(at(2))?;
         own.record_row_addresses(positioned(2, &[(0, 9, 1)])?)?;
@@ -1250,7 +1250,8 @@ mod tests {
         let receiver = base.with_meta(Arc::new(own)).with_pending_merge(Version(5), moved);
         let composed = receiver.composed(Version(5), Version(6), &giver).await?;
         let repeated = composed.composed(Version(5), Version(7), &giver).await?;
-        let reopened = DbHead::restore(&repeated.meta.snapshots()?, &crate::catalog::roots::host_inventory())?;
+        let reopened = DbHead::open_checkpoint_with(&repeated.meta.snapshots()?, &crate::catalog::roots::base_inventory(),
+            Version(0), |_| false, |_, _| Ok(repeated.meta.placed_arm().clone()))?;
         assert_eq!(reopened.head().basis.version(), Version(2));
         assert_eq!(reopened.index().row_addresses(Version(3)..=Version(3)).next(), Some(&late_route));
         let range = KeyHashRange::new(1, 5).unwrap();

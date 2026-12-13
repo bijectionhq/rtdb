@@ -1,5 +1,6 @@
 //! The writer on the head register: `open_writer`, `park_cold`, the cold restore and the fork root.
 
+use crate::HeadPlacement as _;
 use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot};
 use rtdb_store::ObjectRead;
 use rtdb_tx::log_entry::RecordLog as _;
@@ -504,7 +505,7 @@ async fn home_appends_only_its_own_stream_to_its_seated_log_and_refuses_another_
 
 async fn assert_first_placement_admits_its_schema(log: &rtdb_log::segment_log::SegmentLog, before: Lsn, placed_at: Lsn) {
     use futures::StreamExt as _;
-    use rtdb_fold_persisted::history::PlacementSnapshot;
+    use crate::shard_placement::PlacementSnapshot;
     use rtdb_format::log_record::shard::ShardId;
     use rtdb_shard_proof::record::{PlacedRecord as Record, ShardRecord};
     use rtdb_history::{admission::SchemaAdmitted, frame_header::FrameStream};
@@ -976,7 +977,7 @@ async fn birth_root_listed_fork_accepts_a_cut_above_the_parked_root_position() {
     let buffers = writer.buffers();
     let limits = writer.catalogs().fold_meta_limits;
     let point = writer.sharded_or_refuse().unwrap().fork_point(ForkFrom::Head, &buffers).await.unwrap();
-    let parked = point.home.flushed_image().unwrap().unwrap();
+    let parked = point.home.flushed_image(&crate::PlacedHead).unwrap().unwrap();
     drop(writer);
     assert!(!parked.meta.shard_placement().ranges_of(ShardId(1)).is_empty());
     assert!(owned_version > point.at.0);

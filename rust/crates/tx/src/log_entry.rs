@@ -932,7 +932,7 @@ mod tests {
         })?;
         let catalog = ForkCatalog { through: rtdb_value::coord::Lsn(4), root: [6; 32], cap_time: None };
         let (expected, base) = ForkGenesis::encode(birth, catalog, None)?;
-        let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
+        let inventory = rtdb_fold_persisted::catalog::roots::base_inventory();
         let empty = AdmittedSchemas::default();
         let admitted = empty.apply(empty.lazy_admissions(&inventory)?.unwrap(), &inventory)?;
         let admission = admitted.repeat_for_birth(&["rtdb.fold.CustodyEdep", "rtdb.fold.CustodyEdepHistory"])?;

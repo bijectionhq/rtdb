@@ -1,5 +1,6 @@
 //! Fresh reads at N > 1 (SHARD-v1 §4, V5): the O-M1 anomaly, the O-B1 race, and the single-shard base case.
 
+use crate::HeadPlacement as _;
 use std::{sync::atomic::{AtomicBool, Ordering}, time::Duration};
 
 use std::collections::BTreeSet;

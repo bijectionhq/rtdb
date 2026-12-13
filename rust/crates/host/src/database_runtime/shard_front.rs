@@ -9,7 +9,7 @@
 //!   node's `PoolReads` and `SeatedFollowers`) is a [`CallerRole::Follower`] too, which makes the follower calls alone
 //!   (`FOLLOWER_CALLS`: the read-lease calls, `CutTime`, and the reads of home). Members are checked against their own pool’s membership;
 //! - the shard a member claims is checked against home's placement alone: it must be placed in a database of its own,
-//!   and placement must seat this node's writer of it ([`ShardPlacement::is_seated`]): the `Place` that gave the shard its
+//!   and placement must seat this node's writer of it ([`rtdb_shard::PlacementView::is_seated`]): the `Place` that gave the shard its
 //!   ranges, or the failover's `Place` after it, recorded the node in the same record. A claim that fails is refused
 //!   `FORBIDDEN`;
 //! - a shard writer’s certified pool must also hold that owner’s installed physical head.

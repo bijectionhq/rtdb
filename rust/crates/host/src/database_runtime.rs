@@ -141,8 +141,12 @@ impl Installation {
         ClientState::installed(self.cut_verifier(), Default::default())
     }
 
+    pub(crate) fn head_codec(&self) -> &'static dyn HeadExtension {
+        self.heads.unwrap_or(&BaseHead)
+    }
+
     pub(crate) fn schemas(&self) -> Result<SchemaInventory> {
-        self.heads.unwrap_or(&rtdb_fold_persisted::BaseHead).inventory()
+        self.head_codec().inventory()
     }
 
     pub fn pool_ports(

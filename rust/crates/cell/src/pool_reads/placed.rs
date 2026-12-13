@@ -51,6 +51,6 @@ pub fn ensure_home_port(followed: &DatabaseHandle, db_id: DatabaseId, home: Opti
     let Some(home) = home else { return false };
     if !followed.follows() || followed.home_port().is_some() { return false; }
     let Ok(head) = followed.follower_head() else { return false };
-    if !head.shard_placement().has_placed_owners() { return false; }
+    if !head.placed_decide().has_placed_owners() { return false; }
     followed.attach_home_port(home.port_of(db_id))
 }

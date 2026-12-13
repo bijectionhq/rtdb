@@ -15,6 +15,7 @@
 //! committed. A quarantined or ended database has no writer, and a suspended one holds only a transient
 //! erase-only seat (Amendment 8).
 
+use rtdb_shard::HeadPlacement as _;
 use std::collections::BTreeSet;
 use std::future::Future;
 use std::sync::Arc;
@@ -972,7 +973,7 @@ impl Seats {
         crate::fences::require_move_cell(
             log.scope().cell.as_str(), self.own.scope.cell.as_str(), folded.meta.fence_floors(),
         )?;
-        let placement = folded.meta.shard_placement();
+        let placement = folded.meta.placement_view();
         let members = std::iter::once(Db(log.database())).chain(
             placement.independent_streams().map(|(_, stream)| Db(stream.database())),
         ).collect();

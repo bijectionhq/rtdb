@@ -31,7 +31,7 @@ pub struct MarkVector {
 impl MarkVector {
     /// The vector the placement map folded through the newest Mark it applied (home's root checkpoint carries it), `None`
     /// before the first Mark.
-    pub fn of_placement(placement: &rtdb_fold_persisted::history::ShardPlacement) -> Option<Self> {
+    pub fn of_placement(placement: &crate::shard_placement::ShardPlacement) -> Option<Self> {
         let w = Version(placement.mark_w()?);
         Some(Self {
             w,

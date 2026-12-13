@@ -176,7 +176,7 @@ impl Forks<'_> {
         };
         let tag = rtdb_unit_store::publication::UploadTag::writer(tag_store, child, rtdb_unit_store::publication::WriterEpoch::GENESIS);
         let (keys, output) = units.publication(tag);
-        let (written, _) = write_root(&head.image()?, head.catalog(), at, &output).await?;
+        let (written, _) = write_root(&self.database.catalogs().checkpoint(head.catalog(), &head.meta)?, head.catalog(), at, &output).await?;
         keys.publish().await?;
         let fork = ForkRoot {
             parent: database, at: at.0, root, cut: ForkCut::Exact { position, time, cap: Some(time) }, depth, window, birth_time,
@@ -245,7 +245,7 @@ impl Forks<'_> {
             .collect();
         let tag = rtdb_unit_store::publication::UploadTag::writer(Arc::clone(&store), child, rtdb_unit_store::publication::WriterEpoch::GENESIS);
         let (keys, output) = self.database.options.units.publication(tag);
-        let (written, _) = write_root(&head.image()?, head.catalog(), at, &output).await?;
+        let (written, _) = write_root(&self.database.catalogs().checkpoint(head.catalog(), &head.meta)?, head.catalog(), at, &output).await?;
         keys.publish().await?;
         let fork = ForkRoot {
             parent: lost_database, at: at.0, root, cut: ForkCut::DeclaredLoss { lost: lost_database }, depth: point.depth, window: point.window,

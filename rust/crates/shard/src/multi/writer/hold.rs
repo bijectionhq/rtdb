@@ -14,6 +14,7 @@
 //! 5. **Receipt dedupe without `rest()` (H.2.8).** A retried hold erase answers from the receipt on this coordinator's durable head
 //!    before it asks a turn, and waits within its turn while an earlier attempt's `Granted{v}` is undecided.
 
+use crate::HeadPlacement as _;
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_format::log_record::shard::ShardId;

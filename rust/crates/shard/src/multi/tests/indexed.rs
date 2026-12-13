@@ -4,6 +4,7 @@
 //! replay) prefetches it at the head the write applies to ([`TransactState::apply_prefetched`]), and a pinned cut reads
 //! the entries through the one read path ([`PinnedShard::index`]).
 
+use crate::HeadPlacement as _;
 use std::collections::BTreeSet;
 
 use rtdb_shard_proof::record::CopyKind;
@@ -856,7 +857,7 @@ async fn an_ordered_witnessed_guard_judges_every_owners_part_once_and_names_the_
     let scope = rtdb_value::labels::ReaderScope::Unrestricted;
 
     async fn parts(
-        placement: &rtdb_fold_persisted::history::ShardPlacement, home: &ShardWriter, one: &ShardWriter,
+        placement: &crate::shard_placement::ShardPlacement, home: &ShardWriter, one: &ShardWriter,
         buffers: &Arc<rtdb_unit_store::cache::BufferPool>,
         witness: &rtdb_index::witness::WitnessEvidence<rtdb_typed::filter::WitnessSelection, rtdb_typed::summary_witness::SummaryWitness>,
         scope: &rtdb_value::labels::ReaderScope, before: Version,
@@ -1195,7 +1196,7 @@ async fn a_sharded_inherited_mask_corrects_df_and_length_at_whole_and_split_plac
     });
     let admit = |meta: &rtdb_fold_persisted::history::DbHead| meta.admit_schemas(
         rtdb_history::admission::SchemaAdmitted::from_single(TextEraseCorrections::NAME, TextEraseCorrections::ID),
-        &rtdb_fold_persisted::catalog::roots::host_inventory(),
+        &crate::PlacedHead::schemas().unwrap(),
     ).unwrap();
     let one = owners.one.head().clone();
     let at_set = TimedCut { basis: Cut::new(one.cut().basis.database_id(), 1), system_time: Timestamp(1) };

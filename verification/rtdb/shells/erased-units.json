@@ -19,7 +19,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+        "rust/crates/shard/src/shard_placement.rs"
       ],
       "require": {
         "changing a carrier place's owners invalidates old premises": "Arc::make_mut\\(\\&mut self\\.scopes\\)\\.displace_binding_premises\\(&changed_owners\\);\\s*self\\.ranges = next;"
@@ -79,7 +79,7 @@
     {
       "paths": [
         "rust/crates/fold-persisted/src/history/unit_scope.rs",
-        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+        "rust/crates/shard/src/shard_placement.rs"
       ],
       "require": {
         "a carrier binding needs a positive premise and a marker at its place": "let unit = \\*self\\.binding_premises\\.by_point\\.get\\(point\\)\\?;\\s*self\\.is_marked\\(&unit\\.anchor\\(\\)\\.digest\\(\\)\\.0, carrier\\)\\.then_some\\(unit\\)",
@@ -141,7 +141,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+        "rust/crates/shard/src/shard_placement.rs"
       ],
       "require": {
         "R97 resolves the anchor's cell at the decision cut": "pub fn unit_anchor_owner_at\\(&self, anchor: UnitAnchorKey, at: u64\\) -> Result<Owner> \\{\\s*self\\.owner_at\\(anchor\\.cell\\(\\), at\\)"
@@ -274,7 +274,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+        "rust/crates/shard/src/shard_placement.rs"
       ],
       "require": {
         "a unit closed keeps its first version, so a record folded twice changes nothing": "Arc::make_mut\\(\\&mut next\\.erased_units\\)\\.entry\\(\\*digest\\)\\.or_insert\\(at\\);",

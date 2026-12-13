@@ -2,6 +2,7 @@
 //! [`remote`](super::remote): the shard's node is the only writer of its database, so nobody else can trim it, and home's
 //! trim of the shards it runs ([`Sharded::trim_own`]) never sees it.
 
+use crate::HeadPlacement as _;
 use std::time::Duration;
 
 use rtdb_fold_persisted::catalog::{ShardRoot, root_name, shard_catalog_id};
@@ -435,7 +436,7 @@ async fn a_follower_s_shard_reads_pin_a_cut_over_the_owner_it_folded_and_lease_i
     let applied = seated.writer.applied_through();
     let committed = Arc::new(rtdb_fold_core::erasure::LineageErasures::default());
     let reads = ShardReads::following(
-        [(SHARD, seated.writer.head().clone(), applied)], seated.loopback.database.home.placement(), HOME_EPOCH,
+        [(SHARD, seated.writer.head().clone(), applied)], seated.loopback.database.home.placement().view(), HOME_EPOCH,
         Arc::clone(&seated.port) as Arc<dyn ShardPort>, Arc::clone(&committed),
     ).unwrap();
     assert!(reads.readers[&SHARD].is_remote(), "a follower pins nothing in memory");

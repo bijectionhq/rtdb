@@ -122,7 +122,7 @@ mod tests {
     use std::sync::Arc;
 
     use rtdb_format::log_record::shard::PlaceRange;
-    use rtdb_fold_persisted::history::{DbHead, ShardPlacement};
+    use rtdb_fold_persisted::history::{DbHead, test_head::TestRouting};
     use rtdb_unit_store::unit_store::UnitStore;
     use rtdb_value::{id::Place, ordered::StructFields, time::Interval};
 
@@ -206,8 +206,8 @@ mod tests {
         assert_eq!(hold_owners(&[posting], &placement, Version(9), &at(far_for_far)).unwrap(), BTreeSet::from([ShardId(2)]));
     }
 
-    fn shard_two_owns_the_upper_half() -> ShardPlacement {
-        DbHead::genesis([1; 16]).with_placement_transfer(&[PlaceRange::Prefixes { start: [0x80, 0, 0, 0], end: None }], ShardId(2), 1, None, 5).unwrap().shard_placement().clone()
+    fn shard_two_owns_the_upper_half() -> TestRouting {
+        TestRouting::default().transfer(&[PlaceRange::Prefixes { start: [0x80, 0, 0, 0], end: None }], ShardId(2), 1, 5)
     }
 
     fn near(_: &HeadState, _: &TableRef, _: &[u8]) -> Place { Place::At([0x10, 0, 0, 0]) }
@@ -273,12 +273,12 @@ mod tests {
 
     #[test]
     fn at_one_shard_the_check_always_passes() {
-        assert!(require_owned_holds(&[copy_of(b"far")], &ShardPlacement::default(), Version(9), &at(far), ShardId::HOME).is_ok());
+        assert!(require_owned_holds(&[copy_of(b"far")], &TestRouting::default(), Version(9), &at(far), ShardId::HOME).is_ok());
     }
 
     /// Guessed fixture: shard 2 owns the upper half of the cells of place `0x90000000`, home the lower half.
-    fn shard_two_owns_half_of_the_far_place() -> ShardPlacement {
-        DbHead::genesis([1; 16]).with_placement_transfer(&[PlaceRange::Cells { start: (0x9000_0000u64 << 32 | 0x8000_0000).to_be_bytes(), end: Some((0x9000_0001u64 << 32).to_be_bytes()) }], ShardId(2), 1, None, 5).unwrap().shard_placement().clone()
+    fn shard_two_owns_half_of_the_far_place() -> TestRouting {
+        TestRouting::default().transfer(&[PlaceRange::Cells { start: (0x9000_0000u64 << 32 | 0x8000_0000).to_be_bytes(), end: Some((0x9000_0001u64 << 32).to_be_bytes()) }], ShardId(2), 1, 5)
     }
 
     #[test]

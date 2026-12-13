@@ -17,7 +17,7 @@ pub(crate) fn busy() -> Anomaly {
     Anomaly::from_code(crate::errors::SPAN_BUSY, "No SPAN turn is available")
 }
 
-pub(crate) fn owners(placement: &rtdb_fold_persisted::history::ShardPlacement) -> impl Iterator<Item = ShardId> + '_ {
+pub(crate) fn owners(placement: &crate::shard_placement::ShardPlacement) -> impl Iterator<Item = ShardId> + '_ {
     std::iter::once(ShardId::HOME).chain(placement.shards()
         .filter(|shard| *shard != ShardId::HOME && !placement.ranges_of(*shard).is_empty()))
 }

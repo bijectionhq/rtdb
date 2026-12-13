@@ -295,7 +295,7 @@ impl Committed {
     fn checkpoint_image(
         &self, catalog: &rtdb_fold_persisted::catalog::BoundedCatalog, head: &DbHead,
     ) -> Result<rtdb_fold_persisted::catalog::BoundedCatalog> {
-        catalog.with_head_image_with(head, Some((self.head_extension, &self.readable_schemas)))
+        catalog.with_head_image_with(head, self.head_extension, &self.readable_schemas)
     }
 
     /// Whether the head's catalog is still the newest root's, with that root's own publication folded.
@@ -1264,7 +1264,7 @@ impl Committed {
                         // from it reads.
                         let (mut image, window) = match (self.root_catalog.as_ref().filter(|_| republished), &cut) {
                             (Some(root), _) if self.names_newest_root()? => {
-                                let meta = root.head_image_with(Some(self.head_extension), &self.readable_schemas)?
+                                let meta = root.head_image_with(self.head_extension, &self.readable_schemas)?
                                     .ok_or_else(|| invalid("The re-published root records no head"))?;
                                 ((**root).clone(), meta.readable_window())
                             }
@@ -1411,14 +1411,14 @@ mod schema_admission_tests {
     #[tokio::test]
     async fn base_replay_refuses_the_first_required_extension_admission() {
         use super::*;
-        use rtdb_fold_persisted::history::PlacementSnapshot;
+        use rtdb_history::lineage::RestoreCause;
         use rtdb_value::{error::{Kind, UnsupportedKind}, schema::Schema};
 
         let database = Uuid::from_u128(42);
         let catalogs = crate::follower::tests::test_catalogs();
         let head = rtdb_fold_persisted::catalog::roots::empty(database, &catalogs);
         let mut state = Committed::over(head, &catalogs, std::time::Duration::from_secs(60), Lsn(1), None).await.unwrap();
-        let admission = SchemaAdmitted::from_single(PlacementSnapshot::NAME, PlacementSnapshot::ID);
+        let admission = SchemaAdmitted::from_single(RestoreCause::NAME, RestoreCause::ID);
         let entry = Entry {
             record: Record::Beacon, epoch: WriterEpoch(1), coordinates: FrameCoordinates::aligned(17),
             sections: rtdb_history::Entry::single(&admission).unwrap(), fork: None, witnessed: Vec::new(),
@@ -1455,7 +1455,7 @@ mod schema_admission_tests {
 
     #[test]
     fn folding_an_unreadable_schema_admission_refuses_behind_schema() {
-        let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
+        let inventory = rtdb_fold_persisted::catalog::roots::base_inventory();
         let unknown = SchemaAdmitted::from_single("rtdb.test.UnknownFamily", SchemaId([0xaa; 32]));
         let section = Framed::encode(&unknown).unwrap().into_untyped();
         let decoded: SchemaAdmitted = section.decode().unwrap();

@@ -217,15 +217,15 @@ mod tests {
     use std::sync::Arc;
 
     use rtdb_format::log_record::shard::PlaceRange;
-    use rtdb_fold_persisted::history::{DbHead, ShardPlacement};
+    use rtdb_fold_persisted::history::{DbHead, test_head::TestRouting};
     use rtdb_typed::submit::{Key, RowDeadlineAddress, RowDeadlineEdit};
     use rtdb_history::row_deadline::Edit;
     use rtdb_value::place::row_key;
 
     use super::*;
 
-    fn placement(shard: u32, start: u8, end: u8) -> ShardPlacement {
-        DbHead::genesis([1; 16]).with_placement_transfer(&[PlaceRange::Prefixes { start: [start, 0, 0, 0], end: Some([end, 0, 0, 0]) }], ShardId(shard), 1, None, 5).unwrap().shard_placement().clone()
+    fn placement(shard: u32, start: u8, end: u8) -> TestRouting {
+        TestRouting::default().transfer(&[PlaceRange::Prefixes { start: [start, 0, 0, 0], end: Some([end, 0, 0, 0]) }], ShardId(shard), 1, 5)
     }
 
     fn reaching(places: &[Place], open: bool) -> Reach {
@@ -309,7 +309,7 @@ mod tests {
         assert_eq!(global(&[]).anchor(&two), Some(Place::Home), "an erase writes no place of its own");
         assert_eq!(global(&[Place::Home, Place::At([0x10, 0, 0, 0])]).anchor(&two), Some(Place::Home));
         assert_eq!(global(&[Place::Home, Place::At([0x50, 0, 0, 0])]).anchor(&two), Some(Place::Home), "Home coordinates the mixed global");
-        assert_eq!(global(&[Place::At([0x50, 0, 0, 0])]).anchor(&ShardPlacement::default()), Some(Place::Home), "at N = 1 home owns every place");
+        assert_eq!(global(&[Place::At([0x50, 0, 0, 0])]).anchor(&TestRouting::default()), Some(Place::Home), "at N = 1 home owns every place");
     }
 
     /// SHARD-v2 §5.1 K1, R71: in a placed database, which scopes its erases from its first `Place`, an erase by unit is a scoped
@@ -328,7 +328,7 @@ mod tests {
         assert_eq!(erasing(&[far]).owners(&two), BTreeSet::from([ShardId(2)]));
         assert_eq!(erasing(&[]).anchor(&two), Some(Place::Home), "an erase alone writes no place of its own");
         assert!(erasing(&[far]).read_owners(&two).is_empty(), "an erase's own reach is its family, never every owner");
-        let unscoped = ShardPlacement::default();
+        let unscoped = TestRouting::default();
         assert!(!unscoped.scopes_erasure());
         assert!(erasing(&[]).is_gating(&unscoped), "where the database does not scope its erases, an erase is the gating global");
         assert_eq!(erasing(&[far]).anchor(&unscoped), Some(Place::Home), "at N = 1 home owns every place");
@@ -361,6 +361,6 @@ mod tests {
         let reading = Reach { reads: BTreeSet::from([far]), ..reaching(&[near], false) };
         assert!(reading.reaches_beyond(&two, ShardId::HOME), "a guard read of another shard's place needs its peer");
         assert!(reaching(&[], true).reaches_beyond(&two, ShardId::HOME), "an open read reaches every owner");
-        assert!(!reaching(&[], true).reaches_beyond(&ShardPlacement::default(), ShardId::HOME), "at N = 1 nothing is another shard's");
+        assert!(!reaching(&[], true).reaches_beyond(&TestRouting::default(), ShardId::HOME), "at N = 1 nothing is another shard's");
     }
 }

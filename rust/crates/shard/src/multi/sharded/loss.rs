@@ -35,6 +35,7 @@
 //! A step that fails leaves the declaration standing and home *Restoring*: a repeat of the declaration, or a restore to a time,
 //! joins the procedure and finishes it (L7). At N = 1 no home runs, and nothing here exists.
 
+use crate::HeadPlacement as _;
 use crate::write::placement::HeadFold;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
@@ -451,7 +452,7 @@ impl Sharded {
     }
 
     async fn read_surviving_loss_evidence(
-        &self, placement: &rtdb_fold_persisted::history::ShardPlacement, lost: &BTreeSet<ShardId>,
+        &self, placement: &crate::shard_placement::ShardPlacement, lost: &BTreeSet<ShardId>,
         refuted: &[(ShardId, u64, uuid::Uuid, Arc<dyn crate::HomeLog>)],
     ) -> Result<Vec<(ShardId, UnsettledHold)>> {
         let mut held = Vec::new();
@@ -813,7 +814,7 @@ impl Sharded {
 }
 
 fn roster_database(
-    placement: &rtdb_fold_persisted::history::ShardPlacement, shard: ShardId, epoch: u64,
+    placement: &crate::shard_placement::ShardPlacement, shard: ShardId, epoch: u64,
 ) -> Result<uuid::Uuid> {
     placement.stream_of(shard).filter(|_| placement.epoch(shard) == Some(epoch)).map(|stream| stream.database())
         .ok_or_else(|| Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,

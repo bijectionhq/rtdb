@@ -1,5 +1,6 @@
 //! Reconstructs home sequencing and outstanding obligations from committed frames.
 
+use crate::HeadPlacement as _;
 use crate::write::placement::HeadFold;
 use super::*;
 
@@ -191,7 +192,7 @@ impl HomeResume {
 /// `meta` with the schema admission `sections` carry folded in, as a replay folds it; `meta` itself where they carry none.
 pub(super) fn admit_lazy_schemas(meta: DbHead, sections: &rtdb_history::Entry) -> Result<DbHead> {
     match sections.decode_section::<rtdb_history::admission::SchemaAdmitted>()? {
-        Some(admission) => meta.admit_schemas(admission, &rtdb_fold_persisted::catalog::roots::host_inventory()),
+        Some(admission) => meta.admit_schemas(admission, &crate::PlacedHead::schemas().unwrap()),
         None => Ok(meta),
     }
 }

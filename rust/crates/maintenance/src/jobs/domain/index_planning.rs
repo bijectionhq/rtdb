@@ -31,7 +31,7 @@ impl DomainJobs {
         let store: Arc<UnitStore> = Arc::new(units.clone());
         let removal = Removal { purge: UnitPurge::new(ErasurePolicy::default()), standing: None };
         Self {
-            domain, units, store, page_cache, lineage_secrets, successors, derived_kinds, memory,
+            domain, head_codec: &rtdb_fold_persisted::BaseHead, units, store, page_cache, lineage_secrets, successors, derived_kinds, memory,
             erase_ledger_bytes, monotonic, stage_clock: StageExpiryClock(wall), removal,
         }
     }

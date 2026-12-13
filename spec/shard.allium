@@ -11,7 +11,10 @@
 -- Base records carry admitted operation bytes unchanged.
 -- Only the installed shard runtime interprets their contents and projects transaction facts.
 -- Without that runtime, a critical operation is refused before its frame can fold.
--- The installed shard head codec records and opens the placed checkpoint sections and anchor page.
+-- A database that has folded no placed head state carries an absent head arm.
+-- The installed shard head codec records and opens the opaque head arm as a placed checkpoint section, its separately framed trail and its anchor page.
+-- The common fold observes the arm through decision ports and carries its placement epoch as a comparable token.
+-- The retired mixed placement and reservation checkpoint layout refuses as an unreadable schema.
 -- The shard feed supplies the first Place and the next retained placement boundary from the same captured head.
 -- The common checkpoint uses the placement fold's epoch to validate carried row addresses and custody through the same cut.
 -- A durable history floor raise prunes the placed Mark and hold trails in the installed codec after the common history fold.

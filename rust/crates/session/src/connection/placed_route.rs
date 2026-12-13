@@ -239,7 +239,7 @@ mod tests {
             PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) },
         ], 1, None);
         let head = CapturedHead::empty_in_memory([1; 16]);
-        let meta = head.state().meta.with_shard_placement(placement.clone());
+        let meta = placement.view().to_head(&head.state().meta);
         let head = CapturedHead::from(head.state().clone().with_meta(std::sync::Arc::new(meta)));
         let rows = by_customer();
         let owner = |name: &str| placement.owner(rows.place(&customer(name)).anchor_cell()).shard;

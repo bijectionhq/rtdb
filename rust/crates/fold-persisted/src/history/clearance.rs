@@ -184,7 +184,8 @@ mod tests {
 
     #[test]
     fn total_clearance_stops_answering_at_a_different_placement_epoch() -> Result<()> {
-        use crate::history::{PlacedRange, ShardPlacement};
+        use crate::history::test_head::TestRouting;
+        use rtdb_format::log_record::shard::PlaceRange;
         use rtdb_format::log_record::shard::ShardId;
 
         let mut head = DbHead::genesis([1; 16]);
@@ -194,9 +195,10 @@ mod tests {
         head.record_total_clearance(clearance, None);
         assert!(head.total_clearance().keys().any(|held| held == &key));
 
-        let mut placement = ShardPlacement::default();
-        placement.place(&[PlacedRange::Prefixes { start: 1, end: Some(2) }], ShardId(2), 1, 5)?;
-        let after = head.with_shard_placement(placement);
+        let after = TestRouting::default().transfer(
+            &[PlaceRange::Prefixes { start: 1u32.to_be_bytes(), end: Some(2u32.to_be_bytes()) }],
+            ShardId(2), 1, 5,
+        ).install(&head);
         assert!(after.total_clearance().keys().next().is_none());
         assert!(after.maintained_total_clearance().keys().next().is_none());
         Ok(())

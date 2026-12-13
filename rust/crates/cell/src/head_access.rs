@@ -593,7 +593,7 @@ impl HeadAccess {
         &self, pool: &str, archive: &OwnerArchive, after: rtdb_value::coord::Version, through: rtdb_value::coord::Version,
     ) -> Result<bool> {
         if archive.terminal || after < archive.home.cut().basis.version() || after > archive.applied || through <= archive.applied
-            || archive.home.shard_placement().mark_fold_state().placed_from() != 0
+            || archive.home.placed_from().is_some()
         {
             return Ok(false);
         }

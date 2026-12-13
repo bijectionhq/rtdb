@@ -39,9 +39,9 @@ use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_core::erasure::{EraseHead, LineageErasures};
+use crate::shard_placement::ShardPlacement;
 use rtdb_fold_persisted::{
     head::HeadState,
-    history::ShardPlacement,
     index::{IndexSections, occupancy_sections_at, visit_occupancy_runs},
 };
 use rtdb_format::log_record::shard::ShardId;

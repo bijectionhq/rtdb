@@ -536,7 +536,7 @@ pub async fn live_frame(
 mod tests {
     use super::*;
     use rtdb_fold_persisted::{
-        catalog::roots::{admit_placed_birth, host_inventory},
+        catalog::roots::base_inventory,
         history::ReservationSnapshot,
     };
     use rtdb_format::log_record::{Record, reservation::ReservationRecord};
@@ -553,7 +553,7 @@ mod tests {
     fn only_a_placed_catalog_family_selects_the_runtime() {
         let runtimes = DatabaseRuntimes::with_placed(Arc::new(Installed));
         let database = [1; 16];
-        let inventory = host_inventory();
+        let inventory = base_inventory();
         let head = DbHead::genesis(database);
         for (family, id) in [
             (ReservationSnapshot::NAME, ReservationSnapshot::ID),
@@ -563,7 +563,7 @@ mod tests {
             let admitted = head.admit_schemas(SchemaAdmitted::from_single(family, id), &inventory).unwrap();
             assert!(runtimes.select(&AuthenticatedOpening::from_head(database, &admitted)).is_none(), "{family}");
         }
-        let birth = admit_placed_birth(&head).unwrap();
+        let birth = rtdb_fold_persisted::history::test_head::admit_for_routing(&head).unwrap();
         assert!(runtimes.select(&AuthenticatedOpening::from_head(database, &birth)).is_some());
     }
 
@@ -576,7 +576,7 @@ mod tests {
         let stream = Arc::new(WriterHandle::new(cell.writer(DATABASE, 1).await));
         let aligned = stream.authenticated_runtime_opening().await.unwrap();
         assert!(!aligned.admits_placed_family());
-        let placed_birth = admit_placed_birth(&DbHead::genesis(aligned.database())).unwrap();
+        let placed_birth = rtdb_fold_persisted::history::test_head::admit_for_routing(&DbHead::genesis(aligned.database())).unwrap();
         let placed = AuthenticatedOpening::from_head(aligned.database(), &placed_birth);
         let runtimes = DatabaseRuntimes::with_placed(Arc::new(Installed));
         let mut slot = RuntimeSlot::default();

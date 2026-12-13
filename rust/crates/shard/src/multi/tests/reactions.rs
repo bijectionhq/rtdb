@@ -124,7 +124,7 @@ async fn a_synthetic_reaction_address_resolves_by_its_member_place() {
 fn a_split_member_place_names_each_of_its_owners_as_a_custodian_of_the_cursor() {
     use rtdb_format::log_record::shard::PlaceRange;
     use rtdb_shard_proof::record::ShardRecord;
-    use rtdb_fold_persisted::history::ShardPlacement;
+    use crate::shard_placement::ShardPlacement;
     use crate::{DeadlineHolders, reaction_holders_in};
     let home = uuid::Uuid::from_u128(1);
     let cells = |start: u64, end: u64| PlaceRange::Cells { start: start.to_be_bytes(), end: Some(end.to_be_bytes()) };
@@ -158,7 +158,7 @@ fn a_split_member_place_names_each_of_its_owners_as_a_custodian_of_the_cursor() 
 fn a_birth_resolves_each_deadline_holder_at_its_version_not_at_the_head() {
     use rtdb_format::log_record::shard::PlaceRange;
     use rtdb_shard_proof::record::ShardRecord;
-    use rtdb_fold_persisted::history::ShardPlacement;
+    use crate::shard_placement::ShardPlacement;
     use crate::{DeadlineHolders, Unadopted, deadline_owner_in, deadline_owner_in_at, reaction_holders_in_at};
     let home = uuid::Uuid::from_u128(1);
     let cells = |start: u64, end: u64| PlaceRange::Cells { start: start.to_be_bytes(), end: Some(end.to_be_bytes()) };
@@ -209,7 +209,7 @@ fn listed_root(shard: ShardId, frontier: u64) -> rtdb_fold_persisted::catalog::S
 fn at_d_prime_an_unadopted_owner_s_cells_take_the_giver_s_slots_judged_at_c() {
     use rtdb_format::log_record::shard::PlaceRange;
     use rtdb_shard_proof::record::ShardRecord;
-    use rtdb_fold_persisted::history::ShardPlacement;
+    use crate::shard_placement::ShardPlacement;
     use crate::{DeadlineHolders, Unadopted, deadline_owner_in_at, reaction_holders_in_at};
     let home = uuid::Uuid::from_u128(1);
     let cells = |start: u64, end: u64| PlaceRange::Cells { start: start.to_be_bytes(), end: Some(end.to_be_bytes()) };
@@ -256,7 +256,7 @@ fn at_d_prime_an_unadopted_owner_s_cells_take_the_giver_s_slots_judged_at_c() {
 fn at_d_prime_an_undeterminable_holder_is_refused_retryably() {
     use rtdb_format::log_record::shard::PlaceRange;
     use rtdb_shard_proof::record::ShardRecord;
-    use rtdb_fold_persisted::history::ShardPlacement;
+    use crate::shard_placement::ShardPlacement;
     use crate::{BirthDeadlines, Unadopted, deadline_owner_in_at};
     let home = uuid::Uuid::from_u128(1);
     let moved = PlaceRange::Cells { start: (0x50u64 << 56).to_be_bytes(), end: Some((0x51u64 << 56).to_be_bytes()) };
@@ -283,7 +283,7 @@ fn at_d_prime_an_undeterminable_holder_is_refused_retryably() {
 fn a_birth_s_deadline_holders_tile_the_cells_at_u_each_from_the_database_that_held_them() {
     use rtdb_format::log_record::shard::PlaceRange;
     use rtdb_shard_proof::record::ShardRecord;
-    use rtdb_fold_persisted::history::ShardPlacement;
+    use crate::shard_placement::ShardPlacement;
     use rtdb_value::{cell::Cell, id::Place};
     use crate::{BirthDeadlines, Unadopted};
     let (home, a, b) = (uuid::Uuid::from_u128(1), uuid::Uuid::from_u128(0xa), uuid::Uuid::from_u128(0xb));

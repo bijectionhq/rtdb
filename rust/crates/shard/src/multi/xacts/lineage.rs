@@ -1,7 +1,7 @@
 //! The first lineage hop from the database that held an Xact's decision slot.
 
 use crate::write::placement::PlacementFold;
-use rtdb_fold_persisted::history::ShardPlacement;
+use crate::shard_placement::ShardPlacement;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_history::mark_fold::TrailKind;
 use rtdb_value::coord::Version;

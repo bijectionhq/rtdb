@@ -1,7 +1,8 @@
 use crate::write::placement::HeadFold;
+use crate::HeadPlacement as _;
 use std::collections::BTreeSet;
 
-use rtdb_fold_persisted::history::ShardPlacement;
+use crate::shard_placement::ShardPlacement;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::id::Place;
 
@@ -14,11 +15,11 @@ pub struct WriteRoute {
 
 /// Routes places against the database's captured placement.
 pub struct Placement<'a> {
-    ranges: &'a ShardPlacement,
+    ranges: &'a dyn rtdb_fold_persisted::history::PlacedDecide,
 }
 
 impl<'a> Placement<'a> {
-    pub fn new(ranges: &'a ShardPlacement) -> Self {
+    pub fn new(ranges: &'a dyn rtdb_fold_persisted::history::PlacedDecide) -> Self {
         Self { ranges }
     }
 
@@ -26,9 +27,7 @@ impl<'a> Placement<'a> {
     /// A read with no places still uses home for its catalog.
     pub fn read_shards(&self, places: Option<&BTreeSet<Place>>) -> BTreeSet<ShardId> {
         match places {
-            None => std::iter::once(ShardId::HOME)
-                .chain(self.ranges.shards().filter(|shard| !self.ranges.ranges_of(*shard).is_empty()))
-                .collect(),
+            None => self.ranges.range_holders(),
             Some(places) if places.is_empty() => BTreeSet::from([ShardId::HOME]),
             // Place-scoped: a place several shards own is read at each of them (SHARD-v2 R57 §3).
             Some(places) => places.iter().flat_map(|&place| self.ranges.owner_shards(place)).collect(),
@@ -42,7 +41,7 @@ impl<'a> Placement<'a> {
             None => Place::Home,
         };
         // The coordinator is the owner of the anchor's first cell (SHARD-v2 R57 §3).
-        let shard = self.ranges.owner(place.anchor_cell()).shard;
+        let shard = self.ranges.owner_shard(place.anchor_cell());
         let anchor = if shard == ShardId::HOME { Place::Home } else { place };
         Some(WriteRoute { shard, anchor })
     }

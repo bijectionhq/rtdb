@@ -1471,7 +1471,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_closed_anchor_reads_its_historical_partition_at_the_captured_mark() {
-        use crate::history::{PlaceOwner, PlacedRange, ShardPlacement, UnitAnchor};
+        use crate::history::{PlaceOwner, PlacedDecide, UnitAnchor, test_head::TestRouting};
         use rtdb_format::log_record::shard::{PlaceRange, ShardId};
         use rtdb_value::unit_digest::{UnitAnchorKey, UnitDigest};
 
@@ -1482,11 +1482,9 @@ mod tests {
         let ledger = EraseLedger::new(Arc::clone(&units), units.as_ref().clone(), "test".into(), issuer, Some(marks.clone()));
         let key = UnitAnchorKey::from_parts(12, UnitDigest([3; 32]));
         let places = [PlaceRange::of_cells(10, 30)];
-        let before = ShardPlacement::default().with_transfer(&places, ShardId(1), 1, None, 5).unwrap();
-        let trail = before.with_transfer(&places, ShardId::HOME, 0, None, 11).unwrap();
+        let before = TestRouting::default().transfer(&places, ShardId(1), 1, 5);
+        let trail = before.transfer(&places, ShardId::HOME, 0, 11);
         let row = UnitAnchor { closed: Some(9), ..Default::default() };
-        let giver = before.with_anchors(BTreeMap::from([(key, row)]));
-        let receiver = trail.with_carried_scopes(&giver.moved_scopes(&[PlacedRange::of_cells(10, 30)]));
 
         ledger.write_with_confirmed_kept_totals(sealing.as_ref(), OwedEntry {
             position: 9, t_e: Timestamp(60), erase_by: Timestamp(95), erased: &[], versions: &[],
@@ -1513,12 +1511,12 @@ mod tests {
         raw.remove(&object).await;
         let moved = |owner: PlaceOwner, anchor, at| {
             assert_eq!((owner.shard, owner.epoch, anchor, at), (ShardId::HOME, None, key, 11));
-            std::future::ready(Ok(receiver.unit_scopes().anchor(&anchor).and_then(|row| row.closed)))
+            std::future::ready(Ok(row.closed))
         };
         assert!(ledger.scoped_unit_closed(&captured(9), &trail, 11, key, moved).await.unwrap());
         assert!(reader.closes_any(issuer, &BTreeSet::from([[4; 32]]), SUBJECT_BYTES).await.unwrap());
         assert!(!reader.closes_any(issuer, &BTreeSet::from([[5; 32]]), SUBJECT_BYTES).await.unwrap());
-        assert_eq!(trail.unit_anchor_owner_at(key, 11).unwrap().shard, ShardId::HOME);
+        assert_eq!(trail.anchor_owner_at(key, 11).unwrap().shard, ShardId::HOME);
 
         let selected = pages.for_publisher(1).keys(&units, standing.scoped_partitions[&1]).await.unwrap().pop().unwrap();
         raw.remove(&selected).await;

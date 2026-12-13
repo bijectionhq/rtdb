@@ -35,7 +35,8 @@
 use crate::write::placement::PlacementFold;
 use std::collections::BTreeMap;
 
-use rtdb_fold_persisted::{history::ShardPlacement, sections::RowAddresses};
+use crate::shard_placement::ShardPlacement;
+use rtdb_fold_persisted::{sections::RowAddresses};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{coord::Version, error::Result, id::TableRef, labels::ReaderScope};
 

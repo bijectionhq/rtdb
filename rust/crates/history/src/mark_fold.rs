@@ -320,8 +320,6 @@ impl FoldLeaf for OwnerRow {
 }
 
 /// Domain and width of committed owner-segment leaves.
-pub const OWNER_SEGMENT_DOMAIN: &[u8] = b"rtdb/mark-fold/segment/v1\0";
-pub const OWNER_SEGMENT_BYTES: usize = 68;
 
 /// One cell range of the canonical placement tiling (R79 §3.3): the cells `[start, end)`, `end` `None` reaching `2^64`,
 /// owned by `shard` (home's cells are explicit leaves of shard 0). The leaves of one trail step tile `[0, 2^64)` in order.

@@ -21,6 +21,7 @@
 //! version and the ordinal (§3 step 4, §11 F3), and the database is the logical one, home's. A shard's frame therefore
 //! opens wherever it lies, in its own log or copied into another's `Adopted`.
 
+use crate::HeadPlacement as _;
 use rtdb_unit_store::{reclaim_ledger::{CollectionRecords, segment_collection_frontier}, seal_archive::Archive, unit_store::UnitStore};
 use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 
@@ -220,7 +221,7 @@ impl LogShardDatabases {
                 return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH,
                     "The registered owner's catalog and checkpoint have different frontiers"));
             }
-            let head = home.clone().with_catalog(Arc::new(catalog)).flushed_image()?.ok_or_else(missing)?;
+            let head = home.clone().with_catalog(Arc::new(catalog)).flushed_image(&crate::PlacedHead)?.ok_or_else(missing)?;
             return Ok((head, checkpoint.through, frontier));
         }
         Err(missing())

@@ -60,7 +60,7 @@ mod tests {
     use rtdb_value::{coord::{Cut, TimedCut, Version}, schema::Framed, timestamp::Timestamp};
 
     use super::*;
-    use crate::{catalog::{publish::ForkEdge, roots::host_inventory}, history::{DbHead, restore::Restore}, meta::HeadLimits};
+    use crate::{catalog::{publish::ForkEdge, roots::base_inventory}, history::{DbHead, restore::Restore}, meta::HeadLimits};
 
     #[test]
     fn generation_floors_survive_checkpoint_restore_and_capped_fork() -> Result<()> {
@@ -68,7 +68,7 @@ mod tests {
         let child = [2; 16];
         let protection = [7; 32];
         let cut = |position, time| TimedCut { basis: Cut::new(parent, position), system_time: Timestamp(time) };
-        let inventory = host_inventory();
+        let inventory = base_inventory();
         let mut raised = GenerationFloors::default();
         raised.raise(protection, GenerationFloor::AtLeast(8));
         raised.raise([8; 32], GenerationFloor::Exhausted);

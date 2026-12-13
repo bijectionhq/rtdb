@@ -1,10 +1,11 @@
 //! First-open Xact cutover decision over authenticated retained sections and Home debt.
 
+use crate::HeadPlacement as _;
 use crate::write::placement::PlacementFold;
 use std::{collections::{BTreeMap, BTreeSet}, future::Future};
 
 use logkeeper_contract::Lsn;
-use rtdb_fold_persisted::history::ShardPlacement;
+use crate::shard_placement::ShardPlacement;
 use rtdb_shard_proof::{XactCutoverScan, scan_xact_cutover};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_shard_proof::record::{PlacedRecord as Record, LastGrant, ShardRecord};
@@ -765,7 +766,7 @@ mod tests {
 
     #[test]
     fn cutover_legacy_checkpoint_cannot_distinguish_owed_and_plain_grants() {
-        use rtdb_fold_persisted::history::ShardPlacement;
+        use crate::shard_placement::ShardPlacement;
         use rtdb_format::log_record::shard::PlaceRange;
 
         let owner = ShardId(1);

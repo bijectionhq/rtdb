@@ -19,7 +19,7 @@
 //! cut a birth can take, and is disposed of as before.
 
 use crate::write::placement::PlacementFold;
-use rtdb_fold_persisted::history::MergedStream;
+use crate::shard_placement::MergedStream;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::coord::Version;
 
@@ -48,7 +48,7 @@ pub(crate) fn giver_batch_times_needed(
 /// carry is made only at a `Place`, so no other version holds one; `line_after` is monotone in its version, so the newest settled
 /// `Place` is the one whose `v⁺` is settled. `None` where none settled since `after`, or the trail is trimmed past them.
 pub(crate) fn foldable_through(
-    placement: &rtdb_fold_persisted::history::ShardPlacement, after: Version, settled: Version, line_after: impl Fn(Version) -> Option<Version>,
+    placement: &crate::shard_placement::ShardPlacement, after: Version, settled: Version, line_after: impl Fn(Version) -> Option<Version>,
 ) -> Option<Version> {
     placement.changes(after.0, settled.0).into_iter().rev()
         .map(|change| Version(change.version))
@@ -61,7 +61,7 @@ mod tests {
 
     /// A giver merged at `v_m` = 20, its `Stream{-> nil}` at 25 (guessed fixture: built through the placement fold).
     fn merged(ended: bool) -> MergedStream {
-        let mut placement = rtdb_fold_persisted::history::ShardPlacement::default();
+        let mut placement = crate::shard_placement::ShardPlacement::default();
         placement = placement.fold_record(&rtdb_shard_proof::record::ShardRecord::Stream {
             shard: ShardId(1), database: uuid::Uuid::from_bytes([7; 16]),
         }, 5).unwrap();
@@ -113,7 +113,7 @@ mod tests {
     /// `v` alone it reached, and never again through one already logged.
     #[test]
     fn the_carries_fold_through_the_newest_place_settled_on_v_plus() {
-        let mut placement = rtdb_fold_persisted::history::ShardPlacement::default();
+        let mut placement = crate::shard_placement::ShardPlacement::default();
         placement = placement.fold_record(&place(ShardId(1), 1), 10).unwrap();
         placement = placement.fold_record(&place(ShardId::HOME, 0), 20).unwrap();
         // v⁺ of each Place is three versions above it.

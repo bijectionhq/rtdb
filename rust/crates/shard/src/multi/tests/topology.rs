@@ -1,4 +1,5 @@
 use crate::write::placement::HeadFold;
+use crate::HeadPlacement as _;
 use std::sync::Mutex;
 
 use rtdb_value::{coord::{Lsn as RootLsn, SpaceId}, object::ObjectRef};
@@ -458,10 +459,10 @@ async fn placed_fork_deadlines_use_the_pinned_placement_version() -> Result<()> 
     let owner = head(shard, DbHead::genesis(*parent.as_bytes()).advance(cut(42))?);
     let owner_through = RootLsn(3);
     let frontier = Version(42);
-    let (root, _) = write_root(&owner.image()?.with_frontier(frontier, owner_through), owner.catalog(), owner_through, &database.store).await?;
+    let (root, _) = write_root(&crate::PlacedHead::checkpoint_catalog(owner.catalog(), &owner.meta)?.with_frontier(frontier, owner_through), owner.catalog(), owner_through, &database.store).await?;
     let catalog = home.catalog().with_shard_roots(vec![ShardRoot { shard, places: places.clone(), root, frontier, through: owner_through }])?;
     let home = home.with_catalog(Arc::new(catalog));
-    let (pinned, _) = write_root(&home.image()?.with_frontier(Version(44), at), home.catalog(), at, &database.store).await?;
+    let (pinned, _) = write_root(&crate::PlacedHead::checkpoint_catalog(home.catalog(), &home.meta)?.with_frontier(Version(44), at), home.catalog(), at, &database.store).await?;
 
     let latest = parent_meta.fold_shard_record(&place(ShardId::HOME, places), 60)?;
     let home = home.with_meta(Arc::new(latest));
@@ -507,13 +508,13 @@ async fn birth_root_listed_fork_caps_at_the_owner_version_even_when_home_lsn_is_
         .fold_control(&window, 3)?
         .advance(cut(4, 200))?);
     let owner = head(shard, DbHead::genesis(*parent.as_bytes()).advance(cut(frontier.0, 350))?);
-    let image = owner.image()?.with_frontier(frontier, owner_through);
+    let image = crate::PlacedHead::checkpoint_catalog(owner.catalog(), &owner.meta)?.with_frontier(frontier, owner_through);
     let (root, _) = write_root(&image, owner.catalog(), owner_through, &database.store).await?;
     let catalog = home.catalog().with_shard_roots(vec![ShardRoot { shard, places, root, frontier, through: owner_through }])?;
     let home = home.with_catalog(Arc::new(catalog));
     let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&database.store), 1 << 20, rtdb_effects::system::monotonic()));
 
-    let (home_root, _) = write_root(&home.image()?.with_frontier(Version(4), at), home.catalog(), at, &database.store).await?;
+    let (home_root, _) = write_root(&crate::PlacedHead::checkpoint_catalog(home.catalog(), &home.meta)?.with_frontier(Version(4), at), home.catalog(), at, &database.store).await?;
     let registered = fixture_registration(&database.store, parent, at.0, home_root.digest).await;
     let birth = crate::multi::fork::compose_listed(&home, child, ForkFrom::Head, registered, &buffers, HeadLimits::default()).await?;
     assert_eq!(birth.cut, owner.cut());
@@ -548,12 +549,12 @@ async fn restore_fork_and_dprime_install_home_prefix_anchors_at_home() {
         .advance(cut(2)).unwrap();
     let home = HeadState::empty(database_id(parent), meta, &database.store, PageCache::new(MemoryBudget::new(1 << 20)),
         rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys());
-    let (_, parent_image) = write_root(&home.image().unwrap(), home.catalog(), Lsn(2), &database.store).await.unwrap();
+    let (_, parent_image) = write_root(&crate::PlacedHead::checkpoint_catalog(home.catalog(), &home.meta).unwrap(), home.catalog(), Lsn(2), &database.store).await.unwrap();
     let home = home.with_catalog(Arc::new(parent_image));
     let assert_home = |head: &HeadState, version: Version| {
-        let image = head.image().unwrap();
+        let image = crate::PlacedHead::checkpoint_catalog(head.catalog(), &head.meta).unwrap();
         assert!(image.anchor_table().rows().contains_key(&unit));
-        let opened = image.head_image().unwrap().unwrap();
+        let opened = crate::PlacedHead::open_catalog(&image).unwrap().unwrap();
         assert!(opened.shard_placement().unit_scopes().anchor(&unit).is_some());
         assert_eq!(opened.shard_placement().unit_anchor_owner_at(unit, version.0).unwrap().shard, ShardId::HOME);
     };
@@ -561,7 +562,7 @@ async fn restore_fork_and_dprime_install_home_prefix_anchors_at_home() {
         position: 1, cap: cut(1).system_time, at: 3, through: 2, root: [7; 32], kept: None, scope_change: None, previous_marker: None,
     }).unwrap();
     assert_home(&restored, Version(3));
-    let (root, _) = write_root(&restored.image().unwrap(), home.catalog(), Lsn(3), &database.store).await.unwrap();
+    let (root, _) = write_root(&crate::PlacedHead::checkpoint_catalog(restored.catalog(), &restored.meta).unwrap(), home.catalog(), Lsn(3), &database.store).await.unwrap();
     let keys = restored.snapshot().lineage_keys().object_names().clone();
     let installed = BoundedCatalog::install(root, Arc::clone(&database.store), keys, PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
     assert!(installed.anchor_table().rows().contains_key(&unit));
@@ -581,7 +582,7 @@ async fn restore_fork_and_dprime_install_home_prefix_anchors_at_home() {
         point, uuid::Uuid::from_bytes([10; 16]), HeadLimits::default()).await.unwrap();
     for child in [fork, successor] {
         assert_home(&child, Version(2));
-        let (root, _) = write_root(&child.image().unwrap(), child.catalog(), Lsn(2), &database.store).await.unwrap();
+        let (root, _) = write_root(&crate::PlacedHead::checkpoint_catalog(child.catalog(), &child.meta).unwrap(), child.catalog(), Lsn(2), &database.store).await.unwrap();
         let keys = child.snapshot().lineage_keys().object_names().clone();
         let installed = BoundedCatalog::install(root, Arc::clone(&database.store), keys, PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
         assert!(installed.anchor_table().rows().contains_key(&unit));
@@ -623,7 +624,7 @@ async fn a_birth_lists_every_p_star_owner_and_refuses_one_whose_root_falls_short
     async fn home_listing(database: &Database, home: &HeadState, roots: Vec<ShardRoot>, at: RootLsn) -> RegisteredHomeRoot {
         use rtdb_fold_persisted::catalog::{database_id, roots::write_root};
         let parent = uuid::Uuid::from_bytes([1; 16]);
-        let catalog = home.image().unwrap().with_catalog_id(database_id(parent)).with_shard_roots(roots).unwrap();
+        let catalog = crate::PlacedHead::checkpoint_catalog(home.catalog(), &home.meta).unwrap().with_catalog_id(database_id(parent)).with_shard_roots(roots).unwrap();
         let (root, _) = write_root(&catalog, &catalog, at, &database.store).await.unwrap();
         let registered = fixture_registration(&database.store, parent, at.0, root.digest).await;
         RegisteredHomeRoot::open(&catalog, registered).await.unwrap()
@@ -900,7 +901,7 @@ async fn an_own_merge_crashed_between_its_place_and_its_adopted_rolls_forward_wh
     assert!(database.home.placement().merged_stream(shard_database(ShardId(1))).is_some_and(|merged| merged.ended().is_some()),
         "the placement records the finished merge that retired it");
     let placement = database.home.placement();
-    let reopened = rtdb_fold_persisted::history::ShardPlacement::decode_placement(&placement.encode_placement().unwrap()).unwrap();
+    let reopened = crate::shard_placement::ShardPlacement::decode_placement(&placement.encode_placement().unwrap()).unwrap();
     assert_eq!(reopened.changes(0, reopened.version()), placement.changes(0, placement.version()));
     assert_eq!(crate::merged_at(&reopened, ShardId(1)), Some(handoff.place));
 }

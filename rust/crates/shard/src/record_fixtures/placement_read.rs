@@ -1,4 +1,5 @@
-use rtdb_fold_persisted::{history::ShardPlacement, read::partition_share::PartitionShare};
+use crate::shard_placement::ShardPlacement;
+use rtdb_fold_persisted::{read::partition_share::PartitionShare};
 use rtdb_format::log_record::shard::{PlaceRange, ShardId};
 use rtdb_value::id::Iid;
 

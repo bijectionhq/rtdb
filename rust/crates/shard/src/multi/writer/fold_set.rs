@@ -23,6 +23,7 @@
 //! a Publish installs (R37). Nothing here runs at N = 1, where no shard writer runs, nor in a database never placed, which is not scoped
 //! to the scoped erase, whose erases by unit are gating globals every shard folds before it decides above them (A13).
 
+use crate::HeadPlacement as _;
 use std::sync::Arc;
 
 use rtdb_fold_core::erasure::LineageErasures;

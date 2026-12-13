@@ -14,7 +14,7 @@
 //! collide on a prefix share the cell space, while their aggregates stay keyed by place name.
 
 use crate::write::placement::PlacementFold;
-use rtdb_fold_persisted::history::ShardPlacement;
+use crate::shard_placement::ShardPlacement;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{cell::{CellRange, Tiling}, coord::Version, error::{Anomaly, Result}};
 

@@ -17,6 +17,7 @@
 //! head (the part is held or it is not). An edit that no longer applies, because the root moved, is acknowledged by the seat as
 //! settled without being appended; the verb reads the owner's head again and refuses retryably if its edit is not there.
 
+use crate::HeadPlacement as _;
 use std::{collections::BTreeMap, sync::Mutex, time::Duration};
 
 use rtdb_fold_persisted::history::StagingRootEdit;

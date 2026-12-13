@@ -4,7 +4,7 @@
       "paths": [
         "rust/crates/erasure/src/passes/erasure/plan.rs"
       ],
-      "note": "R60 RE5(b); SHARD-v2 \u00a71 keeps catalog versions distinct from the LSN used for coverage.",
+      "note": "R60 RE5(b); SHARD-v2 §1 keeps catalog versions distinct from the LSN used for coverage.",
       "require": {
         "re-purge carries the inherited catalog's explicit physical position": "pub\\(super\\) fn inherited\\(inherited: &crate::repurge::InheritedRoot,[\\s\\S]*?through: inherited\\.root_lsn, chain,"
       }
@@ -28,10 +28,10 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/roots.rs"
+        "rust/crates/shard/src/head_extension.rs"
       ],
       "require": {
-        "the purge families are admitted only where a placed owner writes them, never by an open (R60 RE5(a), §8)": "inventory\\.add_lazy::<crate::history::PurgeLogged>\\(\\)\\?;\\s*inventory\\.add_lazy::<crate::history::PurgeFrontiers>\\(\\)"
+        "the purge families are admitted only where a placed owner writes them, never by an open (R60 RE5(a), §8)": "inventory\\.add_lazy::<PurgeLogged>\\(\\)\\?;\\s*inventory\\.add_lazy::<PurgeFrontiers>\\(\\)"
       }
     },
     {

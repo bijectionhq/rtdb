@@ -7,6 +7,7 @@
 //! part's place named in shard 2's quarter, a seat that is a writer over the loopback's own-log port with the in-process registry
 //! as its peers, and `Resending` over `LossyHome` as the seam (as `remote_topology` has it).
 
+use crate::HeadPlacement as _;
 use std::collections::BTreeMap;
 
 use rtdb_fold_persisted::history::{StagingRoot, StagingRootEdit};

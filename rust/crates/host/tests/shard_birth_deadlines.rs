@@ -17,7 +17,7 @@ use rtdb_shard_api::admin::{PrefixRange, ShardSplit};
 use rtdb_cell::peer::Verdict;
 use rtdb_database::DatabaseHandle;
 use rtdb_format::log_record::shard::{PlaceRange, ShardId};
-use rtdb_fold_persisted::{history::ShardPlacement, row_deadlines::{RowDeadlineIndex, RowSelector}};
+use rtdb_fold_persisted::{row_deadlines::{RowDeadlineIndex, RowSelector}};
 use rtdb_history::row_deadline::{RowAddress, RowRange, Slot};
 use rtdb_log::deadline::{RowDeadlineHead, RowDeadlineRoots};
 use rtdb_store::register::Db;
@@ -125,8 +125,8 @@ async fn a_hosted_first_split_reselects_the_placed_runtime_after_prepare() {
 
     let prepared = seat.handle().current_head().await.unwrap();
     assert!(prepared.state().meta.placed());
-    assert_eq!(prepared.shard_placement().capacity().unwrap().get(), split.shards);
-    assert_eq!(prepared.shard_placement().mark_fold_state().placed_from(), 0);
+    assert_eq!(prepared.placed_decide().prepared_width().unwrap().get(), split.shards);
+    assert_eq!(prepared.placed_decide().first_place(), None);
     drop(seat);
     first.kill().await;
     tokio::time::sleep(MEMBER_TTL + Q * 2).await;
@@ -137,13 +137,13 @@ async fn a_hosted_first_split_reselects_the_placed_runtime_after_prepare() {
     assert!(reopened.state().meta.placed());
     let reads = seat.handle().shard_reads().await.unwrap().expect("Prepare selects the placed runtime");
     assert_eq!(reads.placement.capacity().unwrap().get(), split.shards);
-    assert_eq!(reads.placement.mark_fold_state().placed_from(), 0);
+    assert_eq!(reads.placement.first_place(), 0);
 
     let finished = second.split_shards(db, split).await.unwrap();
     assert_eq!(finished["split"]["receiver"], 1);
     let reads = seat.handle().shard_reads().await.unwrap().unwrap();
     assert!(reads.readers.contains_key(&ShardId(1)));
-    assert!(reads.placement.mark_fold_state().placed_from() > 0);
+    assert!(reads.placement.first_place() > 0);
     second.kill().await;
 }
 
@@ -397,16 +397,16 @@ async fn d_prime_reads_an_unadopted_cells_deadline_from_the_givers_listing() {
     let cell_of = rtdb_tx::typed::placer::declared_cell(&home, &row.table, &row.row_key);
     let RowCell::At(cell) = cell_of else { panic!("the duty is placed") };
     use rtdb_shard::record_fixtures::{place, separate_stream};
-    let registered = separate_stream(&ShardPlacement::default(), 1, 2, ShardId(1), receiver, 16);
+    let registered = separate_stream(&rtdb_shard::record_fixtures::initial(), 1, 2, ShardId(1), receiver, 16);
     let placement = place(&registered, at.0, ShardId(1), vec![PlaceRange::Cells { start: cell.to_be_bytes(), end: cell.checked_add(1).map(u64::to_be_bytes) }], 1, None);
     assert_eq!(placement.owner_at(cell_of, at.0).unwrap().shard, ShardId(1));
     assert!(!placement.adopted(ShardId(1), at.0));
 
     let mut listed = home.catalog().shard_roots().iter().find(|root| root.shard == ShardId(1)).unwrap().clone();
-    let receiver_head = home.shard_root_head(&listed).await.unwrap();
+    let receiver_head = home.shard_root_head(&listed, &rtdb_shard::PlacedHead).await.unwrap();
     listed.frontier = Version(at.0 + 1);
     let owner = rtdb_writer::runtime::SuccessorOwner { database: receiver, root: listed, head: receiver_head };
-    let meta = std::sync::Arc::new(home.meta.with_shard_placement(placement));
+    let meta = std::sync::Arc::new(placement.view().to_head(&home.meta));
     let home = home.with_meta(meta);
     let sources = rtdb_shard::BirthDeadlineSources::of_successor(home, db.0, cut, &[owner]).await.unwrap().unwrap();
     let holder = sources.deadlines.listings.iter().find(|listing| listing.share.holds(cell_of)).unwrap();

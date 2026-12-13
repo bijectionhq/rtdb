@@ -9,9 +9,11 @@
 //!   held ([`rtdb_writer::publication::Directory::prepare_publish_across`]). The coordinator judges each edit at its owner's
 //!   state at the granted predecessor `v − 1` ([`judge_owner_settlement`]) and installs it in that owner's share of the `Xact`.
 
+use crate::HeadPlacement as _;
+use crate::shard_placement::ShardPlacement;
 use std::collections::BTreeSet;
 
-use rtdb_fold_persisted::{head::HeadState, history::{ShardPlacement, StagingRootEdit}};
+use rtdb_fold_persisted::{head::HeadState, history::{ StagingRootEdit}};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_tx::transact::OwnerSettlement;
 use rtdb_value::{error::{Anomaly, Result}, schema::Schema};

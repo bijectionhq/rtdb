@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+        "rust/crates/shard/src/shard_placement.rs"
       ],
       "require": {
         "Only prepared snapshots can acquire the checked marker": "fn fold_xact_cutover\\(&mut self, version: Version, time: Timestamp\\) -> Result<\\(\\)> \\{\\s*if !self\\.registers_units\\(\\) \\|\\| version == Version\\(0\\) \\{\\s*return Err\\(invalid_snapshot",

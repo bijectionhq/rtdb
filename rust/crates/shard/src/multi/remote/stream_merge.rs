@@ -10,6 +10,7 @@
 //! is a frame of every moved stream above the old lease. No idle shard writes anything for a follower: with no Mark at
 //! or above `v` the frontier stops below it.
 
+use crate::HeadPlacement as _;
 use std::collections::BTreeMap;
 
 use rtdb_format::log_record::shard::ShardId;

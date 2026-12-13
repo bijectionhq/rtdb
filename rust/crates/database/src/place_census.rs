@@ -79,7 +79,7 @@ pub(crate) async fn page(
     table: TableName, cut: TimedCut, resume: Option<Cursor>, limit: NonZeroUsize, hold_name: Option<String>,
     owners: Option<&ShardReads>, report: &rtdb_typed::read::ReadReport,
 ) -> Result<ObservedPage> {
-    let placed_from = head.shard_placement().mark_fold_state().placed_from();
+    let placed_from = head.placement_view().first_place();
     let placed = placed_from > 0 && cut.basis.position() >= placed_from;
     let evidence = head.owner_read_evidence();
     if placed {

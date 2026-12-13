@@ -14,8 +14,9 @@
 //! rev 2, R1). Neither takes the `Place` path, so `HOME_SLOT_HELD` never applies. At N = 1 no home runs, and nothing here is written.
 //!
 //! [`XactLedger::undo_by_cut`]: crate::multi::xacts::XactLedger
-//! [`ShardPlacement::succeed`]: rtdb_fold_persisted::history::ShardPlacement
+//! [`ShardPlacement::succeed`]: crate::shard_placement::ShardPlacement
 
+use crate::HeadPlacement as _;
 use crate::write::placement::HeadFold;
 use std::sync::Arc;
 

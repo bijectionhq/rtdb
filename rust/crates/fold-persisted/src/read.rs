@@ -368,7 +368,8 @@ mod tests {
 
         let cut = Cut { basis: Basis::new([7; 16], 1), system_time: Timestamp(100) };
         let raise = Framed::encode(&HistoryFloorRaised { position: Version(2), time: 100 })?.into_untyped();
-        let meta = DbHead::genesis([7; 16]).advance(cut)?.with_placement_transfer(&[PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: None }], ShardId(1), 1, None, 1)?.fold_control(&raise, 3)?;
+        let meta = crate::history::test_head::transfer(&DbHead::genesis([7; 16]).advance(cut)?,
+            &[PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: None }], ShardId(1), 1, 1)?.fold_control(&raise, 3)?;
         assert!(meta.check_retained_version(cut.basis.version()).is_err());
         let root = head();
         let catalog = Arc::new(root.catalog().with_floor_raised(Timestamp(100)));

@@ -1135,7 +1135,7 @@ mod tests {
         let Some(TransactionRecord::Tx(decoded)) = TransactionRecord::from_entry(&entry, &rtdb_format::log_record::AlignedRecordFacts).unwrap() else { panic!("a transaction entry") };
         assert_eq!(decoded.effects(), tx(AnchorAttempt::Known(attempt)).effects());
 
-        let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
+        let inventory = rtdb_fold_persisted::catalog::roots::base_inventory();
         let initial = DbHead::genesis([7; 16]);
         let admission = initial.admitted_schemas().lazy_admissions(&inventory).unwrap().unwrap();
         let admitted = initial.admit_schemas(admission, &inventory).unwrap();

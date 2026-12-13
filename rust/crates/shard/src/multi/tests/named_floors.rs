@@ -126,7 +126,7 @@ async fn a_seated_owners_compaction_and_collection_never_pass_its_named_floor() 
     let head = seated.writer.head().clone();
     assert_eq!(crate::multi::floors::named_floor::owner_horizon(&head.meta, Timestamp(i64::MAX)), Timestamp(TIME),
         "no job at the owner's catalog compacts past the hold's time");
-    let image = head.catalog().with_head_image(&head.meta).unwrap().head_image().unwrap().expect("the root records the owner's head");
+    let image = crate::PlacedHead::open_catalog(&crate::PlacedHead::checkpoint_catalog(head.catalog(), &head.meta).unwrap()).unwrap().expect("the root records the owner's head");
     assert!(image.live_pins(None).any(|(name, pin)| name == "feed" && pin.time == Timestamp(TIME)),
         "the root collection retires roots against keeps the hold");
 

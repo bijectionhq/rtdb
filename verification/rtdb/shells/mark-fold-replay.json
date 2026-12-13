@@ -2,20 +2,20 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+        "rust/crates/shard/src/shard_placement.rs"
       ],
       "require": {
-        "every replay of home's log recomputes a Mark's fold and refuses a digest it does not compute (R79 §3.1, CR6)": "next\\.mark_step\\(w,\\s+lease,\\s+last_grant,\\s+issued,\\s+home_epoch,\\s+at\\)\\?;[\\s\\S]*?let\\s+opening\\s+=\\s+next\\.mark_fold\\(w,\\s+fold_lease_v,\\s+fold_lease_t,\\s+home_epoch\\);\\s*if\\s+opening\\.digest\\(\\)\\s+!=\\s+fold\\s+\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::FOLD_MISMATCH,",
+        "every replay of home's log recomputes a Mark's fold and refuses a digest it does not compute (R79 §3.1, CR6)": "next\\.mark_step\\(w,\\s+lease,\\s+last_grant,\\s+issued,\\s+home_epoch,\\s+at\\)\\?;[\\s\\S]*?let\\s+opening\\s+=\\s+next\\.mark_fold\\(w,\\s+fold_lease_v,\\s+fold_lease_t,\\s+home_epoch\\);\\s*if\\s+opening\\.digest\\(\\)\\s+!=\\s+fold\\s+\\{\\s*return\\s+Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::FOLD_MISMATCH,",
         "a merge fences the giver it empties at its final version (R79 §3.1)": "if\\s+emptied\\s+\\{\\s*self\\.merge_fence\\(\\*giver,\\s+at\\);\\s*\\}",
         "roster-changing records are trail leaves (R79 §3.1)": "next\\.push_trail\\(rtdb_history::mark_fold::TrailKind::Place,\\s+at\\);[\\s\\S]*?next\\.push_trail\\(rtdb_history::mark_fold::TrailKind::Stream,\\s+at\\);[\\s\\S]*?next\\.push_trail\\(rtdb_history::mark_fold::TrailKind::ShardLossDeclared,\\s+at\\);[\\s\\S]*?next\\.push_trail\\(rtdb_history::mark_fold::TrailKind::ShardSuccession,\\s+at\\);"
       }
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/shard_placement/mark_fold.rs"
+        "rust/crates/shard/src/shard_placement/mark_fold.rs"
       ],
       "require": {
-        "a zombie home's Mark under an older home epoch is refused; a new epoch closes the open tenure at its lease (R79 §3.1, V9′, CR4)": "Some\\(open\\)\\s+if\\s+open\\.home_epoch\\s+==\\s+home_epoch\\s+=>\\s+Ok\\(\\(\\)\\),\\s*Some\\(open\\)\\s+if\\s+open\\.home_epoch\\s+>\\s+home_epoch\\s+=>\\s+Err\\(Anomaly::from_code\\(crate::errors::FOLD_MISMATCH,[\\s\\S]*?open\\.lease_v_at_end\\s+=\\s+Some\\(lease_before\\);",
+        "a zombie home's Mark under an older home epoch is refused; a new epoch closes the open tenure at its lease (R79 §3.1, V9′, CR4)": "Some\\(open\\)\\s+if\\s+open\\.home_epoch\\s+==\\s+home_epoch\\s+=>\\s+Ok\\(\\(\\)\\),\\s*Some\\(open\\)\\s+if\\s+open\\.home_epoch\\s+>\\s+home_epoch\\s+=>\\s+Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::FOLD_MISMATCH,[\\s\\S]*?open\\.lease_v_at_end\\s+=\\s+Some\\(lease_before\\);",
         "the placement leaves tile every cell, home's explicit (R79 §3.3)": "if\\s+u128::from\\(start\\)\\s+>\\s+reached\\s+\\{\\s*leaves\\.push\\(leaf\\(reached,\\s+u128::from\\(start\\),\\s+ShardId::HOME\\.0\\)\\);[\\s\\S]*?if\\s+reached\\s+<\\s+TOP\\s+\\{\\s*leaves\\.push\\(leaf\\(reached,\\s+TOP,\\s+ShardId::HOME\\.0\\)\\);"
       }
     },
@@ -45,7 +45,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+        "rust/crates/shard/src/shard_placement.rs"
       ],
       "require": {
         "home composes a Mark's fold over the same step a replay folds (R79 §3.1, CR6)": "pub\\s+fn\\s+compose_control_mark_fold\\([\\s\\S]*?next\\.control_tenure\\(home_epoch,\\s+tenure_from\\)\\?;[\\s\\S]*?next\\.mark_grants\\(w,\\s+last_grant\\);[\\s\\S]*?Ok\\(next\\.mark_fold\\(w,\\s+lease_v,\\s+lease_t,\\s+home_epoch\\)\\.digest\\(\\)\\)"

@@ -26,7 +26,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/shard_placement/mark_fold.rs"
+        "rust/crates/shard/src/shard_placement/mark_fold.rs"
       ],
       "require": {
         "the retained trail proof opens the same tiling, tables, and owner rows as the durable trail (R79 §3.1, CR6)": "placement: opening\\.placement_tree\\.tree_root\\(\\), tables: self\\.mark_fold\\.table_root,\\s*owners: opening\\.owners\\.tree\\.tree_root\\(\\)[\\s\\S]*?Arc::make_mut\\(&mut self\\.mark_fold\\.openings\\)\\.insert\\(index, Arc::new\\(opening\\)\\);"

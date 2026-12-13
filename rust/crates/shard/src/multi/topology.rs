@@ -17,10 +17,11 @@
 pub(crate) mod handoff;
 pub(crate) mod park;
 
+use crate::shard_placement::ShardPlacement;
 use std::sync::Arc;
 
 use rtdb_format::log_record::shard::{PlaceRange, ShardId};
-use rtdb_fold_persisted::history::{PlacedRange, ShardPlacement};
+use rtdb_fold_persisted::history::{PlacedRange};
 use rtdb_history::frame_header::FrameStream;
 use rtdb_tx::transact::TransactState;
 use rtdb_value::{error::{Anomaly, Result}, coord::Version};

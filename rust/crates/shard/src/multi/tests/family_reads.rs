@@ -2,6 +2,7 @@
 //! serves is admitted under it ([`ShardReads::admit_family`], [`crate::admit_owner`]), whichever owner holds the erased row and
 //! whatever path reads it, without any member resolving the erase. The fixtures are guesses and unrun.
 
+use crate::HeadPlacement as _;
 use std::collections::BTreeSet;
 
 use rtdb_fold_persisted::head::HeadState;

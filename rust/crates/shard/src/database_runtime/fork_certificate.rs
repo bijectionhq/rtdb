@@ -1,5 +1,7 @@
 //! Opens the placed evidence carried by a registered fork birth.
 
+use crate::HeadPlacement as _;
+
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_history::evidence::PlacedEvidence;
 use rtdb_value::error::Result;

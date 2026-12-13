@@ -133,7 +133,7 @@ impl ErasureStorage {
     pub(crate) fn head_codec(&self) -> &'static dyn HeadExtension { self.head_codec }
 
     pub(crate) fn open_head(&self, catalog: &BoundedCatalog) -> Result<Option<DbHead>> {
-        catalog.head_image_with(Some(self.head_codec), &self.head_codec.inventory()?)
+        catalog.head_image_with(self.head_codec, &self.head_codec.inventory()?)
     }
 
     pub(crate) fn frame_facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts {

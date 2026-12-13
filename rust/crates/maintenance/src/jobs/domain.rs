@@ -94,11 +94,11 @@ impl SectionPlan {
 /// The database whose removal standing the files of `catalog`, which `root` of `db_id` names, are judged under (SHARD-v2 §5.1 K11,
 /// X20): `db_id` for home's root, and for a shard's own root the database its stream lives in as the root's placement names it,
 /// home's where the shard's stream is still home's.
-fn standing_database(db_id: Uuid, root: JobRoot, catalog: &BoundedCatalog) -> Result<Uuid> {
+fn standing_database(db_id: Uuid, root: JobRoot, catalog: &BoundedCatalog, codec: &dyn rtdb_fold_persisted::HeadExtension) -> Result<Uuid> {
     if root.owner.is_none() {
         return Ok(db_id);
     }
-    let stream = catalog.head_image()?.and_then(|meta| meta.placed_decide().stream_database(root.owner()));
+    let stream = catalog.head_image_with(codec, &codec.inventory()?)?.and_then(|meta| meta.placed_decide().stream_database(root.owner()));
     Ok(stream.unwrap_or(db_id))
 }
 
@@ -112,6 +112,7 @@ pub async fn lineage_chain(store: &UnitStore, db_id: Uuid, ancestors: Vec<Uuid>)
 /// Passive: one storage domain's job planning and building, over the domain's units read as stored.
 pub struct DomainJobs {
     domain: StorageDomain,
+    head_codec: &'static dyn rtdb_fold_persisted::HeadExtension,
     units: UnitStore,
     store: Arc<UnitStore>,
     page_cache: Arc<PageCache>,
@@ -212,6 +213,15 @@ impl DerivedPublisher for Planned<'_> {
 }
 
 impl DomainJobs {
+    pub fn with_head_codec(mut self, codec: &'static dyn rtdb_fold_persisted::HeadExtension) -> Self {
+        self.head_codec = codec;
+        self
+    }
+
+    fn open_head(&self, catalog: &BoundedCatalog) -> Result<Option<rtdb_fold_persisted::history::DbHead>> {
+        catalog.head_image_with(self.head_codec, &self.head_codec.inventory()?)
+    }
+
     /// These jobs under the erasure `policy` of the deployment (its legal bound, rewrite bound, window and throughput are stated
     /// settings, never constants), planning the physical removal of closed units for the writers of its databases: once per
     /// window of `policy` it reads each file's Bloom filter, rewrites the files that truly hold a closed unit ahead of every
@@ -245,7 +255,7 @@ impl DomainJobs {
         match BoundedCatalog::install(ObjectRef { name, digest: root.digest }, Arc::clone(&self.store), names, Arc::clone(&self.page_cache)).await {
             Ok(catalog) => {
                 let (store, units) = (Arc::clone(&self.store), self.units.clone());
-                let successors = match catalog.head_image()? {
+                let successors = match self.open_head(&catalog)? {
                     Some(meta) => self.successors.followed_successors(store, units, db_id).of(&meta),
                     None => self.successors.successors_through(store, units, db_id, &[]),
                 };
@@ -278,7 +288,7 @@ impl DomainJobs {
         &self, db_id: Uuid, root: JobRoot, catalog: &BoundedCatalog, erased: &LineageErasures, evaluate: bool,
     ) -> Result<(UnitHits, bool)> {
         let Some((registry, time)) = &self.removal.standing else { return Ok((UnitHits::none(), false)) };
-        let database = standing_database(db_id, root, catalog)?;
+        let database = standing_database(db_id, root, catalog, self.head_codec)?;
         let behind = registry.of(database);
         let witnessed = time.witnessed_lower(database).await;
         let hits = self.removal.purge.scan(catalog, erased, &self.store, &self.memory, witnessed).await?;
@@ -305,14 +315,14 @@ impl DomainJobs {
             self.store.as_ref(), self.domain.as_str(), &chain, &ledger, self.erase_ledger_bytes,
         ).await?);
         let (hits, exclusive) = self.removal_standing(db_id, root, &catalog, &erased, evaluate).await?;
-        Ok(available_jobs_purging(&catalog, Some(erased), root.compaction_horizon(), &hits, exclusive).await?.iter().filter(|job| includes(job))
+        Ok(available_jobs_purging(&catalog, self.head_codec, Some(erased), root.compaction_horizon(), &hits, exclusive).await?.iter().filter(|job| includes(job))
             .map(|job| JobRequest::compaction(*db_id.as_bytes(), root, ledger.clone(), job)).collect())
     }
 
     /// `db_id` and every database whose erase reaches it, from the ancestors `catalog`'s fold records and the declared
     /// losses: each ancestor's ledger is read whole, its entries after the fork included, since they still cover `db_id`.
     async fn catalog_chain(&self, db_id: Uuid, catalog: &BoundedCatalog) -> Result<Vec<Uuid>> {
-        let ancestors = catalog.head_image()?.map(|meta| meta.ancestors().iter()
+        let ancestors = self.open_head(catalog)?.map(|meta| meta.ancestors().iter()
             .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect()).unwrap_or_default();
         lineage_chain(self.store.as_ref(), db_id, ancestors).await
     }
@@ -320,7 +330,7 @@ impl DomainJobs {
     /// The fork family `root` of `db_id` belongs to, or `None` once collection has removed the root.
     async fn root_lineage(&self, db_id: Uuid, root: JobRoot) -> Result<Option<LineageId>> {
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(None); };
-        let meta = catalog.head_image()?
+        let meta = self.open_head(&catalog)?
             .ok_or_else(|| Anomaly::from_code(crate::errors::ROOT_META, "The job's root records no fold metadata"))?;
         Ok(Some(meta.lineage_id()))
     }
@@ -329,7 +339,7 @@ impl DomainJobs {
     pub async fn root_partition(&self, db_id: Uuid, root: JobRoot, tables: Option<&[TableRef]>) -> Result<Option<Arc<PartitionValue>>> {
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(None); };
         let erased = self.chain_erasures_now(db_id, &catalog).await?;
-        partition_of(&catalog, root.frontier(), tables, self.lineage_keys(db_id).await?, erased).await.map(Some)
+        partition_of(&catalog, self.head_codec, root.frontier(), tables, self.lineage_keys(db_id).await?, erased).await.map(Some)
     }
 
     /// Every erase of `db_id`'s lineage chain as the ledgers stand now: what a job's reads of `catalog` filter by.
@@ -351,7 +361,7 @@ impl DomainJobs {
             self.store.as_ref(), self.domain.as_str(), &chain, ledger, self.erase_ledger_bytes,
         ).await?);
         let hits = self.removal.purge.scan(&catalog, &erased, &self.store, &self.memory, None).await?;
-        let Some(job) = offered_compaction(&catalog, Some(erased), table, output, root.compaction_horizon(), &hits).await? else { return Ok(None); };
+        let Some(job) = offered_compaction(&catalog, self.head_codec, Some(erased), table, output, root.compaction_horizon(), &hits).await? else { return Ok(None); };
         let Some(value) = self.root_partition(db_id, root, Some(std::slice::from_ref(table))).await? else { return Ok(None); };
         let head = self.root_head(db_id, &catalog).await?.make_resident(std::slice::from_ref(table)).await?;
         let storage = self.section_storage();
@@ -372,7 +382,7 @@ impl DomainJobs {
     /// The head `catalog`'s root holds for `db_id`, under its chain's erasures as they stand now.
     async fn root_head(&self, db_id: Uuid, catalog: &BoundedCatalog) -> Result<HeadState> {
         let erased = self.chain_erasures_now(db_id, catalog).await?;
-        head_of(catalog, Some(&[]), self.lineage_keys(db_id).await?, erased).await
+        head_of(catalog, self.head_codec, Some(&[]), self.lineage_keys(db_id).await?, erased).await
     }
 
     /// A buffer pool over the domain's units for one section job's reads.
@@ -497,10 +507,10 @@ impl DomainJobs {
 /// table where `None`. The partition's flushed transaction is named by that version (engine audit A22), never by the
 /// root's log position.
 async fn partition_of(
-    catalog: &BoundedCatalog, frontier: u64, tables: Option<&[TableRef]>, lineage_keys: LineageKeys,
+    catalog: &BoundedCatalog, codec: &dyn rtdb_fold_persisted::HeadExtension, frontier: u64, tables: Option<&[TableRef]>, lineage_keys: LineageKeys,
     erased: Arc<LineageErasures>,
 ) -> Result<Arc<PartitionValue>> {
-    let head = head_of(catalog, tables, lineage_keys, erased).await?;
+    let head = head_of(catalog, codec, tables, lineage_keys, erased).await?;
     let flushed = TransactionKey {
         tx_id: TxId(i64::try_from(frontier).map_err(|_| Anomaly::from_code(crate::errors::ROOT, "The root's frontier overflows"))?),
         system_time: head.cut().system_time,
@@ -510,9 +520,9 @@ async fn partition_of(
 
 /// The head `catalog`'s root holds, with `tables` resident, or every table where `None`, under the lineage's erasures.
 async fn head_of(
-    catalog: &BoundedCatalog, tables: Option<&[TableRef]>, lineage_keys: LineageKeys, erased: Arc<LineageErasures>,
+    catalog: &BoundedCatalog, codec: &dyn rtdb_fold_persisted::HeadExtension, tables: Option<&[TableRef]>, lineage_keys: LineageKeys, erased: Arc<LineageErasures>,
 ) -> Result<HeadState> {
-    let meta = catalog.head_image()?
+    let meta = catalog.head_image_with(codec, &codec.inventory()?)?
         .ok_or_else(|| Anomaly::from_code(crate::errors::ROOT_META, "The job's root records no fold metadata"))?;
     let all;
     let tables = match tables {

@@ -7,9 +7,10 @@
 //! [`INCOMPLETE`](rtdb_writer::errors::INCOMPLETE), retryably, and the anchor samples again. No owner recounts its rows here:
 //! each partial is the one its pinned head holds.
 
+use crate::shard_placement::ShardPlacement;
 use std::collections::BTreeMap;
 
-use rtdb_fold_persisted::history::{DbHead, HistoryCorrection, ShardPlacement, TextSamplePublished};
+use rtdb_fold_persisted::history::{DbHead, HistoryCorrection, TextSamplePublished};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_index::{section::SectionKey, text::epochs::{PartitionDelta, TextLabel, sum_partials}};
 use rtdb_value::{coord::{TimedCut, Version}, error::{Anomaly, Result}, id::Place};

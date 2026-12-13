@@ -111,7 +111,9 @@ impl ShardCuts {
     /// The read of every part with those of `tables` it holds resident: a table home created after a shard split off
     /// is not in that shard's catalog, and has no rows there.
     pub async fn read(&self, tables: &[TableRef]) -> Result<DatabaseRead> {
-        let placement = self.primary().map(|part| part.head.shard_placement().clone()).unwrap_or_default();
+        let placement = Arc::clone(&self.primary().ok_or_else(|| {
+            Anomaly::from_code(rtdb_fold_persisted::errors::NO_PART, "A read across shards holds no part")
+        })?.head.fold().meta);
         let mut parts = Vec::with_capacity(self.parts.len());
         for part in &self.parts {
             parts.push((part.shard, part.head.read(part.cut, &part.held(tables)).await?));
@@ -122,7 +124,9 @@ impl ShardCuts {
     /// The read across every part admitted for its statements to open (SHARD-v1 §4, Pass J D4): `v_r` stays the
     /// version this selection fixed, each part at its own cut, the catalog answered by the primary part.
     pub fn admitted(&self) -> Result<AdmittedRead> {
-        let placement = self.primary().map(|part| part.head.shard_placement().clone()).unwrap_or_default();
+        let placement = Arc::clone(&self.primary().ok_or_else(|| {
+            Anomaly::from_code(rtdb_fold_persisted::errors::NO_PART, "A read across shards holds no part")
+        })?.head.fold().meta);
         let parts = self.parts.iter()
             .map(|part| Ok((part.shard, admit_cut(&part.head, part.cut)?)))
             .collect::<Result<Vec<_>>>()?;

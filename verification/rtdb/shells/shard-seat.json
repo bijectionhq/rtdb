@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+        "rust/crates/shard/src/shard_placement.rs"
       ],
       "require": {
         "a Place's seat is recorded by the fold of the Place, in the same record as its ranges and epoch": "next\\.place\\(&places\\.iter\\(\\)\\.map\\(PlacedRange::from\\)\\.collect::<Vec<_>>\\(\\),\\s+shard,\\s+epoch,\\s+at\\)\\?;\\s*if\\s+let\\s+Some\\(seat\\)\\s+=\\s+seat\\s+\\{\\s*next\\.seat\\(shard,\\s+seat\\)\\?;\\s*\\}",

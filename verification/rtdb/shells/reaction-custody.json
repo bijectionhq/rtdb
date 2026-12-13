@@ -110,7 +110,7 @@
         "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
-        "every custody owner of a reaction edit is home and every shard the map gives a range (SHARD-v2 R73, R57 §1)": "pub\\(crate\\) fn custody_owners\\(placement: &rtdb_fold_persisted::history::ShardPlacement\\) -> impl Iterator<Item = ShardId> \\+ '_ \\{\\s*placement\\.shards\\(\\)\\.filter\\(\\|shard\\| !placement\\.ranges_of\\(\\*shard\\)\\.is_empty\\(\\)\\)\\.chain\\(\\[ShardId::HOME\\]\\)"
+        "every custody owner of a reaction edit is home and every shard the map gives a range (SHARD-v2 R73, R57 §1)": "pub\\(crate\\) fn custody_owners\\(placement: &crate::shard_placement::ShardPlacement\\) -> impl Iterator<Item = ShardId> \\+ '_ \\{\\s*placement\\.shards\\(\\)\\.filter\\(\\|shard\\| !placement\\.ranges_of\\(\\*shard\\)\\.is_empty\\(\\)\\)\\.chain\\(\\[ShardId::HOME\\]\\)"
       }
     },
     {

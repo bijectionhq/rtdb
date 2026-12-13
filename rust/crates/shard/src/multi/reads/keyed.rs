@@ -1,6 +1,8 @@
 //! Certified receipt routing for a placed keyed Changes window (R62, R74, R79).
 
-use rtdb_fold_persisted::{head::HeadState, history::ShardPlacement, sections::KeyedRowAddress};
+use crate::HeadPlacement as _;
+use crate::shard_placement::ShardPlacement;
+use rtdb_fold_persisted::{head::HeadState, sections::KeyedRowAddress};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_history::{
     certificate::{ReadKind, Selection},

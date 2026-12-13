@@ -1,5 +1,7 @@
 //! Lifecycle decisions over authenticated shard history.
 
+use crate::HeadPlacement as _;
+use crate::shard_placement::PlacementSnapshot;
 use logkeeper_contract::{Head, Lsn, Refusal, SegmentRef};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_log::{
@@ -11,8 +13,7 @@ use rtdb_value::{coord::Version, error::{Anomaly, AnomalyCategory, Result}};
 
 /// The first Place on the published Home version line.
 pub fn placed_from(head: &rtdb_fold_persisted::history::DbHead) -> Option<Version> {
-    let first = head.shard_placement().mark_fold_state().placed_from();
-    (first != 0).then_some(Version(first))
+    head.placed_decide().first_place()
 }
 
 /// The next retained placement boundary visible to a feed at this head.
@@ -69,7 +70,7 @@ async fn fork_frame(log: &DatabaseLog, head: &Head, archive: &Archive<'_>, at: L
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_fold_persisted::{BaseHead, HeadExtension, catalog::roots::host_inventory, history::{DbHead, PlacementSnapshot, ReservationSnapshot}};
+    use rtdb_fold_persisted::{BaseHead, HeadExtension, history::{DbHead, ReservationSnapshot}};
     use rtdb_format::log_record::reservation::{ReservationEvent, ReservationRecord};
     use rtdb_format::log_record::ContinuingRecord as Record;
     use rtdb_history::{Entry, admission::SchemaAdmitted};
@@ -124,7 +125,7 @@ mod tests {
             assert!(!admitted.placed(), "{family}");
         }
         let placed = reopened.admit_schemas(
-            SchemaAdmitted::from_single(PlacementSnapshot::NAME, PlacementSnapshot::ID), &host_inventory(),
+            SchemaAdmitted::from_single(PlacementSnapshot::NAME, PlacementSnapshot::ID), &crate::PlacedHead::schemas().unwrap(),
         ).unwrap();
         assert!(placed.placed());
         assert!(placed.placed_decide().uses_aligned_effects());

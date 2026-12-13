@@ -196,13 +196,10 @@ impl RootImage {
     /// no unit (SHARD-v2 §5.1 §2): the placement snapshot carries no anchor.
     /// A head awaiting its census recount takes no snapshot, so it is refused.
     fn record_head(
-        &mut self, head: &DbHead, schema: &TableCatalog, extension: Option<(&dyn HeadExtension, &SchemaInventory)>,
+        &mut self, head: &DbHead, schema: &TableCatalog, extension: &dyn HeadExtension, inventory: &SchemaInventory,
     ) -> Result<()> {
-        let (snapshots, anchors) = match extension {
-            Some((extension, inventory)) => (extension.checkpoint(head, inventory)?, extension.checkpoint_anchors(head)?),
-            None => (head.snapshots()?, head.checkpoint_anchors()?),
-        };
-        self.record_anchors(anchors);
+        let snapshots = extension.checkpoint(head, inventory)?;
+        self.record_anchors(extension.checkpoint_anchors(head)?);
         self.record_head_snapshots(head, schema, snapshots)
     }
 
@@ -263,26 +260,15 @@ impl RootImage {
 
     /// The head the image records, with the separate census rows and anchor table installed.
     fn head(
-        &self, extension: Option<&dyn HeadExtension>, inventory: &SchemaInventory,
+        &self, extension: &dyn HeadExtension, inventory: &SchemaInventory,
     ) -> Result<Option<DbHead>> {
         let Some(snapshots) = self.head_sections()? else { return Ok(None) };
         let frontier = self.fold.frontier.unwrap_or(self.at);
-        let extension = match extension {
-            Some(extension) => {
-                let admitted = IndexHead::checkpoint_admissions(&snapshots, inventory)?;
-                Some(if crate::catalog::placed(admitted.schemas()) { extension } else { &crate::BaseHead })
-            }
-            None => None,
-        };
-        let mut head = match extension {
-            Some(extension) => extension.open(&snapshots, inventory, frontier)?,
-            None => DbHead::restore_through(&snapshots, inventory, frontier)?,
-        };
+        let admitted = IndexHead::checkpoint_admissions(&snapshots, inventory)?;
+        let extension = if crate::catalog::placed(admitted.schemas()) { extension } else { &crate::BaseHead };
+        let mut head = extension.open(&snapshots, inventory, frontier)?;
         head.census_fold_mut().install_rows(self.census.rows().clone())?;
-        match extension {
-            Some(extension) => extension.open_anchors(head, &self.anchors.table),
-            None => head.open_checkpoint_anchors(&self.anchors.table),
-        }.map(Some)
+        extension.open_anchors(head, &self.anchors.table).map(Some)
     }
 }
 
@@ -612,7 +598,7 @@ impl BoundedCatalog {
     ///
     /// **The composed merges are pruned here** (SHARD-v2 R60 P1 §3, "pruned below the oldest `Adopted` not covered by a root"):
     /// the image keeps no merge whose procedure `head`'s placement shows finished, its `Stream{giver -> nil}` folded
-    /// ([`crate::history::ShardPlacement::merge_finished`]). The image is what a root at `head`'s position names, so such a merge's
+    /// through the installed checkpoint codec. The image is what a root at `head`'s position names, so such a merge's
     /// `Adopted`, which lies below its `Stream`, lies at or below that root: a replay from the root never folds it again, and a
     /// merge repeated after the `Stream` finds the giver's stream gone and asks the catalog nothing. The fold point is
     /// deterministic: the image is a pure function of the catalog and the head at the root's position, which the writer computes
@@ -620,29 +606,26 @@ impl BoundedCatalog {
     /// that starts below the `Adopted` composes it again and drops it at the same root. A merge in flight, or finished above
     /// the root's position, is kept.
     pub fn with_head_image(&self, head: &DbHead) -> Result<Self> {
-        self.with_head_image_with(head, None)
+        self.with_head_image_with(head, &crate::BaseHead, &crate::catalog::roots::base_inventory())
     }
 
     pub fn with_head_image_with(
-        &self, head: &DbHead, extension: Option<(&dyn HeadExtension, &SchemaInventory)>,
+        &self, head: &DbHead, extension: &dyn HeadExtension, inventory: &SchemaInventory,
     ) -> Result<Self> {
         let mut next = self.clone();
         let head = head.compact_expiry_carries(next.root.fold.read_floor());
-        next.root.record_head(&head, &next.schema, extension)?;
-        next.root.merges.composed.retain(|place, _| !match extension {
-            Some((extension, _)) => extension.merge_finished(&head, *place),
-            None => head.shard_placement().merge_finished(place.0),
-        });
+        next.root.record_head(&head, &next.schema, extension, inventory)?;
+        next.root.merges.composed.retain(|place, _| !extension.merge_finished(&head, *place));
         Ok(next)
     }
 
     /// The head the installed image records, if one was recorded, restored from its register snapshots.
     pub fn head_image(&self) -> Result<Option<DbHead>> {
-        self.head_image_with(None, &crate::catalog::roots::host_inventory())
+        self.head_image_with(&crate::BaseHead, &crate::catalog::roots::base_inventory())
     }
 
     pub fn head_image_with(
-        &self, extension: Option<&dyn HeadExtension>, inventory: &SchemaInventory,
+        &self, extension: &dyn HeadExtension, inventory: &SchemaInventory,
     ) -> Result<Option<DbHead>> {
         self.root.head(extension, inventory)
     }

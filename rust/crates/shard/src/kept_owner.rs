@@ -5,11 +5,12 @@
 //! [`KeptEvent`](rtdb_index::kept_total::KeptEvent), and it settles into the partial of the shard that owns the row's cell at
 //! the erase's cut, exactly once ([`DbHead::settle_kept_event`]). Which shard that is comes from the durable placement alone:
 //! [`CellOwnerEvidence`] reads the owner of the cell at the cut, and the owner just before it, from the `Place` records the
-//! map folded ([`ShardPlacement::owner_at`](rtdb_fold_persisted::history::ShardPlacement::owner_at)), so a retained owner, a moved owner and a receiver all name the same one, and the
+//! map folded ([`ShardPlacement::owner_at`](crate::shard_placement::ShardPlacement::owner_at)), so a retained owner, a moved owner and a receiver all name the same one, and the
 //! evidence survives a handoff because the map does. [`settle_inherited`] authenticates the event against it before it settles
 //! anything: the event's database, its ending version and its owner must be the evidence's, and its expiry evidence must show
 //! the row unexpired at the cut.
 
+use crate::HeadPlacement as _;
 use crate::write::placement::HeadFold;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_fold_persisted::{head::HeadState, history::{DbHead, MaskedRow}};

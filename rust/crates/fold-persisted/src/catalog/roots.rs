@@ -50,13 +50,13 @@ impl Catalogs {
     }
 
     fn open_image(&self, catalog: &BoundedCatalog) -> Result<Option<DbHead>> {
-        catalog.head_image_with(Some(self.head_codec()), &self.schemas()?)
+        catalog.head_image_with(self.head_codec(), &self.schemas()?)
     }
 
     pub fn checkpoint(&self, catalog: &BoundedCatalog, head: &DbHead) -> Result<BoundedCatalog> {
         let extension = self.head_codec();
         let inventory = extension.inventory()?;
-        catalog.with_head_image_with(head, Some((extension, &inventory)))
+        catalog.with_head_image_with(head, extension, &inventory)
     }
 
 
@@ -102,28 +102,7 @@ fn install_refused(detail: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(crate::errors::INSTALL_REFUSED, format!("The published root cannot be installed: {detail}"))
 }
 
-/// The inventory used by the existing mixed-format openings.
-pub fn host_inventory() -> rtdb_history::admission::SchemaInventory {
-    let mut inventory = base_inventory();
-    register_placed_schemas(&mut inventory).expect("unique schema family");
-    inventory
-}
-
-/// Admits the placed families in a birth already judged to carry placed state.
-pub fn admit_placed_birth(head: &DbHead) -> Result<DbHead> {
-    let mut placed = rtdb_history::admission::SchemaInventory::default();
-    register_placed_schemas(&mut placed)?;
-    let inventory = host_inventory();
-    match head.admitted_schemas().lazy_admissions_for(&inventory, |family| {
-        family == <rtdb_format::log_record::Record as rtdb_value::schema::Schema>::NAME
-            || placed.lazy_write_schemas().any(|(name, _)| family == name)
-    })? {
-        Some(admission) => head.admit_schemas(admission, &inventory),
-        None => Ok(head.clone()),
-    }
-}
-
-pub(crate) fn base_inventory() -> rtdb_history::admission::SchemaInventory {
+pub fn base_inventory() -> rtdb_history::admission::SchemaInventory {
     let mut inventory = rtdb_history::admission::SchemaInventory::default();
     inventory.add_lazy::<crate::history::ReservationSnapshot>().expect("unique schema family");
     inventory.add_lazy::<rtdb_format::log_record::reservation::ReservationRecord>().expect("unique schema family");
@@ -183,25 +162,6 @@ pub(crate) fn base_inventory() -> rtdb_history::admission::SchemaInventory {
     inventory.add::<crate::history::CatalogHead>().expect("unique schema family");
     inventory.add::<crate::census::LiveRows>().expect("unique schema family");
     inventory
-}
-
-#[doc(hidden)]
-pub fn register_placed_schemas(inventory: &mut rtdb_history::admission::SchemaInventory) -> Result<()> {
-    // R60 RE5(a): logged only by the owners of a placed database, so admitted with the placement map's, never by an open.
-    inventory.add_lazy::<crate::history::PurgeLogged>()?;
-    inventory.add_lazy::<crate::history::PurgeFrontiers>()?;
-    // R60 P1 K-a: logged only by the home of a placed database, so admitted with the placement map's, never by an open.
-    inventory.add_lazy::<crate::history::CarriesFolded>()?;
-    // SHARD-v2 R60 P1 K2: written only by an owner that carried a kept count, so admitted with the placement map's.
-    inventory.add_lazy::<crate::history::VersionedCarries>()?;
-    // The SHARD-v1 placement register's snapshot: read by every build, admitted only at a database's first shard.
-    inventory.add_lazy::<crate::history::PlacementSnapshot>()?;
-    inventory.add_lazy::<crate::history::PlacementTrailSnapshot>()?;
-    inventory.add_lazy::<crate::history::AnchorAttempts>()?;
-    // Why a restore of a database of shards happened (SHARD-v2 R60 S7): read by every build, admitted only where home writes it,
-    // so a database of one shard never admits it and keeps its bytes.
-    inventory.add_lazy::<rtdb_history::lineage::RestoreCause>()?;
-    Ok(())
 }
 
 /// The head opened from a published root: the catalog and fold metadata `HeadState::install` restores, the state after the
@@ -431,15 +391,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn host_inventory_registers_the_build_schema_families() {
+    fn base_inventory_registers_the_build_schema_families() {
         use rtdb_value::schema::Schema;
-        let inventory = host_inventory();
+        let inventory = base_inventory();
         assert!(inventory.reads(rtdb_history::Entry::NAME, rtdb_history::Entry::ID));
         assert!(inventory.reads(rtdb_history::admission::SchemaAdmitted::NAME, rtdb_history::admission::SchemaAdmitted::ID));
         assert!(inventory.reads(rtdb_history::lineage::Birth::NAME, rtdb_history::lineage::Birth::ID));
-        assert!(inventory.reads(rtdb_history::lineage::RestoreCause::NAME, rtdb_history::lineage::RestoreCause::ID));
-        assert!(inventory.lazy_write_schemas().any(|(family, _)| family == rtdb_history::lineage::RestoreCause::NAME),
-            "SHARD-v2 R60 S7: the restore cause is admitted only where a database of shards writes it");
+        assert!(!inventory.reads(rtdb_history::lineage::RestoreCause::NAME, rtdb_history::lineage::RestoreCause::ID));
     }
 
     #[test]
@@ -448,7 +406,7 @@ mod tests {
         use rtdb_value::schema::SchemaId;
 
         let family = "rtdb.fold.FounderRevisionFloor";
-        let inventory = host_inventory();
+        let inventory = base_inventory();
         assert!(inventory.write_schemas().chain(inventory.lazy_write_schemas()).all(|(name, _)| name != family));
         let admission = SchemaAdmitted::from_single(family, SchemaId([1; 32]));
         let error = AdmittedSchemas::default().apply(admission, &inventory).unwrap_err();
@@ -461,13 +419,14 @@ mod tests {
         let database = Uuid::from_u128(42);
         let head = empty(database, &catalogs);
         let base = catalogs.checkpoint(head.catalog(), &head.meta)?;
-        let mixed = head.catalog().with_head_image(&head.meta)?;
-        assert_eq!(base.top_digest()?, mixed.top_digest()?);
+        let installed = head.catalog().with_head_image(&head.meta)?;
+        assert_eq!(base.top_digest()?, installed.top_digest()?);
 
-        let placed = admit_placed_birth(&head.meta)?;
+        let placed = crate::history::test_head::admit_for_routing(&head.meta)?;
         let kind = Kind::Unsupported(UnsupportedKind::BehindSchema);
         assert!(catalogs.checkpoint(head.catalog(), &placed).err().unwrap().is(&kind));
-        let image = head.catalog().with_head_image(&placed)?;
+        let codec: &dyn HeadExtension = &crate::history::test_head::TestRoutingCodec;
+        let image = head.catalog().with_head_image_with(&placed, codec, &codec.inventory()?)?;
         assert!(catalogs.open_image(&image).err().unwrap().is(&kind));
         Ok(())
     }
@@ -479,7 +438,7 @@ mod tests {
         struct SelectedHead;
         impl HeadExtension for SelectedHead {
             fn register_schemas(&self, inventory: &mut SchemaInventory) -> Result<()> {
-                register_placed_schemas(inventory)
+                crate::HeadExtension::register_schemas(&crate::history::test_head::TestRoutingCodec, inventory)
             }
 
             fn open(&self, _: &Entry, _: &SchemaInventory, _: Version) -> Result<DbHead> {
@@ -493,8 +452,8 @@ mod tests {
         let aligned = catalogs.checkpoint(head.catalog(), &head.meta)?;
         assert!(!catalogs.open_image(&aligned)?.unwrap().placed());
 
-        let admitted = admit_placed_birth(&head.meta)?;
-        assert!(admitted.shard_placement().is_absent());
+        let admitted = crate::history::test_head::admit_for_routing(&head.meta)?;
+        assert!(admitted.placed_arm().is_empty());
         let image = catalogs.checkpoint(head.catalog(), &admitted)?;
         assert_eq!(catalogs.open_image(&image).unwrap_err().code, crate::errors::FORMAT_UNSUPPORTED);
         Ok(())
@@ -509,29 +468,25 @@ mod tests {
             env!("CARGO_MANIFEST_DIR"), "/../../../verification/rtdb/shells/placed-only-descriptors-frozen.json",
         ))).unwrap();
         let pinned = pins["open_schema_ids"].as_object().unwrap();
-        let opened = AdmittedSchemas::default().admissions(&host_inventory()).unwrap().unwrap();
+        let opened = AdmittedSchemas::default().admissions(&base_inventory()).unwrap().unwrap();
         let admitted = opened.schemas().map(|(family, id)| (family.to_owned(), serde_json::Value::String(hex_bytes(&id.0))));
         assert_eq!(&admitted.collect::<serde_json::Map<_, _>>(), pinned);
     }
 
     #[test]
     fn transaction_batch_admission_does_not_wait_for_placement() {
-        use crate::{history::{PlacementSnapshot, PlacementTrailSnapshot}, sections::TxBatch};
+        use crate::sections::TxBatch;
         use rtdb_history::admission::AdmittedSchemas;
         use rtdb_value::schema::Schema;
 
-        let inventory = host_inventory();
+        let inventory = base_inventory();
         let empty = AdmittedSchemas::default();
         let opened = empty.apply(empty.admissions(&inventory).unwrap().unwrap(), &inventory).unwrap();
         assert!(opened.schemas().any(|entry| entry == (TxBatch::NAME, TxBatch::ID)));
-        assert!(!opened.schemas().any(|(family, _)| family == PlacementSnapshot::NAME));
-
-        assert!(!opened.schemas().any(|(family, _)| family == PlacementTrailSnapshot::NAME));
-
-        let placement = opened.lazy_admissions(&inventory).unwrap().unwrap();
-        assert!(placement.schemas().any(|entry| entry == (PlacementSnapshot::NAME, PlacementSnapshot::ID)));
-        assert!(placement.schemas().any(|entry| entry == (PlacementTrailSnapshot::NAME, PlacementTrailSnapshot::ID)));
-        assert!(!placement.schemas().any(|(family, _)| family == TxBatch::NAME));
+        assert!(!crate::catalog::placed(opened.schemas()));
+        let lazy = opened.lazy_admissions(&inventory).unwrap().unwrap();
+        assert!(!crate::catalog::placed(lazy.schemas()));
+        assert!(!lazy.schemas().any(|(family, _)| family == TxBatch::NAME));
     }
 
     const PARENT: Uuid = Uuid::from_u128(1);
@@ -570,7 +525,7 @@ mod tests {
     fn parent_meta() -> DbHead {
         let cut = |position, time| Cut { basis: Basis::new(*PARENT.as_bytes(), position), system_time: Timestamp(time) };
         let define = |generation| BranchTable { generation, ..BranchTable::default() };
-        let inventory = host_inventory();
+        let inventory = base_inventory();
         let admission = rtdb_history::admission::AdmittedSchemas::default().admissions(&inventory).unwrap().unwrap();
         DbHead::genesis(*PARENT.as_bytes()).admit_schemas(admission, &inventory).unwrap().advance(cut(1, 100)).unwrap()
             .define(table(), define(1), Timestamp::MIN).unwrap()
@@ -705,7 +660,7 @@ mod tests {
         let head = open_pinned_fork(pinned(&catalogs, &at_build).await, &catalogs).await.unwrap();
         assert_eq!(head.meta.admitted_schemas(), at_build.admitted_schemas());
 
-        let mut future_inventory = host_inventory();
+        let mut future_inventory = base_inventory();
         future_inventory.add::<FutureFamily>().unwrap();
         let future = SchemaAdmitted::from_single(FutureFamily::NAME, FutureFamily::ID);
         let above_catalogs = self::catalogs();

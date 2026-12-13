@@ -402,7 +402,7 @@ mod tests {
                 .settle_erased_contribution(&event, &carry, Timestamp::MIN).unwrap();
         }
         let checkpoint = head.compact_expiry_carries(Timestamp(30)).snapshots().unwrap();
-        let reopened = DbHead::restore(&checkpoint, &crate::catalog::roots::host_inventory()).unwrap();
+        let reopened = DbHead::restore(&checkpoint, &crate::catalog::roots::base_inventory()).unwrap();
         let (total, boundary) = reopened.grouped_carries_at(&section, carry.group(), reopened.head(), Timestamp(15), 0).unwrap();
         assert_eq!((total.rows, boundary), (1, Some(Timestamp(20))));
         assert_eq!(reopened.grouped_carries_at(&section, carry.group(), reopened.head(), Timestamp::MAX, 0).unwrap().0.rows, 3);
@@ -468,7 +468,7 @@ mod tests {
         assert_eq!(compacted.index.grouped_expiry_carries.0.len(), 3);
         assert_eq!(read(&compacted, 7, cut(2, 20)), wide);
         let checkpoint = compacted.snapshots().unwrap();
-        let reopened = DbHead::restore(&checkpoint, &crate::catalog::roots::host_inventory()).unwrap();
+        let reopened = DbHead::restore(&checkpoint, &crate::catalog::roots::base_inventory()).unwrap();
         let replayed = reopened.settle_expiry_contribution(&event(4, 3), &refund, Timestamp(30), Timestamp(30)).unwrap();
         assert_eq!(read(&replayed, 7, cut(3, 30)), read(&head, 7, cut(3, 30)));
         assert_eq!(read(&replayed, 8, cut(3, 30)).rows, 1);
@@ -523,7 +523,7 @@ mod tests {
         let round_trip = again.with_absorbed_grouped_carries(eu, (1, 9), &moved);
         assert_eq!(read(&round_trip).rows, 3, "another Place version never overwrites an earlier absorption");
 
-        let reopened = DbHead::restore(&absorbed.snapshots().unwrap(), &crate::catalog::roots::host_inventory()).unwrap();
+        let reopened = DbHead::restore(&absorbed.snapshots().unwrap(), &crate::catalog::roots::base_inventory()).unwrap();
         assert_eq!(read(&reopened), read(&absorbed), "an absorbed residue survives its checkpoint");
 
         // SHARD-v2 R60 P1 §4 (unrun): a birth folds each listing's residues at its share, summing two holders of one place,

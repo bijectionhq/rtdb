@@ -1,11 +1,53 @@
 {
   "checks": [
-    {"paths": ["rust/crates/fold-persisted/src/persisted/read_set.rs"], "require": {"unlimited typed seeks resolve a bounded live prefix at a time (R75)": "(?s)let room = seek\\.wanted\\.map_or\\(SEEK_HISTORY_BATCH, \\|wanted\\| \\(wanted - counted\\)\\.min\\(SEEK_HISTORY_BATCH\\)\\);.*?while settled \\+ added < room \\{.*?next_live_key\\(&mut live_runs, seek\\.reverse\\).*?if live_advanced \\{ continue; \\}"}},
-    {"paths": ["rust/crates/fold-persisted/src/persisted/read_set.rs"], "require": {"hosted typed binary seeks nominate live keys from bounded ranges without walking live rows (R75)": "(?s)let ordered_live = seeks\\.iter\\(\\)\\.all\\(.*?seek\\.payload\\(\\)\\.is_some\\(\\)\\).*?segment\\.has_binary_keys\\(\\)\\);.*?if !ordered_live \\{\\s*for segment in self\\.snapshot\\.iter_segments\\(table\\) \\{.*?segment\\.ordered_events\\(\\)\\?.*?if ordered_live \\{\\s*let \\(lo, hi\\) = seek\\.payload\\(\\)\\.expect\\(\"checked binary bounds\"\\);\\s*for segment in self\\.snapshot\\.iter_segments\\(table\\) \\{\\s*let mut keys = segment\\.binary_ids\\(lo, hi\\);.*?while seek\\.wanted\\.is_none_or\\(\\|wanted\\| counted < wanted\\)"}},
-    {"paths": ["rust/crates/typed/src/read.rs"], "require": {"unit pages resume past the row key with a bounded index seek and point hydration (R75)": "(?s)fn unit_page<.*?if let Some\\(after\\) = after\\.as_ref\\(\\)\\.and_then\\(crate::query::unit_page_key\\) \\{\\s*lower = index::row_point\\(&index::units_key\\(unit, after\\)\\)\\.1;.*?source\\.keys\\(KeyIndex::Units, &query\\.predicate\\.table, vec!\\[\\(lower, upper\\.clone\\(\\)\\)\\], Some\\(wanted\\), budget\\)\\.await\\?;.*?let hydrated = unit_point_rows\\(source, defined, &query\\.predicate, keys, destinations, budget\\)\\.await\\?;.*?last = Some\\(Keyset\\(vec!\\[TypedValue::Binary\\(key\\)\\]\\)\\);"}},
-    {"paths": ["rust/crates/typed/src/read.rs"], "require": {"typed Contains Units is answered by index postings and row points outside the general row seek (R75)": "(?s)fn unit_rows<.*?source\\.keys\\(KeyIndex::Units, &predicate\\.table, vec!\\[index::unit_entries\\(unit\\)\\], None, budget\\)\\.await\\?;.*?unit_point_rows\\(source, defined, predicate, keys, destinations, budget\\)\\.await.*?let ranges = keys\\.map\\(\\|key\\| index::row_point\\(&key\\)\\)\\.collect\\(\\);.*?source\\.rows\\(defined, ranges, None, budget\\).*?if let Some\\(unit\\) = units\\.get\\(&number\\) \\{.*?let candidates = unit_rows\\(captured, defined, &query\\.predicate, unit, destinations, admission\\)\\.await\\?;.*?section_answers\\.insert\\(number, \\(answer, None\\)\\);\\s*continue;.*?let selected = selected\\.into_iter\\(\\)\\.filter\\(\\|\\(number, query\\)\\| \\{\\s*!units\\.contains_key\\(number\\)"}},
-    {"paths": ["rust/crates/embedded/src/memory/source.rs"], "require": {"embedded unit postings seek the retained unit index without enumerating rows (R75)": "KeyIndex::Units => \\{\\s*for range in &ranges \\{\\s*entries\\.extend\\(table\\.unit_keys\\.range\\(range\\.0\\.clone\\(\\)\\.\\.\\)"}},
-    {"paths": ["rust/crates/typed/src/recorded_answer.rs"], "require": {"recorded unit answers gather their erasure dependencies by the same unit seek (R75)": "(?s)let rows = self\\.admitted_data_rows\\(source, defined, budget\\)\\.await\\?;.*?async fn admitted_data_rows.*?if let Some\\(unit\\) = crate::read::query_unit\\(&self\\.query\\) \\{\\s*return Ok\\(crate::read::unit_rows\\(source, defined, predicate, &unit, destinations\\.as_ref\\(\\), budget\\)\\.await\\?"}},
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/read_set.rs"
+      ],
+      "require": {
+        "unlimited typed seeks resolve a bounded live prefix at a time (R75)": "(?s)let room = seek\\.wanted\\.map_or\\(SEEK_HISTORY_BATCH, \\|wanted\\| \\(wanted - counted\\)\\.min\\(SEEK_HISTORY_BATCH\\)\\);.*?while settled \\+ added < room \\{.*?next_live_key\\(&mut live_runs, seek\\.reverse\\).*?if live_advanced \\{ continue; \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/read_set.rs"
+      ],
+      "require": {
+        "hosted typed binary seeks nominate live keys from bounded ranges without walking live rows (R75)": "(?s)let ordered_live = seeks\\.iter\\(\\)\\.all\\(.*?seek\\.payload\\(\\)\\.is_some\\(\\)\\).*?segment\\.has_binary_keys\\(\\)\\);.*?if !ordered_live \\{\\s*for segment in self\\.snapshot\\.iter_segments\\(table\\) \\{.*?segment\\.ordered_events\\(\\)\\?.*?if ordered_live \\{\\s*let \\(lo, hi\\) = seek\\.payload\\(\\)\\.expect\\(\"checked binary bounds\"\\);\\s*for segment in self\\.snapshot\\.iter_segments\\(table\\) \\{\\s*let mut keys = segment\\.binary_ids\\(lo, hi\\);.*?while seek\\.wanted\\.is_none_or\\(\\|wanted\\| counted < wanted\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/read.rs"
+      ],
+      "require": {
+        "unit pages resume past the row key with a bounded index seek and point hydration (R75)": "(?s)fn unit_page<.*?if let Some\\(after\\) = after\\.as_ref\\(\\)\\.and_then\\(crate::query::unit_page_key\\) \\{\\s*lower = index::row_point\\(&index::units_key\\(unit, after\\)\\)\\.1;.*?source\\.keys\\(KeyIndex::Units, &query\\.predicate\\.table, vec!\\[\\(lower, upper\\.clone\\(\\)\\)\\], Some\\(wanted\\), budget\\)\\.await\\?;.*?let hydrated = unit_point_rows\\(source, defined, &query\\.predicate, keys, destinations, budget\\)\\.await\\?;.*?last = Some\\(Keyset\\(vec!\\[TypedValue::Binary\\(key\\)\\]\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/read.rs"
+      ],
+      "require": {
+        "typed Contains Units is answered by index postings and row points outside the general row seek (R75)": "(?s)fn unit_rows<.*?source\\.keys\\(KeyIndex::Units, &predicate\\.table, vec!\\[index::unit_entries\\(unit\\)\\], None, budget\\)\\.await\\?;.*?unit_point_rows\\(source, defined, predicate, keys, destinations, budget\\)\\.await.*?let ranges = keys\\.map\\(\\|key\\| index::row_point\\(&key\\)\\)\\.collect\\(\\);.*?source\\.rows\\(defined, ranges, None, budget\\).*?if let Some\\(unit\\) = units\\.get\\(&number\\) \\{.*?let candidates = unit_rows\\(captured, defined, &query\\.predicate, unit, destinations, admission\\)\\.await\\?;.*?section_answers\\.insert\\(number, \\(answer, None\\)\\);\\s*continue;.*?let selected = selected\\.into_iter\\(\\)\\.filter\\(\\|\\(number, query\\)\\| \\{\\s*!units\\.contains_key\\(number\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/embedded/src/memory/source.rs"
+      ],
+      "require": {
+        "embedded unit postings seek the retained unit index without enumerating rows (R75)": "KeyIndex::Units => \\{\\s*for range in &ranges \\{\\s*entries\\.extend\\(table\\.unit_keys\\.range\\(range\\.0\\.clone\\(\\)\\.\\.\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/recorded_answer.rs"
+      ],
+      "require": {
+        "recorded unit answers gather their erasure dependencies by the same unit seek (R75)": "(?s)let rows = self\\.admitted_data_rows\\(source, defined, budget\\)\\.await\\?;.*?async fn admitted_data_rows.*?if let Some\\(unit\\) = crate::read::query_unit\\(&self\\.query\\) \\{\\s*return Ok\\(crate::read::unit_rows\\(source, defined, predicate, &unit, destinations\\.as_ref\\(\\), budget\\)\\.await\\?"
+      }
+    },
     {
       "paths": [
         "rust/crates/database/src/feeds/adapter_read.rs"
@@ -18,7 +60,7 @@
         "an owner's section entry names its place and is kept only where that owner owned it at the cut (SHARD-v2 typed reads, R30)": "(?s)fn owns_version\\(.*?let place = rtdb_tx::typed::placer::declared_place\\(self\\.head\\.fold\\(\\), table, name\\);.*?Cell::At\\(Iid\\(version\\.iid\\)\\.cell\\(\\)\\).*?if cell\\.place\\(\\) != place.*?owner_at\\(cell, self\\.cut\\.basis\\.position\\(\\)\\)\\?\\.shard == owner.*?split_ordered_place\\(&entry\\.key\\)\\.ok_or_else.*?self\\.owns_version\\(\\*owner, &key\\.table, &place, entry\\.version\\).*?let kept = sections\\.retaining\\(\\|entry\\| match owned\\(entry\\).*?if let Some\\(error\\) = refused \\{ return Err\\(error\\); \\}",
         "a placed read judges expiry and visibility at the pinned cut's own time, the same for every owner (SHARD-v2 typed reads, R36)": "(?s)let time = cut\\.time\\(&source\\)\\.await\\?;.*?self\\.cut\\.system_time = time;",
         "a placed read's cursor binds the state of every owner it read (SHARD-v2 typed reads)": "erasures\\s+=\\s+source\\.bound_erasures\\(erasures\\);",
-        "the kept residue of a placed place is the sum of the partials in the heads of its owners at the cut (SHARD-v2 R57 \u00a73.1)": "for\\s+owner\\s+in\\s+self\\.owners_of\\(&key\\.table,\\s*place\\)\\?\\s*\\{\\s*let\\s+head\\s+=\\s+placed\\.heads\\.get\\(&owner\\)\\.ok_or_else\\(missing_rank_owner\\)\\?;",
+        "the kept residue of a placed place is the sum of the partials in the heads of its owners at the cut (SHARD-v2 R57 §3.1)": "for\\s+owner\\s+in\\s+self\\.owners_of\\(&key\\.table,\\s*place\\)\\?\\s*\\{\\s*let\\s+head\\s+=\\s+placed\\.heads\\.get\\(&owner\\)\\.ok_or_else\\(missing_rank_owner\\)\\?;",
         "a placed membership request resolves the typed selector at the frame line time and pins both tables under their routes (R43)": "(?s)cut\\.system_time = home\\.time\\(&shard_sections\\(storage, admission\\)\\)\\.await\\?;.*?for \\(family, membership\\) in predicate\\.memberships\\(\\) \\{.*?let dependency = read::membership_dependency\\(\\s*&registry\\.def, membership, family, self\\.generation\\(&membership\\.registry\\.table\\.table_ref\\(\\)\\), self\\.cut\\.system_time,\\s*\\)\\?;.*?let pin = reads\\.pin_cut_for_membership\\(\\s*&source, &data, &predicate\\.places, Some\\(&dependency\\), &locate, &mut registry_scope, at\\.0, at, report,\\s*\\)\\.await\\?;.*?if pin\\.time\\(&source\\)\\.await\\? != self\\.cut\\.system_time.*?owners\\.extend\\(pin\\.shards\\(\\)\\);.*?membership_pins\\.push\\(pin\\);",
         "discovery admits registry rows under the reader's scope at each owner's admitted head (ix-placeset, R18 under R52)": "(?s)impl rtdb_shard::RegistryAdmission for ScopedRegistry<'_> \\{.*?let head = CapturedHead::from\\(rtdb_shard::admit_owner\\(part\\.head\\(\\), family\\)\\);.*?if access == RowAccess::All \\{ return Ok\\(None\\); \\}\\s*if access == RowAccess::Hidden \\{ return Ok\\(Some\\(BTreeSet::new\\(\\)\\)\\); \\}.*?let found = seek_rank_rows\\(&head, &captured, cut, self\\.scope, defined, ranges, cut\\.system_time, self\\.budget\\)\\.await\\?;",
         "the registry and data owner cut stays held through answer projection (R43)": "_placed_pin: source\\.placed\\.map\\(\\|placed\\| placed\\.pin\\),"
@@ -43,7 +85,7 @@
       "require": {
         "the typed feed of a placed table merges its owners' touches by version, each in its own position (SHARD-v2 typed reads)": "touches\\.sort_by_key\\(\\|touch\\|\\s+\\(touch\\.at, touch\\.event_key\\)\\);\\s+let\\s+mut\\s+unique",
         "a stream's touch is kept only through the cell's history owner (SHARD-v2 typed reads)": "if\\s+owns\\(owner\\.shard,\\s+\\&touch\\)\\?\\s+\\{\\s+touches\\.push\\(touch\\);\\s+\\}",
-        "adopted addresses can supply commits before the adoption without extending the event window (SHARD-v2 R61)": "(?s)head\\.row_addresses\\(first\\.\\.=through\\).*?let custody = through\\.max\\(Version\\(placement\\.version\\(\\)\\)\\);\\s*scan_historical_change_owner\\(placement, shard, custody, events, None, limits, &ReaderScope::Unrestricted\\)",
+        "adopted addresses can supply commits before the adoption without extending the event window (SHARD-v2 R61)": "(?s)head\\.row_addresses\\(first\\.\\.=through\\).*?let custody = through\\.max\\(Version\\(placement\\.version\\(\\)\\)\\);\\s*placement\\.scan_historical_change_owner\\(shard, custody, events, None, limits, &ReaderScope::Unrestricted\\)",
         "each version's touch is emitted once, whichever streams hold it (SHARD-v2 typed reads)": "\\.any\\(\\|held\\|\\s+\\*held\\s+==\\s+touch\\)",
         "the window's ends and every touch's time are the version line's, not a stream's (SHARD-v2 typed reads, R36)": "let\\s+through_time\\s+=\\s+line_time\\(\\&source,\\s+owners,\\s+line,\\s+through\\)\\.await\\?;",
         "the placement changes of the window come with the page (SHARD-v2 typed reads)": "placements:\\s+placement\\.changes\\(after,\\s+through\\),"

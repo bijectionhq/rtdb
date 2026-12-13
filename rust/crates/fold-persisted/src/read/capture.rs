@@ -24,7 +24,7 @@ use rtdb_value::{
 use super::partition_share::PartitionShare;
 use super::{Read, check_single_log_floor, within_floor};
 use crate::HeadState;
-use crate::history::ShardPlacement;
+use crate::history::{DbHead, PlacedDecide};
 use crate::snapshot::Snapshot;
 
 /// A non-empty sequence of items (`head` followed by `tail`), making empty-partition captures unrepresentable.
@@ -408,7 +408,7 @@ pub enum AdmittedRead {
 #[derive(Clone, Debug)]
 pub struct AdmittedShards {
     cut: Cut,
-    placement: ShardPlacement,
+    placement: Arc<DbHead>,
     parts: NonEmpty<(ShardId, AdmittedCut)>,
     /// Every owner's pin at the global cut, `None` for a read admitted unpinned (a follower's).
     pins: Option<CapturePins>,
@@ -416,7 +416,7 @@ pub struct AdmittedShards {
 
 impl AdmittedShards {
     /// The read across shards at `cut`, the read's version with the latest system time any part reads at.
-    pub fn new(cut: Cut, placement: ShardPlacement, parts: NonEmpty<(ShardId, AdmittedCut)>) -> Self {
+    pub fn new(cut: Cut, placement: Arc<DbHead>, parts: NonEmpty<(ShardId, AdmittedCut)>) -> Self {
         Self { cut, placement, parts, pins: None }
     }
 
@@ -440,7 +440,7 @@ impl AdmittedShards {
             Some((_, read)) => temporal_basis_for_read(read)?,
             None => return Err(Anomaly::from_code(crate::errors::NO_PART, "A read across shards holds no part")),
         };
-        DatabaseCapture::from_sharded(self.cut, basis, None, &self.placement, reads, storage, self.pins.as_ref())
+        DatabaseCapture::from_sharded(self.cut, basis, None, self.placement.placed_decide(), reads, storage, self.pins.as_ref())
     }
 }
 
@@ -567,7 +567,7 @@ impl DatabaseCapture {
         cut: Cut,
         basis: TemporalBasis,
         cap: Option<Timestamp>,
-        placement: &ShardPlacement,
+        placement: &dyn PlacedDecide,
         reads: Vec<(ShardId, Read)>,
         storage: Arc<BufferPool>,
         pins: Option<&CapturePins>,
@@ -793,7 +793,7 @@ mod tests {
         let cut = head.cut();
         let part = AdmittedCut::from_head(head, cut, None).unwrap();
         let lease: Arc<dyn HeldOwner> = Arc::new(Lease(std::sync::atomic::AtomicBool::new(true)));
-        let shards = AdmittedShards::new(cut, ShardPlacement::default(), NonEmpty::single((ShardId::HOME, part)))
+        let shards = AdmittedShards::new(cut, Arc::new(DbHead::genesis(cut.basis.database_id())), NonEmpty::single((ShardId::HOME, part)))
             .with_pins(CapturePins::new(cut, BTreeMap::from([(ShardId::HOME, lease)])));
         let capture = AdmittedRead::Shards(shards).open(&[], storage).await.unwrap();
         assert!(capture.partitions().iter().all(|part| matches!(part.pin, PartitionPin::Owner(ref owner) if owner.cut == cut)),

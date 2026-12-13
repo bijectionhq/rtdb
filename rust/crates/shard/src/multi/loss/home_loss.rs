@@ -24,6 +24,7 @@
 //!
 //! Nothing here runs at N = 1: a database of one shard has no placement, and its declared loss is today's.
 
+use crate::shard_placement::ShardPlacement;
 use crate::write::placement::PlacementFold;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -32,7 +33,7 @@ mod successor;
 pub(crate) use successor::{compose as compose_successor, require_unplaced_since};
 
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_fold_persisted::{catalog::ShardRoot, history::{PlacedRange, ShardPlacement}};
+use rtdb_fold_persisted::{catalog::ShardRoot, history::{PlacedRange}};
 use rtdb_value::{coord::{Lsn, Version}, error::{Anomaly, Result}};
 use uuid::Uuid;
 

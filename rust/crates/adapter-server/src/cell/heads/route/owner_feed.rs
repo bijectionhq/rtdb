@@ -284,7 +284,7 @@ impl OwnerFeedPort {
         let certificate = match certificate {
             Ok(certificate) => certificate,
             Err(error) if rtdb_database::errors::needs_cut_certificate(&error) => {
-                if snapshot.archive.home().shard_placement().mark_fold_state().placed_from() != 0
+                if snapshot.archive.home().placement_view().first_place() != 0
                     && let Some(home) = self.heads.owner_feed_home.as_ref()
                     && let Some((_, principal, _)) = read.interests.active_authorities().next()
                 {
@@ -390,7 +390,7 @@ impl ChangeFeedPort for OwnerFeedPort {
         let lapsed = read.interests.authorities_lapsed(|principal| self.check_interest(principal)).await;
         if !lapsed.is_empty() { return Ok(FeedPage::AuthorityLapsed(lapsed)); }
         let snapshot = self.capture_for_time(read.after, read.open.through, read.after_event.is_some()).await?;
-        if snapshot.archive.home().shard_placement().mark_fold_state().placed_from() > 0
+        if snapshot.archive.home().placement_view().first_place() > 0
             && let Some(home) = self.heads.owner_feed_home.as_ref()
             && let Err(error) = self.registration.get_or_try_init(|| {
                 home.register(self.authority.database())

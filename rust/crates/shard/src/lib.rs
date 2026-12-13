@@ -45,6 +45,15 @@ pub use rtdb_writer::errors::SHARD_UNSUPPORTED;
 mod multi;
 mod owner;
 mod placement;
+mod shard_placement;
+
+mod proto {
+    include!(concat!(env!("OUT_DIR"), "/rtdb.fold.rs"));
+}
+
+mod schemas {
+    include!(concat!(env!("OUT_DIR"), "/schemas.rs"));
+}
 mod staging;
 mod write {
     pub(crate) mod appender;
@@ -146,7 +155,7 @@ pub use multi::home::READ_LEASE_MAX;
 pub use owner::monitor::retention::READ_LEASE_TTL;
 pub use owner::reads::index_read::{IndexSections, SectionSource};
 pub use owner::passive::key_frontier::{MergedKeys, OwnerKeys, merge_key_frontiers};
-pub use rtdb_fold_persisted::history::PlacementChange;
+pub use shard_placement::{HeadPlacement, PlacementChange, PlacementView};
 pub use multi::plane::{OwnerLossBatch, OwnerLossOutcome, ShardPlane, WriterShards, seated_factory, shard_databases};
 pub use owner::actor::runtime::{RuntimeCore, ShardRuntime};
 pub use multi::actor::lane::REROUTES;

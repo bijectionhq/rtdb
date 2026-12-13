@@ -26,10 +26,10 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history.rs"
+        "rust/crates/shard/src/head_extension.rs"
       ],
       "require": {
-        "PO-3 an attempt-bearing birth root holds the schema admission": "\\&\\&\\s+!AnchorAttempts::is_admitted\\(\\&self\\)"
+        "PO-3 an attempt-bearing birth root holds the schema admission": "\\&\\&\\s+!AnchorAttempts::is_admitted\\(\\&head\\)"
       }
     },
     {

@@ -28,6 +28,7 @@
 //!
 //! Control has its own stream. A Mark cannot stand in for the home copy it lists as owed.
 
+use crate::HeadPlacement as _;
 use crate::write::placement::{grant_bounds, grant_listing};
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Weak, atomic::Ordering}, time::{Duration, Instant}};
 

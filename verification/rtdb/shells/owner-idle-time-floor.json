@@ -39,7 +39,7 @@
         "rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs"
       ],
       "require": {
-        "R96 a live placed owner feed keeps a Home registration": "if snapshot\\.archive\\.home\\(\\)\\.shard_placement\\(\\)\\.mark_fold_state\\(\\)\\.placed_from\\(\\) > 0\\s*&& let Some\\(home\\) = self\\.heads\\.owner_feed_home\\.as_ref\\(\\)\\s*&& let Err\\(error\\) = self\\.registration\\.get_or_try_init\\(\\|\\| \\{\\s*home\\.register\\(self\\.authority\\.database\\(\\)\\)"
+        "R96 a live placed owner feed keeps a Home registration": "if snapshot\\.archive\\.home\\(\\)\\.placement_view\\(\\)\\.first_place\\(\\) > 0\\s*&& let Some\\(home\\) = self\\.heads\\.owner_feed_home\\.as_ref\\(\\)\\s*&& let Err\\(error\\) = self\\.registration\\.get_or_try_init\\(\\|\\| \\{\\s*home\\.register\\(self\\.authority\\.database\\(\\)\\)"
       }
     },
     {

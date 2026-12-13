@@ -18,6 +18,7 @@
 //! through Home, and a seated owner also reads the queue on its own timer.
 //!
 
+use crate::HeadPlacement as _;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
@@ -230,7 +231,7 @@ pub(crate) async fn listed_compaction_debt(
     let Some(root) = home.catalog().shard_roots().iter().find(|root| root.shard == shard) else {
         return Ok(CompactionDebt::AwaitingListing);
     };
-    let listed = home.shard_root_head(root).await?;
+    let listed = home.shard_root_head(root, &crate::PlacedHead).await?;
     let debt = compaction_debt(&listed, head, home.meta.shard_placement(), shard, erase);
     if debt == CompactionDebt::Clean && listed.meta.shard_placement().epoch(shard) != home.meta.shard_placement().epoch(shard) {
         return Ok(CompactionDebt::AwaitingListing);
@@ -240,7 +241,7 @@ pub(crate) async fn listed_compaction_debt(
 
 pub(crate) fn compaction_debt(
     listed: &rtdb_fold_persisted::HeadState, head: &rtdb_fold_persisted::HeadState,
-    placement: &rtdb_fold_persisted::history::ShardPlacement, shard: ShardId, erase: Version,
+    placement: &crate::shard_placement::ShardPlacement, shard: ShardId, erase: Version,
 ) -> CompactionDebt {
     let anchors = head.meta.shard_placement().unit_scopes().anchors();
     if anchors.iter().any(|(unit, anchor)| anchor.closed.map(Version) == Some(erase) && !anchor.compacted && placement.owner(unit.cell()).shard == shard) {
@@ -439,7 +440,7 @@ impl ShardWriter {
 }
 
 fn next_freeze_in(
-    anchors: &rtdb_fold_persisted::history::ShardPlacement, placement: &rtdb_fold_persisted::history::ShardPlacement, shard: ShardId,
+    anchors: &crate::shard_placement::ShardPlacement, placement: &crate::shard_placement::ShardPlacement, shard: ShardId,
 ) -> Option<Timestamp> {
     let bound = i64::try_from(FREEZE_CLEAR_AFTER.as_micros()).unwrap_or(i64::MAX);
     anchors.unit_scopes().anchors().iter()

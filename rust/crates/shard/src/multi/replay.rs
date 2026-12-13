@@ -1,5 +1,7 @@
 //! Resumes Home replay once the authenticated catalog selects the placed stream.
 
+use crate::HeadPlacement as _;
+use crate::shard_placement::{OwnStream, VersionLease};
 use crate::write::placement::HeadFold;
 use std::{sync::Arc, time::Duration};
 
@@ -137,7 +139,7 @@ impl PlacedReplay for HomeReplay {
                 let head = prefix.transactions.head().clone();
                 let listed = head.catalog().shard_roots().iter().find(|root| root.shard == *from && root.root.digest == *digest).cloned()
                     .ok_or_else(|| invalid("An Adopted names a merged shard's root the root of roots does not list"))?;
-                let giver = head.shard_root_head(&listed).await?;
+                let giver = head.shard_root_head(&listed, &crate::PlacedHead).await?;
                 let composed = head.composed(Version(*place), version, &giver).await?;
                 prefix.transactions.rebase(composed)?;
             }
@@ -381,7 +383,7 @@ mod tests {
 
     fn placed_head(database: Uuid, catalogs: &Catalogs) -> HeadState {
         let head = rtdb_fold_persisted::catalog::roots::empty(database, catalogs);
-        let meta = rtdb_fold_persisted::catalog::roots::admit_placed_birth(&head.meta).unwrap();
+        let meta = crate::PlacedHead::admit_birth(&head.meta).unwrap();
         head.with_meta(Arc::new(meta))
     }
 
@@ -549,7 +551,7 @@ mod tests {
 
     #[test]
     fn stage_2_s_records_fold_into_the_placement_map() {
-        use rtdb_fold_persisted::history::{OwnStream, VersionLease};
+
         let database = Uuid::from_u128(5);
         let records = [
             ShardRecord::Prepare { shard: ShardId(1), database, capacity: 16 },

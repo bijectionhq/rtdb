@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+        "rust/crates/shard/src/shard_placement.rs"
       ],
       "require": {
         "a cell is never owned by two shards at one cut: a Place carves its cells out of the map before it gives them to its shard (SHARD-v2 R57 \u00a74)": "carve\\(&mut next, start, end\\);\\s*if shard != ShardId::HOME \\{\\s*next\\.insert\\(start, \\(end, shard\\.0\\)\\);",

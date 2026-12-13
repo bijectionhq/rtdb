@@ -12,11 +12,12 @@
 //! difference: an owner's sweep reads its own index by time, so the giver releases what it handed over once the receiver
 //! holds it, and the receiver's adoption only adds, so a handoff repeated after the release keeps what the first adopted.
 
+use crate::shard_placement::ShardPlacement;
 use crate::write::placement::PlacementFold;
 use std::collections::BTreeMap;
 
 use rtdb_format::log_record::shard::PlaceRange;
-use rtdb_fold_persisted::history::{PlacedRange, ShardPlacement};
+use rtdb_fold_persisted::history::{PlacedRange};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_history::row_deadline::RowAddress;
 use rtdb_history::row_deadline::Slots;
@@ -52,7 +53,7 @@ impl MovedPlaces {
         Self { ranges: ranges.iter().map(PlacedRange::from).collect(), places, custody: None, slots: HandoffSlots::All, lane_checkpoint: None }
     }
 
-    /// The places `ranges` name as a `Place` folded them ([`rtdb_fold_persisted::history::PlacementChange::places`]), with typed row
+    /// The places `ranges` name as a `Place` folded them ([`crate::shard_placement::PlacementChange::places`]), with typed row
     /// names located by `places`: a handoff read back from the placement trail, as a restore that rebuilds its custody replays it.
     pub fn of_placed(ranges: Vec<PlacedRange>, places: Locator) -> Self { Self { ranges, places, custody: None, slots: HandoffSlots::All, lane_checkpoint: None } }
 

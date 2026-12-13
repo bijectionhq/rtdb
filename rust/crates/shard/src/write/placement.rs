@@ -1,8 +1,10 @@
 //! Apply authenticated shard operations to the checkpoint registers.
 
+use crate::HeadPlacement as _;
+use crate::shard_placement::{GrantBound, GrantBounds, ShardPlacement, VersionLease};
 use rtdb_fold_persisted::{
     errors::{FOLD_MISMATCH, PLACEMENT_INVALID},
-    history::{DbHead, GrantBound, GrantBounds, ScopedGrantEntry, ShardPlacement, VersionLease},
+    history::{DbHead, ScopedGrantEntry},
 };
 use rtdb_shard_proof::record::{LastGrant, MarkIssued, ShardRecord};
 use rtdb_shard_proof::SegmentEntry;
@@ -78,7 +80,7 @@ fn fold_operation(placement: &ShardPlacement, record: &ShardRecord, at: u64, con
         ShardRecord::ShardSuccession { shard, database, epoch, .. } => placement.with_succession(*shard, *database, *epoch, at),
         ShardRecord::OwnerSegment { shard, epoch, segment, genesis_digest, base_lsn } => placement.with_owner_segment(SegmentEntry {
             shard: shard.0, epoch: *epoch, segment: *segment, genesis_digest: *genesis_digest, base_lsn: *base_lsn,
-        }.bytes()),
+        }),
         ShardRecord::ScopedGrant { v, coordinator, participants, scope, marked } => placement.with_scoped_grant(*v, ScopedGrantEntry {
             coordinator: coordinator.0,
             participants: participants.iter().map(|shard| shard.0).collect(),

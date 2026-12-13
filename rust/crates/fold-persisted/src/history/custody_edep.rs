@@ -217,7 +217,7 @@ impl DbHead {
     /// Folds the stamp paired with the committing owner record at this head's cut.
     pub fn with_custody_edep(&self, stamp: &CustodyEdep) -> Result<Self> {
         let mut next = self.clone();
-        next.index_mut().fold_custody_edep(stamp, &crate::catalog::roots::host_inventory())?;
+        next.index_mut().fold_custody_edep(stamp, &crate::catalog::roots::base_inventory())?;
         Ok(next)
     }
 
@@ -230,7 +230,7 @@ impl DbHead {
     pub fn with_edep_at(&self, at: Version, stamp: Option<u64>) -> Result<Self> {
         let Some(stamp) = stamp else { return Ok(self.clone()) };
         let mut next = self.clone();
-        next.index_mut().join_edep_at(at, stamp, &crate::catalog::roots::host_inventory())?;
+        next.index_mut().join_edep_at(at, stamp, &crate::catalog::roots::base_inventory())?;
         Ok(next)
     }
 
@@ -243,7 +243,7 @@ impl DbHead {
             system_time: head.system_time,
         })?.admit_schemas(
             SchemaAdmitted::from_single(EdepHeadRestore::NAME, EdepHeadRestore::ID),
-            &crate::catalog::roots::host_inventory(),
+            &crate::catalog::roots::base_inventory(),
         )?;
         if birth {
             advanced.with_edep_at_birth(at, stamp)
@@ -289,7 +289,7 @@ impl DbHead {
         }
         let Some(carried) = giver.edep_at(place) else { return Ok(self.clone()); };
         let mut next = self.clone();
-        next.index_mut().join_edep_at(place, carried, &crate::catalog::roots::host_inventory())?;
+        next.index_mut().join_edep_at(place, carried, &crate::catalog::roots::base_inventory())?;
         Ok(next)
     }
 }

@@ -27,10 +27,10 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+        "rust/crates/shard/src/shard_placement.rs"
       ],
       "require": {
-        "X.36.1 replay folds a Control Mark at its position, certifying at or below it and never below an earlier Mark": "if control \\{\\s*(?://[^\\n]*\\n\\s*)*if w > at \\|\\| self\\.mark_w\\.is_some_and\\(\\|held\\| w < held\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FOLD_MISMATCH,"
+        "X.36.1 replay folds a Control Mark at its position, certifying at or below it and never below an earlier Mark": "if control \\{\\s*(?://[^\\n]*\\n\\s*)*if w > at \\|\\| self\\.mark_w\\.is_some_and\\(\\|held\\| w < held\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::FOLD_MISMATCH,"
       }
     },
     {

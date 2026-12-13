@@ -1,9 +1,12 @@
 //! Opens a durable home Mark and the owner frames it judges (R79 §3.3).
 
+use crate::HeadPlacement as _;
+use crate::shard_placement::{MarkFoldState, MarkOpening, TrailOpening};
 use crate::write::placement::PlacementFold;
 use std::collections::BTreeSet;
 
-use rtdb_fold_persisted::{head::HeadState, history::ShardPlacement};
+use crate::shard_placement::ShardPlacement;
+use rtdb_fold_persisted::{head::HeadState};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_history::{
     certificate::{self, ClientState, ReadKind, Selection},
@@ -40,7 +43,6 @@ pub(crate) mod passive {
 
     use std::collections::BTreeSet;
 
-    use rtdb_fold_persisted::history::{MarkFoldState, MarkOpening, TrailOpening};
     use rtdb_history::{
         certificate::{self, ReadKind, Selection},
         frame_header::FrameStream,
@@ -140,7 +142,7 @@ pub(crate) mod passive {
         } else {
             None
         };
-        let segments: Vec<_> = judge.segment_leaves().map(SegmentEntry::from_bytes).collect();
+        let segments: Vec<_> = judge.segment_leaves().copied().collect();
         let index = segments.partition_point(|entry| entry.key() <= (shard.get(), epoch, opened.at().0)).checked_sub(1)?;
         let end = (index + 2).min(segments.len());
         let segment = SegmentProof { entries: segments[index..end].to_vec(), proof: proof(&segments, index, end - index)? };
@@ -216,7 +218,7 @@ impl crate::ShardReads {
         let proof = RangeProof::prove(state.trail_hashes().get(..size).ok_or_else(missing)?, first, leaves.len() as u64)
             .ok_or_else(missing)?;
         Ok(rtdb_shard_proof::AckRoster {
-            owners: judge.owners().copied().collect(), segments: judge.segment_leaves().map(SegmentEntry::from_bytes).collect(), tenures: judge.tenures.to_vec(),
+            owners: judge.owners().copied().collect(), segments: judge.segment_leaves().copied().collect(), tenures: judge.tenures.to_vec(),
             trail: TrailProof { leaves, proof }, historical,
         })
     }
@@ -828,7 +830,7 @@ mod tests {
             .with_owner_segment(SegmentEntry {
                 shard: GIVER_SHARD.0, epoch: 1, base_lsn: giver.genesis.base.0,
                 segment: giver.genesis.id().0.to_be_bytes(), genesis_digest: segment_genesis_digest(&giver.genesis.bytes()),
-            }.bytes()).unwrap()
+            }).unwrap()
             .fold_record(&place(ShardId::HOME, 1, None), MERGE).unwrap();
         let (placement, fold) = mark(&placement, 21, LastGrant::Full(vec![
             MarkGrant { shard: ShardId::HOME, version: 12, owed: None },
@@ -925,7 +927,7 @@ mod tests {
             .with_owner_segment(SegmentEntry {
                 shard: GIVER_SHARD.0, epoch: 1, base_lsn: giver.genesis.base.0,
                 segment: giver.genesis.id().0.to_be_bytes(), genesis_digest: segment_genesis_digest(&giver.genesis.bytes()),
-            }.bytes()).unwrap()
+            }).unwrap()
             .with_placed_tables(BTreeSet::from([7]), 11)
             .fold_record(&place(ShardId::HOME, None), MERGE).unwrap();
         let (placement, fold) = mark(&placement, 21, LastGrant::Full(vec![
@@ -1024,7 +1026,7 @@ mod tests {
         }, 10).unwrap().with_owner_segment(SegmentEntry {
             shard: GIVER_SHARD.0, epoch: 1, base_lsn: giver.genesis.base.0,
             segment: giver.genesis.id().0.to_be_bytes(), genesis_digest: segment_genesis_digest(&giver.genesis.bytes()),
-        }.bytes()).unwrap().with_placed_tables(BTreeSet::from([7]), 11);
+        }).unwrap().with_placed_tables(BTreeSet::from([7]), 11);
         let (placement, fold) = mark(&placement, 21, LastGrant::Full(vec![
             MarkGrant { shard: ShardId::HOME, version: 12, owed: None },
             MarkGrant { shard: GIVER_SHARD, version: CUT.0, owed: None },

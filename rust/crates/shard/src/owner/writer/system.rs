@@ -25,6 +25,7 @@
 //! them into its own, each by a system `Xact` in the step that ends the ownership, so no block stays listed for a shard that no longer
 //! exists.
 
+use crate::HeadPlacement as _;
 use std::{collections::{BTreeMap, BTreeSet}, time::{Duration, Instant}};
 
 use futures::future::BoxFuture;

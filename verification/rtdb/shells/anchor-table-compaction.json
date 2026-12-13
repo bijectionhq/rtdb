@@ -16,19 +16,19 @@
         "rust/crates/fold-persisted/src/catalog/pages/root.rs"
       ],
       "require": {
-        "a root records its head's anchor table on a page of its own whenever it records the head (SHARD-v2 §5.1 §2, R56)": "let \\(snapshots, anchors\\) = match extension \\{\\s*Some\\(\\(extension, inventory\\)\\) => \\(extension\\.checkpoint\\(head, inventory\\)\\?, extension\\.checkpoint_anchors\\(head\\)\\?\\),\\s*None => \\(head\\.snapshots\\(\\)\\?, head\\.checkpoint_anchors\\(\\)\\?\\),\\s*\\};\\s*self\\.record_anchors\\(anchors\\);",
+        "a root records its head's anchor table on a page of its own whenever it records the head (SHARD-v2 §5.1 §2, R56)": "let snapshots = extension\\.checkpoint\\(head, inventory\\)\\?;\\s*self\\.record_anchors\\(extension\\.checkpoint_anchors\\(head\\)\\?\\);",
         "a root names a new anchor-table page only where the head's rows changed, and none where it anchors no unit (SHARD-v2 §5.1 §2, R56)": "if table == \\*self\\.anchors\\.table && \\(table\\.is_empty\\(\\) \\|\\| self\\.anchors\\.page\\.is_some\\(\\)\\) \\{ return; \\}\\s*self\\.set_anchors\\(table\\);\\s*\\}\\s*fn set_anchors\\(&mut self, table: AnchorTable\\) \\{\\s*self\\.anchors = if table\\.is_empty\\(\\) \\{ AnchorImage::default\\(\\) \\} else \\{",
-        "an install restores the head's anchors from the anchor-table page its root names (SHARD-v2 §5.1 §2, R56)": "match extension \\{\\s*Some\\(extension\\) => extension\\.open_anchors\\(head, &self\\.anchors\\.table\\),\\s*None => head\\.open_checkpoint_anchors\\(&self\\.anchors\\.table\\),\\s*\\}\\.map\\(Some\\)",
+        "an install restores the head's anchors from the anchor-table page its root names (SHARD-v2 §5.1 §2, R56)": "let mut head = extension\\.open\\(&snapshots, inventory, frontier\\)\\?;\\s*head\\.census_fold_mut\\(\\)\\.install_rows\\(self\\.census\\.rows\\(\\)\\.clone\\(\\)\\)\\?;\\s*extension\\.open_anchors\\(head, &self\\.anchors\\.table\\)\\.map\\(Some\\)",
         "an install refuses an anchor-table page that anchors no unit, which no root names (SHARD-v2 §5.1 §2)": "let\\s+table\\s*=\\s*AnchorTable::decode\\(&bytes\\)\\?;\\s*if\\s+table\\.is_empty\\(\\)\\s*\\{\\s*return\\s+Err\\(corrupt\\(",
         "a fork catalog keeps Home anchors and rebuilds any mixed page for the child (SHARD-v2 §5.1 §2, R56, HP-2)": "let anchors = self\\.root\\.anchors\\.table\\.for_birth\\(\\);\\s*if anchors != \\*self\\.root\\.anchors\\.table \\{\\s*next\\.root\\.anchors = AnchorImage \\{ table: Arc::new\\(anchors\\), \\.\\.AnchorImage::default\\(\\) \\};"
       }
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history.rs"
+        "rust/crates/shard/src/head_extension.rs"
       ],
       "require": {
-        "the head installs the anchor page rows and requires admission for attempt-bearing rows (SHARD-v2 §5.1 §2, R56)": "if anchors\\.rows\\(\\)\\.values\\(\\)\\.any\\(\\|anchor\\| anchor\\.erasing\\.is_some_and\\(\\|freeze\\| freeze\\.attempt\\.is_some\\(\\)\\)\\)\\s*&& !AnchorAttempts::is_admitted\\(&self\\)\\s*\\{[^}]+\\}\\s*Ok\\(self\\.with_anchors\\(anchors\\.rows\\(\\)\\.clone\\(\\)\\)\\)"
+        "the head installs the anchor page rows and requires admission for attempt-bearing rows (SHARD-v2 §5.1 §2, R56)": "if anchors\\.rows\\(\\)\\.values\\(\\)\\.any\\(\\|anchor\\| anchor\\.erasing\\.is_some_and\\(\\|freeze\\| freeze\\.attempt\\.is_some\\(\\)\\)\\)\\s*&& !AnchorAttempts::is_admitted\\(&head\\)\\s*\\{[^}]+\\}\\s*let placement = head\\.shard_placement\\(\\)\\.with_anchors\\(anchors\\.rows\\(\\)\\.clone\\(\\)\\);\\s*Ok\\(head\\.with_shard_placement\\(placement\\)\\)"
       }
     },
     {
@@ -50,7 +50,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/proto/placement.proto"
+        "rust/crates/shard/proto/placement.proto"
       ],
       "require": {
         "the placement snapshot carries no anchor: its field is reserved (SHARD-v2 §5.1 §2)": "reserved\\s+17;\\s*reserved\\s+\\\"anchors\\\";"

@@ -20,6 +20,7 @@
 //! a shard that ever held a place reports, for each model an erase names, that its own copy is retired
 //! ([`ShardWriter::retire_routers`]); the purge settles only once every such shard has reported.
 
+use crate::HeadPlacement as _;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use {
@@ -42,7 +43,7 @@ use super::{READMISSIONS, ShardWriter, cross};
 
 /// Whether `shard`, at `epoch`, owns a cell of `place` by `placement` (SHARD-v2 R57 §3): the shards that hold a router of it.
 fn owns_router_cell(
-    placement: &rtdb_fold_persisted::history::ShardPlacement, place: Place, shard: rtdb_format::log_record::shard::ShardId, epoch: u64,
+    placement: &crate::shard_placement::ShardPlacement, place: Place, shard: rtdb_format::log_record::shard::ShardId, epoch: u64,
 ) -> bool {
     let ours = |owner: &rtdb_fold_persisted::history::PlaceOwner| owner.shard == shard && owner.epoch.is_none_or(|held| held == epoch);
     match place {

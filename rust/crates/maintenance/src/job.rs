@@ -241,7 +241,7 @@ pub async fn available_jobs(catalog: &BoundedCatalog) -> Result<Vec<CompactionJo
 pub async fn available_jobs_erasing(
     catalog: &BoundedCatalog, mask: Option<Arc<LineageErasures>>, horizon: Option<Timestamp>,
 ) -> Result<Vec<CompactionJob>> {
-    available_jobs_purging(catalog, mask, horizon, &UnitHits::none(), false).await
+    available_jobs_purging(catalog, &rtdb_fold_persisted::BaseHead, mask, horizon, &UnitHits::none(), false).await
 }
 
 /// [`available_jobs_erasing`], with the physical removal of closed units planned in (SHARD-v2 §5.1 K11): every file of `hits`
@@ -249,12 +249,13 @@ pub async fn available_jobs_erasing(
 /// file or in a rewrite of its own. Those jobs run first, in order of their rewrite deadline, earliest first, ahead of every
 /// other job. With `exclusive`, the database's removal is behind its deadlines and only those jobs are offered.
 pub async fn available_jobs_purging(
-    catalog: &BoundedCatalog, mask: Option<Arc<LineageErasures>>, horizon: Option<Timestamp>, hits: &UnitHits, exclusive: bool,
+    catalog: &BoundedCatalog, codec: &dyn rtdb_fold_persisted::HeadExtension,
+    mask: Option<Arc<LineageErasures>>, horizon: Option<Timestamp>, hits: &UnitHits, exclusive: bool,
 ) -> Result<Vec<CompactionJob>> {
     let base = catalog.at();
     // Completeness compares versions: the image's frontier, never the catalog position a job is planned at.
     let horizon = horizon.filter(|_| catalog.image_complete(catalog.frontier()));
-    let meta = catalog.head_image()?;
+    let meta = catalog.head_image_with(codec, &codec.inventory()?)?;
     let mask = mask.map(|mask| {
         let projected = match meta.as_ref().map(|head| head.source_erasures(&mask)) {
             Some(std::borrow::Cow::Owned(projected)) => Some(Arc::new(projected)),
@@ -361,8 +362,8 @@ fn plan_pruning_job(
 
 /// Whether any current file is still a fork ancestor's read under a cap at or below `at`: until none is, the fork
 /// has not materialized its capped image.
-pub async fn capped_files_remain(catalog: &BoundedCatalog, at: u64) -> Result<bool> {
-    let Some(fold) = catalog.head_image()? else { return Ok(false) };
+pub async fn capped_files_remain(catalog: &BoundedCatalog, codec: &dyn rtdb_fold_persisted::HeadExtension, at: u64) -> Result<bool> {
+    let Some(fold) = catalog.head_image_with(codec, &codec.inventory()?)? else { return Ok(false) };
     if !fold.fork_caps().iter().any(|cap| cap.at <= at) { return Ok(false); }
     for table in catalog.tables() {
         let tries = catalog.tries(table).await?;

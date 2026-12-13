@@ -680,17 +680,12 @@ pub fn compare(golden: &Json, current: &Json) -> Vec<String> {
 ///
 /// Unlike [`compare`], it needs no golden bytes, so it holds across format changes.
 pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
-    use rtdb_fold_persisted::history::{AnchorAttempts, CarriesFolded, PlacementSnapshot, PlacementTrailSnapshot};
+    use rtdb_fold_persisted::catalog::selects_placed;
     use rtdb_format::log_record::Record;
     use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
     use rtdb_tx::log_entry::OpenedBody;
     use rtdb_unit_store::record_payload::RecordKeys;
     use rtdb_value::schema::Schema;
-
-    const PLACED_ONLY: &[&str] = &[
-        Record::NAME, PlacementSnapshot::NAME, PlacementTrailSnapshot::NAME, CarriesFolded::NAME, "rtdb.fold.VersionedCarries",
-        AnchorAttempts::NAME,
-    ];
 
     let (cell, _) = run(workload).await?;
     let logs = cell.logs();
@@ -723,13 +718,14 @@ pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
                 broken.push(format!("frame at {position}: an extension record at N = 1"));
             }
             OpenedBody::Sections(sections) => {
-                for family in PLACED_ONLY {
-                    if sections.section(family).is_some() {
+                for section in sections.sections() {
+                    let family = section.family();
+                    if family == Record::NAME || selects_placed(family) {
                         broken.push(format!("frame at {position}: a placed-only {family} section at N = 1"));
                     }
                 }
                 if let Some(admission) = sections.decode_section::<rtdb_history::admission::SchemaAdmitted>()? {
-                    for (family, _) in admission.schemas().filter(|(family, _)| PLACED_ONLY.contains(family)) {
+                    for (family, _) in admission.schemas().filter(|(family, _)| *family == Record::NAME || selects_placed(family)) {
                         broken.push(format!("frame at {position}: a SchemaAdmitted for the placed-only family {family} at N = 1"));
                     }
                 }

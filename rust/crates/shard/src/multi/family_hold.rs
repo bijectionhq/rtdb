@@ -3,11 +3,13 @@
 //! incarnation a restore undid (H.19 G10). Every read goes through [`certified_owner_heads`]; no hand-made coverage test
 //! stands beside it.
 
+use crate::HeadPlacement as _;
+use crate::shard_placement::{ShardPlacement, Tenure};
 use std::{collections::{BTreeMap, BTreeSet}, future::Future, sync::Arc, time::Duration};
 use tokio::time::Instant;
 
 use logkeeper_contract::Lsn;
-use rtdb_fold_persisted::{head::HeadState, history::{ShardPlacement, Tenure}};
+use rtdb_fold_persisted::head::HeadState;
 use rtdb_format::log_record::shard::{SLOT_WINDOW_MAX, ShardId};
 use rtdb_shard_proof::record::{PlacedRecord as Record, ShardRecord};
 use rtdb_log::{DatabaseLog, segment_log::SegmentLog};

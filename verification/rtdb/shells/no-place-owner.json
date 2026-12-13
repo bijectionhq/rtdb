@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+        "rust/crates/shard/src/shard_placement.rs"
       ],
       "require": {
         "the owner of a row is asked by its cell (SHARD-v2 R57 \u00a72)": "pub fn owner\\(&self, cell: Cell\\) -> Owner \\{",

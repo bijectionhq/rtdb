@@ -18,10 +18,12 @@
 //!
 //! The pins release when the cut drops. At N = 1 the cut is one reader, home's, which never waits on another shard.
 
+use crate::HeadPlacement as _;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_fold_core::erasure::LineageErasures;
-use rtdb_fold_persisted::{head::HeadState, history::ShardPlacement};
+use crate::shard_placement::ShardPlacement;
+use rtdb_fold_persisted::{head::HeadState};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::Place, timestamp::Timestamp};
 
@@ -327,7 +329,7 @@ impl ShardReads {
 
     /// The pinned cut a witness is judged at (SHARD-v2 R41/R43): **one** cut holding the owners of the witness's data places and the
     /// owner of its membership group, at one version and one line time. Its places are every shard that owned them at the witness's
-    /// cut or at any version up to `at` ([`ShardPlacement::owners_between`](rtdb_fold_persisted::history::ShardPlacement::owners_between)),
+    /// cut or at any version up to `at` ([`ShardPlacement::owners_between`](crate::shard_placement::ShardPlacement::owners_between)),
     /// so movement and failover use the same rule; the membership is discovered by [`ShardReads::pin_cut_for_membership`].
     pub async fn pin_cut_for_witness(
         &self, source: &SectionSource, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,

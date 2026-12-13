@@ -120,7 +120,7 @@
         "rust/crates/fold-persisted/src/catalog/pages/root.rs"
       ],
       "require": {
-        "checkpoint compaction uses the catalog's surviving read floor": "let head = head\\.compact_expiry_carries\\(next\\.root\\.fold\\.read_floor\\(\\)\\);\\s*next\\.root\\.record_head\\(&head, &next\\.schema, extension\\)\\?;"
+        "checkpoint compaction uses the catalog's surviving read floor": "let head = head\\.compact_expiry_carries\\(next\\.root\\.fold\\.read_floor\\(\\)\\);\\s*next\\.root\\.record_head\\(&head, &next\\.schema, extension, inventory\\)\\?;"
       }
     },
     {

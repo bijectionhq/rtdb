@@ -397,7 +397,7 @@ async fn base_fork_decisions_refuse_a_catalog_that_requires_the_placed_runtime()
     assert!(!base.fork_places_owners(&head).unwrap());
     assert!(base.fork_referenced_owners(&head).unwrap().is_empty());
 
-    let placed = rtdb_fold_persisted::catalog::roots::admit_placed_birth(&head.meta).unwrap();
+    let placed = rtdb_fold_persisted::history::test_head::admit_for_routing(&head.meta).unwrap();
     let placed = head.with_meta(Arc::new(placed));
     assert_eq!(base.fork_places_owners(&placed).unwrap_err().code, crate::errors::SHARD_UNSUPPORTED);
     assert_eq!(base.fork_referenced_owners(&placed).unwrap_err().code, crate::errors::SHARD_UNSUPPORTED);
@@ -414,7 +414,7 @@ async fn base_erasure_dispatch_keeps_the_single_log_and_refuses_a_placed_catalog
     assert!(base.erasure_owner_databases(&head).unwrap().is_empty());
     assert!(!base.scopes_erasure(&head));
 
-    let placed = rtdb_fold_persisted::catalog::roots::admit_placed_birth(&head.meta).unwrap();
+    let placed = rtdb_fold_persisted::history::test_head::admit_for_routing(&head.meta).unwrap();
     let placed = head.with_meta(Arc::new(placed));
     assert_eq!(base.erasure_owners(&placed).unwrap_err().code, crate::errors::SHARD_UNSUPPORTED);
     assert_eq!(base.erasure_owner_databases(&placed).unwrap_err().code, crate::errors::SHARD_UNSUPPORTED);
@@ -3522,7 +3522,7 @@ async fn a_release_that_stopped_after_its_marker_deregisters_the_lost_roots_on_r
 
 #[test]
 fn an_unreadable_admitted_schema_redirects_as_behind_schema() {
-    let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
+    let inventory = rtdb_fold_persisted::catalog::roots::base_inventory();
     let unknown = rtdb_history::admission::SchemaAdmitted::from_single(
         "rtdb.test.UnknownFamily",
         rtdb_value::schema::SchemaId([0xaa; 32]),
@@ -3545,7 +3545,7 @@ async fn an_admitted_schema_reaches_the_root() {
     writer.writes().admit_schemas(epoch).await.unwrap();
     writer.forks().retained_root(None).await.unwrap();
     let reader = cell.reader(DATABASE).await;
-    let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
+    let inventory = rtdb_fold_persisted::catalog::roots::base_inventory();
     assert!(reader.head().meta.admitted_schemas().admissions(&inventory).unwrap().is_none());
 }
 

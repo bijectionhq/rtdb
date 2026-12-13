@@ -1,5 +1,6 @@
 //! Root admission for placed history (R104 RC-K11 G1).
 
+use crate::HeadPlacement as _;
 use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::{
     catalog::{BoundedCatalog, ShardRoot},
@@ -28,7 +29,7 @@ impl RegisteredHomeRoot {
     pub(crate) fn catalog(&self) -> &BoundedCatalog { &self.catalog }
 
     pub(crate) fn head(&self, home: &HeadState) -> Result<HeadState> {
-        home.clone().with_catalog(std::sync::Arc::new(self.catalog.clone())).flushed_image()?.ok_or_else(retired)
+        home.clone().with_catalog(std::sync::Arc::new(self.catalog.clone())).flushed_image(&crate::PlacedHead)?.ok_or_else(retired)
     }
 
     pub(crate) fn listings(&self) -> impl Iterator<Item = RegisteredOwnerRoot> + '_ {
@@ -41,7 +42,7 @@ impl RegisteredHomeRoot {
 
     /// The physical database of this listing is judged at the same Home publication.
     pub(crate) fn owner_in(&self, shard: rtdb_format::log_record::shard::ShardId, database: Uuid) -> Result<Option<RegisteredOwnerRoot>> {
-        let Some(head) = self.catalog.head_image()? else { return Err(retired()) };
+        let Some(head) = crate::PlacedHead::open_catalog(&self.catalog)? else { return Err(retired()) };
         let map = head.shard_placement();
         let owner = map.stream_of(shard).map(|stream| stream.database())
             .or_else(|| map.merged_streams().find(|(_, merged)| merged.shard() == shard).map(|(database, _)| database));
@@ -61,7 +62,7 @@ impl RegisteredOwnerRoot {
     pub(crate) fn root(&self) -> &ShardRoot { &self.0 }
 
     pub(crate) async fn head(&self, home: &HeadState) -> Result<HeadState> {
-        home.shard_root_head(self.root()).await
+        home.shard_root_head(self.root(), &crate::PlacedHead).await
     }
 }
 

@@ -13,10 +13,12 @@
 //!
 //! At N = 1 a read touches one shard, home, whose grants are the database writer's own reservations: nothing waits.
 
+use crate::HeadPlacement as _;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::{Duration, Instant}};
 
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_fold_persisted::{head::HeadState, history::ShardPlacement};
+use crate::shard_placement::ShardPlacement;
+use rtdb_fold_persisted::{head::HeadState};
 use rtdb_value::{coord::WriterEpoch, timestamp::Timestamp};
 use rtdb_value::{error::{Anomaly, Result}, coord::Version, id::Place};
 use tokio::sync::watch;
@@ -629,7 +631,7 @@ impl DeadlineAddress {
 /// that gave it its cells is refused retryably ([`DEADLINE_HOLDER_UNADOPTED`](crate::errors::DEADLINE_HOLDER_UNADOPTED)), as
 /// an ordinary row's holder is: until then the giver's slot may still be the exact one.
 pub fn reaction_holders_in(
-    placement: &rtdb_fold_persisted::history::ShardPlacement, roots: &[rtdb_fold_persisted::catalog::ShardRoot], home: uuid::Uuid,
+    placement: &crate::shard_placement::ShardPlacement, roots: &[rtdb_fold_persisted::catalog::ShardRoot], home: uuid::Uuid,
     place: rtdb_value::id::Place, live: impl Fn(ShardId, Version) -> bool,
 ) -> Result<DeadlineHolders> {
     let runs = placement.owners_at(place, placement.version())?;
@@ -648,13 +650,13 @@ pub fn reaction_holders_in(
 /// map's newest `Place`, the `Place` that gave it the cell and its epoch, and the database that holds its stream, answered
 /// only once the owner has adopted that `Place`.
 ///
-/// **One rule of adoption** ([`rtdb_fold_persisted::history::Custody`]): the map holds home's durable record of the
+/// **One rule of adoption** ([`crate::shard_placement::Custody`]): the map holds home's durable record of the
 /// receiver's `Adopted`, or `roots`, the shard roots home lists, hold a root of the receiver's own above the `Place`. `live`
 /// is the one further piece of the same evidence a caller may hold, that the owner's own stream shows the `Adopted` before
 /// home's record of it landed. The interval after a committed `Place` is refused retryably
 /// ([`DEADLINE_HOLDER_UNADOPTED`](crate::errors::DEADLINE_HOLDER_UNADOPTED)); a cell with no pending handoff is answered at once. [`ShardReads::deadline_owner_of`] and the cell's hot-home replay of a head both answer through it.
 pub fn deadline_owner_in(
-    placement: &rtdb_fold_persisted::history::ShardPlacement, roots: &[rtdb_fold_persisted::catalog::ShardRoot], home: uuid::Uuid,
+    placement: &crate::shard_placement::ShardPlacement, roots: &[rtdb_fold_persisted::catalog::ShardRoot], home: uuid::Uuid,
     cell: rtdb_value::cell::Cell, live: impl Fn(ShardId, Version) -> bool,
 ) -> Result<DeadlineOwner> {
     let custody = placement.custody_at(cell, placement.version(), roots)?;
@@ -696,10 +698,10 @@ pub enum Unadopted {
 /// ([`ShardPlacement::database_at`]: a giver merged above `u` is its retired database), home's for home and for a shard whose
 /// stream lies in home's log. At N = 1 no `Place` exists and every cell is home's at every `u`.
 ///
-/// [`ShardPlacement::custody_judged`]: rtdb_fold_persisted::history::ShardPlacement::custody_judged
-/// [`ShardPlacement::database_at`]: rtdb_fold_persisted::history::ShardPlacement::database_at
+/// [`ShardPlacement::custody_judged`]: crate::shard_placement::ShardPlacement::custody_judged
+/// [`ShardPlacement::database_at`]: crate::shard_placement::ShardPlacement::database_at
 pub fn deadline_owner_in_at(
-    placement: &rtdb_fold_persisted::history::ShardPlacement, roots: &[rtdb_fold_persisted::catalog::ShardRoot], home: uuid::Uuid,
+    placement: &crate::shard_placement::ShardPlacement, roots: &[rtdb_fold_persisted::catalog::ShardRoot], home: uuid::Uuid,
     cell: rtdb_value::cell::Cell, u: Version, unadopted: Unadopted,
 ) -> Result<DeadlineOwner> {
     let at_u: Vec<rtdb_fold_persisted::catalog::ShardRoot> = roots.iter().filter(|root| root.frontier <= u).cloned().collect();
@@ -724,15 +726,15 @@ pub fn deadline_owner_in_at(
 }
 
 /// The custody of `cell` at `at`, judged at a birth's `u` against `at_u`, the listed roots at or below `u`
-/// ([`ShardPlacement::custody_judged`](rtdb_fold_persisted::history::ShardPlacement::custody_judged)). Under
+/// ([`ShardPlacement::custody_judged`](crate::shard_placement::ShardPlacement::custody_judged)). Under
 /// [`Unadopted::Giver`] (D′), a holder that cannot be determined is refused retryably, never guessed: where the trail does not
 /// reach `at`, and where a shard other than home owns the cell by a `Place` at or below the trail's floor (a map restored from
 /// a root holds no trail), whose adoption only a root of the owner's own at or below `u` above that floor proves. A fork keeps
 /// the custody's own verdict.
 pub(crate) fn birth_custody(
-    placement: &rtdb_fold_persisted::history::ShardPlacement, cell: rtdb_value::cell::Cell, at: Version, u: Version,
+    placement: &crate::shard_placement::ShardPlacement, cell: rtdb_value::cell::Cell, at: Version, u: Version,
     at_u: &[rtdb_fold_persisted::catalog::ShardRoot], unadopted: Unadopted,
-) -> Result<rtdb_fold_persisted::history::Custody> {
+) -> Result<crate::shard_placement::Custody> {
     let custody = placement.custody_judged(cell, at.0, u.0, at_u).map_err(|error| undeterminable(error, unadopted, u))?;
     if unadopted == Unadopted::Giver && custody.owner.shard != ShardId::HOME && custody.place.is_none() {
         let floor = placement.trail_floor();
@@ -762,7 +764,7 @@ pub(crate) fn undeterminable_at(u: Version) -> Anomaly {
 /// may name a holder another run names), and a birth joins their custody slots of the cursor by the rule a handoff joins them
 /// (`Slots::reconcile_reaction`). An owner change after `u` changes nothing here.
 pub fn reaction_holders_in_at(
-    placement: &rtdb_fold_persisted::history::ShardPlacement, roots: &[rtdb_fold_persisted::catalog::ShardRoot], home: uuid::Uuid,
+    placement: &crate::shard_placement::ShardPlacement, roots: &[rtdb_fold_persisted::catalog::ShardRoot], home: uuid::Uuid,
     place: rtdb_value::id::Place, u: Version, unadopted: Unadopted,
 ) -> Result<DeadlineHolders> {
     let runs = placement.owners_at(place, u.0).map_err(|error| undeterminable(error, unadopted, u))?;
@@ -815,7 +817,7 @@ impl ShardReads {
     /// placement map names. `committed` is the family mask the follower's read admission took, which every owner is admitted under
     /// ([`FamilyClosure::committed`]). The follower writes nothing: it holds no seal, so a certificate asked of it is refused Busy.
     pub fn following(
-        parts: impl IntoIterator<Item = (ShardId, HeadState, Version)>, placement: ShardPlacement, home_epoch: WriterEpoch,
+        parts: impl IntoIterator<Item = (ShardId, HeadState, Version)>, placement: crate::PlacementView, home_epoch: WriterEpoch,
         port: Arc<dyn ShardPort>, committed: Arc<LineageErasures>,
     ) -> Result<Self> {
         let mut readers = BTreeMap::new();
@@ -827,7 +829,7 @@ impl ShardReads {
             progress.publish(&head, streamed);
             readers.insert(shard, ShardReader::new(shard, home_epoch, Arc::clone(&port), progress));
         }
-        Ok(Self { readers, placement, born: BTreeMap::new(), certificate_logs: None, reaction_deadlines: None, family: crate::FamilyClosure::committed(committed) })
+        Ok(Self { readers, placement: placement.0, born: BTreeMap::new(), certificate_logs: None, reaction_deadlines: None, family: crate::FamilyClosure::committed(committed) })
     }
 }
 
@@ -872,7 +874,7 @@ impl ShardReads {
     /// fired-index record, and a missing slot after adoption is never mistaken for the interval. A cell no `Place` ever moved,
     /// or one home owns, is answered at once.
     ///
-    /// The verdict is the placement map's ([`ShardPlacement::custody_at`](rtdb_fold_persisted::history::ShardPlacement::custody_at)):
+    /// The verdict is the placement map's ([`ShardPlacement::custody_at`](crate::shard_placement::ShardPlacement::custody_at)):
     /// home's durable record of the receiver's `Adopted`, or a root of the receiver's own that home lists above the `Place`,
     /// the one rule the cell's hot-home replay judges by too. A reader of the owner that has seen the `Adopted` in its own
     /// stream answers it before home's record lands, which is the same evidence, one step earlier.

@@ -1,5 +1,6 @@
 //! Composes the deadline state of a placed catalog birth at its exact cut.
 
+use crate::HeadPlacement as _;
 use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::{
     durable_roots::{ColdRoot, ForkCut, ForkRoot, retained::RegisteredRetainedRoot},

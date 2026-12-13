@@ -789,7 +789,7 @@ mod tests {
 
     #[test]
     fn admitted_schemas_fold_forward_and_refuse_unreadable_ids() {
-        let inventory = crate::catalog::roots::host_inventory();
+        let inventory = crate::catalog::roots::base_inventory();
         let meta = DbHead::genesis([1; 16]);
         assert!(meta.admitted_schemas().is_empty());
         let admission = meta.admitted_schemas().admissions(&inventory).unwrap().unwrap();
@@ -994,7 +994,7 @@ mod tests {
     }
 
     fn restored(meta: &DbHead) -> Result<DbHead> {
-        DbHead::restore(&meta.snapshots()?, &crate::catalog::roots::host_inventory())
+        DbHead::restore(&meta.snapshots()?, &crate::catalog::roots::base_inventory())
     }
 
     #[test]
@@ -1048,7 +1048,7 @@ mod tests {
         let spliced = rtdb_history::Entry::new(evicted.snapshots()?.sections().iter()
             .filter(|section| section.family() != census).cloned()
             .chain(stale.snapshots()?.section(census).cloned()).collect())?;
-        assert_eq!(DbHead::restore(&spliced, &crate::catalog::roots::host_inventory()).unwrap_err().code.name, "rtdb.census/register-mismatch");
+        assert_eq!(DbHead::restore(&spliced, &crate::catalog::roots::base_inventory()).unwrap_err().code.name, "rtdb.census/register-mismatch");
         Ok(())
     }
 
@@ -1107,7 +1107,7 @@ mod tests {
         let erasure = <Erasure as rtdb_value::schema::Schema>::NAME;
         let snapshots = meta.snapshots().unwrap();
         let without = rtdb_history::Entry::new(snapshots.sections().iter().filter(|section| section.family() != erasure).cloned().collect()).unwrap();
-        assert!(DbHead::restore(&without, &crate::catalog::roots::host_inventory()).is_err(), "a missing erasure snapshot must be refused");
+        assert!(DbHead::restore(&without, &crate::catalog::roots::base_inventory()).is_err(), "a missing erasure snapshot must be refused");
     }
 
     #[test]

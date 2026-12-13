@@ -27,7 +27,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/shard_placement.rs",
+        "rust/crates/shard/src/shard_placement.rs",
         "rust/crates/fold-persisted/src/history/unit_scope.rs"
       ],
       "require": {

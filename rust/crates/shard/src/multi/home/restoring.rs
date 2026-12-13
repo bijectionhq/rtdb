@@ -19,6 +19,7 @@
 //! A further restore or declaration that arrives during the pause joins it (L7): the hold only ever lowers. At N = 1 no home exists, so
 //! nothing here runs.
 
+use crate::HeadPlacement as _;
 use std::{collections::BTreeSet, time::Duration};
 
 use rtdb_format::log_record::shard::ShardId;

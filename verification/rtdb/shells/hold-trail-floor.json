@@ -5,12 +5,12 @@
         "rust/crates/fold-persisted/src/catalog/roots.rs"
       ],
       "require": {
-        "production catalog checkpoint and opening use the installed head codec (seam decision 17 Q1)": "fn open_image\\(&self, catalog: &BoundedCatalog\\) -> Result<Option<DbHead>> \\{\\s*catalog\\.head_image_with\\(Some\\(self\\.head_codec\\(\\)\\), &self\\.schemas\\(\\)\\?\\)\\s*\\}[\\s\\S]*?pub fn checkpoint\\(&self, catalog: &BoundedCatalog, head: &DbHead\\) -> Result<BoundedCatalog> \\{\\s*let extension = self\\.head_codec\\(\\);\\s*let inventory = extension\\.inventory\\(\\)\\?;\\s*catalog\\.with_head_image_with\\(head, Some\\(\\(extension, &inventory\\)\\)\\)"
+        "production catalog checkpoint and opening use the installed head codec (seam decision 17 Q1)": "fn open_image\\(&self, catalog: &BoundedCatalog\\) -> Result<Option<DbHead>> \\{\\s*catalog\\.head_image_with\\(self\\.head_codec\\(\\), &self\\.schemas\\(\\)\\?\\)\\s*\\}[\\s\\S]*?pub fn checkpoint\\(&self, catalog: &BoundedCatalog, head: &DbHead\\) -> Result<BoundedCatalog> \\{\\s*let extension = self\\.head_codec\\(\\);\\s*let inventory = extension\\.inventory\\(\\)\\?;\\s*catalog\\.with_head_image_with\\(head, extension, &inventory\\)"
       }
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+        "rust/crates/shard/src/shard_placement.rs"
       ],
       "require": {
         "HT trail trimming clamps to the raised history floor": "let through = requested.min\\(history_floor\\);\\s*let steps = &self.trail.0;\\s*let keep = steps.partition_point\\(\\|step\\| step.version <= through\\)",
@@ -21,7 +21,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+        "rust/crates/shard/src/shard_placement.rs"
       ],
       "require": {
         "HT a restored checkpoint checks that the trail covers the history floor": "pub fn open_checkpoint\\(sections: &Entry, history_floor: u64\\) -> Result<Self> \\{\\s*let placement = Self::restore_sections\\(sections\\)\\?;[\\s\\S]*?placement\\.require_hold_trail\\(history_floor\\)\\?;\\s*Ok\\(placement\\)"
@@ -29,7 +29,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/proto/placement.proto"
+        "rust/crates/shard/proto/placement.proto"
       ],
       "require": {
         "H.10.1 the retired placement field number is reserved": "(?ms)^message PlacedHeadSnapshot \\{(?:(?!^\\}).)*?^  reserved 26;\\s*reserved \"trail\";"
@@ -40,18 +40,18 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/build.rs"
+        "rust/crates/shard/build.rs"
       ],
       "require": {
-        "H.10.1 the placement trail retains its separate descriptor": "\\(\"PLACEMENT_TRAIL\", \"placement_trail.proto\", \"PlacementTrailSnapshot\"\\)[\\s\\S]*?\"placement.proto\", \"dedicated_turns.proto\", \"placement_trail.proto\","
+        "H.10.1 the placement trail retains its separate descriptor": "\\(\"PLACEMENT_TRAIL\", \"placement_trail.proto\", \"PlacementTrailSnapshot\"\\)[\\s\\S]*?\"proto/placement\\.proto\", \"proto/placement_trail\\.proto\""
       }
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/roots.rs"
+        "rust/crates/shard/src/head_extension.rs"
       ],
       "require": {
-        "H.10.1 the trail snapshot family is admitted lazily": "inventory\\.add_lazy::<crate::history::PlacementTrailSnapshot>\\(\\)\\?;"
+        "H.10.1 the trail snapshot family is admitted lazily": "inventory\\.add_lazy::<PlacementTrailSnapshot>\\(\\)\\?;"
       }
     },
     {
@@ -72,7 +72,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+        "rust/crates/shard/src/shard_placement.rs"
       ],
       "require": {
         "both checkpoint sections count toward the placed byte budget (seam decision 17 G10)": "require_placement_budget\\(sections\\.iter\\(\\)\\)\\?;[\\s\\S]*?require_placement_budget\\(std::iter::once\\(placement\\)\\.chain\\(trail\\)\\)\\?;",

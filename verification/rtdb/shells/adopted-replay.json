@@ -103,7 +103,7 @@
         "rust/crates/shard/src/multi/replay.rs"
       ],
       "require": {
-        "a merge composes the root the root of roots lists under the giver and the digest, refused otherwise, at the Adopted's version (SHARD-v2 R60 P1)": "let\\s+listed\\s*=\\s*head\\.catalog\\(\\)\\.shard_roots\\(\\)\\.iter\\(\\)\\.find\\(\\|root\\|\\s*root\\.shard\\s*==\\s*\\*from\\s*&&\\s*root\\.root\\.digest\\s*==\\s*\\*digest\\)\\.cloned\\(\\)\\s*\\.ok_or_else\\(\\|\\|\\s*invalid\\(\\\"An Adopted names a merged shard's root the root of roots does not list\\\"\\)\\)\\?;\\s*let\\s+giver\\s*=\\s*head\\.shard_root_head\\(&listed\\)\\.await\\?;\\s*let\\s+composed\\s*=\\s*head\\.composed\\(Version\\(\\*place\\),\\s*version,\\s*&giver\\)\\.await\\?;"
+        "a merge composes the root the root of roots lists under the giver and the digest, refused otherwise, at the Adopted's version (SHARD-v2 R60 P1)": "let\\s+listed\\s*=\\s*head\\.catalog\\(\\)\\.shard_roots\\(\\)\\.iter\\(\\)\\.find\\(\\|root\\|\\s*root\\.shard\\s*==\\s*\\*from\\s*&&\\s*root\\.root\\.digest\\s*==\\s*\\*digest\\)\\.cloned\\(\\)\\s*\\.ok_or_else\\(\\|\\|\\s*invalid\\(\\\"An Adopted names a merged shard's root the root of roots does not list\\\"\\)\\)\\?;\\s*let\\s+giver\\s*=\\s*head\\.shard_root_head\\(&listed, &crate::PlacedHead\\)\\.await\\?;\\s*let\\s+composed\\s*=\\s*head\\.composed\\(Version\\(\\*place\\),\\s*version,\\s*&giver\\)\\.await\\?;"
       }
     },
     {

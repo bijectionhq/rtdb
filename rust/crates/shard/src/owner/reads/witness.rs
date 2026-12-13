@@ -24,9 +24,11 @@
 //!
 //! At N = 1 the cut is home's single part, which owns every place, and the answer is the unsharded evaluator's.
 
+use crate::HeadPlacement as _;
 use std::{collections::BTreeSet, sync::{Arc, Mutex}};
 
-use rtdb_fold_persisted::{head::HeadState, history::ShardPlacement};
+use crate::shard_placement::ShardPlacement;
+use rtdb_fold_persisted::{head::HeadState};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_index::witness::WitnessEvidence;

@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use crate::HeadPlacement as _;
 use rtdb_fold_persisted::{head::HeadState, row_deadlines::RowSelector};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_history::row_deadline::RowAddress;

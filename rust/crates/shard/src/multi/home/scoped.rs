@@ -15,12 +15,13 @@
 //!
 //! Nothing here runs at N = 1, where no home runs, or in a database never placed, which is not scoped yet.
 
+use crate::HeadPlacement as _;
 use crate::write::placement::PlacementFold;
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_format::log_record::shard::{SLOT_WINDOW_MAX, ShardId};
 use rtdb_shard_proof::record::{ScopedErase, Share};
-use rtdb_fold_persisted::history::ShardPlacement;
+use crate::shard_placement::ShardPlacement;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 
 use crate::{ScopedAsk, multi::xacts::XactEnd};

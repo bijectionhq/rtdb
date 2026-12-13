@@ -16,6 +16,7 @@
 //! A head older than the participant's durable end costs a longer forwarded list and no safety: the coordinator folds
 //! every frame above the head home forwards, exactly through `v - 1`.
 
+use crate::HeadPlacement as _;
 use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 
 use rtdb_budget::memory::MemoryBudget;
@@ -88,7 +89,7 @@ pub(crate) async fn fold_participant(
     home: &HeadState, home_tail: &dyn StreamTail, log: &dyn HomeLog, shard: ShardId, listed: &ShardRoot, limit: Version,
     memory: &Arc<MemoryBudget>, buffers: &Arc<BufferPool>,
 ) -> Result<(HeadState, Version, Adoption)> {
-    let head = home.shard_root_head(listed).await?;
+    let head = home.shard_root_head(listed, &crate::PlacedHead).await?;
     let frames = own_tail(log, shard, listed.frontier, limit).await?;
     let adoption = Adoption {
         places: frames.iter().filter_map(|frame| match &frame.record {

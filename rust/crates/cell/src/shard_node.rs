@@ -9,10 +9,12 @@
 //! Writer exit and nudges also wake reconciliation. Only failed observations or obligations retry on a deadline.
 //! Claimed after-erase dues reach the specific seated writer through the peer front.
 
+use rtdb_shard::HeadPlacement as _;
+use rtdb_shard::PlacementView;
 use std::{collections::BTreeSet, sync::{Arc, Mutex}, time::Duration};
 
 use futures::{StreamExt, future::BoxFuture, stream::FuturesUnordered};
-use rtdb_fold_persisted::{head::HeadState, history::{PlacedRange, ShardPlacement}};
+use rtdb_fold_persisted::{head::HeadState, history::PlacedRange};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_store::register::{Cell, Db, NodeId, Pool};
 use rtdb_value::id::Place;
@@ -38,7 +40,7 @@ pub mod forwarded;
 const PLACEMENT_RETRY: Duration = Duration::from_secs(5);
 
 struct SeatObservation {
-    placement: ShardPlacement,
+    placement: PlacementView,
     changed: BoxFuture<'static, ()>,
 }
 
@@ -49,7 +51,7 @@ trait SeatSource: Send + Sync {
     fn seat_hints_for_node(&self) -> watch::Receiver<SeatSnapshot>;
     /// Home's followed placement and an armed wake for a later placement.
     async fn observe_placement(&self, database: Uuid) -> Result<SeatObservation>;
-    async fn compact(&self, hint: &SeatHint, placement: &ShardPlacement) -> Result<()>;
+    async fn compact(&self, hint: &SeatHint, placement: &PlacementView) -> Result<()>;
     fn receives(&self, hint: &SeatHint) -> bool;
 }
 
@@ -359,12 +361,12 @@ impl SeatSource for SeatedFollowers {
     async fn observe_placement(&self, database: Uuid) -> Result<SeatObservation> {
         let home = self.followed(database).await?;
         let mut applied = home.watch_applied().await;
-        let placement = home.current_head().await?.shard_placement().clone();
+        let placement = home.current_head().await?.placement_view().clone();
         let baseline = placement.version();
         let changed = Box::pin(async move {
             while applied.local_changed().await.is_ok() {
                 match home.current_head().await {
-                    Ok(head) if head.shard_placement().version() == baseline => continue,
+                    Ok(head) if head.placement_view().version() == baseline => continue,
                     _ => return,
                 }
             }
@@ -372,7 +374,7 @@ impl SeatSource for SeatedFollowers {
         Ok(SeatObservation { placement, changed })
     }
 
-    async fn compact(&self, hint: &SeatHint, placement: &ShardPlacement) -> Result<()> {
+    async fn compact(&self, hint: &SeatHint, placement: &PlacementView) -> Result<()> {
         let routes = self.records.seat_routes();
         if hint.destination.is_some() && let Some(domain) = self.records.pool_domain(&self.pool).await? {
             routes.compact_domain_seat_hint(&domain, &self.pool, hint, placement).await?;
@@ -490,7 +492,7 @@ mod tests {
         let observed = routes.domain_seat_hints(&domain, &target).await.unwrap();
         assert_eq!(observed.len(), 1);
         assert_eq!(routes.seat_destination(&source, Db(database), shard, 1, "other").await.unwrap(), Some(target));
-        assert!(!observed[0].matches_placement(&ShardPlacement::default()));
+        assert!(!observed[0].matches_placement(&PlacementView::default()));
     }
 
     /// A host that starts nothing: placement the tests hand out assigns this node no shard.
@@ -507,7 +509,7 @@ mod tests {
     struct Source {
         readable: Mutex<bool>,
         reads: AtomicUsize,
-        map: Mutex<ShardPlacement>,
+        map: Mutex<PlacementView>,
         hints: watch::Sender<SeatSnapshot>,
         placement: watch::Sender<()>,
     }
@@ -530,11 +532,11 @@ mod tests {
             }
         }
 
-        async fn compact(&self, _hint: &SeatHint, _placement: &ShardPlacement) -> Result<()> { Ok(()) }
+        async fn compact(&self, _hint: &SeatHint, _placement: &PlacementView) -> Result<()> { Ok(()) }
     }
 
     fn node(readable: bool) -> (Arc<NodeShards>, Arc<Source>) {
-        let source = Arc::new(Source { readable: Mutex::new(readable), reads: AtomicUsize::new(0), map: Mutex::new(ShardPlacement::default()),
+        let source = Arc::new(Source { readable: Mutex::new(readable), reads: AtomicUsize::new(0), map: Mutex::new(PlacementView::default()),
             hints: watch::channel(Arc::default()).0, placement: watch::channel(()).0 });
         (NodeShards::with_source("node-b".to_owned(), Arc::new(Idle), Arc::clone(&source) as Arc<dyn SeatSource>), source)
     }
@@ -586,9 +588,9 @@ mod tests {
         assert!(node.roll.lock().unwrap().is_empty());
     }
 
-    fn placed_on(node: &str, epoch: u64) -> ShardPlacement {
+    fn placed_on(node: &str, epoch: u64) -> PlacementView {
         use rtdb_format::log_record::shard::PlaceRange;
-        rtdb_shard::record_fixtures::place(&ShardPlacement::default(), 1, ShardId(1), vec![
+        rtdb_shard::record_fixtures::place_view(&PlacementView::default(), 1, ShardId(1), vec![
             PlaceRange::Prefixes { start: 5u32.to_be_bytes(), end: None },
         ], epoch, Some(node))
     }

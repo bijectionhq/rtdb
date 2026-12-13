@@ -16,10 +16,11 @@ use std::{collections::{BTreeMap, BTreeSet}, ops::{Bound, RangeInclusive}, sync:
 
 use rtdb_format::{event::{ChangeEventOrder, StoredEvent, StoredOperation, change_event_key, is_exact_image_change_key, writer_change_key}, log_record::shard::ShardId};
 use rtdb_value::id::RowIids;
-use rtdb_fold_persisted::{history::{IndexHead, ShardPlacement}, sections::{KeyedRowAddress, RowAddresses}};
+use rtdb_shard::PlacementView;
+use rtdb_fold_persisted::{history::IndexHead, sections::{KeyedRowAddress, RowAddresses}};
 use rtdb_shard::{
     Access, EventAddress, EventPosition, Marker, MergedPage, PageLimits, PlacementChange, ScanEvent,
-    SectionSource as ShardSections, admits_reader, authenticate_carried_predecessor, merge_change_pages, scan_historical_change_owner,
+    SectionSource as ShardSections, admits_reader, authenticate_carried_predecessor, merge_change_pages,
 };
 use rtdb_value::coord::Version;
 use rtdb_typed::{changes::{CHANGE_WINDOW, KeySelector, PriorImage, WriterChangeCursor, change_before_images, lanes::Lane}, interest::{IndexedChangeWindow, IndexedSelection, RegistryHistory, RegistrySnapshot, indexed_change_window}, model::ValidTime};
@@ -445,7 +446,7 @@ async fn line_time(source: &ShardSections, owners: &[OwnerFeed<'_>], line: Optio
 pub async fn read_adapter_changes_merged(
     home: &CapturedHead, owners: &[OwnerFeed<'_>], line: Option<&dyn LineClock>, storage: &DatabaseFiles,
     request: &AdapterChangesRequest, complete: u64,
-    owns: impl Fn(ShardId, &AdapterTouch) -> Result<bool>, placement: &ShardPlacement, min_floor: u64,
+    owns: impl Fn(ShardId, &AdapterTouch) -> Result<bool>, placement: &PlacementView, min_floor: u64,
 ) -> Result<AdapterChanges> {
     read_adapter_change_window(home, owners, line, storage, request, complete, owns, placement, min_floor, None).await
 }
@@ -457,13 +458,13 @@ pub async fn read_adapter_owner_changes(
     request: &AdapterChangesRequest, complete: u64, min_floor: u64, line: &dyn LineClock,
 ) -> Result<AdapterChanges> {
     read_adapter_change_window(home, &[owner], Some(line), storage, request, complete, |_, _| Ok(true),
-        home.shard_placement(), min_floor, cells).await
+        home.placement_view(), min_floor, cells).await
 }
 
 async fn read_adapter_change_window(
     home: &CapturedHead, owners: &[OwnerFeed<'_>], line: Option<&dyn LineClock>, storage: &DatabaseFiles,
     request: &AdapterChangesRequest, complete: u64,
-    owns: impl Fn(ShardId, &AdapterTouch) -> Result<bool>, placement: &ShardPlacement, min_floor: u64,
+    owns: impl Fn(ShardId, &AdapterTouch) -> Result<bool>, placement: &PlacementView, min_floor: u64,
     cells: Option<rtdb_value::cell::CellRange>,
 ) -> Result<AdapterChanges> {
     if owners.is_empty() {
@@ -573,7 +574,7 @@ async fn read_adapter_change_window(
         seen: complete, through, touches: unique, markers, times, memory: Arc::new(budget), placements: placement.changes(after, through),
         owner_evidence: owners.iter().map(|owner| {
             let first = owner_starts.as_ref().map_or(Some(Version(0)), |starts| starts.get(&owner.shard).copied());
-            owner.head.owner_read_evidence_from(first).at_placement(placement.mark_fold_state().placed_from())
+            owner.head.owner_read_evidence_from(first).at_placement(placement.first_place())
         }).reduce(crate::read_capture::OwnerReadEvidence::join),
         through_event: frontier.map(|position| position.key),
     })
@@ -582,7 +583,7 @@ async fn read_adapter_change_window(
 /// A named-place scan can consult streams beyond the delivered window to resolve custody after a handoff.
 /// An owner's register is relevant when the window reaches its first tenure, or earlier when it carries a retired giver.
 fn change_window_owner_starts(
-    placement: &ShardPlacement, places: &[Place], read: &BTreeSet<ShardId>, after: u64,
+    placement: &PlacementView, places: &[Place], read: &BTreeSet<ShardId>, after: u64,
 ) -> Result<BTreeMap<ShardId, Version>> {
     use rtdb_fold_persisted::history::PlacedRange;
 
@@ -627,7 +628,7 @@ fn local_slot_frontier(
 }
 
 fn scan_routed_addresses<'a>(
-    heads: impl IntoIterator<Item = (ShardId, &'a IndexHead)>, placement: &ShardPlacement,
+    heads: impl IntoIterator<Item = (ShardId, &'a IndexHead)>, placement: &PlacementView,
     request: &AdapterChangesRequest, through: Version, requested: usize,
     cells: Option<rtdb_value::cell::CellRange>,
 ) -> Result<MergedPage> {
@@ -655,7 +656,7 @@ fn scan_routed_addresses<'a>(
         });
         // The page bounds the events' commits. A later adoption can supply the receipts for those commits.
         let custody = through.max(Version(placement.version()));
-        scan_historical_change_owner(placement, shard, custody, events, None, limits, &ReaderScope::Unrestricted)
+        placement.scan_historical_change_owner(shard, custody, events, None, limits, &ReaderScope::Unrestricted)
     }).collect::<Result<Vec<_>>>()?;
     let common = pages.iter().filter(|page| !page.exhausted).filter_map(|page| page.through).min();
     let mut merged = merge_change_pages(pages, limits);
@@ -1633,11 +1634,11 @@ mod tests {
     #[test]
     fn a_named_change_window_qualifies_the_receiver_at_the_handoff_or_from_carried_history() {
         use rtdb_format::log_record::shard::PlaceRange;
-        use rtdb_shard::record_fixtures::place;
+        use rtdb_shard::record_fixtures::place_view;
 
         let prefix = |start: u8, end: u8| vec![PlaceRange::Prefixes { start: [start, 0, 0, 0], end: Some([end, 0, 0, 0]) }];
         let (giver, receiver) = (ShardId(1), ShardId(2));
-        let placed = place(&ShardPlacement::default(), 5, giver, prefix(0x10, 0x20), 1, None);
+        let placed = place_view(&PlacementView::default(), 5, giver, prefix(0x10, 0x20), 1, None);
         let placed = place(&placed, 7, receiver, prefix(0x20, 0x30), 1, None);
         let placement = place(&placed, 11, receiver, prefix(0x10, 0x20), 1, None);
         let places = [Place::At([0x15, 0, 0, 0])];
@@ -1652,11 +1653,11 @@ mod tests {
     fn historical_address_scan_keeps_the_giver_and_resumes_at_the_original_receipt() {
         use rtdb_fold_persisted::{history::DbHead, sections::RowAddress};
         use rtdb_format::log_record::shard::PlaceRange;
-        use rtdb_shard::record_fixtures::place;
+        use rtdb_shard::record_fixtures::place_view;
         use rtdb_value::{cell::Cell, coord::TimedCut};
 
         let moved = PlaceRange::Cells { start: 5u64.to_be_bytes(), end: Some(6u64.to_be_bytes()) };
-        let giver_placement = place(&ShardPlacement::default(), 12, ShardId(1), vec![moved.clone()], 1, None);
+        let giver_placement = place_view(&PlacementView::default(), 12, ShardId(1), vec![moved.clone()], 1, None);
         let placement = place(&giver_placement, 20, ShardId(2), vec![moved], 1, None);
         let table = TableRef::new("public", "notes");
         let row = || RowAddress { table: table.clone(), cell: Cell::At(5), owner: 1, governed: true };
@@ -1742,18 +1743,18 @@ mod tests {
     #[test]
     fn a_sealed_history_is_read_from_home_only_once_every_owner_merged_back() {
         use rtdb_format::log_record::shard::PlaceRange;
-        use rtdb_shard::record_fixtures::place;
+        use rtdb_shard::record_fixtures::place_view;
 
         let empty = CapturedHead::empty_in_memory([1; 16]);
-        let under = |placement: ShardPlacement| {
+        let under = |placement: PlacementView| {
             let state = empty.state().clone();
-            let meta = state.meta.with_shard_placement(placement);
+            let meta = placement.to_head(&state.meta);
             CapturedHead::from(state.with_meta(Arc::new(meta)))
         };
         let ranges = || vec![PlaceRange::Prefixes { start: 0x4000_0000u32.to_be_bytes(), end: Some(0x8000_0000u32.to_be_bytes()) }];
-        assert!(certify_home_history(&under(ShardPlacement::default())).is_ok(), "one shard: home holds everything");
+        assert!(certify_home_history(&under(PlacementView::default())).is_ok(), "one shard: home holds everything");
 
-        let placed = place(&ShardPlacement::default(), 4, ShardId(1), ranges(), 1, None);
+        let placed = place_view(&PlacementView::default(), 4, ShardId(1), ranges(), 1, None);
         let refused = certify_home_history(&under(placed.clone())).expect_err("shard 1 still owns a range");
         assert_eq!(refused.code, crate::errors::BASIS_UNRETAINED);
 

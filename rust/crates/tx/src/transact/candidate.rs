@@ -1210,14 +1210,13 @@ mod registration_tests {
         let mut meta = DbHead::genesis([1; 16]);
         if registering {
             // The first split's `Prepare` turns registration on, for good (SHARD-v2 §5.1 K3).
-            let placement = meta.shard_placement().with_prepared_stream(ShardId(1), uuid::Uuid::from_u128(7), 16, 1).unwrap();
-            meta = meta.with_shard_placement(placement);
+            meta = rtdb_fold_persisted::history::test_head::TestRouting::scanning().install(&meta);
         }
         for change in anchor {
             meta = meta.fold_anchor(&key(), change).unwrap();
         }
         if marked {
-            meta = meta.fold_marker(&digest(), CELL.place());
+            meta = meta.fold_marker(&digest(), CELL.place()).unwrap();
         }
         HeadState::empty(
             rtdb_value::coord::SpaceId([3; 32]), meta, &store,

@@ -54,7 +54,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+        "rust/crates/shard/src/shard_placement.rs"
       ],
       "require": {
         "home accepts a segment only from a placed shard other than home, under its current epoch and recorded seat (R79 §3.2, S2)": "shard\\s+!=\\s+ShardId::HOME\\s+\\&\\&\\s+self\\.epochs\\.get\\(\\&shard\\.0\\)\\s+==\\s+Some\\(\\&epoch\\)\\s+\\&\\&\\s+self\\.seat_of\\(shard\\)\\s+==\\s+seat",
@@ -63,11 +63,11 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/shard_placement/mark_fold.rs"
+        "rust/crates/shard/src/shard_placement/mark_fold.rs"
       ],
       "require": {
-        "a registration supersedes every entry of its shard and epoch at or above its base (R79 §3.2, S2)": "let first = held\\.partition_point\\(\\|segment\\| segment\\.key\\(\\) < entry\\.key\\(\\)\\);\\s*let end = held\\.partition_point\\(\\|segment\\| segment\\.owner_epoch\\(\\) <= entry\\.owner_epoch\\(\\)\\);[\\s\\S]*?held\\[\\.\\.first\\]\\.iter\\(\\)\\.copied\\(\\)\\.chain\\(\\[entry\\]\\)\\.chain\\(held\\[end\\.\\.\\]\\.iter\\(\\)\\.copied\\(\\)\\)",
-        "a frame lies in the entry at or below its position, bounded by the next (R79 §3.2, S1)": "rows\\.partition_point\\(\\|entry\\| entry\\.key\\(\\) <= \\(shard, epoch, at\\)\\)\\.checked_sub\\(1\\)\\?;\\s*rows\\.get\\(index\\)\\.filter\\(\\|entry\\| entry\\.owner_epoch\\(\\) == \\(shard, epoch\\)\\)"
+        "a registration supersedes every entry of its shard and epoch at or above its base (R79 §3.2, S2)": "let first = held\\.partition_point\\(\\|segment\\| segment\\.key\\(\\) < entry\\.key\\(\\)\\);\\s*let end = held\\.partition_point\\(\\|segment\\| \\(segment\\.shard, segment\\.epoch\\) <= \\(entry\\.shard, entry\\.epoch\\)\\);[\\s\\S]*?held\\[\\.\\.first\\]\\.iter\\(\\)\\.copied\\(\\)\\.chain\\(\\[entry\\]\\)\\.chain\\(held\\[end\\.\\.\\]\\.iter\\(\\)\\.copied\\(\\)\\)",
+        "a frame lies in the entry at or below its position, bounded by the next (R79 §3.2, S1)": "rows\\.partition_point\\(\\|entry\\| entry\\.key\\(\\) <= \\(shard, epoch, at\\)\\)\\.checked_sub\\(1\\)\\?;\\s*rows\\.get\\(index\\)\\.filter\\(\\|entry\\| \\(entry\\.shard, entry\\.epoch\\) == \\(shard, epoch\\)\\)"
       }
     },
     {

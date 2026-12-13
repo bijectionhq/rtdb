@@ -23,6 +23,7 @@
 //! Each root returned is the root of roots' entry for its shard: `frontier`, the version its image covers, and
 //! `through`, the log position of the shard's last frame it covers, where its replay resumes and trim keeps.
 
+use crate::HeadPlacement as _;
 use rtdb_unit_store::unit_store::UnitStore;
 use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 

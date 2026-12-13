@@ -477,7 +477,7 @@ mod tests {
             "the kept fork's name is named state");
         assert!(!snapshots.sections().iter().filter(|section| !named(section)).any(|section| section.bytes().windows(13).any(|window| window == b"orders-before")),
             "no top-page register snapshot holds a kept fork's name");
-        assert_eq!(DbHead::restore(&snapshots, &crate::catalog::roots::host_inventory())?.lineage().kept_name(&[7; 16]), Some("orders-before"));
+        assert_eq!(DbHead::restore(&snapshots, &crate::catalog::roots::base_inventory())?.lineage().kept_name(&[7; 16]), Some("orders-before"));
         assert_eq!(restored.lineage().inherited_cap(rtdb_value::coord::Version(11)), None, "a file admitted after the restore is its own");
         assert_eq!(restored.lineage().restores(), &[restore::<[u8; 16]>(300)]);
         assert_eq!(restored.lineage().id(), rtdb_keys::names::LineageId([1; 16]), "a restore in place keeps its fork family");
@@ -501,7 +501,7 @@ mod tests {
         assert_eq!(meta.lineage().restore_coverage(10), RestoreCoverage::Last(mark(0)), "the dropped restore still answers");
         assert_eq!(meta.lineage().restore_coverage(25), RestoreCoverage::Last(mark(1)));
         assert_eq!(meta.lineage().restore_coverage(u64::MAX), RestoreCoverage::Last(mark(MAX_RESTORES as u64)));
-        let decoded = DbHead::restore(&meta.snapshots()?, &crate::catalog::roots::host_inventory())?;
+        let decoded = DbHead::restore(&meta.snapshots()?, &crate::catalog::roots::base_inventory())?;
         assert_eq!(decoded.lineage().restore_coverage(10), RestoreCoverage::Last(mark(0)), "a root carries the dropped restore");
         Ok(())
     }

@@ -22,7 +22,7 @@
 
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
-use rtdb_fold_persisted::history::ShardPlacement;
+use crate::shard_placement::ShardPlacement;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::error::Result;
 use tokio_util::task::AbortOnDropHandle;

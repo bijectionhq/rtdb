@@ -1,6 +1,7 @@
 //! X9 evidence is read by the coordinator from the retained decision frames and
 //! the participants' durable streams. F1 uses Home's published root inventory.
 
+use crate::HeadPlacement as _;
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_fold_persisted::head::HeadState;

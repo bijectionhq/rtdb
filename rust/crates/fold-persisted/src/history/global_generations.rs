@@ -171,7 +171,7 @@ impl super::DbHead {
         let mut next = self.clone();
         let version = next.head().basis.version();
         let index = next.index_mut();
-        index.admitted = record.admit(&index.admitted, &crate::catalog::roots::host_inventory())?;
+        index.admitted = record.admit(&index.admitted, &crate::catalog::roots::base_inventory())?;
         index.global_generations.fold(record, version);
         Ok(next)
     }
@@ -182,7 +182,7 @@ mod tests {
     use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
 
     use super::*;
-    use crate::{catalog::{publish::ForkEdge, roots::host_inventory}, history::{DbHead, restore::Restore}, meta::HeadLimits};
+    use crate::{catalog::{publish::ForkEdge, roots::base_inventory}, history::{DbHead, restore::Restore}, meta::HeadLimits};
 
     #[test]
     fn global_generations_checkpoint_and_restore_at_the_selected_version() {
@@ -197,7 +197,7 @@ mod tests {
         let keys = std::collections::BTreeSet::from([key.to_vec()]);
         let from = parent.named_global_changes(&keys, Version(0), None).unwrap().cursor;
         let checkpoint = second.snapshots().unwrap();
-        let loaded = DbHead::restore(&checkpoint, &host_inventory()).unwrap();
+        let loaded = DbHead::restore(&checkpoint, &base_inventory()).unwrap();
         assert_eq!(loaded.named_generation(key, Version(2)), Some(Version(2)));
         let page = loaded.named_global_changes(&keys, Version(0), Some(from)).unwrap();
         assert_eq!(page.changes.iter().map(|change| change.generation).collect::<Vec<_>>(), [Version(1), Version(2)]);

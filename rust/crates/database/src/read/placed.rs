@@ -49,7 +49,7 @@ impl DatabaseHandle {
         if !home.head.state().meta.placed() {
             return Ok(None);
         }
-        let placement = home.head.shard_placement().clone();
+        let placement = home.head.placement_view().clone();
         let epoch = followed.replica.applied().epoch;
         let parts = parts.into_iter()
             .map(|part| (part.shard, part.head.state().clone(), rtdb_value::coord::Version(part.streamed)));

@@ -2,6 +2,7 @@
 //! order, each decided at its granted `(version, time)` on the speculative head, as one grant and one append of the
 //! shard's own log per batch. Refusals stay per request, and a batch waits behind an open cross-shard transaction.
 
+use crate::HeadPlacement as _;
 use std::{sync::Mutex, time::Duration};
 
 use rtdb_value::id::PlacementClass;

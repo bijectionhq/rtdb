@@ -22,11 +22,12 @@
 //! Nothing here reads a clock to decide anything: [`complete_registration`]'s detection interval only bounds how long
 //! home waits before it fails a silent shard over, and the failover itself is decided by the head CAS.
 
+use crate::shard_placement::ShardPlacement;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 use rtdb_format::log_record::shard::{PlaceRange, ShardId};
 use rtdb_shard_proof::record::{PlacedRecord as Record, ShardRecord};
-use rtdb_fold_persisted::{head::HeadState, history::{PlacedRange, ShardPlacement}};
+use rtdb_fold_persisted::{head::HeadState, history::{PlacedRange}};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 use uuid::Uuid;
 

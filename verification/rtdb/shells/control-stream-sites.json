@@ -82,7 +82,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+        "rust/crates/shard/src/shard_placement.rs"
       ],
       "require": {
         "Control Mark uses the durable lease and checks its fold digest": "if\\s*w\\s*>\\s*at\\s*\\|\\|\\s*self\\.mark_w\\.is_some_and\\(\\|held\\|\\s*w\\s*<\\s*held\\)\\s*\\{[\\s\\S]*?next\\.mark_grants\\(w,\\s*last_grant\\);[\\s\\S]*?next\\.lease\\.map_or\\(\\(0,\\s*0\\)[\\s\\S]*?if\\s*opening\\.digest\\(\\)\\s*!=\\s*fold\\s*\\{"
@@ -90,7 +90,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+        "rust/crates/shard/src/shard_placement.rs"
       ],
       "require": {
         "Lease opens tenure at its explicit first grant": "if\\s*from\\s*<=\\s*lease_before\\s*\\|\\|\\s*open\\.is_some_and\\(\\|open\\|\\s*epoch\\s*<=\\s*open\\.home_epoch\\)\\s*\\{[\\s\\S]*?return\\s*self\\.tenure\\(epoch,\\s*from,\\s*lease_before\\);"

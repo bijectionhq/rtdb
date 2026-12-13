@@ -66,7 +66,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+        "rust/crates/shard/src/shard_placement.rs"
       ],
       "require": {
         "the placement map folds a Mark's issued bounds by maximum and never lowers one (SHARD-v2 R60 §1 F1)": "let held = self\\.issued\\(shard\\)\\.unwrap_or\\(0\\);\\s*self\\.issued\\.insert\\(shard\\.0, held\\.max\\(version\\)\\);"
@@ -74,7 +74,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+        "rust/crates/shard/src/shard_placement.rs"
       ],
       "require": {
         "a root checkpoint's placement snapshot carries every issued bound (SHARD-v2 R60 §1 F1)": "issued:\\s*self\\.issued\\.iter\\(\\)\\.map\\(\\|\\(\\&shard,\\s*\\&version\\)\\|\\s*proto::LastGrantEntry\\s*\\{\\s*shard:\\s*Some\\(shard\\),\\s*version:\\s*Some\\(version\\)\\s*\\}\\)\\.collect\\(\\),"

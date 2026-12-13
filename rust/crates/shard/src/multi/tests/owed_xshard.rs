@@ -2,6 +2,7 @@
 //! transaction at four shards sharing its append with the single-shard writes queued beside it. Written unrun; the
 //! fixtures follow `executor.rs` and are marked where guessed.
 
+use crate::HeadPlacement as _;
 use rtdb_shard_proof::record::XactOutcome;
 use rtdb_tx::transact::Row;
 use rtdb_value::id::PlacementClass;

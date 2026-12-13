@@ -45,7 +45,7 @@ pub trait HeadExtension: Send + Sync {
         if let Some(section) = snapshots.sections().iter().find(|section| placed([(section.family(), section.schema())])) {
             return Err(rtdb_value::schema::behind_schema(section.family(), section.schema()));
         }
-        DbHead::open_checkpoint_with(snapshots, inventory, frontier, |_, _| Ok(Default::default()))
+        DbHead::open_checkpoint_with(snapshots, inventory, frontier, |_| false, |_, _| Ok(Default::default()))
     }
 
     fn checkpoint(&self, head: &DbHead, inventory: &SchemaInventory) -> Result<Entry> {
@@ -96,6 +96,14 @@ impl dyn HeadExtension + '_ {
 pub struct BaseHead;
 
 impl HeadExtension for BaseHead {
+    fn checkpoint(&self, head: &DbHead, inventory: &SchemaInventory) -> Result<Entry> {
+        head.admitted_schemas().require_readable_by(inventory)?;
+        if let Some((family, id)) = head.placed_arm().schema() {
+            return Err(rtdb_value::schema::behind_schema(family, id));
+        }
+        Entry::new(head.base_checkpoint_sections()?)
+    }
+
     fn register_schemas(&self, _inventory: &mut SchemaInventory) -> Result<()> {
         Ok(())
     }
@@ -106,13 +114,13 @@ mod tests {
     use super::*;
     use rtdb_history::admission::{AdmittedSchemas, SchemaAdmitted};
     use rtdb_value::error::{Kind, UnsupportedKind};
-    use crate::history::PlacementSnapshot;
+    use rtdb_history::lineage::RestoreCause;
 
     #[test]
     fn the_base_head_refuses_an_authenticated_unavailable_section_family() {
         let extension: &dyn HeadExtension = &BaseHead;
         let inventory = extension.inventory().unwrap();
-        let admission = SchemaAdmitted::from_single(PlacementSnapshot::NAME, PlacementSnapshot::ID);
+        let admission = SchemaAdmitted::from_single(RestoreCause::NAME, RestoreCause::ID);
         let head = DbHead::genesis([1; 16]);
         let snapshots = extension.checkpoint(&head, &inventory).unwrap();
         let admitted = admission.encode().unwrap();

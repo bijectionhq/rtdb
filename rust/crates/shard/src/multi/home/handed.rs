@@ -11,6 +11,7 @@
 //! `Place` once its trail is behind a checkpoint, so the bound holds back every own log's trim, not only the giver's. It lasts
 //! one flush of the receiver, which the receiver's adoption and the age-bounded flush (F2) make due.
 
+use crate::HeadPlacement as _;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::coord::Version;
 

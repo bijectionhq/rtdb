@@ -967,8 +967,8 @@ mod tests {
         let drops_expiry = projection(Ordered::KeptTotal { group_by: vec![] });
         let cell = 1u64 << 32;
         let meta = erase(&DbHead::genesis(INC), 5, 120)
-            .define(table.clone(), crate::meta::BranchTable::default(), Timestamp::MIN).unwrap()
-            .with_placement_transfer(&[PlaceRange::of_cells(cell, u128::from(cell) + 1)], ShardId(1), 1, None, 6).unwrap();
+            .define(table.clone(), crate::meta::BranchTable::default(), Timestamp::MIN).unwrap();
+        let meta = crate::history::test_head::transfer(&meta, &[PlaceRange::of_cells(cell, u128::from(cell) + 1)], ShardId(1), 1, 6).unwrap();
         let generation = meta.table(&table).unwrap().generation;
         let mut iid = [7; 16];
         iid[..8].copy_from_slice(&cell.to_be_bytes());

@@ -1,5 +1,6 @@
 //! R87 HC1 and HC2: one slot composes and appends the next group of home's Control stream.
 
+use crate::HeadPlacement as _;
 use crate::write::placement::HeadFold;
 use std::{collections::VecDeque, sync::Arc};
 
@@ -177,7 +178,7 @@ impl HomeState {
                 if entry.base_lsn == 0 || !placement.accepts_segment(shard, entry.epoch, seat.as_deref()) {
                     return Err(super::segments::refused(*entry, seat.as_deref()));
                 }
-                if placement.newest_segment(entry.shard, entry.epoch) == Some(&entry.bytes()) {
+                if placement.newest_segment(entry.shard, entry.epoch) == Some(&entry) {
                     return Ok(None);
                 }
                 ShardRecord::OwnerSegment {

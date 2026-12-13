@@ -165,7 +165,7 @@ pub fn absent_owners(parents: &[Row], live: impl Fn(u64) -> bool) -> BTreeMap<u6
 
 #[cfg(test)]
 mod tests {
-    use rtdb_fold_persisted::history::{PlacedDecide, ShardPlacement};
+    use rtdb_fold_persisted::history::{PlacedDecide, test_head::TestRouting};
     use rtdb_typed::{bound::BoundKey, model::TableName};
     use rtdb_value::{ordered::StructFields, time::Interval, value::Value};
 
@@ -179,19 +179,19 @@ mod tests {
     }
 
     /// Shards 3 and 5 placed, each on its own range.
-    fn placed() -> ShardPlacement {
+    fn placed() -> TestRouting {
         use rtdb_format::log_record::shard::{PlaceRange};
-        [(3u32, 0x40u8), (5, 0x80)].into_iter().enumerate().fold(ShardPlacement::default(), |placement, (n, (shard, start))| {
+        [(3u32, 0x40u8), (5, 0x80)].into_iter().enumerate().fold(TestRouting::default(), |placement, (n, (shard, start))| {
             let place = PlaceRange::Prefixes { start: [start, 0, 0, 0], end: Some([start + 0x20, 0, 0, 0]) };
-            placement.with_transfer(&[place], ShardId(shard), 1, None, 1 + n as u64).expect("a Place folds")
+            placement.transfer(&[place], ShardId(shard), 1, 1 + n as u64)
         })
     }
 
-    fn head(placement: ShardPlacement) -> HeadState {
+    fn head(placement: TestRouting) -> HeadState {
         use rtdb_fold_persisted::{catalog::PageCache, history::DbHead};
         let store = rtdb_unit_store::memory::writer();
         let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
-        HeadState::empty(rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]).with_shard_placement(placement),
+        HeadState::empty(rtdb_value::coord::SpaceId([3; 32]), placement.install(&DbHead::genesis([1; 16])),
             &store, PageCache::new(budget), rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())
     }
 
@@ -202,7 +202,7 @@ mod tests {
         let own_block = put(&bound_blocks_table(), key().block_key(3));
         let parent = put(&bounds_table(), key().parent_key());
         let Some(Cell::At(cell)) = parent_cell(&before, &parent) else { panic!("a bound parent has a key cell") };
-        let placement = before.meta.shard_placement().with_transfer(&[PlaceRange::Cells { start: cell.to_be_bytes(), end: cell.checked_add(1).map(u64::to_be_bytes) }], ShardId(6), 1, None, 3).unwrap();
+        let placement = TestRouting::of(&before.meta).transfer(&[PlaceRange::Cells { start: cell.to_be_bytes(), end: cell.checked_add(1).map(u64::to_be_bytes) }], ShardId(6), 1, 3);
         let after = head(placement);
         assert_eq!(block_shard(&own_block), Some(ShardId(3)));
         assert!(bound_shards(std::slice::from_ref(&own_block), &after, ShardId(3)).is_empty());
@@ -223,7 +223,7 @@ mod tests {
 
     #[test]
     fn a_block_of_an_owner_the_placement_does_not_name_lies_at_home() {
-        let unplaced = ShardPlacement::default();
+        let unplaced = TestRouting::default();
         assert_eq!(unplaced.block_holder(ShardId(7)), ShardId::HOME, "a fork's child inherits blocks of owners that do not exist there");
         let inherited = put(&bound_blocks_table(), key().block_key(7));
         assert!(bound_shards(&[inherited, put(&bounds_table(), key().parent_key())], &head(unplaced), ShardId::HOME).is_empty(),
@@ -233,7 +233,7 @@ mod tests {
 
     #[test]
     fn an_opening_refuses_an_unplaced_escrow_parent_and_accepts_the_placed_iid() {
-        let head = head(ShardPlacement::default());
+        let head = head(TestRouting::default());
         let table = bounds_table().table.table_ref();
         let key = key().parent_key();
         let keys = head.snapshot().lineage_keys();

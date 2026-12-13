@@ -29,7 +29,7 @@ use crate::{meta::Map, proto, schemas::{CARRIES_FOLDED_ID, CARRIES_FOLDED_NAME, 
 /// The replace carries a head took, by (projection section, place, version of the `Place` that moved the place's partial), and
 /// the version of its first carry under K2. Empty at N = 1.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct VersionedCarries {
+pub struct VersionedCarries {
     /// Each replace carry: from its version on, the place's own entries admitted below it and its partials absorbed under an
     /// earlier `Place` are stale copies of an earlier ownership.
     pub(crate) superseded: Map<(SectionKey, Vec<u8>, u64), ()>,

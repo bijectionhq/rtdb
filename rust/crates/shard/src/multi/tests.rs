@@ -1,6 +1,7 @@
 pub(crate) mod model;
 pub(crate) mod writer;
 
+use crate::HeadPlacement as _;
 use rtdb_unit_store::unit_store::UnitStore;
 use std::sync::Arc;
 
@@ -1030,7 +1031,7 @@ async fn the_mark_time_floor_is_the_last_timed_grant_and_survives_the_checkpoint
     assert_eq!(live.at(w).unwrap().time_floor, Some(receipt.system_time));
 
     let placement = database.home.placement();
-    let checkpoint = rtdb_fold_persisted::history::ShardPlacement::decode_placement(&placement.encode_placement().unwrap()).unwrap();
+    let checkpoint = crate::shard_placement::ShardPlacement::decode_placement(&placement.encode_placement().unwrap()).unwrap();
     let restored = MarkVector::of_placement(&checkpoint).unwrap();
     assert_eq!(restored.w, w);
     assert_eq!(restored.time_floor, Some(receipt.system_time));
@@ -1108,7 +1109,7 @@ fn placement_admissions(database: &Database) -> Vec<usize> {
     use rtdb_value::schema::Schema;
     database.log.frames().iter().enumerate().filter(|(_, (_, frame))| {
         frame.sections.decode_section::<rtdb_history::admission::SchemaAdmitted>().unwrap().is_some_and(|admission| {
-            admission.schemas().any(|(family, id)| family == rtdb_fold_persisted::history::PlacementSnapshot::NAME && id == rtdb_fold_persisted::history::PlacementSnapshot::ID)
+            admission.schemas().any(|(family, id)| family == crate::shard_placement::PlacementSnapshot::NAME && id == crate::shard_placement::PlacementSnapshot::ID)
         })
     }).map(|(index, _)| index).collect()
 }

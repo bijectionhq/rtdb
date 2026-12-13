@@ -1,8 +1,9 @@
 use crate::write::placement::PlacementFold;
+use crate::shard_placement::ShardPlacement;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use rtdb_fold_persisted::history::{PlacedRange, ShardPlacement};
+use rtdb_fold_persisted::history::{PlacedRange};
 use rtdb_format::log_record::shard::{ShardId, TURN_CAP};
 use rtdb_value::{coord::{Version, WriterEpoch}, id::Place, unit_digest::UnitAnchorKey};
 use tokio::time::Instant;

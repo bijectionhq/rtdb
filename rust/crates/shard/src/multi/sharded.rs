@@ -19,17 +19,18 @@
 //! A shard's grant waits on home, never on the pipeline or on another shard's task, so nothing here waits on itself. At
 //! N = 1 nothing here is built.
 
+use crate::HeadPlacement as _;
 use rtdb_unit_store::{reclaim_ledger::CollectionRecords, unit_store::UnitStore};
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex}};
 
 use tokio::sync::{Notify, oneshot};
 
 use rtdb_budget::memory::MemoryBudget;
+use crate::shard_placement::ShardPlacement;
 use rtdb_fold_persisted::{
     catalog::{Limits, ShardRoot, UnpublishedBudget, catalog_id, shard_catalog_id, write_census_snapshot},
     census::CensusFold,
     head::HeadState,
-    history::ShardPlacement,
     sections::{CensusRegisterEdit, CensusSnapshot, LineageMask, PersistedCensus, Punctured},
 };
 use rtdb_format::log_record::shard::{PlaceRange, ShardId};
@@ -216,7 +217,7 @@ impl Sharded {
     /// Whether `placement` seats `shard`'s writer on a node other than this one. A runtime that names no node is the
     /// in-process test configuration and runs every shard here; one that names a node runs only the shards seated on it,
     /// so a shard no `Place` seated is not started here before [`Sharded::seat_unseated`] seats it (SHARD-v2 R4).
-    fn runs_elsewhere(&self, placement: &rtdb_fold_persisted::history::ShardPlacement, shard: ShardId) -> bool {
+    fn runs_elsewhere(&self, placement: &crate::shard_placement::ShardPlacement, shard: ShardId) -> bool {
         !starts_on(self.node.as_deref(), placement.seat_of(shard))
     }
 
@@ -232,7 +233,7 @@ impl Sharded {
     /// Seats every placed shard no `Place` seated on this node, the one that wakes home's writer, so exactly one node
     /// starts it: a legacy placement, or any production path that placed a shard seatless. A runtime that names no node
     /// seats nothing. Returns the placement as it stands after.
-    async fn seat_unseated(&self) -> Result<rtdb_fold_persisted::history::ShardPlacement> {
+    async fn seat_unseated(&self) -> Result<crate::shard_placement::ShardPlacement> {
         if let Some(node) = &self.node {
             let placement = self.home.placement();
             for shard in placement.shards().filter(|shard| placement.seat_of(*shard).is_none() && !placement.ranges_of(*shard).is_empty()
@@ -253,7 +254,7 @@ impl Sharded {
         let home = Arc::clone(&self.home);
         let listed = home_head.catalog().shard_roots().iter().find(|root| root.shard == shard).cloned();
         let head = match &listed {
-            Some(root) => home_head.shard_root_head(root).await?,
+            Some(root) => home_head.shard_root_head(root, &crate::PlacedHead).await?,
             None => {
                 let empty = rtdb_fold_persisted::catalog::roots::empty(self.database, &self.catalogs);
                 let catalog = empty.catalog().with_catalog_id(shard_catalog_id(home_head.catalog().database_id(), shard));

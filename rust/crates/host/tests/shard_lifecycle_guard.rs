@@ -276,7 +276,7 @@ async fn a_rewind_across_the_first_place_certifies_its_pre_place_cut_with_homes_
     let before_place = writer.applied_head().await.unwrap().cut().basis.version();
     writer.start_shards_with(NonZeroU32::new(2).unwrap()).await.unwrap();
     writer.split_shard(ShardId::HOME, ShardId(1), second_quarter()).await.unwrap();
-    let placed_from = writer.applied_head().await.unwrap().meta.shard_placement().mark_fold_state().placed_from();
+    let placed_from = writer.applied_head().await.unwrap().meta.placed_decide().first_place().map_or(0, |version| version.0);
     assert!(placed_from > before_place.0, "the first Place follows the cut");
 
     let restored = writer.restore_shards_to(before_place, [0; 32], None).await.expect("a rewind across the first Place runs in place");
@@ -520,7 +520,7 @@ async fn a_parked_database_that_merged_every_owner_back_forks_and_restores_cold_
 
     let reader = cell.reader(DATABASE).await;
     let folded = reader.applied_head().await.unwrap();
-    assert!(folded.meta.shard_placement().held_by_home());
+    assert!(folded.meta.placed_decide().held_by_home());
     assert!(folded.catalog().shard_roots().is_empty());
     let child = Uuid::from_u128(0x5348_4152_4452_3680);
     let origin = reader.cold_fork_point(child, ForkFrom::Head).await.expect("a parked database merged back forks cold");

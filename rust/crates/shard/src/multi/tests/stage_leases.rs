@@ -8,6 +8,7 @@
 //! admitted by hand (`StageLease::Admitted`), as the writer's keeper witness admits them; and the grant time of the first appends
 //! of such a database being the witness itself.
 
+use crate::HeadPlacement as _;
 use std::collections::BTreeMap;
 
 use rtdb_fold_persisted::history::{StagingRoot, StagingRootEdit};

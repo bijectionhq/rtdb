@@ -79,7 +79,7 @@ impl Schema for PurgeLogged {
 
 /// The purge frontier of each closed unit: the version of the newest [`PurgeLogged`] that named it. Empty at N = 1.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct PurgeFrontiers(BTreeMap<[u8; 32], u64>);
+pub struct PurgeFrontiers(BTreeMap<[u8; 32], u64>);
 
 impl PurgeFrontiers {
     pub(crate) fn is_empty(&self) -> bool { self.0.is_empty() }

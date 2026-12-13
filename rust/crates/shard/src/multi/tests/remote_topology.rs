@@ -458,7 +458,7 @@ async fn a_split_repeated_over_a_restored_placement_map_is_answered_from_the_tra
     prepare_own(&loopback.database.home, receiver, &*loopback.shards(), HOME_DATABASE, 16).await.unwrap();
     let handoff = split_remote(&loopback.database.home, loopback.database.log.as_ref(), &mut one, receiver, vec![prefixes(0x40, 0x60)], "node-b", None).await.unwrap();
 
-    let restored = rtdb_fold_persisted::history::ShardPlacement::decode_placement(&loopback.database.home.placement().encode_placement().unwrap()).unwrap();
+    let restored = crate::shard_placement::ShardPlacement::decode_placement(&loopback.database.home.placement().encode_placement().unwrap()).unwrap();
     assert!(restored.changes(0, restored.version()).iter().any(|change| change.version == handoff.place.0));
     let named = [rtdb_fold_persisted::history::PlacedRange::from(&prefixes(0x40, 0x60))];
     let found = crate::repeated_split_for_tests(&restored, loopback.database.log.as_ref(), giver, receiver, &named).await.unwrap();

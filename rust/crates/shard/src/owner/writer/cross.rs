@@ -39,6 +39,7 @@
 //! carrying every leg beside it (SHARD-v2 §5.1, R71; [`super::scoped`]). At N = 1 no writer has peers, every key is its own,
 //! and none of this runs.
 
+use crate::HeadPlacement as _;
 use super::scoped::ScopedDecision;
 
 #[path = "../../multi/writer/cross_attempt.rs"]
@@ -352,7 +353,7 @@ async fn judge_witnessed(
 #[allow(clippy::too_many_arguments)]
 async fn select_indexed_guards(
     mut judged: GuardedWrite, indexed: &BTreeSet<(rtdb_typed::filter::Predicate, Option<Version>)>, heads: &[(ShardId, HeadState)],
-    placement: &rtdb_fold_persisted::history::ShardPlacement, buffers: &Arc<BufferPool>, peers: Option<&PeerContext<'_>>,
+    placement: &crate::shard_placement::ShardPlacement, buffers: &Arc<BufferPool>, peers: Option<&PeerContext<'_>>,
     scope: &rtdb_value::labels::ReaderScope, before: Version, locate: crate::owner::reads::witness::Locate<'_>,
 ) -> Result<GuardedWrite> {
     let Some((_, deciding)) = heads.first() else { return Ok(judged) };
@@ -380,7 +381,7 @@ async fn select_indexed_guards(
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn select_indexed_guard(
     predicate: &rtdb_typed::filter::Predicate, since: Option<Version>, cut: Cut, heads: &[(ShardId, HeadState)],
-    placement: &rtdb_fold_persisted::history::ShardPlacement, buffers: &Arc<BufferPool>, scope: &rtdb_value::labels::ReaderScope,
+    placement: &crate::shard_placement::ShardPlacement, buffers: &Arc<BufferPool>, scope: &rtdb_value::labels::ReaderScope,
     before: Version, locate: crate::owner::reads::witness::Locate<'_>,
 ) -> Result<std::result::Result<rtdb_typed::submit::IndexedGuardSelection, rtdb_typed::submit::IndexedGuardError>> {
     use rtdb_typed::submit::{ChangeError, IndexedGuardBasis, IndexedGuardError, IndexedGuardSelection};
@@ -456,7 +457,7 @@ async fn line_time(
 /// decision collected beside its own, each holding the partial of the places it owned there.
 pub(crate) struct OwnerPartials {
     pub(crate) heads: Vec<(ShardId, HeadState)>,
-    pub(crate) placement: rtdb_fold_persisted::history::ShardPlacement,
+    pub(crate) placement: crate::shard_placement::ShardPlacement,
     pub(crate) locator: rtdb_tx::typed::placer::Locator,
     pub(crate) before: Version,
 }
@@ -534,7 +535,7 @@ impl rtdb_tx::transact::OwnerKept for OwnerPartials {
 /// travels to the `Xact`'s decision on the request ([`GuardedWrite::with_unique_claims`]); what the claims mean for a unique
 /// condition over the ordered overlay is the typed decision's.
 pub fn assemble_unique_claims(
-    heads: &[(ShardId, HeadState)], placement: &rtdb_fold_persisted::history::ShardPlacement, locator: &rtdb_tx::typed::placer::Locator,
+    heads: &[(ShardId, HeadState)], placement: &crate::shard_placement::ShardPlacement, locator: &rtdb_tx::typed::placer::Locator,
     before: Version, keys: &[(rtdb_value::id::TableRef, Vec<u8>)],
     mut read: impl FnMut(ShardId, &HeadState) -> Result<Vec<rtdb_tx::transact::UniqueClaim>>,
 ) -> Result<rtdb_tx::transact::UniqueClaims> {

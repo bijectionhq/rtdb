@@ -14,6 +14,8 @@
 //!
 //! At N = 1 no shard is listed: the child's catalog is home's image as today, and a restore is today's.
 
+use crate::HeadPlacement as _;
+use crate::shard_placement::{PlacementChange, ShardPlacement};
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_format::{log_record::shard::ShardId, trie::TrieConfig};
@@ -21,7 +23,7 @@ use rtdb_fold_persisted::{
     HeadExtension,
     catalog::{BoundedCatalog, ComposedBirth, ShardRoot, database_id, publish::ForkEdge},
     head::HeadState,
-    history::{BirthRoot, DbHead, PlacementChange, ShardPlacement},
+    history::{BirthRoot, DbHead},
     live::LiveIndex,
     meta::{ForkCap, HeadLimits},
 };
@@ -221,7 +223,7 @@ pub fn birth_head(
 }
 
 pub(super) fn admit_placed_birth(head: HeadState) -> Result<HeadState> {
-    let meta = rtdb_fold_persisted::catalog::roots::admit_placed_birth(&head.meta)?;
+    let meta = crate::PlacedHead::admit_birth(&head.meta)?;
     Ok(head.with_meta(Arc::new(meta)))
 }
 

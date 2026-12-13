@@ -2,6 +2,8 @@
 
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
+use crate::HeadPlacement as _;
+
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::{catalog::Admission, head::HeadState};
 use rtdb_format::log_record::shard::ShardId;
@@ -92,7 +94,7 @@ mod tests {
         cell.create(database).await;
         let writer = cell.writer(database, 1).await;
         let head = writer.head();
-        let meta = rtdb_fold_persisted::catalog::roots::admit_placed_birth(&head.meta)?;
+        let meta = crate::PlacedHead::admit_birth(&head.meta)?;
         let meta = meta.fold_shard_record(&ShardRecord::Place {
             places: vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x60, 0, 0, 0]) }],
             shard: ShardId(1), epoch: 1, seat: None,
@@ -160,7 +162,7 @@ mod tests {
         };
         let anchor = Place::At([0x50, 0, 0, 0]);
         assert_eq!(AlignedReceiptReplay.route(&head, &receipt, anchor).unwrap().anchor_owner, ShardId::HOME);
-        let meta = rtdb_fold_persisted::catalog::roots::admit_placed_birth(&head.meta).unwrap();
+        let meta = crate::PlacedHead::admit_birth(&head.meta).unwrap();
         let meta = meta.fold_shard_record(&ShardRecord::Place {
             places: vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x60, 0, 0, 0]) }],
             shard: ShardId(1), epoch: 1, seat: None,

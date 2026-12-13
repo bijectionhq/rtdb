@@ -15,11 +15,13 @@
 //! The shard lifecycle reads the indices and folds them through `fold_persisted::row_deadlines`. At N = 1, and wherever no shard other than home held a cell at `u`, there is nothing to
 //! compose: [`BirthDeadlines::at`] answers `None` and the child's deadline state is the parent's alone, as today.
 
+use crate::HeadPlacement as _;
 use crate::write::placement::PlacementFold;
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_fold_persisted::{catalog::{BoundedCatalog, ShardRoot}, head::HeadState, history::ShardPlacement};
+use crate::shard_placement::ShardPlacement;
+use rtdb_fold_persisted::{catalog::{BoundedCatalog, ShardRoot}, head::HeadState};
 use rtdb_history::row_deadline::RowAddress;
 use rtdb_value::{
     cell::{Cell, CellMask, CellRange}, coord::{TimedCut, Version}, error::{Anomaly, Result}, id::Place,
@@ -229,7 +231,7 @@ impl BirthPlacementVersion {
         catalog: &BoundedCatalog, registered: rtdb_fold_persisted::durable_roots::retained::RegisteredRetainedRoot,
     ) -> Result<Self> {
         let root = crate::multi::registered_roots::RegisteredHomeRoot::open(catalog, registered).await?;
-        let head = root.catalog().head_image()?.ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH,
+        let head = crate::PlacedHead::open_catalog(root.catalog())?.ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH,
             "The pinned fork root records no head"))?;
         Ok(Self(Version(head.shard_placement().version()), registered))
     }

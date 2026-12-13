@@ -26,6 +26,7 @@
 //! whose deadline the keepers' lower bound reached is discarded at its owner and its payload keys retire
 //! (`discard_lapsed_staged`), as every leased Stage first does.
 
+use crate::HeadPlacement as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 

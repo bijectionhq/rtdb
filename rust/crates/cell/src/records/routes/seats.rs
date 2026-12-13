@@ -1,9 +1,10 @@
 //! Internal seat-intent journal. Placement under the home seat fence is authoritative.
 
+use rtdb_shard::PlacementView;
 use std::future::Future;
 
 use futures::{StreamExt, TryStreamExt, stream};
-use rtdb_fold_persisted::history::{PlacedRange, ShardPlacement};
+use rtdb_fold_persisted::history::PlacedRange;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_store::register::{CasOutcome, Db, Domain, NodeId, Pool, Register, RegisterKey, RegisterPrefix};
 use rtdb_value::{cell::Cell, error::{Anomaly, Result}};
@@ -39,7 +40,7 @@ impl SeatHint {
     /// Confirms the recorded seat and that it still owns some of the hinted cells. The hinted and the current ranges are
     /// compared as coalesced cell ranges, so a range written as prefixes and the same cells written as cells, or two
     /// adjacent ranges and the one they make, are the same.
-    pub(crate) fn matches_placement(&self, placement: &ShardPlacement) -> bool {
+    pub(crate) fn matches_placement(&self, placement: &PlacementView) -> bool {
         placement.epoch(self.shard) == Some(self.seat_epoch) && placement.is_seated(self.shard, self.node.as_str())
             && {
                 let hinted = PlacedRange::coalesced(&self.places);
@@ -183,7 +184,7 @@ impl Routes {
         Ok(hints)
     }
 
-    pub(crate) async fn compact_domain_seat_hint(&self, domain: &Domain, pool: &Pool, hint: &SeatHint, placement: &ShardPlacement) -> Result<()> {
+    pub(crate) async fn compact_domain_seat_hint(&self, domain: &Domain, pool: &Pool, hint: &SeatHint, placement: &PlacementView) -> Result<()> {
         if placement.epoch(hint.shard).is_some_and(|epoch| epoch > hint.seat_epoch) {
             let key = self.domain_key(domain, pool, hint)?;
             if let Some(observed) = self.domain_seats.read(&key).await? && observed.value == *hint {
@@ -194,7 +195,7 @@ impl Routes {
     }
 
     /// Removes an exact observation once home's placement fences the hint's epoch.
-    pub(crate) async fn compact_seat_hint(&self, pool: &Pool, hint: &SeatHint, placement: &ShardPlacement) -> Result<()> {
+    pub(crate) async fn compact_seat_hint(&self, pool: &Pool, hint: &SeatHint, placement: &PlacementView) -> Result<()> {
         if placement.epoch(hint.shard).is_some_and(|epoch| epoch > hint.seat_epoch) {
             let key = self.key(pool, hint)?;
             if let Some(observed) = self.seats.read(&key).await? && observed.value == *hint {
@@ -235,12 +236,12 @@ mod tests {
     #[test]
     fn hints_compare_as_coalesced_ranges_and_a_givers_superset_hint_matches_until_its_place_folds() {
         let newer = hint(1, "node-b", 2);
-        let placed = |range: PlaceRange| record_fixtures::place(
-            &ShardPlacement::default(), 1, newer.shard, vec![range], newer.seat_epoch, Some(&newer.node.to_string()),
+        let placed = |range: PlaceRange| record_fixtures::place_view(
+            &PlacementView::default(), 1, newer.shard, vec![range], newer.seat_epoch, Some(&newer.node.to_string()),
         );
         // The hint names prefixes [10, 20); the placement holds the same cells written as two adjacent cell ranges.
         let lower = placed(PlaceRange::Cells { start: (10u64 << 32).to_be_bytes(), end: Some((15u64 << 32 | 7).to_be_bytes()) });
-        let split = record_fixtures::place(&lower, 2, newer.shard, vec![
+        let split = record_fixtures::place_view(&lower, 2, newer.shard, vec![
             PlaceRange::Cells { start: (15u64 << 32 | 7).to_be_bytes(), end: Some((20u64 << 32).to_be_bytes()) },
         ], newer.seat_epoch, None);
         assert!(newer.matches_placement(&split), "the same cells under another spelling still match");
@@ -279,12 +280,12 @@ mod tests {
         let pool = Pool::new("one");
         let orphan = hint(1, "node-a", 1);
         routes.record_seat_hint(&pool, &orphan).await.unwrap();
-        let placement = ShardPlacement::default();
+        let placement = PlacementView::default();
         routes.compact_seat_hint(&pool, &orphan, &placement).await.unwrap();
         assert_eq!(routes.seat_hints_in_pool(&pool).await.unwrap(), [orphan.clone()]);
         let newer = hint(1, "node-b", 2);
         routes.record_seat_hint(&pool, &newer).await.unwrap();
-        let placement = record_fixtures::place(&placement, 1, newer.shard, vec![
+        let placement = record_fixtures::place_view(&placement, 1, newer.shard, vec![
             PlaceRange::Prefixes { start: 10u32.to_be_bytes(), end: Some(20u32.to_be_bytes()) },
         ], newer.seat_epoch, Some(&newer.node.to_string()));
         assert!(!orphan.matches_placement(&placement));

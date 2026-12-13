@@ -5,6 +5,7 @@
 //! Unrun (no build in this lane). Guessed fixtures, marked where they are guesses: the in-memory packed page store as every
 //! owner's staging ground, and the successor writer of a crashed participant opened at its own epoch.
 
+use crate::HeadPlacement as _;
 use std::collections::BTreeMap;
 
 use rtdb_fold_persisted::{cow_tree::PackedPageStore, history::StagingRoot};

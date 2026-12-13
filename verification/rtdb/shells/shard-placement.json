@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+        "rust/crates/shard/src/shard_placement.rs"
       ],
       "require": {
         "place refuses a version at or below the map's and a lower epoch before it changes anything": "fn\\s+place\\(\\&mut\\s+self,\\s+places:\\s+\\&\\[PlacedRange\\],\\s+shard:\\s+ShardId,\\s+epoch:\\s+u64,\\s+at:\\s+u64\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s*if\\s+at\\s+<=\\s+self\\.version\\s+\\{\\s*return\\s+Err\\([^;]*\\);\\s*\\}\\s*let\\s+invalid\\s+=[^;]*;\\s*if\\s*shard\\.0\\s*==\\s*rtdb_history::frame_header::FrameStream::CONTROL_ORDINAL\\s*\\{\\s*return\\s*Err\\(invalid\\(\"A\\s*Place\\s*cannot\\s*name\\s*the\\s*reserved\\s*Control\\s*stream\"\\)\\);\\s*\\}\\s*if\\s+shard\\s+!=\\s+ShardId::HOME\\s+\\&\\&\\s+self\\.epochs\\.get\\(\\&shard\\.0\\)\\.is_some_and\\(\\|current\\|\\s+epoch\\s+<\\s+\\*current\\)\\s+\\{\\s*return\\s+Err\\(invalid\\([^;]*\\)\\);\\s*\\}\\s*let\\s+mut\\s+next\\s+=\\s+self\\.ranges\\.clone\\(\\);",
@@ -15,7 +15,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+        "rust/crates/shard/src/shard_placement.rs"
       ],
       "require": {
         "an image records no placement snapshot of an absent placement map and restores a missing one absent": "fn restore_sections\\(sections: &Entry\\) -> Result<Self> \\{[\\s\\S]*?else if sections.section\\(PlacementTrailSnapshot::NAME\\).is_some\\(\\) \\{[^}]*\\} else \\{\\s*Ok\\(Self::default\\(\\)\\)\\s*\\}\\s*\\}"
@@ -63,7 +63,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+        "rust/crates/shard/src/shard_placement.rs"
       ],
       "require": {
         "a host head omits an absent placement and refuses an explicitly absent snapshot": "pub fn checkpoint_sections\\([\\s\\S]*?if self\\.is_absent\\(\\) \\{\\s*return Ok\\(Vec::new\\(\\)\\);\\s*\\}\\s*self\\.snapshot_sections\\(history_floor\\)[\\s\\S]*?if placement\\.is_absent\\(\\) && sections\\.section\\(PlacementSnapshot::NAME\\)\\.is_some\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_history::errors::ABSENT_SNAPSHOT,"

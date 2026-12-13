@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+        "rust/crates/shard/src/shard_placement.rs"
       ],
       "require": {
         "The current epoch stops registering once its intent folds": "pub fn accepts_segment[^}]*&& !self\\.has_fence_intent\\(shard, epoch\\)",

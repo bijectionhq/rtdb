@@ -69,7 +69,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+        "rust/crates/shard/src/shard_placement.rs"
       ],
       "require": {
         "a Place carries every closure the giver folded with the anchors and markers it moves (SHARD-v2 §5.1 K13)": "self\\.scopes\\.moved\\(\\&cells,\\s*home,\\s*\\&self\\.erased_units\\)"

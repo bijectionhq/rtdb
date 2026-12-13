@@ -18,7 +18,7 @@ mod unit_filter;
 mod unit_set;
 
 pub use page_view::{page_overlay, page_view};
-pub use placed::placed;
+pub use placed::{placed, selects_placed};
 pub use pages::{
     AbsorbedSketches, BoundedCatalog, CatalogChanges, ComposedBirth, CatalogDelta, FoldImage, OutputSketches,
     CatalogFile, ShardRoot, TableTries, catalog_id, database_id, exact_read_root, page_key, root_key,

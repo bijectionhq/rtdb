@@ -6,6 +6,7 @@
 //! derived erase ([`ShardWriter::derive_erase`]), a write-free scoped `Xact` inside the member. At N = 1 no shard writer
 //! exists, and the unsharded writer resolves as before.
 
+use crate::HeadPlacement as _;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_tx::{request::FamilyResolution, transact::{Receipt, ResolvedTransact, TransactionRecord}};
 use rtdb_value::{error::{Anomaly, Result}, coord::Version};

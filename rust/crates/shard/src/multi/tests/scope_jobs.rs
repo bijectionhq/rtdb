@@ -1,6 +1,7 @@
 //! A shard's scoped-erase jobs (SHARD-v2 §5.1 §2, K4, R56): the stale-freeze clear and the post-purge compaction, and a fork
 //! member's derived erase run end to end. The fixtures are guesses and unrun.
 
+use crate::HeadPlacement as _;
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{Arc, Mutex},
@@ -57,7 +58,7 @@ impl PurgeReceipts for Purges {
 /// table the root names holds the head's rows. GUESS: no page is stored; the image holds the rows in memory, as a written root's
 /// does, which supplies the anchor table for a compaction judgement.
 fn rooted(writer: &mut ShardWriter) {
-    let catalog = writer.head().catalog().with_head_image(&writer.head().meta).unwrap();
+    let catalog = crate::PlacedHead::checkpoint_catalog(writer.head().catalog(), &writer.head().meta).unwrap();
     writer.rebase(writer.head().clone().with_catalog(Arc::new(catalog))).unwrap();
 }
 

@@ -1,5 +1,6 @@
 //! Serializes the Home and Control append groups and settles their acknowledgements.
 
+use crate::HeadPlacement as _;
 use crate::write::placement::HeadFold;
 use super::*;
 use crate::owner::home::log::FramePlacement;

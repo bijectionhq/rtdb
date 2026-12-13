@@ -1,8 +1,10 @@
 //! Cell custody at a cut, for a change feed or a census (SHARD-v2 R43, R57 §2, §4, R61).
 
+use crate::HeadPlacement as _;
+use crate::shard_placement::ShardPlacement;
 use std::collections::BTreeSet;
 
-use rtdb_fold_persisted::{head::HeadState, history::{IndexHead, ShardPlacement}};
+use rtdb_fold_persisted::{head::HeadState, history::{IndexHead}};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_index::section::{Section, SignedEntry};
 use rtdb_value::{cell::{Cell, CellRange}, coord::Version, error::{Anomaly, Result}, id::{Iid, TableRef}};
@@ -31,7 +33,7 @@ pub(crate) fn admits(placement: &ShardPlacement, shard: ShardId, cut: Version, a
 
 /// Whether `shard` holds a copy of the event at `address` a feed to the pinned cut may have to read (SHARD-v2 R61): it owned the
 /// event's cell at the event's commit, at the cut, or at any placement step between, found from the trail by
-/// [`ShardPlacement::cell_owners_between`](rtdb_fold_persisted::history::ShardPlacement::cell_owners_between). A retired giver that
+/// [`ShardPlacement::cell_owners_between`](crate::shard_placement::ShardPlacement::cell_owners_between). A retired giver that
 /// still holds the history is one; the copies an adoption made carry the one position, which the feed merge keeps once.
 pub fn admits_historical(placement: &ShardPlacement, shard: ShardId, cut: Version, address: &EventAddress) -> Result<bool> {
     Ok(placement.cell_owners_between(address.cell, address.position.at.0, cut.0)?.contains(&shard))
@@ -69,7 +71,7 @@ pub fn authenticate_carried_predecessor(
 
 /// The shards a page of `events` must be read from at the pinned `cut`: every historical owner of each event's cell, from its commit
 /// to the cut (SHARD-v2 R61). The work is bounded by the events given, which a page bounds (its examination cap), times one
-/// lookup per placement step in the event's window ([`ShardPlacement::steps_between`](rtdb_fold_persisted::history::ShardPlacement::steps_between)):
+/// lookup per placement step in the event's window ([`ShardPlacement::steps_between`](crate::shard_placement::ShardPlacement::steps_between)):
 /// repeated (cell, commit) pairs are asked once, and no log is walked. Refused `rtdb.shard/placement-trimmed` only below the trail's floor.
 pub fn historical_owners<'a>(
     placement: &ShardPlacement, cut: Version, events: impl IntoIterator<Item = &'a EventAddress>,

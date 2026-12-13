@@ -39,7 +39,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+        "rust/crates/shard/src/shard_placement.rs"
       ],
       "require": {
         "a Place refuses to move Home to any other shard (HP-2)": "PlacedRange::Home if shard == ShardId::HOME => continue,\\s*PlacedRange::Home => return Err\\(invalid\\(\"Home stays with home\"\\)\\)"
@@ -108,7 +108,7 @@
         "rust/crates/shard/src/head_extension.rs"
       ],
       "require": {
-        "a birth head inherits the Home anchors from its source image (HP-2)": "child\\.open_checkpoint_anchors\\(&parent\\.checkpoint_anchors\\(\\)\\?\\.for_birth\\(\\)\\)"
+        "a birth head inherits the Home anchors from its source image (HP-2)": "self\\.open_anchors\\(child, &self\\.checkpoint_anchors\\(parent\\)\\?\\.for_birth\\(\\)\\)"
       }
     }
   ]

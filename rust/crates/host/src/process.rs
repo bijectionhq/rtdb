@@ -128,7 +128,7 @@ pub fn node_domain(
         collection.clone(), crate::node_assembly::default_derived_kinds(), Arc::clone(&opened.settings.memory),
         opened.settings.erase_ledger_bytes,
         Arc::clone(effects.monotonic()), Arc::clone(effects.wall()),
-    ).with_removal(removal, Arc::clone(collection.erasure_behind_registry()), erasure_time));
+    ).with_head_codec(runtime.head_codec()).with_removal(removal, Arc::clone(collection.erasure_behind_registry()), erasure_time));
     Ok(NodeDomain { opener, collection, jobs })
 }
 
@@ -186,7 +186,7 @@ pub(crate) fn worker_jobs(
         Arc::new(ByReachability::without_retirement()), crate::node_assembly::default_derived_kinds(),
         Arc::clone(&opened.settings.memory), opened.settings.erase_ledger_bytes,
         Arc::clone(effects.monotonic()), Arc::clone(effects.wall()),
-    )))
+    ).with_head_codec(crate::database_runtime::install().head_codec())))
 }
 
 /// The opener of the storage domain over `media` for a read follower, which reads the domain's databases and never

@@ -7,6 +7,7 @@
 //! The expected places are those the one placer gives the table's placement ([`place_in`]), so no test names a place by
 //! hand: each picks a logical place name that hashes into the quarter it wants.
 
+use crate::HeadPlacement as _;
 use rtdb_keys::lineage::LineageKeys;
 use rtdb_tx::typed::{placer::place_in, spread::reach};
 use rtdb_typed::{submit as adapter, model::{ColumnDef, ColumnType, PlaceBy, TableDef, TableName, Value}};

@@ -62,7 +62,7 @@ impl BoundHeads {
         let archive = self.heads.counter_archive(&pool, id).await?;
         let meta = &archive.home().state().meta;
         let incarnation = meta.fence_incarnation().bytes();
-        let placement_version = meta.shard_placement().version();
+        let placement_version = meta.placement_epoch().unwrap_or_default();
         let tokens = archive.read_tokens();
         let after = if request.continuation.is_empty() {
             None
@@ -190,7 +190,7 @@ async fn wake_page(
             .map_err(|_| incomplete())?,
     );
     let home = archive.home();
-    let placement = home.shard_placement();
+    let placement = home.placement_view();
     let mut owners = after
         .is_none()
         .then_some((ShardId::HOME, uuid::Uuid::from_bytes(database.0)))

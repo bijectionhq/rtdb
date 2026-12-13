@@ -11,6 +11,9 @@ publish.workspace = true
 test-support = []
 
 [dependencies]
+prost.workspace = true
+serde.workspace = true
+imbl.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
 futures.workspace = true
@@ -38,6 +41,13 @@ tokio.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true
 uuid.workspace = true
+
+[build-dependencies]
+prost.workspace = true
+prost-build.workspace = true
+prost-types.workspace = true
+protoc-bin-vendored.workspace = true
+sha2.workspace = true
 
 [dev-dependencies]
 rtdb-writer = { workspace = true, features = ["test-support"] }

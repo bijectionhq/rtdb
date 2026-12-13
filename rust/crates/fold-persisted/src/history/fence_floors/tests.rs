@@ -6,7 +6,7 @@ use rtdb_value::{
 
 use super::*;
 use crate::{
-    catalog::{publish::ForkEdge, roots::host_inventory},
+    catalog::{publish::ForkEdge, roots::base_inventory},
     history::{DbHead, restore::Restore},
     meta::HeadLimits,
 };
@@ -52,7 +52,7 @@ fn enrolled_head() -> Result<DbHead> {
 
 #[test]
 fn fence_floors_round_trip_checkpoint_and_are_absent_on_an_untouched_database() -> Result<()> {
-    let inventory = host_inventory();
+    let inventory = base_inventory();
     let empty = DbHead::genesis(PARENT.0).snapshots()?;
     assert!(empty.section(FenceFloors::NAME).is_none());
     assert!(
@@ -92,7 +92,7 @@ fn fence_floors_keep_the_head_across_all_restore_folds_and_reenroll_the_fork() -
         scope_change: None,
         previous_marker: None,
     })?;
-    let folded = head.fold(at(9, 900).basis, None, None, &entry, &host_inventory())?;
+    let folded = head.fold(at(9, 900).basis, None, None, &entry, &base_inventory())?;
     let installed = head.restored(restore.clone())?;
     let replica = head.restored_global_replica(restore)?;
     for current in [folded, installed, replica] {
@@ -137,7 +137,7 @@ fn fence_floors_keep_the_head_across_all_restore_folds_and_reenroll_the_fork() -
     assert_eq!(child.fence_floors().confirmations().count(), 0);
     assert_eq!(child.fence_floors().enrollment(NAMESPACE, LEDGER),
                head.fence_floors().enrollment(NAMESPACE, LEDGER));
-    let reopened = DbHead::restore(&child.snapshots()?, &host_inventory())?;
+    let reopened = DbHead::restore(&child.snapshots()?, &base_inventory())?;
     assert_eq!(reopened.fence_floors(), child.fence_floors());
     Ok(())
 }
@@ -201,7 +201,7 @@ fn fence_floors_keep_stamp_and_issuer_independently_at_the_birth() -> Result<()>
             .unwrap()
     );
     let head = DbHead::genesis(CHILD.0).with_inherited_fence_floors([&floors])?;
-    let reopened = DbHead::restore(&head.snapshots()?, &host_inventory())?;
+    let reopened = DbHead::restore(&head.snapshots()?, &base_inventory())?;
     let authority = reopened.fence_floors().authority(NAMESPACE).unwrap();
     assert_eq!(authority.floor(), current);
     assert_eq!(authority.highest_stamp(), Some(&stamp));

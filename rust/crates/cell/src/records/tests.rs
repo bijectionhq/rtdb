@@ -226,7 +226,7 @@ fn receipt_key_enforces_watermark_and_skew() {
 
 #[test]
 fn member_role_carries_writer_key_only_on_node_and_checks_schema_eligibility() {
-    let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
+    let inventory = rtdb_fold_persisted::catalog::roots::base_inventory();
     let advertised = inventory.advertised();
     let current = rtdb_history::admission::AdmittedSchemas::default()
         .apply(rtdb_history::admission::AdmittedSchemas::default().admissions(&inventory).unwrap().unwrap(), &inventory)

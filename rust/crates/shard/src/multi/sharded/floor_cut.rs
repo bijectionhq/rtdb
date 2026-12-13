@@ -1,5 +1,6 @@
 //! R87 X.28 Z3. Coordinate a placed history floor using the owners' retained batch rows.
 
+use crate::HeadPlacement as _;
 use crate::write::placement::HeadFold;
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -52,7 +53,7 @@ pub(crate) async fn read_only_floor(core: &WriterCore, log: &DatabaseLog) -> Res
             let listed = home.catalog().shard_roots().iter().find(|root| root.shard == shard)
                 .ok_or_else(|| Anomaly::from_code(crate::errors::SHARD_EXACT_ROOT_MISSING,
                     "The checked reader lacks an owner's listed root").with_context("shard", shard.0.into()))?;
-            let root = home.shard_root_head(listed).await?;
+            let root = home.shard_root_head(listed, &crate::PlacedHead).await?;
             let owner = databases.log_of(database).await?;
             let end = databases.owner_cutover_end(&owner).await?;
             let retained = databases.cutover_prefix(owner, end).await?;

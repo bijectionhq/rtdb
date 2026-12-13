@@ -58,7 +58,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+        "rust/crates/shard/src/shard_placement.rs"
       ],
       "require": {
         "the Prepare capacity survives a checkpoint and later Prepare cannot change it (SHARD decision 10)": "if next\\.capacity\\.is_some_and\\(\\|held\\| held != capacity\\) \\{\\s*return Err\\(invalid_snapshot\\(\"A Prepare cannot change Home\\x27s capacity\"\\)\\);\\s*\\}[\\s\\S]*?next\\.capacity = Some\\(capacity\\);[\\s\\S]*?capacity: self\\.capacity\\.map\\(NonZeroU32::get\\),[\\s\\S]*?let capacity = snapshot\\.capacity\\.map[\\s\\S]*?\\bcapacity,\\s*lease:"

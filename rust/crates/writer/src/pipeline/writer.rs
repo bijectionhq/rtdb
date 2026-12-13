@@ -2110,7 +2110,7 @@ impl Writes<'_> {
     /// Appends a per-family [`rtdb_history::admission::SchemaAdmitted`] section for every family whose
     /// admitted schema differs from this build's write schema (Pass B §3.3, TB-25).
     pub(super) async fn admit_schemas(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
-        let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
+        let inventory = rtdb_fold_persisted::catalog::roots::base_inventory();
         let Some(admission) = self.database.state().transactions.head().meta.admitted_schemas().admissions(&inventory)? else {
             return Ok(());
         };
@@ -2136,7 +2136,7 @@ impl Writes<'_> {
         use rtdb_value::schema::Schema;
 
         if self.database.options.principal_revocations.is_none() { return Ok(()); }
-        let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
+        let inventory = rtdb_fold_persisted::catalog::roots::base_inventory();
         let admission = self.database.state().transactions.head().meta.admitted_schemas()
             .lazy_admissions_for(&inventory, |family| family == PrincipalRevocationCheckpoint::NAME)?;
         if let Some(admission) = admission {
@@ -3313,8 +3313,7 @@ mod waiting_tests {
         let attempt = AnchorAttempt::Unqualified;
         let pipeline = &mut writer.write_state.writer.as_mut().unwrap().pipeline;
         pipeline.fold_control(|head| {
-            let placement = head.shard_placement().with_prepared_stream(ShardId(1), Uuid::from_u128(7), 16, cut.basis.position())?;
-            head.with_shard_placement(placement).fold_anchor(&unit.anchor(), &AnchorChange::Erasing {
+            rtdb_fold_persisted::history::test_head::TestRouting::scanning().install(&head).fold_anchor(&unit.anchor(), &AnchorChange::Erasing {
                 plan, since_micros: cut.system_time.0, attempt,
             })
         }).unwrap();

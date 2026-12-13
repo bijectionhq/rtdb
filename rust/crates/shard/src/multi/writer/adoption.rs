@@ -1,6 +1,7 @@
 //! A shard writer's side of the stage-1 topology (SHARD-v1 §8, §9, V8): taking over another stream's tail, appending
 //! the `Adopted` record once per `Place`, re-admitting a merging shard's files, and ending.
 
+use crate::HeadPlacement as _;
 use std::sync::Arc;
 
 use rtdb_format::log_record::shard::{PlaceRange, ShardId};
@@ -759,7 +760,7 @@ impl ShardWriter {
         let Some(&at) = self.owed_compositions.get(&place) else { return Ok(()) };
         if !self.composed(place) {
             let head = self.pipeline.durable().head().clone();
-            let giver = head.shard_root_head(merge.root).await?;
+            let giver = head.shard_root_head(merge.root, &crate::PlacedHead).await?;
             // R80: the merged owner admits no wrapping generation below the giver's floors, read off the giver's root the merge
             // composes and joined by maximum into this owner's register, which the composition keeps as its metadata.
             let head = head.clone().with_meta(Arc::new(head.meta.with_generation_floors(giver.meta.generation_floors())));

@@ -1,5 +1,6 @@
 //! Certified owner routing for authorized family member pages and binding points.
 
+use crate::HeadPlacement as _;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_fold_persisted::{head::HeadState, history::Registration};
@@ -400,7 +401,7 @@ impl crate::LogShardDatabases {
             if home.cut().basis.version() <= at && home.catalog().frontier() <= at {
                 return Ok(home.clone());
             }
-            let root = home.flushed_image()?.filter(|root| root.catalog().frontier() <= at).ok_or_else(no_root)?;
+            let root = home.flushed_image(&crate::PlacedHead)?.filter(|root| root.catalog().frontier() <= at).ok_or_else(no_root)?;
             let frontier = root.catalog().frontier();
             let through = root.catalog().at().0;
             (root, frontier, through)
@@ -412,7 +413,7 @@ impl crate::LogShardDatabases {
             }
             let root = home.catalog().shard_roots().iter()
                 .find(|root| root.shard == point.owner && root.serves_exact_read(at)).ok_or_else(no_root)?;
-            (home.shard_root_head(root).await?, root.frontier, root.through.0)
+            (home.shard_root_head(root, &crate::PlacedHead).await?, root.frontier, root.through.0)
         };
         let frames = self.family_point_suffix(log, point.owner, logkeeper_contract::Lsn(root_lsn)).await?;
         let globals = if point.owner == ShardId::HOME {

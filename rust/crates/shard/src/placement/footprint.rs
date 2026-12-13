@@ -1,8 +1,10 @@
 //! Placement queries over evidence from opened claims (SHARD-v2 R57 §5).
 
+use crate::HeadPlacement as _;
+use crate::shard_placement::ShardPlacement;
 use std::collections::BTreeSet;
 
-use rtdb_fold_persisted::{head::HeadState, history::{PlacedRange, ShardPlacement}};
+use rtdb_fold_persisted::{head::HeadState, history::{PlacedRange}};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_keys::claims::{Claim, ClaimEvidence, ClaimVerifier};
 use rtdb_value::{cell::{Cell as RowCell, CellRange}, claim::ClaimRegion, id::TableRef};

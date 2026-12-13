@@ -2048,9 +2048,9 @@ async fn erase_descendant_bindings_by_name(placed: bool) {
             PlaceRange::of_cells(cell_number, u128::from(cell_number) + 1),
         ]).await.unwrap();
         let head = child.confirmed_head().await.unwrap();
-        let placement = head.meta.shard_placement();
-        assert_eq!(placement.owner(RowCell::At(cell_number)).shard, ShardId(1));
-        assert_eq!(placement.owner(RowCell::At(home_cell)).shard, ShardId::HOME);
+        let placement = head.meta.placed_decide();
+        assert_eq!(placement.owner_shard(RowCell::At(cell_number)), ShardId(1));
+        assert_eq!(placement.owner_shard(RowCell::At(home_cell)), ShardId::HOME);
     }
     let member_database_id = DatabaseId::from(child_id);
     let mut expected = vec![SubjectHit { member_database_id, unit, place: place.clone() }];
@@ -2084,7 +2084,7 @@ async fn erase_descendant_bindings_by_name(placed: bool) {
         let other_cell = binding_cell(&place, other_subject);
         let placement = child.confirmed_head().await.unwrap();
         assert_eq!(RowCell::At(cell_number).place(), RowCell::At(other_cell).place());
-        assert_eq!(placement.meta.shard_placement().owner(RowCell::At(other_cell)).shard, ShardId::HOME);
+        assert_eq!(placement.meta.placed_decide().owner_shard(RowCell::At(other_cell)), ShardId::HOME);
         let other_unit = BoundUnit::new_dated(other_cell, 0, [21; 10]).unwrap();
         let carrier = BindingRef { place: place.clone(), subject: other_subject, intent: BindingIntent::Propose(other_unit) };
         let adapter::Mutation::Put { table, mut row } = put(b"other-half", b"value", b"fixture") else { unreachable!() };

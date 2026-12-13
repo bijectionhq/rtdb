@@ -1354,7 +1354,7 @@ mod tests {
 
     #[test]
     fn workers_participate_in_schema_eligibility_without_taking_ring_slots() {
-        let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
+        let inventory = rtdb_fold_persisted::catalog::roots::base_inventory();
         let advertised = inventory.advertised();
         let admitted = AdmittedSchemas::default();
         let node = NodeId::new("node");
@@ -1487,7 +1487,7 @@ mod tests {
         membership.refresh_authority(&registers, &pool).await.unwrap();
         assert!(Arc::ptr_eq(&first, &membership.pool(&pool).unwrap()));
         assert_eq!(first.workers.len(), 1);
-        let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
+        let inventory = rtdb_fold_persisted::catalog::roots::base_inventory();
         let required = AdmittedSchemas::default()
             .apply(AdmittedSchemas::default().admissions(&inventory).unwrap().unwrap(), &inventory)
             .unwrap();

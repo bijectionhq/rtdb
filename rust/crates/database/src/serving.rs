@@ -10,6 +10,7 @@ pub use family_member::{
 };
 pub use work_gate::WriterWorkGate;
 
+use rtdb_shard::HeadPlacement as _;
 use rtdb_typed::{filter::WitnessSelection, summary_witness::SummaryWitness};
 use std::future::Future;
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
@@ -790,7 +791,7 @@ impl HostedDatabase {
         self.serve(async {
             let (rows, view) = cancellation.run_until_cancelled(async {
                 let at = if matches!(at, TypedCut::Head)
-                    && let Some(reads) = self.handle.shard_reads().await?.filter(|reads| reads.placement.mark_fold_state().placed_from() > 0)
+                    && let Some(reads) = self.handle.shard_reads().await?.filter(|reads| reads.placement.first_place() > 0)
                 {
                     let version = self.handle.mark_rounds.certify_for(&reads, authority.mark_principal).await?;
                     let until = self.monotonic.now().saturating_add(SHARD_READ_WAIT);
@@ -829,7 +830,7 @@ impl HostedDatabase {
                     };
                     let position = cut.basis.position();
                     admission.require_cut(position)?;
-                    let placed_from = head.shard_placement().mark_fold_state().placed_from();
+                    let placed_from = head.placement_view().first_place();
                     let certified = placed_from > 0 && position >= placed_from
                         && (strict_scan || evidence != AdapterReadEvidence::None);
                     let needs_shards = !strict_scan && head.fold().meta.placed() && queries.iter().any(|query| {
@@ -886,7 +887,7 @@ impl HostedDatabase {
                             _ => rtdb_history::certificate::ReadKind::Head,
                         };
                         let database = uuid::Uuid::from_bytes(self.handle.database_id());
-                        let incarnation = head.shard_placement().mark_fold_state().incarnation().marker_position();
+                        let incarnation = head.placement_view().incarnation_position();
                         let scanned = rows.scan.as_ref().map(|scan| scan.window);
                         let certificate = reads.authenticated_evidence(database, version, &selection, &kind, scanned, incarnation).await
                             .map_err(|error| {
@@ -931,7 +932,7 @@ impl HostedDatabase {
     ) -> Result<rtdb_value::coord::Cut> {
         self.serve(async {
             let reads = self.handle.shard_reads().await?;
-            match reads.filter(|reads| reads.placement.mark_fold_state().placed_from() > 0) {
+            match reads.filter(|reads| reads.placement.first_place() > 0) {
                 Some(reads) => {
                     let (epoch, pool) = match scope.as_ref() {
                         Some(scope) => (scope.epoch.0, scope.pool.as_deref()),
@@ -962,7 +963,7 @@ impl HostedDatabase {
                 self.handle.mark_rounds.mark_for(&reads, version, principal).await?;
                 reads = self.handle.shard_reads_under(&admission).await?.ok_or_else(required)?;
             }
-            let incarnation = reads.placement.mark_fold_state().incarnation().marker_position();
+            let incarnation = reads.placement.incarnation_position();
             reads.authenticated_evidence(uuid::Uuid::from_bytes(self.handle.database_id()), version, selection, kind, None, incarnation).await
                 .map_err(|error| {
                     tracing::debug!(%error, "The adapter cut has no verifying certificate");
@@ -1036,7 +1037,7 @@ impl HostedDatabase {
     ) -> Result<rtdb_typed::submit::reaction::ReactionLaneLookup<rtdb_typed::changes::WriterChangeCursor>> {
         self.serve(async {
             let head = self.current_head().await?;
-            if head.shard_placement().mark_fold_state().placed_from() == 0 {
+            if head.placement_view().first_place() == 0 {
                 return self.handle.writes.reaction_lane_for_firing(firing, principal).await;
             }
             let readers = async || self.handle.shard_reads().await?.ok_or_else(|| Anomaly::from_code(
@@ -1133,7 +1134,7 @@ impl HostedDatabase {
         };
         let page = crate::feeds::read_adapter_changes_merged(
             &home_head, &owners, scoped.then_some(&line as &dyn crate::feeds::LineClock), &self.storage, request, through_all.version.0, owns,
-            &reads.placement, admission.floor_in_force().unwrap_or(0),
+            &reads.placement.view(), admission.floor_in_force().unwrap_or(0),
         ).await?;
         self.handle.require_current_family(&InflightBasis::of(&home_head)).await?;
         Ok(page)
@@ -1325,7 +1326,7 @@ impl HostedDatabase {
                     control_progress || through.is_some_and(|through| local >= through)
                         || head.raised_floor().is_some_and(|floor| observed < floor.position)
                         || fold.meta.restores().last().is_some_and(|restore| restore.at > observed)
-                        || fold.meta.shard_placement().version() > observed
+                        || fold.meta.placement_epoch().unwrap_or_default() > observed
                         || (placed && shards.is_none())
                 ) {
                     return Ok(FeedAdvance::Applied);
@@ -1335,7 +1336,7 @@ impl HostedDatabase {
                 }
                 scanned = scanned.max(local);
                 if let Some(reads) = &shards {
-                    let mark = fold.meta.shard_placement().mark_w().unwrap_or(local);
+                    let mark = fold.meta.placement_view().mark_w().unwrap_or(local);
                     for (&shard, reader) in &reads.readers {
                         if shard == ShardId::HOME { continue; }
                         let seen = owners.entry(shard).or_insert(observed.min(witnessed.unwrap_or(observed)));
@@ -1672,7 +1673,7 @@ impl HostedFollower {
         }
         let admission = self.serving.handle.admit_replica_read(at.required_basis().map(|basis| basis.position())).await?;
         let head = admission.mask(&self.follower_head()?);
-        let placement = head.shard_placement();
+        let placement = head.placement_view();
         if placement.shards().any(|shard| shard != ShardId::HOME && !placement.ranges_of(shard).is_empty()) {
             let parts = self.serving.handle.follower_shard_heads().await?;
             let every: BTreeSet<ShardId> = parts.iter().map(|part| part.shard).collect();
@@ -1700,7 +1701,7 @@ impl HostedFollower {
             cancellation.run_until_cancelled(async {
                 let admission = self.serving.handle.admit_replica_read(Some(basis.position())).await?;
                 let head = admission.mask(&self.follower_head()?);
-                let placement = head.shard_placement();
+                let placement = head.placement_view();
                 if placement.shards().any(|shard| shard != ShardId::HOME && !placement.ranges_of(shard).is_empty()) {
                     let parts = self.serving.handle.follower_shard_heads().await?;
                     return sharded_read::complete_cuts(parts, &self.serving.storage, ReadSelector::exact(basis), &admission).await.map(drop);

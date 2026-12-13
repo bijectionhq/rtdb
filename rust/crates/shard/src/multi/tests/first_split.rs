@@ -3,6 +3,7 @@
 //! parts attach, and only then the `Place` appends, from which an erase by unit is a scoped `Xact`. Unrun; guessed fixtures: a
 //! one-shard database from the `placed` fixture, a listing ground standing in for home's files, and the staged tests' ground.
 
+use crate::HeadPlacement as _;
 use std::sync::Mutex;
 
 use async_trait::async_trait;

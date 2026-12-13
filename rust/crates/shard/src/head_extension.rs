@@ -1,9 +1,10 @@
 //! Checkpoint interpretation installed by the shard runtime.
 
+use crate::shard_placement::{HeadPlacement, PlacementSnapshot, PlacementTrailSnapshot, ShardPlacement};
 use rtdb_fold_persisted::{
     ErasureCatalogRoot, HeadExtension, HeadRestore,
-    catalog::{AnchorTable, BoundedCatalog, roots::register_placed_schemas},
-    history::{AnchorAttempts, DbHead, OwnerDatabases, ShardPlacement},
+    catalog::{AnchorTable, BoundedCatalog},
+    history::{AnchorAttempts, DbHead, OwnerDatabases},
 };
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_history::{Entry, admission::SchemaInventory};
@@ -12,9 +13,28 @@ use rtdb_value::{coord::Version, error::Result, schema::Schema};
 pub struct PlacedHead;
 
 impl PlacedHead {
-    pub(crate) fn checkpoint_catalog(catalog: &BoundedCatalog, head: &DbHead) -> Result<BoundedCatalog> {
+    pub fn schemas() -> Result<SchemaInventory> {
+        (&Self as &dyn HeadExtension).inventory()
+    }
+
+    pub fn open_catalog(catalog: &BoundedCatalog) -> Result<Option<DbHead>> {
+        catalog.head_image_with(&Self, &Self::schemas()?)
+    }
+
+    pub(crate) fn admit_birth(head: &DbHead) -> Result<DbHead> {
+        let inventory = Self::schemas()?;
+        match head.admitted_schemas().lazy_admissions_for(&inventory, |family| {
+            family == <rtdb_format::log_record::Record as Schema>::NAME
+                || rtdb_fold_persisted::catalog::selects_placed(family)
+        })? {
+            Some(admission) => head.admit_schemas(admission, &inventory),
+            None => Ok(head.clone()),
+        }
+    }
+
+    pub fn checkpoint_catalog(catalog: &BoundedCatalog, head: &DbHead) -> Result<BoundedCatalog> {
         let extension: &dyn HeadExtension = &Self;
-        catalog.with_head_image_with(head, Some((extension, &extension.inventory()?)))
+        catalog.with_head_image_with(head, extension, &extension.inventory()?)
     }
 }
 
@@ -45,13 +65,24 @@ impl HeadExtension for PlacedHead {
     }
 
     fn register_schemas(&self, inventory: &mut SchemaInventory) -> Result<()> {
-        register_placed_schemas(inventory)
+        use rtdb_fold_persisted::history::{CarriesFolded, PurgeFrontiers, PurgeLogged, VersionedCarries};
+
+        inventory.add_lazy::<PurgeLogged>()?;
+        inventory.add_lazy::<PurgeFrontiers>()?;
+        inventory.add_lazy::<CarriesFolded>()?;
+        inventory.add_lazy::<VersionedCarries>()?;
+        inventory.add_lazy::<PlacementSnapshot>()?;
+        inventory.add_lazy::<PlacementTrailSnapshot>()?;
+        inventory.add_lazy::<AnchorAttempts>()?;
+        inventory.add_lazy::<rtdb_history::lineage::RestoreCause>()?;
+        Ok(())
     }
 
     fn open(&self, snapshots: &Entry, inventory: &SchemaInventory, frontier: Version) -> Result<DbHead> {
-        DbHead::open_checkpoint_with(snapshots, inventory, frontier, |snapshots, floor| {
-            Ok(ShardPlacement::open_checkpoint(snapshots, floor)?.into_head_arm())
-        })
+        DbHead::open_checkpoint_with(snapshots, inventory, frontier,
+            |family| matches!(family, PlacementSnapshot::NAME | PlacementTrailSnapshot::NAME),
+            |snapshots, floor| Ok(ShardPlacement::open_checkpoint(snapshots, floor)?.into_head_arm()),
+        )
     }
 
     fn checkpoint(&self, head: &DbHead, inventory: &SchemaInventory) -> Result<Entry> {
@@ -71,11 +102,19 @@ impl HeadExtension for PlacedHead {
     }
 
     fn checkpoint_anchors(&self, head: &DbHead) -> Result<AnchorTable> {
-        head.checkpoint_anchors()
+        AnchorTable::new(head.shard_placement().unit_scopes().anchors().clone())
     }
 
     fn open_anchors(&self, head: DbHead, anchors: &AnchorTable) -> Result<DbHead> {
-        head.open_checkpoint_anchors(anchors)
+        if anchors.is_empty() { return Ok(head); }
+        if anchors.rows().values().any(|anchor| anchor.erasing.is_some_and(|freeze| freeze.attempt.is_some()))
+            && !AnchorAttempts::is_admitted(&head)
+        {
+            return Err(rtdb_value::error::Anomaly::from_code(rtdb_fold_persisted::errors::CORRUPT_PAGE,
+                "Anchor attempts in a root require their schema admission"));
+        }
+        let placement = head.shard_placement().with_anchors(anchors.rows().clone());
+        Ok(head.with_shard_placement(placement))
     }
 
     fn birth_families(&self, head: &DbHead) -> &'static [&'static str] {
@@ -89,7 +128,7 @@ impl HeadExtension for PlacedHead {
     }
 
     fn inherit_birth_anchors(&self, parent: &DbHead, child: DbHead) -> Result<DbHead> {
-        child.open_checkpoint_anchors(&parent.checkpoint_anchors()?.for_birth())
+        self.open_anchors(child, &self.checkpoint_anchors(parent)?.for_birth())
     }
 
     fn prune_below(&self, head: DbHead, floor: Version, history_floor: Version) -> DbHead {
@@ -120,9 +159,24 @@ pub(crate) fn fold_restored(head: DbHead, restore: HeadRestore) -> DbHead {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_fold_persisted::{BaseHead, catalog::roots::host_inventory, history::{AnchorAttempt, AnchorChange, DbHead}};
+    use rtdb_fold_persisted::{BaseHead, history::{AnchorAttempt, AnchorChange, DbHead}};
     use rtdb_format::log_record::shard::{FreezeAttempt, ShardId};
     use rtdb_value::unit_digest::UnitAnchorKey;
+
+    #[test]
+    fn each_installed_placed_lazy_family_selects_the_runtime_before_place() -> Result<()> {
+        use rtdb_history::admission::SchemaAdmitted;
+
+        let base = (&BaseHead as &dyn HeadExtension).inventory()?;
+        let installed = PlacedHead::schemas()?;
+        for (family, id) in installed.lazy_write_schemas() {
+            let head = DbHead::genesis([1; 16])
+                .admit_schemas(SchemaAdmitted::from_single(family, id), &installed)?;
+            assert_eq!(head.placed(), !base.reads(family, id), "{family}");
+            assert!(head.placed_arm().is_empty());
+        }
+        Ok(())
+    }
 
     #[test]
     fn collection_keeps_returned_owner_epochs_and_requires_each_listed_epoch() -> Result<()> {
@@ -168,7 +222,7 @@ mod tests {
 
     #[test]
     fn the_restore_hook_fences_to_the_lease_and_keeps_aligned_bytes() -> Result<()> {
-        use rtdb_fold_persisted::history::VersionLease;
+        use crate::shard_placement::VersionLease;
         use rtdb_format::log_record::reservation::{ReservationEvent, ReservationRecord};
         use rtdb_value::{coord::Lsn, timestamp::Timestamp};
 
@@ -202,10 +256,10 @@ mod tests {
     fn an_attempt_bearing_birth_root_repeats_its_admission() -> Result<()> {
         let head = DbHead::genesis([1; 16]);
         assert!(head.inherited_birth_admission(&PlacedHead)?.is_none());
-        let inventory = host_inventory();
+        let inventory = PlacedHead::schemas()?;
         let admission = head.admitted_schemas().lazy_admissions(&inventory)?.unwrap();
         let attempt = FreezeAttempt { coordinator: ShardId::HOME, epoch: 2, h: 3 };
-        let open = head.fold_anchor(&UnitAnchorKey::of(b"birth freeze")?, &AnchorChange::Erasing {
+        let open = head.with_placed_arm(rtdb_fold_persisted::history::PlacedArm::new(crate::PlacementView::default())).fold_anchor(&UnitAnchorKey::of(b"birth freeze")?, &AnchorChange::Erasing {
             plan: [7; 32], since_micros: 4, attempt: AnchorAttempt::Known(attempt),
         })?;
         assert!(open.inherited_birth_admission(&BaseHead)?.is_none());

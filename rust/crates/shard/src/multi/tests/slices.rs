@@ -4,6 +4,7 @@
 //! UNRUN, with guessed fixtures (no builds, SHARD-v2 lane rule): the split point is the middle of the coordinates of one place
 //! `far` lies at in shard 2's quarter, and the rows are those whose coordinate falls on each side.
 
+use crate::HeadPlacement as _;
 use rtdb_tx::typed::placer::declared_cell;
 use rtdb_typed::submit as adapter;
 

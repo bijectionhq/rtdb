@@ -20,8 +20,9 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, OnceLock}};
 
 use imbl::{OrdMap, Vector};
 
+use rtdb_shard_proof::SegmentEntry;
 use rtdb_history::mark_fold::{
-    FoldLeaf, Incarnation, MarkFold, OwnerRow, PlacementLeaf, Restoring, OWNER_SEGMENT_BYTES, OWNER_SEGMENT_DOMAIN, TableLeaf, TenureRow, TrailKind, TrailLeaf,
+    FoldLeaf, Incarnation, MarkFold, OwnerRow, PlacementLeaf, Restoring, TableLeaf, TenureRow, TrailKind, TrailLeaf,
     UndoneLeaf, tree_of,
 };
 use rtdb_history::merkle::{Hash, MerkleTree, Peaks, RangeProof, TreeRoot};
@@ -105,37 +106,12 @@ impl TrailOpening {
     }
 }
 
-/// Canonical owner-segment leaf bytes retained by the checkpoint.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct SegmentLeaf(pub(super) [u8; OWNER_SEGMENT_BYTES]);
-
-impl SegmentLeaf {
-    pub(super) fn key(&self) -> (u32, u64, u64) {
-        (u32::from_be_bytes(self.0[..4].try_into().expect("segment shard prefix width")),
-         u64::from_be_bytes(self.0[4..12].try_into().expect("segment epoch prefix width")),
-         u64::from_be_bytes(self.0[12..20].try_into().expect("segment base prefix width")))
-    }
-
-    fn owner_epoch(&self) -> (u32, u64) {
-        let (shard, epoch, _) = self.key();
-        (shard, epoch)
-    }
-}
-
-impl FoldLeaf for SegmentLeaf {
-    const DOMAIN: &'static [u8] = OWNER_SEGMENT_DOMAIN;
-
-    fn encode(&self) -> Vec<u8> { self.0.to_vec() }
-
-    fn decode(bytes: &[u8]) -> Option<Self> { Some(Self(bytes.try_into().ok()?)) }
-}
-
 /// The opening of the newest accepted home Mark, fixed at that Mark even if more records have since folded.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MarkOpening {
     pub fold: MarkFold,
     owners: OwnerRows,
-    segments: Arc<Vec<SegmentLeaf>>,
+    segments: Arc<Vec<SegmentEntry>>,
     pub tenures: Arc<Vec<TenureRow>>,
     pub undone: Arc<Vec<UndoneLeaf>>,
 }
@@ -145,8 +121,8 @@ impl MarkOpening {
 
     pub fn owner(&self, shard: u32) -> Option<(OwnerRow, RangeProof)> { self.owners.open(shard) }
 
-    pub fn segment_leaves(&self) -> impl ExactSizeIterator<Item = &[u8; OWNER_SEGMENT_BYTES]> {
-        self.segments.iter().map(|leaf| &leaf.0)
+    pub fn segment_leaves(&self) -> impl ExactSizeIterator<Item = &SegmentEntry> {
+        self.segments.iter()
     }
 
     fn put(&self, bytes: &mut Vec<u8>) {
@@ -268,7 +244,7 @@ pub struct MarkFoldState {
     epoch_from: OrdMap<u32, u64>,
     /// A merged giver's fence at its final version (R79 §3.1), by shard number.
     merge_fences: OrdMap<u32, u64>,
-    segments: FoldRows<SegmentLeaf>,
+    segments: FoldRows<SegmentEntry>,
     tables: Arc<BTreeSet<u32>>,
     table_root: TreeRoot,
     incarnation: Incarnation,
@@ -285,10 +261,10 @@ impl MarkFoldState {
     /// The owner segment index (S1, S2): `entry` registers its segment from `entry.base_lsn` under `(shard, epoch)`, and
     /// supersedes every entry of the same `(shard, epoch)` at or above its base, so a retried roll leaves exactly one
     /// segment per log range.
-    fn register_segment(&mut self, entry: SegmentLeaf) {
+    fn register_segment(&mut self, entry: SegmentEntry) {
         let held = &self.segments.rows;
         let first = held.partition_point(|segment| segment.key() < entry.key());
-        let end = held.partition_point(|segment| segment.owner_epoch() <= entry.owner_epoch());
+        let end = held.partition_point(|segment| (segment.shard, segment.epoch) <= (entry.shard, entry.epoch));
         if end == first + 1 && held[first] == entry {
             return;
         }
@@ -297,7 +273,7 @@ impl MarkFoldState {
     }
 
     /// The owner segment index, in index order.
-    fn segments(&self) -> impl Iterator<Item = &SegmentLeaf> { self.segments.rows.iter() }
+    fn segments(&self) -> impl Iterator<Item = &SegmentEntry> { self.segments.rows.iter() }
 
     /// The trail leaves still held, by index.
     pub fn trail(&self) -> &BTreeMap<u64, TrailLeaf> { &self.trail }
@@ -408,7 +384,7 @@ impl MarkFoldState {
         }
         let mut segments = BTreeMap::new();
         for _ in 0..take_u64(&mut cursor)? {
-            let entry: SegmentLeaf = take_leaf(&mut cursor)?;
+            let entry: SegmentEntry = take_leaf(&mut cursor)?;
             segments.insert(entry.key(), entry);
         }
         let mut tables = BTreeSet::new();
@@ -666,24 +642,24 @@ impl ShardPlacement {
 
     /// The owner segment index entry a frame at log position `at` of `shard`'s database under `epoch` lies in (R79 §3.2, S1):
     /// the entry at or below `at`, which the next entry of `(shard, epoch)` bounds from above; `None` where none lies there.
-    pub fn segment_holding(&self, shard: u32, epoch: u64, at: u64) -> Option<&[u8; OWNER_SEGMENT_BYTES]> {
+    pub fn segment_holding(&self, shard: u32, epoch: u64, at: u64) -> Option<&SegmentEntry> {
         let rows = &self.mark_fold.segments.rows;
         let index = rows.partition_point(|entry| entry.key() <= (shard, epoch, at)).checked_sub(1)?;
-        rows.get(index).filter(|entry| entry.owner_epoch() == (shard, epoch)).map(|leaf| &leaf.0)
+        rows.get(index).filter(|entry| (entry.shard, entry.epoch) == (shard, epoch))
     }
 
     /// The newest owner segment index entry of `(shard, epoch)` (R79 §3.2).
-    pub fn newest_segment(&self, shard: u32, epoch: u64) -> Option<&[u8; OWNER_SEGMENT_BYTES]> {
+    pub fn newest_segment(&self, shard: u32, epoch: u64) -> Option<&SegmentEntry> {
         self.segment_holding(shard, epoch, u64::MAX)
     }
 
     /// The owner segment index, in `(shard, epoch, base_lsn)` order (R79 §3.2).
-    pub fn owner_segments(&self) -> impl Iterator<Item = &[u8; OWNER_SEGMENT_BYTES]> {
-        self.mark_fold.segments().map(|leaf| &leaf.0)
+    pub fn owner_segments(&self) -> impl Iterator<Item = &SegmentEntry> {
+        self.mark_fold.segments()
     }
 
     /// The owner segment index entry `entry` (S1, S2), as home's `OwnerSegment` record registers it.
-    pub(super) fn with_segment(&self, entry: SegmentLeaf) -> Self {
+    pub(super) fn with_segment(&self, entry: SegmentEntry) -> Self {
         let mut next = self.clone();
         next.mark_fold.register_segment(entry);
         next
@@ -699,7 +675,7 @@ impl ShardPlacement {
         Arc::make_mut(&mut next.mark_fold.trail).retain(|&index, _| index >= keep);
         Arc::make_mut(&mut next.mark_fold.openings).retain(|&index, _| index >= keep);
         let segments = next.mark_fold.segments().filter(|entry| {
-            let (shard, epoch) = entry.owner_epoch();
+            let (shard, epoch) = (entry.shard, entry.epoch);
             next.epochs.get(&shard).is_some_and(|&now| epoch >= now)
                 || next.mark_fold.epoch_from.get(&shard).is_some_and(|&from| from > floor)
         }).copied().collect();
@@ -713,7 +689,7 @@ impl ShardPlacement {
     pub(super) fn tenure(&mut self, home_epoch: u64, at: u64, lease_before: u64) -> Result<()> {
         match self.mark_fold.tenures().last() {
             Some(open) if open.home_epoch == home_epoch => Ok(()),
-            Some(open) if open.home_epoch > home_epoch => Err(Anomaly::from_code(crate::errors::FOLD_MISMATCH, format!(
+            Some(open) if open.home_epoch > home_epoch => Err(Anomaly::from_code(rtdb_fold_persisted::errors::FOLD_MISMATCH, format!(
                 "A Mark of home epoch {home_epoch} follows one of home epoch {}: a zombie home's Mark", open.home_epoch,
             ))),
             _ => {
@@ -818,13 +794,8 @@ fn take_leaf<L: FoldLeaf>(cursor: &mut &[u8]) -> Option<L> {
 }
 
 #[cfg(test)]
-pub(super) fn segment_fixture(shard: u32, epoch: u64, base: u64, segment: u8, genesis: u8) -> [u8; OWNER_SEGMENT_BYTES] {
-    let mut bytes = [genesis; OWNER_SEGMENT_BYTES];
-    bytes[..4].copy_from_slice(&shard.to_be_bytes());
-    bytes[4..12].copy_from_slice(&epoch.to_be_bytes());
-    bytes[12..20].copy_from_slice(&base.to_be_bytes());
-    bytes[20..36].fill(segment);
-    bytes
+pub(super) fn segment_fixture(shard: u32, epoch: u64, base_lsn: u64, segment: u8, genesis: u8) -> SegmentEntry {
+    SegmentEntry { shard, epoch, base_lsn, segment: [segment; 16], genesis_digest: [genesis; 32] }
 }
 
 #[cfg(test)]
@@ -833,7 +804,7 @@ mod tests {
 
     fn state() -> MarkFoldState {
         let mut state = MarkFoldState::default();
-        state.register_segment(SegmentLeaf(segment_fixture(2, 1, 1, 1, 2)));
+        state.register_segment(segment_fixture(2, 1, 1, 1, 2));
         state.tenures = FoldRows::new(vec![TenureRow { home_epoch: 3, first_version: 5, lease_v_at_end: None }]);
         state.trail_hashes = Arc::new(vec![[7; 32]]);
         state.trail_peaks.push([7; 32]);
@@ -849,7 +820,7 @@ mod tests {
     #[test]
     fn incremental_owner_fold_matches_the_ordered_rebuild() {
         use super::super::{GrantBound, GrantBounds};
-        let range = |start| super::super::PlacedRange::Cells { start, end: Some(start + 10) };
+        let range = |start| rtdb_fold_persisted::history::PlacedRange::Cells { start, end: Some(start + 10) };
         let grant = |shard, version| GrantBound { shard: ShardId(shard), version, owed: false };
         let mut placement = ShardPlacement::default().with_home_database([7; 16]);
         placement.prepare_owner_index();
@@ -902,14 +873,14 @@ mod tests {
     #[test]
     fn a_later_registration_at_or_below_a_base_supersedes_every_entry_at_or_above_it() {
         let mut state = MarkFoldState::default();
-        let entry = |base_lsn, segment| SegmentLeaf(segment_fixture(2, 1, base_lsn, segment, segment));
+        let entry = |base_lsn, segment| segment_fixture(2, 1, base_lsn, segment, segment);
         state.register_segment(entry(1, 1));
         state.register_segment(entry(50, 2));
         state.register_segment(entry(50, 3));
         assert_eq!(state.segments().map(|entry| entry.0[20]).collect::<Vec<_>>(), [1, 3], "a retried roll at one base");
         state.register_segment(entry(40, 4));
         assert_eq!(state.segments().map(|entry| entry.0[20]).collect::<Vec<_>>(), [1, 4], "a lower base supersedes a higher one");
-        state.register_segment(SegmentLeaf(segment_fixture(2, 2, 1, 5, 5)));
+        state.register_segment(segment_fixture(2, 2, 1, 5, 5));
         assert_eq!(state.segments().count(), 3, "another epoch's index is kept");
     }
 
@@ -924,7 +895,7 @@ mod tests {
             TenureRow { home_epoch: 3, first_version: 10, lease_v_at_end: Some(55) },
             TenureRow { home_epoch: 4, first_version: 60, lease_v_at_end: None },
         ]);
-        assert_eq!(placement.tenure(3, 70, 80).unwrap_err().code, crate::errors::FOLD_MISMATCH);
+        assert_eq!(placement.tenure(3, 70, 80).unwrap_err().code, rtdb_fold_persisted::errors::FOLD_MISMATCH);
     }
 
     #[test]

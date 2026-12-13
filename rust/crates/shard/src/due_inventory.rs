@@ -29,7 +29,7 @@
 use crate::write::placement::PlacementFold;
 use std::{collections::BTreeSet, num::NonZeroUsize};
 
-use rtdb_fold_persisted::history::ShardPlacement;
+use crate::shard_placement::ShardPlacement;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{cell::CellRange, coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
 use sha2::{Digest, Sha256};

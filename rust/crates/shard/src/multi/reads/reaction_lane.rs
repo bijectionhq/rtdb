@@ -7,7 +7,8 @@ use std::{
 };
 
 use logkeeper_contract::HeadVersion;
-use rtdb_fold_persisted::{head::HeadState, history::ShardPlacement};
+use crate::shard_placement::ShardPlacement;
+use rtdb_fold_persisted::{head::HeadState};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_history::{
     certificate::{ReadKind, Selection},

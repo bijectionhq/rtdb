@@ -1,6 +1,6 @@
 //! Cell ownership at an ending cut (SHARD-v2 R44, R52, R57 §2).
 
-use rtdb_fold_persisted::history::ShardPlacement;
+use crate::shard_placement::ShardPlacement;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_index::kept_total::KeptEvent;
 use rtdb_value::{cell::Cell, coord::{Cut, TimedCut, Version}, error::{Anomaly, Result}, timestamp::Timestamp};

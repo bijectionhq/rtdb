@@ -20,6 +20,7 @@
 //! family erase names, its plan its resolution key's, its scope naming the family erase it resolves. Nothing here runs at
 //! N = 1, nor in a database never placed, which is not scoped yet.
 
+use crate::HeadPlacement as _;
 use std::{collections::BTreeSet, future::Future, sync::Arc, time::Duration};
 
 use rtdb_fold_persisted::errors::UNIT_ERASING;

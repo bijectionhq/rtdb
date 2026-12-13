@@ -770,16 +770,11 @@ impl TransactState {
 /// Mark fold, a trail leaf of its own where the set changed. Only a placed database folds them: one never placed keeps no
 /// fold and its bytes are today's (CR8), and the set a first `Place` finds is seeded by the runtime.
 fn fold_placed_tables(head: HeadState, version: u64) -> HeadState {
-    let placement = head.meta.shard_placement();
-    if placement.mark_fold_state().placed_from() == 0 {
+    if head.meta.placed_decide().first_place().is_none() {
         return head;
     }
-    let oids = head.placed_table_oids();
-    if &oids == placement.mark_fold_state().placed_tables() {
-        return head;
-    }
-    let meta = Arc::new(head.meta.with_shard_placement(placement.with_placed_tables(oids, version)));
-    head.with_meta(meta)
+    let Some(meta) = head.meta.fold_table_oids(head.placed_table_oids(), Version(version)) else { return head };
+    head.with_meta(Arc::new(meta))
 }
 
 impl TransactState {

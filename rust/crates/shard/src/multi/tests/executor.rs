@@ -3,6 +3,7 @@
 //! appends one `Xact`; a refused decision appends a `Refuse`, and a fenced coordinator and a reseated home each void
 //! the transaction on every participant.
 
+use crate::HeadPlacement as _;
 use std::{collections::BTreeMap, sync::Mutex};
 
 use rtdb_shard_proof::record::{CopyKind, XactOutcome};
@@ -1022,7 +1023,7 @@ async fn a_shard_s_erased_unit_ledger_survives_a_snapshot_of_its_placement_map()
     let (_database, mut writers) = placed(2, plain, Arc::new(NoClaims)).await;
     fold_erase(&mut writers[1], &[b"unit/gone"], Version(5));
     let placement = writers[1].head().meta.shard_placement().clone();
-    let restored = rtdb_fold_persisted::history::ShardPlacement::decode_placement(&placement.encode_placement().unwrap()).unwrap();
+    let restored = crate::shard_placement::ShardPlacement::decode_placement(&placement.encode_placement().unwrap()).unwrap();
     assert!(restored.is_unit_erased(&rtdb_value::unit_digest::UnitDigest::of(b"unit/gone").0));
     assert!(!restored.is_unit_erased(&rtdb_value::unit_digest::UnitDigest::of(b"unit/kept").0));
     assert_eq!(restored, placement);

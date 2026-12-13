@@ -190,7 +190,7 @@ impl Forks<'_> {
         }
         let (census, birth_census) = birth_census.finish(fork.birth_time)?;
         let meta = meta.with_census_fold(census).with_filtered_birth_census(birth_census);
-        let catalog = catalog.with_head_image(&meta)?;
+        let catalog = self.database.catalogs().checkpoint(&catalog, &meta)?;
         let (keys, output) = units.publication(tag);
         let (root, _) = write_root(&catalog, &empty, rtdb_value::coord::Lsn(fork.at), &output).await?;
         keys.publish().await?;
@@ -258,7 +258,7 @@ impl Forks<'_> {
         };
         let tag = rtdb_unit_store::publication::UploadTag::writer(tag_store, child, rtdb_unit_store::publication::WriterEpoch::GENESIS);
         let (keys, output) = units.publication(tag);
-        let (root, _) = write_root(&head.image()?, head.catalog(), rtdb_value::coord::Lsn(fork.at), &output).await?;
+        let (root, _) = write_root(&self.database.catalogs().checkpoint(head.catalog(), &head.meta)?, head.catalog(), rtdb_value::coord::Lsn(fork.at), &output).await?;
         keys.publish().await?;
         fork.shared = Some(CappedFork { owner: child, digest: root.digest, time });
         ColdImage::of(&ColdRoot::Fork(fork), origin.basis())
@@ -354,7 +354,7 @@ impl Forks<'_> {
             let Some(at) = at else { return Ok(false) };
             let writer_epoch = self.database.authority()?;
             if rtdb_maintenance::masked_files_remain(head.catalog())
-                || rtdb_maintenance::capped_files_remain(head.catalog(), at).await?
+                || rtdb_maintenance::capped_files_remain(head.catalog(), self.database.catalogs().head_codec(), at).await?
                 || edge.is_some() && rtdb_maintenance::inherited_files_remain(head.catalog()).await?
             {
                 return Ok(true);

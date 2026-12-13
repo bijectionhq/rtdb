@@ -15,7 +15,7 @@
       ],
       "require": {
         "D′ obtains its alternate owner source from Home registration and checks floor coverage": "RegisteredRetainedRoot::newest_published\\(store\\.as_ref\\(\\), lost_database\\)\\.await\\?[\\s\\S]*?base_root\\(&checkpoint, newest\\.as_ref\\(\\), &seat\\.survivor, retained_floor\\)\\?;[\\s\\S]*?let own = newest\\.map\\(checked\\)\\.transpose\\(\\)\\?\\.flatten\\(\\)\\s*\\.filter\\(\\|root\\| root\\.root\\(\\)\\.frontier >= retained_floor\\);",
-        "transient replay opens its checked base and passes forward the rebuilt state": "registered: &RegisteredOwnerRoot,[\\s\\S]*?let mut head = registered\\.head\\(home\\)\\.await\\?;[\\s\\S]*?let head = writer\\.head\\(\\)\\.flushed_image\\(\\)\\?\\.ok_or_else\\(\\|\\| unflushed\\(shard\\)\\)\\?;\\s*Ok\\(\\(root, head\\)\\)"
+        "transient replay opens its checked base and passes forward the rebuilt state": "registered: &RegisteredOwnerRoot,[\\s\\S]*?let mut head = registered\\.head\\(home\\)\\.await\\?;[\\s\\S]*?let head = writer\\.head\\(\\)\\.flushed_image\\(&crate::PlacedHead\\)\\?\\.ok_or_else\\(\\|\\| unflushed\\(shard\\)\\)\\?;\\s*Ok\\(\\(root, head\\)\\)"
       },
       "forbid": {
         "select a root from a storage listing": "\\b(?:newest_object|root_images|root_objects|list|list_page)\\("

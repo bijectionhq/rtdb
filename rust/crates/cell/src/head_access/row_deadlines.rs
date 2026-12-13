@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
-use rtdb_fold_persisted::history::{RestoreCoverage, ShardPlacement};
+use rtdb_fold_persisted::history::RestoreCoverage;
+use rtdb_shard::{HeadPlacement as _, PlacementView};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
 use rtdb_history::row_deadline::{FiredKey, FiredRow, RowAddress, RowRange};
@@ -137,7 +138,7 @@ impl ShardDeadlines {
 
 /// The database of every shard that owns a place at `placement`, other than home: each holds the slots of the rows it
 /// owns in its own head, and none of the rows it gave away.
-fn shard_databases(placement: &ShardPlacement) -> Vec<(ShardId, Db)> {
+fn shard_databases(placement: &PlacementView) -> Vec<(ShardId, Db)> {
     placement.own_streams()
         .filter(|(shard, _)| !placement.ranges_of(*shard).is_empty())
         .map(|(shard, own)| (shard, Db(own.database())))
@@ -226,7 +227,7 @@ fn due_coordinate(head: &rtdb_database::read_capture::CapturedHead, row: &RowAdd
 }
 
 #[cfg(test)]
-fn owner_at_cell(placement: &ShardPlacement, home: Uuid, cell: rtdb_value::cell::Cell) -> (ShardId, Db) {
+fn owner_at_cell(placement: &PlacementView, home: Uuid, cell: rtdb_value::cell::Cell) -> (ShardId, Db) {
     let shard = placement.owner(cell).shard;
     (shard, Db(placement.stream_of(shard).map_or(home, |own| own.database())))
 }
@@ -294,7 +295,7 @@ impl HeadAccess {
     /// Every owning shard database's deadline roots at its head now, for the shards `placement` gives a place (only `owner`'s
     /// when one is named): read with home's, so a fired or pending slot a shard's database holds is as visible as one home's holds (SHARD-v2 R12).
     async fn shard_deadlines(
-        &self, reader: &SealedChangesReader, placement: &ShardPlacement, owner: Option<ShardId>,
+        &self, reader: &SealedChangesReader, placement: &PlacementView, owner: Option<ShardId>,
     ) -> std::result::Result<Vec<ShardDeadlines>, SealedChangesError> {
         let mut shards = Vec::new();
         for (shard, db) in shard_databases(placement).into_iter().filter(|(shard, _)| owner.is_none_or(|owner| owner == *shard)) {
@@ -514,7 +515,7 @@ impl HeadAccess {
         if head.cut().basis.position() != cut { return Err(changed().into()); }
         let files = read.handle.files();
         let memory = &reader.opener.settings().memory;
-        let placement = head.shard_placement().clone();
+        let placement = head.placement_view().clone();
         let shards = self.shard_deadlines(reader, &placement, None).await?;
         let index_of = |db: Db| RowDeadlineIndex::new(self.registers.shared().objects(), memory, &reader.pool, db);
         let mut pending = BTreeMap::new();
@@ -559,7 +560,7 @@ impl HeadAccess {
         let head = read.handle.current_head().await?;
         let admission = read.handle.admit_replica_read(Some(head.cut().basis.position())).await?;
         let head = admission.mask(&head);
-        let placement = head.shard_placement().clone();
+        let placement = head.placement_view().clone();
         let shards = self.shard_deadlines(reader, &placement, scope.owner).await?;
         let mut owners = BTreeMap::new();
         for held in &shards {
@@ -927,11 +928,11 @@ mod tests {
     const OWN: Uuid = Uuid::from_u128(77);
 
     /// Shard 1, whose stream lives in its own database `OWN`, owns the prefixes `[0x40, 0x80)`.
-    fn placement() -> ShardPlacement {
-        let registered = separate_stream(&ShardPlacement::default(), 1, 2, ShardId(1), OWN, 16);
+    fn placement() -> PlacementView {
+        let registered = separate_stream(&rtdb_shard::record_fixtures::initial(), 1, 2, ShardId(1), OWN, 16);
         place(&registered, 3, ShardId(1), vec![
             PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) },
-        ], 1, None)
+        ], 1, None).view()
     }
 
     fn roots(fired: u8) -> RowDeadlineRoots { RowDeadlineRoots { slots: None, fired: Some([fired; 32]) } }

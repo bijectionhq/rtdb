@@ -3,6 +3,7 @@
 //! then on; every other shard writes its own database. A database of one shard (`WriterOptions::shards` = 1, the
 //! default) builds none and runs today's writer.
 
+use crate::HeadPlacement as _;
 use std::{num::NonZeroU32, sync::Arc};
 
 use rtdb_fold_persisted::catalog::UnpublishedBudget;

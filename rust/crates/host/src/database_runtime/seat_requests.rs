@@ -1,5 +1,6 @@
 //! Request-aware ingress after the pool node has terminated TLS and authorized the client.
 
+use rtdb_shard::HeadPlacement as _;
 use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryBudget;
@@ -50,7 +51,7 @@ impl AnchorRouter for SeatRequests {
 
 async fn at_home(home: &DatabaseHandle, place: Place, request: &AnchoredRequest) -> Result<SeatReply<Receipt>> {
     let head = home.current_head().await?;
-    let placement = head.shard_placement();
+    let placement = head.placement_view();
     if placement.seat_of(placement.owner(place.anchor_cell()).shard).is_some() {
         return Ok(SeatReply::Moved { placement: Box::new(placement.clone()) });
     }
@@ -60,7 +61,7 @@ async fn at_home(home: &DatabaseHandle, place: Place, request: &AnchoredRequest)
             // The local queue can close between the placement read and dispatch. Only committed movement
             // following a definite refusal supplies a redirect.
             if let Ok(head) = home.current_head().await {
-                let placement = head.shard_placement();
+                let placement = head.placement_view();
                 if placement.seat_of(placement.owner(place.anchor_cell()).shard).is_some() {
                     return Ok(SeatReply::Moved { placement: Box::new(placement.clone()) });
                 }

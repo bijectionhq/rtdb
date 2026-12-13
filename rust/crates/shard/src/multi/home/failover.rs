@@ -32,6 +32,7 @@
 //! A frame that fails a condition is void: its batch is refused definitely, its versions are released, and its shard
 //! re-admits the work at fresh versions.
 
+use crate::HeadPlacement as _;
 use crate::write::placement::HeadFold;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 

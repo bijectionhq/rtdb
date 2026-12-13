@@ -20,16 +20,12 @@ use serde::{Deserialize, Serialize};
 use crate::{proto, schemas::{
     PLACEMENT_TRAIL_ID, PLACEMENT_TRAIL_NAME, PLACED_HEAD_SNAPSHOT_ID, PLACED_HEAD_SNAPSHOT_NAME,
 }};
-use super::{HeadArm, PlacedArm};
-use super::unit_scope::{AnchorChange, BindingPremises, CarriedScopes, Registration, ScopedGrantEntry, UnitAnchor, UnitScopes};
+use rtdb_fold_persisted::history::{DbHead, HeadArm, OwnerDatabases, PlaceOwner as Owner, PlacedArm, PlacedDecide, PlacedRange};
+use rtdb_fold_persisted::history::{AnchorChange, BindingPremises, CarriedScopes, Registration, ScopedGrantEntry, UnitAnchor, UnitScopes};
 use rtdb_typed::erase::binding::{BindingPoint, BoundUnit};
 
 mod mark_fold;
 pub use mark_fold::{MarkFoldState, MarkOpening, TrailOpening};
-
-/// The refusal of a `Place` record that the placement map cannot fold: an empty cell range, `Home` given to a shard
-/// other than home, an epoch below the shard's current one, or a range map that is not in canonical form.
-pub const PLACEMENT_INVALID: &str = "rtdb.shard/placement-invalid";
 
 /// A grant bound projected into the owner register.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -69,93 +65,6 @@ const MAX_PLACEMENT_SNAPSHOT_BYTES: usize = 16 << 20;
 
 /// The top of the 64-bit cell space, the exclusive end of a range that reaches it.
 const TOP: u128 = 1 << 64;
-
-/// A place range as the placement map keeps it: `Home`, the four-byte iid prefixes `[start, end)` read big-endian (`end`
-/// `None` reaching the top of the prefix space), or the 64-bit cells `[start, end)` (`end` `None` reaching the top of the
-/// cell space), the only range that names a boundary inside a place (SHARD-v2 R57 §1, §2).
-///
-/// **Granularity.** The unit of ownership is a cell, `iid[0..8]`; a `Prefixes { s, e }` range is the cells
-/// `[s << 32, e << 32)` and nothing else, so a record written before cells existed folds as it always did. The `Place`
-/// fold ([`ShardPlacement::place`]) carves the map, an interval map over the cell space, at the `start` and `end` the record
-/// names, and a place is split exactly where a boundary falls inside it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub enum PlacedRange {
-    Home,
-    Prefixes { start: u32, end: Option<u32> },
-    /// SHARD-v2 R57, additive. A hint or a record that names one is refused by a node that predates it.
-    Cells { start: u64, end: Option<u64> },
-}
-
-impl From<&PlaceRange> for PlacedRange {
-    fn from(range: &PlaceRange) -> Self {
-        match range {
-            PlaceRange::Home => Self::Home,
-            PlaceRange::Prefixes { start, end } => Self::Prefixes {
-                start: u32::from_be_bytes(*start),
-                end: end.map(u32::from_be_bytes),
-            },
-            PlaceRange::Cells { start, end } => Self::Cells {
-                start: u64::from_be_bytes(*start),
-                end: end.map(u64::from_be_bytes),
-            },
-        }
-    }
-}
-
-impl PlacedRange {
-    /// The range of the cells `[start, end)` (`end` up to `2^64`) in its one canonical form: `Prefixes` where both bounds lie
-    /// on place boundaries, `Cells` otherwise, so two ranges over the same cells are equal as values.
-    pub fn of_cells(start: u64, end: u128) -> Self {
-        match PlaceRange::of_cells(start, end) {
-            PlaceRange::Prefixes { start, end } => Self::Prefixes { start: u32::from_be_bytes(start), end: end.map(u32::from_be_bytes) },
-            PlaceRange::Cells { start, end } => Self::Cells { start: u64::from_be_bytes(start), end: end.map(u64::from_be_bytes) },
-            PlaceRange::Home => Self::Home,
-        }
-    }
-
-    /// The cells `[start, end)` this range holds, `end` up to `2^64`; `None` for `Home`, which holds none. An empty or
-    /// inverted range has `end <= start`, which a fold refuses.
-    pub fn bounds(&self) -> Option<(u64, u128)> {
-        match *self {
-            Self::Home => None,
-            Self::Prefixes { start, end } => Some((u64::from(start) << 32, end.map_or(TOP, |end| u128::from(end) << 32))),
-            Self::Cells { start, end } => Some((start, end.map_or(TOP, u128::from))),
-        }
-    }
-
-    /// The cells of this range as a [`CellRange`], `None` for `Home` and for an empty range.
-    pub fn cells(&self) -> Option<CellRange> { self.bounds().and_then(|(start, end)| CellRange::wide(u128::from(start), end)) }
-
-    /// Whether the cell `cell` falls in this range: `Home` holds only the `Home` cell, a cell range its cells.
-    pub fn holds(&self, cell: Cell) -> bool {
-        match (self, cell) {
-            (Self::Home, Cell::Home) => true,
-            (Self::Home, Cell::At(_)) | (_, Cell::Home) => false,
-            (range, Cell::At(cell)) => range.bounds().is_some_and(|(start, end)| start <= cell && u128::from(cell) < end),
-        }
-    }
-
-    /// The ranges `ranges` hold, coalesced into maximal runs in cell order, each in its canonical form: what two sets of
-    /// ranges are compared by (SHARD-v2 R57 §2), so a range written as `Prefixes` and the same cells written as `Cells`, or two
-    /// adjacent ranges and the one they make, are equal. `Home` holds no cell and is dropped.
-    pub fn coalesced(ranges: &[Self]) -> Vec<Self> {
-        let cells = ranges.iter().filter_map(Self::cells).collect::<Vec<_>>();
-        CellRange::coalesce(cells).into_iter().map(|run| Self::of_cells(run.start, run.end_wide())).collect()
-    }
-
-    /// Whether some cell lies in both `left` and `right`.
-    pub fn overlaps(&self, other: &Self) -> bool {
-        matches!((self.cells(), other.cells()), (Some(left), Some(right)) if left.overlaps(&right))
-    }
-}
-
-/// The shard that owns a place, under the epoch the placement map names for it. Home's epoch is its writer epoch,
-/// which the map never holds, so it is `None` there.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Owner {
-    pub shard: ShardId,
-    pub epoch: Option<u64>,
-}
 
 /// Who holds a cell at a cut and whether it has adopted what gave it the cell (SHARD-v2 R63): the owner, the version of
 /// the `Place` that gave the owner the cell, and whether the owner's durable stream holds that `Place`'s `Adopted`.
@@ -331,25 +240,6 @@ impl PartialEq for PlacementTrail {
 
 impl Eq for PlacementTrail {}
 
-/// The databases of a placed database's owners, as its durable placement names them (SHARD-v2 R53,
-/// [`ShardPlacement::owner_databases`]): `current`, each holding an owner's own stream now, and `retired`, each having held
-/// one and not yet collected. A database is in one of the two at most.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct OwnerDatabases {
-    pub current: BTreeSet<uuid::Uuid>,
-    pub retired: BTreeSet<uuid::Uuid>,
-}
-
-impl OwnerDatabases {
-    /// The inventory of a whole fork family: `other`'s owners joined with these; a database current in either is current.
-    pub fn extend(&mut self, other: &Self) {
-        self.current.extend(other.current.iter().copied());
-        self.retired.extend(other.retired.iter().copied());
-        let current = &self.current;
-        self.retired.retain(|database| !current.contains(database));
-    }
-}
-
 /// A shard's own database (SHARD-v1 §9, stage 2): its Logkeeper database id, and the version of home's record that
 /// named it, above which the shard's versions lie in that database.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -403,13 +293,43 @@ pub struct VersionLease {
     pub through_reservation: u64,
 }
 
-impl HeadArm for ShardPlacement {
-    fn placement_epoch(&self) -> Option<u64> { self.placement_epoch() }
+impl HeadArm for PlacementView {
+    fn schema(&self) -> (&'static str, SchemaId) { (PlacementSnapshot::NAME, PlacementSnapshot::ID) }
 
-    fn checkpoint_sections(&self, history_floor: u64) -> Result<Vec<Section>> { self.checkpoint_sections(history_floor) }
+    fn decisions(&self) -> &dyn PlacedDecide { &self.0 }
+
+    fn fold_anchor(&self, unit: &UnitAnchorKey, change: &AnchorChange) -> Result<PlacedArm> {
+        Ok(self.0.fold_anchor(unit, change)?.into_head_arm())
+    }
+
+    fn fold_marker(&self, unit: &[u8; 32], place: Place) -> PlacedArm {
+        self.0.fold_marker(unit, place).into_head_arm()
+    }
+
+    fn fold_binding_premise(&self, point: BindingPoint, unit: BoundUnit, carrier: Place) -> Result<PlacedArm> {
+        Ok(self.0.fold_binding_premise(point, unit, carrier)?.into_head_arm())
+    }
+
+    fn discard_binding_premises(&self, digests: &mut dyn Iterator<Item = [u8; 32]>) -> PlacedArm {
+        let mut next = self.0.clone();
+        ShardPlacement::discard_binding_premises(&mut next, digests);
+        next.into_head_arm()
+    }
+
+    fn fold_table_oids(&self, tables: BTreeSet<u32>, at: Version) -> Option<PlacedArm> {
+        let mark = self.0.mark_fold_state();
+        if mark.placed_from() == 0 || mark.placed_tables() == &tables {
+            return None;
+        }
+        Some(self.0.with_placed_tables(tables, at.0).into_head_arm())
+    }
+
+    fn placement_epoch(&self) -> Option<u64> { self.0.placement_epoch() }
+
+    fn checkpoint_sections(&self, history_floor: u64) -> Result<Vec<Section>> { self.0.checkpoint_sections(history_floor) }
 
     fn same_encoding(&self, other: &dyn HeadArm) -> bool {
-        (other as &dyn Any).downcast_ref::<Self>().is_some_and(|other| self.same_head_register(other))
+        (other as &dyn Any).downcast_ref::<Self>().is_some_and(|other| self.0.same_head_register(&other.0))
     }
 }
 
@@ -418,7 +338,7 @@ impl ShardPlacement {
         if self.is_absent() && self.scopes.anchors().is_empty() {
             PlacedArm::default()
         } else {
-            PlacedArm::new(self)
+            PlacedArm::new(PlacementView(self))
         }
     }
 }
@@ -518,7 +438,7 @@ impl ShardPlacement {
     pub fn fold_binding_premise(&self, point: BindingPoint, unit: BoundUnit, carrier: Place) -> Result<Self> {
         let mut next = self.clone();
         if self.is_unit_erased(&unit.anchor().digest().0) || !Arc::make_mut(&mut next.scopes).record_binding(point, unit, carrier) {
-            return Err(Anomaly::from_code(crate::errors::FOLD_MISMATCH, "A binding premise requires a matching live carrier registration"));
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FOLD_MISMATCH, "A binding premise requires a matching live carrier registration"));
         }
         Ok(next)
     }
@@ -563,7 +483,7 @@ impl ShardPlacement {
 
     /// Whether the merge whose `Place` is at `place` finished: the map folded the `Stream{giver -> nil}` that retired its giver
     /// (SHARD-v2 R60 P1 §3). A root at or above that `Stream` holds the merge's `Adopted`, so its image keeps no composed entry
-    /// of it ([`crate::catalog::BoundedCatalog::with_head_image`]).
+    /// of it ([`rtdb_fold_persisted::catalog::BoundedCatalog::with_head_image`]).
     pub fn merge_finished(&self, place: u64) -> bool {
         self.merged.values().any(|merged| merged.place == place && merged.ended.is_some())
     }
@@ -723,7 +643,7 @@ impl ShardPlacement {
     /// database's log, so home is never prepared.
     pub(crate) fn prepare(&mut self, shard: ShardId, database: [u8; 16], at: u64) -> Result<()> {
         if shard == ShardId::HOME || shard.0 == rtdb_history::frame_header::FrameStream::CONTROL_ORDINAL {
-            return Err(Anomaly::from_code(crate::errors::PLACEMENT_INVALID, "A Prepare names a shard with an independent stream"));
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_INVALID, "A Prepare names a shard with an independent stream"));
         }
         // A database an earlier `Prepare` named that no `Stream` took up is orphaned by this one: it is retired, so its
         // disposal is driven to a receipt from the record as a merged shard's is, and it is never forgotten (SHARD-v2 §2).
@@ -738,10 +658,10 @@ impl ShardPlacement {
     /// back to home's log, as a shard that merged back into home leaves it.
     pub(crate) fn stream(&mut self, shard: ShardId, database: [u8; 16], at: u64) -> Result<()> {
         if shard == ShardId::HOME || shard.0 == rtdb_history::frame_header::FrameStream::CONTROL_ORDINAL {
-            return Err(Anomaly::from_code(crate::errors::PLACEMENT_INVALID, "A Stream names a shard with an independent stream"));
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_INVALID, "A Stream names a shard with an independent stream"));
         }
         if self.streams.get(&shard.0).is_some_and(|current| at <= current.since) {
-            return Err(Anomaly::from_code(crate::errors::TRANSACTION_ORDER, "A Stream folds above the shard's last one"));
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A Stream folds above the shard's last one"));
         }
         // A `Stream` that names another database than the one prepared leaves the prepared one orphaned: retired likewise.
         if let Some(orphan) = Arc::make_mut(&mut self.prepared).remove(&shard.0).map(|own| own.database).filter(|old| *old != database) {
@@ -771,14 +691,14 @@ impl ShardPlacement {
     pub(crate) fn succeed(&mut self, shard: ShardId, database: [u8; 16], epoch: u64, at: u64) -> Result<()> {
         let current = self.epochs.get(&shard.0).copied();
         if shard == ShardId::HOME || current.is_none() {
-            return Err(Anomaly::from_code(crate::errors::PLACEMENT_INVALID, "A succession names a placed shard other than home"));
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_INVALID, "A succession names a placed shard other than home"));
         }
         let same = current == Some(epoch) && self.streams.get(&shard.0).is_some_and(|stream| stream.database == database);
         if same {
             return Ok(());
         }
         if current.is_some_and(|current| epoch <= current) {
-            return Err(Anomaly::from_code(crate::errors::PLACEMENT_INVALID, "A succession raises the lost shard's epoch"));
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_INVALID, "A succession raises the lost shard's epoch"));
         }
         let lost = self.streams.get(&shard.0).map(|stream| stream.database);
         self.stream(shard, database, at)?;
@@ -838,14 +758,14 @@ impl ShardPlacement {
         if let Some(from) = tenure_from {
             let lease_before = self.lease.map_or(0, |lease| lease.through_version);
             if from <= lease_before || open.is_some_and(|open| epoch <= open.home_epoch) {
-                return Err(Anomaly::from_code(crate::errors::FOLD_MISMATCH, "A new home tenure starts above the preceding lease and epoch"));
+                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FOLD_MISMATCH, "A new home tenure starts above the preceding lease and epoch"));
             }
             return self.tenure(epoch, from, lease_before);
         }
         if open.is_some_and(|open| epoch == open.home_epoch) {
             return Ok(());
         }
-        Err(Anomaly::from_code(crate::errors::FOLD_MISMATCH, "The first Control entry of a home epoch must name its tenure start"))
+        Err(Anomaly::from_code(rtdb_fold_persisted::errors::FOLD_MISMATCH, "The first Control entry of a home epoch must name its tenure start"))
     }
 
     /// Folds a Mark of `home_epoch` at version `at`: its tenure (R79 §3.1, V9′), then its lease and listing.
@@ -885,7 +805,7 @@ impl ShardPlacement {
     /// already keeps the version of its first record, so a repeated record changes nothing.
     pub(crate) fn adoption(&mut self, shard: ShardId, place: u64, at: u64) -> Result<()> {
         if shard == ShardId::HOME || !self.epochs.contains_key(&shard.0) || place == 0 || place >= at || place > self.version {
-            return Err(Anomaly::from_code(crate::errors::PLACEMENT_INVALID,
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_INVALID,
                 "An adoption names a placed shard other than home and a Place the map folded below the record"));
         }
         Arc::make_mut(&mut self.adoptions).entry(shard.0).or_default().entry(place).or_insert(at);
@@ -945,7 +865,7 @@ impl ShardPlacement {
     /// shards at one cut.
     ///
     /// Answers from the retained placement trail, including after a checkpoint restore.
-    /// A cut below the trail floor is refused [`crate::errors::PLACEMENT_TRIMMED`].
+    /// A cut below the trail floor is refused [`rtdb_fold_persisted::errors::PLACEMENT_TRIMMED`].
     /// A database that has never placed answers home at every cut.
     pub fn owner_at(&self, cell: Cell, at: u64) -> Result<Owner> {
         let (ranges, epochs) = self.maps_at(at)?;
@@ -960,13 +880,13 @@ impl ShardPlacement {
     /// R100 K7: the publishers are exactly the owners of the erased units' anchor cells at the predecessor.
     pub fn scoped_erase_publishers(&self, version: u64, grant: &ScopedGrantEntry) -> Result<BTreeSet<ShardId>> {
         let predecessor = version.checked_sub(1).ok_or_else(|| {
-            Anomaly::from_code(crate::errors::ERASE_LEDGER, "A scoped erase has no predecessor")
+            Anomaly::from_code(rtdb_fold_persisted::errors::ERASE_LEDGER, "A scoped erase has no predecessor")
         })?;
         let mut publishers = BTreeSet::new();
         for &anchor in &grant.units {
             let publisher = self.unit_anchor_owner_at(anchor, predecessor)?.shard;
             if !grant.participants.contains(&publisher.0) {
-                return Err(Anomaly::from_code(crate::errors::ERASE_LEDGER,
+                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ERASE_LEDGER,
                     "The scoped erase's anchor owner is absent from its durable participants"));
             }
             publishers.insert(publisher);
@@ -979,7 +899,7 @@ impl ShardPlacement {
     /// the second half of the rule. The adoption counts from the version of its record: at a cut below it the owner had
     /// not adopted. Replays from the map alone, so a recovered home, a follower and the cell's hot-home replay give the
     /// verdict the shard's own readers give.
-    pub fn custody_at(&self, cell: Cell, at: u64, roots: &[crate::catalog::ShardRoot]) -> Result<Custody> {
+    pub fn custody_at(&self, cell: Cell, at: u64, roots: &[rtdb_fold_persisted::catalog::ShardRoot]) -> Result<Custody> {
         self.custody_judged(cell, at, at, roots)
     }
 
@@ -989,7 +909,7 @@ impl ShardPlacement {
     /// cell's owner had not adopted its `Place` by `u` asks the giver, the owner just below that `Place`, and judges the giver's
     /// own adoption at `u` as well: home records an `Adopted` after the receiver's stream holds it, so a giver's record may land
     /// after it gave the cell on.
-    pub fn custody_judged(&self, cell: Cell, at: u64, judged: u64, roots: &[crate::catalog::ShardRoot]) -> Result<Custody> {
+    pub fn custody_judged(&self, cell: Cell, at: u64, judged: u64, roots: &[rtdb_fold_persisted::catalog::ShardRoot]) -> Result<Custody> {
         let owner = self.owner_at(cell, at)?;
         if owner.shard == ShardId::HOME {
             return Ok(Custody { owner, place: None, adopted: true });
@@ -1021,7 +941,7 @@ impl ShardPlacement {
 
     /// [`Self::owners`] at the cut `at`: the place-scoped owners, each with the cells it holds, as the `Place` records at
     /// or below `at` left them.
-    /// A cut below the retained trail floor is refused [`crate::errors::PLACEMENT_TRIMMED`].
+    /// A cut below the retained trail floor is refused [`rtdb_fold_persisted::errors::PLACEMENT_TRIMMED`].
     pub fn owners_at(&self, place: Place, at: u64) -> Result<Vec<(CellRange, Owner)>> {
         let (ranges, epochs) = self.maps_at(at)?;
         Ok(self.owners_in(ranges, epochs, place))
@@ -1032,12 +952,12 @@ impl ShardPlacement {
     pub fn sole_owner(&self, place: Place) -> Option<Owner> { Self::sole_of(self.owners(place), self.home(), place) }
 
     /// [`Self::sole_owner`] at the cut `at`. A caller whose rule holds only for a place one shard owns refuses
-    /// [`crate::errors::PLACE_SPLIT`] on `None`, until the rule is written per owner.
+    /// [`rtdb_fold_persisted::errors::PLACE_SPLIT`] on `None`, until the rule is written per owner.
     pub fn sole_owner_at(&self, place: Place, at: u64) -> Result<Option<Owner>> {
         Ok(Self::sole_of(self.owners_at(place, at)?, self.home(), place))
     }
 
-    /// The one owner of the whole of `place` at the map's version, refused [`crate::errors::PLACE_SPLIT`] where several shards
+    /// The one owner of the whole of `place` at the map's version, refused [`rtdb_fold_persisted::errors::PLACE_SPLIT`] where several shards
     /// own cells of it. A rule that is not yet written per owner (SHARD-v2 R57 §3) asks a place its owner by this: it fails
     /// closed, retryably, instead of deciding as if one shard held what several do.
     pub fn require_sole_owner(&self, place: Place) -> Result<Owner> {
@@ -1050,7 +970,7 @@ impl ShardPlacement {
     }
 
     /// Whether `shard` owns the whole of `place` at the map's version. A place several shards own, `shard` among them, is
-    /// refused [`crate::errors::PLACE_SPLIT`] as [`Self::require_sole_owner`] refuses it; one `shard` owns no cell of is not its.
+    /// refused [`rtdb_fold_persisted::errors::PLACE_SPLIT`] as [`Self::require_sole_owner`] refuses it; one `shard` owns no cell of is not its.
     pub fn owns_place(&self, shard: ShardId, place: Place) -> Result<bool> {
         match self.sole_owner(place) {
             Some(owner) => Ok(owner.shard == shard),
@@ -1122,7 +1042,7 @@ impl ShardPlacement {
         let steps = &self.trail.0;
         let floor = steps.first().map_or(self.version, |step| step.version);
         if at < floor {
-            return Err(Anomaly::from_code(crate::errors::PLACEMENT_TRIMMED,
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_TRIMMED,
                 "The placement map no longer holds the Place records below the cut")
                 .with_context("cut", at.into()).with_context("floor", floor.into()));
         }
@@ -1138,7 +1058,7 @@ impl ShardPlacement {
     /// The cells `shard` owns at the cut `at`, as maximal ranges in cell order (SHARD-v2 R57 §4): for a shard other than home,
     /// its ranges joined; for home, the gaps between every other shard's, which with them tile the whole 64-bit cell space,
     /// so that table-level Coverage over every owner's answer tiles all `2^64` cells. Refused
-    /// [`crate::errors::PLACEMENT_TRIMMED`] below the version the map stands at.
+    /// [`rtdb_fold_persisted::errors::PLACEMENT_TRIMMED`] below the version the map stands at.
     pub fn cells_of_at(&self, shard: ShardId, at: u64) -> Result<Vec<CellRange>> {
         let (ranges, _) = self.maps_at(at)?;
         Ok(shard_runs(ranges, 0, TOP).into_iter().filter(|&(_, _, of)| of == shard.0)
@@ -1336,9 +1256,9 @@ impl ShardPlacement {
     /// A refusal leaves the map as it was.
     pub(crate) fn place(&mut self, places: &[PlacedRange], shard: ShardId, epoch: u64, at: u64) -> Result<()> {
         if at <= self.version {
-            return Err(Anomaly::from_code(crate::errors::TRANSACTION_ORDER, "A Place folds above the placement map's version"));
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A Place folds above the placement map's version"));
         }
-        let invalid = |message: &str| Anomaly::from_code(crate::errors::PLACEMENT_INVALID, message.to_owned());
+        let invalid = |message: &str| Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_INVALID, message.to_owned());
         if shard.0 == rtdb_history::frame_header::FrameStream::CONTROL_ORDINAL {
             return Err(invalid("A Place cannot name the reserved Control stream"));
         }
@@ -1413,7 +1333,7 @@ impl ShardPlacement {
     /// of no node is refused.
     fn seat(&mut self, shard: ShardId, node: &str) -> Result<()> {
         if shard == ShardId::HOME || node.is_empty() || !self.epochs.contains_key(&shard.0) {
-            return Err(Anomaly::from_code(crate::errors::PLACEMENT_INVALID, "A seat names a node and a placed shard other than home"));
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_INVALID, "A seat names a node and a placed shard other than home"));
         }
         Arc::make_mut(&mut self.seats).insert(shard.0, node.to_owned());
         Ok(())
@@ -1476,14 +1396,14 @@ impl ShardPlacement {
             // R87 X.36.1: a Control Mark keeps its Control position `at`; `w` is the cut it certifies, at or below that
             // position and never below an earlier Mark's cut.
             if w > at || self.mark_w.is_some_and(|held| w < held) {
-                return Err(Anomaly::from_code(crate::errors::FOLD_MISMATCH,
+                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FOLD_MISMATCH,
                     "A Control Mark certifies a cut at or below its header version and at or above the previous Mark's"));
             }
             next.control_tenure(home_epoch, tenure_from)?;
             next.mark_grants(w, last_grant);
         } else {
             if tenure_from.is_some() {
-                return Err(Anomaly::from_code(crate::errors::FOLD_MISMATCH, "An explicit Mark tenure start requires Control"));
+                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FOLD_MISMATCH, "An explicit Mark tenure start requires Control"));
             }
             next.mark_step(w, lease, last_grant, issued, home_epoch, at)?;
         }
@@ -1496,7 +1416,7 @@ impl ShardPlacement {
         };
         let opening = next.mark_fold(w, fold_lease_v, fold_lease_t, home_epoch);
         if opening.digest() != fold {
-            return Err(Anomaly::from_code(crate::errors::FOLD_MISMATCH, format!(
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FOLD_MISMATCH, format!(
                 "The Mark at version {at} commits to a fold this replay of home's log does not compute",
             )));
         }
@@ -1522,7 +1442,7 @@ impl ShardPlacement {
             || next.epoch(shard) != Some(epoch)
             || !fenceable_stream(shard, next.stream_of(shard).is_some(), &next.ranges)
         {
-            return Err(Anomaly::from_code(crate::errors::PLACEMENT_INVALID,
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_INVALID,
                 "A FenceIntent belongs to the current epoch of a placed owner on Home Control"));
         }
         Arc::make_mut(&mut next.fence_intents).insert(shard.0, epoch);
@@ -1546,9 +1466,8 @@ impl ShardPlacement {
         Ok(next)
     }
 
-    pub fn with_owner_segment(&self, bytes: [u8; rtdb_history::mark_fold::OWNER_SEGMENT_BYTES]) -> Result<Self> {
+    pub fn with_owner_segment(&self, entry: rtdb_shard_proof::SegmentEntry) -> Result<Self> {
         let mut next = self.clone();
-        let entry = mark_fold::SegmentLeaf(bytes);
         let (shard, epoch, _) = entry.key();
         let shard = ShardId(shard);
         if shard != ShardId::HOME && next.epoch(shard) == Some(epoch) && !next.has_fence_intent(shard, epoch) {
@@ -1701,7 +1620,7 @@ struct ControlSnapshot {
 
 impl ShardPlacement {
     /// Head equality uses the complete canonical placement and its independently stored anchor page.
-    pub(super) fn same_head_register(&self, other: &Self) -> bool {
+    fn same_head_register(&self, other: &Self) -> bool {
         std::ptr::eq(self, other)
             || (self.scopes.anchors() == other.scopes.anchors()
                 && self.placement_snapshot().0.encode_to_vec() == other.placement_snapshot().0.encode_to_vec()
@@ -2209,12 +2128,12 @@ fn versions_by_shard(entries: impl Iterator<Item = (Option<u32>, Option<u64>)>, 
 }
 
 fn split_place(place: Place) -> Anomaly {
-    Anomaly::from_code(crate::errors::PLACE_SPLIT, "Several shards own cells of this place, and the rule that asked has no per-owner form yet")
+    Anomaly::from_code(rtdb_fold_persisted::errors::PLACE_SPLIT, "Several shards own cells of this place, and the rule that asked has no per-owner form yet")
         .with_context("place", format!("{place:?}").into())
 }
 
 fn invalid_snapshot(message: impl Into<String>) -> Anomaly {
-    Anomaly::from_code(crate::errors::INVALID_PLACEMENT_SNAPSHOT, message)
+    Anomaly::from_code(rtdb_fold_persisted::errors::INVALID_PLACEMENT_SNAPSHOT, message)
 }
 
 /// The maximal runs of `[start, end)`, in cell order, each with the shard that owns it: `0` (home) for a cell no range
@@ -2305,6 +2224,7 @@ fn carve(ranges: &mut RangeMap, start: u64, end: u128) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_fold_persisted::HeadExtension as _;
 
     fn prefixes(start: u32, end: Option<u32>) -> PlacedRange { PlacedRange::Prefixes { start, end } }
 
@@ -2511,15 +2431,15 @@ mod tests {
         assert_eq!(owner(&placement, at(1)).epoch, Some(2));
         let before = placement.clone();
         let refused = placement.place(&range, ShardId(1), 1, 7).unwrap_err();
-        assert_eq!(refused.code.name, PLACEMENT_INVALID);
+        assert_eq!(refused.code, rtdb_fold_persisted::errors::PLACEMENT_INVALID);
         assert_eq!(placement, before, "a refusal leaves the map as it was");
     }
 
     #[test]
     fn a_place_refuses_home_for_another_shard_an_empty_range_and_a_version_that_does_not_advance() {
         let mut placement = ShardPlacement::default();
-        assert_eq!(placement.place(&[PlacedRange::Home], ShardId(1), 1, 3).unwrap_err().code.name, PLACEMENT_INVALID);
-        assert_eq!(placement.place(&[prefixes(5, Some(5))], ShardId(1), 1, 3).unwrap_err().code.name, PLACEMENT_INVALID);
+        assert_eq!(placement.place(&[PlacedRange::Home], ShardId(1), 1, 3).unwrap_err().code, rtdb_fold_persisted::errors::PLACEMENT_INVALID);
+        assert_eq!(placement.place(&[prefixes(5, Some(5))], ShardId(1), 1, 3).unwrap_err().code, rtdb_fold_persisted::errors::PLACEMENT_INVALID);
         placement.place(&[prefixes(5, Some(9))], ShardId(1), 1, 3).unwrap();
         assert_eq!(placement.place(&[prefixes(9, Some(12))], ShardId(1), 1, 3).unwrap_err().code.name, "rtdb/transaction-order");
         placement.place(&[PlacedRange::Home], ShardId::HOME, 0, 4).unwrap();
@@ -2527,8 +2447,8 @@ mod tests {
 
     #[test]
     fn a_root_image_snapshots_no_placement_until_a_place_folds_and_round_trips_one() {
-        use crate::history::DbHead;
-        let inventory = crate::catalog::roots::host_inventory();
+        use rtdb_fold_persisted::history::DbHead;
+        let inventory = crate::PlacedHead::schemas().unwrap();
         let meta = DbHead::genesis([1; 16]);
         assert!(meta.snapshots().unwrap().section(PLACED_HEAD_SNAPSHOT_NAME).is_none(), "N = 1 writes no placement byte");
         let placed = meta.with_placement_transfer(&[range(1, 9)], ShardId(1), 1, None, 4).unwrap();
@@ -2542,8 +2462,8 @@ mod tests {
         let trail = snapshots.section(PlacementTrailSnapshot::NAME).unwrap();
         let without_trail = Entry::new(snapshots.sections().iter()
             .filter(|section| section.family() != trail.family()).cloned().collect()).unwrap();
-        assert_eq!(DbHead::restore(&without_trail, &inventory).unwrap_err().code, rtdb_log::errors::LOG_CORRUPTED);
-        let decoded = DbHead::restore(&snapshots, &inventory).unwrap();
+        assert_eq!(crate::PlacedHead.open(&without_trail, &inventory, Version(0)).unwrap_err().code, rtdb_log::errors::LOG_CORRUPTED);
+        let decoded = crate::PlacedHead.open(&snapshots, &inventory, Version(0)).unwrap();
         assert_eq!(decoded.shard_placement(), placed.shard_placement());
         assert_eq!(owner(decoded.shard_placement(), at(3)), Owner { shard: ShardId(1), epoch: Some(1) });
     }
@@ -2576,8 +2496,8 @@ mod tests {
         assert_eq!(placement.retired_of(ShardId(2)).collect::<Vec<_>>(), vec![uuid::Uuid::from_bytes([5; 16])]);
         placement.stream(ShardId(2), [4; 16], 14).unwrap();
         assert_eq!(placement.retired_of(ShardId(2)).count(), 2, "a Stream of another database orphans the prepared one");
-        assert_eq!(placement.prepare(ShardId::HOME, [1; 16], 10).unwrap_err().code.name, PLACEMENT_INVALID);
-        assert_eq!(placement.stream(ShardId::HOME, [1; 16], 10).unwrap_err().code.name, PLACEMENT_INVALID);
+        assert_eq!(placement.prepare(ShardId::HOME, [1; 16], 10).unwrap_err().code, rtdb_fold_persisted::errors::PLACEMENT_INVALID);
+        assert_eq!(placement.stream(ShardId::HOME, [1; 16], 10).unwrap_err().code, rtdb_fold_persisted::errors::PLACEMENT_INVALID);
     }
 
     /// SHARD-v2 R53: the owner inventory names every database an owner writes now and every one that held a stream and is not
@@ -2621,7 +2541,7 @@ mod tests {
         assert_eq!(failed_over.epoch(ShardId(1)), Some(2));
         assert_eq!(failed_over.seat_of(ShardId(1)), Some("node-b"), "the failover's Place reseats the successor's node");
 
-        assert_eq!(placed.with_transfer(&[PlaceRange::Home], ShardId::HOME, 0, Some("node-a"), 10).unwrap_err().code.name, PLACEMENT_INVALID, "home has no seat");
+        assert_eq!(placed.with_transfer(&[PlaceRange::Home], ShardId::HOME, 0, Some("node-a"), 10).unwrap_err().code, rtdb_fold_persisted::errors::PLACEMENT_INVALID, "home has no seat");
         let unseated = placed.with_transfer(&[SEATED_RANGE], ShardId(1), 3, None, 12).unwrap();
         assert_eq!(unseated.seat_of(ShardId(1)), Some("node-a"), "a Place that names no seat leaves the recorded one");
     }
@@ -2638,7 +2558,7 @@ mod tests {
         let json = serde_json::to_string(&plain).unwrap();
         assert!(!json.contains("seats"), "an unseated map's self-describing form carries no seats key");
         let refused = proto::PlacedHeadSnapshot { seats: vec![proto::ShardSeatEntry { shard: Some(7), node: Some("a".into()) }], version: Some(0), ..Default::default() };
-        assert_eq!(ShardPlacement::from_snapshot(refused, None).unwrap_err().code.name, crate::errors::INVALID_PLACEMENT_SNAPSHOT.name, "a seat names a placed shard");
+        assert_eq!(ShardPlacement::from_snapshot(refused, None).unwrap_err().code.name, rtdb_fold_persisted::errors::INVALID_PLACEMENT_SNAPSHOT.name, "a seat names a placed shard");
     }
 
     fn seal_mark(
@@ -2687,7 +2607,7 @@ mod tests {
         let mut wire = placement.placement_snapshot().0;
         wire.mark_w = None;
         assert_eq!(ShardPlacement::from_snapshot(wire, None).unwrap_err().code,
-            crate::errors::INVALID_PLACEMENT_SNAPSHOT);
+            rtdb_fold_persisted::errors::INVALID_PLACEMENT_SNAPSHOT);
         let next = with_floor(&placement, 12, None, 12)?;
         assert_eq!(ShardPlacement::decode_placement(&next.encode_placement()?)?.mark_time_floor(), None);
         Ok(())
@@ -2757,19 +2677,19 @@ mod tests {
         let mut wire = prepared.placement_snapshot().0;
         let mut fold = wire.mark_fold.take().unwrap();
         assert_eq!(ShardPlacement::from_snapshot(wire.clone(), None).unwrap_err().code,
-            crate::errors::INVALID_PLACEMENT_SNAPSHOT);
+            rtdb_fold_persisted::errors::INVALID_PLACEMENT_SNAPSHOT);
         for retired in 1..=4 {
             fold[0] = retired;
             wire.mark_fold = Some(fold.clone());
             assert_eq!(ShardPlacement::from_snapshot(wire.clone(), None).unwrap_err().code,
-                crate::errors::INVALID_PLACEMENT_SNAPSHOT);
+                rtdb_fold_persisted::errors::INVALID_PLACEMENT_SNAPSHOT);
         }
     }
 
     #[test]
     fn cutover_checked_is_a_placed_snapshot_field_with_the_same_mark_bytes() {
         let never = ShardPlacement::default();
-        assert_eq!(never.with_cutover(Version(2), Timestamp(0)).unwrap_err().code, crate::errors::INVALID_PLACEMENT_SNAPSHOT);
+        assert_eq!(never.with_cutover(Version(2), Timestamp(0)).unwrap_err().code, rtdb_fold_persisted::errors::INVALID_PLACEMENT_SNAPSHOT);
         let never_wire = never.placement_snapshot().0;
         assert!(never_wire.mark_fold.is_none());
 
@@ -2795,10 +2715,10 @@ mod tests {
         control.cutover_time = None;
         incomplete.mark_fold = Some([FENCE_INTENTS_PREFIX, control.encode_to_vec().as_slice()].concat());
         assert_eq!(ShardPlacement::from_snapshot(incomplete, None).unwrap_err().code,
-            crate::errors::INVALID_PLACEMENT_SNAPSHOT);
+            rtdb_fold_persisted::errors::INVALID_PLACEMENT_SNAPSHOT);
         forged.registration = None;
         assert_eq!(ShardPlacement::from_snapshot(forged, None).unwrap_err().code,
-            crate::errors::INVALID_PLACEMENT_SNAPSHOT);
+            rtdb_fold_persisted::errors::INVALID_PLACEMENT_SNAPSHOT);
     }
 
     #[test]
@@ -2825,9 +2745,9 @@ mod tests {
         assert!(restored.registers_units());
         let mut missing = placed.placement_snapshot().0;
         missing.capacity = None;
-        assert_eq!(ShardPlacement::from_snapshot(missing, None).unwrap_err().code, crate::errors::INVALID_PLACEMENT_SNAPSHOT);
+        assert_eq!(ShardPlacement::from_snapshot(missing, None).unwrap_err().code, rtdb_fold_persisted::errors::INVALID_PLACEMENT_SNAPSHOT);
 
-        assert_eq!(restored.with_prepared_stream(ShardId(3), uuid::Uuid::from_u128(6), 9, 2).unwrap_err().code, crate::errors::INVALID_PLACEMENT_SNAPSHOT);
+        assert_eq!(restored.with_prepared_stream(ShardId(3), uuid::Uuid::from_u128(6), 9, 2).unwrap_err().code, rtdb_fold_persisted::errors::INVALID_PLACEMENT_SNAPSHOT);
         assert!(ShardPlacement::default().placement_snapshot().0.capacity.is_none());
     }
 
@@ -2848,10 +2768,10 @@ mod tests {
         assert!(placed.registers_units() && placed.scopes_erasure());
         let scoped = placed
             .fold_anchor(&UnitAnchorKey::of(&[1; 8]).unwrap(), &AnchorChange::Register { place: Place::At([0x40, 0, 0, 1]) }).unwrap()
-            .fold_anchor(&UnitAnchorKey::of(&[1; 8]).unwrap(), &AnchorChange::Erasing { plan: [7; 32], since_micros: 50, attempt: crate::history::AnchorAttempt::Unqualified }).unwrap()
+            .fold_anchor(&UnitAnchorKey::of(&[1; 8]).unwrap(), &AnchorChange::Erasing { plan: [7; 32], since_micros: 50, attempt: rtdb_fold_persisted::history::AnchorAttempt::Unqualified }).unwrap()
             .fold_anchor(&UnitAnchorKey::of(&[2; 8]).unwrap(), &AnchorChange::Register { place: Place::Home }).unwrap()
-            .fold_anchor(&UnitAnchorKey::of(&[2; 8]).unwrap(), &AnchorChange::Erasing { plan: [8; 32], since_micros: 51, attempt: crate::history::AnchorAttempt::Unqualified }).unwrap()
-            .fold_anchor(&UnitAnchorKey::of(&[2; 8]).unwrap(), &AnchorChange::Close { plan: [8; 32], at: 9, attempt: crate::history::AnchorAttempt::Unqualified }).unwrap()
+            .fold_anchor(&UnitAnchorKey::of(&[2; 8]).unwrap(), &AnchorChange::Erasing { plan: [8; 32], since_micros: 51, attempt: rtdb_fold_persisted::history::AnchorAttempt::Unqualified }).unwrap()
+            .fold_anchor(&UnitAnchorKey::of(&[2; 8]).unwrap(), &AnchorChange::Close { plan: [8; 32], at: 9, attempt: rtdb_fold_persisted::history::AnchorAttempt::Unqualified }).unwrap()
             .fold_anchor(&UnitAnchorKey::of(&[2; 8]).unwrap(), &AnchorChange::Compact).unwrap()
             .fold_marker(&[1; 32], Place::At([0x40, 0, 0, 1])).fold_marker(&[2; 32], Place::Home)
             .with_scoped_grant(12, ScopedGrantEntry {
@@ -2945,7 +2865,7 @@ mod tests {
 
     #[test]
     fn a_placement_snapshot_without_stage_2_holds_no_stream_and_round_trips_one() {
-        use crate::history::DbHead;
+        use rtdb_fold_persisted::history::DbHead;
         use prost::Message as _;
         let placed = DbHead::genesis([1; 16]).with_placement_transfer(&[range(1, 9)], ShardId(1), 1, None, 4).unwrap();
         let wire = placed.shard_placement().placement_snapshot().0;
@@ -2954,7 +2874,7 @@ mod tests {
         let placement = seal_mark(streamed.shard_placement(), 7, lease(1_000, 2_000, 30),
             GrantBounds::Full(&[grant(1, 6)]), &[], None, 7).unwrap();
         let moved = streamed.with_shard_placement(placement);
-        let decoded = DbHead::restore(&moved.snapshots().unwrap(), &crate::catalog::roots::host_inventory()).unwrap();
+        let decoded = crate::PlacedHead.open(&moved.snapshots().unwrap(), &crate::PlacedHead::schemas().unwrap(), Version(0)).unwrap();
         assert_eq!(decoded.shard_placement(), moved.shard_placement());
         assert_eq!(decoded.shard_placement().stream_of(ShardId(1)).unwrap().since, 6);
         assert_eq!(decoded.shard_placement().lease(), Some(VersionLease { through_version: 1_000, through_micros: 2_000, through_reservation: 30 }),
@@ -3229,10 +3149,10 @@ mod tests {
         assert_eq!(placed.range_owners(&prefixes(5, Some(6))), BTreeSet::from([ShardId::HOME, ShardId(2)]), "a range over a slice names its giver and home's rest");
         assert_eq!(placed.cells_of_at(ShardId::HOME, 4).unwrap(), vec![CellRange { start: 0, end: Some(5 << 32 | 8) }, CellRange { start: 6 << 32, end: None }]);
         assert_eq!(placed.cells_of_at(ShardId(2), 4).unwrap(), vec![CellRange { start: 5 << 32 | 8, end: Some(6 << 32) }]);
-        assert_eq!(placed.require_sole_owner(at(5)).unwrap_err().code, crate::errors::PLACE_SPLIT);
-        assert_eq!(placed.require_sole_owner_at(at(5), 4).unwrap_err().code, crate::errors::PLACE_SPLIT);
+        assert_eq!(placed.require_sole_owner(at(5)).unwrap_err().code, rtdb_fold_persisted::errors::PLACE_SPLIT);
+        assert_eq!(placed.require_sole_owner_at(at(5), 4).unwrap_err().code, rtdb_fold_persisted::errors::PLACE_SPLIT);
         assert_eq!(placed.require_sole_owner_at(at(5), 3).unwrap().shard, ShardId::HOME, "before the Place the place is one run");
-        assert_eq!(placed.owns_place(ShardId(2), at(5)).unwrap_err().code, crate::errors::PLACE_SPLIT, "a shard that owns part of a split place owns no whole of it");
+        assert_eq!(placed.owns_place(ShardId(2), at(5)).unwrap_err().code, rtdb_fold_persisted::errors::PLACE_SPLIT, "a shard that owns part of a split place owns no whole of it");
         assert!(!placed.owns_place(ShardId(3), at(5)).unwrap(), "a shard that owns none of it owns none of it");
         assert!(placed.owns_place(ShardId::HOME, Place::Home).unwrap());
         assert!(placed.owns_place(ShardId::HOME, at(9)).unwrap());
@@ -3241,8 +3161,8 @@ mod tests {
     #[test]
     fn a_place_range_that_is_empty_in_cells_is_refused_and_a_cell_range_converts_from_the_record() {
         let mut placement = ShardPlacement::default();
-        assert_eq!(placement.place(&[cells(9, Some(9))], ShardId(1), 1, 3).unwrap_err().code.name, PLACEMENT_INVALID);
-        assert_eq!(placement.place(&[cells(9, Some(2))], ShardId(1), 1, 3).unwrap_err().code.name, PLACEMENT_INVALID);
+        assert_eq!(placement.place(&[cells(9, Some(9))], ShardId(1), 1, 3).unwrap_err().code, rtdb_fold_persisted::errors::PLACEMENT_INVALID);
+        assert_eq!(placement.place(&[cells(9, Some(2))], ShardId(1), 1, 3).unwrap_err().code, rtdb_fold_persisted::errors::PLACEMENT_INVALID);
         let record = PlaceRange::Cells { start: 9u64.to_be_bytes(), end: None };
         assert_eq!(PlacedRange::from(&record), cells(9, None));
         assert_eq!(PlacedRange::from(&record).bounds(), Some((9, 1 << 64)));
@@ -3267,9 +3187,9 @@ mod tests {
             ((ShardId(1), 11), "a Place the map has not folded"),
             ((ShardId(1), 0), "no Place at version 0"),
         ] {
-            assert_eq!(placement.with_adoption(shard, place, 12).unwrap_err().code.name, PLACEMENT_INVALID, "{why}");
+            assert_eq!(placement.with_adoption(shard, place, 12).unwrap_err().code, rtdb_fold_persisted::errors::PLACEMENT_INVALID, "{why}");
         }
-        assert_eq!(placement.with_adoption(ShardId(1), 10, 10).unwrap_err().code.name, PLACEMENT_INVALID, "below its record");
+        assert_eq!(placement.with_adoption(ShardId(1), 10, 10).unwrap_err().code, rtdb_fold_persisted::errors::PLACEMENT_INVALID, "below its record");
     }
 
     #[test]
@@ -3301,7 +3221,7 @@ mod tests {
         let refused = proto::PlacedHeadSnapshot {
             version: Some(0), adoptions: vec![proto::AdoptionEntry { shard: Some(7), place: Some(1), at: Some(2) }], ..Default::default()
         };
-        assert_eq!(ShardPlacement::from_snapshot(refused, None).unwrap_err().code.name, crate::errors::INVALID_PLACEMENT_SNAPSHOT.name);
+        assert_eq!(ShardPlacement::from_snapshot(refused, None).unwrap_err().code.name, rtdb_fold_persisted::errors::INVALID_PLACEMENT_SNAPSHOT.name);
     }
 
     /// SHARD-v2 R60 P1 §4 P2′ (unrun): a `Place` that gives home a shard's last cells records the shard's database as a merged
@@ -3340,7 +3260,7 @@ mod tests {
                 shard: Some(1), database: Some(giver.to_vec()), since: Some(5), place: Some(20), ended: Some(25),
             }], ..Default::default()
         };
-        assert_eq!(ShardPlacement::from_snapshot(forged, None).unwrap_err().code.name, crate::errors::INVALID_PLACEMENT_SNAPSHOT.name,
+        assert_eq!(ShardPlacement::from_snapshot(forged, None).unwrap_err().code.name, rtdb_fold_persisted::errors::INVALID_PLACEMENT_SNAPSHOT.name,
             "an ended merge names a retired database");
     }
 
@@ -3375,7 +3295,7 @@ mod tests {
         placement.place(&[prefixes(5, Some(6))], ShardId(1), 1, 10).unwrap();
         placement.place(&[prefixes(6, Some(7))], ShardId(1), 1, 20).unwrap();
         let pruned = placement.trim_hold_trail(20, 20);
-        let head = crate::history::DbHead::genesis([1; 16]);
+        let head = rtdb_fold_persisted::history::DbHead::genesis([1; 16]);
         let complete = head.with_shard_placement(placement);
         let trimmed = head.with_shard_placement(pruned);
         assert_ne!(trimmed.rest(), complete.rest());
@@ -3388,7 +3308,7 @@ mod tests {
         let trail = Section::from_parts(PlacementTrailSnapshot::NAME.into(), PlacementTrailSnapshot::ID, vec![1]);
         assert!(require_placement_budget([&placement]).is_ok());
         let checkpoint = Entry::new(vec![placement, trail]).unwrap();
-        assert_eq!(ShardPlacement::restore_sections(&checkpoint).unwrap_err().code, crate::errors::INVALID_PLACEMENT_SNAPSHOT);
+        assert_eq!(ShardPlacement::restore_sections(&checkpoint).unwrap_err().code, rtdb_fold_persisted::errors::INVALID_PLACEMENT_SNAPSHOT);
     }
 
     /// R79 §3.2 (S1, S2): an owner segment indexes under its shard's current epoch and recorded seat only (a fenced seat's
@@ -3399,7 +3319,7 @@ mod tests {
         let mut placement = ShardPlacement::default();
         placement.place(&[PlacedRange::Prefixes { start: 5, end: Some(6) }], ShardId(1), 1, 10).unwrap();
         let indexed = placement.with_owner_segment(registered(1, 1, 7, 30)).unwrap();
-        assert_eq!(indexed.segment_holding(1, 1, 31).map(|entry| &entry[20..36]), Some(&[7; 16][..]));
+        assert_eq!(indexed.segment_holding(1, 1, 31).map(|entry| entry.segment), Some([7; 16]));
         assert!(indexed.accepts_segment(ShardId(1), 1, None));
         assert!(!indexed.accepts_segment(ShardId(1), 2, None), "a later epoch the map does not hold (forged)");
         assert!(!indexed.accepts_segment(ShardId(1), 1, Some("zombie")), "another seat than the Place recorded");
@@ -3407,7 +3327,7 @@ mod tests {
         let zombie = indexed.with_owner_segment(registered(1, 9, 8, 40)).unwrap();
         assert_eq!(zombie.owner_segments().count(), 1, "a registration under an epoch the map does not hold indexes nothing");
         let retried = indexed.with_owner_segment(registered(1, 1, 8, 50)).unwrap().with_owner_segment(registered(1, 1, 9, 45)).unwrap();
-        assert_eq!(retried.owner_segments().map(|entry| (u64::from_be_bytes(entry[12..20].try_into().unwrap()), entry[20])).collect::<Vec<_>>(), [(30, 7), (45, 9)],
+        assert_eq!(retried.owner_segments().map(|entry| (entry.base_lsn, entry.segment[0])).collect::<Vec<_>>(), [(30, 7), (45, 9)],
             "a retried roll at a lower base supersedes: one segment per log range");
         let decoded = ShardPlacement::decode_placement(&retried.encode_placement().unwrap()).unwrap();
         assert_eq!(decoded.owner_segments().collect::<Vec<_>>(), retried.owner_segments().collect::<Vec<_>>(), "the index survives a root");
@@ -3445,7 +3365,7 @@ mod tests {
     /// is a `Tables` leaf of its own; an unchanged set adds nothing.
     #[test]
     fn retained_certificate_openings_survive_newer_topology_and_a_snapshot() {
-        use crate::history::DbHead;
+        use rtdb_fold_persisted::history::DbHead;
 
         let placed = DbHead::genesis([1; 16]).with_placement_transfer(&[range(1, 9)], ShardId(1), 1, None, 4).unwrap();
         let placement = placed.shard_placement();
@@ -3476,4 +3396,211 @@ mod tests {
         assert_eq!((last.kind, last.version), (TrailKind::Tables, 12));
         assert_eq!(grown.mark_fold_state().placed_tables(), &BTreeSet::from([7, 9]));
     }
+}
+
+/// The shard runtime's interpretation of a captured head.
+pub trait HeadPlacement: Sized {
+    fn placement_view(&self) -> &PlacementView;
+    fn shard_placement(&self) -> &ShardPlacement;
+    fn with_shard_placement(&self, placement: ShardPlacement) -> Self;
+    fn with_placement_transfer(&self, places: &[PlaceRange], shard: ShardId, epoch: u64, seat: Option<&str>, at: u64) -> Result<Self>;
+    fn with_carried_scopes(&self, carried: &CarriedScopes) -> Self;
+}
+
+impl HeadPlacement for DbHead {
+    fn placement_view(&self) -> &PlacementView {
+        static ALIGNED: std::sync::LazyLock<PlacementView> = std::sync::LazyLock::new(PlacementView::default);
+        self.placed_arm().downcast_ref().unwrap_or(&ALIGNED)
+    }
+
+    fn shard_placement(&self) -> &ShardPlacement { &self.placement_view().0 }
+
+    fn with_shard_placement(&self, placement: ShardPlacement) -> Self {
+        self.with_placed_arm(placement.into_head_arm())
+    }
+
+    fn with_placement_transfer(&self, places: &[PlaceRange], shard: ShardId, epoch: u64, seat: Option<&str>, at: u64) -> Result<Self> {
+        let placement = self.shard_placement().with_home_database(self.head().basis.database_id());
+        Ok(self.with_shard_placement(placement.with_transfer(places, shard, epoch, seat, at)?))
+    }
+
+    fn with_carried_scopes(&self, carried: &CarriedScopes) -> Self {
+        self.with_shard_placement(self.shard_placement().with_carried_scopes(carried))
+    }
+}
+
+impl PlacedDecide for ShardPlacement {
+    fn owner_shard(&self, cell: Cell) -> ShardId { self.owner(cell).shard }
+
+    fn owner_shard_at(&self, cell: Cell, at: u64) -> Result<ShardId> {
+        self.owner_at(cell, at).map(|owner| owner.shard)
+    }
+
+    fn unit_anchor_shard_at(&self, unit: UnitAnchorKey, at: u64) -> Result<ShardId> {
+        self.unit_anchor_owner_at(unit, at).map(|owner| owner.shard)
+    }
+
+    fn owner_shards(&self, place: Place) -> BTreeSet<ShardId> { self.owner_shards(place) }
+
+    fn range_holders(&self) -> BTreeSet<ShardId> {
+        self.shards().filter(|shard| !self.ranges_of(*shard).is_empty()).chain([ShardId::HOME]).collect()
+    }
+
+    fn has_placed_owners(&self) -> bool { self.has_placed_owners() }
+
+    fn uses_aligned_effects(&self) -> bool { self.is_absent() }
+
+    fn is_split(&self, place: Place) -> bool { self.is_split(place) }
+
+    fn scopes_erasure(&self) -> bool { self.scopes_erasure() }
+
+    fn registers_units(&self) -> bool { self.registers_units() }
+
+    fn is_unit_erased(&self, digest: &[u8; 32]) -> bool { self.is_unit_erased(digest) }
+
+    fn binding_at(&self, point: &BindingPoint, carrier: Place) -> Option<BoundUnit> {
+        self.unit_scopes().binding_at(point, carrier)
+    }
+
+    fn block_holder(&self, owner: ShardId) -> ShardId {
+        if self.epoch(owner).is_some() && !merging_giver(self, owner) { owner } else { ShardId::HOME }
+    }
+
+    fn folding_owner(&self, owner: ShardId) -> bool {
+        merging_giver(self, owner) || (self.epoch(owner).is_none()
+            && self.merged_streams().any(|(_, merge)| merge.shard() == owner && merge.ended().is_some()))
+    }
+
+    fn first_place(&self) -> Option<Version> {
+        let version = self.mark_fold_state().placed_from();
+        (version != 0).then_some(Version(version))
+    }
+
+    fn held_by_home(&self) -> bool { self.held_by_home() }
+
+    fn prepared_width(&self) -> Option<std::num::NonZeroU32> { self.capacity() }
+
+    fn mark_time_floor(&self) -> Option<Timestamp> { self.mark_time_floor().map(Timestamp) }
+
+    fn xact_cutover(&self) -> Option<(Version, Timestamp)> { self.xact_cutover() }
+
+    fn anchor(&self, unit: &UnitAnchorKey) -> Option<&UnitAnchor> { self.unit_scopes().anchor(unit) }
+
+    fn unit_marked(&self, unit: &[u8; 32], place: Place) -> bool { self.unit_scopes().is_marked(unit, place) }
+
+    fn sole_owner_at(&self, place: Place, at: u64) -> Result<ShardId> {
+        self.require_sole_owner_at(place, at).map(|owner| owner.shard)
+    }
+
+    fn anchor_owner_at(&self, anchor: UnitAnchorKey, at: u64) -> Result<Owner> {
+        self.unit_anchor_owner_at(anchor, at)
+    }
+
+    fn stream_database(&self, shard: ShardId) -> Option<uuid::Uuid> {
+        self.stream_of(shard).map(|stream| stream.database())
+    }
+
+    fn cell_ranges_at(&self, at: u64) -> Result<Box<dyn Iterator<Item = (u64, u128, ShardId)> + '_>> {
+        Ok(Box::new(self.cell_ranges_at(at)?))
+    }
+
+    fn close_units(&self, head: DbHead, digests: &[[u8; 32]], at: Version) -> DbHead {
+        head.with_shard_placement(self.close_units(digests, at.0))
+    }
+}
+
+/// A pending merge of an owner that gave every range to Home (R87 §2.7.3).
+fn merging_giver(placement: &ShardPlacement, owner: ShardId) -> bool {
+    placement.stream_of(owner).and_then(|stream| placement.merged_stream(stream.database()))
+        .is_some_and(|merge| merge.ended().is_none())
+}
+
+/// Read-only placement queries used after a shard runtime has been selected.
+#[derive(Clone, Debug, Default)]
+pub struct PlacementView(pub(crate) ShardPlacement);
+
+impl PlacementView {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn to_head(&self, head: &DbHead) -> DbHead { head.with_shard_placement(self.0.clone()) }
+
+    pub fn encode_placement(&self) -> Result<Vec<u8>> { self.0.encode_placement() }
+
+    pub fn decode_placement(bytes: &[u8]) -> Result<Self> { ShardPlacement::decode_placement(bytes).map(Self) }
+
+    pub fn version(&self) -> u64 { self.0.version() }
+
+    pub fn owner(&self, cell: Cell) -> Owner { self.0.owner(cell) }
+
+    pub fn epoch(&self, shard: ShardId) -> Option<u64> { self.0.epoch(shard) }
+
+    pub fn seat_of(&self, shard: ShardId) -> Option<&str> { self.0.seat_of(shard) }
+
+    pub fn is_seated(&self, shard: ShardId, node: &str) -> bool { self.0.is_seated(shard, node) }
+
+    pub fn ranges_of(&self, shard: ShardId) -> Vec<PlacedRange> { self.0.ranges_of(shard) }
+
+    pub fn is_split(&self, place: Place) -> bool { self.0.is_split(place) }
+
+    pub fn independent_streams(&self) -> impl Iterator<Item = (ShardId, OwnStream)> + '_ { self.0.independent_streams() }
+
+    pub fn ended_owners(&self) -> impl Iterator<Item = uuid::Uuid> + '_ { self.0.ended_owners() }
+
+    pub fn own_streams(&self) -> impl Iterator<Item = (ShardId, OwnStream)> + '_ { self.0.own_streams() }
+
+    pub fn stream_of(&self, shard: ShardId) -> Option<OwnStream> { self.0.stream_of(shard) }
+
+    pub fn mark_time_floor(&self) -> Option<i64> { self.0.mark_time_floor() }
+
+    pub fn mark_w(&self) -> Option<u64> { self.0.mark_w() }
+
+    pub fn first_place(&self) -> u64 { self.0.mark_fold_state().placed_from() }
+
+    pub fn incarnation_position(&self) -> rtdb_value::coord::Lsn { self.0.mark_fold_state().incarnation().marker_position() }
+
+    pub fn held_by_home(&self) -> bool { self.0.held_by_home() }
+
+    pub fn placed_between(&self, after: u64, through: u64) -> bool { self.0.placed_between(after, through) }
+
+    pub fn registers_units(&self) -> bool { self.0.registers_units() }
+
+    pub fn shards(&self) -> impl Iterator<Item = ShardId> + '_ { self.0.shards() }
+
+    pub fn owners_between(&self, place: Place, after: u64, through: u64) -> Result<BTreeSet<ShardId>> {
+        self.0.owners_between(place, after, through)
+    }
+
+    pub fn changes(&self, after: u64, through: u64) -> Vec<PlacementChange> { self.0.changes(after, through) }
+
+    pub fn scan_historical_change_owner(
+        &self, shard: ShardId, cut: Version, events: impl IntoIterator<Item = crate::ScanEvent>,
+        after: Option<crate::EventPosition>, limits: crate::PageLimits, reader: &rtdb_value::labels::ReaderScope,
+    ) -> Result<crate::OwnerPage> {
+        crate::scan_historical_change_owner(&self.0, shard, cut, events, after, limits, reader)
+    }
+
+    pub fn admitted_historical(&self, shard: ShardId, cut: Version, address: &crate::EventAddress) -> Result<bool> {
+        crate::admits_historical(&self.0, shard, cut, address)
+    }
+
+    pub fn merged_stream(&self, database: uuid::Uuid) -> Option<MergedStream> { self.0.merged_stream(database) }
+
+    pub fn retired(&self) -> impl Iterator<Item = (ShardId, uuid::Uuid)> + '_ { self.0.retired() }
+
+    pub fn adopted(&self, owner: ShardId, place: u64) -> bool { self.0.adopted(owner, place) }
+
+    pub fn counter_owners_after(&self, after: Option<ShardId>) -> impl Iterator<Item = (ShardId, uuid::Uuid)> + '_ {
+        self.0.counter_owners_after(after)
+    }
+
+    pub fn placed_table_owners(&self, own: ShardId) -> BTreeSet<ShardId> { self.0.placed_table_owners(own) }
+
+    pub fn decisions(&self) -> &dyn PlacedDecide { &self.0 }
+}
+
+impl ShardPlacement {
+    pub fn view(&self) -> PlacementView { PlacementView(self.clone()) }
+
+    pub fn first_place(&self) -> u64 { self.mark_fold_state().placed_from() }
+
+    pub fn incarnation_position(&self) -> rtdb_value::coord::Lsn { self.mark_fold_state().incarnation().marker_position() }
 }

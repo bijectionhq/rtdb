@@ -656,7 +656,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     }}).await.unwrap().0;
     let through = receipt.basis.position();
     let head = handle.current_head().await.unwrap();
-    assert!(head.shard_placement().is_absent());
+    assert!(head.placed_arm().is_empty());
     let oid = head.state().snapshot().table_entry(&table.table_ref()).unwrap().oid;
     let selection = Selection { tables: vec![oid], windows: vec![CellRange::ALL] };
     let mut read_client = Data::connect(&writer.server, Some("rtdb:secret")).await;

@@ -4,9 +4,11 @@
 //! A cancelled waiter withdraws only an unversioned request. An armed request
 //! stays through an uncertain append until recovery settles its version.
 
+use crate::HeadPlacement as _;
+use crate::shard_placement::ShardPlacement;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-use rtdb_fold_persisted::history::{PlacedRange, ShardPlacement};
+use rtdb_fold_persisted::history::{PlacedRange};
 use rtdb_format::log_record::shard::{PlaceRange, ShardId};
 use rtdb_shard_proof::record::{PlacedRecord as Record, ShardRecord};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};

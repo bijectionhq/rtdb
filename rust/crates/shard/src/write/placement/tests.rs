@@ -1,5 +1,5 @@
 use super::*;
-use rtdb_fold_persisted::history::{PLACEMENT_INVALID, PlaceOwner as Owner};
+use rtdb_fold_persisted::history::PlaceOwner as Owner;
 use rtdb_format::log_record::shard::PlaceRange;
 use rtdb_value::{id::Place, timestamp::Timestamp};
 
@@ -112,7 +112,7 @@ fn a_non_canonical_trail_is_refused_on_replay() {
         places: vec![PlaceRange::Cells { start: (9u64 << 32).to_be_bytes(), end: Some((9u64 << 32).to_be_bytes()) }],
         shard: ShardId(1), epoch: 1, seat: None,
     };
-    assert_eq!(ShardPlacement::default().fold_record(&record, 1).unwrap_err().code.name, PLACEMENT_INVALID);
+    assert_eq!(ShardPlacement::default().fold_record(&record, 1).unwrap_err().code, PLACEMENT_INVALID);
 }
 /// R79 §3.1, CR6: a Mark's fold is recomputed by every replay; a forged or stale digest, and a zombie home's Mark under an
 /// older home epoch, are refused `rtdb.shard/fold-mismatch`, and the trail, the merge fence and the tenure rows follow home's log.

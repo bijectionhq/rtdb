@@ -59,7 +59,7 @@
     {
       "paths": [
         "rust/crates/fold-persisted/src/catalog/pressure.rs",
-        "rust/crates/fold-persisted/src/history/shard_placement.rs",
+        "rust/crates/shard/src/shard_placement.rs",
         "rust/crates/shard/src/owner/writer.rs"
       ],
       "forbid": {

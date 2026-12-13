@@ -1,6 +1,7 @@
 //! The shard runtime as the writer's [`Plane`] (SHARD-v2 §2): what the pipeline of a seated writer asks of it, and the
 //! handle through which a caller reaches the runtime of a database.
 
+use crate::HeadPlacement as _;
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU32, sync::Arc};
 
 use async_trait::async_trait;

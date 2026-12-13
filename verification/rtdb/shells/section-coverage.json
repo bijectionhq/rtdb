@@ -149,7 +149,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+        "rust/crates/shard/src/shard_placement.rs"
       ],
       "require": {
         "the owners of a placed table are every shard owning a range, home and the deciding shard": "pub fn placed_table_owners\\(&self, own: ShardId\\) -> BTreeSet<ShardId> \\{\\s*self\\.shards\\(\\)\\.filter\\(\\|shard\\| !self\\.ranges_of\\(\\*shard\\)\\.is_empty\\(\\)\\)\\.chain\\(\\[ShardId::HOME, own\\]\\)\\.collect\\(\\)"

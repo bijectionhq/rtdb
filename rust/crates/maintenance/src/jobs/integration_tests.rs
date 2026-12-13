@@ -257,7 +257,7 @@ async fn a_forks_inherited_files_above_level_zero_are_rewritten_alone_under_its_
     assert!(available_jobs(&inherited).await.unwrap().is_empty(), "an uncapped catalog has nothing to do");
 
     let capped = inherited.with_head_image(&capped_fold(4)).unwrap();
-    assert!(crate::capped_files_remain(&capped, 4).await.unwrap());
+    assert!(crate::capped_files_remain(&capped, &rtdb_fold_persisted::BaseHead, 4).await.unwrap());
     let jobs = available_jobs(&capped).await.unwrap();
     assert_eq!(jobs.iter().map(|job| job.names().map(|name| name.seq).collect::<Vec<_>>()).collect::<Vec<_>>(), [vec![1], vec![2]]);
     for job in &jobs {
@@ -285,7 +285,7 @@ async fn a_forks_own_files_are_never_capped() {
     let capped = catalog(vec![file(1, 2, &[1]), file(2, 2, &[2])]).with_head_image(&capped_fold(2)).unwrap();
     let jobs = available_jobs(&capped).await.unwrap();
     assert_eq!(jobs.iter().map(|job| job.names().map(|name| name.seq).collect::<Vec<_>>()).collect::<Vec<_>>(), [vec![1]]);
-    assert!(crate::capped_files_remain(&capped, 2).await.unwrap());
+    assert!(crate::capped_files_remain(&capped, &rtdb_fold_persisted::BaseHead, 2).await.unwrap());
 }
 
 /// `catalog(files)` with its table placed by a column, after a merge moving the upper half of the cell space into it composed

@@ -1,4 +1,6 @@
-use rtdb_history::mark_fold::{FoldLeaf, OWNER_SEGMENT_BYTES, OWNER_SEGMENT_DOMAIN};
+use rtdb_history::mark_fold::FoldLeaf;
+
+const OWNER_SEGMENT_BYTES: usize = 68;
 
 /// One entry of the owner segment index (R79 §3.2, S1): from log position `base_lsn` of `shard`'s database under `epoch`,
 /// its frames lie in `segment`, whose genesis digests to `genesis_digest`. The index is ordered by `(shard, epoch,
@@ -38,7 +40,7 @@ impl SegmentEntry {
 }
 
 impl FoldLeaf for SegmentEntry {
-    const DOMAIN: &'static [u8] = OWNER_SEGMENT_DOMAIN;
+    const DOMAIN: &'static [u8] = b"rtdb/mark-fold/segment/v1\0";
 
     fn encode(&self) -> Vec<u8> { self.bytes().to_vec() }
 

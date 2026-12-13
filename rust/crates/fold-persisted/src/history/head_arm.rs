@@ -3,11 +3,22 @@
 use std::{any::Any, fmt::Debug, sync::Arc};
 
 use rtdb_history::Section;
-use rtdb_value::error::Result;
+use std::collections::BTreeSet;
 
-use super::PlacedDecide;
+use rtdb_typed::erase::binding::{BindingPoint, BoundUnit};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::Place, unit_digest::UnitAnchorKey};
 
-pub trait HeadArm: Any + Debug + PlacedDecide {
+use super::{AnchorChange, PlacedDecide};
+
+pub trait HeadArm: Any + Debug + Send + Sync {
+    fn schema(&self) -> (&'static str, rtdb_value::schema::SchemaId);
+    fn decisions(&self) -> &dyn PlacedDecide;
+    fn fold_anchor(&self, unit: &UnitAnchorKey, change: &AnchorChange) -> Result<PlacedArm>;
+    fn fold_marker(&self, unit: &[u8; 32], place: Place) -> PlacedArm;
+    fn fold_binding_premise(&self, point: BindingPoint, unit: BoundUnit, carrier: Place) -> Result<PlacedArm>;
+    fn discard_binding_premises(&self, digests: &mut dyn Iterator<Item = [u8; 32]>) -> PlacedArm;
+    fn fold_table_oids(&self, tables: BTreeSet<u32>, at: Version) -> Option<PlacedArm>;
+
     fn placement_epoch(&self) -> Option<u64>;
     fn checkpoint_sections(&self, history_floor: u64) -> Result<Vec<Section>>;
     fn same_encoding(&self, other: &dyn HeadArm) -> bool;
@@ -25,8 +36,39 @@ impl PlacedArm {
         (self.0.as_deref()? as &dyn Any).downcast_ref()
     }
 
+    pub(crate) fn schema(&self) -> Option<(&'static str, rtdb_value::schema::SchemaId)> {
+        self.0.as_deref().map(HeadArm::schema)
+    }
+
     pub(crate) fn decisions(&self) -> &dyn PlacedDecide {
-        self.0.as_deref().map_or(&crate::BaseHead as &dyn PlacedDecide, |arm| arm as &dyn PlacedDecide)
+        self.0.as_deref().map_or(&crate::BaseHead as &dyn PlacedDecide, HeadArm::decisions)
+    }
+
+    pub(crate) fn fold_anchor(&self, unit: &UnitAnchorKey, change: &AnchorChange) -> Result<Self> {
+        self.require_extension()?.fold_anchor(unit, change)
+    }
+
+    pub(crate) fn fold_marker(&self, unit: &[u8; 32], place: Place) -> Result<Self> {
+        Ok(self.require_extension()?.fold_marker(unit, place))
+    }
+
+    pub(crate) fn fold_binding_premise(&self, point: BindingPoint, unit: BoundUnit, carrier: Place) -> Result<Self> {
+        self.require_extension()?.fold_binding_premise(point, unit, carrier)
+    }
+
+    pub(crate) fn discard_binding_premises(&mut self, digests: &mut dyn Iterator<Item = [u8; 32]>) {
+        if let Some(arm) = self.0.as_deref() {
+            *self = arm.discard_binding_premises(digests);
+        }
+    }
+
+    pub(crate) fn fold_table_oids(&self, tables: BTreeSet<u32>, at: Version) -> Option<Self> {
+        self.0.as_deref()?.fold_table_oids(tables, at)
+    }
+
+    fn require_extension(&self) -> Result<&dyn HeadArm> {
+        self.0.as_deref().ok_or_else(|| Anomaly::from_code(crate::errors::FOLD_MISMATCH,
+            "The head has no installed register for this owner effect"))
     }
 
     pub(crate) fn placement_epoch(&self) -> Option<u64> {

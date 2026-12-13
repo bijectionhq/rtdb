@@ -76,7 +76,7 @@
         "rust/crates/fold-persisted/src/catalog/pages/root.rs"
       ],
       "require": {
-        "checkpoint opening selects the installed placed interpreter from admitted schema families only": "let Some\\(snapshots\\) = self\\.head_sections\\(\\)\\? else \\{ return Ok\\(None\\) \\};[\\s\\S]*?let admitted = IndexHead::checkpoint_admissions\\(&snapshots, inventory\\)\\?;\\s*Some\\(if crate::catalog::placed\\(admitted\\.schemas\\(\\)\\) \\{ extension \\} else \\{ &crate::BaseHead \\}\\)[\\s\\S]*?Some\\(extension\\) => extension\\.open\\(&snapshots, inventory, frontier\\)\\?,"
+        "checkpoint opening selects the installed placed interpreter from admitted schema families only": "let Some\\(snapshots\\) = self\\.head_sections\\(\\)\\? else \\{ return Ok\\(None\\) \\};[\\s\\S]*?let admitted = IndexHead::checkpoint_admissions\\(&snapshots, inventory\\)\\?;\\s*let extension = if crate::catalog::placed\\(admitted\\.schemas\\(\\)\\) \\{ extension \\} else \\{ &crate::BaseHead \\};\\s*let mut head = extension\\.open\\(&snapshots, inventory, frontier\\)\\?;"
       }
     },
     {

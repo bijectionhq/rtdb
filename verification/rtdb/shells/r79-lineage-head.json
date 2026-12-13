@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/shard_placement/mark_fold.rs"
+        "rust/crates/shard/src/shard_placement/mark_fold.rs"
       ],
       "require": {
         "the fold retains its first Mark after Place independently of the newest judge (R79 \u00a73.5)": "if self\\.mark_fold\\.first_judge\\.is_none\\(\\) && fold\\.placed_from != 0 && fold\\.w >= fold\\.placed_from \\{\\s*self\\.mark_fold\\.first_judge = Some\\(std::sync::Arc::new\\(fold\\.clone\\(\\)\\)\\);"

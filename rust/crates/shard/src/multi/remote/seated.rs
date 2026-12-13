@@ -17,14 +17,15 @@
 //! process: a node starts exactly the shards seated on it, and an unseated shard starts on no node but home's, which seats
 //! it first. At N = 1 no placement exists, so nothing is assigned and nothing runs.
 
+use crate::HeadPlacement as _;
 use std::{collections::{BTreeMap, VecDeque}, future::Future, pin::Pin, sync::Arc, time::Duration};
 
 use rtdb_budget::memory::MemoryBudget;
+use crate::shard_placement::ShardPlacement;
 use rtdb_fold_persisted::{
     catalog::{Limits, UnpublishedBudget, roots::{Catalogs, empty}, shard_catalog_id},
     head::HeadState,
-    history::ShardPlacement,
-};
+    };
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_shard_proof::record::{PlacedRecord as Record, ShardRecord};
 use rtdb_tx::transact::{GuardedWrite, Receipt, TransactState};
@@ -844,7 +845,7 @@ impl SeatedFactory {
     async fn durable(&self, home: &HeadState, shard: ShardId) -> Result<(TransactState, Option<rtdb_fold_persisted::catalog::ShardRoot>)> {
         let listed = home.catalog().shard_roots().iter().find(|root| root.shard == shard).cloned();
         let head = match &listed {
-            Some(root) => home.shard_root_head(root).await?,
+            Some(root) => home.shard_root_head(root, &crate::PlacedHead).await?,
             None => {
                 let blank = empty(self.database, &self.catalogs);
                 let catalog = blank.catalog().with_catalog_id(shard_catalog_id(home.catalog().database_id(), shard));
@@ -1106,10 +1107,10 @@ pub(crate) async fn adopted_base(
     home: &HeadState, handoff: &crate::multi::topology::Handoff, receiver: ShardId,
 ) -> Result<Option<HeadState>> {
     let image = if handoff.giver == ShardId::HOME {
-        home.flushed_image()?
+        home.flushed_image(&crate::PlacedHead)?
     } else {
         match home.catalog().shard_roots().iter().find(|root| root.shard == handoff.giver) {
-            Some(root) => Some(home.shard_root_head(root).await?),
+            Some(root) => Some(home.shard_root_head(root, &crate::PlacedHead).await?),
             None => None,
         }
     };

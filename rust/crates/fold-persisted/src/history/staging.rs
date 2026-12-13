@@ -392,7 +392,7 @@ mod tests {
 
     #[test]
     fn a_staging_directory_survives_a_checkpoint_without_advancing_the_row_cut() {
-        use crate::{catalog::roots::host_inventory, history::{DbHead, control_section}, sections::HistoryPin};
+        use crate::{catalog::roots::base_inventory, history::{DbHead, control_section}, sections::HistoryPin};
 
         let initial = DbHead::genesis([1; 16]).witnessed(Timestamp(10));
         let directory = RootRef {
@@ -409,7 +409,7 @@ mod tests {
             .fold_control(&control_section(&stage), 7).unwrap();
         assert_eq!(head.head(), initial.head());
         assert_eq!(head.index().history_pin("reader").unwrap().at, Some(6));
-        let recovered = DbHead::restore(&head.snapshots().unwrap(), &host_inventory()).unwrap();
+        let recovered = DbHead::restore(&head.snapshots().unwrap(), &base_inventory()).unwrap();
         assert_eq!(recovered.staging_root(), &held);
         assert!(recovered.fold_control(&control_section(&stage), 8).is_err());
         let retained = StagingRoot::new(None, 0, Some(directory), None).unwrap();
@@ -417,7 +417,7 @@ mod tests {
         let head = recovered.fold_control(&control_section(&abandon), 8).unwrap();
         assert_eq!(head.staging_root().charged_bytes(), 0);
         assert_eq!(head.head(), initial.head());
-        let recovered = DbHead::restore(&head.snapshots().unwrap(), &host_inventory()).unwrap();
+        let recovered = DbHead::restore(&head.snapshots().unwrap(), &base_inventory()).unwrap();
         assert_eq!(recovered.staging_root(), &retained);
     }
 }

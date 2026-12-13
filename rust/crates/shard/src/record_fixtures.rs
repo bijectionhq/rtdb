@@ -1,7 +1,7 @@
 //! Test placement constructed by the production fold.
 
 use crate::write::placement::PlacementFold;
-use rtdb_fold_persisted::history::ShardPlacement;
+use crate::shard_placement::ShardPlacement;
 use rtdb_format::log_record::shard::{PlaceRange, ShardId};
 use rtdb_shard_proof::record::ShardRecord;
 use uuid::Uuid;
@@ -43,3 +43,12 @@ pub fn takeover_operation_sections(
 
 #[cfg(test)]
 mod placement_read;
+
+/// A placement view after one transfer, for assembly fixtures.
+pub fn place_view(
+    placement: &crate::PlacementView, at: u64, shard: ShardId, places: Vec<PlaceRange>, epoch: u64, seat: Option<&str>,
+) -> crate::PlacementView {
+    place(&placement.0, at, shard, places, epoch, seat).view()
+}
+
+pub fn initial() -> ShardPlacement { ShardPlacement::default() }

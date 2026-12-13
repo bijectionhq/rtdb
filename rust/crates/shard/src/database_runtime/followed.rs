@@ -1,5 +1,6 @@
 //! Owner history admitted at one replica's applied Home prefix.
 
+use crate::HeadPlacement as _;
 use std::sync::Arc;
 
 use logkeeper_contract::Lsn;
@@ -72,7 +73,7 @@ impl OwnerHistory<'_> {
             .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A placed shard's stream lives in a database of its own"))?;
         let listed = home.catalog().shard_roots().iter().find(|root| root.shard == shard && root.frontier <= through)
             .ok_or_else(|| Anomaly::from_code(crate::errors::SHARD_EXACT_ROOT_MISSING, "The cut has no root for a placed shard"))?;
-        let head = home.shard_root_head(listed).await?;
+        let head = home.shard_root_head(listed, &crate::PlacedHead).await?;
         let log = self.databases.reader(stream.database()).await?;
         let source = SegmentHomeLog::new(self.log.clone(), self.store.clone(), WriterEpoch(0), end)?;
         let frames = crate::own_tail(log.as_ref(), shard, listed.frontier, through).await?;

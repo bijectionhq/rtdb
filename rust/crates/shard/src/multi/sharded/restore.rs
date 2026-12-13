@@ -30,6 +30,7 @@
 //!
 //! At N = 1 none of this runs: the writer's own [`rtdb_writer::Forks::restore_to`] restores, byte for byte as before.
 
+use crate::HeadPlacement as _;
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_fold_persisted::{head::HeadState, sections::{CensusSnapshot, PersistedCensus}};
@@ -468,7 +469,7 @@ impl Sharded {
         }
         let current = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
         let root_of_roots = RegisteredHomeRoot::open(current.catalog(), registered).await?;
-        let root_head = root_of_roots.catalog().head_image()?.ok_or_else(retired_root)?;
+        let root_head = crate::PlacedHead::open_catalog(root_of_roots.catalog())?.ok_or_else(retired_root)?;
         let child = pinned.child.uuid();
         rtdb_unit_store::crypt::lineage::open_edge(store, self.database, child, now.0, Some((at.0, root))).await?;
         rtdb_unit_store::crypt::lineage::root_edge(store, self.database, child, at.0, root).await?;

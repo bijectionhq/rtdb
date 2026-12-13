@@ -272,13 +272,13 @@ impl CarriedScopes {
 
 /// Positive live bindings authenticated by this owner's fold, indexed for lookup and erasure.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) struct BindingPremises {
+pub struct BindingPremises {
     by_point: imbl::OrdMap<BindingPoint, BoundUnit>,
     by_unit: imbl::OrdMap<[u8; 32], BindingPoint>,
 }
 
 impl BindingPremises {
-    pub(super) fn insert(&mut self, point: BindingPoint, unit: BoundUnit) -> bool {
+    pub fn insert(&mut self, point: BindingPoint, unit: BoundUnit) -> bool {
         let anchor = unit.anchor();
         let digest = anchor.digest().0;
         if anchor.cell_number() != point.cell
@@ -300,7 +300,7 @@ impl BindingPremises {
 
     fn is_empty(&self) -> bool { self.by_point.is_empty() }
 
-    pub(super) fn iter(&self) -> impl Iterator<Item = (&BindingPoint, &BoundUnit)> { self.by_point.iter() }
+    pub fn iter(&self) -> impl Iterator<Item = (&BindingPoint, &BoundUnit)> { self.by_point.iter() }
 }
 
 /// Where a database stands in registering its units (SHARD-v2 §5.1 K1, K3, R56), one way: it never goes back, not even when the
@@ -319,12 +319,12 @@ pub enum Registration {
 
 impl Registration {
     /// The snapshot's code of it: none for `Never`, so a database never placed encodes no byte of it.
-    pub(crate) fn code(self) -> Option<u32> {
+    pub fn code(self) -> Option<u32> {
         match self { Self::Never => None, Self::Scanning => Some(1), Self::Placed => Some(2) }
     }
 
     /// The registration a snapshot's code names.
-    pub(crate) fn of_code(code: Option<u32>) -> Option<Self> {
+    pub fn of_code(code: Option<u32>) -> Option<Self> {
         match code { None => Some(Self::Never), Some(1) => Some(Self::Scanning), Some(2) => Some(Self::Placed), Some(_) => None }
     }
 }
@@ -349,7 +349,7 @@ pub struct UnitScopes {
 impl UnitScopes {
     /// Whether the placement snapshot records nothing of these scopes: no registration, marker or grant. The anchors are
     /// never in it; a root names them on a page of their own (SHARD-v2 §5.1 §2).
-    pub(crate) fn snapshot_is_empty(&self) -> bool {
+    pub fn snapshot_is_empty(&self) -> bool {
         self.registration == Registration::Never && self.markers.is_empty() && self.grants.is_empty()
             && self.binding_premises.is_empty()
     }
@@ -380,7 +380,7 @@ impl UnitScopes {
 
     /// These scopes holding `anchors` as their anchor table: the rows an install reads from the anchor-table page a root names
     /// (SHARD-v2 §5.1 §2), which the placement snapshot does not carry.
-    pub(crate) fn with_anchors(&self, anchors: BTreeMap<UnitAnchorKey, UnitAnchor>) -> Self { Self { anchors, ..self.clone() } }
+    pub fn with_anchors(&self, anchors: BTreeMap<UnitAnchorKey, UnitAnchor>) -> Self { Self { anchors, ..self.clone() } }
 
     /// Whether this owner holds the marker `(unit, place)`: `unit` is registered at `place` by a write of this owner (K3).
     pub fn is_marked(&self, unit: &[u8; 32], place: Place) -> bool { self.markers.contains(&(*unit, place)) }
@@ -393,18 +393,18 @@ impl UnitScopes {
         self.is_marked(&unit.anchor().digest().0, carrier).then_some(unit)
     }
 
-    pub(super) fn binding_premises(&self) -> &BindingPremises { &self.binding_premises }
+    pub fn binding_premises(&self) -> &BindingPremises { &self.binding_premises }
 
-    pub(super) fn record_binding(&mut self, point: BindingPoint, unit: BoundUnit, carrier: Place) -> bool {
+    pub fn record_binding(&mut self, point: BindingPoint, unit: BoundUnit, carrier: Place) -> bool {
         self.is_marked(&unit.anchor().digest().0, carrier) && self.binding_premises.insert(point, unit)
     }
 
-    pub(super) fn erase_binding(&mut self, digest: &[u8; 32]) {
+    pub fn erase_binding(&mut self, digest: &[u8; 32]) {
         self.binding_premises.remove(digest);
     }
 
     /// Once the owner set of a registered place changes, its prior premises must be carried or rejudged.
-    pub(super) fn displace_binding_premises(&mut self, ranges: &[(u64, u128)]) {
+    pub fn displace_binding_premises(&mut self, ranges: &[(u64, u128)]) {
         if self.binding_premises.is_empty() || ranges.is_empty() { return; }
         for (digest, place) in &self.markers {
             let Place::At(prefix) = place else { continue; };
@@ -432,7 +432,7 @@ impl UnitScopes {
     /// The scoped grants home's log recorded whose entries home still owes, by version.
     pub fn grants(&self) -> &BTreeMap<u64, ScopedGrantEntry> { &self.grants }
 
-    pub(super) fn set_home_grants(&mut self, home: &Self) {
+    pub fn set_home_grants(&mut self, home: &Self) {
         self.grants.clone_from(&home.grants);
     }
 
@@ -475,7 +475,7 @@ impl UnitScopes {
 
     /// These scopes with `carried` joined, the receiver's side of a `Place` (K13): a moved anchor replaces the receiver's
     /// row of it (the receiver owned none of its cell before), and the markers join. A carry folded twice changes nothing.
-    pub(super) fn with_carried(&self, carried: &CarriedScopes, closed: &BTreeMap<[u8; 32], u64>) -> Self {
+    pub fn with_carried(&self, carried: &CarriedScopes, closed: &BTreeMap<[u8; 32], u64>) -> Self {
         let mut next = self.clone();
         for (unit, anchor) in &carried.anchors {
             next.anchors.insert(*unit, anchor.clone());
@@ -495,7 +495,7 @@ impl UnitScopes {
 
     /// The scopes a placement snapshot records, which hold no anchor: an install restores those from the root's anchor-table
     /// page ([`Self::with_anchors`]).
-    pub(super) fn from_snapshot(
+    pub fn from_snapshot(
         registration: Registration, markers: BTreeSet<([u8; 32], Place)>, grants: BTreeMap<u64, ScopedGrantEntry>,
         binding_premises: BindingPremises,
     ) -> Self {

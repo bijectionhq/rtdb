@@ -44,8 +44,7 @@ use rtdb_value::id::Place;
 
 use super::history::{
     Ack, Body, CopyOf, Dependent, GateRefusal, GlobalApplied, GlobalEnd, GlobalEvent, GlobalKind, GrantEvent, History, HoldAcked,
-    LogRecord, Registration, Report, XactGrant,
-};
+    LogRecord, Registration, Report, XactGrant};
 use super::laws::{self, Violation};
 use super::matrix::Topology;
 use super::placement::{Owner, Placement, Span};

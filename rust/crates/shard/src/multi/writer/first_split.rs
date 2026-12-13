@@ -27,6 +27,7 @@
 //! **Cost.** The first move reads the files that intersect its cells, the held-copy tables, and the staged parts.
 //! The remaining cells are scanned in the background.
 
+use crate::HeadPlacement as _;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 use async_trait::async_trait;

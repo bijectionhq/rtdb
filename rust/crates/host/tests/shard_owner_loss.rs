@@ -105,8 +105,8 @@ async fn rows_read(cell: &HostedCell, writer: &Arc<rtdb_writer::WriterHandle>) -
     }
 }
 
-async fn placement(writer: &rtdb_writer::WriterHandle) -> rtdb_fold_persisted::history::ShardPlacement {
-    writer.shard_reads().await.unwrap().expect("the database runs shards").placement
+async fn placement(writer: &rtdb_writer::WriterHandle) -> rtdb_shard::PlacementView {
+    writer.shard_reads().await.unwrap().expect("the database runs shards").placement.view()
 }
 
 fn evidence() -> logkeeper_contract::LossEvidence {

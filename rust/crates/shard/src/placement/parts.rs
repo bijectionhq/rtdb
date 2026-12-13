@@ -1,9 +1,10 @@
 //! Placement of staged parts (SHARD-v2 R37, R57 §7).
 
+use crate::shard_placement::ShardPlacement;
 use crate::write::placement::PlacementFold;
 use std::collections::BTreeSet;
 
-use rtdb_fold_persisted::history::{PlacedRange, ShardPlacement};
+use rtdb_fold_persisted::history::{PlacedRange};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_tx::publication::PartCell;
 use rtdb_value::cell::Cell;

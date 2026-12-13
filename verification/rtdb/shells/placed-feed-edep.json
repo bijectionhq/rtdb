@@ -5,7 +5,7 @@
         "rust/crates/database/src/feeds/adapter_changes.rs"
       ],
       "require": {
-        "R103 a merged Changes page folds every admitted owner contribution": "(?s)owner_evidence: owners\\.iter\\(\\)\\.map\\(\\|owner\\| \\{.*?owner\\.head\\.owner_read_evidence_from\\(first\\)\\.at_placement\\(placement\\.mark_fold_state\\(\\)\\.placed_from\\(\\)\\)\\s*\\}\\)\\.reduce\\(crate::read_capture::OwnerReadEvidence::join\\),",
+        "R103 a merged Changes page folds every admitted owner contribution": "(?s)owner_evidence: owners\\.iter\\(\\)\\.map\\(\\|owner\\| \\{.*?owner\\.head\\.owner_read_evidence_from\\(first\\)\\.at_placement\\(placement\\.first_place\\(\\)\\)\\s*\\}\\)\\.reduce\\(crate::read_capture::OwnerReadEvidence::join\\),",
         "R103 a moved range qualifies only the named places it overlaps": "(?s)for change in placement\\.changes\\(after, placement\\.version\\(\\)\\) \\{\\s*if !change\\.places\\.iter\\(\\)\\.any\\(\\|moved\\| ranges\\.iter\\(\\)\\.any\\(\\|selected\\| moved\\.overlaps\\(selected\\)\\)\\) \\{\\s*continue;\\s*\\}.*?starts\\.entry\\(change\\.to\\.shard\\)",
         "R103 carried history keeps the earlier owner tenure": "(?s)let first = change\\.from\\.difference\\(read\\)\\.filter_map\\(\\|giver\\| starts\\.get\\(giver\\)\\.copied\\(\\)\\)\\s*\\.min\\(\\)\\.unwrap_or\\(Version\\(change\\.version\\)\\);"
       }

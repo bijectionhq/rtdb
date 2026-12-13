@@ -27,6 +27,7 @@
 //! anything above `v`. A participant's grant that would wait on what it owes returns to its port instead, which
 //! delivers it and asks again ([`Home::grant_for`]).
 
+use crate::HeadPlacement as _;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_value::coord::Lsn;

@@ -440,7 +440,7 @@ impl DbHead {
         let mut next = self.clone();
         let cut = next.head();
         let index = next.index_mut();
-        index.admitted = edit.admit(&index.admitted, &crate::catalog::roots::host_inventory())?;
+        index.admitted = edit.admit(&index.admitted, &crate::catalog::roots::base_inventory())?;
         index
             .owner_counters
             .fold(edit, cut.system_time, cut.basis.version())?;
@@ -462,7 +462,7 @@ impl DbHead {
         }
         let mut next = self.clone();
         let index = next.index_mut();
-        let inventory = crate::catalog::roots::host_inventory();
+        let inventory = crate::catalog::roots::base_inventory();
         for (family, id) in [
             (OwnerCounterEdit::NAME, OwnerCounterEdit::ID),
             (OwnerCounterSnapshot::NAME, OwnerCounterSnapshot::ID),

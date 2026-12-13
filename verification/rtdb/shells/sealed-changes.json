@@ -116,7 +116,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+        "rust/crates/shard/src/shard_placement.rs"
       ],
       "require": {
         "home holds a database's history only when no shard owns a range and no shard's stream lies in its own database": "pub fn held_by_home\\(&self\\) -> bool \\{\\s*self\\.independent_streams\\(\\)\\.next\\(\\)\\.is_none\\(\\) && self\\.shards\\(\\)\\.all\\(\\|shard\\| self\\.ranges_of\\(shard\\)\\.is_empty\\(\\)\\)\\s*\\}"

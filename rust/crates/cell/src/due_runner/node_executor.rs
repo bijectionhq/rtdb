@@ -2,6 +2,7 @@
 //! [`PoolLog`], [`Registers`], and node-level
 //! pool maintenance work (Pass C §1.5, §3.3, T11, T11a, T34, T39a, X7-r', X12, Amendment 7).
 
+use rtdb_shard::HeadPlacement as _;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -447,7 +448,7 @@ impl PoolDueWork for NodePoolDueWork {
             && shard != ShardId::HOME
             && let Some(peers) = &self.family_peers
         {
-            let placement = head.meta.shard_placement();
+            let placement = head.meta.placement_view();
             if placement.stream_of(shard).is_some_and(|stream| stream.database() == after.database)
                 && !placement.ranges_of(shard).is_empty()
                 && let (Some(node), Some(epoch)) = (placement.seat_of(shard), placement.epoch(shard))
@@ -558,7 +559,7 @@ impl PoolDueWork for NodePoolDueWork {
             let opener = self.databases.opener();
             let buffers = opener.buffers();
             let reader = opener.reader_at_head(log, observed, buffers.object_store().as_ref(), None).await?;
-            reader.confirmed_head().await?.meta.shard_placement().clone()
+            reader.confirmed_head().await?.meta.placement_view().clone()
         };
         if placement.stream_of(due.owner).is_none_or(|stream| stream.database() != due.database) {
             return Ok(left);

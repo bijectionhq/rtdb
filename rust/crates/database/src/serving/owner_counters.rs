@@ -71,7 +71,7 @@ impl HostedDatabase {
                 .pin_cut(&BTreeSet::from([owner]), read.cut.basis.version())
                 .await?;
             let held = pin.part(owner).ok_or_else(missing_witness_owner)?;
-            let placement = read.head.shard_placement();
+            let placement = read.head.placement_view();
             let floor = placement
                 .mark_w()
                 .filter(|w| *w <= read.cut.basis.position())
@@ -153,7 +153,7 @@ fn coverage(
             .map(|restore| restore.mark()),
         erasure_dependency,
         placed: {
-            let at = home.shard_placement().mark_fold_state().placed_from();
+            let at = home.placement_view().first_place();
             at != 0 && through.0 >= at
         },
         page: owner.owner_counter_page(tenure, through, floor, due_through, after),

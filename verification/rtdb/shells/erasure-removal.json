@@ -175,7 +175,7 @@
         "rust/crates/maintenance/src/jobs/domain.rs"
       ],
       "require": {
-        "each database is evaluated against its own standing (K11)": "let\\ database\\ =\\ standing_database\\(db_id,\\ root,\\ catalog\\)\\?;\\s*let\\ behind\\ =\\ registry\\.of\\(database\\);",
+        "each database is evaluated against its own standing (K11)": "let\\ database\\ =\\ standing_database\\(db_id,\\ root,\\ catalog,\\ self\\.head_codec\\)\\?;\\s*let\\ behind\\ =\\ registry\\.of\\(database\\);",
         "the throttle is judged by the earliest-deadline-first projection of the rewrites owed (K11)": "witnessed\\.map\\(\\|now\\|\\ behind\\.evaluate\\(hits\\.finish_within\\(now,\\ policy\\)\\)\\)",
         "only a reprioritized removal withholds the database's other jobs (K11)": "Ok\\(\\(hits,\\ behind\\.reprioritized\\(\\)\\)\\)",
         "a planning round evaluates the removal once, and a pruning round never does (K11)": "self\\.plan_compactions\\(db_id,\\ root,\\ \\|job\\|\\ job\\.certifies_pruning,\\ false\\)\\.await"

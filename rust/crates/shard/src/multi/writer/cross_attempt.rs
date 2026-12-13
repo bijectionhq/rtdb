@@ -1,5 +1,6 @@
 //! Allocation, predecessor judgment and settlement of a framed cross-owner attempt.
 
+use crate::HeadPlacement as _;
 use crate::write::placement::PlacementFold;
 use super::*;
 use super::super::{Admitted, Planned, replies_of};
@@ -64,7 +65,7 @@ pub(super) fn check_remote_points(
 }
 
 fn require_point_owner(
-    expected: &rtdb_fold_persisted::history::ShardPlacement, observed: &rtdb_fold_persisted::history::ShardPlacement,
+    expected: &crate::shard_placement::ShardPlacement, observed: &crate::shard_placement::ShardPlacement,
     shard: ShardId, before: Version, cell: rtdb_value::cell::Cell,
 ) -> Result<()> {
     let planned = expected.owner_at(cell, before.0)?;
@@ -516,7 +517,7 @@ mod tests {
 
     #[test]
     fn r87_guard_point_rejects_a_move_only_when_it_is_inside_its_predecessor() -> Result<()> {
-        use rtdb_fold_persisted::history::ShardPlacement;
+        use crate::shard_placement::ShardPlacement;
         use rtdb_format::log_record::shard::PlaceRange;
         use rtdb_value::cell::Cell;
 

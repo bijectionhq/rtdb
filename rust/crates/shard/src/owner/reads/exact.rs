@@ -4,6 +4,7 @@
 //!
 //! At N = 1 the read is home's alone: its root and its one stream's suffix, today's exact read.
 
+use crate::HeadPlacement as _;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_shard_proof::record::{PlacedRecord as Record, ShardRecord};
 
@@ -122,7 +123,7 @@ async fn fold_global(state: &mut TransactState, buffers: &Arc<BufferPool>, globa
         match section.family() {
             <rtdb_history::admission::SchemaAdmitted as Schema>::NAME => {
                 let admission = section.decode()?;
-                let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
+                let inventory = crate::PlacedHead::schemas().unwrap();
                 state.fold_control(|owner| owner.admit_schemas(admission, &inventory))?;
             }
             <rtdb_fold_persisted::history::custody_edep::EdepHeadRestore as Schema>::NAME

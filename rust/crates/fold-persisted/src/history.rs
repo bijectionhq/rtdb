@@ -35,7 +35,11 @@ mod restore;
 mod retention;
 mod schema;
 mod scoped_hold;
-mod shard_placement;
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub mod test_head;
+mod placement_values;
+pub use placement_values::{OwnerDatabases, PlaceOwner, PlacedRange};
 mod head_arm;
 pub use head_arm::{HeadArm, PlacedArm};
 mod anchor_attempts;
@@ -62,12 +66,12 @@ pub use owner_counters::{CounterDecision, CounterPage, OwnerCounterEdit, OwnerCo
 pub use fence_floors::FenceFloors;
 pub use fence_edits::{FenceEdits, FoldedFences, decode_fence_operation, encode_fence_operation};
 pub use fences_enrolled::FencesEnrolled;
-pub(crate) use purge::PurgeFrontiers;
-pub(crate) use kept_versions::VersionedCarries;
+pub use purge::PurgeFrontiers;
+pub use kept_versions::VersionedCarries;
 pub use kept_versions::CarriesFolded;
 pub use unit_scope::{
     AnchorAttempt,
-    AnchorChange, AnchorRefusal, CarriedScopes, Erasing, Registration, ScopedGrantEntry, UnitAnchor, UnitScopes, path_refusal,
+    AnchorChange, AnchorRefusal, BindingPremises, CarriedScopes, Erasing, Registration, ScopedGrantEntry, UnitAnchor, UnitScopes, path_refusal,
     registered_place, reparent_cycle,
 };
 pub(crate) use text_epochs::TextEpochs;
@@ -85,10 +89,7 @@ pub use reservation::{LiveReservation, RedemptionState, ReservationRedemption, R
 pub use restore::{FeedRestore, KeptFork, MAX_RESTORES, Restore, RestoreCoverage, RestoreRecord};
 pub use schema::{DeclaredSchema, TEMPORAL_COLUMNS, TableSchema};
 pub use snapshots::{CatalogHead, HeadCut, HeadWitness, logical_fields, logical_fields_of};
-pub use shard_placement::{
-    Custody, GrantBound, GrantBounds, MarkOpening, MarkFoldState, TrailOpening, MergedStream, OwnStream, OwnerDatabases, Owner as PlaceOwner, PLACEMENT_INVALID, PlacedRange, PlacementChange, PlacementSnapshot, PlacementTrailSnapshot, ShardPlacement, Tenure,
-    VersionLease,
-};
+
 
 use std::sync::Arc;
 
@@ -856,7 +857,7 @@ impl RegisterSet<IndexHead> for HostRegisters {
 
     fn snapshot_families() -> Result<std::collections::BTreeSet<&'static str>> {
         let mut families = <(CensusHostRegister,) as RegisterSet<IndexHead>>::snapshot_families()?;
-        families.extend([ReservationSnapshot::NAME, PlacementSnapshot::NAME, PlacementTrailSnapshot::NAME]);
+        families.insert(ReservationSnapshot::NAME);
         Ok(families)
     }
 
@@ -875,7 +876,7 @@ impl RegisterSet<IndexHead> for HostRegisters {
     }
 
     fn restore(snapshots: &Entry, index: &IndexHead) -> Result<Self> {
-        Self::open(snapshots, index, open_placed_arm)
+        Self::open(snapshots, index, |_, _| Ok(Default::default()))
     }
 }
 
@@ -894,10 +895,6 @@ impl HostRegisters {
         let placement = placement(snapshots, index.retention.raised.map_or(0, |raised| raised.position))?;
         Ok(Self(census, placement, reservations))
     }
-}
-
-fn open_placed_arm(snapshots: &Entry, floor: u64) -> Result<PlacedArm> {
-    Ok(ShardPlacement::open_checkpoint(snapshots, floor)?.into_head_arm())
 }
 
 /// The full folded head generation of a database (Pass B §3.4, TB-30).
@@ -934,9 +931,9 @@ impl Head<HostRegisters> {
     /// Opens the common registers and lets the head codec restore its placement state.
     pub fn open_checkpoint_with(
         snapshots: &Entry, inventory: &SchemaInventory, frontier: Version,
-        placement: impl FnOnce(&Entry, u64) -> Result<PlacedArm>,
+        claims_extension: impl Fn(&str) -> bool, placement: impl FnOnce(&Entry, u64) -> Result<PlacedArm>,
     ) -> Result<Self> {
-        Self::restore_with(snapshots, inventory, frontier, |snapshots, index| {
+        Self::restore_with(snapshots, inventory, frontier, claims_extension, |snapshots, index| {
             let rest = HostRegisters::open(snapshots, index, placement)?;
             let epoch = rest.1.placement_epoch();
             Ok((rest, epoch))
@@ -949,28 +946,11 @@ impl Head<HostRegisters> {
     }
 
     pub(crate) fn restore_through(snapshots: &Entry, inventory: &SchemaInventory, frontier: Version) -> Result<Self> {
-        Self::open_checkpoint_with(snapshots, inventory, frontier, open_placed_arm)
+        crate::HeadExtension::open(&crate::BaseHead, snapshots, inventory, frontier)
     }
 
     /// The epoch at which an owner-dependent register was folded.
     pub fn placement_epoch(&self) -> Option<u64> { self.rest.1.placement_epoch() }
-
-    pub fn checkpoint_anchors(&self) -> Result<crate::catalog::AnchorTable> {
-        crate::catalog::AnchorTable::new(self.shard_placement().unit_scopes().anchors().clone())
-    }
-
-    /// The authenticated birth root supplies the admission with the attempt-bearing rows it carries.
-    pub fn open_checkpoint_anchors(self, anchors: &crate::catalog::AnchorTable) -> Result<Self> {
-        if anchors.is_empty() {
-            return Ok(self);
-        }
-        if anchors.rows().values().any(|anchor| anchor.erasing.is_some_and(|freeze| freeze.attempt.is_some()))
-            && !AnchorAttempts::is_admitted(&self)
-        {
-            return Err(Anomaly::from_code(crate::errors::CORRUPT_PAGE, "Anchor attempts in a root require their schema admission"));
-        }
-        Ok(self.with_anchors(anchors.rows().clone()))
-    }
 
     /// Repeats the lazy families the birth root carries in the new log's genesis.
     pub fn inherited_birth_admission(&self, extension: &dyn crate::HeadExtension) -> Result<Option<SchemaAdmitted>> {
@@ -1047,17 +1027,6 @@ impl Head<HostRegisters> {
         next
     }
 
-    /// The SHARD-v1 placement map, absent in a database of one shard.
-    pub fn shard_placement(&self) -> &ShardPlacement {
-        static EMPTY: std::sync::LazyLock<ShardPlacement> = std::sync::LazyLock::new(ShardPlacement::default);
-        self.rest.1.downcast_ref().unwrap_or(&EMPTY)
-    }
-
-    /// Replaces the placed register on this head.
-    pub fn with_shard_placement(&self, placement: ShardPlacement) -> Self {
-        self.with_placed_arm(placement.into_head_arm())
-    }
-
     /// Installs the checkpoint's Home registers together for a survivor replay (SHARD-v2 R60 §2 H2).
     pub fn with_shard_checkpoint(&self, home: &Self) -> Self {
         let mut next = self.with_placed_arm(home.rest.1.clone());
@@ -1095,15 +1064,6 @@ impl Head<HostRegisters> {
         Ok(next)
     }
 
-    /// Replaces the ownership of a range and advances its placement trail.
-    pub fn with_placement_transfer(
-        &self, places: &[rtdb_format::log_record::shard::PlaceRange], shard: rtdb_format::log_record::shard::ShardId,
-        epoch: u64, seat: Option<&str>, at: u64,
-    ) -> Result<Self> {
-        let placement = self.shard_placement().with_home_database(self.head().basis.database_id());
-        Ok(self.with_shard_placement(placement.with_transfer(places, shard, epoch, seat, at)?))
-    }
-
     /// Fences the base reservation journal through the runtime's durable issuance bound (SHARD-v2 R60 §3).
     pub fn fence_reservations(mut self, restore: crate::HeadRestore, issued_floor: u64) -> Self {
         self.rest.2.fence(restore.marker.0, restore.cap.0, Some(restore.cap_time.0), issued_floor);
@@ -1119,42 +1079,28 @@ impl Head<HostRegisters> {
         next
     }
 
-    /// A legacy global or a family resolution folds its own erase marker and invalidates any local positive premises.
+    /// A legacy global or a family resolution invalidates local positive premises.
     pub fn discard_binding_premises(&mut self, digests: impl IntoIterator<Item = [u8; 32]>) {
-        let mut placement = self.shard_placement().clone();
-        placement.discard_binding_premises(digests);
-        self.rest.1 = placement.into_head_arm();
+        self.rest.1.discard_binding_premises(&mut digests.into_iter());
     }
 
-    /// Folds the anchor `change` at the anchor table row of `unit` (SHARD-v2 §5.1 K2, K4, K6), which this shard owns. The
-    /// head's cut and every other register stay; a refusal leaves this head standing.
     pub fn fold_anchor(&self, unit: &rtdb_value::unit_digest::UnitAnchorKey, change: &AnchorChange) -> Result<Self> {
-        Ok(self.with_shard_placement(self.shard_placement().fold_anchor(unit, change)?))
+        Ok(self.with_placed_arm(self.rest.1.fold_anchor(unit, change)?))
     }
 
-    /// Keeps the verified unit binding at the writing carrier.
     pub fn fold_binding_premise(
         &self, point: rtdb_typed::erase::binding::BindingPoint, unit: rtdb_typed::erase::binding::BoundUnit,
         carrier: rtdb_value::id::Place,
     ) -> Result<Self> {
-        Ok(self.with_shard_placement(self.shard_placement().fold_binding_premise(point, unit, carrier)?))
+        Ok(self.with_placed_arm(self.rest.1.fold_binding_premise(point, unit, carrier)?))
     }
 
-    /// This head holding `rows` as its anchor table (SHARD-v2 §5.1 §2): the rows of the anchor-table page a root names, which
-    /// an install restores into the head its placement snapshot gives, since the snapshot carries no anchor.
-    pub(crate) fn with_anchors(&self, rows: std::collections::BTreeMap<rtdb_value::unit_digest::UnitAnchorKey, UnitAnchor>) -> Self {
-        self.with_shard_placement(self.shard_placement().with_anchors(rows))
+    pub fn fold_marker(&self, unit: &[u8; 32], place: rtdb_value::id::Place) -> Result<Self> {
+        Ok(self.with_placed_arm(self.rest.1.fold_marker(unit, place)?))
     }
 
-    /// Folds the marker `(unit, place)` of a write of this owner (SHARD-v2 §5.1 K3).
-    pub fn fold_marker(&self, unit: &[u8; 32], place: rtdb_value::id::Place) -> Self {
-        self.with_shard_placement(self.shard_placement().fold_marker(unit, place))
-    }
-
-    /// Joins the scopes a `Place` carried from its giver (SHARD-v2 §5.1 K13): the moved anchors, the markers of the places
-    /// it met, and the giver's closures.
-    pub fn with_carried_scopes(&self, carried: &CarriedScopes) -> Self {
-        self.with_shard_placement(self.shard_placement().with_carried_scopes(carried))
+    pub fn fold_table_oids(&self, tables: std::collections::BTreeSet<u32>, at: Version) -> Option<Self> {
+        self.rest.1.fold_table_oids(tables, at).map(|arm| self.with_placed_arm(arm))
     }
 
     /// Folds a keeper witness whose lower bound on now is `lo`, carried by a frame the head folds at its cut: the bound
@@ -1285,19 +1231,22 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
 
     #[cfg(test)]
     fn restore_base(snapshots: &Entry, inventory: &SchemaInventory) -> Result<Self> {
-        Self::restore_with(snapshots, inventory, Version(0), |snapshots, index| Ok((R::restore(snapshots, index)?, None)))
+        Self::restore_with(snapshots, inventory, Version(0), |_| false, |snapshots, index| Ok((R::restore(snapshots, index)?, None)))
     }
 
     fn restore_with(
         snapshots: &Entry, inventory: &SchemaInventory, owner_frontier: Version,
+        claims_extension: impl Fn(&str) -> bool,
         restore: impl FnOnce(&Entry, &IndexHead) -> Result<(R, Option<u64>)>,
     ) -> Result<Self> {
         Self::validate_claims()?;
         let rest_families = R::snapshot_families()?;
         ReservationRegister::refuse_retired_snapshot(snapshots)?;
         for section in snapshots.sections() {
-            if !IndexHead::SNAPSHOTS.contains(&section.family()) && !rest_families.contains(section.family()) {
-                return Err(invalid(format!("Unclaimed register snapshot {}", section.family())));
+            if !IndexHead::SNAPSHOTS.contains(&section.family())
+                && !rest_families.contains(section.family()) && !claims_extension(section.family())
+            {
+                return Err(rtdb_value::schema::behind_schema(section.family(), section.schema()));
             }
         }
         let index = IndexHead::restore_snapshots(snapshots, inventory)?;
@@ -1490,7 +1439,7 @@ mod tests {
     #[test]
     fn index_head_folds_lineage_pin_release_and_materialized_sections() {
         let head = initial(());
-        let inventory = crate::catalog::roots::host_inventory();
+        let inventory = crate::catalog::roots::base_inventory();
         let child = rtdb_value::coord::DatabaseId([2; 16]);
         let pinned = Entry::new(vec![
             Framed::encode(&ForkPinned::new(child, rtdb_value::coord::Lsn(5), [3; 32])).unwrap().into_untyped(),
@@ -1529,7 +1478,7 @@ mod tests {
 
     #[test]
     fn db_head_folds_index_and_host_registers_and_round_trips_protobuf_snapshots() {
-        let inventory = crate::catalog::roots::host_inventory();
+        let inventory = crate::catalog::roots::base_inventory();
         let initial = DbHead::new(
             TimedCut { basis: Cut::new([1; 16], 0), system_time: Timestamp(10) },
             HostRegisters::default(),
@@ -1589,7 +1538,7 @@ mod tests {
 
     #[test]
     fn index_head_folds_a_restore_as_the_installed_fold_does_and_snapshots_every_register() {
-        let inventory = crate::catalog::roots::host_inventory();
+        let inventory = crate::catalog::roots::base_inventory();
         let head = initial(()).fold(Cut::new([1; 16], 9), Some(Timestamp(900)), Some(Timestamp(800)), &Entry::default(), &inventory).unwrap();
         let restored = Entry::single(&Restored {
             cap: 300,
@@ -1628,7 +1577,7 @@ mod tests {
     #[test]
     fn index_head_folds_a_transaction_s_definitions_then_its_scoped_hold_at_the_entry_s_cut() {
         use crate::scoped_hold::{HoldRequest, PublicationAddress, PublicationRow};
-        let inventory = crate::catalog::roots::host_inventory();
+        let inventory = crate::catalog::roots::base_inventory();
         let table = TableRef::new("public", "docs");
         let definition = BranchTable { erasable: true, ..BranchTable::default() };
         let request = HoldRequest {
@@ -1659,7 +1608,7 @@ mod tests {
 
     #[test]
     fn a_restored_head_refuses_a_missing_register_snapshot() {
-        let inventory = crate::catalog::roots::host_inventory();
+        let inventory = crate::catalog::roots::base_inventory();
         let head = initial(());
         let snapshots = head.snapshots().unwrap();
         let without_lineage = Entry::new(snapshots.sections().iter()
@@ -1672,7 +1621,7 @@ mod tests {
 
     #[test]
     fn a_restored_head_stands_at_the_cut_its_snapshots_record() {
-        let inventory = crate::catalog::roots::host_inventory();
+        let inventory = crate::catalog::roots::base_inventory();
         let head = initial(()).fold(Cut::new([1; 16], 9), Some(Timestamp(900)), None, &Entry::default(), &inventory).unwrap();
         let restored = Head::<()>::restore_base(&head.snapshots().unwrap(), &inventory).unwrap();
         assert_eq!(restored.index().cut(), TimedCut { basis: Cut::new([1; 16], 9), system_time: Timestamp(900) });
@@ -1680,15 +1629,11 @@ mod tests {
 
     #[test]
     fn a_db_head_with_no_placement_map_snapshots_no_placement_and_restores_absent() {
-        let inventory = crate::catalog::roots::host_inventory();
+        let inventory = crate::catalog::roots::base_inventory();
         let head = DbHead::new(TimedCut { basis: Cut::new([1; 16], 0), system_time: Timestamp(10) }, HostRegisters::default()).unwrap();
         let snapshots = head.snapshots().unwrap();
-        assert!(snapshots.section(PlacementSnapshot::NAME).is_none(), "an empty ordering register records no placement snapshot");
+        assert!(head.placed_arm().is_empty(), "an empty ordering register records no placement snapshot");
         assert!(DbHead::restore(&snapshots, &inventory).unwrap().placed_arm().is_empty());
-        let absent = PlacementSnapshot(crate::proto::PlacedHeadSnapshot { version: Some(0), ..Default::default() });
-        let recorded_absent = Entry::new(snapshots.sections().iter().cloned()
-            .chain([Framed::encode(&absent).unwrap().into_untyped()]).collect()).unwrap();
-        assert_eq!(DbHead::restore(&recorded_absent, &inventory).unwrap_err().code.name, "rtdb.history/absent-snapshot");
     }
 
     #[test]
@@ -1710,11 +1655,11 @@ mod tests {
         } };
         let held = head.fold_reservation(&redeemed).unwrap();
         assert!(!held.placed());
-        let inventory = crate::catalog::roots::host_inventory();
+        let inventory = crate::catalog::roots::base_inventory();
         let reopened = DbHead::restore(&held.snapshots().unwrap(), &inventory).unwrap();
         let reservations = reopened.reservation_register();
         assert!(!reopened.placed());
-        assert!(reopened.shard_placement().is_absent());
+        assert!(reopened.placed_arm().is_empty());
         let ticket = Ticket::new([1; 16], 12, Timestamp(90));
         assert_eq!(reservations.reopen_local_book(Timestamp(20), 0).unwrap().admit([1; 16], [1; 32], Some(&ticket), Timestamp(20)), Ok(Some(12)));
         let forged = Ticket::new([1; 16], 12, Timestamp(91));
@@ -1733,7 +1678,7 @@ mod tests {
 
     #[test]
     fn a_pin_past_the_register_cap_refuses_capacity_and_keeps_the_head() {
-        let inventory = crate::catalog::roots::host_inventory();
+        let inventory = crate::catalog::roots::base_inventory();
         let limits = crate::meta::HeadLimits { pins: 1, ..crate::meta::HeadLimits::default() };
         let head = initial(()).with_limits(limits);
         let pin = |name: &str| Framed::encode(&HistoryPin { name: name.into(), time: 10, expires: 100, after: None, original_at: None, cursor_started: None })
@@ -1752,7 +1697,7 @@ mod tests {
         let head = DbHead::genesis([1; 16]).fold_control(&raise(5, 50), 7).unwrap();
         assert_eq!(head.raised_floor(), Some(RaisedFloor { position: 5, time: Timestamp(50) }));
         assert_eq!(head.fold_control(&raise(4, 60), 8).unwrap_err().code.name, crate::errors::HISTORY_FLOOR_LOWERED.name);
-        let restored = DbHead::restore(&head.snapshots().unwrap(), &crate::catalog::roots::host_inventory()).unwrap();
+        let restored = DbHead::restore(&head.snapshots().unwrap(), &crate::catalog::roots::base_inventory()).unwrap();
         assert_eq!(restored.raised_floor(), head.raised_floor(), "a root image carries the raised floor");
     }
 
@@ -1763,17 +1708,21 @@ mod tests {
         use rtdb_value::cell::Cell;
 
         let mut head = DbHead::genesis([1; 16]);
-        let mut placement = ShardPlacement::default();
-        placement.place(&[PlacedRange::Prefixes { start: 1, end: Some(2) }], ShardId(2), 1, 5).unwrap();
+        use crate::history::test_head::TestRouting;
+        use rtdb_format::log_record::shard::PlaceRange;
+        let placement = TestRouting::default().transfer(
+            &[PlaceRange::Prefixes { start: 1u32.to_be_bytes(), end: Some(2u32.to_be_bytes()) }],
+            ShardId(2), 1, 5,
+        );
         let address = RowAddress {
             table: TableRef::new("public", "notes"), cell: Cell::At(9), owner: 2, governed: true,
         };
         let carried = RowAddresses::from_writer([1; 16], Version(3), vec![(address, [7; 32])]).unwrap();
         head.index_mut().row_addresses.record(carried.clone());
-        let inventory = crate::catalog::roots::host_inventory();
+        let inventory = crate::catalog::roots::base_inventory();
         assert!(DbHead::restore(&head.snapshots().unwrap(), &inventory).is_err());
-        let placed = head.with_shard_placement(placement);
-        let reopened = DbHead::restore(&placed.snapshots().unwrap(), &inventory).unwrap();
+        let reopened = DbHead::open_checkpoint_with(&head.snapshots().unwrap(), &inventory, Version(0),
+            |_| false, |_, _| Ok(PlacedArm::new(placement))).unwrap();
         assert_eq!(reopened.placement_epoch(), Some(5));
         assert_eq!(reopened.index().row_addresses(Version(3)..=Version(3)).next(), Some(&carried));
     }
@@ -1783,7 +1732,7 @@ mod tests {
         use crate::sections::RowAddress;
         use rtdb_value::{cell::Cell, coord::Version};
 
-        let inventory = crate::catalog::roots::host_inventory();
+        let inventory = crate::catalog::roots::base_inventory();
         let address = RowAddress {
             table: TableRef::new("public", "notes"), cell: Cell::At(9), owner: 2, governed: true,
         };
@@ -1812,7 +1761,7 @@ mod tests {
         use crate::sections::RowSlot;
         use rtdb_value::coord::Version;
 
-        let inventory = crate::catalog::roots::host_inventory();
+        let inventory = crate::catalog::roots::base_inventory();
         let table = TableRef::new("public", "notes");
         let slots = vec![
             RowSlot { table: table.clone(), writer_receipt: [2; 32] },
@@ -1829,7 +1778,7 @@ mod tests {
 
     #[test]
     fn the_index_head_readers_answer_as_the_installed_fold_meta_does() {
-        let inventory = crate::catalog::roots::host_inventory();
+        let inventory = crate::catalog::roots::base_inventory();
         let window = Entry::single(&HistoryWindow { micros: 60_000_000 }).unwrap();
         let head = initial(()).fold(Cut::new([1; 16], 9), Some(Timestamp(900)), Some(Timestamp(800)), &window, &inventory).unwrap();
         let restored = Entry::single(&Restored {

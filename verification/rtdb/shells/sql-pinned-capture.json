@@ -6,7 +6,7 @@
       ],
       "require": {
         "every partition of a read across shards holds its owner's pin at the one cut, or is marked missing (SHARD-v2 ix-cut)": "let\\s+pin\\s+=\\s+pins\\.map_or\\(PartitionPin::Missing\\(shard\\),\\s+\\|pins\\|\\s+pins\\.of\\(shard\\)\\);",
-        "a capture of a read across shards carries the pins it was admitted with (SHARD-v2 ix-cut)": "DatabaseCapture::from_sharded\\(self\\.cut,\\s+basis,\\s+None,\\s+&self\\.placement,\\s+reads,\\s+storage,\\s+self\\.pins\\.as_ref\\(\\)\\)",
+        "a capture of a read across shards carries the pins it was admitted with (SHARD-v2 ix-cut)": "DatabaseCapture::from_sharded\\(self\\.cut,\\s+basis,\\s+None,\\s+self\\.placement\\.placed_decide\\(\\),\\s+reads,\\s+storage,\\s+self\\.pins\\.as_ref\\(\\)\\)",
         "only a home table may be read from a partition with no pin (SHARD-v2 ix-cut)": "PartitionPin::Missing\\(_\\)\\s+if\\s+self\\.read\\.snapshot\\(\\)\\.placement\\(table\\)\\.is_home\\(\\)\\s+=>\\s+Ok\\(\\(\\)\\),",
         "a placed table's partition with no pin refuses (SHARD-v2 ix-cut)": "PartitionPin::Missing\\(shard\\)\\s+=>\\s+Err\\(Anomaly::from_code\\(crate::errors::PIN_MISSING,",
         "an owner's pin must be held, or the read refuses (SHARD-v2 ix-cut)": "owner\\.held\\.require_held\\(\\)",
@@ -134,7 +134,7 @@
         "rust/crates/cell/src/pool_reads/placed.rs"
       ],
       "require": {
-        "a database whose placement places no shard gets no port to home (SHARD-v2 ix-interface 2)": "if\\s+!head\\.shard_placement\\(\\)\\.has_placed_owners\\(\\)\\s+\\{\\s+return\\s+false;\\s+\\}"
+        "a database whose placement places no shard gets no port to home (SHARD-v2 ix-interface 2)": "if\\s+!head\\.placed_decide\\(\\)\\.has_placed_owners\\(\\)\\s+\\{\\s+return\\s+false;\\s+\\}"
       }
     },
     {
@@ -220,7 +220,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+        "rust/crates/shard/src/shard_placement.rs"
       ],
       "require": {
         "a captured cell range comes from the same historical map as point ownership": "fn cell_ranges_at\\([^\\n]*\\n\\s*let ranges = self\\.step_at\\(at\\)\\?\\.map_or\\(&self\\.ranges, \\|step\\| &step\\.ranges\\);"

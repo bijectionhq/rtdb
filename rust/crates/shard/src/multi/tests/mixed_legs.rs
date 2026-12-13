@@ -12,6 +12,7 @@
 //! `0xC0` (`placed::name_in` picks a logical place in each); a typed `Erase` beside puts in one submission is assumed
 //! admitted by the typed judge, as §5.1 states; a failed `Absent` guard is assumed to answer an unrecorded refusal.
 
+use crate::HeadPlacement as _;
 use std::time::Duration;
 
 use rtdb_shard_proof::record::XactOutcome;

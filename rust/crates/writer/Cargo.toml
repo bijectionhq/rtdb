@@ -45,6 +45,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+rtdb-fold-persisted = { workspace = true, features = ["test-support"] }
 rtdb-erasure = { workspace = true, features = ["test-support"] }
 async-trait.workspace = true
 keyhome.workspace = true

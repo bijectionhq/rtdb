@@ -993,7 +993,7 @@ mod tests {
     fn text_statistics_snapshot_is_required_after_schema_admission() -> Result<()> {
         use rtdb_history::{Entry, admission::SchemaAdmitted};
 
-        let inventory = crate::catalog::roots::host_inventory();
+        let inventory = crate::catalog::roots::base_inventory();
         let without_epoch = |head: &DbHead| {
             Entry::new(head.snapshots()?.sections().iter()
                 .filter(|section| section.family() != TextEpochs::NAME).cloned().collect())
@@ -1022,7 +1022,7 @@ mod tests {
         let drift = || CorpusDelta { documents: 10, length: 100, frequencies: BTreeMap::new() };
         let epoch = CorpusEpochs::from_corpus(Version(10), corpus)?.apply(Version(11), drift(), Version(0))?;
         head.install_text_epochs(key.clone(), b"place".to_vec(), PlaceEpochs::from_unlabelled(Arc::new(epoch)));
-        let reopened = DbHead::restore(&head.snapshots()?, &crate::catalog::roots::host_inventory())?;
+        let reopened = DbHead::restore(&head.snapshots()?, &crate::catalog::roots::base_inventory())?;
         let before = reopened.text_epochs(&key, b"place").unwrap();
         let held = before.select(Version(11), 0, Some([None]), &[term], 1).unwrap().unwrap();
         assert_eq!(held.statistics.documents, 640);
@@ -1049,7 +1049,7 @@ mod tests {
         let checkpoint = PlaceEpochs::from_sources(cut(10, 100), None, BTreeMap::from([(source, (None, delta(1)))]))?;
         owner.install_text_epochs(key.clone(), b"place".to_vec(), checkpoint);
 
-        let reopened = DbHead::restore(&owner.snapshots()?, &crate::catalog::roots::host_inventory())?;
+        let reopened = DbHead::restore(&owner.snapshots()?, &crate::catalog::roots::base_inventory())?;
         let before = reopened.text_epochs(&key, b"place").unwrap();
         let after = before.apply_sources(cut(11, 110), BTreeMap::from([(source, (None, delta(-1)))]), Version(0))?;
         assert_eq!(after.statistics(Version(10), &[]).unwrap().1.documents, 1);
@@ -1070,7 +1070,7 @@ mod tests {
         let epochs = CorpusEpochs::from_corpus(cut(10, 200), corpus())?.apply(cut(11, 300), delta(), Version(0))?;
         giver.install_text_epochs(key.clone(), b"place".to_vec(), PlaceEpochs::from_unlabelled(Arc::new(epochs)));
         let snapshot = giver.index.text_epochs.encode()?;
-        let reopened = DbHead::restore(&giver.snapshots()?, &crate::catalog::roots::host_inventory())?;
+        let reopened = DbHead::restore(&giver.snapshots()?, &crate::catalog::roots::base_inventory())?;
         let keep = |table: &TableRef, place: &[u8]| *table == key.table && place == b"place";
         let receiver = open()?.with_handed_text_epochs(keep, &reopened.moved_text_epochs(keep), &reopened.moved_text_partials(keep));
         assert_eq!(receiver.index.text_epochs.encode()?, snapshot);
@@ -1137,7 +1137,7 @@ mod tests {
         assert!(head.advance(erase)?.with_text_erase_corrections(wrong_place).is_err());
         let erased = head.advance(erase)?.with_text_erase_corrections(decoded.clone())?;
         assert!(erased.with_text_erase_corrections(decoded).is_err());
-        let reopened = DbHead::restore(&erased.snapshots()?, &crate::catalog::roots::host_inventory())?;
+        let reopened = DbHead::restore(&erased.snapshots()?, &crate::catalog::roots::base_inventory())?;
         let stats = |place: &[u8]| reopened.text_epochs(&key, place).unwrap()
             .statistics(before.basis.version(), &[]).unwrap().1;
         assert_eq!((stats(&place).documents, stats(&place).length), (9, 18));
@@ -1172,7 +1172,9 @@ mod tests {
             })]),
         )]))?;
 
-        let placed = crate::catalog::roots::admit_placed_birth(&head)?.with_placement_transfer(&[PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: None }], ShardId(1), 1, None, erase.basis.position())?.advance(erase)?;
+        use crate::history::test_head::{admit_for_routing, transfer};
+        let placed = transfer(&admit_for_routing(&head)?, &[PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: None }],
+            ShardId(1), 1, erase.basis.position())?.advance(erase)?;
         assert!(placed.with_text_erase_corrections(evidence.clone()).is_err());
         assert!(placed.with_owner_text_erase_corrections(1, evidence.clone()).is_err());
         let staged = head.advance(erase)?;
@@ -1255,7 +1257,7 @@ mod tests {
         let left = first.apply_sources(cut(11, 110), BTreeMap::from([
             (a, contribution(-1, -3)), (newer, contribution(1, 5)),
         ]), Version(0))?;
-        let inventory = crate::catalog::roots::host_inventory();
+        let inventory = crate::catalog::roots::base_inventory();
         let mut head = DbHead::genesis([1; 16]).with_ancestors([9; 16], 4, &DbHead::genesis([9; 16]))
             .advance(cut(11, 110))?.admit_schemas(
             SchemaAdmitted::from_single(TextEraseCorrections::NAME, TextEraseCorrections::ID), &inventory,
@@ -1368,7 +1370,7 @@ mod tests {
         let sum = sum_partials(partials.iter().map(|partial| partial.as_ref()))?;
         assert_eq!(sum[&None].corpus.documents, 1, "only row 3 is left, counted once");
 
-        let reopened = DbHead::restore(&receiver.snapshots()?, &crate::catalog::roots::host_inventory())?;
+        let reopened = DbHead::restore(&receiver.snapshots()?, &crate::catalog::roots::base_inventory())?;
         assert_eq!(own(&reopened)[0].1.label(None).documents, -1, "the partial register reopens from its own snapshot field");
         Ok(())
     }
@@ -1405,7 +1407,7 @@ mod tests {
         let decoded: crate::history::TextSamplePublished = section.decode()?;
         assert_eq!(decoded, record, "the record round-trips");
 
-        let before = DbHead::restore(&anchor.snapshots()?, &crate::catalog::roots::host_inventory())?;
+        let before = DbHead::restore(&anchor.snapshots()?, &crate::catalog::roots::base_inventory())?;
         let published = anchor.fold_control(&section, 13)?;
         let replayed = before.fold_control(&section, 13)?;
         let documents = |head: &DbHead, at| head.text_epochs(&key, b"place").unwrap().statistics(Version(at), &[]).unwrap().1.documents;
@@ -1514,7 +1516,7 @@ mod tests {
         replayed.sample = cut(15, 150);
         assert!(published.fold_control(&Framed::encode(&replayed)?.into_untyped(), 16).is_err(), "a settled correction is never applied again");
 
-        let reopened = DbHead::restore(&published.snapshots()?, &crate::catalog::roots::host_inventory())?;
+        let reopened = DbHead::restore(&published.snapshots()?, &crate::catalog::roots::base_inventory())?;
         assert!(reopened.text_correction_settled(&key, b"place", 12, 1), "the settle-once ledger is durable");
         assert_eq!(reopened.owed_text_corrections(&key, b"place").len(), 1, "what is owed is durable");
         Ok(())
@@ -1537,7 +1539,7 @@ mod tests {
         let contribution = |documents, length| (None, PartitionDelta {
             corpus: CorpusDelta { documents, length, frequencies: BTreeMap::new() }, ..PartitionDelta::default()
         });
-        let inventory = crate::catalog::roots::host_inventory();
+        let inventory = crate::catalog::roots::base_inventory();
         let mut head = DbHead::genesis([1; 16]).advance(cut(11, 110))?.admit_schemas(
             SchemaAdmitted::from_single(TextEraseCorrections::NAME, TextEraseCorrections::ID), &inventory,
         )?;
@@ -1605,7 +1607,7 @@ mod tests {
         let sum = sum_partials(anchor.text_partials(&key, b"place")?.iter().map(|(_, partial)| partial.as_ref()))?;
         let record = anchor.text_sample(&key, b"place", cut(12, 120), sum.clone(), Vec::new())?;
         let section = Framed::encode(&record)?.into_untyped();
-        let before = DbHead::restore(&anchor.snapshots()?, &crate::catalog::roots::host_inventory())?;
+        let before = DbHead::restore(&anchor.snapshots()?, &crate::catalog::roots::base_inventory())?;
         let published = anchor.fold_control(&section, 13)?;
         let replayed = before.fold_control(&section, 13)?;
         let history = published.text_epochs(&key, b"place").expect("the first sample published a history");

@@ -1,7 +1,7 @@
 use rtdb_typed::summary_witness::SummaryWitness;
 use rtdb_typed::filter::WitnessSelection;
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_fold_persisted::history::ShardPlacement;
+use rtdb_shard::{HeadPlacement as _, PlacementView};
 use rtdb_format::log_record::shard::ShardId;
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -118,7 +118,7 @@ impl CapturedHead {
     /// The owner register contributes once the delivered window reaches this owner.
     /// The mask still contributes if this scan admitted it.
     pub(crate) fn owner_read_evidence_from(&self, first: Option<Version>) -> OwnerReadEvidence {
-        let placed_from = self.shard_placement().mark_fold_state().placed_from();
+        let placed_from = self.placement_view().first_place();
         OwnerReadEvidence {
             placed_from: (placed_from > 0).then_some(placed_from),
             owners: first.into_iter().map(|version| (version, Arc::clone(self.0.meta.index()))).collect(),
@@ -198,7 +198,7 @@ impl CapturedHead {
 
     /// Owners that serve the requested places under this captured head.
     pub fn read_shards(&self, places: Option<&BTreeSet<Place>>) -> BTreeSet<ShardId> {
-        rtdb_shard::Placement::new(self.shard_placement()).read_shards(places)
+        rtdb_shard::Placement::new(self.0.meta.placed_decide()).read_shards(places)
     }
 
     pub fn placed_from(&self) -> Option<u64> {
@@ -210,8 +210,8 @@ impl CapturedHead {
     }
 
     /// The placement this head folded: which shard owns each place.
-    pub fn shard_placement(&self) -> &ShardPlacement {
-        self.0.meta.shard_placement()
+    pub fn placement_view(&self) -> &PlacementView {
+        self.0.meta.placement_view()
     }
 
     /// Deadline holders judged from this head's placement and durable adoption evidence.
@@ -300,7 +300,7 @@ pub struct DatabaseRead(Read, Option<Arc<ShardParts>>);
 pub struct ShardParts {
     /// The read's version, with the latest system time any part reads at.
     pub cut: Cut,
-    placement: ShardPlacement,
+    placement: Arc<rtdb_fold_persisted::history::DbHead>,
     pub reads: Vec<(ShardId, Read)>,
     /// Every owner's pin at the read's one cut, held while this read lives (SHARD-v2 ix-cut): a session write's read pins the
     /// owners it touches at its basis the way a statement's does. `None` for a read the cut could not be pinned for.
@@ -310,7 +310,7 @@ pub struct ShardParts {
 impl ShardParts {
     /// The coordinate from which the installed shard runtime routes a write over this captured read.
     pub fn write_anchor(&self, places: Option<&BTreeSet<Place>>) -> Option<Place> {
-        rtdb_shard::Placement::new(&self.placement).anchor_write(places).map(|route| route.anchor)
+        rtdb_shard::Placement::new(self.placement.placed_decide()).anchor_write(places).map(|route| route.anchor)
     }
 }
 
@@ -323,7 +323,7 @@ impl From<Read> for DatabaseRead {
 impl DatabaseRead {
     /// A read across shards at `cut` from each shard's admitted part, in shard order: it answers its erase basis and
     /// catalog from its first part, home's where the read touches home.
-    pub(crate) fn sharded(cut: Cut, placement: ShardPlacement, parts: Vec<(ShardId, DatabaseRead)>, pins: Option<CapturePins>) -> Result<Self> {
+    pub(crate) fn sharded(cut: Cut, placement: Arc<rtdb_fold_persisted::history::DbHead>, parts: Vec<(ShardId, DatabaseRead)>, pins: Option<CapturePins>) -> Result<Self> {
         let reads: Vec<(ShardId, Read)> = parts.into_iter().map(|(shard, part)| (shard, part.0)).collect();
         let first = reads.first().map(|(_, read)| read.clone())
             .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::NO_PART, "A read across shards holds no part"))?;
@@ -385,7 +385,7 @@ impl DatabaseRead {
             Some(parts) => {
                 let ShardParts { cut, placement, reads, pins } = Arc::unwrap_or_clone(parts);
                 let basis = temporal_basis_for_read(&self.0)?;
-                DatabaseCapture::from_sharded(cut, basis, None, &placement, reads, files, pins.as_ref())
+                DatabaseCapture::from_sharded(cut, basis, None, placement.placed_decide(), reads, files, pins.as_ref())
             }
         }
     }

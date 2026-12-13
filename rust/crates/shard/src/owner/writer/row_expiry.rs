@@ -21,6 +21,7 @@
 //! - **Owned rows only.** A page nominates only rows whose cell the owner owns at its cut: an expiry a handoff has not
 //!   released yet is skipped, never swept by two owners.
 
+use crate::HeadPlacement as _;
 use std::{num::NonZeroUsize, time::Duration};
 
 use rtdb_fold_persisted::row_deadlines::ExpiryDeadline;

@@ -1,5 +1,6 @@
 //! Routes requests to the owning writer and settles coordinated submissions.
 
+use crate::HeadPlacement as _;
 use super::*;
 use rtdb_fold_persisted::{catalog::Admission, persisted::stored_receipt_anchors};
 use rtdb_tx::transact::read_until;

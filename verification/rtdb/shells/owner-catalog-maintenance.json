@@ -23,7 +23,7 @@
         "rust/crates/maintenance/src/jobs/domain.rs"
       ],
       "require": {
-        "a shard's removal standing is the database its stream lives in, so only that shard is throttled (SHARD-v2 §5.1 K11, X20)": "let stream = catalog\\.head_image\\(\\)\\?\\.and_then\\(\\|meta\\| meta\\.placed_decide\\(\\)\\.stream_database\\(root\\.owner\\(\\)\\)\\);\\s*Ok\\(stream\\.unwrap_or\\(db_id\\)\\)",
+        "a shard's removal standing is the database its stream lives in, so only that shard is throttled (SHARD-v2 §5.1 K11, X20)": "let stream = catalog\\.head_image_with\\(codec, &codec\\.inventory\\(\\)\\?\\)\\?\\.and_then\\(\\|meta\\| meta\\.placed_decide\\(\\)\\.stream_database\\(root\\.owner\\(\\)\\)\\);\\s*Ok\\(stream\\.unwrap_or\\(db_id\\)\\)",
         "a root's catalog is installed where its owner's flush wrote it (SHARD-v2 §2)": "let name = root\\.top_page\\(db_id\\);"
       }
     },

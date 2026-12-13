@@ -93,7 +93,7 @@ impl Dialer {
             }
             SeatAnswer::Moved => {
                 let (bytes, _funded) = read_body(&mut stream, memory).await?;
-                Ok(SeatReply::Moved { placement: Box::new(rtdb_fold_persisted::history::ShardPlacement::decode_placement(&bytes)?) })
+                Ok(SeatReply::Moved { placement: Box::new(rtdb_shard::PlacementView::decode_placement(&bytes)?) })
             }
             SeatAnswer::Refused(error) => Err(error),
             SeatAnswer::Ready => Err(unexpected()),

@@ -41,6 +41,8 @@
 //! `home/mark.rs`: the Mark (SHARD-v2 §3), home's completeness record, which carries the lease and each shard's last
 //! grant, and replaces the idle markers.
 
+use crate::HeadPlacement as _;
+use crate::shard_placement::ShardPlacement;
 use crate::write::placement::HeadFold;
 use rtdb_fold_persisted::row_deadlines::HandedReactionLanes;
 use std::{collections::{BTreeMap, BTreeSet, VecDeque}, future::Future, num::NonZeroU32, sync::{Arc, Mutex, Weak, atomic::AtomicU64}};
@@ -49,7 +51,7 @@ use logkeeper_contract::Lsn;
 use rtdb_format::log_record::shard::{PlaceRange, ShardId};
 use rtdb_shard_proof::record::{PlacedRecord as Record, AdoptedTail, ShardRecord};
 use rtdb_fold_persisted::history::DbHead;
-use rtdb_fold_persisted::history::{PlaceOwner, PlacedRange, ShardPlacement};
+use rtdb_fold_persisted::history::{PlaceOwner, PlacedRange};
 use rtdb_fold_persisted::sections::HistoryFloorRaised;
 use rtdb_value::coord::WriterEpoch;
 use rtdb_history::frame_header::{FrameCoordinates, FrameStream};

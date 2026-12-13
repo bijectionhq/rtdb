@@ -716,7 +716,7 @@ impl DurableSections<'_> {
         }
         // Keep the registry and its nominated owner pins while assembling a batch's common cut.
         let membership_time = membership_pins.first().map(|_| self.cut.system_time);
-        let placed_from = head.shard_placement().mark_fold_state().placed_from();
+        let placed_from = head.placement_view().first_place();
         let point_cut = placed_from > 0 && at.0 >= placed_from && !queries.is_empty() && queries.iter().all(|query| {
             let iids = head.row_iids(&query.predicate.table.table_ref());
             read::point_keys(query, !iids.class().is_home()).is_some()

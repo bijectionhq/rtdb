@@ -52,7 +52,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+        "rust/crates/shard/src/shard_placement.rs"
       ],
       "require": {
         "the owner inventory names every current owner database and every retired one not yet collected (SHARD-v2 R53)": "let current: BTreeSet<uuid::Uuid> = self\\.own_streams\\(\\)\\.map\\(\\|\\(_, stream\\)\\| stream\\.database\\(\\)\\)\\.collect\\(\\);\\s*let retired = self\\.retired\\(\\)\\.map\\(\\|\\(_, database\\)\\| database\\)\\.filter\\(\\|database\\| !current\\.contains\\(database\\)\\)\\.collect\\(\\);"

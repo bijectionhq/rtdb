@@ -6151,3 +6151,13 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Replay a matching retained placed Submit before Home epoch or grant admission, and preserve uncertainty about prior use when an admission or seat check turns a keyed write away before the owner's decision.
 - maps-to: `spec/shard.allium`, pc-d2 F1 and SHARD-v2 §1 and §7.
 - mutation-controls: Move epoch admission before receipt lookup or remove the prior-use marker from the stale epoch, expired grant or moved-seat refusal.
+
+## Head register H10 shard-owned fold
+
+- status: todo
+- files: `fold-persisted/src/history/head_arm.rs`, `shard/src/shard_placement.rs`, `shard/src/shard_placement/mark_fold.rs`, `shard/src/head_extension.rs`, `fold-persisted/src/catalog/pages/root.rs`
+- obligation: Preserve common checkpoint bytes for an absent arm and the placed trail and canonical equality across a checkpoint round trip.
+  The same admission selects the codec for opening, checkpointing and replay.
+  Keep SegmentEntry byte layout, hash domain and epoch supersession through the typed fold.
+- maps-to: seam decisions 16.1 and 17, SHARD-v2 R57 §7, R79 §3.1–3.2 and CR6.
+- mutation-controls: Select placed for the reservation family, decode the retired mixed family, omit the trail from equality or the budget, or index a zombie owner's segment.

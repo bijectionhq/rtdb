@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::FundedBatch;
-use rtdb_fold_persisted::{history::ShardPlacement, read::Read};
+use rtdb_fold_persisted::{history::DbHead, read::Read};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::claim::ClaimReads;
 use rtdb_keys::claims::ClaimEvidence;
@@ -30,7 +30,7 @@ use crate::{
 pub struct ShardBase {
     /// The read's version `v_r`, at the latest system time any part reads at.
     pub cut: Cut,
-    pub placement: ShardPlacement,
+    pub placement: Arc<DbHead>,
     /// In shard order, home's first: home's part holds every definition (V6).
     pub parts: Vec<(ShardId, Read)>,
     /// Every owner's pin at `cut`, held while the write's read lives (SHARD-v2 ix-cut), so a SQL scan of a placed table inside the

@@ -841,7 +841,7 @@ fn stage_over(
             // A unit's registration, freeze or closure at its anchor, and its marker at the writing owner (SHARD-v2 §5.1): fold
             // state of the owner that keeps the effect, which no event carries.
             Effect::Anchor { unit, change } => meta = meta.fold_anchor(unit, change)?,
-            Effect::Marker { unit, cell } => meta = meta.fold_marker(unit, rtdb_fold_persisted::history::registered_place(*cell)),
+            Effect::Marker { unit, cell } => meta = meta.fold_marker(unit, rtdb_fold_persisted::history::registered_place(*cell))?,
             Effect::BindingPremise { carrier, point, decision, adopted_from } => {
                 if meta.placed_decide().registers_units() {
                     meta = meta.fold_binding_premise(*point, decision.unit(), carrier.place())?;

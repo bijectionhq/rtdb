@@ -268,7 +268,7 @@ mod tests {
 
     fn parent() -> Result<DbHead> {
         let table = TableRef::new("public", "docs");
-        let inventory = crate::catalog::roots::host_inventory();
+        let inventory = crate::catalog::roots::base_inventory();
         let admission = rtdb_history::admission::AdmittedSchemas::default().admissions(&inventory)?.unwrap();
         DbHead::genesis(PARENT).advance(timed(1, 100))?
             .define(table.clone(), BranchTable { generation: 1, ..BranchTable::default() }, Timestamp::MIN)?
@@ -417,24 +417,25 @@ mod tests {
 
     #[test]
     fn a_fork_child_inherits_home_anchors_and_registers_its_own_placed_rows() -> Result<()> {
-        use crate::history::AnchorChange;
+        use crate::{HeadExtension, history::{AnchorChange, test_head::{TestRouting, TestRoutingCodec}}};
         use rtdb_value::{id::Place, unit_digest::UnitAnchorKey};
         let home = UnitAnchorKey::of(&[0xff; 8])?;
         let placed = UnitAnchorKey::of(&[1; 8])?;
         let child_placed = UnitAnchorKey::of(&[2; 8])?;
-        let parent = parent()?
+        let parent = TestRouting::default().install(&parent()?)
             .fold_anchor(&home, &AnchorChange::Register { place: Place::Home })?
             .fold_anchor(&placed, &AnchorChange::Register { place: Place::At([1; 4]) })?
             .fold_anchor(&placed, &AnchorChange::Erasing { plan: [7; 32], since_micros: 5, attempt: crate::history::AnchorAttempt::Unqualified })?;
-        let parent_anchors = parent.shard_placement().unit_scopes().anchors();
+        let parent_anchors = TestRouting::of(&parent).scopes.anchors();
         assert!(parent_anchors.contains_key(&placed));
         let child = DbHead::fork_child(&parent, PARENT, CHILD, 3, None, lineage(3), HeadLimits::default())?;
-        let child_anchors = child.shard_placement().unit_scopes().anchors();
+        let child = TestRoutingCodec.inherit_birth_anchors(&parent, child)?;
+        let child_anchors = TestRouting::of(&child).scopes.anchors();
         assert_eq!(child_anchors.keys().copied().collect::<Vec<_>>(), [home]);
         assert_eq!(child_anchors.get(&home), parent_anchors.get(&home));
 
         let child = child.fold_anchor(&child_placed, &AnchorChange::Register { place: Place::At([2; 4]) })?;
-        assert_eq!(child.shard_placement().unit_scopes().anchors().keys().copied().collect::<Vec<_>>(), [child_placed, home]);
+        assert_eq!(TestRouting::of(&child).scopes.anchors().keys().copied().collect::<Vec<_>>(), [child_placed, home]);
         Ok(())
     }
 
@@ -499,7 +500,7 @@ mod tests {
         let fork = |position| DbHead::fork_child(&parent, PARENT, CHILD, 2, Some(timed(position, 100)), lineage(2), HeadLimits::default());
         assert_eq!(fork(1).unwrap_err().code, crate::errors::CUT_RETIRED);
         let child = fork(2)?;
-        let inventory = crate::catalog::roots::host_inventory();
+        let inventory = crate::catalog::roots::base_inventory();
         for head in [child.clone(), DbHead::restore(&child.snapshots()?, &inventory)?] {
             assert!(head.check_retained_version(Version(2)).is_ok());
             assert_eq!(head.check_retained_version(Version(1)).unwrap_err().code, crate::errors::CUT_RETIRED);

@@ -518,7 +518,8 @@ async fn k3_an_attach_s_registration_and_marker_are_each_kept_and_folded_at_thei
     let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
     let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
     // Shard 1 owns the places [0x40.., 0x80..): the unit's anchor lies there, the writing cell at 0x10.. is home's.
-    let meta = DbHead::genesis(before.basis.database_id()).advance(before)?.with_placement_transfer(&[PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1, None, 1)?;
+    let meta = rtdb_fold_persisted::history::test_head::transfer(&DbHead::genesis(before.basis.database_id()).advance(before)?,
+        &[PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1, 1)?;
     let head = HeadState::empty(
         rtdb_value::coord::SpaceId([3; 32]), meta, &store,
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), rtdb_format::trie::TrieConfig::default(),
@@ -537,8 +538,8 @@ async fn k3_an_attach_s_registration_and_marker_are_each_kept_and_folded_at_thei
         admitted_at: Timestamp(30), commit_ts: Timestamp(30), request: Some(request(idempotency_key)),
         adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
-    assert_eq!(head.meta.shard_placement().owner(unit.cell()).shard, ShardId(1));
-    let placement = head.meta.shard_placement();
+    assert_eq!(head.meta.placed_decide().owner_shard(unit.cell()), ShardId(1));
+    let placement = head.meta.placed_decide();
     let at_home = tx.retaining_places(&head, &OwnedBy { placement, shard: ShardId::HOME })?;
     let at_anchor = tx.retaining_places(&head, &OwnedBy { placement, shard: ShardId(1) })?;
     assert_eq!(at_home.effects(), &[Effect::Marker { unit: digest, cell }][..]);
@@ -546,12 +547,12 @@ async fn k3_an_attach_s_registration_and_marker_are_each_kept_and_folded_at_thei
 
     let mut anchor_owner = TransactState::new(head.clone(), Arc::clone(&memory));
     anchor_owner.apply_prefetched(&buffers, 3, TransactionRecord::Tx(at_anchor)).await?;
-    let scopes = anchor_owner.head().meta.shard_placement().unit_scopes().clone();
+    let scopes = rtdb_fold_persisted::history::test_head::TestRouting::of(&anchor_owner.head().meta).scopes.clone();
     assert!(scopes.anchor(&unit).is_some_and(|anchor| anchor.places.contains(&place)));
     assert!(!scopes.is_marked(&digest, place), "the anchor's owner holds no marker of a write it did not make");
     let mut writer = TransactState::new(head, memory);
     writer.apply_prefetched(&buffers, 3, TransactionRecord::Tx(at_home)).await?;
-    let scopes = writer.head().meta.shard_placement().unit_scopes().clone();
+    let scopes = rtdb_fold_persisted::history::test_head::TestRouting::of(&writer.head().meta).scopes.clone();
     assert!(scopes.is_marked(&digest, place) && scopes.anchor(&unit).is_none());
     Ok(())
 }
@@ -678,8 +679,8 @@ fn a_shard_folds_only_its_bound_deletes_from_a_definition() -> Result<()> {
     let blocks = rtdb_typed::bound::bound_blocks_table().table.table_ref();
     let parents = rtdb_typed::bound::bounds_table().table.table_ref();
     let RowCell::At(cell) = crate::typed::placer::declared_cell(&head, &parents, &key.parent_key()) else { panic!("a parent's key cell") };
-    let placement = head.meta.shard_placement().with_transfer(&[PlaceRange::Cells { start: cell.to_be_bytes(), end: cell.checked_add(1).map(u64::to_be_bytes) }], ShardId(5), 1, None, 1)?;
-    let meta = Arc::new(head.meta.with_shard_placement(placement));
+    let placement = rtdb_fold_persisted::history::test_head::TestRouting::of(&head.meta).transfer(&[PlaceRange::Cells { start: cell.to_be_bytes(), end: cell.checked_add(1).map(u64::to_be_bytes) }], ShardId(5), 1, 1);
+    let meta = Arc::new(placement.install(&head.meta));
     let head = head.with_meta(meta);
     let delete = |table: &TableRef, key: Vec<u8>| Effect::Delete { table: table.clone(), id: EntityId::Binary(key), valid: Interval::ALL };
     let parent = Effect::DeletePlaced { table: parents.clone(), id: EntityId::Binary(key.parent_key()), valid: Interval::ALL,
@@ -1059,11 +1060,11 @@ fn a_record_declaring_or_writing_a_typed_table_reads_the_registry_and_each_writt
 
 #[test]
 fn text_evidence_tracks_the_cells_each_owner_holds() -> Result<()> {
-    use rtdb_fold_persisted::{history::ShardPlacement, sections::TextEvidenceShare};
+    use rtdb_fold_persisted::{history::test_head::TestRouting, sections::TextEvidenceShare};
     use rtdb_format::log_record::shard::{PlaceRange, ShardId};
 
     let place = Place::At(9u32.to_be_bytes());
-    let placement = ShardPlacement::default().with_transfer(&[PlaceRange::Cells { start: (9u64 << 32).to_be_bytes(), end: Some(((9u64 << 32) + 10).to_be_bytes()) }], ShardId(1), 1, None, 1)?;
+    let placement = TestRouting::default().transfer(&[PlaceRange::Cells { start: (9u64 << 32).to_be_bytes(), end: Some(((9u64 << 32) + 10).to_be_bytes()) }], ShardId(1), 1, 1);
     for shard in [ShardId::HOME, ShardId(1)] {
         let owns = OwnedBy { placement: &placement, shard };
         assert_eq!(keep_text_evidence(&placement, &owns, place), TextEvidenceShare::Cells);
@@ -1103,11 +1104,11 @@ async fn placed_owner_authors_and_replays_its_own_text_erase() -> Result<()> {
     let key = SectionKey { table: table.clone(), identity: [2; 32], generation: 1 };
     let owner = ShardId(1);
     let place_end = u32::from_be_bytes(prefix).checked_add(1).map(u32::to_be_bytes);
-    let mut meta = DbHead::genesis(before.basis.database_id()).advance(before)?
-        .with_placement_transfer(&[PlaceRange::Prefixes { start: prefix, end: place_end }], owner, 1, None, 1)?
+    let mut meta = rtdb_fold_persisted::history::test_head::transfer(&DbHead::genesis(before.basis.database_id()).advance(before)?,
+        &[PlaceRange::Prefixes { start: prefix, end: place_end }], owner, 1, 1)?
         .admit_schemas(
             SchemaAdmitted::from_single(TextEraseCorrections::NAME, TextEraseCorrections::ID),
-            &rtdb_fold_persisted::catalog::roots::host_inventory(),
+            &rtdb_fold_persisted::catalog::roots::base_inventory(),
         )?;
     meta.install_text_epochs(key.clone(), place.clone(), PlaceEpochs::from_sources(before, None, BTreeMap::from([
         (source, (None, PartitionDelta {
@@ -1128,7 +1129,7 @@ async fn placed_owner_authors_and_replays_its_own_text_erase() -> Result<()> {
         admitted_at: erase.system_time, commit_ts: erase.system_time, request: Some(request(idempotency_key)),
         adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
-    let placement = head.meta.shard_placement();
+    let placement = head.meta.placed_decide();
     let elsewhere = tx.retaining_places(&head, &OwnedBy { placement, shard: ShardId::HOME })?;
     let share = tx.retaining_places(&head, &OwnedBy { placement, shard: owner })?;
     let state = TransactState::new(head.clone(), Arc::clone(&memory));
@@ -1188,7 +1189,7 @@ fn ordered_erase_replay(
     let receipt = receipt(idempotency_key);
     let erase = Cut { basis: receipt.basis, system_time: receipt.system_time };
     let before = Cut { basis: Basis::new(receipt.basis.database_id(), 2), system_time: Timestamp(20) };
-    let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
+    let inventory = rtdb_fold_persisted::catalog::roots::base_inventory();
     let mut meta = DbHead::genesis(receipt.basis.database_id()).advance(before)?
         .admit_schemas(SchemaAdmitted::from_single(TextEraseCorrections::NAME, TextEraseCorrections::ID), &inventory)?
         .admit_schemas(SchemaAdmitted::from_single(TextWriteUpdates::NAME, TextWriteUpdates::ID), &inventory)?;
@@ -1278,7 +1279,7 @@ fn an_ordered_erase_replays_text_corrections_without_the_masked_versions() -> Re
     let before = Cut { basis: Basis::new(receipt.basis.database_id(), 2), system_time: Timestamp(20) };
     let mut meta = DbHead::genesis(receipt.basis.database_id()).advance(before)?.admit_schemas(
         SchemaAdmitted::from_single(TextEraseCorrections::NAME, TextEraseCorrections::ID),
-        &rtdb_fold_persisted::catalog::roots::host_inventory(),
+        &rtdb_fold_persisted::catalog::roots::base_inventory(),
     )?;
     let table = TableRef::new("app", "docs");
     let key = SectionKey { table: table.clone(), identity: [2; 32], generation: 1 };

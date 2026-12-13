@@ -14,6 +14,7 @@
 //! ([`ShardWriter::finish_turns`]); one that ends in an error keeps its turn until it lapses, so its holder may retry within
 //! the lease. N = 1 runs none of this: no shard writer decides there.
 
+use crate::HeadPlacement as _;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::log_record::shard::ShardId;

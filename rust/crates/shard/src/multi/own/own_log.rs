@@ -1006,7 +1006,7 @@ pub(crate) async fn stage_lost_adoption(
 /// Whether the giver of `handoff` was declared lost after its `Place` (SHARD-v2 R60 L8): the database that held the giver's stream
 /// at the `Place` is neither its current one nor one a merge gave back, so a `ShardSuccession` above the `Place` moved the stream
 /// to the giver's successor, and nothing of the lost database above its durable root is read. Home is never a lost owner.
-pub(crate) fn giver_lost(placement: &rtdb_fold_persisted::history::ShardPlacement, handoff: &crate::Handoff) -> bool {
+pub(crate) fn giver_lost(placement: &crate::shard_placement::ShardPlacement, handoff: &crate::Handoff) -> bool {
     let place = handoff.place.0;
     handoff.giver != ShardId::HOME
         && placement.stream_of(handoff.giver).is_some_and(|stream| stream.since >= place)

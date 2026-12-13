@@ -128,7 +128,7 @@ pub(crate) async fn publish_owner_job(
     Ok(decision)
 }
 
-fn seated_catalog(placement: &rtdb_fold_persisted::history::ShardPlacement, shard: ShardId) -> RetirementOwner {
+fn seated_catalog(placement: &crate::shard_placement::ShardPlacement, shard: ShardId) -> RetirementOwner {
     match (placement.seat_of(shard), placement.epoch(shard)) {
         (Some(node), Some(epoch)) => RetirementOwner::Seated(CatalogSeat { shard, epoch, node: node.to_owned() }),
         _ => RetirementOwner::Unavailable(shard),
@@ -154,7 +154,7 @@ impl crate::ShardWriter {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_fold_persisted::history::ShardPlacement;
+    use crate::shard_placement::ShardPlacement;
     use rtdb_format::log_record::shard::PlaceRange;
     use rtdb_shard_proof::record::ShardRecord;
 
