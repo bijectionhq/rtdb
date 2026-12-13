@@ -2506,7 +2506,7 @@ mod tests {
     #[test]
     fn changing_the_read_cut_discards_predecessor_reaction_keys() {
         use rtdb_typed::{changes::{KeySelector, lanes::{LaneCount, Layout}}, model::TableName, submit::reaction::ReactionInterest};
-        use rtdb_value::coord::Cut as Basis;
+        use rtdb_value::coord::{Cut as Basis, Version};
 
         let cut = |version| Cut { basis: Basis::new([1; 16], version), system_time: Timestamp(version as i64) };
         let enrollment = ReactionInterest::new_keyed(uuid::Uuid::from_u128(74), TableName::new("app", "jobs").unwrap(),

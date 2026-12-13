@@ -360,6 +360,8 @@ fn timer(target: DueTarget, row: &rtdb_history::row_deadline::RowAddress, slot: 
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_store::register::{Db, Pool, RegisterStore};
@@ -368,7 +370,7 @@ mod tests {
 
     struct Fixture {
         store: RegisterStore,
-        memory: MemoryBudget,
+        memory: Arc<MemoryBudget>,
         pool: Pool,
         address: ReactionAddress,
         interest: ReactionInterest,
