@@ -128,6 +128,17 @@ fn eval_compare_nulls_last(args: &[Value], ctx: &EvalContext<'_>) -> Result<Valu
     eval_compare_nulls(args, ctx, false)
 }
 
+fn eval_float_sort_key(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [value] = args else { return Err(Anomaly::from_code(crate::errors::ARITY, "A float sort key takes one operand")); };
+    if is_null(value) { return Ok(Value::Null); }
+    let value = number(value).ok_or_else(|| Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "A float sort key requires a float"))?;
+    let value = if value.is_nan() { f64::NAN } else { value };
+    // Encode IEEE total order in an integer so SQL sorts -0.0 before +0.0 and all NaNs tie.
+    let bits = value.to_bits() as i64;
+    let low_bits = ((bits >> 63) as u64) >> 1;
+    Ok(Value::I64(bits ^ low_bits as i64))
+}
+
 fn eval_is_null(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     Ok(Value::Bool(args.first().is_none_or(is_null)))
 }
@@ -261,6 +272,16 @@ pub fn defs() -> Vec<FunctionDef> {
                 params: Params::fixed([TypePattern::Any, TypePattern::Any]),
                 result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::I32)),
                 kernel: Kernel::Elementwise(eval_compare_nulls_last),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
+            id: ScalarId::FloatSortKey,
+            names: Nameable::SyntaxOnly,
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([TypePattern::Float]),
+                result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::I64)),
+                kernel: Kernel::Elementwise(eval_float_sort_key),
                 volatility: Volatility::Immutable,
             }]),
         },

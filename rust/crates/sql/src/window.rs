@@ -262,7 +262,7 @@ pub(crate) fn bind_window(
             if crate::expression::contains_subquery(&order.expr) {
                 return Err(error("Subqueries are not allowed in this context"));
             }
-            let expr = crate::expression::sql_order_key(expressions.projected_expr(&order.expr, input, replacements)?)?;
+            let expr = crate::expression::decimal_order_key(expressions.projected_expr(&order.expr, input, replacements)?)?;
             let descending = order.descending.unwrap_or(false);
             let name = format!("_ob{}", expressions.allocate_symbol()?);
             let field = expressions.internal_field(name, expr.data_type())?;
