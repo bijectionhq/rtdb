@@ -26,7 +26,7 @@ use rtdb_unit_store::unit_name::UnitName;
 #[derive(Clone)]
 pub struct Catalogs {
     pub store: Arc<UnitStore>,
-    pub head_extension: Option<&'static dyn HeadExtension>,
+    pub head_extension: &'static dyn HeadExtension,
     pub cache: Arc<PageCache>,
     /// The budget the transaction state's decisions charge.
     pub memory: Arc<rtdb_budget::memory::MemoryBudget>,
@@ -42,19 +42,19 @@ pub struct Catalogs {
 
 impl Catalogs {
     pub fn head_codec(&self) -> &'static dyn HeadExtension {
-        self.head_extension.unwrap_or(&crate::BaseHead)
+        self.head_extension
     }
 
     pub fn schemas(&self) -> Result<rtdb_history::admission::SchemaInventory> {
-        self.head_extension.map_or_else(|| Ok(host_inventory()), |extension| extension.inventory())
+        self.head_codec().inventory()
     }
 
     fn open_image(&self, catalog: &BoundedCatalog) -> Result<Option<DbHead>> {
-        catalog.head_image_with(self.head_extension, &self.schemas()?)
+        catalog.head_image_with(Some(self.head_codec()), &self.schemas()?)
     }
 
     pub fn checkpoint(&self, catalog: &BoundedCatalog, head: &DbHead) -> Result<BoundedCatalog> {
-        let Some(extension) = self.head_extension else { return catalog.with_head_image(head) };
+        let extension = self.head_codec();
         let inventory = extension.inventory()?;
         catalog.with_head_image_with(head, Some((extension, &inventory)))
     }
@@ -444,6 +444,23 @@ mod tests {
     }
 
     #[test]
+    fn catalog_io_uses_only_the_installed_head_codec() -> Result<()> {
+        let catalogs = catalogs();
+        let database = Uuid::from_u128(42);
+        let head = empty(database, &catalogs);
+        let base = catalogs.checkpoint(head.catalog(), &head.meta)?;
+        let mixed = head.catalog().with_head_image(&head.meta)?;
+        assert_eq!(base.top_digest()?, mixed.top_digest()?);
+
+        let placed = admit_placed_birth(&head.meta)?;
+        let kind = Kind::Unsupported(UnsupportedKind::BehindSchema);
+        assert!(catalogs.checkpoint(head.catalog(), &placed).err().unwrap().is(&kind));
+        let image = head.catalog().with_head_image(&placed)?;
+        assert!(catalogs.open_image(&image).err().unwrap().is(&kind));
+        Ok(())
+    }
+
+    #[test]
     fn never_placed_open_admits_the_pinned_schema_identities() {
         use rtdb_history::admission::AdmittedSchemas;
         use rtdb_value::ordered_hex::hex_bytes;
@@ -494,7 +511,7 @@ mod tests {
         let memory = MemoryBudget::new(64 << 20);
         Catalogs {
             batch_times: Arc::new(BatchTimes),
-            head_extension: None,
+            head_extension: &crate::BaseHead,
             monotonic: rtdb_effects::system::monotonic(),
             store: rtdb_unit_store::memory::writer(), cache: PageCache::new(memory.scope_with_limit(1 << 20)), memory,
             fold_meta_limits: HeadLimits::default(), lineage_keys: rtdb_keys::memory::lineage_keys(),

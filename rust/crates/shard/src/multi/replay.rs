@@ -327,7 +327,7 @@ mod tests {
     fn test_catalogs() -> Catalogs {
         let memory = MemoryBudget::new(1 << 24);
         Catalogs {
-            head_extension: None,
+            head_extension: &crate::PlacedHead,
             batch_times: Arc::new(BatchTimes),
             monotonic: rtdb_effects::system::monotonic(),
             store: rtdb_unit_store::memory::writer(),

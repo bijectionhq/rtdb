@@ -233,10 +233,7 @@ impl DatabaseOpener {
     }
 
     pub fn read_schemas(&self) -> Result<rtdb_history::admission::SchemaInventory> {
-        self.ports.head_extension.map_or_else(
-            || Ok(rtdb_fold_persisted::catalog::roots::host_inventory()),
-            |extension| extension.inventory(),
-        )
+        self.ports.head_extension.unwrap_or(&rtdb_fold_persisted::BaseHead).inventory()
     }
 
     pub fn incidents(&self) -> &Arc<dyn rtdb_observe::IncidentSink> {

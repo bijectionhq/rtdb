@@ -372,7 +372,7 @@ impl WriterCore {
             Arc::clone(options.token_key_service.service()), options.token_key_service.domain(), token_keys.clone(),
         ));
         let catalogs = Catalogs {
-            head_extension: options.head_extension,
+            head_extension: options.head_extension.unwrap_or(&rtdb_fold_persisted::BaseHead),
             batch_times: Arc::new(ForkBatchTimes),
             monotonic: Arc::clone(&options.monotonic),
             store: Arc::clone(&store), cache: Arc::clone(&options.page_cache), memory: Arc::clone(&options.memory),

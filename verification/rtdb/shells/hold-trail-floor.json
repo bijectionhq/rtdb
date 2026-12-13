@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/fold-persisted/src/catalog/roots.rs"
+      ],
+      "require": {
+        "production catalog checkpoint and opening use the installed head codec (seam decision 17 Q1)": "fn open_image\\(&self, catalog: &BoundedCatalog\\) -> Result<Option<DbHead>> \\{\\s*catalog\\.head_image_with\\(Some\\(self\\.head_codec\\(\\)\\), &self\\.schemas\\(\\)\\?\\)\\s*\\}[\\s\\S]*?pub fn checkpoint\\(&self, catalog: &BoundedCatalog, head: &DbHead\\) -> Result<BoundedCatalog> \\{\\s*let extension = self\\.head_codec\\(\\);\\s*let inventory = extension\\.inventory\\(\\)\\?;\\s*catalog\\.with_head_image_with\\(head, Some\\(\\(extension, &inventory\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/fold-persisted/src/history/shard_placement.rs"
       ],
       "require": {

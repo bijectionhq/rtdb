@@ -2440,6 +2440,8 @@ entity PendingOwnerHistoryHold {
 -- A refused or voided decision contributes no shares.
 -- A copied share consumes its holder's reaction custody.
 -- The DedicatedTurnEdit section owns reservation events under decision 16.1.
+-- Writer and follower catalog I/O use the installed head codec.
+-- The aligned codec refuses a checkpoint with authenticated placed families.
 -- The shard restore fold supplies the durable reservation lease bound to the base journal under the same authenticated marker that changes the placed incarnation.
 -- Home names the physical marker position when it folds or replays its own Restored record.
 

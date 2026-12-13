@@ -5990,3 +5990,8 @@ Rust regressions are written and remain unrun under resume item 31.
 ## Head register H10 restore hook
 
 - Run `cargo test --locked -p rtdb-shard --lib the_restore_hook_fences_to_the_lease_and_keeps_aligned_bytes`, `cargo test --locked -p rtdb-shard --lib a_restore_lapses_every_live_turn_and_refuses_each_earlier_ticket`, and the targeted replica-restore and restore-fence shell mutants.
+
+
+## Head register H10 runtime checkpoint codec
+
+- Run `cargo test --locked -p rtdb-fold-persisted --lib catalog_io_uses_only_the_installed_head_codec`, `cargo test --locked -p rtdb-shard --test placed_head`, and the targeted runtime checkpoint codec shell mutants.

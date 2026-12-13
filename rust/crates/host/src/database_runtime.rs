@@ -137,7 +137,7 @@ impl Installation {
     }
 
     pub(crate) fn schemas(&self) -> Result<SchemaInventory> {
-        self.heads.map_or_else(|| Ok(rtdb_fold_persisted::catalog::roots::host_inventory()), |head| head.inventory())
+        self.heads.unwrap_or(&rtdb_fold_persisted::BaseHead).inventory()
     }
 
     pub fn pool_ports(

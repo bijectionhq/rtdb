@@ -22599,6 +22599,14 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_catalog_io_requires_its_installed_head_codec(self):
+        law = "production catalog checkpoint and opening use the installed head codec (seam decision 17 Q1)"
+        for original, mutant in (
+            ("catalog.head_image_with(Some(self.head_codec()), &self.schemas()?)", "catalog.head_image()"),
+            ("catalog.with_head_image_with(head, Some((extension, &inventory)))", "catalog.with_head_image(head)"),
+        ):
+            self.check_rejected_replacements("hold-trail-floor", law, original, (mutant,))
+
     def test_checkpoint_counts_and_compares_the_complete_placed_sections(self):
         for law, original, mutant in (
             ("both checkpoint sections count toward the placed byte budget (seam decision 17 G10)",

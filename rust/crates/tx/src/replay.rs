@@ -176,7 +176,7 @@ pub struct Committed {
     pub transactions: TransactState,
     frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
     placed_replay: Option<&'static dyn PlacedReplay>,
-    head_extension: Option<&'static dyn rtdb_fold_persisted::HeadExtension>,
+    head_extension: &'static dyn rtdb_fold_persisted::HeadExtension,
     readable_schemas: SchemaInventory,
     prepared_census: Option<(Version, rtdb_fold_persisted::census::CensusFold)>,
     /// The buffers the reads a record derives its index entries from are prefetched through
@@ -246,9 +246,9 @@ impl PendingCut {
 /// A single-owner publication records its history readers, including the durable lane hold, at this root.
 fn root_reader_pin(
     head: &rtdb_fold_persisted::head::HeadState, root: &RootPublish,
-    codec: Option<&dyn rtdb_fold_persisted::HeadExtension>,
+    codec: &dyn rtdb_fold_persisted::HeadExtension,
 ) -> Option<Timestamp> {
-    let lease = codec.is_none_or(|codec| codec.carries_reader_lease(&head.meta)).then_some(root.reader_lease_floor);
+    let lease = codec.carries_reader_lease(&head.meta).then_some(root.reader_lease_floor);
     head.meta.oldest_pin().into_iter().chain(lease).min()
 }
 
@@ -290,7 +290,7 @@ impl Committed {
     fn checkpoint_image(
         &self, catalog: &rtdb_fold_persisted::catalog::BoundedCatalog, head: &DbHead,
     ) -> Result<rtdb_fold_persisted::catalog::BoundedCatalog> {
-        catalog.with_head_image_with(head, self.head_extension.map(|codec| (codec, &self.readable_schemas)))
+        catalog.with_head_image_with(head, Some((self.head_extension, &self.readable_schemas)))
     }
 
     /// Whether the head's catalog is still the newest root's, with that root's own publication folded.
@@ -394,7 +394,7 @@ impl Committed {
                 state.transactions.rebase(head.with_catalog(catalog))?;
                 state.require_depth(cold)?;
                 state.opened_before_publish = true;
-                if state.head_extension.is_some_and(|codec| codec.reads_multiplexed_home(state.transactions.head())) {
+                if state.head_extension.reads_multiplexed_home(state.transactions.head()) {
                     state.read_sharded();
                 }
                 Ok(state)
@@ -610,7 +610,7 @@ impl Committed {
         // Home's log of a database of shards reads with its versions from its headers, whatever shard count the node is
         // configured with: its root lists the other shards' roots, or it retains a record only shards write
         // (SHARD-v1 §8). A log of one stream reads as it always did.
-        if state.head_extension.is_some_and(|codec| codec.reads_multiplexed_home(state.transactions.head())) {
+        if state.head_extension.reads_multiplexed_home(state.transactions.head()) {
             state.read_sharded();
         }
         if state.transactions.head().meta.placed()
@@ -1098,7 +1098,7 @@ impl Committed {
             if fork.filter().map(|digest| digest.0) != self.expected_fork_filter_digest {
                 return Err(invalid("The genesis opens another filter than its birth root"));
             }
-            let inherited = meta.inherited_birth_admission(self.head_extension.unwrap_or(&rtdb_fold_persisted::BaseHead))?;
+            let inherited = meta.inherited_birth_admission(self.head_extension)?;
             if admission != inherited {
                 return Err(invalid("The genesis does not admit exactly its inherited lazy families"));
             }
@@ -1123,7 +1123,7 @@ impl Committed {
                 }
                 family if rtdb_fold_persisted::history::IndexHead::is_control(family) => {
                     if !self.rooted(frame_version) {
-                        let extension = self.head_extension.unwrap_or(&rtdb_fold_persisted::BaseHead);
+                        let extension = self.head_extension;
                         self.transactions.fold_control(|meta| meta.fold_control_with(section, frame_version.0, extension))?;
                     }
                 }
@@ -1181,7 +1181,7 @@ impl Committed {
                         // R79 §6: the incarnation is the marker's home log position, the one its header's control fields name.
                         let restored = self.transactions.head().restored(restore)?;
                         let restored = restored.with_restored_custody_edep(frame_version, &entry.sections)?;
-                        let extension = self.head_extension.unwrap_or(&rtdb_fold_persisted::BaseHead);
+                        let extension = self.head_extension;
                         let meta = extension.restored(restored.meta.as_ref().clone(), rtdb_fold_persisted::HeadRestore {
                             marker: frame_version, cap: position, cap_time: Timestamp(cap), home_position: Some(rtdb_value::coord::Lsn(lsn.0)),
                         });
@@ -1265,7 +1265,7 @@ impl Committed {
                         // from it reads.
                         let (mut image, window) = match (self.root_catalog.as_ref().filter(|_| republished), &cut) {
                             (Some(root), _) if self.names_newest_root()? => {
-                                let meta = root.head_image_with(self.head_extension, &self.readable_schemas)?
+                                let meta = root.head_image_with(Some(self.head_extension), &self.readable_schemas)?
                                     .ok_or_else(|| invalid("The re-published root records no head"))?;
                                 ((**root).clone(), meta.readable_window())
                             }
@@ -1417,8 +1417,7 @@ mod schema_admission_tests {
         use rtdb_value::{error::{Kind, UnsupportedKind}, schema::Schema};
 
         let database = Uuid::from_u128(42);
-        let mut catalogs = crate::follower::tests::test_catalogs();
-        catalogs.head_extension = Some(&rtdb_fold_persisted::BaseHead);
+        let catalogs = crate::follower::tests::test_catalogs();
         let head = rtdb_fold_persisted::catalog::roots::empty(database, &catalogs);
         let mut state = Committed::over(head, &catalogs, std::time::Duration::from_secs(60), Lsn(1), None).await.unwrap();
         let admission = SchemaAdmitted::from_single(PlacementSnapshot::NAME, PlacementSnapshot::ID);
