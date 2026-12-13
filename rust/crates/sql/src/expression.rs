@@ -1175,6 +1175,7 @@ impl ScalarName {
                 }
                 B::PeriodOverlaps => Ok(()),
                 B::Coalesce if count == 0 => Err(grammar_rejected("COALESCE with no arguments")),
+                B::CosineDistance if count != 2 => Err(error("COSINE_DISTANCE requires two arguments")),
                 B::Concat | B::Str | B::Least | B::Greatest if count == 0 => {
                     Err(error(format!("Function {name} arity mismatch: expected at least 1 argument")))
                 }

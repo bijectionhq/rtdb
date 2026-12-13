@@ -246,7 +246,7 @@ pub fn defs() -> Vec<FunctionDef> {
             id: ScalarId::CosineDistance,
             names: Nameable::named("cosine_distance"),
             body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::List, TypePattern::List]),
+                params: Params::fixed([TypePattern::Any, TypePattern::Any]),
                 result: f64_nullable(),
                 kernel: Kernel::Elementwise(eval_cosine_distance),
                 volatility: Volatility::Immutable,
