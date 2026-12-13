@@ -51,7 +51,8 @@
         "rust/crates/cell/src/head_evidence.rs",
         "rust/crates/cell/src/head_access.rs",
         "rust/crates/database/src/feeds/adapter_read.rs",
-        "rust/crates/writer/src/pipeline/plane.rs"
+        "rust/crates/writer/src/pipeline/plane.rs",
+        "rust/crates/writer/src/runtime/loss.rs"
       ],
       "forbid": {
         "base carriers hold a cut certificate or roster only as the opaque PlacedEvidence (seam revision R)": "certificate::(?:Certificate|AckRoster)\\b"
