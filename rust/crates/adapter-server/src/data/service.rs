@@ -1014,7 +1014,7 @@ impl DataService {
                     Some(proto::read_reply::Outcome::Refusal(refusal)) => {
                         observe_wire_edep(&report, refusal.edep_evidence.as_ref(), None)?;
                         for owner in &refusal.registry_owners {
-                            let version = edep::admit(owner.edep_evidence.as_ref(), Some(edep::Opening::CriticalPlaced)
+                            let version = edep::admit(owner.edep_evidence.as_ref(), Some(edep::Opening::CriticalPlaced))
                                 .map_err(member_edep_status)?.map(|(_, version)| version);
                             report.observe_registry_cover(owner.owner, version).map_err(member_edep_status)?;
                         }
