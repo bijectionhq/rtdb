@@ -64,7 +64,8 @@ No prover runs until the final pass: a written task names its checker command in
 - claimed: codex-rtdb 2026-12-04T17:00:00+01:00
 - proof: the FoldMeta models now cover the surviving sub-folds, and the parked terminal path still binds its position and time check and the pure successor decision before ordering with its recovered seal.
 - Current lifecycle bindings: the registrations in `verification/rtdb/shells/` bind the terminal, seat-roll, custody, erasure and replay decisions to their current cell, writer, erasure and log owners.
-  Active Verus inputs are listed in `verification/rtdb/inventory.tsv` and mounted through `verification/verus/*/area.json`.
+  The live shell registrations and active Verus inputs are listed in `verification/rtdb/inventory.tsv`.
+  Verus mounts its inputs through `verification/verus/*/area.json`.
 - Current fold bindings: `Head::fold_frame`, `Head::fold_control` and `Head::witnessed` own step application and witnessed pin expiry.
   `Head::snapshots` carries the sub-folds in protobuf register sections.
   Show that each applied effect changes exactly the sub-folds it owns, a refusal leaves the whole value unchanged, and fork and restore preserve or reset each surviving sub-fold under their own cuts.

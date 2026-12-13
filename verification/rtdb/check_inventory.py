@@ -1,4 +1,4 @@
-"""Check that each designated model and each Verus input has an inventory entry."""
+"""Check inventory coverage for designated models, Verus inputs and shell registrations."""
 
 import argparse
 import csv
@@ -15,6 +15,9 @@ MODEL_ROOTS = (
         "smt", "verus", "future",
     )),
     *(f"dev/{tool}" for tool in ("lean", "tla")),
+    "verification/rtdb/shells/",
+    "verification/rtdb/dependencies/",
+    "verification/rtdb/selftest-stale.allow",
     "verification/rtdb/RTDB/Cell/Membership.lean",
     "verification/rtdb/RTDB/Recovery/Cursor.lean",
     "verification/rtdb/RTDB/System/Compose/ByteRange.lean",
@@ -82,7 +85,7 @@ def main():
         errors.extend(f"missing active input: {path} (area {area})" for path, area in sorted(active - actual))
         if errors:
             raise ValueError("\n".join(errors))
-        print(f"{len(active)} model and Verus input rows covered")
+        print(f"{len(active)} model, Verus and shell input rows covered")
         return 0
     except ERRORS as error:
         print(error, file=sys.stderr)
