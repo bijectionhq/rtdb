@@ -8,7 +8,8 @@ use crate::XactOpening;
 use logkeeper_contract::Lsn;
 use rtdb_history::certificate::{Invalid, SealedFrame};
 use rtdb_history::frame_facts::{AlignedFacts, FenceTime, FrameClock, FrameFacts, LineKind, LinePosition, RestoreCommitment, VerifiedOpening};
-use rtdb_history::frame_header::{ControlCommitment, ControlKind, FrameStream, xact_control_digest};
+use rtdb_history::frame_header::{ControlCommitment, ControlKind, FrameHeader, FrameStream, xact_control_digest};
+use rtdb_history::lineage::{Birth, ForkOrigin, LossStart};
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 
 mod codec;
@@ -64,6 +65,16 @@ impl FrameFacts for PlacedFrameFacts {
             PlacedTime::Pending(time) => FenceTime::Pending(time.0),
             PlacedTime::Terminal(original) => FenceTime::Terminal { original: placed.coordinates.own_lsn(original)? },
         })
+    }
+
+    fn succession_first(&self, frame: &VerifiedOpening) -> Result<Option<Version>> {
+        let FrameHeader::Genesis { birth: Birth::Forked(fork), coordinates, .. } = &frame.opening().header else {
+            return Ok(None);
+        };
+        if !matches!(fork.origin(), ForkOrigin::SucceedsLoss { start: LossStart::At(_), .. }) {
+            return Ok(None);
+        }
+        Ok(coordinates.version(frame.at()).ok().filter(|first| first.0 > frame.at().0))
     }
 }
 
@@ -200,6 +211,10 @@ mod tests {
     }
 
     fn seal_frame(at: u64, header: impl FnOnce(logkeeper_contract::SegmentId) -> PlacedFrameHeader) -> SealedFrame {
+        seal_opening(at, |segment| FrameHeader::decode(&header(segment).encode().unwrap()).unwrap())
+    }
+
+    fn seal_opening(at: u64, header: impl FnOnce(logkeeper_contract::SegmentId) -> FrameHeader) -> SealedFrame {
         let signer = Signer::from_seed(&[1; 32]);
         let genesis = SegmentGenesis {
             format: LOG_FORMAT,
@@ -215,13 +230,43 @@ mod tests {
             nonce: 1,
             last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS), time_floor: 0,
         };
-        let opening = FrameOpening { header: FrameHeader::decode(&header(genesis.id()).encode().unwrap()).unwrap(), record_leaf: [at as u8; 32] };
+        let opening = FrameOpening { header: header(genesis.id()), record_leaf: [at as u8; 32] };
         let commit = opening.commitment().unwrap();
         let root = plain_root(Lsn(at), [commit].into_iter()).unwrap();
         let chain = chain_base(genesis.id());
         let seal = BatchSeal::sign_batch(&signer, genesis.id(), Lsn(at), Lsn(at - 1), chain, chain, root, Lsn(at));
         let path = PlainBatch { seal, commits: vec![commit] }.path(Lsn(at)).unwrap();
         SealedFrame { genesis, seal, opening, path }
+    }
+
+    #[test]
+    fn only_a_signed_loss_successor_cut_above_its_log_position_names_a_first_version() -> Result<()> {
+        use rtdb_history::lineage::{ForkPoint, ForkedBirth};
+        use rtdb_value::coord::{Cut, DatabaseId, TimedCut, WriterEpoch};
+
+        let child = DatabaseId(1_u128.to_be_bytes());
+        let lost = DatabaseId([3; 16]);
+        let point = ForkPoint { cut: TimedCut { basis: Cut::new(lost.0, 30), system_time: Timestamp(300) }, filter: None };
+        let successor = |start| Birth::Forked(ForkedBirth::new(child, ForkOrigin::SucceedsLoss { lost, start }).unwrap());
+        let fork = Birth::Forked(ForkedBirth::new(child, ForkOrigin::Branch { from: point }).unwrap());
+        let base = Lsn(1);
+        let placed = FrameCoordinates::aligned_at(base, Version(51))?;
+        for (birth, coordinates, first) in [
+            (successor(LossStart::At(point)), placed, Some(Version(51))),
+            (successor(LossStart::At(point)), FrameCoordinates::default(), None),
+            (successor(LossStart::Empty), placed, None),
+            (fork, placed, None),
+            (Birth::Created { database: child, writer_epoch: WriterEpoch(1) }, placed, None),
+        ] {
+            let frame = seal_opening(base.0, |segment| FrameHeader::Genesis { segment, birth, coordinates, digest: [3; 32] });
+            let opening = frame.verified_opening().unwrap();
+            assert_eq!(PlacedFrameFacts.succession_first(&opening)?, first);
+            assert_eq!(AlignedFacts.succession_first(&opening)?, None);
+        }
+        let continuing = sealed(4, 9, PlacedTime::Untimed).verified_opening().unwrap();
+        assert_eq!(PlacedFrameFacts.succession_first(&continuing)?, None);
+        assert_eq!(AlignedFacts.succession_first(&continuing).unwrap_err().code, rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED);
+        Ok(())
     }
 
     #[test]

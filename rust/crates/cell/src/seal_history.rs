@@ -170,19 +170,18 @@ impl SealHistory {
 
     /// What `version`, a restore's predecessor, names (SHARD-v2 R60 RV2, engine audit A9): the signed opening of the `Restored` the
     /// retained restore index resolves it to, at its own home LSN, or, where none is indexed, the database's signed birth when that
-    /// birth is a loss successor's whose first version `version` is ([`FrameHeader::succession_first`]). Anything else is unsealable.
-    ///
-    /// [`FrameHeader::succession_first`]: rtdb_history::frame_header::FrameHeader::succession_first
+    /// birth is a loss successor whose signed first version is `version`. Anything else is unsealable.
     pub(crate) async fn predecessor(&self, log: &DatabaseLog, version: Version) -> Result<Predecessor, HistoryError> {
         if let Some(restore) = rtdb_unit_store::receipt_seals::restore_marker(self.store.as_ref(), &self.domain, &log.db, version, log.facts()).await? {
             return Ok(Predecessor::Restored(restore));
         }
-        match self.kept_any_birth(log).await? {
-            Some(birth) if birth.frame.opening.header.succession_first(birth.witness.genesis.base) == Some(version) => {
-                Ok(Predecessor::Succession(birth))
+        if let Some(birth) = self.kept_any_birth(log).await? {
+            let opening = birth.frame.verify(&birth.witness, birth.witness.genesis.base)?;
+            if log.facts().succession_first(&opening)? == Some(version) {
+                return Ok(Predecessor::Succession(birth));
             }
-            _ => Err(HistoryError::Unsealable),
         }
+        Err(HistoryError::Unsealable)
     }
 
     async fn read_page(

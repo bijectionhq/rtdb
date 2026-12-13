@@ -7958,17 +7958,17 @@ class ShellTests(unittest.TestCase):
         verifier = 'a successor-birth end is authenticated and its F′ is the link the chain expects (SHARD-v2 R60 RV2)'
         birth = 'a successor birth is the Exact birth batch of this database whose frame places F′ above its log position (SHARD-v2 R60 RV2)'
         for shell, law, original, replacement in (
-            ("restore-scales", header, "coordinates.version(base).ok().filter(|first| first.0 > base.0)", "coordinates.version(base).ok()"),
-            ("restore-scales", header, "crate::lineage::ForkOrigin::SucceedsLoss { start: crate::lineage::LossStart::At(_), .. }",
-             "crate::lineage::ForkOrigin::SucceedsLoss { .. } | crate::lineage::ForkOrigin::Branch { .. }"),
-            ("restore-scales", producer, "Some(birth) if birth.frame.opening.header.succession_first(birth.witness.genesis.base) == Some(version) => {",
-             "Some(birth) => {"),
+            ("restore-scales", header, "coordinates.version(frame.at()).ok().filter(|first| first.0 > frame.at().0)", "coordinates.version(frame.at()).ok()"),
+            ("restore-scales", header, "ForkOrigin::SucceedsLoss { start: LossStart::At(_), .. }",
+             "ForkOrigin::SucceedsLoss { .. } | ForkOrigin::Branch { .. }"),
+            ("restore-scales", producer, "if log.facts().succession_first(&opening)? == Some(version) {",
+             "if log.facts().succession_first(&opening)?.is_some() {"),
             ("restore-scales", floors, "crate::seal_history::Predecessor::Succession(_) => None,",
              "crate::seal_history::Predecessor::Succession(birth) => Some(birth.witness.genesis.base),"),
             ("restore-chain", verifier, "if expected != ExpectedLink::Marker(first) {", "if false {"),
             ("restore-chain", birth, " || birth.child().0.as_slice() != database_id {", " {"),
-            ("restore-chain", birth, "header.opening().header.succession_first(genesis.base).map(|first| first.0).ok_or(SealRefused::Discontinuous)",
-             "header.coordinates().version(genesis.base).map(|first| first.0).map_err(|_| SealRefused::Discontinuous)"),
+            ("restore-chain", birth, "facts.succession_first(&header).map_err(|error| frame_fact_error(error, SealRefused::Discontinuous))?",
+             "header.opening().header.coordinates().and_then(|coordinates| coordinates.version(genesis.base)).map(Some).map_err(|error| frame_fact_error(error, SealRefused::Discontinuous))?"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -20957,6 +20957,9 @@ class ShellTests(unittest.TestCase):
              "fn line(&self, frame: &VerifiedOpening) -> Result<LinePosition>;",
              ("fn line(&self, frame: &VerifiedOpening, roster: &Roster) -> Result<LinePosition>;",
               "fn line(&self, frame: &VerifiedOpening, next: &VerifiedOpening) -> Result<LinePosition>;")),
+            ("frame-facts", "each fact takes exactly one verified opening",
+             "fn succession_first(&self, frame: &VerifiedOpening) -> Result<Option<Version>>;",
+             ("fn succession_first(&self, frame: &FrameOpening) -> Result<Option<Version>>;",)),
             ("frame-facts", "owner streams participate in takeover time and only Control skips",
              "if placed.coordinates.stream == FrameStream::Control {",
              ("if placed.coordinates.stream != FrameStream::Home {",

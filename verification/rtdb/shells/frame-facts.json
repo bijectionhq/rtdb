@@ -13,7 +13,7 @@
         "rust/crates/history/src/frame_facts.rs"
       ],
       "require": {
-        "every aligned projection refuses uninstalled critical frames typed": "impl FrameFacts for AlignedFacts \\{[\\s\\S]*?fn line\\([^}]+?require_aligned\\(header\\)\\?;[\\s\\S]*?fn clock\\([^}]+?require_aligned\\(header\\)\\?;[\\s\\S]*?fn restore_commitment\\([^}]+?require_aligned\\(header\\)\\?;[\\s\\S]*?fn fence_time\\([^}]+?require_aligned\\(header\\)\\?;[\\s\\S]*?if header\\.requires_extension\\(\\) \\{\\s+return Err\\(Anomaly::from_code\\(crate::errors::FRAME_EXTENSION_UNSUPPORTED,"
+        "every aligned projection refuses uninstalled critical frames typed": "impl FrameFacts for AlignedFacts \\{[\\s\\S]*?fn line\\([^}]+?require_aligned\\(header\\)\\?;[\\s\\S]*?fn clock\\([^}]+?require_aligned\\(header\\)\\?;[\\s\\S]*?fn restore_commitment\\([^}]+?require_aligned\\(header\\)\\?;[\\s\\S]*?fn fence_time\\([^}]+?require_aligned\\(header\\)\\?;[\\s\\S]*?fn succession_first\\([^}]+?require_aligned\\(&frame\\.opening\\(\\)\\.header\\)\\?;[\\s\\S]*?if header\\.requires_extension\\(\\) \\{\\s+return Err\\(Anomaly::from_code\\(crate::errors::FRAME_EXTENSION_UNSUPPORTED,"
       }
     },
     {
@@ -29,7 +29,7 @@
         "rust/crates/history/src/frame_facts.rs"
       ],
       "require": {
-        "each fact takes exactly one verified opening": "pub trait FrameFacts: Send \\+ Sync \\{\\s+fn line\\(&self, frame: &VerifiedOpening\\) -> Result<LinePosition>;\\s+fn clock\\(&self, frame: &VerifiedOpening\\) -> Result<FrameClock>;\\s+fn restore_commitment\\(&self, frame: &VerifiedOpening\\) -> Result<Option<RestoreCommitment>>;\\s+fn fence_time\\(&self, frame: &VerifiedOpening\\) -> Result<FenceTime>;\\s+\\}"
+        "each fact takes exactly one verified opening": "pub trait FrameFacts: Send \\+ Sync \\{\\s+fn line\\(&self, frame: &VerifiedOpening\\) -> Result<LinePosition>;\\s+fn clock\\(&self, frame: &VerifiedOpening\\) -> Result<FrameClock>;\\s+fn restore_commitment\\(&self, frame: &VerifiedOpening\\) -> Result<Option<RestoreCommitment>>;\\s+fn fence_time\\(&self, frame: &VerifiedOpening\\) -> Result<FenceTime>;\\s+///[^\\n]*\\s+fn succession_first\\(&self, frame: &VerifiedOpening\\) -> Result<Option<Version>>;\\s+\\}"
       }
     },
     {

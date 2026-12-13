@@ -6059,6 +6059,11 @@ Rust regressions are written and remain unrun under resume item 31.
 - Run `cargo test --locked -p rtdb-shard --lib root_listing_replay_keeps_the_home_image_and_adopts_only_the_published_owner`.
 - Run `cargo test --locked -p rtdb-shard --lib shards_flush_into_their_own_catalogs_and_home_publishes_the_root_of_roots_a_replay_opens` and the installed replay handover checks.
 
+## Seam R C1 signed successor fact
+
+- Run `cargo test --locked -p rtdb-shard-proof --lib only_a_signed_loss_successor_cut_above_its_log_position_names_a_first_version`.
+- Run `cargo test --locked -p rtdb-adapter-server --lib a_loss_successor_restore_chain_ends_at_its_signed_birth_at_its_first_version` and the hosted restore-chain regressions.
+
 ## S2 parked Move floor evidence
 
 - Run the hosted parked Move floor-evidence and sealed-history reader regressions and the pool Move ownership and floor mutants.

@@ -68,6 +68,8 @@ pub trait FrameFacts: Send + Sync {
     fn clock(&self, frame: &VerifiedOpening) -> Result<FrameClock>;
     fn restore_commitment(&self, frame: &VerifiedOpening) -> Result<Option<RestoreCommitment>>;
     fn fence_time(&self, frame: &VerifiedOpening) -> Result<FenceTime>;
+    /// The first independent version named by a signed loss successor birth.
+    fn succession_first(&self, frame: &VerifiedOpening) -> Result<Option<Version>>;
 }
 
 pub struct AlignedFacts;
@@ -100,6 +102,11 @@ impl FrameFacts for AlignedFacts {
             FrameHeader::Continuing(ContinuingHeader { time: ContinuingTime::Committed(time), .. }) => FenceTime::Batch(time.0),
             _ => FenceTime::Skip,
         })
+    }
+
+    fn succession_first(&self, frame: &VerifiedOpening) -> Result<Option<Version>> {
+        require_aligned(&frame.opening().header)?;
+        Ok(None)
     }
 }
 

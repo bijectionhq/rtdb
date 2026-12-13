@@ -298,11 +298,10 @@ pub fn verify_fork_birth_with_genesis(
 
 /// `F′`, the first version of the own line of the loss successor `database_id` (SHARD-v2 R60 RV2, A6), as its signed `SucceedsLoss`
 /// birth places it: the Exact birth batch at the genesis base, its frame opened against the seal, the birth naming the database, and
-/// the frame's coordinates placing it above its log position ([`FrameHeader::succession_first`]). A restore chain whose oldest
+/// the frame's coordinates placing it above its log position. A restore chain whose oldest
 /// entry names `F′` as its predecessor ends at this birth, since no `Restored` frame holds `F′`.
 ///
-/// [`FrameHeader::succession_first`]: rtdb_history::frame_header::FrameHeader::succession_first
-pub fn verify_succession_birth(database_id: &[u8], evidence: &proto::ForkBirthEvidence) -> Result<u64, SealRefused> {
+pub fn verify_succession_birth(database_id: &[u8], evidence: &proto::ForkBirthEvidence, facts: &dyn FrameFacts) -> Result<u64, SealRefused> {
     let sealed = evidence.sealed.as_ref().ok_or(SealRefused::Malformed)?;
     let frame = evidence.frame.as_ref().ok_or(SealRefused::Malformed)?;
     let (genesis, batch) = decode(sealed, None)?;
@@ -315,7 +314,8 @@ pub fn verify_succession_birth(database_id: &[u8], evidence: &proto::ForkBirthEv
     if birth.child().0 != genesis.db.db.0.to_be_bytes() || birth.child().0.as_slice() != database_id {
         return Err(SealRefused::Discontinuous);
     }
-    header.opening().header.succession_first(genesis.base).map(|first| first.0).ok_or(SealRefused::Discontinuous)
+    facts.succession_first(&header).map_err(|error| frame_fact_error(error, SealRefused::Discontinuous))?
+        .map(|first| first.0).ok_or(SealRefused::Discontinuous)
 }
 
 pub fn verify_birth(
@@ -570,7 +570,7 @@ fn verify_restore_chain_page_with(
             VerifiedChainEnd::Birth
         }
         End::Succession(birth) => {
-            let first = verify_succession_birth(database_id, birth)?;
+            let first = verify_succession_birth(database_id, birth, facts)?;
             if expected != ExpectedLink::Marker(first) {
                 return Err(SealRefused::Discontinuous);
             }

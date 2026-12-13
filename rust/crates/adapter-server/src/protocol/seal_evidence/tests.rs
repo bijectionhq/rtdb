@@ -384,6 +384,10 @@ fn a_loss_successor_restore_chain_ends_at_its_signed_birth_at_its_first_version(
     let entry = sealed_restore_entry(&writer, &seg, fields, [0xc3; 32]);
     let page = |end| proto::RestoreChainPage { entries: vec![entry.clone()], end: Some(end) };
     let succession = succession_birth_evidence(db_id, 4);
+    assert_eq!(
+        verify_succession_birth(&db_id, &succession, &rtdb_history::frame_facts::AlignedFacts),
+        Err(SealRefused::Discontinuous),
+    );
 
     assert_eq!(
         verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields)), &page(End::Succession(succession.clone())), Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts),

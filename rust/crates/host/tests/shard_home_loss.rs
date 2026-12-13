@@ -125,7 +125,8 @@ async fn a_restore_of_the_loss_successor_names_the_first_version_its_signed_birt
     let successor_log = cell.logs().observer(SUCCESSOR);
     let observed = successor_log.observe_head().await.unwrap();
     let birth = observed.fork_birth(&successor_log.db).unwrap().expect("D′ carries its signed birth");
-    let first = birth.frame.opening.header.succession_first(birth.witness.genesis.base).expect("D′'s birth places its line at F′");
+    let opening = birth.frame.verify(&birth.witness, birth.witness.genesis.base).unwrap();
+    let first = successor_log.facts().succession_first(&opening).unwrap().expect("D′'s birth places its line at F′");
     let restore = observed.last_restore(&successor_log.db).unwrap().expect("D′'s restore publishes its marker");
     assert_eq!(restore.previous_marker(), Some(first), "D′'s first restore names F′, which its signed birth authenticates");
     assert!(restore.marker_version() > first);
