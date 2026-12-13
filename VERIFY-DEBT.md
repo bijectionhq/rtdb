@@ -5934,7 +5934,8 @@ Rust regressions are written and remain unrun under resume item 31.
 - `refactor(control): retire the P9 operator command` (escrow-delete). Run `cargo test --locked -p rtdb-cell retired_operator_requests_do_not_decode` and `cargo test --locked -p rtdb-host control_operator_repeats_a_terminal_principal_revocation_receipt`. Rust unrun in the implementation lane.
 
 - K11 passive family-head protocol.
-  Run `cargo test --locked -p rtdb-keys family_head::tests` and the targeted `ShellTests.test_family_head_mutants` static controls in the owner phase.
+  Run `cargo test --locked -p rtdb-keys family_head::tests` in the owner phase.
+  Run `(cd verification/rtdb && python3 -B -m unittest shell_gate.ShellTests.test_family_head_mutants)` for the targeted static controls.
   Pair the final family transitions with the E2 witness and media adapters before testing quorum loss, durable preparation custody and the activation epoch.
 
 ## Record-family review installed record facts
@@ -5942,7 +5943,9 @@ Rust regressions are written and remain unrun under resume item 31.
 - Run `cargo test --locked -p rtdb-shard --lib home_appends_only_its_own_stream_to_its_seated_log_and_refuses_another_shard_s_batch`, `cargo test --locked -p rtdb-shard --lib write::agreement`, `cargo test --locked -p rtdb-tx --lib framing_a_critical_extension_preserves_its_bytes_and_base_decode_refuses_it`, and `cargo test --locked -p rtdb-host --features shard --test placed_typed commit_relative_deadlines_share_the_cross_owner_grant`.
 - `refactor(expiry): retire linked escrow deadline work` (escrow-delete). Run `cargo test --locked -p rtdb-fold-persisted retired_charge_metadata_does_not_decode_as_an_ordinary_expiry`, `cargo test --locked -p rtdb-fold-persisted automatic_expiry_pages_only_fired_deadlines_and_reopens_the_unconsumed_prefix`, and `cargo test --locked -p rtdb-shard a_split_carries_the_moved_cells_automatic_expiries_to_the_receiver_and_the_giver_releases_them_once`. Rust unrun in the implementation lane.
 - K11 file-content walk extraction.
-  Run `cargo test --locked -p rtdb-writer --test erasure_suite the_audit_finds_erased_data_after_its_routing_metadata_is_punctured`, `cargo test --locked -p rtdb-writer --test erasure_suite an_erase_patches_only_the_pages_it_reached_and_every_other_page_is_byte_identical` and the targeted `ShellTests.test_closed_content_reader_mutants` controls.
+  Run `cargo test --locked -p rtdb-writer --test erasure_suite the_audit_finds_erased_data_after_its_routing_metadata_is_punctured` and `cargo test --locked -p rtdb-writer --test erasure_suite an_erase_patches_only_the_pages_it_reached_and_every_other_page_is_byte_identical`.
+  Run `(cd verification/rtdb && python3 -B -m unittest shell_gate.ShellTests.test_closed_content_reader_mutants)` for the targeted controls.
+
 ## Head register receipt anchor
 
 - Run `cargo test --locked -p rtdb-shard --lib a_receipt_decided_before_the_first_place_retries_at_its_recorded_anchor`, `cargo test --locked -p rtdb-shard --lib a_database_of_two_shards_answers_an_exact_submit_with_the_seal_of_its_own_append`, `cargo test --locked -p rtdb-tx --lib a_stored_receipt_survives_its_row_encoding`, and the anchored receipt lookup shell mutants.
