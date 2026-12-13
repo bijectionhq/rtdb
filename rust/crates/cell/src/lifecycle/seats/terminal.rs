@@ -1,6 +1,7 @@
 //! Terminal successor and split child verification on [`Seats`] before sealing `End{Terminal}` or `End{Split}`.
 
 use logkeeper_contract::{Head, Lsn, Refusal};
+use rtdb_fold_persisted::durable_roots::ColdRoot;
 use rtdb_log::log_error;
 use rtdb_log::scoped_head::{HeadObservation, RecordedCut};
 use rtdb_value::coord::Version;
@@ -47,12 +48,19 @@ impl Seats {
             .ok_or_else(|| head_moved(db, "the terminal seal's recorded cut changed"))?;
         let log = self.log(db);
         let scoped = log.scoped_heads.is_some();
+        let cold = self.checked_restore_root(db, &observed.head.value).await?;
         let reader = self.databases.opener().recorded_reader_at_head(log, observed.head).await?;
-        let folded = reader.applied_head().await?;
-        let lsn = rtdb_value::coord::Lsn(requested_lsn.0);
-        let version = folded.meta.inherited_birth_version()
-            .filter(|_| folded.meta.birth_root_lsn() == Some(lsn))
-            .unwrap_or_else(|| folded.cut().basis.version());
+        let version = if let Some(ColdRoot::Root(root)) = cold {
+            // A published root can follow the last data batch. Direct forks
+            // record the root's authenticated frontier in their lineage.
+            root.root_publish.frontier
+        } else {
+            let folded = reader.applied_head().await?;
+            let lsn = rtdb_value::coord::Lsn(requested_lsn.0);
+            folded.meta.inherited_birth_version()
+                .filter(|_| folded.meta.birth_root_lsn() == Some(lsn))
+                .unwrap_or_else(|| folded.cut().basis.version())
+        };
         let recorded = if scoped {
             recorded_cut.time_micros
         } else {
