@@ -15,7 +15,7 @@ Callers reserve those bounds before decoding and retain their guards until the d
 RTDB's own trie schema is `proto/trie.proto` (package `rtdb.format.trie`: the persisted hash trie, trie metadata, run index, published object identity and derived-artefact record) and `proto/cols.proto` (package `rtdb.format.cols`: column types).
 Both are proto2 with explicit field presence and packed repeated scalars.
 A table's publication record and each trie's catalog entry are the catalog fold's schema, `rtdb-fold-persisted`'s `proto/publication.proto`.
-RTDB reads and writes no XTDB source or replica log, so no XTDB log envelope, log header or replica schema is compiled.
+RTDB log entries use the sectioned frame format described in link:../../../spec/log.allium[the log specification].
 The build script maps the remaining edition-2023 schema's (`xtdb/proto/basis.proto`, deferred with pass J) explicit field presence to prost's proto2 descriptor model, keeping packed repeated scalars.
 Neither protobuf generation nor compilation has run during Phase 1.
 
@@ -39,7 +39,7 @@ Ingress derives those annotations from the real IPC decimal metadata and rejects
 Egress removes the annotations and writes the true signed 32-bit parameters in the IPC schema and file footer.
 Nonpositive precision and scale greater than precision remain representable metadata; ordinary column writes validate coefficients against the declared precision and physical width.
 Typed event and metadata copies preserve existing coefficients with exact decimal parameters, including coefficients larger than their declared precision.
-Owned event batches build one document column at a time under the same admission contract as source transaction batches.
+Owned event batches build one document column at a time under the same admission contract as transaction argument batches.
 Captured event schemas reject values outside their declared type legs.
 `tests/ipc_decimal_metadata.rs` changes nested FlatBuffer metadata directly and retains those accepted and rejected boundaries as unexecuted regression source.
 `tests/decimal_scales.rs` covers all physical widths, nested fields, independent union scales, empty/null zero-precision pages, protobuf column metadata and incremental sinks.

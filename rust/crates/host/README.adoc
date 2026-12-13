@@ -57,30 +57,9 @@ Pgwire TLS reads PEM only: `server.ssl.certificate` names the certificate chain,
 The loaded identity retains a memory charge with the TLS certificate resolver until every listener releases it.
 The server reads no Java keystore: `server.ssl.keyStore` or `server.ssl.keyStorePassword` is refused `rtdb.server/java-keystore`, and an operator converts a JKS or PKCS#12 store to PEM offline.
 
-== Installed local startup
-
-`rtdb initialize-standalone --state STAGE --name NAME --id UUID` installs one Default Local database in an empty private staging directory.
-Supply the original database name and a canonical nonzero UUID chosen by the caller.
-Publish the staging directory as the installation authority only after the command succeeds.
-Standalone writes synchronous transaction outcomes to `log/REPLICA_LOG` and holds pending requests in memory.
-Standalone rejects `COMMIT ASYNC` before queuing the request.
-The installation authority uses native format 2.
-Standalone can build a checkpoint from a sealed applied block while writing into the next block.
-The write path waits at memory or log capacity limits and at operations that require a quiescent checkpoint.
-Keep the whole authority together, including `native-authority.json`, `log/REPLICA_LOG` and `objects/`.
-Standalone holds its token and checkpoint generations in a volatile key service, so a later `rtdb standalone` cannot open the witnesses `initialize-standalone` recorded.
-
-`rtdb standalone --state AUTHORITY --name NAME --id UUID --certificate PEM --private-key PEM --password-file FILE --ready-file FILE --parent-stdin` reopens that authority and serves PostgreSQL and native Flight on distinct ephemeral IPv4 loopback ports.
-Supply a certificate valid for `127.0.0.1`, its matching PEM key, and a private file containing a 64-digit hexadecimal password for `xtdb`.
-Select the installed name in the PostgreSQL startup packet and the Flight database header.
-The launcher atomically publishes a private protocol 3 receipt containing `database`, `installation`, `host`, `port` and `native_flight_port` after the exact writer has applied the retained startup positions.
-`rtdb --build-info` advertises the same version as `standalone_protocol`.
-The launcher requires `--parent-stdin` and drains on EOF or a termination signal.
-Both installed-local commands use `--memory-limit` or `RTDB_MEMORY_LIMIT_BYTES` for their allocation ceiling.
-When neither is set, they use the same memory default as `rtdb node`.
-
 == Node configuration
 
+Run the process declared by the deployment configuration with `rtdb run --config FILE`.
 The node applies indexing enablement, skipped transaction IDs, trie limits, flush policy, compactor options, GC options and database membership from its startup settings.
 `--memory-limit` or `RTDB_MEMORY_LIMIT_BYTES` controls the allocation ceiling shared by the cache and execution regions.
 Without either, it is half the memory the process may use: physical memory, lowered to the tightest `memory.max` (cgroup v2) or `memory.limit_in_bytes` (cgroup v1) on the process's own cgroup, as `/proc/self/cgroup` names it, or on any ancestor.
@@ -94,7 +73,7 @@ The default is 100,000, and zero or negative values disable filters for nonempty
 A value that is not a signed 64-bit integer keeps the default, as XTDB's `parse-long` does.
 YAML, EDN, and packaged server startup use the same captured environment value.
 A PostgreSQL session whose client names no zone starts in the node's declared `defaultTz` (defaulting to `UTC`); host `TZ` and `/etc/localtime` are never read.
-Multi application logs build automatic checkpoints off the commit path and store the transaction state in CBOR.
+The writer publishes catalog checkpoints off the commit path against the ordered database log.
 Token keys and checkpoint generations live in the `domainStorage` key service: a node with a `domainStorage` section opens its `BucketKeyService` at startup.
 Without `domainStorage`, only an in-memory database issues tokens, under a volatile key service.
 `domainStorage` also states the physical-erasure regime, a legal-regime choice an operator makes per deployment (ISO-8601 durations):
@@ -102,7 +81,6 @@ Without `domainStorage`, only an in-memory database issues tokens, under a volat
 `eraseRewriteBound` (`P28D`), `eraseWindow` (`P1D`), `eraseInflight` (`PT1H`) and `eraseRewriteThroughput` (bytes per second, 64 MiB/s) are validated together with it and must fit inside it.
 The bound in force at an erase's commit is stamped into its receipt and ledger entry; changing the setting later never moves a promised deadline.
 `RTDB_APPLE_SYNC` selects the durable-write policy on Apple platforms for every `rtdb` command: absent, empty or `full` keeps `F_FULLFSYNC`, `fsync` selects plain `fsync`, and any other value fails startup.
-Paired local logs hold exclusive writer locks and keep the claimed term through idle periods.
 The `database-execution` allocator metric reports reservations charged to each database's execution scope under the shared node ceiling.
 After preparing replay for a database, the benchmark build logs that scope's reserved bytes and the node's execution total.
 The build and append traces share the upload timer's origin for producer dispatch, root lookup, publication admission, the end of publication, and the handoffs into and out of the durable append.
@@ -133,20 +111,11 @@ This property transport does not expose disabled vector null checks; the physica
 Transport and cryptographic libraries have allocations outside those explicit regions, and whole-process peak allocation qualification is pending.
 
 The server constructs the shared disk cache from an explicit byte capacity or a ratio of filesystem capacity and registers its pinned, evictable, free and maximum byte gauges.
-`compactor` opens the database catalog, follows replica progress, performs deterministic compaction and publishes results through the source log.
-It opens no pgwire or Flight listeners and never claims leadership; the configured health listener remains available.
-A separate writer must apply its source-log notifications before jobs are acknowledged.
-Concurrent operation therefore requires a log provider that supports multiple source writers; the local log retains its exclusive writer lock.
+The seated writer reports maintenance demand from writer progress or a recovering root.
+The pool's due queue runs the owed pass, and link:../maintenance/src/jobs/dispatch.rs[the maintenance dispatcher] builds each job on a domain worker or locally under the same lease.
+The current writer admits and publishes the completed job against its catalog through the database log.
 
 Compaction breaks ties at the same IID, system time, and assertion position by scan precedence, followed by row ordinal and leaf visitation order.
-The pinned JVM command's inspected startup path creates no database compactor registrations, so this useful native command is an explicit behavioral difference awaiting runtime qualification.
-The `read-arrow-file`, `read-arrow-stream-file` and `read-hash-trie-file` commands decode local artifacts without opening a node.
-They accept a file path and an optional memory limit.
-Inspection uses typed JSON rather than the JVM commands' Clojure object pretty-print format; this is an intentional diagnostic-output difference.
-Arrow output contains the physical schema and positional typed values, preserving duplicate column names and floating-point bit patterns.
-Arrow stream inspection reports the first batch, matching the reference helper's single-relation behavior.
-Catalog output retains optional wire-field presence, including absent versus zero boundary term sequence, and retains opaque provider configuration bytes.
-The passive inspection routines own their input and decoding reservations for the duration of the call, write output incrementally, and reject declared decoded allocations beyond the budget.
 
 Checkpoint roots carry the structured registry and the UTF-16 relation ordering marker.
 Existing OIDs and slugs remain fixed across replay and checkpoint adoption.
@@ -202,4 +171,4 @@ An unknown `rtdb:` URI, an unreadable or invalid `file:` template, or an unsuppo
 A `rtdb_<crate>::<module>` target is the logger `rtdb.<crate>.<module>`, with `_` inside a component written as `-`, so `RTDB_LOGGING_LEVEL_UNIT-STORE_DISK-CACHE=debug` reaches `rtdb_unit_store::disk_cache`.
 Lines name the logger by its `rtdb.<crate>.<module>` name.
 RTDB's loggers default to INFO; other crates' loggers default to WARN, in place of the dependency loggers upstream quietens individually.
-`rtdb node` and `rtdb dev` log to stdout as upstream does; commands that print their own results to stdout, the standalone protocol, and `rtdb` log to stderr.
+`rtdb run` writes diagnostic logs to stderr.

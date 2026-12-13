@@ -2,18 +2,15 @@
 
 Serves SQL and database actions over Arrow Flight.
 `rtdb-flight-sql` serves Arrow Flight SQL through native tonic HTTP/2 and Arrow IPC.
-ADBC Flight SQL drivers use the same `rtdb-node` sessions, SQL preparation, query cursors, transaction resolver, and authentication as the PostgreSQL frontend.
+ADBC Flight SQL drivers use the same `rtdb-session` sessions, SQL preparation, query cursors, transaction resolver, and authentication as the PostgreSQL frontend.
 The source and regression cases remain uncompiled and unexecuted during Phase 1.
 Schema descriptions retain the supplied physical parameter fields, while query execution opens their signed vector view.
 Retained parameter IPC remains lossless.
 Prepared updates retain uploaded Arrow parameter batches through transaction buffering and encoding when the batch layouts agree.
 Separate uploads of the same statement can have different schemas when they are coalesced in a transaction.
-The source encoder aligns compatible argument vectors by position in Arrow and preserves the order of the argument rows.
-Bulk ingestion retains compatible Arrow document columns during source-log encoding, replay and transaction staging.
-This includes lists, fixed-size lists and structs with compatible child fields.
-When a struct gains fields between compatible Arrow uploads, source encoding joins those fields in Arrow, including structs inside lists.
-Arrow batches targeting the same table can share a source-log document layout when their common columns agree and other columns are absent.
-When the same transaction also contains compatible row-backed puts for that table, source encoding builds vectors from those rows and combines them with the uploaded vectors in transaction order.
+Flight passes compatible Arrow argument vectors to the shared transaction submission path in positional order.
+Compatible Arrow document batches can retain their column layout through transaction staging, including list, fixed-size list and struct children.
+The link:../tx/README.adoc[transaction crate] owns staging and replay of the database writer's entries.
 Columns with compatible union legs share a dense union when their scalar types or nested container kinds differ between batches.
 Null and missing values use the union's null leg.
 Uploads can gather multiple tags for the same value layout into one Arrow child, including signed execution aliases.

@@ -13,14 +13,11 @@ Snapshots add the common `node-id` tag and retain the first metric registered wi
 Dropping or cancelling the cursor records the timer once; a failed pull increments `query.error`.
 `node.tx.submit` records asynchronous connection submission.
 `node.tx.execute` records synchronous submission and waiting, while `node.tx.await` records that wait alone.
-The native `rtdb.tx.source.append`, `rtdb.tx.resolve`, `rtdb.tx.replica.append`, and `rtdb.tx.readback.apply` timers measure source-log durability, resolution, replica serialization through durability, and application of read-back effects.
-Stages can overlap across transactions.
 The `rtdb.live.retained` gauge reports current live batch reservations.
 The node provider exposes its completed flush-cut counter as `rtdb.flush.cuts`.
 It reports compaction jobs from the last successful planner pass.
 
-Submission failures, synchronous abort results and ingestion aborts increment `tx.error` at their respective source call sites.
-An ingestion skip does not increment it.
+Submission failures and synchronous abort results increment `tx.error` in the session.
 Internal transaction-result and role-membership queries use unobserved contexts.
 PostgreSQL callbacks count authenticated connections, known-target cancellations and refused sockets.
 Connection gauges observe authenticated registrations and the bounded pending-socket queue.
