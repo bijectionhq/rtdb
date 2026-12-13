@@ -222,7 +222,11 @@ impl Running {
         let version = self.attachments.fetch_add(1, Ordering::Relaxed);
         let node = u8::try_from(version).expect("fewer than 256 attachments");
         let seat = Arc::new(Seat::new(self.cell.writer(id, node).await));
-        let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&self.cell.memory)).with_writer_gate(Arc::new(rtdb_database::serving::WriterWorkGate::default()))));
+        let serving = Arc::new(Attachment::new(
+            rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&self.cell.memory))
+                .with_capability_scope("pool".into(), id.as_bytes().to_vec())
+                .with_writer_gate(Arc::new(rtdb_database::serving::WriterWorkGate::default())),
+        ));
         let permit = self.node.try_reserve_attachment_open().unwrap().expect("a placed open slot");
         let placement = AttachmentAt { database: id, version, segment: u128::from(version) };
         self.node.attach_hosted(name.to_owned(), Arc::clone(&serving), placement, permit).await.unwrap();

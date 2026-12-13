@@ -85,6 +85,22 @@ mod tests {
     use crate::error::v1::OutcomeEffect as WireEffect;
 
     #[test]
+    fn keyed_stale_order_keeps_its_indeterminate_effect_through_native_grpc() {
+        use rtdb_value::error::{OutcomeEffect, Retry};
+
+        let cut_read = Anomaly::cut_undone([4; 16], 12, 8, Some(40));
+        let read_error = decode_status_anomaly(&anomaly(cut_read.clone())).unwrap();
+        assert_eq!(read_error.effect(), OutcomeEffect::NotApplied);
+
+        let refusal = cut_read.with_prior_use_unknown();
+        assert_eq!(detail(refusal.clone()).diagnostics.unwrap().effect, WireEffect::MayHaveApplied as i32);
+        let decoded = decode_status_anomaly(&anomaly(refusal)).unwrap();
+        assert_eq!(decoded.kind, Kind::Conflict(ConflictKind::CutUndone));
+        assert_eq!(decoded.effect(), OutcomeEffect::MayHaveApplied);
+        assert_eq!(decoded.retry(), Retry::ResolveFirst);
+    }
+
+    #[test]
     fn grpc_retains_every_non_overload_busy_kind_and_its_producer_code() {
         for (leaf, producer_code) in [
             (BusyKind::Busy, "rtdb.shard/merge-folding"),

@@ -378,7 +378,7 @@ impl WriterCore {
 
     /// [`Self::publish_publication`] under the caller's reservation `turn` (SHARD-v2 R40): the assembled decision, at the single
     /// log or at the owner or coordinator of a database of shards, is ordered by the database's one book like a submission, and
-    /// settles the turn with its receipt. A retry within the same incarnation answers a settled receipt without asking the book.
+    /// settles the turn with its receipt. A settled receipt answers a retry before fresh turn admission.
     pub(in crate::pipeline) async fn publish_publication_ordered(
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
         manifest: [u8; 32], tail: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed::submit::HistoryWindow>,
@@ -389,7 +389,6 @@ impl WriterCore {
         use rtdb_tx::publication::{publish_intent, receipt_key};
 
         let order = self.begin_publication(admission, id).await?;
-        self.require_current_turn(&turn)?;
         let key = receipt_key(&id.principal, &id.key);
         let intent = rtdb_tx::adapter::bind_custody_edep_fingerprint(
             visibility.bind_submit_fingerprint(publish_intent(manifest, tail, within)), custody_edep,
@@ -408,6 +407,7 @@ impl WriterCore {
             self.retire_staged_payload_keys().await?;
             return Ok(receipt);
         }
+        self.require_keyed_turn(&turn)?;
         let pages = self.publication_pages()?;
         // A database of shards publishes the parts every owner holds as one `Xact` decision, home's receipt, settled at each
         // owner in its share (SHARD-v2 R37, R57 §7).

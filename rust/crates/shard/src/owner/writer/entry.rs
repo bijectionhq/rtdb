@@ -3,7 +3,7 @@
 
 use std::borrow::Cow;
 
-use rtdb_tx::transact::GuardedWrite;
+use rtdb_tx::transact::{GuardedWrite, WriteAuthority};
 use rtdb_value::{error::{Anomaly, Result}, labels::DecisionVisibility, timestamp::Timestamp};
 
 use super::ShardWriter;
@@ -12,10 +12,9 @@ use super::ShardWriter;
 pub enum ShardRequest {
     /// An ordinary transaction.
     Plain(GuardedWrite),
-    /// A transaction whose caller's authenticated effective visibility restricts what its decision may read: a decision
-    /// read of a row the visibility hides is refused `ProtectedRowUnreadable`, on this shard and on every shard a
-    /// cross-shard decision reads (SHARD-v2 §4). The visibility is the admitted caller's, never the request body's.
-    Restricted { transact: GuardedWrite, visibility: DecisionVisibility },
+    /// A transaction with admitted decision visibility or an authenticated native receipt namespace.
+    /// The caller's visibility restricts reads at every participating owner.
+    Restricted { transact: GuardedWrite, visibility: DecisionVisibility, namespace: Option<[u8; 32]> },
     /// A serving write under a workload grant, refused once the grant expires before its decision.
     Granted { transact: GuardedWrite, expiry: Timestamp },
 }
@@ -25,7 +24,11 @@ impl ShardRequest {
     /// transaction. An admitted reader-scope token (SHARD-v2 R64) is never dropped with the row restriction: it stays with the
     /// request through every owner retry and handoff, and its absence is the least clearance.
     pub fn admitted(transact: GuardedWrite, visibility: DecisionVisibility) -> Self {
-        if visibility.is_unrestricted() && visibility.reader_scope_token().is_none() { Self::Plain(transact) } else { Self::Restricted { transact, visibility } }
+        if visibility.is_unrestricted() && visibility.reader_scope_token().is_none() { Self::Plain(transact) } else { Self::Restricted { transact, visibility, namespace: None } }
+    }
+
+    pub fn native(transact: GuardedWrite, visibility: DecisionVisibility, namespace: [u8; 32]) -> Self {
+        Self::Restricted { transact, visibility, namespace: Some(namespace) }
     }
 
     /// The transaction the request runs.
@@ -48,14 +51,6 @@ impl ShardRequest {
     /// The reservation turn the request's decision is ordered by (SHARD-v2 R40): the caller's attempt and the class tokens it
     /// yields to, carried on its transaction. `None` where it holds none and yields to nothing.
     pub fn turn(&self) -> Option<&rtdb_typed::reservation::Turn> { self.transact().turn() }
-
-    /// The restricting visibility its decision reads under, `None` where the caller reads everything.
-    fn visibility(&self) -> Option<&DecisionVisibility> {
-        match self {
-            Self::Restricted { visibility, .. } => Some(visibility),
-            Self::Plain(_) | Self::Granted { .. } => None,
-        }
-    }
 }
 
 /// A request ready to decide.
@@ -64,6 +59,7 @@ pub(super) struct Ready<'a> {
     pub(super) kind: Kind,
     /// The restricting visibility the decision reads under (SHARD-v2 §4), the admitted caller's.
     pub(super) visibility: Option<&'a DecisionVisibility>,
+    pub(super) authority: Option<WriteAuthority<'a>>,
 }
 
 #[derive(Clone, Copy)]
@@ -75,7 +71,7 @@ pub(super) enum Kind {
 impl Ready<'_> {
     /// The same request, ready to decide again (SHARD-v2 §5.1 K10).
     pub(super) fn again(&self) -> Ready<'_> {
-        Ready { transact: std::borrow::Cow::Borrowed(&*self.transact), kind: self.kind, visibility: self.visibility }
+        Ready { transact: std::borrow::Cow::Borrowed(&*self.transact), kind: self.kind, visibility: self.visibility, authority: self.authority }
     }
 }
 
@@ -93,11 +89,13 @@ impl Kind {
 impl ShardWriter {
     /// `request` ready to decide.
     pub(super) fn ready<'a>(&self, request: &'a ShardRequest) -> Ready<'a> {
-        let visibility = request.visibility();
-        match request {
-            ShardRequest::Plain(transact) | ShardRequest::Restricted { transact, .. } => Ready { transact: Cow::Borrowed(transact), kind: Kind::Plain, visibility },
-            ShardRequest::Granted { transact, expiry } => Ready { transact: Cow::Borrowed(transact), kind: Kind::Granted { expiry: *expiry }, visibility },
-        }
+        let (kind, visibility, authority) = match request {
+            ShardRequest::Plain(_) => (Kind::Plain, None, None),
+            ShardRequest::Restricted { visibility, namespace, .. } =>
+                (Kind::Plain, Some(visibility), namespace.map(WriteAuthority::all_labels)),
+            ShardRequest::Granted { expiry, .. } => (Kind::Granted { expiry: *expiry }, None, None),
+        };
+        Ready { transact: Cow::Borrowed(request.transact()), kind, visibility, authority }
     }
 }
 

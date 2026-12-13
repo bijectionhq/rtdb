@@ -19,7 +19,7 @@ use crate::{
 };
 
 pub enum Admitted<'a> {
-    Unscoped(Ports<'a>),
+    Unscoped { ports: Ports<'a>, receipt_namespace: [u8; 32] },
     Labelled(Ports<'a>, ServingScope),
 }
 
@@ -137,17 +137,25 @@ pub fn admit<'a>(
     cancellation: &'a CancellationToken,
 ) -> Result<Admitted<'a>> {
     authorize_principal(&caller.principal, database, right, node.now())?;
-    let ports = Ports { database, node, principal: &caller.principal, cancellation };
-    let admitted = match caller.principal.labels_on(database.name()) {
-        LabelCoverage::All => Admitted::Unscoped(ports),
+    let principal = &caller.principal;
+    let coverage = principal.labels_on(database.name());
+    let receipt_namespace = match coverage {
+        LabelCoverage::All => principal.receipt_namespace(),
+        LabelCoverage::Only(_) => {
+            let birth_key = database.serving().placed().feed_key().ok_or_else(|| {
+                Anomaly::from_code(rtdb_auth::errors::CAPABILITY, "The database's authenticated birth key is unavailable")
+            })?;
+            principal.receipt_namespace_for(database.database_id(), birth_key, coverage)
+        }
+    }.into_bytes();
+    let ports = Ports { database, node, principal, cancellation };
+    let admitted = match coverage {
+        LabelCoverage::All => Admitted::Unscoped { ports, receipt_namespace },
         LabelCoverage::Only(labels) => {
             let mut labels = labels.clone();
-            if right == Right::Read && caller.principal.reader_scope(database.name()) == ReaderScope::PublicOnly {
+            if principal.reader_scope(database.name()) == ReaderScope::PublicOnly {
                 labels.read.clear();
             }
-            let receipt_namespace = caller.principal
-                .receipt_namespace_for(database.database_id(), &[], &LabelCoverage::Only(labels.clone()))
-                .into_bytes();
             Admitted::Labelled(ports, ServingScope { labels, receipt_namespace, hold: None })
         }
     };
@@ -176,21 +184,21 @@ pub fn check_attachment(
 impl Admitted<'_> {
     fn ports(&self) -> &Ports<'_> {
         match self {
-            Self::Unscoped(ports) | Self::Labelled(ports, _) => ports,
+            Self::Unscoped { ports, .. } | Self::Labelled(ports, _) => ports,
         }
     }
 
     pub fn scope(&self) -> Option<&ServingScope> {
         match self {
             Self::Labelled(_, scope) => Some(scope),
-            Self::Unscoped(_) => None,
+            Self::Unscoped { .. } => None,
         }
     }
 
     pub fn scope_mut(&mut self) -> Option<&mut ServingScope> {
         match self {
             Self::Labelled(_, scope) => Some(scope),
-            Self::Unscoped(_) => None,
+            Self::Unscoped { .. } => None,
         }
     }
 
@@ -206,7 +214,7 @@ impl Admitted<'_> {
         self.check_still_attached()?;
         let query = ports.database.serving().query();
         match self {
-            Self::Unscoped(_) => {
+            Self::Unscoped { .. } => {
                 let mut admitted = query.admit_sql(at, ports.database.name(), sql, now, ports.cancellation).await?;
                 admitted.reader_scope = ports.principal.reader_scope(ports.database.name());
                 Ok(admitted)
@@ -231,7 +239,7 @@ impl Admitted<'_> {
         let feed = database.serving().feed();
         let cancellation = ports.cancellation;
         let (page, read) = match self {
-            Self::Unscoped(_) => {
+            Self::Unscoped { .. } => {
                 let context = cancellation
                     .run_until_cancelled(ports.node.wire_query_context(
                         database.name(),
@@ -301,14 +309,14 @@ impl Admitted<'_> {
         self.check_still_attached()?;
         Ok(match self {
             Self::Labelled(..) => AdmittedStatus::Labelled(receipt),
-            Self::Unscoped(_) => AdmittedStatus::Unscoped(receipt),
+            Self::Unscoped { .. } => AdmittedStatus::Unscoped(receipt),
         })
     }
 
     fn transaction_writer(&self) -> TransactionWriter<'_> {
         let writer = self.ports().database.serving().write();
         match self {
-            Self::Unscoped(_) => TransactionWriter::Unscoped(writer),
+            Self::Unscoped { receipt_namespace, .. } => TransactionWriter::Unscoped { writer, namespace: *receipt_namespace },
             Self::Labelled(_, scope) => TransactionWriter::Scoped { writer, scope: scope.clone() },
         }
     }

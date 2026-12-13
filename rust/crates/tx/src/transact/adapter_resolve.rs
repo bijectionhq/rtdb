@@ -80,6 +80,7 @@ mod witness;
 mod deadlines;
 mod expiry;
 mod receipt_admission;
+pub(super) use receipt_admission::retry_adapter;
 mod rows;
 mod staged;
 

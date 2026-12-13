@@ -34,8 +34,8 @@ pub struct ForwardSeat {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub enum SeatAction {
-    Transact { scope: ReaderScope },
-    Status { key: Vec<u8> },
+    Transact { scope: ReaderScope, namespace: [u8; 32] },
+    Status { key: Vec<u8>, namespace: [u8; 32] },
 }
 
 #[derive(Serialize, Deserialize)]
@@ -66,10 +66,10 @@ impl Dialer {
             return Err(Anomaly::from_code(crate::errors::PEER_IDENTITY, "The peer does not hold the routed member's identity"));
         }
         let action = match request {
-            AnchoredRequest::Transact { visibility, .. } => SeatAction::Transact {
-                scope: visibility.as_ref().map(|visibility| visibility.read_scope().clone()).unwrap_or(ReaderScope::Unrestricted),
+            AnchoredRequest::Transact { visibility, namespace, .. } => SeatAction::Transact {
+                scope: visibility.read_scope().clone(), namespace: *namespace,
             },
-            AnchoredRequest::Status { key } => SeatAction::Status { key: key.clone() },
+            AnchoredRequest::Status { key, namespace } => SeatAction::Status { key: key.clone(), namespace: *namespace },
         };
         timeout(self.network.monotonic().as_ref(), REQUEST_WITHIN, async {
             crate::peer_protocol::write_frame(&mut stream, ALPN, &ForwardSeat { database, seat, place, action }).await?;

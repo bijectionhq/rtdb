@@ -18,9 +18,13 @@
 -- The shard runtime (SHARD-v1 and SHARD-v2 intra-database shard writers) is specified in shard.allium.
 -- Contains no Store-writer fence; RTDB's sole write fence is log.SingleWriterEpochAtOrderPoint.
 -- An anchored request forwarded by a pool peer reaches the seated writer only after checking home's placement and the running seat epoch.
--- The queued command checks the epoch again and applies the decision visibility of the caller admitted at ingress.
--- An anchored receipt status is read at the seated writer's fresh cut.
+-- The queued command checks the epoch again and carries the authenticated principal's receipt namespace independently of the caller's decision visibility.
+-- The seated writer reads anchored receipt status at its fresh cut, under the same principal namespace as the forwarded decision.
 -- Captured client receipt status looks up only the client-tagged retry key in the caller's principal namespace.
+-- Native receipt admission uses the authenticated principal namespace for all-label authority.
+-- Labelled receipt admission binds the authenticated database identity, birth key and raw label coverage before applying the effective reader projection.
+-- The namespace is invariant across verbs and travels with comparisons, in-flight joins, fresh decisions, folded receipts and ordinary or anchored status.
+-- Native receipt lookup uses only that admitted namespace, including when a legacy unnamespaced row has the same raw key.
 -- The writer refuses a fresh escrow Issue before opening founder authority while escrow activation is incomplete.
 -- An erasure receipt still waits for home to settle the erase ledger before it is returned at ingress.
 -- A cold park archives Exact evidence through the proposed cut while the seated segment is still readable.
@@ -411,6 +415,8 @@ rule DeferBeforeWindowOpens {
 
 rule ReplayRecordedReceipt {
     -- A matching retry key returns its durable recorded receipt without re-applying.
+    -- The writer compares retained Submit and terminal Publish receipts before fresh incarnation, enrollment or reservation admission applies.
+    -- A stale order after a miss leaves prior use of the key indeterminate and keeps the original typed reason.
     -- The key matches only for the same request: the session's request digest is the SHA-256 of the buffered WriteIntent's canonical value under the domain tag rtdb.write-intent.v2, taken before resolution, so every re-resolution and resend of one request has one digest.
     -- The canonical value is the request as values (verb, table, valid-time bounds, documents, ids, SQL text and argument rows), so row and Arrow documents with the same cells share it.
     -- Hard cutover (ex-transact-2): v2 replaced the v1 digest over the XTDB source-log envelope, so a receipt digested before the cutover does not match a resend after it.

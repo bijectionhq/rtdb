@@ -24,7 +24,7 @@ use crate::{
     request::{PublicationDecision, PublicationView, Request},
     transact::{
         ADAPTER_RECEIPT_RETENTION, Frame, HeadState, PreparedAppend, Receipt, Resolved,
-        ScopedTransact,
+        WriteAuthority,
         db_writer,
         decide::{Decision as TxDecision, decide_request},
         frame::order_error,
@@ -37,7 +37,7 @@ use crate::{
 pub struct WriteContext<'a> {
     pub features: &'a [&'a str],
     pub claims: &'a dyn ClaimVerifier,
-    pub authority: Option<ScopedTransact<'a>>,
+    pub authority: Option<WriteAuthority<'a>>,
     pub visibility: Option<&'a DecisionVisibility>,
     pub adapter_receipt_retention: Duration,
     /// `domainStorage.legalErasureBound`: the bound an erase's receipt stamps its legal deadline with, and its ledger entry holds
@@ -67,7 +67,7 @@ impl<'a> WriteContext<'a> {
     pub fn new(
         features: &'a [&'a str],
         claims: &'a dyn ClaimVerifier,
-        authority: Option<ScopedTransact<'a>>,
+        authority: Option<WriteAuthority<'a>>,
     ) -> Self {
         Self {
             features,
@@ -201,7 +201,7 @@ pub enum Dispatched {
 pub fn read_keys(
     head: &HeadState,
     request: &Request,
-    authority: Option<ScopedTransact<'_>>,
+    authority: Option<WriteAuthority<'_>>,
 ) -> Result<BTreeSet<ReadKey>> {
     match request {
         Request::Write(write) => Ok(state::read_keys_for_write(&head.meta, head.snapshot(), write, authority)),

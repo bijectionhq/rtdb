@@ -617,7 +617,7 @@ mod tests {
         assert!(matches!(current.check_placement(&NodeId::new("node-b"), place.anchor_cell(), &placed_on("node-b", 1)), SeatReply::Answered(())));
     }
 
-    struct SeatExtension(forwarded::SeatedRequests);
+    struct SeatExtension(forwarded::SeatedRequests, [u8; 32]);
 
     #[async_trait::async_trait]
     impl crate::peer::ExtensionProtocol for SeatExtension {
@@ -628,7 +628,8 @@ mod tests {
             mut stream: rtdb_net::NetStream, clock: &dyn rtdb_effects::Monotonic,
         ) -> Result<()> {
             assert!(crate::peer::seat::admits(own, peer));
-            let request = crate::peer::read_open(&mut stream, self.alpn(), clock).await?;
+            let request: crate::peer::seat::ForwardSeat = crate::peer::read_open(&mut stream, self.alpn(), clock).await?;
+            assert!(matches!(&request.action, crate::peer::seat::SeatAction::Status { namespace, .. } if namespace == &self.1));
             self.0.serve(request, &mut stream).await
         }
     }
@@ -693,11 +694,12 @@ mod tests {
         });
         let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
         let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(1 << 20, clock.clone()));
-        let seat = SeatExtension(forwarded::SeatedRequests::new(node, buffers, budget.clone(), clock.clone()));
+        let namespace = [3; 32];
+        let seat = SeatExtension(forwarded::SeatedRequests::new(node, buffers, budget.clone(), clock.clone()), namespace);
         let handler = PeerSeat([Arc::new(seat)]);
         let cancel = CancellationToken::new();
         let server = tokio::spawn(serve(bound, clock, receiver, wall.clone(), Arc::new(handler), cancel.clone()));
-        let request = rtdb_database::transaction::AnchoredRequest::Status { key: vec![1; 16] };
+        let request = rtdb_database::transaction::AnchoredRequest::Status { key: vec![1; 16], namespace };
         let dial = Dialer::new(network, sender, within, wall).unwrap();
         let reply = dial.forward_seat(&Pool::new(dial.identity().scope().pool()), &member, DatabaseId::from_log_number(1), ForwardedSeat { shard: ShardId(1), seat_epoch: 1 },
             Place::At(9u32.to_be_bytes()), &request, &budget).await.unwrap();
@@ -707,6 +709,46 @@ mod tests {
         assert_eq!(placement.epoch(ShardId(1)), Some(2));
         cancel.cancel();
         server.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_seated_status_read_opens_only_the_forwarded_principals_anchor() {
+        use crate::test_support::hosted_cell::HostedCell;
+        use rtdb_tx::transact::{Cell, Effects, GuardedWrite, Row, RowEffect, Window};
+        use rtdb_value::{id::{EntityId, TableRef}, labels::DecisionVisibility, timestamp::Timestamp, value::Value};
+
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+        let database = Uuid::from_u128(1);
+        cell.create(database).await;
+        let writer = cell.writer(database, 1).await;
+        let place = Place::At(9u32.to_be_bytes());
+        let key = vec![1; 16];
+        let request = GuardedWrite {
+            key: key.clone(), require: vec![], window: Window::default(), requires: vec![], guards: vec![],
+            then: Effects {
+                catalog: vec![],
+                rows: vec![RowEffect::Put { table: TableRef::new("public", "seated_receipts"), if_absent: false,
+                    rows: vec![Row { id: EntityId::Integer(1), valid: None, cells: [("n".into(), Cell::Value(Value::I64(1)))].into() }],
+                }],
+            },
+            otherwise: Effects::default(), adapter: None, request_digest: None, request_memory: None, anchor: place,
+        };
+        let namespace = [3; 32];
+        let other = [4; 32];
+        let empty = writer.transact(request.clone()).await.unwrap();
+        let head = writer.applied_head().await.unwrap();
+        for absent in [namespace, other] {
+            let error = forwarded::read_anchored_status(head.clone(), place, &key, absent, &cell.buffers, &cell.memory).await.unwrap_err();
+            assert_eq!(error.code, rtdb_tx::errors::UNKNOWN_TRANSACTION);
+        }
+        let admitted = writer.transact_admitted(request, DecisionVisibility::unrestricted(), Some(namespace)).await.unwrap();
+        assert_ne!(admitted.basis, empty.basis);
+        let head = writer.applied_head().await.unwrap();
+        let answer = forwarded::read_anchored_status(head.clone(), place, &key, namespace, &cell.buffers, &cell.memory).await.unwrap();
+        assert!(answer.replayed);
+        assert_eq!((answer.basis, answer.system_time), (admitted.basis, admitted.system_time));
+        let error = forwarded::read_anchored_status(head, place, &key, other, &cell.buffers, &cell.memory).await.unwrap_err();
+        assert_eq!(error.code, rtdb_tx::errors::UNKNOWN_TRANSACTION);
     }
 
     #[tokio::test]

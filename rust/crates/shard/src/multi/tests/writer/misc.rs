@@ -67,7 +67,7 @@ async fn a_database_of_two_shards_refuses_a_scoped_transaction_definitely_and_ap
         valid_at: None,
         expect: rtdb_tx::transact::Version::Absent,
     });
-    pipeline.transact_admitted(guarded, rtdb_value::labels::ReaderScope::PublicOnly.for_decision()).await.unwrap();
+    pipeline.transact_admitted(guarded, rtdb_value::labels::ReaderScope::PublicOnly.for_decision(), None).await.unwrap();
 
     let unscoped = pipeline.transact(put(4, 4, "unscoped")).await.unwrap();
     assert!(unscoped.basis.position() > 0, "the refusal left the shards writing");

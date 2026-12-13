@@ -346,13 +346,13 @@ impl Plane for ShardPlane {
     }
 
     async fn tx_status_at(
-        &self, core: &mut WriterCore, key: &[u8], anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch,
+        &self, core: &mut WriterCore, key: &[u8], namespace: Option<[u8; 32]>, anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch,
     ) -> Result<Option<Receipt>> {
         let owner = core.sharded().map(|sharded| sharded.reads())
             .map(|reads| (reads.placement.owner(anchor.anchor_cell()).shard, reads))
             .filter(|(shard, _)| *shard != ShardId::HOME);
         let Some((shard, reads)) = owner else { return Ok(None) };
-        let first = BTreeSet::from([TransactState::anchored_receipt_read_key(key, None, anchor)]);
+        let first = BTreeSet::from([TransactState::anchored_receipt_read_key(key, namespace, anchor)]);
         let not_serving = || Anomaly::from_code(rtdb_writer::errors::INCOMPLETE,
             "No writer of the shard owning the receipt's anchor place serves here").with_context("shard", shard.0.into());
         let reader = reads.readers.get(&shard).ok_or_else(not_serving)?;
@@ -362,7 +362,7 @@ impl Plane for ShardPlane {
         let mut admission = Admission::read(&memory)?;
         let state = TransactState::new(head, memory).with_adapter_receipt_retention(core.options().adapter_receipt_retention);
         let receipt = read_until(state.head(), &core.buffers(), &mut admission, first,
-            |set| state.anchored_tx_status(set, key, None, anchor, wanted)).await?.0;
+            |set| state.anchored_tx_status(set, key, namespace, anchor, wanted)).await?.0;
         Ok(Some(receipt))
     }
 
@@ -913,7 +913,13 @@ pub(crate) async fn shard_write(database: &mut WriterCore, seal_jobs: &mpsc::Unb
                 "A database of shards runs no scoped transaction in stage 1")));
         }
         Origin::Local(reply) => shard_ordinary(database, ShardRequest::Plain(request), reply).await,
-        Origin::Admitted { visibility, reply } => shard_ordinary(database, ShardRequest::admitted(request, visibility), reply).await,
+        Origin::Admitted { visibility, namespace, reply } => {
+            let request = match namespace {
+                Some(namespace) => ShardRequest::native(request, visibility, namespace),
+                None => ShardRequest::admitted(request, visibility),
+            };
+            shard_ordinary(database, request, reply).await;
+        }
         Origin::Serving { epoch, expiry, reply } => {
             match database.shard_granted(epoch, expiry, rtdb_writer::writer::granted_kind(&request, false)).await {
                 Ok(()) if request.hold_units().is_some() =>

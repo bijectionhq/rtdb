@@ -227,11 +227,11 @@ async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_
         rtdb_tx::transact::ReceiptMatch::AdapterFingerprint(fingerprint)
     };
     let anchor = rtdb_value::id::Place::Home;
-    let retained = writer.writes().anchored_receipt(&original.key, anchor, recover(&original_redemption)).await.unwrap();
+    let retained = writer.writes().anchored_receipt(&original.key, None, anchor, recover(&original_redemption)).await.unwrap();
     assert_eq!(retained.basis, original.basis);
     assert_eq!(retained.adapter, original.adapter);
     let changed_redemption = redeem(&writer, 6, 2);
-    let substituted = writer.writes().anchored_receipt(&original.key, anchor, recover(&changed_redemption)).await.unwrap_err();
+    let substituted = writer.writes().anchored_receipt(&original.key, None, anchor, recover(&changed_redemption)).await.unwrap_err();
     assert_eq!(substituted.code, rtdb_tx::errors::IDEMPOTENCY_KEY);
     let read = submission(&cell, &writer, 4, vec![], vec![raise(43, None)]);
     let write = GuardedWrite::adapter(PRINCIPAL, read)
@@ -1615,77 +1615,117 @@ async fn local_reservation_defers_a_candidate_until_the_holder_settles_and_repla
 }
 
 #[tokio::test]
-async fn a_restore_fences_a_live_ticket_before_the_same_attempt_can_replay() {
+async fn fenced_submit_replays_in_the_current_incarnation_or_leaves_prior_use_unknown() {
+    use rtdb_tx::transact::FencePremises;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let incarnation = writer.head().meta.fence_incarnation();
+    let fenced = |submit| GuardedWrite::adapter(PRINCIPAL, submit)
+        .with_fence_premises(FencePremises { claims: Vec::new(), expected_incarnation: Some(incarnation) }).unwrap();
+    let request = fenced(submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"kept")]));
+    let original = writer.apply_transaction(&request).await.unwrap();
+    assert!(matches!(&original.adapter, Some(Evidence::Applied { .. })));
+
+    let undone = submission(&cell, &writer, 2, vec![], vec![put_value(b"k", b"undone")]);
+    submit(&mut writer, epoch, undone).await;
+    cell.reach(original.system_time.0 + 1_000);
+    writer.forks().restore_to(original.system_time, None).await.unwrap();
+    let before = writer.head().cut();
+    assert_ne!(writer.head().meta.fence_incarnation(), incarnation);
+
+    let replay = writer.apply_transaction(&request).await.unwrap();
+    assert!(replay.replayed);
+    assert_eq!((replay.basis, replay.system_time, replay.adapter), (original.basis, original.system_time, original.adapter));
+    assert_eq!(writer.head().cut(), before);
+
+    let vacant = fenced(submission(&cell, &writer, 3, vec![], vec![put_value(b"k", b"vacant")]));
+    let refusal = writer.apply_transaction(&vacant).await.unwrap().adapter.unwrap();
+    assert_eq!(refusal, Evidence::Unrecorded(Refusal::IncarnationChanged));
+    assert!(refusal.prior_use_unknown());
+    assert_eq!(writer.head().cut(), before);
+}
+
+#[tokio::test]
+async fn a_restored_ticket_replays_its_surviving_receipt_without_spending_a_turn() {
     use std::num::{NonZeroU32, NonZeroU64};
     use rtdb_typed::reservation::{AfterConflict, ChargingLimits, DecidingConflict, Footprint, StockLimit, Turn};
-    use rtdb_value::error::{ConflictKind, Kind};
+    use rtdb_value::error::OutcomeEffect;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
     let stock = StockLimit { count: NonZeroU32::new(1).unwrap(), lease_micros: NonZeroU64::new(100_000).unwrap() };
     writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(ChargingLimits { attempt_lease_micros: stock.lease_micros, stock }));
-    let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"kept")]);
-    let kept = submit(&mut writer, epoch, write.clone()).await;
-    let basis = writer.head().cut().basis;
+    let head = writer.head().cut();
     let conflict = AfterConflict::admitted(DecidingConflict {
-        database: basis.database_id(), principal: PRINCIPAL, scope: [1; 32],
-        incarnation: writer.head().meta.incarnation_at(basis.position()), position: basis.position(),
+        database: head.basis.database_id(), principal: PRINCIPAL, scope: [1; 32],
+        incarnation: writer.head().meta.incarnation_at(head.basis.position()), position: head.basis.position(),
         attempt: [4; 32], guard: 0,
     }, vec![Footprint::Predicate(absent(b"k").predicate().unwrap().clone())]);
-    let grant = writer.redeem_local_conflict(epoch, conflict.clone(), Timestamp(kept.system_time.0 + 100_000)).await.unwrap();
-    cell.reach(kept.system_time.0 + 1_000);
+    let grant = writer.redeem_local_conflict(epoch, conflict.clone(), Timestamp(head.system_time.0 + 100_000)).await.unwrap();
+    let ticketed = |write| GuardedWrite::adapter(PRINCIPAL, write).with_turn(Turn { attempt: Some(grant.ticket.clone()) });
+    let request = ticketed(submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"kept")]));
+    let kept = writer.apply_transaction(&request).await.unwrap();
+    assert!(matches!(&kept.adapter, Some(Evidence::Applied { .. })));
+
     let undone = submission(&cell, &writer, 2, vec![], vec![put_value(b"k", b"undone")]);
     submit(&mut writer, epoch, undone).await;
     cell.reach(kept.system_time.0 + 2_000);
     writer.forks().restore_to(kept.system_time, None).await.unwrap();
     let before = writer.head().cut();
+    let book = writer.head().meta.reservation_register().clone();
+    let marker = writer.head().meta.incarnation_at(before.basis.position());
+    assert!(grant.ticket.sequence() <= marker);
     assert!(before.system_time < grant.lapse);
 
-    let request = rtdb_tx::transact::GuardedWrite::adapter(PRINCIPAL, write.clone())
-        .with_turn(Turn { attempt: Some(grant.ticket) });
-    let refused = writer.apply_transaction(&request).await.unwrap_err();
-    assert!(refused.is(&Kind::Conflict(ConflictKind::CutUndone)), "the wire reason stays Undone");
-    assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_RESTORED, "SHARD-v2 R60 §3: the refusal names the restore kind");
+    let replay = writer.apply_transaction(&request).await.unwrap();
+    assert!(replay.replayed);
+    assert_eq!((replay.basis, replay.system_time, replay.adapter), (kept.basis, kept.system_time, kept.adapter));
+    let vacant = ticketed(submission(&cell, &writer, 3, vec![], vec![put_value(b"k", b"vacant")]));
+    let refused = writer.apply_transaction(&vacant).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_RESTORED);
+    assert_eq!(refused.effect(), OutcomeEffect::MayHaveApplied);
+    assert_eq!(refused.context.get("restored-marker").and_then(|at| at.as_u64()), Some(marker));
     assert_eq!(writer.head().cut(), before);
-    let without_ticket = writer.apply_transaction(&rtdb_tx::transact::GuardedWrite::adapter(PRINCIPAL, write)).await.unwrap();
-    assert!(without_ticket.replayed);
-    assert_eq!(without_ticket.basis, kept.basis);
+    assert_eq!(writer.head().meta.reservation_register(), &book);
 
-    // SHARD-v2 R60 §3 at N = 1: the same attempt's redemption is never replayed across the incarnation, and is refused naming the
-    // restore's marker rather than a bare InvalidTicket; a conflict of the restored incarnation redeems fresh, above the marker.
-    let replay = writer.redeem_local_conflict(epoch, conflict, Timestamp(before.system_time.0 + 100_000)).await.unwrap_err();
-    assert_eq!(replay.code, rtdb_tx::errors::RESERVATION_RESTORED);
-    let marker = writer.head().meta.incarnation_at(before.basis.position());
-    assert_eq!(replay.context.get("restored-marker").and_then(|at| at.as_u64()), Some(marker));
+    let redemption = writer.redeem_local_conflict(epoch, conflict, Timestamp(before.system_time.0 + 100_000)).await.unwrap_err();
+    assert_eq!(redemption.code, rtdb_tx::errors::RESERVATION_RESTORED);
+    assert_eq!(redemption.effect(), OutcomeEffect::NotApplied);
     let renewed = AfterConflict::admitted(DecidingConflict {
-        database: before.basis.database_id(), principal: PRINCIPAL, scope: [1; 32], incarnation: marker,
-        position: before.basis.position(), attempt: [6; 32], guard: 0,
+        database: before.basis.database_id(), principal: PRINCIPAL, scope: [1; 32],
+        incarnation: marker, position: before.basis.position(), attempt: [6; 32], guard: 0,
     }, vec![Footprint::Predicate(absent(b"k").predicate().unwrap().clone())]);
     let fresh = writer.redeem_local_conflict(epoch, renewed, Timestamp(before.system_time.0 + 100_000)).await.unwrap();
-    assert!(fresh.ticket.sequence() > marker, "the restored incarnation's sequence resumes above the marker");
+    assert!(fresh.ticket.sequence() > marker);
 }
 
-/// SHARD-v2 R60 §3: a successor's writer (a fork child or a home-loss successor at N = 1) refuses a ticket of the database it
-/// succeeded `rtdb/reservation-succeeded`, naming itself and the cut, before any receipt lookup, and leaves its head as it was.
-/// (Unrun; guessed fixture: the opener sets the succession on the open writer.)
 #[tokio::test]
-async fn a_successor_refuses_its_predecessors_ticket_before_any_receipt() {
+async fn a_missing_receipt_with_a_predecessor_ticket_leaves_prior_use_unknown() {
     use rtdb_typed::reservation::{Succession, Ticket, Turn};
+    use rtdb_value::error::OutcomeEffect;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
-    let (mut writer, epoch) = writer_with_history(&cell).await;
-    let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"kept")]);
-    submit(&mut writer, epoch, write.clone()).await;
+    let (mut writer, _) = writer_with_history(&cell).await;
+    let stock = rtdb_typed::reservation::StockLimit {
+        count: std::num::NonZeroU32::MIN, lease_micros: std::num::NonZeroU64::MIN,
+    };
+    writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(rtdb_typed::reservation::ChargingLimits {
+        attempt_lease_micros: stock.lease_micros, stock,
+    }));
     let before = writer.head().cut();
     let predecessor = [7; 16];
     writer.succeed_reservations(Succession { predecessor, successor: before.basis.database_id(), cut: 3, cut_time: None });
-    let request = rtdb_tx::transact::GuardedWrite::adapter(PRINCIPAL, write)
+    let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"vacant")]);
+    let request = GuardedWrite::adapter(PRINCIPAL, write)
         .with_turn(Turn { attempt: Some(Ticket::new(predecessor, 2, Timestamp(i64::MAX))) });
     let refused = writer.apply_transaction(&request).await.unwrap_err();
     assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_SUCCEEDED);
-    assert_eq!(refused.context.get("cap-position").and_then(|cut| cut.as_u64()), Some(3), "the refusal names the cut");
+    assert_eq!(refused.effect(), OutcomeEffect::MayHaveApplied);
+    assert_eq!(refused.context.get("cap-position").and_then(|cut| cut.as_u64()), Some(3));
     assert_eq!(writer.head().cut(), before);
 }
 

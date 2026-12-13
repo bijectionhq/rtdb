@@ -557,15 +557,15 @@ pub fn assemble_unique_claims(
 /// each on the head of the one owner of its places that the judge pinned at `v - 1`; only a decision with peers takes them.
 pub(super) async fn resolve_across(
     pipeline: &mut SpeculativeHead, buffers: &Arc<BufferPool>, peers: Option<PeerContext<'_>>, own: ShardId, request: &GuardedWrite,
-    admission: &mut Admission, typed_places: rtdb_tx::typed::placer::TypedPlaces,
+    authority: Option<rtdb_tx::transact::WriteAuthority<'_>>, admission: &mut Admission, typed_places: rtdb_tx::typed::placer::TypedPlaces,
     mut decide: impl FnMut(&mut SpeculativeHead, &ReadSet, &GuardedWrite, Option<&AnswerReplays>) -> Result<Decision>,
 ) -> Result<Decision> {
     let head = pipeline.read_head(request)?;
-    let keys = pipeline.read_keys(request, None);
+    let keys = pipeline.read_keys(request, authority);
     if peers.is_none() && !head.meta.placed() {
         require_peers_for(&head, &keys, own)?;
         let decide = failing_closed(head, own, |pipeline, reads| decide(pipeline, reads, request, None));
-        return resolve_rounds(pipeline, buffers, request, None, admission, decide).await;
+        return resolve_rounds(pipeline, buffers, request, authority, admission, decide).await;
     }
     let memory = pipeline.durable().memory();
     let answers = if !head.meta.placed() { AnswerReplays::new(memory) } else { AnswerReplays::across_owners(memory) };
@@ -781,7 +781,7 @@ impl CrossWork<'_, '_> {
     /// The transaction its `Xact` names, which a retry of the same work names again.
     fn transaction(&self) -> Result<[u8; 32]> {
         match self {
-            Self::Write(ready) | Self::Scoped { ready, .. } => Ok(transaction_id(&ready.transact)),
+            Self::Write(ready) | Self::Scoped { ready, .. } => Ok(transaction_id(&ready.transact, ready.authority)),
             Self::Router { kernel, .. } => {
                 let key = super::routers::kernel_key(kernel)?;
                 let mut digest = Sha256::new();
@@ -1331,11 +1331,11 @@ impl ShardWriter {
         let ordered = request.turn().is_some();
         let mut candidate = None;
         let typed_places = self.typed_places;
-        let decided = resolve_across(&mut self.pipeline, &buffers, peers, self.shard, request, admission, typed_places,
+        let decided = resolve_across(&mut self.pipeline, &buffers, peers, self.shard, request, ready.authority, admission, typed_places,
             |pipeline, reads: &ReadSet, request, answers| {
                 let base = if ordered { Some(pipeline.read_head(request)?) } else { None };
                 let kernel = Request::Write(Box::new(request.clone()));
-                let write = rtdb_tx::decide::WriteContext::new(FEATURES, claims, None)
+                let write = rtdb_tx::decide::WriteContext::new(FEATURES, claims, ready.authority)
                     .with_visibility(ready.visibility).with_typed_places(typed_places).with_binding_xact(self.shard, participants)
                     .with_counter_epoch(rtdb_value::coord::WriterEpoch(self.epoch));
                 let write = match answers {
@@ -1682,9 +1682,16 @@ fn xact_record(
 }
 
 /// The transaction an `Xact` names: a digest of its request's key, which a retry under the same key names again.
-fn transaction_id(request: &GuardedWrite) -> [u8; 32] {
+fn transaction_id(request: &GuardedWrite, authority: Option<rtdb_tx::transact::WriteAuthority<'_>>) -> [u8; 32] {
     let mut digest = Sha256::new();
     digest.update(b"rtdb/shard/xact/v2");
+    match authority {
+        Some(authority) => {
+            digest.update([1]);
+            digest.update(authority.receipt_namespace);
+        }
+        None => digest.update([0]),
+    }
     digest.update(&request.key);
     digest.finalize().into()
 }

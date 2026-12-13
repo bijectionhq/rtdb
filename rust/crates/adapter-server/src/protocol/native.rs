@@ -15,8 +15,8 @@ use rtdb_value::{id::TableRef, labels::timestamp::Timestamp};
 use tonic::Status;
 
 use crate::protocol::{
-    Outcome, SubmitResult, Verb, WriterBinding, proto,
-    status::RefusalVerbExt as _,
+    Outcome, RefusalEffect, SubmitResult, Verb, WriterBinding, proto,
+    status::{RefusalVerbExt as _, effect_for},
 };
 
 #[derive(Debug)]
@@ -108,7 +108,7 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
                 }),
             }).collect(),
         }),
-        tx::Recorded::Refused { head, cause } => refused_submit(database, Some(cut(database, head)), &cause),
+        tx::Recorded::Refused { head, cause } => refused_submit(database, Some(cut(database, head)), &cause, false),
     }
 }
 
@@ -147,7 +147,7 @@ pub fn receipt_submit(
                 took_alternative: *branch == tx::Branch::Alternative,
             }))
         }
-        Some(tx::Evidence::Unrecorded(refusal)) => Ok(refused_submit(database, None, refusal)),
+        Some(evidence @ tx::Evidence::Unrecorded(refusal)) => Ok(refused_submit(database, None, refusal, evidence.prior_use_unknown())),
         Some(evidence) => evidence
             .recorded(applied)
             .map(|recorded| complete_submit(database, recorded))
@@ -172,10 +172,12 @@ fn wire_site(site: tx::SubmitSite) -> proto::SubmitSite {
     }
 }
 
-fn refused_submit(database: DatabaseId, recorded_at: Option<proto::Cut>, refusal: &tx::Refusal) -> SubmitResult {
+fn refused_submit(database: DatabaseId, recorded_at: Option<proto::Cut>, refusal: &tx::Refusal, prior_use_unknown: bool) -> SubmitResult {
     let (site, cause) = refusal.site_and_cause();
     let site = site.map(wire_site);
-    SubmitResult::Refused { recorded_at, reason: submit_refusal(database, cause), site }
+    let reason = submit_refusal(database, cause);
+    let effect = if prior_use_unknown { RefusalEffect::MayHaveApplied } else { effect_for(Verb::Submit, &reason, true) };
+    SubmitResult::Refused { recorded_at, reason, site, effect }
 }
 
 fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal::Reason {

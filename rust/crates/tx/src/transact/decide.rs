@@ -96,7 +96,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
         Cut { basis: Basis::new(head.basis.database_id(), position), system_time }
     };
     let decision_time = if validation { now.max(cut.system_time) } else { cut.system_time };
-    let scope = authority.map(|authority| authority.labels);
+    let scope = authority.and_then(|authority| authority.labels);
     let unrestricted = DecisionVisibility::unrestricted();
     let visibility = visibility.unwrap_or(&unrestricted);
     let result = decide_ops(view, claims, OpsDecisionInput { request, cut, sample: now, time: decision_time, features, scope, visibility });

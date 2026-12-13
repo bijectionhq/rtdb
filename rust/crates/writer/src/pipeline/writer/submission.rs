@@ -392,7 +392,9 @@ async fn stage_distinct_batch(
             .all(|work| work.origin.scope().is_none())
     {
         let requests: Vec<_> = ordered.iter_mut()
-            .map(|work| (work.request.clone(), work.prefetched.take(), work.origin.visibility().cloned(), work.origin.basis_generation()))
+            .map(|work| (work.request.clone(), work.prefetched.take(), work.origin.visibility().cloned().map(|visibility| {
+                (visibility, work.origin.transaction().authority().map(|authority| authority.receipt_namespace))
+            }), work.origin.basis_generation()))
             .collect();
         let claims = VerifiedClaims::union(ordered.iter().map(|work| &work.claims));
         let decisions = database.writes().decide_group(requests, &claims).await;
@@ -404,7 +406,7 @@ async fn stage_distinct_batch(
             let prefetched = work.prefetched.take();
             let decision = database.writes().decide_one(
                 &work.request,
-                work.origin.scope().map(Scope::authority),
+                work.origin.transaction().authority(),
                 work.origin.visibility(),
                 &work.claims,
                 prefetched,

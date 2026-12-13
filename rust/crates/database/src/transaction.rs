@@ -65,9 +65,10 @@ pub fn native_receipt(receipt: OrderedReceipt) -> NativeReceipt {
 pub enum AnchoredRequest {
     Transact {
         request: GuardedWrite,
-        visibility: Option<rtdb_value::labels::DecisionVisibility>,
+        visibility: rtdb_value::labels::DecisionVisibility,
+        namespace: [u8; 32],
     },
-    Status { key: Vec<u8> },
+    Status { key: Vec<u8>, namespace: [u8; 32] },
 }
 
 /// Routes an already-authorized request from its home attachment.
@@ -81,11 +82,16 @@ pub trait AnchorRouter: Send + Sync {
 /// An owned request to the cell's ordered writer, with the anchor a native client named for it, which the database's
 /// writer turns into its place.
 #[derive(Clone)]
-pub struct OrderedTransaction(GuardedWrite, Option<Anchor>, Option<rtdb_value::labels::DecisionVisibility>);
+pub struct OrderedTransaction {
+    request: GuardedWrite,
+    anchor: Option<Anchor>,
+    visibility: Option<rtdb_value::labels::DecisionVisibility>,
+    namespace: Option<[u8; 32]>,
+}
 
 impl From<GuardedWrite> for OrderedTransaction {
     fn from(request: GuardedWrite) -> Self {
-        Self(request, None, None)
+        Self { request, anchor: None, visibility: None, namespace: None }
     }
 }
 
@@ -93,21 +99,28 @@ impl OrderedTransaction {
     pub fn from_native(mut request: rtdb_tx::transaction_api::request::ClientWrite, memory: Arc<MemoryReservation>) -> Result<Self> {
         let anchor = request.anchor.take();
         let transaction = native_transaction(request, memory);
-        Ok(Self(transaction, anchor, None))
+        Ok(Self { anchor, ..Self::from(transaction) })
     }
 
     /// Carries the admitted authority with the request through local ordered submission and retries.
     pub fn with_visibility(mut self, visibility: rtdb_value::labels::DecisionVisibility) -> Self {
-        self.2 = Some(visibility);
+        self.visibility = Some(visibility);
         self
     }
 
+    pub fn with_receipt_namespace(mut self, namespace: [u8; 32]) -> Self {
+        self.namespace = Some(namespace);
+        self
+    }
+
+    pub(super) fn receipt_namespace(&self) -> Option<[u8; 32]> { self.namespace }
+
     pub(super) fn take_visibility(&mut self) -> Option<rtdb_value::labels::DecisionVisibility> {
-        self.2.take()
+        self.visibility.take()
     }
 
     pub(super) fn require_unrestricted_decision(&self) -> Result<()> {
-        if self.2.as_ref().is_some_and(|visibility| !visibility.is_unrestricted()) && self.0.reads_for_decision() {
+        if self.visibility.as_ref().is_some_and(|visibility| !visibility.is_unrestricted()) && self.request.reads_for_decision() {
             return Err(Anomaly::from_code(crate::errors::RESTRICTED_PEER_DECISION,
                 "The peer decision port does not accept restricted decision visibility"));
         }
@@ -115,12 +128,12 @@ impl OrderedTransaction {
     }
 
     /// The anchor the request's client named, which [`Self::anchored`] places.
-    pub fn anchor(&self) -> Option<&Anchor> { self.1.as_ref() }
+    pub fn anchor(&self) -> Option<&Anchor> { self.anchor.as_ref() }
 
     /// The request anchored at the place its client's anchor names in a lineage keyed by `keys` (SHARD-v1 §11 F8).
     /// A request whose client named no anchor keeps the anchor it holds, `Home` unless it was built anchored.
     pub fn anchored(self, keys: &rtdb_keys::lineage::LineageKeys) -> GuardedWrite {
-        let Self(mut request, anchor, _) = self;
+        let Self { mut request, anchor, .. } = self;
         if let Some(anchor) = anchor { request.anchor = anchor.place(keys); }
         request
     }
@@ -129,20 +142,20 @@ impl OrderedTransaction {
     /// the peer encoding carries only its place.
     pub fn encode_peer(&self) -> Result<Vec<u8>> {
         self.require_unrestricted_decision()?;
-        if self.1.is_some() {
+        if self.anchor.is_some() {
             return Err(Anomaly::from_code(crate::errors::ANCHOR_UNPLACED, "A request is forwarded before its anchor is placed"));
         }
-        rtdb_tx::transact::peer::encode(&self.0)
+        rtdb_tx::transact::peer::encode(&self.request)
     }
 
     pub fn decode_peer(bytes: &[u8]) -> Result<Self> {
-        rtdb_tx::transact::peer::decode(bytes).map(|request| Self(request, None, None))
+        rtdb_tx::transact::peer::decode(bytes).map(Self::from)
     }
 
     /// The request as built. Only [`Self::from_native`] takes a client anchor, which the database handle places with
     /// [`Self::anchored`] before it reaches the writer.
     pub fn into_kernel_request(self) -> GuardedWrite {
-        self.0
+        self.request
     }
 }
 

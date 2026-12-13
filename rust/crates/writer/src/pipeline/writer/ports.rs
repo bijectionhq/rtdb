@@ -59,7 +59,7 @@ pub(super) enum WriterControl {
     PlannedHead { cut: rtdb_log::FreshCut, reply: Reply<(HeadState, rtdb_fold_core::erasure::LedgerMark)> },
     TxStatus { key: Vec<u8>, reply: Reply<Receipt> },
     TxStatusAt {
-        key: Vec<u8>, anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch, reply: Reply<Receipt>,
+        key: Vec<u8>, namespace: Option<[u8; 32]>, anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch, reply: Reply<Receipt>,
     },
     SettleShardErase { receipt: Receipt, reply: Reply<Receipt> },
     TxStatusScoped { key: Vec<u8>, labels: LabelScope, receipt_namespace: [u8; 32], reply: Reply<Receipt> },
@@ -281,8 +281,8 @@ impl WriterControl {
                 let result = db.writes().tx_status(&key).await;
                 finish(db, status, reply, result);
             }
-            Self::TxStatusAt { key, anchor, wanted, reply } => {
-                let result = db.writes().anchored_receipt(&key, anchor, wanted).await;
+            Self::TxStatusAt { key, namespace, anchor, wanted, reply } => {
+                let result = db.writes().anchored_receipt(&key, namespace, anchor, wanted).await;
                 finish(db, status, reply, result);
             }
             Self::SettleShardErase { receipt, reply } => {
@@ -292,7 +292,7 @@ impl WriterControl {
             Self::TxStatusScoped { key, labels, receipt_namespace, reply } => {
                 let result = db
                     .writes()
-                    .tx_status_scoped(&key, ScopedTransact { labels: &labels, receipt_namespace })
+                    .tx_status_scoped(&key, WriteAuthority { labels: Some(&labels), receipt_namespace })
                     .await;
                 finish(db, status, reply, result);
             }
@@ -849,14 +849,14 @@ impl WriterHandle {
 
     /// `TxStatus` for a receipt anchored at `anchor`, read at the shard owning that place (`Writes::tx_status_at`).
     pub async fn tx_status_at(&self, key: &[u8], anchor: rtdb_value::id::Place) -> Result<Receipt> {
-        self.anchored_receipt(key, anchor, rtdb_tx::transact::ReceiptMatch::Key).await
+        self.anchored_receipt(key, None, anchor, rtdb_tx::transact::ReceiptMatch::Key).await
     }
 
     pub async fn anchored_receipt(
-        &self, key: &[u8], anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch,
+        &self, key: &[u8], namespace: Option<[u8; 32]>, anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch,
     ) -> Result<Receipt> {
         let key = key.to_vec();
-        self.call_control(|reply| WriterControl::TxStatusAt { key, anchor, wanted, reply }).await
+        self.call_control(|reply| WriterControl::TxStatusAt { key, namespace, anchor, wanted, reply }).await
     }
 
     /// Completes home's erase settlement before returning a seated shard's receipt.

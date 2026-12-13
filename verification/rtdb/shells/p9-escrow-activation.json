@@ -30,8 +30,8 @@
         "rust/crates/writer/src/pipeline/writer/decisions.rs"
       ],
       "require": {
-        "the writer gates fresh Issue after retained receipts and before issuer authority": "if basis.is_some\\(\\) && let Some\\(receipt\\) = self.database.write_view\\(\\).retry_receipt\\(request, scope\\).await\\? \\{\\s*return Ok\\(Planned::Answer\\(receipt\\)\\);\\s*\\}\\s*request.admit_fresh_escrow_issue\\(\\)\\?;[\\s\\S]*?authorize_escrow_issuer\\(write, head\\).await\\?;",
-        "the grouped writer gates fresh Issue before taking a grant": "retry_receipt\\(request, None\\).await\\? \\{\\s*return Ok\\(Planned::Answer\\(receipt\\)\\);\\s*\\}\\s*request.admit_fresh_escrow_issue\\(\\)\\?;[\\s\\S]*?writer.grant_witnessed\\("
+        "the writer gates fresh Issue after retained receipts and before issuer authority": "if let Some\\(receipt\\) = self.database.write_view\\(\\).retry_receipt\\(request, scope\\).await\\? \\{\\s*return Ok\\(Planned::Answer\\(receipt\\)\\);\\s*\\}[\\s\\S]*?closure\\?;\\s*request.admit_fresh_escrow_issue\\(\\)\\?;[\\s\\S]*?authorize_escrow_issuer\\(write, head\\).await\\?;",
+        "the grouped writer gates fresh Issue before taking a grant": "retry_receipt\\(request, authority\\).await\\? \\{\\s*return Ok\\(Planned::Answer\\(receipt\\)\\);\\s*\\}\\s*request.admit_fresh_escrow_issue\\(\\)\\?;[\\s\\S]*?writer.grant_witnessed\\("
       }
     },
     {
@@ -39,7 +39,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
       ],
       "require": {
-        "the ordered judge refuses a fresh Issue before interpreting issuer authority": "if stored.is_none\\(\\) \\{\\s*request.admit_fresh_escrow_issue\\(\\)\\?;\\s*\\}\\s*let escrow_issuer ="
+        "the ordered judge refuses a fresh Issue before interpreting issuer authority": "if let Some\\(stored\\) = stored \\{\\s*return retry_adapter\\(view\\.cut, view\\.meta\\(\\), request, stored, receipt_retention\\)\\.map\\(Decision::Answer\\);\\s*\\}[\\s\\S]*?request\\.admit_fresh_escrow_issue\\(\\)\\?;\\s*let escrow_issuer ="
       }
     },
     {

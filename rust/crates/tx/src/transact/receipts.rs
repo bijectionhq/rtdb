@@ -336,26 +336,10 @@ impl TransactState {
             let Some(stored) = find_receipt_at(reads, request.anchor, &request.key, namespace)? else {
                 return Ok(None);
             };
-            if request.opens_escrow_issuer() || request.needs_fresh_revocations() {
-                use super::adapter_resolve::{adapter_receipt_retention, answer, receipt_expired};
-                use rtdb_typed::submit::{Evidence, Refusal};
-
-                let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
-                let meta = &self.head().meta;
-                let retention = adapter_receipt_retention(self.adapter_receipt_retention(), meta.readable_window());
-                let refusal = if receipt_expired(stored.receipt.system_time, retention, meta.witnessed_lo()) {
-                    Refusal::KeyExpired
-                } else {
-                    let digest = crate::adapter::ordered_fingerprint(adapter, &adapter.submit).map_err(|_| invalid_record())?;
-                    match stored.fingerprint.digest() {
-                        Some(original) if original == adapter.visibility.bind_submit_fingerprint(digest) => {
-                            return Ok(Some(replay(&stored.receipt)));
-                        }
-                        Some(_) => Refusal::KeyConflict,
-                        None => Refusal::RetryUnverifiable { position: stored.receipt.basis.version() },
-                    }
-                };
-                return Ok(Some(answer(&request.key, self.head().cut(), Evidence::Unrecorded(refusal))));
+            if request.adapter_submit().is_some() {
+                return super::adapter_resolve::retry_adapter(
+                    self.head().cut(), &self.head().meta, request, &stored, self.adapter_receipt_retention(),
+                ).map(Some);
             }
             stored.require_comparable_body()?;
             if stored.fingerprint != request.retry_fingerprint(&request.canonical_request()?) {

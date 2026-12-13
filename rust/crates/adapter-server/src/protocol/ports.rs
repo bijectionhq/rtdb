@@ -50,6 +50,7 @@ pub enum SubmitResult {
         recorded_at: Option<proto::Cut>,
         reason: proto::refusal::Reason,
         site: Option<proto::SubmitSite>,
+        effect: super::RefusalEffect,
     },
 }
 

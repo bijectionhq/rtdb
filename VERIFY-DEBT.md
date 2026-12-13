@@ -5732,3 +5732,17 @@ Runtime, placement, admission, loss and replay regressions listed in the design 
 - Run `python3 verification/rtdb/shell_gate.py --selftest` and `dev/lint-vocabulary.sh` during the verification pass.
 - rec-fam judgement. The live `rtdb.shard.v1` peer codec still uses the census's `RTDBS\x01` wrapper for `GlobalRecord`, `CommittedFrame` and `Frame`. The pinned peer wrapper keeps its bytes in `shard-api`; the log operation family uses its existing section bytes.
 - rec-fam judgement. P11 schedules and folds reservations only through `rtdb.fold.DedicatedTurnEdit`. Tag 59 remains a tombstone under decision 16.1.
+## live-d2 — keyed receipt precedence and native isolation
+
+The Rust regressions below are written and remain unrun under resume item 31.
+
+- `cargo test --locked -p rtdb-writer fenced_submit_replays_in_the_current_incarnation_or_leaves_prior_use_unknown`
+- `cargo test --locked -p rtdb-writer a_restored_ticket_replays_its_surviving_receipt_without_spending_a_turn`
+- `cargo test --locked -p rtdb-writer a_missing_receipt_with_a_predecessor_ticket_leaves_prior_use_unknown`
+- `cargo test --locked -p rtdb-host --test flight all_label_native_receipts_are_private_to_the_authenticated_principal`
+- `cargo test --locked -p rtdb-cell the_seated_status_read_opens_only_the_forwarded_principals_anchor`
+- `cargo test --locked -p rtdb-cell an_anchored_peer_receipt_call_returns_moved_before_reaching_a_writer`
+- `cargo test --locked -p rtdb-adapter-server stale_keyed_order_is_indeterminate_in_hosted_submit_and_status`
+- `cargo test --locked -p rtdb-wire keyed_stale_order_keeps_its_indeterminate_effect_through_native_grpc`
+
+The advisory `dev/lint-vocabulary.sh` remains owed because it invokes Cargo metadata.

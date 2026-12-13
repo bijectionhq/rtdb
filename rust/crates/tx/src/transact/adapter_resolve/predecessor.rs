@@ -139,7 +139,6 @@ pub(super) struct ViewPredecessor<'view, 'reads> {
     head: Head,
     key: Vec<u8>,
     publication_manifest: Option<[u8; 32]>,
-    receipt: Option<RetainedReceipt>,
     escrow_claim: Option<rtdb_typed::escrow::FenceOwner>,
     pub(super) escrow_issuer: Option<[u8; 32]>,
     pub(super) revocations: rtdb_fold_persisted::history::PrincipalRevocationCheckpoint,
@@ -180,20 +179,17 @@ struct BoundOwners {
 
 impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
     pub(super) fn read(
-        view: &'view View<'reads>, key: Vec<u8>, request: &super::super::AdapterSubmission, stored: Option<&StoredReceipt>,
-        retention: std::time::Duration, assigned: Option<Timestamp>, typed_places: crate::typed::placer::TypedPlaces,
+        view: &'view View<'reads>, key: Vec<u8>, request: &super::super::AdapterSubmission, assigned: Option<Timestamp>, typed_places: crate::typed::placer::TypedPlaces,
         answer_replays: Option<&super::super::answer_replay::AnswerReplays>,
     ) -> Result<Self> {
         let submit = &request.submit;
         let head = head(view);
-        let retention = adapter_receipt_retention(retention, view.meta().readable_window());
-        let receipt = receipt_admission::read(view, stored, head.cut.log, retention)?;
         let mut predecessor = Self {
             view,
             generation_floors: view.meta().generation_floors().clone(),
             global_through: head.cut.through, observed_arm: None,
             family_erasures: view.head.snapshot().lineage_erasures().clone(),
-            head, key, publication_manifest: request.publication_manifest, receipt,
+            head, key, publication_manifest: request.publication_manifest,
             escrow_claim: submit.external_escrow().and_then(|order| order.movement()
                 .selected_owner(&request.fences.claims, request.fences.expected_incarnation)),
             escrow_issuer: None,
@@ -212,9 +208,6 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
                 placement: view.meta().shard_placement().clone(),
             }),
         };
-        if predecessor.receipt.is_some() {
-            return Ok(predecessor);
-        }
         if rtdb_typed::bound::require_fit_authority(submit, request.visibility.bound_authority()).is_err() {
             return Ok(predecessor);
         }
@@ -645,7 +638,7 @@ impl Predecessor for ViewPredecessor<'_, '_> {
         if crate::adapter::submission_key(principal, key, self.publication_manifest) != self.key {
             return Err(Refusal::EvidenceUnavailable);
         }
-        Ok(self.receipt.clone())
+        Ok(None)
     }
 
     fn definition(&self, table: &TableName) -> std::result::Result<Option<&Defined>, Refusal> {

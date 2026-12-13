@@ -95,17 +95,17 @@ impl Writes<'_> {
     pub(in crate::pipeline) async fn decide_one(
         &mut self,
         request: &GuardedWrite,
-        scope: Option<ScopedTransact<'_>>,
+        scope: Option<WriteAuthority<'_>>,
         visibility: Option<&DecisionVisibility>,
         claims: &dyn ClaimVerifier,
         prefetched: Option<Prefetched>, basis: Option<SpeculativeGeneration>,
     ) -> Result<Planned> {
+        if let Some(receipt) = self.database.write_view().retry_receipt(request, scope).await? {
+            return Ok(Planned::Answer(receipt));
+        }
         self.database.require_speculative_basis(basis)?;
         if let Some(turn) = request.turn() {
-            self.database.require_current_turn(turn)?;
-        }
-        if basis.is_none() && let Some(receipt) = self.database.write_view().retry_receipt(request, scope).await? {
-            return Ok(Planned::Answer(receipt));
+            self.database.require_keyed_turn(turn)?;
         }
         if request.uses_erasure() {
             self.database.erasure_work().finish_owed_erasure().await?;
@@ -113,9 +113,6 @@ impl Writes<'_> {
         let closure = self.database.erasure_work().hold_family_closure().await;
         self.database.require_speculative_basis(basis)?;
         closure?;
-        if basis.is_some() && let Some(receipt) = self.database.write_view().retry_receipt(request, scope).await? {
-            return Ok(Planned::Answer(receipt));
-        }
         request.admit_fresh_escrow_issue()?;
         if request.needs_fresh_revocations() && request.observed_revocations().is_none() {
             return Err(revocations::unavailable());
@@ -152,7 +149,7 @@ impl Writes<'_> {
             self.database.require_fence_drain_count(namespace, read_count)?;
         }
         let kernel = Request::Write(Box::new(write));
-        let write_features = if scope.is_some() { SCOPED_FEATURES } else { features };
+        let write_features = if scope.and_then(|authority| authority.labels).is_some() { SCOPED_FEATURES } else { features };
         let answer_replays = rtdb_tx::transact::answer_replay::AnswerReplays::new(&self.database.options.memory);
         let write_ctx = rtdb_tx::decide::WriteContext::new(write_features, claims, scope).with_visibility(visibility)
             .with_answer_replays(&answer_replays);
@@ -239,7 +236,7 @@ impl Writes<'_> {
     /// when it has them ([`first_reads`]).
     pub(super) async fn decide_group(
         &mut self,
-        requests: Vec<(GuardedWrite, Option<Prefetched>, Option<DecisionVisibility>, Option<SpeculativeGeneration>)>,
+        requests: Vec<(GuardedWrite, Option<Prefetched>, Option<(DecisionVisibility, Option<[u8; 32]>)>, Option<SpeculativeGeneration>)>,
         claims: &dyn ClaimVerifier,
     ) -> Vec<Result<Planned>> {
         let features = self.database.write_view().write_features();
@@ -248,12 +245,14 @@ impl Writes<'_> {
         let closure = self.database.erasure_work().hold_family_closure().await;
         let family_mask_read = self.database.family_hold_mask_read();
         let mut group_commit_time = None;
-        for (request, prefetched, visibility, basis) in requests {
+        for (request, prefetched, admitted, basis) in requests {
             let request = &request;
+            let authority = admitted.as_ref().and_then(|(_, namespace)| namespace.map(WriteAuthority::all_labels));
+            let visibility = admitted.as_ref().map(|(visibility, _)| visibility);
             let decision = async {
                 self.database.require_speculative_basis(basis)?;
                 closure.as_ref().map_err(Clone::clone)?;
-                if let Some(receipt) = self.database.write_view().retry_receipt(request, None).await? {
+                if let Some(receipt) = self.database.write_view().retry_receipt(request, authority).await? {
                     return Ok(Planned::Answer(receipt));
                 }
                 request.admit_fresh_escrow_issue()?;
@@ -278,13 +277,13 @@ impl Writes<'_> {
                 let commit_ts = commit_ts.max(writer.pipeline.meta().census_fold().moment_time());
                 let commit_ts = commit_ts.max(witnessed.upper());
                 let grant = writer.grant_witnessed(stream, &witnessed, commit_ts, rtdb_tx::time_window::TimeWindow::of(request))?;
-                let (head, keys) = writer.pipeline.read_keys_for(&kernel, None)?;
+                let (head, keys) = writer.pipeline.read_keys_for(&kernel, authority)?;
                 let reads = first_reads(&writer.pipeline, &head, &buffers, keys, prefetched, &mut admission).await?;
                 let answer_replays = rtdb_tx::transact::answer_replay::AnswerReplays::new(&self.database.options.memory);
                 let context = rtdb_tx::decide::DecisionContext::for_write(
                     grant.frame().with_witnessed_lower(witnessed.lower()).with_commit_ts(commit_ts),
                     now,
-                    rtdb_tx::decide::WriteContext::new(features, claims, None).with_visibility(visibility.as_ref())
+                    rtdb_tx::decide::WriteContext::new(features, claims, authority).with_visibility(visibility)
                         .with_answer_replays(&answer_replays).with_counter_epoch(writer_epoch.epoch),
                 );
                 let decision = resolve_reads(
@@ -312,7 +311,7 @@ pub async fn resolve_rounds(
     pipeline: &mut SpeculativeHead,
     buffers: &Arc<BufferPool>,
     request: &GuardedWrite,
-    authority: Option<ScopedTransact<'_>>,
+    authority: Option<WriteAuthority<'_>>,
     admission: &mut Admission,
     decide: impl FnMut(&mut SpeculativeHead, &ReadSet) -> Result<Decision>,
 ) -> Result<Decision> {
@@ -438,7 +437,7 @@ pub(in crate::pipeline) async fn resolve_at_next(
     grant: super::super::sequencer::Grant,
     buffers: &Arc<BufferPool>,
     request: &GuardedWrite,
-    authority: Option<ScopedTransact<'_>>,
+    authority: Option<WriteAuthority<'_>>,
     admission: &mut Admission,
     mut decide: impl FnMut(&mut SpeculativeHead, Frame, &ReadSet) -> Result<Decision>,
 ) -> Result<Decision> {
@@ -481,7 +480,7 @@ impl WriterCore {
             }
         };
         if !matches!(order, TransactionOrder::Granted { .. }) {
-            resolved.receipt = self.write_view().project_receipt(resolved.receipt, order.scope()).await?;
+            resolved.receipt = self.write_view().project_receipt(resolved.receipt, order.authority()).await?;
         }
         Ok(resolved)
     }
@@ -551,12 +550,12 @@ impl WriterCore {
         basis: Option<SpeculativeGeneration>,
         hold: Option<&HoldFence>,
     ) -> Result<SerialReceipt> {
-        let scope = order.scope();
+        let scope = order.authority();
         let claims = verify_claims_in(
             self.options.database,
             self.tokens.as_ref(),
             request.claims(),
-            scope.map(|scope| scope.labels),
+            scope.and_then(|authority| authority.labels),
         )
         .await;
         let planned = match self.writes().decide_one(request, scope, order.visibility(), &claims, None, basis).await {

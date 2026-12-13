@@ -1039,12 +1039,18 @@ impl WriteCall {
             proto::SealKind::Covering => rtdb_typed::submit::SubmitSeal::ReceiptOnly,
             proto::SealKind::Exact => rtdb_typed::submit::SubmitSeal::Exact,
         };
-        let (receipt, exact) = self.attachment()
+        let result = self.attachment()
             .adapter_submit_ordered(
                 epoch, principal, submit, seal, grant,
                 visibility.with_bound_authority(authority), turn, work, progress, fences, order.custody_edep, self.descendant_reader.clone(), &self.cancellation,
-            ).await
-            .map_err(|error| refusal_of(&error))?;
+            ).await;
+        let (receipt, exact) = match result {
+            Ok(answer) => answer,
+            Err(error) if error.prior_use_unknown() => {
+                return Ok(crate::protocol::status::indeterminate_submit(&error));
+            }
+            Err(error) => return Err(refusal_of(&error)),
+        };
         let mut reply = self.submit_receipt(writer.database, &receipt, exact, kind).await?;
         if holder {
             return Ok(redact_holder_result(reply));
@@ -1384,10 +1390,10 @@ fn redact_holder_result(result: SubmitResult) -> SubmitResult {
             applied.fit_denials.clear();
             SubmitResult::Applied(applied)
         }
-        SubmitResult::Refused { recorded_at, reason: Reason::CapacityExceeded(_), .. } =>
-            SubmitResult::Refused { recorded_at, reason: Reason::CapacityExceeded(Default::default()), site: None },
-        SubmitResult::Refused { recorded_at, reason, .. } =>
-            SubmitResult::Refused { recorded_at, reason, site: None },
+        SubmitResult::Refused { recorded_at, reason: Reason::CapacityExceeded(_), effect, .. } =>
+            SubmitResult::Refused { recorded_at, reason: Reason::CapacityExceeded(Default::default()), site: None, effect },
+        SubmitResult::Refused { recorded_at, reason, effect, .. } =>
+            SubmitResult::Refused { recorded_at, reason, site: None, effect },
         other => other,
     }
 }
@@ -1580,11 +1586,12 @@ mod tests {
         let result = SubmitResult::Refused {
             recorded_at: recorded_at.clone(),
             site: Some(proto::SubmitSite::Primary),
+            effect: crate::protocol::RefusalEffect::NotApplied,
             reason: Reason::CapacityExceeded(proto::refusal::CapacityExceeded {
                 full: Some(true), contributing_mutation_indices: vec![1], exact_bound: true, ..Default::default()
             }),
         };
-        let SubmitResult::Refused { recorded_at: cut, site, reason: Reason::CapacityExceeded(capacity) } =
+        let SubmitResult::Refused { recorded_at: cut, site, reason: Reason::CapacityExceeded(capacity), .. } =
             redact_holder_result(result) else { panic!("expected the original refusal kind") };
         assert_eq!(cut, recorded_at);
         assert_eq!(site, None);

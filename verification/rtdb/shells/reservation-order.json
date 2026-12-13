@@ -73,7 +73,7 @@
         "rust/crates/writer/src/pipeline/writer/publication.rs"
       ],
       "require": {
-        "a hosted Publish fences the ticket before receipt lookup": "(?s)let order = self\\.begin_publication\\(admission, id\\)\\.await\\?;\\s*self\\.require_current_turn\\(&turn\\)\\?;.*?state\\.retry_publication",
+        "a hosted Publish answers its terminal receipt before fresh ticket admission": "(?s)let order = self\\.begin_publication\\(admission, id\\)\\.await\\?;(?:(?!self\\.require_keyed_turn)[\\s\\S])*?state\\.retry_publication\\(reads, &key, intent\\).*?if let Some\\(receipt\\) = retry \\{.*?return Ok\\(receipt\\);\\s*\\}\\s*self\\.require_keyed_turn\\(&turn\\)\\?;",
         "the local order compares the candidate before taking the grant and discards a deferred candidate": "(?s)let allowed = order_local_candidate\\(pipeline, position, check, &reads, &head, buffers\\)\\.await;\\s*if let Err\\(error\\) = allowed \\{\\s*pipeline\\.discard_unpublished_from\\(position\\);\\s*return Err\\(error\\);\\s*\\}\\s*\\}\\s*admission\\.hold_staged",
         "a deferred hosted submission orders again after progress or the blocking lapse": "(?s)loop \\{\\s*let mut applied = self\\.watch_applied\\(\\);.*?Err\\(error\\) if error\\.code == rtdb_tx::errors::RESERVATION_DEFERRED.*?until\\.saturating_sub\\(self\\.wall\\.now\\(\\)\\.as_micros\\(\\)\\).*?tokio::select! \\{\\s*result = applied\\.local_changed\\(\\) => result\\?,\\s*\\(\\) = self\\.monotonic\\.sleep\\(std::time::Duration::from_micros\\(micros\\)\\)"
       }
@@ -83,7 +83,7 @@
         "rust/crates/writer/src/pipeline/writer/decisions.rs"
       ],
       "require": {
-        "a hosted Submit fences the ticket before receipt lookup": "(?s)async fn decide_one\\(.*?if let Some\\(turn\\) = request\\.turn\\(\\) \\{\\s*self\\.database\\.require_current_turn\\(turn\\)\\?;\\s*\\}\\s*if basis\\.is_none\\(\\) && let Some\\(receipt\\) = self\\.database\\.write_view\\(\\)\\.retry_receipt",
+        "a hosted Submit compares its retained receipt before fresh ticket admission": "(?s)async fn decide_one\\(.*?\\) -> Result<Planned> \\{\\s*if let Some\\(receipt\\) = self\\.database\\.write_view\\(\\)\\.retry_receipt\\(request, scope\\)\\.await\\? \\{\\s*return Ok\\(Planned::Answer\\(receipt\\)\\);\\s*\\}\\s*self\\.database\\.require_speculative_basis\\(basis\\)\\?;\\s*if let Some\\(turn\\) = request\\.turn\\(\\) \\{\\s*self\\.database\\.require_keyed_turn\\(turn\\)\\?;",
         "the local grant ends in the same frame and bounds its append": "write\\.admit_before = Some\\(ticket\\.lapse\\(\\)\\);\\s*write\\.entry\\.record = Record::Reservation\\(ReservationRecord \\{\\s*sequence: ticket\\.sequence\\(\\), event: ReservationEvent::Ended,",
         "the local decision checks the turn and judges the candidate before taking the grant": "(?s)let checked = self\\.database\\.check_local_turn.*?let decision = resolve_reads\\(.*?checked\\.as_ref\\(\\),\\s*\\|pipeline, reads\\| into_tx_decision\\(pipeline\\.decide_kernel\\(&kernel, reads, context\\)\\?\\),\\s*\\)\\.await\\?;\\s*writer\\.took\\(stream, grant, &decision\\)\\?;"
       }
@@ -490,7 +490,7 @@
       ],
       "require": {
         "a ticket of the database this one succeeded is refused reservation-succeeded naming the successor and the cut (SHARD-v2 R60 §3)": "if\\s*ticket\\.database\\(\\)\\s*!=\\s*basis\\.database_id\\(\\)\\s*\\{\\s*return\\s*match\\s*self\\.turns\\.succession\\(\\)\\s*\\{\\s*Some\\(succession\\)\\s*if\\s*succession\\.predecessor\\s*==\\s*ticket\\.database\\(\\)\\s*=>\\s*Err\\(rtdb_tx::transact::reservation_succeeded\\(succession\\)\\),",
-        "at N > 1 a ticket at or below the reservation journal's restore fence is refused reservation-restored before any receipt (SHARD-v2 R60 §3)": "if\\s*self\\.is_sharded\\(\\)\\s*\\{\\s*if\\s*let\\s*Some\\(fence\\)\\s*=\\s*head\\.meta\\.reservation_register\\(\\)\\.reservation_fence\\(\\)\\s*\\&\\&\\s*ticket\\.sequence\\(\\)\\s*<=\\s*fence\\.through\\s*\\{\\s*return\\s*Err\\(rtdb_tx::transact::reservation_refused\\(Refusal::Restored\\s*\\{\\s*database:\\s*basis\\.database_id\\(\\),\\s*fence\\s*\\}\\)\\);"
+        "at N > 1 fresh admission refuses a ticket at or below the journal's restore fence as reservation-restored (SHARD-v2 R60 §3)": "if\\s*self\\.is_sharded\\(\\)\\s*\\{\\s*if\\s*let\\s*Some\\(fence\\)\\s*=\\s*head\\.meta\\.reservation_register\\(\\)\\.reservation_fence\\(\\)\\s*\\&\\&\\s*ticket\\.sequence\\(\\)\\s*<=\\s*fence\\.through\\s*\\{\\s*return\\s*Err\\(rtdb_tx::transact::reservation_refused\\(Refusal::Restored\\s*\\{\\s*database:\\s*basis\\.database_id\\(\\),\\s*fence\\s*\\}\\)\\);"
       }
     },
     {
@@ -651,6 +651,30 @@
       "require": {
         "a dedicated turn admission checks the current writer epoch (P11)": "Self::RequireDedicatedTurn \\{ epoch, reply \\} => \\{\\s*let result = db\\.write_view\\(\\)\\.require_adapter_epoch\\(epoch\\)\\.and_then\\(\\|\\(\\)\\| db\\.require_dedicated_turn\\(\\)\\);",
         "only mounted dedicated ordering admits a turn offer (P11)": "fn require_dedicated_turn\\(&self\\) -> Result<\\(\\)> \\{\\s*if matches!\\(self\\.options\\.reservation_policy, crate::ReservationPolicy::Fixed\\(Some\\(_\\)\\)\\) \\{\\s*return Ok\\(\\(\\)\\);\\s*\\}\\s*Err\\(rtdb_tx::transact::reservation_refused\\(Refusal::Disabled\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/turns.rs"
+      ],
+      "require": {
+        "fresh keyed turn refusal retains its reason with a key-relative effect (F1)": "fn require_keyed_turn\\(&self, turn: &Turn\\) -> Result<\\(\\)> \\{\\s*self\\.require_current_turn\\(turn\\)\\.map_err\\(rtdb_tx::transact::reservation_order_refusal\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact.rs"
+      ],
+      "require": {
+        "only the keyed order conversion makes an undone reservation indeterminate (F1)": "fn reservation_order_refusal\\(error: Anomaly\\) -> Anomaly \\{\\s*if error\\.is\\(&rtdb_value::error::Kind::Conflict\\(rtdb_value::error::ConflictKind::CutUndone\\)\\) \\{\\s*error\\.with_prior_use_unknown\\(\\)\\s*\\} else \\{\\s*error\\s*\\}\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs"
+      ],
+      "require": {
+        "the retained Submit compares at the witnessed cutoff with the admitted visibility fingerprint (F1)": "let retention = adapter_receipt_retention\\(configured_retention, meta\\.readable_window\\(\\)\\);\\s*let retained = if receipt_expired\\(stored\\.receipt\\.system_time, retention, meta\\.witnessed_lo\\(\\)\\) \\{\\s*RetainedReceipt::Expired\\s*\\} else \\{\\s*retained\\(stored, log\\)\\?\\s*\\};[\\s\\S]*?SubmitJudge::compare_receipt\\(Some\\(retained\\), adapter\\.work\\.as_ref\\(\\), \\|\\| crate::adapter::ordered_fingerprint\\(adapter, submit\\)\\s*\\.map\\(\\|digest\\| adapter\\.visibility\\.bind_submit_fingerprint\\(digest\\)\\)\\)"
       }
     }
   ]

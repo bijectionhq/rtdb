@@ -254,6 +254,55 @@ fn rejected_grant_root_survives_ingress_and_typed_status_rendering() {
     })));
 }
 
+#[tokio::test]
+async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
+    use crate::protocol::{SubmitAnswer, WriterBinding, native::{DecodedSubmit, receipt_submit}, verbs::SubmitSession};
+    use rtdb_typed::submit::{AdapterReceipt, Evidence, Refusal as TypedRefusal, WindowSide};
+    use rtdb_value::{coord::{Cut as Basis, DatabaseId, LogId, WriterEpoch}, timestamp::Timestamp};
+
+    let database = DatabaseId([4; 16]);
+    let writer = WriterBinding { database, db_log: LogId::of(database), epoch: WriterEpoch(1) };
+    let mut session = SubmitSession::new(Ok(writer), None);
+    let request = proto::SubmitRequest {
+        database_id: Bytes::copy_from_slice(&database.0), retry_key: Bytes::from_static(&[9; 16]), ..Default::default()
+    };
+    let receipt = |evidence| AdapterReceipt {
+        basis: Basis::new(database.0, 8), system_time: Timestamp(40), adapter: Some(evidence),
+        reservation_guard: None, xact_opening: None,
+    };
+    let stale = rtdb_tx::transact::reservation_order_refusal(
+        rtdb_tx::transact::reservation_restored(database.0, 12, 8, Some(40)),
+    );
+    let undone = reason_for_anomaly(&stale);
+    assert!(matches!(&undone, Reason::Undone(details) if details.cap.as_ref().is_some_and(|cut| cut.position == 8)));
+    let answers = [
+        (Ok(indeterminate_submit(&stale)), undone.clone(), Effect::MayHaveApplied),
+        (receipt_submit(database, &receipt(Evidence::Unrecorded(TypedRefusal::IncarnationChanged))),
+            Reason::IncarnationChanged(Empty {}), Effect::MayHaveApplied),
+        (receipt_submit(database, &receipt(Evidence::Refused(TypedRefusal::OutsideWindow(WindowSide::Late)))),
+            Reason::OutsideWindow(refusal::OutsideWindow { side: refusal::outside_window::Side::Late.into() }),
+            Effect::NotApplied),
+    ];
+    for (outcome, reason, effect) in answers {
+        let decoded = DecodedSubmit::decode(&request, 128).unwrap();
+        let answer = session.submit(decoded, |_, _| std::future::ready(SubmitAnswer { outcome, work: None })).await.unwrap();
+        let Some(proto::submit_reply::Outcome::Refusal(refusal)) = answer.reply.outcome else { panic!("expected a refusal") };
+        assert_eq!(refusal.effect(), effect);
+        assert_eq!(refusal.recorded_cut.is_some(), effect == Effect::NotApplied);
+        assert_eq!(refusal.reason, Some(reason));
+    }
+
+    let status = status_from_anomaly(stale, RefusalEffect::NotApplied);
+    for converted in [status.clone(), status_after_handoff(Verb::Publish, status)] {
+        let refusal = decode_status_refusal(&converted).unwrap();
+        assert_eq!(refusal.effect(), Effect::MayHaveApplied);
+        assert_eq!(refusal.reason, Some(undone.clone()));
+    }
+    let cut_read = Anomaly::cut_undone(database.0, 12, 8, Some(40));
+    let status = status_from_anomaly(cut_read, RefusalEffect::NotApplied);
+    assert_eq!(decode_status_refusal(&status).unwrap(), proto::Refusal::new(undone, RefusalEffect::NotApplied));
+}
+
 #[test]
 fn erasure_refusals_keep_their_reason_effect_and_error_kind_through_hosted_status_paths() {
     use rtdb_value::error::{BusyKind, ConflictKind, Kind};

@@ -25,7 +25,7 @@ use rtdb_tx::{
     request::{PublicationDecision, Request},
     transact::{
         Decision, Frame, HeadState, Lookup, Metadata, PreparedAppend,
-        Receipt, ResolvedTransact, ScopedTransact, GuardedWrite, TransactState,
+        Receipt, ResolvedTransact, WriteAuthority, GuardedWrite, TransactState,
         TransactionRecord, TxKey, read_keys_for_write,
     },
 };
@@ -101,15 +101,15 @@ impl DecisionSnapshot {
     /// reads brought forward ([`ReadSet::touched`], [`ReadSet::rebase`]).
     pub(crate) async fn prefetch(
         &self, request: &GuardedWrite, features: &[&str], claims: &(dyn ClaimVerifier + Sync),
-        visibility: Option<&rtdb_value::labels::DecisionVisibility>, buffers: &Arc<BufferPool>,
+        authority: Option<WriteAuthority<'_>>, visibility: Option<&rtdb_value::labels::DecisionVisibility>, buffers: &Arc<BufferPool>,
         admission: &mut Admission,
     ) -> Result<ReadSet> {
         let kernel = Request::Write(Box::new(request.clone()));
         let cut = self.head.cut();
-        let keys = dispatch_read_keys(&self.head, &kernel, None)?;
+        let keys = dispatch_read_keys(&self.head, &kernel, authority)?;
         let mut reads = prefetch(&self.head, buffers, &keys, cut, admission).await?;
         loop {
-            let mut write = WriteContext::new(features, claims, None).with_visibility(visibility);
+            let mut write = WriteContext::new(features, claims, authority).with_visibility(visibility);
             write.adapter_receipt_retention = self.adapter_receipt_retention;
             write.legal_erasure_bound = self.legal_erasure_bound;
             let frame = Frame::at(Version(self.mark.position + 1)).with_commit_ts(cut.system_time);
@@ -366,7 +366,7 @@ impl SpeculativeHead {
     }
 
     /// The first-round keys of `request`.
-    pub fn read_keys(&self, request: &GuardedWrite, authority: Option<ScopedTransact<'_>>) -> BTreeSet<ReadKey> {
+    pub fn read_keys(&self, request: &GuardedWrite, authority: Option<WriteAuthority<'_>>) -> BTreeSet<ReadKey> {
         read_keys_for_write(&self.meta, self.durable.head().snapshot(), request, authority)
     }
 
@@ -409,7 +409,7 @@ impl SpeculativeHead {
     pub fn read_keys_for(
         &self,
         request: &Request,
-        authority: Option<ScopedTransact<'_>>,
+        authority: Option<WriteAuthority<'_>>,
     ) -> Result<(HeadState, BTreeSet<ReadKey>)> {
         let head = match request {
             Request::Write(write) => self.read_head(write)?,

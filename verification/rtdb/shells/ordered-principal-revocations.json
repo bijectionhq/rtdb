@@ -15,7 +15,7 @@
     {
       "paths": ["rust/crates/tx/src/transact/adapter_resolve/judgment.rs"],
       "require": {
-        "fresh actions use their ordered predecessor and their own trust rows": "let trust_edit = if stored\\.is_none\\(\\) \\{[\\s\\S]+?view\\.meta\\(\\)\\.principal_revocations\\(\\)\\.delta\\(observed\\)[\\s\\S]+?view\\.meta\\(\\)\\.with_trust_revocations\\(edit, Version\\(position\\)\\)[\\s\\S]+?stored\\.is_none\\(\\) && revoked_action\\(revocations, principal, submit, &adapter\\.fences\\)[\\s\\S]+?metadata\\.set_trust_revocations\\(trust_edit\\)"
+        "fresh actions use their ordered predecessor and their own trust rows": "if let Some\\(stored\\) = stored \\{\\s*return retry_adapter\\(view\\.cut, view\\.meta\\(\\), request, stored, receipt_retention\\)\\.map\\(Decision::Answer\\);\\s*\\}\\s*let trust_edit = adapter\\.observed_revocations\\.as_deref\\(\\)[\\s\\S]+?view\\.meta\\(\\)\\.principal_revocations\\(\\)\\.delta\\(observed\\)[\\s\\S]+?view\\.meta\\(\\)\\.with_trust_revocations\\(edit, Version\\(position\\)\\)[\\s\\S]+?if revoked_action\\(revocations, principal, submit, &adapter\\.fences\\)[\\s\\S]+?metadata\\.set_trust_revocations\\(trust_edit\\)"
       }
     },
     {

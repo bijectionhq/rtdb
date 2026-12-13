@@ -96,6 +96,30 @@
         "the buffer and the snapshot derive a table's iids from the same lineage keys": "pub\\s+fn\\s+iids\\(\\&self,\\s+table:\\s+\\&TableRef\\)\\s+\\->\\s+TableIids\\s+\\{\\s+self\\.base\\.lineage_keys\\(\\)\\.table\\(table\\)\\s+\\}",
         "a snapshot derives a table's iids from its lineage keys": "pub\\s+fn\\s+iids\\(\\&self,\\s+table:\\s+\\&TableRef\\)\\s+\\->\\s+TableIids\\s+\\{\\s+self\\.visible\\.lineage_keys\\.table\\(table\\)\\s+\\}"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/session/src/admission.rs"
+      ],
+      "require": {
+        "native receipt namespace binds raw authority before forming the reader projection (F2)": "let coverage = principal\\.labels_on\\(database\\.name\\(\\)\\);\\s*let receipt_namespace = match coverage \\{\\s*LabelCoverage::All => principal\\.receipt_namespace\\(\\),\\s*LabelCoverage::Only\\(_\\) => \\{\\s*let birth_key = database\\.serving\\(\\)\\.placed\\(\\)\\.feed_key\\(\\)\\.ok_or_else\\([\\s\\S]*?principal\\.receipt_namespace_for\\(database\\.database_id\\(\\), birth_key, coverage\\)\\s*\\}\\s*\\}\\.into_bytes\\(\\);[\\s\\S]*?if principal\\.reader_scope\\(database\\.name\\(\\)\\) == ReaderScope::PublicOnly \\{\\s*labels\\.read\\.clear\\(\\);\\s*\\}\\s*Admitted::Labelled\\(ports, ServingScope \\{ labels, receipt_namespace, hold: None \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/peer/seat.rs"
+      ],
+      "require": {
+        "seated writes and status carry the same mandatory namespace field (F2)": "pub enum SeatAction \\{\\s*Transact \\{ scope: ReaderScope, namespace: \\[u8; 32\\] \\},\\s*Status \\{ key: Vec<u8>, namespace: \\[u8; 32\\] \\},\\s*\\}[\\s\\S]*?AnchoredRequest::Transact \\{ visibility, namespace, \\.\\. \\} => SeatAction::Transact \\{\\s*scope: visibility\\.read_scope\\(\\)\\.clone\\(\\), namespace: \\*namespace,\\s*\\},\\s*AnchoredRequest::Status \\{ key, namespace \\} => SeatAction::Status \\{ key: key\\.clone\\(\\), namespace: \\*namespace \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/shard_node/forwarded.rs"
+      ],
+      "require": {
+        "seated status reads only the admitted principal slot at its anchor (F2)": "fn read_anchored_status\\([\\s\\S]*?let first = BTreeSet::from\\(\\[TransactState::anchored_receipt_read_key\\(key, Some\\(namespace\\), place\\)\\]\\);\\s*read_until\\(state\\.head\\(\\), buffers, &mut admission, first,\\s*\\|reads\\| state\\.anchored_tx_status\\(reads, key, Some\\(namespace\\), place, rtdb_tx::transact::ReceiptMatch::Key\\)\\)\\.await\\.map\\(\\|\\(receipt, _\\)\\| receipt\\)\\s*\\}"
+      }
     }
   ]
 }

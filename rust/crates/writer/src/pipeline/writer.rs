@@ -31,7 +31,7 @@ use rtdb_keys::tokens::TokenKeyRing;
 use rtdb_unit_store::crypt::tokens::{VerifiedClaims, verify_claims_in};
 use rtdb_format::log_record::{ContinuingRecord as Record, reservation::{ReservationEvent, ReservationRecord}, shard::ShardRecord};
 use rtdb_fold_persisted::catalog::PublishRecord;
-use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, Decision, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, GuardedWrite, Lookup, TransactState, TransactionRecord, TxKey, read_until};
+use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, Decision, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, WriteAuthority, GuardedWrite, Lookup, TransactState, TransactionRecord, TxKey, read_until};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::catalog::{Admission, Decision as CatalogDecision, PublicationRequest, UnpublishedBudget};
 use rtdb_maintenance::CapRewrite;
@@ -129,9 +129,9 @@ pub struct Scope {
 }
 
 impl Scope {
-    fn authority(&self) -> ScopedTransact<'_> {
-        ScopedTransact {
-            labels: &self.labels,
+    fn authority(&self) -> WriteAuthority<'_> {
+        WriteAuthority {
+            labels: Some(&self.labels),
             receipt_namespace: self.namespace,
         }
     }
@@ -141,7 +141,7 @@ impl Scope {
 /// owes, so a typed submit always carries its epoch and the seal it asked for, and every other write a receipt reply.
 pub enum Origin {
     Local(Reply<Receipt>),
-    Admitted { visibility: DecisionVisibility, reply: Reply<Receipt> },
+    Admitted { visibility: DecisionVisibility, namespace: Option<[u8; 32]>, reply: Reply<Receipt> },
     Scoped(Scope, Reply<Receipt>),
     /// A serving write under a workload grant that carries no erase rights.
     Serving { epoch: u64, expiry: Timestamp, reply: Reply<Receipt> },
@@ -198,7 +198,7 @@ impl Origin {
     fn transaction(&self) -> TransactionOrder<'_> {
         match self {
             Self::Local(_) => TransactionOrder::Local,
-            Self::Admitted { visibility, .. } => TransactionOrder::Admitted(visibility),
+            Self::Admitted { visibility, namespace, .. } => TransactionOrder::Admitted(visibility, *namespace),
             Self::Scoped(scope, _) => TransactionOrder::Scoped(scope.authority(), &scope.visibility),
             Self::Serving { epoch, expiry, .. } => TransactionOrder::Granted { epoch: *epoch, expiry: *expiry, erases: false },
             Self::Typed { epoch, grant: Some(grant), .. } => {
@@ -234,8 +234,8 @@ impl Origin {
 #[derive(Clone, Copy)]
 pub(super) enum TransactionOrder<'a> {
     Local,
-    Admitted(&'a DecisionVisibility),
-    Scoped(ScopedTransact<'a>, &'a DecisionVisibility),
+    Admitted(&'a DecisionVisibility, Option<[u8; 32]>),
+    Scoped(WriteAuthority<'a>, &'a DecisionVisibility),
     /// A typed submit's transaction: it applies only while `epoch`, the writer epoch its exchange bound, is this
     /// database's writer epoch (`WriteView::require_adapter_epoch`); the append is fenced by the keepers under it.
     Bound { epoch: u64 },
@@ -247,15 +247,16 @@ pub(super) enum TransactionOrder<'a> {
 impl<'a> TransactionOrder<'a> {
     fn visibility(self) -> Option<&'a DecisionVisibility> {
         match self {
-            Self::Admitted(visibility) | Self::Scoped(_, visibility) => Some(visibility),
+            Self::Admitted(visibility, _) | Self::Scoped(_, visibility) => Some(visibility),
             Self::Local | Self::Bound { .. } | Self::Granted { .. } => None,
         }
     }
 
-    fn scope(self) -> Option<ScopedTransact<'a>> {
+    fn authority(self) -> Option<WriteAuthority<'a>> {
         match self {
             Self::Scoped(scope, _) => Some(scope),
-            Self::Local | Self::Admitted(_) | Self::Bound { .. } | Self::Granted { .. } => None,
+            Self::Admitted(_, namespace) => namespace.map(WriteAuthority::all_labels),
+            Self::Local | Self::Bound { .. } | Self::Granted { .. } => None,
         }
     }
 }
@@ -279,7 +280,7 @@ pub(super) struct Prefetched {
 impl Work {
     fn key(&self) -> TxKey {
         TxKey {
-            namespace: self.request.receipt_namespace(self.origin.scope().map(|scope| scope.namespace)),
+            namespace: self.request.receipt_namespace(self.origin.transaction().authority().map(|authority| authority.receipt_namespace)),
             key: self.request.key.clone(),
         }
     }
@@ -637,9 +638,11 @@ impl WriterHandle {
         self.submit(request, None).await
     }
 
-    pub async fn transact_admitted(&self, request: GuardedWrite, visibility: DecisionVisibility) -> Result<Receipt> {
+    pub async fn transact_admitted(
+        &self, request: GuardedWrite, visibility: DecisionVisibility, namespace: Option<[u8; 32]>,
+    ) -> Result<Receipt> {
         let claims = self.verify_claims(&request, None).await;
-        self.order(request, claims, |reply| Origin::Admitted { visibility, reply }).await
+        self.order(request, claims, |reply| Origin::Admitted { visibility, namespace, reply }).await
     }
 
     pub async fn transact_at_epoch(&self, request: GuardedWrite, epoch: u64, expiry: Timestamp) -> Result<Receipt> {
@@ -689,7 +692,7 @@ impl WriterHandle {
         let origin = origin(reply);
         let mut work = Work { request, claims, origin, prefetched: None };
         if work.batchable() && work.origin.scope().is_none() {
-            match self.prefetch(&work.request, &work.claims, work.origin.visibility()).await {
+            match self.prefetch(&work.request, &work.claims, work.origin.transaction().authority(), work.origin.visibility()).await {
                 Ok(reads) => work.prefetched = reads,
                 Err(error) => tracing::debug!(code = %error.code.name, "Prefetch failed; the ordered write will read the current head"),
             }
@@ -768,11 +771,13 @@ impl WriterHandle {
 
     /// Every read a decision of `request` makes, fetched at the writer's last published [`DecisionSnapshot`] under a
     /// read admission. The ordered write decides at the current head even if this speculative read failed.
-    async fn prefetch(&self, request: &GuardedWrite, claims: &VerifiedClaims, visibility: Option<&DecisionVisibility>) -> Result<Option<Prefetched>> {
+    async fn prefetch(
+        &self, request: &GuardedWrite, claims: &VerifiedClaims, authority: Option<WriteAuthority<'_>>, visibility: Option<&DecisionVisibility>,
+    ) -> Result<Option<Prefetched>> {
         let Some(snapshot) = self.snapshot.borrow().clone() else { return Ok(None) };
         let snapshot = &snapshot.decision;
         let mut admission = Admission::read(&self.memory)?;
-        let reads = snapshot.prefetch(request, self.write_features, claims, visibility, &self.buffers, &mut admission).await?;
+        let reads = snapshot.prefetch(request, self.write_features, claims, authority, visibility, &self.buffers, &mut admission).await?;
         Ok(Some(Prefetched { mark: snapshot.mark, reads, admission }))
     }
 
@@ -1223,7 +1228,7 @@ impl Writer {
                 Submission::RareRevocations(mut work, epoch, observation) => {
                     let result = async {
                         if database.authority()?.epoch != epoch.epoch { return Err(no_writer()); }
-                        let scope = work.origin.transaction().scope();
+                        let scope = work.origin.transaction().authority();
                         if database.write_view().retry_receipt(&work.request, scope).await?.is_some() {
                             return Ok(work.request.clone());
                         }
@@ -1245,7 +1250,7 @@ impl Writer {
                     let preflight = async {
                         database.require_speculative_basis(work.origin.basis_generation())?;
                         database.require_transaction_order(&work.request, order).await?;
-                        let retained = database.write_view().retry_receipt(&work.request, order.scope()).await?;
+                        let retained = database.write_view().retry_receipt(&work.request, order.authority()).await?;
                         if retained.is_none() {
                             work.request.admit_fresh_escrow_issue()?;
                         }
@@ -1683,11 +1688,8 @@ impl WriteView<'_> {
         read_until(state.head(), &self.database.buffers, &mut admission, first, |set| query(&state, set)).await
     }
 
-    async fn retry_receipt(&self, request: &GuardedWrite, scope: Option<ScopedTransact<'_>>) -> Result<Option<Receipt>> {
+    async fn retry_receipt(&self, request: &GuardedWrite, scope: Option<WriteAuthority<'_>>) -> Result<Option<Receipt>> {
         self.database.require_locally_clear()?;
-        if request.adapter_submit().is_some() && !request.opens_escrow_issuer() && !request.needs_fresh_revocations() {
-            return Ok(None);
-        }
         if self.database.seat.health.prefix().is_none() {
             return Err(no_writer());
         }
@@ -2006,28 +2008,28 @@ impl Writes<'_> {
     /// at one shard, from home's state at the anchor's place. A receipt anchored at `Home` is read as
     /// [`Writes::tx_status`] reads it.
     pub async fn tx_status_at(&mut self, key: &[u8], anchor: rtdb_value::id::Place) -> Result<Receipt> {
-        self.anchored_receipt(key, anchor, rtdb_tx::transact::ReceiptMatch::Key).await
+        self.anchored_receipt(key, None, anchor, rtdb_tx::transact::ReceiptMatch::Key).await
     }
 
     pub(super) async fn anchored_receipt(
-        &mut self, key: &[u8], anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch,
+        &mut self, key: &[u8], namespace: Option<[u8; 32]>, anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch,
     ) -> Result<Receipt> {
         if anchor.is_home() && matches!(wanted, rtdb_tx::transact::ReceiptMatch::Key) {
-            return self.tx_status(key).await;
+            return self.tx_status_in(key, namespace.map(WriteAuthority::all_labels)).await;
         }
         let owned = if self.database.is_sharded() && !anchor.is_home() {
             let plane = self.database.plane();
-            plane.tx_status_at(self.database, key, anchor, wanted).await?
+            plane.tx_status_at(self.database, key, namespace, anchor, wanted).await?
         } else {
             None
         };
         let receipt = match owned {
             Some(receipt) => receipt,
             None => {
-                let first = BTreeSet::from([TransactState::anchored_receipt_read_key(key, None, anchor)]);
+                let first = BTreeSet::from([TransactState::anchored_receipt_read_key(key, namespace, anchor)]);
                 self.database.refresh().await?;
                 self.database.write_view()
-                    .durable_lookup(first, |state, set| state.anchored_tx_status(set, key, None, anchor, wanted)).await?.0
+                    .durable_lookup(first, |state, set| state.anchored_tx_status(set, key, namespace, anchor, wanted)).await?.0
             }
         };
         Ok(receipt)
@@ -2036,7 +2038,7 @@ impl Writes<'_> {
     pub async fn tx_status_scoped(
         &mut self,
         key: &[u8],
-        scope: ScopedTransact<'_>,
+        scope: WriteAuthority<'_>,
     ) -> Result<Receipt> {
         self.tx_status_in(key, Some(scope)).await
     }
@@ -2044,7 +2046,7 @@ impl Writes<'_> {
     async fn tx_status_in(
         &mut self,
         key: &[u8],
-        scope: Option<ScopedTransact<'_>>,
+        scope: Option<WriteAuthority<'_>>,
     ) -> Result<Receipt> {
         self.database.refresh().await?;
         let receipt = self.database.write_view().current_tx_status(key, scope).await?;
@@ -2296,7 +2298,7 @@ impl Writes<'_> {
 
 impl WriteView<'_> {
     /// A writer answers through its pipeline, which reports a key it is still deciding as pending.
-    pub(crate) async fn current_tx_status(&self, key: &[u8], scope: Option<ScopedTransact<'_>>) -> Result<Receipt> {
+    pub(crate) async fn current_tx_status(&self, key: &[u8], scope: Option<WriteAuthority<'_>>) -> Result<Receipt> {
         let namespace = scope.map(|scope| scope.receipt_namespace);
         let first = BTreeSet::from([TransactState::receipt_read_key(key, namespace)]);
         let writer = self.database.write_state.writer.as_ref().filter(|writer| !writer.recovering);
@@ -2309,11 +2311,11 @@ impl WriteView<'_> {
     pub(super) async fn project_receipt(
         &self,
         receipt: Receipt,
-        scope: Option<ScopedTransact<'_>>,
+        scope: Option<WriteAuthority<'_>>,
     ) -> Result<Receipt> {
-        match scope {
-            Some(scope) => project_scoped_receipt(
-                self.database.durable_transactions().head(), &self.database.buffers, &self.database.options.memory, receipt, scope.labels,
+        match scope.and_then(|authority| authority.labels) {
+            Some(labels) => project_scoped_receipt(
+                self.database.durable_transactions().head(), &self.database.buffers, &self.database.options.memory, receipt, labels,
             ).await,
             None => Ok(receipt),
         }
@@ -2476,7 +2478,7 @@ impl Writes<'_> {
         let snapshot = writer.pipeline.decision_snapshot()?;
         let mut admission = Admission::read(&self.database.options.memory)?;
         let features = self.database.write_view().write_features();
-        let reads = snapshot.prefetch(request, features, claims, None, &self.database.buffers, &mut admission).await?;
+        let reads = snapshot.prefetch(request, features, claims, None, None, &self.database.buffers, &mut admission).await?;
         Ok(Prefetched { mark: snapshot.mark, reads, admission })
     }
 }

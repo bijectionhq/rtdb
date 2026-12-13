@@ -221,19 +221,22 @@ impl WritePort<'_> {
     ) -> Result<OrderedReceipt> {
         self.0.placed.serve(async {
             cancellation.run_until_cancelled(async {
-                self.0.placed.tx_status_at(key, anchor).await
+                self.0.placed.tx_status_at(key, None, anchor).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
 
     /// The receipt under `key` its request anchored at the place a client's `anchor` names (SHARD-v1 §7, native
     /// `TxStatus`): the place is keyed by the database's lineage, then read as [`Self::tx_status_at`].
-    pub async fn tx_status_anchored(
-        &self, key: &[u8], anchor: &rtdb_tx::transaction_api::request::Anchor, cancellation: &CancellationToken,
+    pub(crate) async fn native_tx_status(
+        &self, key: &[u8], namespace: [u8; 32], anchor: Option<&rtdb_tx::transaction_api::request::Anchor>, cancellation: &CancellationToken,
     ) -> Result<OrderedReceipt> {
         self.0.placed.serve(async {
             cancellation.run_until_cancelled(async {
-                self.0.placed.tx_status_anchored(key, anchor).await
+                match anchor {
+                    Some(anchor) => self.0.placed.tx_status_anchored(key, Some(namespace), anchor).await,
+                    None => self.0.placed.tx_status_at(key, Some(namespace), rtdb_value::id::Place::Home).await,
+                }
             }).await.ok_or_else(interrupted)?
         }).await
     }

@@ -21,23 +21,29 @@ impl DatabaseHandle {
         &self, mut request: OrderedTransaction, route: Option<(&dyn AnchorRouter, &str)>,
     ) -> Result<OrderedReceipt> {
         let visibility = request.take_visibility();
+        let namespace = request.receipt_namespace();
         let request = self.kernel_request(request).await?;
         let place = request.anchor;
         // Declarations and adapter submissions keep home's admission and settlement rules.
         let routed = !place.is_home() && request.adapter.is_none()
             && request.then.catalog.is_empty() && request.otherwise.catalog.is_empty();
-        let request = AnchoredRequest::Transact { request, visibility };
-        match route.filter(|_| routed) {
-            Some((router, pool)) => router.route(self, pool, place, request).await,
-            None => self.execute_at_home(place, request).await,
-        }.map(Into::into)
+        let receipt = match (route.filter(|_| routed), namespace, visibility) {
+            (Some((router, pool)), Some(namespace), Some(visibility)) =>
+                router.route(self, pool, place, AnchoredRequest::Transact { request, visibility, namespace }).await,
+            (_, None, None) => self.writes.transact(request).await,
+            (_, namespace, visibility) => self.writes.transact_admitted(
+                request, visibility.unwrap_or_else(rtdb_value::labels::DecisionVisibility::unrestricted), namespace,
+            ).await,
+        }?;
+        Ok(receipt.into())
     }
 
     pub async fn execute_at_home(&self, place: Place, request: AnchoredRequest) -> Result<Receipt> {
         match request {
-            AnchoredRequest::Transact { request, visibility: Some(visibility) } => self.writes.transact_admitted(request, visibility).await,
-            AnchoredRequest::Transact { request, visibility: None } => self.writes.transact(request).await,
-            AnchoredRequest::Status { key } => self.writes.tx_status_at(&key, place).await,
+            AnchoredRequest::Transact { request, visibility, namespace } =>
+                self.writes.transact_admitted(request, visibility, Some(namespace)).await,
+            AnchoredRequest::Status { key, namespace } =>
+                self.writes.anchored_receipt(&key, Some(namespace), place, rtdb_tx::transact::ReceiptMatch::Key).await,
         }
     }
 
@@ -69,30 +75,30 @@ impl DatabaseHandle {
     /// `TxStatus` for a receipt its request anchored at `anchor`: across shards it is read at the shard owning that
     /// place (SHARD-v1 §7); at `Home` it is [`Self::tx_status`].
     pub async fn tx_status_at(&self, key: &[u8], anchor: rtdb_value::id::Place) -> Result<OrderedReceipt> {
-        self.tx_status_at_via(key, anchor, None).await
+        self.tx_status_at_via(key, None, anchor, None).await
     }
 
     pub async fn tx_status_at_via(
-        &self, key: &[u8], anchor: Place, route: Option<(&dyn AnchorRouter, &str)>,
+        &self, key: &[u8], namespace: Option<[u8; 32]>, anchor: Place, route: Option<(&dyn AnchorRouter, &str)>,
     ) -> Result<OrderedReceipt> {
-        if let Some((router, pool)) = route && !anchor.is_home() {
-            return router.route(self, pool, anchor, AnchoredRequest::Status { key: key.to_vec() }).await.map(Into::into);
+        if let (Some((router, pool)), Some(namespace)) = (route, namespace) && !anchor.is_home() {
+            return router.route(self, pool, anchor, AnchoredRequest::Status { key: key.to_vec(), namespace }).await.map(Into::into);
         }
-        self.writes.tx_status_at(key, anchor).await.map(Into::into)
+        self.writes.anchored_receipt(key, namespace, anchor, rtdb_tx::transact::ReceiptMatch::Key).await.map(Into::into)
     }
 
     /// `TxStatus` for a receipt anchored at the place a client's `anchor` names in this database's lineage (SHARD-v1
     /// §7, §11 F8), read as [`Self::tx_status_at`].
     pub async fn tx_status_anchored(&self, key: &[u8], anchor: &rtdb_tx::transaction_api::request::Anchor) -> Result<OrderedReceipt> {
-        self.tx_status_anchored_via(key, anchor, None).await
+        self.tx_status_anchored_via(key, None, anchor, None).await
     }
 
     pub async fn tx_status_anchored_via(
-        &self, key: &[u8], anchor: &rtdb_tx::transaction_api::request::Anchor, route: Option<(&dyn AnchorRouter, &str)>,
+        &self, key: &[u8], namespace: Option<[u8; 32]>, anchor: &rtdb_tx::transaction_api::request::Anchor, route: Option<(&dyn AnchorRouter, &str)>,
     ) -> Result<OrderedReceipt> {
         let head = self.current_head().await?;
         let place = anchor.place(head.fold().snapshot().lineage_keys());
-        self.tx_status_at_via(key, place, route).await
+        self.tx_status_at_via(key, namespace, place, route).await
     }
 
     pub async fn tx_status_scoped(&self, key: &[u8], labels: &LabelScope, receipt_namespace: [u8; 32]) -> Result<OrderedReceipt> {

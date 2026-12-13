@@ -49,7 +49,7 @@
         "rust/crates/database/src/adapter.rs"
       ],
       "require": {
-        "the read-only database port carries the exact request fingerprint to anchored status": "(?s)pub async fn recover_adapter_receipt_at\\(.*?self\\.writes\\.anchored_receipt\\(key, anchor, rtdb_tx::transact::ReceiptMatch::AdapterFingerprint\\(fingerprint\\)\\)\\s*\\.await\\.map\\(Into::into\\)"
+        "the read-only database port carries the exact request fingerprint to anchored status": "(?s)pub async fn recover_adapter_receipt_at\\(.*?self\\.writes\\.anchored_receipt\\(key, None, anchor, rtdb_tx::transact::ReceiptMatch::AdapterFingerprint\\(fingerprint\\)\\)\\s*\\.await\\.map\\(Into::into\\)"
       }
     },
     {
@@ -57,7 +57,7 @@
         "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
-        "recovery propagates the fingerprint to the owner or durable Home lookup": "(?s)async fn anchored_receipt\\(.*?anchor\\.is_home\\(\\) && matches!\\(wanted, rtdb_tx::transact::ReceiptMatch::Key\\).*?plane\\.tx_status_at\\(self\\.database, key, anchor, wanted\\)\\.await\\?.*?self\\.database\\.refresh\\(\\)\\.await\\?;.*?\\.durable_lookup\\(first, \\|state, set\\| state\\.anchored_tx_status\\(set, key, None, anchor, wanted\\)\\)"
+        "recovery propagates the fingerprint to the owner or durable Home lookup": "(?s)async fn anchored_receipt\\(.*?anchor\\.is_home\\(\\) && matches!\\(wanted, rtdb_tx::transact::ReceiptMatch::Key\\).*?plane\\.tx_status_at\\(self\\.database, key, namespace, anchor, wanted\\)\\.await\\?.*?self\\.database\\.refresh\\(\\)\\.await\\?;.*?\\.durable_lookup\\(first, \\|state, set\\| state\\.anchored_tx_status\\(set, key, namespace, anchor, wanted\\)\\)"
       }
     },
     {
@@ -65,7 +65,7 @@
         "rust/crates/shard/src/multi/plane.rs"
       ],
       "require": {
-        "recovery checks the same exact receipt on the fresh placed owner": "(?s)async fn tx_status_at\\(.*?reads\\.placement\\.owner\\(anchor\\.anchor_cell\\(\\)\\).*?reader\\.fresh\\(None\\)\\.await\\?;.*?\\.with_adapter_receipt_retention\\(core\\.options\\(\\)\\.adapter_receipt_retention\\).*?state\\.anchored_tx_status\\(set, key, None, anchor, wanted\\)"
+        "recovery checks the same exact receipt on the fresh placed owner": "(?s)async fn tx_status_at\\(.*?reads\\.placement\\.owner\\(anchor\\.anchor_cell\\(\\)\\).*?reader\\.fresh\\(None\\)\\.await\\?;.*?\\.with_adapter_receipt_retention\\(core\\.options\\(\\)\\.adapter_receipt_retention\\).*?state\\.anchored_tx_status\\(set, key, namespace, anchor, wanted\\)"
       }
     },
     {
@@ -81,7 +81,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
       ],
       "require": {
-        "fresh issuer identity and epoch match the ordered database before the fence or capacity gates": "(?s)let escrow_issuer = adapter\\.escrow_issuer\\.as_ref\\(\\)\\.and_then\\(\\|opening\\| opening\\.authority\\(\\)\\.term\\(\\)\\)\\s*\\.filter\\(\\|term\\| term\\.database == view\\.cut\\.basis\\.database_id\\(\\)\\s*&& counter_epoch\\.is_some_and\\(\\|epoch\\| term\\.writer_epoch\\.get\\(\\) == epoch\\.0\\)\\)\\s*\\.map\\(\\|term\\| term\\.principal\\);.*?Action::Issue \\{ fence, \\.\\. \\} => request\\.account\\.issuer != \\*principal\\s*\\|\\| fence\\.namespace != FenceNamespace::of_principal\\(\\*principal\\),\\s*Action::SettleCapacity \\{ \\.\\. \\} => request\\.account\\.issuer != \\*principal,.*?if stored\\.is_none\\(\\) && request\\.requires_escrow_issuer\\(\\) && \\(escrow_issuer != Some\\(\\*principal\\) \\|\\| names_wrong_issuer\\) \\{.*?Refusal::ExternalEscrow\\(rtdb_typed::escrow::Refusal::Unauthorized\\).*?let fence_gate = .*?let mut predecessor = ViewPredecessor::read\\(.*?predecessor\\.escrow_issuer = escrow_issuer;"
+        "fresh issuer identity and epoch match the ordered database before the fence or capacity gates": "(?s)let escrow_issuer = adapter\\.escrow_issuer\\.as_ref\\(\\)\\.and_then\\(\\|opening\\| opening\\.authority\\(\\)\\.term\\(\\)\\)\\s*\\.filter\\(\\|term\\| term\\.database == view\\.cut\\.basis\\.database_id\\(\\)\\s*&& counter_epoch\\.is_some_and\\(\\|epoch\\| term\\.writer_epoch\\.get\\(\\) == epoch\\.0\\)\\)\\s*\\.map\\(\\|term\\| term\\.principal\\);.*?Action::Issue \\{ fence, \\.\\. \\} => request\\.account\\.issuer != \\*principal\\s*\\|\\| fence\\.namespace != FenceNamespace::of_principal\\(\\*principal\\),\\s*Action::SettleCapacity \\{ \\.\\. \\} => request\\.account\\.issuer != \\*principal,.*?if request\\.requires_escrow_issuer\\(\\) && \\(escrow_issuer != Some\\(\\*principal\\) \\|\\| names_wrong_issuer\\) \\{.*?Refusal::ExternalEscrow\\(rtdb_typed::escrow::Refusal::Unauthorized\\).*?let fence_gate = .*?let mut predecessor = ViewPredecessor::read\\(.*?predecessor\\.escrow_issuer = escrow_issuer;"
       }
     },
     {
@@ -89,7 +89,7 @@
         "rust/crates/writer/src/pipeline/writer/decisions.rs"
       ],
       "require": {
-        "a durable retry is resolved before opening the issuer authority": "(?s)async fn decide_one\\(.*?if basis\\.is_none\\(\\) && let Some\\(receipt\\) = self\\.database\\.write_view\\(\\)\\.retry_receipt\\(request, scope\\)\\.await\\? \\{\\s*return Ok\\(Planned::Answer\\(receipt\\)\\);.*?self\\.database\\.authorize_escrow_issuer\\(write, head\\)\\.await\\?;"
+        "a durable retry is resolved before opening the issuer authority": "(?s)async fn decide_one\\(.*?if let Some\\(receipt\\) = self\\.database\\.write_view\\(\\)\\.retry_receipt\\(request, scope\\)\\.await\\? \\{\\s*return Ok\\(Planned::Answer\\(receipt\\)\\);.*?self\\.database\\.authorize_escrow_issuer\\(write, head\\)\\.await\\?;"
       }
     },
     {

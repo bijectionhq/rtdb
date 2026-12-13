@@ -91,8 +91,14 @@
         "rust/crates/shard/src/owner/writer/tenure.rs"
       ],
       "require": {
-        "the owner binds the ordered fence judge to the grant and owner fold (R84 Appendix F G1)": "let enrolled = grant\\.fence_enrollment\\.folded_before\\(self\\.globals_through, grant\\.version\\);[\\s\\S]*?Ok\\(Cow::Owned\\(request\\.clone\\(\\)\\.with_fence_gate\\(FenceGate \\{",
-        "an unavailable fence register refuses a custody claim retryably (R84 Appendix F L2)": "if !premises\\.claims\\.is_empty\\(\\) && grant\\.fence_enrollment == FenceGrant::Unavailable \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE,"
+        "the owner binds the ordered fence judge to the grant and owner fold (R84 Appendix F G1)": "else if grant\\.fence_enrollment\\.folded_before\\(self\\.globals_through, grant\\.version\\) \\{\\s*FenceEnrollment::Enrolled[\\s\\S]*?Ok\\(Cow::Owned\\(request\\.clone\\(\\)\\.with_fence_gate\\(FenceGate \\{\\s*incarnation: predecessor\\.fence_incarnation\\(\\),\\s*enrollment,",
+        "the owner carries unavailable enrollment to the receipt-first judge (R84 Appendix F L2)": "if !premises\\.claims\\.is_empty\\(\\) && grant\\.fence_enrollment == FenceGrant::Unavailable \\{\\s*FenceEnrollment::Unavailable"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/transact/fences.rs"],
+      "require": {
+        "an unavailable fence register refuses a fresh custody claim with indeterminate prior use (R84 Appendix F L2)": "FenceEnrollment::Unavailable => Err\\(registers_unavailable\\(\\)\\.with_prior_use_unknown\\(\\)\\)[\\s\\S]*?fn registers_unavailable\\(\\) -> Anomaly \\{\\s*Anomaly::from_code\\(\\s*rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE,"
       }
     },
     {

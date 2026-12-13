@@ -32,25 +32,34 @@ impl FencePremises {
 #[derive(Clone, Copy, Debug)]
 pub struct FenceGate {
     pub incarnation: FenceIncarnation,
-    pub enrolled: bool,
-    pub pending: Option<FenceId>,
+    pub enrollment: FenceEnrollment,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum FenceEnrollment {
+    Enrolled,
+    Unenrolled,
+    Pending(FenceId),
+    Unavailable,
 }
 
 impl FenceGate {
     pub(super) fn for_predecessor(head: &DbHead, owner_gate: Option<Self>) -> Self {
         let incarnation = head.fence_incarnation();
         owner_gate.filter(|gate| gate.incarnation == incarnation)
-            .unwrap_or(Self { incarnation, enrolled: false, pending: None })
+            .unwrap_or(Self { incarnation, enrollment: FenceEnrollment::Unenrolled })
     }
 
-    pub(super) fn unready(self, head: &DbHead, claims: &[FenceClaim]) -> Option<FenceId> {
-        if !self.enrolled {
-            return self.pending.or_else(|| claims.first().map(|claim| claim.fence));
+    pub(super) fn unready(self, head: &DbHead, claims: &[FenceClaim]) -> Result<Option<FenceId>, Anomaly> {
+        match self.enrollment {
+            FenceEnrollment::Unavailable => Err(registers_unavailable().with_prior_use_unknown()),
+            FenceEnrollment::Pending(fence) => Ok(Some(fence)),
+            FenceEnrollment::Unenrolled => Ok(claims.first().map(|claim| claim.fence)),
+            FenceEnrollment::Enrolled => Ok(claims.iter().map(|claim| claim.fence).find(|fence| {
+                !head.fence_floors().claim_enrollment(fence.namespace, fence.key.lineage.ledger)
+                    .is_some_and(|tag| tag.lineage == fence.key.lineage)
+            })),
         }
-        claims.iter().map(|claim| claim.fence).find(|fence| {
-            !head.fence_floors().claim_enrollment(fence.namespace, fence.key.lineage.ledger)
-                .is_some_and(|tag| tag.lineage == fence.key.lineage)
-        })
     }
 
     pub(super) fn require_incarnation(
@@ -64,7 +73,7 @@ impl FenceGate {
     }
 
     pub(super) fn judge(self, head: &DbHead, claims: &[FenceClaim]) -> Result<(), FenceRefusal> {
-        judge_fence_claims(head.fence_floors(), self.incarnation, self.enrolled, claims)
+        judge_fence_claims(head.fence_floors(), self.incarnation, matches!(self.enrollment, FenceEnrollment::Enrolled), claims)
     }
 }
 

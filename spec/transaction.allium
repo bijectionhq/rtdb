@@ -37,7 +37,10 @@
 -- When a successful decision writes rows, each participating owner records the stamp beside the batch that reached it.
 -- Replay requires the associated section precisely where the authenticated request and the owner's effects call for it.
 -- Each PublicationPart's claims enter the authenticated part body and apply to both arms of the assembled publication.
--- A different expected incarnation refuses the request before a retained outcome can answer it.
+-- The ordered owner compares a keyed Submit's retained receipt before checking its current fence incarnation or enrollment.
+-- The retained slot gives replay, conflict, expiration or unverifiability under the existing canonical comparison and witnessed retention rule.
+-- On a miss, an obsolete incarnation or an enrollment that cannot admit the attempt leaves prior use of the key indeterminate.
+-- The reply uses MAY_HAVE_APPLIED with the typed reason, and the caller can request read-only status under the same key.
 -- A fence whose value differs or whose lineage is unconfirmed produces one refused receipt and no branch writes.
 -- An owner without the current open's enrollment confirmation returns a retryable refusal without allocating a receipt.
 -- The fence edit section folds an admitted mutation batch atomically at its ordered version.
@@ -377,6 +380,10 @@ rule CommitTransaction {
 -- The original admitted request replays at its recorded cut, and a different request under the same retained key conflicts even after the turn lapses.
 -- A dedicated Submit or Publish can carry the database's ticket or ask for one turn on a guard conflict by a stated deadline.
 -- The ticket names the issuing database, the sequence and the lapse, and the ordering owner admits it under the submitting principal.
+-- The hosted write and terminal Publish compare retained receipts before admitting that ticket for fresh ordering.
+-- A surviving retained receipt replays without spending a turn or assigning a new position, including after restore.
+-- A missed receipt followed by a restored or succeeded ticket returns its typed reason with MAY_HAVE_APPLIED for the key.
+-- Reading an undone cut and redeeming a reservation grant keep their own effect and admission rules.
 -- The deciding writer's failed guard evidence binds database, caller, read scope, incarnation, predecessor and conflicting attempt.
 -- The journal consumes that identity in the same record as the ordered grant and its charged lease.
 -- A failed publication uses the guard from the exact assembled manifest it judged, including a common guard from a staged part.

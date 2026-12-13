@@ -31,7 +31,7 @@ pub use adapter_resolve::{
 pub use rtdb_index::footprint::Use;
 mod candidate;
 mod fences;
-pub use fences::{FenceAdmission, FenceGate, FencePremises};
+pub use fences::{FenceAdmission, FenceEnrollment, FenceGate, FencePremises};
 mod outcome;
 pub(crate) use outcome::{adapter_refusal, adapter_refusal_of};
 mod unique_claims;
@@ -274,6 +274,15 @@ pub fn reservation_refused(refusal: rtdb_typed::reservation::Refusal) -> Anomaly
         Refusal::Expired => Anomaly::from_code(crate::errors::RESERVATION_EXPIRED, "The reserved turn lapsed before its decision"),
         Refusal::Restored { database, fence } => reservation_restored(database, fence.marker, fence.cap, fence.cap_time),
         Refusal::Succeeded(succession) => reservation_succeeded(succession),
+    }
+}
+
+/// A stale reservation cannot order a fresh keyed write and leaves the key's prior use unknown.
+pub fn reservation_order_refusal(error: Anomaly) -> Anomaly {
+    if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::CutUndone)) {
+        error.with_prior_use_unknown()
+    } else {
+        error
     }
 }
 
@@ -1283,9 +1292,15 @@ pub const GROUPED_COUNT_CONSTRAINT: &str = "declare.constraint.grouped-count";
 use crate::transaction_api::{REQUIREMENT_FAILED, TIMED_TRANSACT, TRANSACT_REQUIRES};
 
 #[derive(Clone, Copy)]
-pub struct ScopedTransact<'a> {
+pub struct WriteAuthority<'a> {
     pub receipt_namespace: [u8; 32],
-    pub labels: &'a LabelScope,
+    pub labels: Option<&'a LabelScope>,
+}
+
+impl WriteAuthority<'_> {
+    pub fn all_labels(receipt_namespace: [u8; 32]) -> Self {
+        Self { receipt_namespace, labels: None }
+    }
 }
 
 /// A transaction as its log carries it: its entry's `TxBatch` section embeds it, a cross-shard share carries it whole,

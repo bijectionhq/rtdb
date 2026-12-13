@@ -10,7 +10,7 @@ use std::{
 use rtdb_fold_persisted::history::{DbHead, FencesEnrolled};
 use rtdb_store::register::{Cell, Db};
 use rtdb_tx::founder_authority::FounderOpening;
-use rtdb_tx::transact::{FenceAdmission, FenceGate, GuardedWrite};
+use rtdb_tx::transact::{FenceAdmission, FenceEnrollment, FenceGate, GuardedWrite};
 use rtdb_typed::{
     fence::{FenceIncarnation, FenceIssuer, FenceNamespace, FenceWrite, LineageStamp},
     submit::Mutation,
@@ -294,7 +294,8 @@ impl super::WriterCore {
                 || !ready.tags.get(&(fence.namespace, fence.key.lineage.ledger))
                     .is_some_and(|held| held.lineage == fence.key.lineage)
         });
-        request.with_fence_gate(FenceGate { incarnation, enrolled: pending.is_none(), pending })
+        let enrollment = pending.map_or(FenceEnrollment::Enrolled, FenceEnrollment::Pending);
+        request.with_fence_gate(FenceGate { incarnation, enrollment })
     }
 
     /// Authorizes the rare arms at the ordered predecessor. Claims and steady-state raises do no register I/O.

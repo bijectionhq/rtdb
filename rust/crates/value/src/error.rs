@@ -99,7 +99,7 @@ pub enum Retry {
     Now,
 }
 
-/// Whether a refused or interrupted operation may have mutated durable state (Amendment 9), derived by `Kind::effect()`.
+/// Whether a refused or interrupted operation may have mutated durable state (Amendment 9).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OutcomeEffect {
     NotApplied,
@@ -787,13 +787,17 @@ impl fmt::Display for Code {
 
 /// Structured, typed diagnostics carried by an `Anomaly`.
 /// Diagnostics never choose an action; `retry_after` is only the floor of a `Retry::Later` wait.
-/// Limit and outcome effect are facts of the kind (`Kind::limit`, `Kind::effect`), not diagnostics.
+/// Limit and default outcome effect are facts of the kind.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Diagnostics {
     pub retry_after: Option<Duration>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    prior_use_unknown: bool,
     #[serde(skip)]
     busy_code: Option<String>,
 }
+
+fn is_false(flag: &bool) -> bool { !*flag }
 
 impl Diagnostics {
     /// Heap bytes held by the diagnostic payload.
@@ -812,7 +816,7 @@ pub struct RejectedGrantRoot<'a> {
 }
 
 /// An anomaly: its kind is the client contract, its code and message are diagnostic.
-/// Category, retry action, limit and outcome effect are derived from `kind`, never stored beside it.
+/// The kind supplies the default effect and retry action. A keyed refusal can also attest that prior use is unknown.
 /// `code` is the declared code it was raised from, whose kind is `kind` (a route or overload code carries the route's
 /// payload or the dimension in it). A decoded anomaly holds its kind's own code ([`Kind::code`]).
 /// The declared Busy code can travel as a diagnostic without becoming a local `Code`.
@@ -1104,7 +1108,17 @@ impl Anomaly {
     }
 
     pub fn retry(&self) -> Retry {
-        self.kind.retry()
+        if self.prior_use_unknown() { Retry::ResolveFirst } else { self.kind.retry() }
+    }
+
+    pub fn prior_use_unknown(&self) -> bool {
+        self.diagnostics.prior_use_unknown
+    }
+
+    /// Preserves the refusal's reason and marks the outcome of the key indeterminate.
+    pub fn with_prior_use_unknown(mut self) -> Self {
+        self.diagnostics.prior_use_unknown = true;
+        self
     }
 
     pub fn retry_after(&self) -> Option<Duration> {
@@ -1112,7 +1126,7 @@ impl Anomaly {
     }
 
     pub fn effect(&self) -> OutcomeEffect {
-        self.kind.effect()
+        if self.prior_use_unknown() { OutcomeEffect::MayHaveApplied } else { self.kind.effect() }
     }
 
     pub fn limit(&self) -> Option<LimitKind> {

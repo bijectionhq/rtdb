@@ -1589,6 +1589,12 @@ pub enum Evidence {
 }
 
 impl Evidence {
+    /// An unrecorded stale-order refusal leaves prior use of the key indeterminate.
+    pub fn prior_use_unknown(&self) -> bool {
+        matches!(self, Self::Unrecorded(refusal) if matches!(refusal.site_and_cause().1,
+            Refusal::IncarnationChanged | Refusal::Fence(crate::fence::FenceRefusal::FencesUnenrolled { .. })))
+    }
+
     /// The recorded outcome. A refused batch takes its cut from the enclosing receipt.
     pub fn recorded(&self, head: Head) -> Option<Recorded> {
         match self {

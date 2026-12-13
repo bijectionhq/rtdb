@@ -2178,6 +2178,71 @@ async fn rtdb_v1_default_startup_fences_both_arms_and_recovers_receipts() {
 }
 
 #[tokio::test]
+async fn all_label_native_receipts_are_private_to_the_authenticated_principal() {
+    use rtdb_auth::{Method, MethodRule, PasswordHash, PolicyGrant};
+    use rtdb_database::transaction::OrderedTransaction;
+    use rtdb_value::error::{Kind, NotFoundKind};
+
+    let password = PasswordHash::bcrypt("secret").unwrap();
+    let authentication = AuthConfig::UserList {
+        users: [("alice".into(), password.clone()), ("bob".into(), password)].into(),
+        rules: vec![MethodRule::any(Method::Password)],
+        grants: ["alice", "bob"].into_iter().map(|user| {
+            (user.to_owned(), [(DEFAULT_DATABASE.to_owned(), PolicyGrant::rights(RightSet::ALL))].into())
+        }).collect(),
+    };
+    let grpc = support::Grpc { native: Some(support::Native::default()), auth: Some(authentication), ..Default::default() };
+    let running = Running::start_with_grpc(None, FlightTransport::default(), FlightPorts::default(), grpc, &[]).await;
+    let mut alice = V1::connect(&running.server, Some("alice:secret")).await;
+    let mut bob = V1::connect(&running.server, Some("bob:secret")).await;
+    let put = |key, n| v1::TransactRequest {
+        key: vec![key; 16],
+        ops: vec![v1::Op { op: Some(v1::op::Op::Put(v1::Put {
+            table: "public.receipt_isolation".into(),
+            if_absent: false,
+            rows: vec![v1::Row { cells: [("_id".into(), integer_cell(i64::from(key))), ("n".into(), integer_cell(n))].into() }],
+        })) }],
+        ..Default::default()
+    };
+    let status = |key| v1::TxStatusRequest { key: vec![key; 16], ..Default::default() };
+    let missing = |status| {
+        let detail = error(status, Kind::NotFound(NotFoundKind::NotFound));
+        assert_eq!(detail.message, "No transaction outcome is recorded for this key in the selected history");
+    };
+
+    let first = alice.transact(put(1, 10)).await.unwrap();
+    missing(bob.tx_status(status(1)).await.unwrap_err());
+    let second = bob.transact(put(1, 10)).await.unwrap();
+    assert!(!second.replayed);
+    assert_ne!(first.basis, second.basis);
+    assert_ne!(first.system_time_micros, second.system_time_micros);
+    let first = v1::Receipt { replayed: true, ..first };
+    assert_eq!(alice.transact(put(1, 10)).await.unwrap(), first);
+    assert_eq!(alice.tx_status(status(1)).await.unwrap(), first);
+    assert_eq!(bob.tx_status(status(1)).await.unwrap(), v1::Receipt { replayed: true, ..second });
+
+    let alice_only = alice.transact(put(2, 20)).await.unwrap();
+    let different = bob.transact(put(2, 200)).await.unwrap();
+    assert!(matches!(different.outcome, Some(v1::receipt::Outcome::Then(_))));
+    assert!(!different.replayed);
+    assert_ne!(different.basis, alice_only.basis);
+    assert_eq!(alice.tx_status(status(2)).await.unwrap(), v1::Receipt { replayed: true, ..alice_only });
+
+    let legacy_body = put(3, 30);
+    let memory = &running.cell.memory;
+    let old = rtdb_native_api::transact::request(legacy_body.clone(), memory, &|_, _, _, _, _| unreachable!()).unwrap();
+    let ordered = OrderedTransaction::from_native(old, memory.reserve(4096).unwrap()).unwrap();
+    let seat = running.seat(DEFAULT_DATABASE);
+    let legacy = seat.handle().transact(ordered).await.unwrap();
+    assert_eq!(seat.handle().tx_status(&legacy.key).await.unwrap().basis, legacy.basis);
+    missing(alice.tx_status(status(3)).await.unwrap_err());
+    missing(bob.tx_status(status(3)).await.unwrap_err());
+    assert!(!alice.transact(legacy_body.clone()).await.unwrap().replayed);
+    assert!(!bob.transact(legacy_body).await.unwrap().replayed);
+    running.stop().await;
+}
+
+#[tokio::test]
 async fn change_feed_revoked_capability_between_snapshot_and_delivery_delivers_nothing() {
     use std::collections::BTreeSet;
     use std::sync::Mutex;
@@ -2225,7 +2290,7 @@ async fn change_feed_revoked_capability_between_snapshot_and_delivery_delivers_n
     let op_id = RootId::try_from("feed-reader".to_owned()).unwrap();
     let coverage = Coverage::Database {
         id: database.database_id(),
-        birth_key: Vec::new(),
+        birth_key: database.serving().placed().feed_key().unwrap().to_vec(),
         labels: LabelCoverage::Only(LabelScope {
             read: BTreeSet::from([b"public".to_vec()]),
             write: BTreeSet::new(),

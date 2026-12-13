@@ -539,8 +539,13 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
         ErrorKind::RouteNotSeat => Kind::Route(NativeRoute::NotSeat),
         ErrorKind::RouteNoWriter => Kind::Route(NativeRoute::NoWriter),
     };
-    // The decoded kind is the source of the effect, the limit and the local Code.
+    // A definite kind can carry indeterminate prior use for a keyed refusal.
     let mut anomaly = Anomaly::from_code(kind.code(), wire.message.clone());
+    if anomaly.effect() == NativeEffect::NotApplied
+        && wire.diagnostics.as_ref().is_some_and(|diagnostics| diagnostics.effect == WireEffect::MayHaveApplied as i32)
+    {
+        anomaly = anomaly.with_prior_use_unknown();
+    }
     if let Some(code) = &wire.busy_code {
         anomaly = anomaly.with_busy_code(code.clone());
     }

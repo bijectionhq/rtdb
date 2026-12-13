@@ -44,25 +44,22 @@ pub(in crate::transact) struct AdapterResolve<'a> {
 pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Result<Decision> {
     let AdapterResolve { request, principal, submit, stored, position, time, commit_ts, witnessed_lower, now, canonical_request, receipt_retention, typed_places, single_shard, binding_xact, counter_epoch, answer_replays, committed_fence_head, scoped_attempt } = input;
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
-    let trust_edit = if stored.is_none() {
-        adapter.observed_revocations.as_deref()
-            .map(|observed| view.meta().principal_revocations().delta(observed))
-            .transpose()?.flatten()
-    } else {
-        None
-    };
+    if let Some(stored) = stored {
+        return retry_adapter(view.cut, view.meta(), request, stored, receipt_retention).map(Decision::Answer);
+    }
+    let trust_edit = adapter.observed_revocations.as_deref()
+        .map(|observed| view.meta().principal_revocations().delta(observed))
+        .transpose()?.flatten();
     let effective = trust_edit.as_ref()
         .map(|edit| view.meta().with_trust_revocations(edit, Version(position)))
         .transpose()?;
     let revocations = effective.as_ref().unwrap_or_else(|| view.meta()).principal_revocations();
-    if stored.is_none() && revoked_action(revocations, principal, submit, &adapter.fences) {
+    if revoked_action(revocations, principal, submit, &adapter.fences) {
         return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(
             Refusal::ExternalEscrow(rtdb_typed::escrow::Refusal::Unauthorized),
         ))));
     }
-    if stored.is_none() {
-        request.admit_fresh_escrow_issue()?;
-    }
+    request.admit_fresh_escrow_issue()?;
     let escrow_issuer = adapter.escrow_issuer.as_ref().and_then(|opening| opening.authority().term())
         .filter(|term| term.database == view.cut.basis.database_id()
             && counter_epoch.is_some_and(|epoch| term.writer_epoch.get() == epoch.0))
@@ -78,12 +75,12 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
             Action::Redeem { .. } | Action::Release(_) | Action::AbandonCharge(_) => false,
         }
     });
-    if stored.is_none() && request.requires_escrow_issuer() && (escrow_issuer != Some(*principal) || names_wrong_issuer) {
+    if request.requires_escrow_issuer() && (escrow_issuer != Some(*principal) || names_wrong_issuer) {
         return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(
             Refusal::ExternalEscrow(rtdb_typed::escrow::Refusal::Unauthorized),
         ))));
     }
-    if stored.is_none() && view.meta().shard_placement().version() != 0
+    if view.meta().shard_placement().version() != 0
         && submit.external_escrow().is_some_and(|order| matches!(order.movement().request.action,
             rtdb_typed::escrow::Action::Issue { .. } | rtdb_typed::escrow::Action::Redeem { .. }))
     {
@@ -92,24 +89,19 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
         ))));
     }
     let fence_gate = super::super::FenceGate::for_predecessor(view.meta(), adapter.fence_gate);
-    // A retained escrow result belongs to its original cut. The judge still compares the complete request
-    // fingerprint and enforces receipt retention before returning it.
-    if stored.is_none() || submit.external_escrow().is_none() {
-        if let Err(refusal) = fence_gate.require_incarnation(adapter.fences.expected_incarnation) {
-            return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal))));
-        }
-        if let Some(fence) = fence_gate.unready(view.meta(), &adapter.fences.claims) {
-            let refusal = Refusal::Fence(rtdb_typed::fence::FenceRefusal::FencesUnenrolled { fence });
-            return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal))));
-        }
+    if let Err(refusal) = fence_gate.require_incarnation(adapter.fences.expected_incarnation) {
+        return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal))));
+    }
+    if let Some(fence) = fence_gate.unready(view.meta(), &adapter.fences.claims)? {
+        let refusal = Refusal::Fence(rtdb_typed::fence::FenceRefusal::FencesUnenrolled { fence });
+        return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal))));
     }
     // A publication settles its staged parts: at its one owner by `publication_settlement`, or, across the owners of a database
     // of shards, by each owner's edit, which the shard runtime judges at that owner and installs in its share (SHARD-v2 R37).
-    if stored.is_none() && adapter.publication_manifest.is_some() && adapter.publication_settlement.is_none() && adapter.owner_settlements.is_none() {
+    if adapter.publication_manifest.is_some() && adapter.publication_settlement.is_none() && adapter.owner_settlements.is_none() {
         return Err(invalid_record());
     }
-    if stored.is_none()
-        && let Some(live_until) = adapter.publication_live_until
+    if let Some(live_until) = adapter.publication_live_until
         && commit_ts.is_none_or(|at| at >= live_until)
     {
         return Err(Anomaly::from_code(
@@ -117,8 +109,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
             "A staged leg is no longer live at the Publish grant",
         ));
     }
-    if stored.is_none()
-        && let Some(settlement) = &adapter.publication_settlement
+    if let Some(settlement) = &adapter.publication_settlement
         && view.meta().staging_root() != &settlement.predecessor
     {
         return Err(Anomaly::from_code(
@@ -151,7 +142,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
             .map_err(Refusal::from),
     };
     let assigned = assign(head(view).time.map(|time| time.0)).ok();
-    let mut predecessor = ViewPredecessor::read(view, request.key.clone(), adapter, stored, receipt_retention, assigned, typed_places, answer_replays)?;
+    let mut predecessor = ViewPredecessor::read(view, request.key.clone(), adapter, assigned, typed_places, answer_replays)?;
     predecessor.escrow_issuer = escrow_issuer;
     predecessor.revocations = revocations.clone();
     let binding_commit = commit_ts.unwrap_or_else(|| {
@@ -234,10 +225,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
         }
     };
     let mut batch = match resolution {
-        Resolution::Replay(_) => {
-            let stored = stored.ok_or_else(|| Anomaly::from_code(crate::errors::REPLAY, "A replayed submission has no stored receipt"))?;
-            return Ok(Decision::Answer(replay(&stored.receipt)));
-        }
+        Resolution::Replay(_) => return Err(invalid_record()),
         Resolution::Validated { head, branch } if adapter.publication_settlement.is_none() && adapter.owner_settlements.is_none() => {
             return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Validated { head, branch, fences: None })));
         }

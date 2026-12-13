@@ -302,14 +302,14 @@ fn publish_reply(
         SubmitResult::FenceNoop(_) => return Err(crate::protocol::status::internal_status(
             "Publications must settle their staged parts", crate::protocol::RefusalEffect::MayHaveApplied,
         )),
-        SubmitResult::Refused { recorded_at, reason, site } => {
+        SubmitResult::Refused { recorded_at, reason, site, effect } => {
             refusal_site = site.map(|site| site as i32);
             let refusal = match recorded_at {
                 Some(cut) => {
                     data::recorded_refusal(&cut, &database_id)?;
                     proto::Refusal::recorded(cut, reason)
                 }
-                None => proto::Refusal::for_verb(Verb::Publish, reason, true),
+                None => proto::Refusal::new(reason, effect),
             };
             submit_reply::Outcome::Refusal(refusal)
         }

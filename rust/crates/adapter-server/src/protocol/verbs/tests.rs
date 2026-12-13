@@ -182,6 +182,7 @@ impl TestBackend {
                 recorded_at: Some(cut.clone()),
                 reason: reason.clone(),
                 site: None,
+                effect: RefusalEffect::NotApplied,
             });
         }
         Ok(SubmitResult::Validated(proto::Validated {

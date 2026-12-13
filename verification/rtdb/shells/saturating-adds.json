@@ -83,7 +83,7 @@
         "rust/crates/adapter-server/src/protocol/verbs.rs"
       ],
       "require": {
-        "the public submission reply carries the refusal site alongside the existing reason": "Ok\\(SubmitResult::Refused \\{ recorded_at, reason, site \\}\\) => \\{\\s*refusal_site = site\\.map\\(\\|site\\| site as i32\\);[\\s\\S]*?reply: proto::SubmitReply \\{ database_id: database, outcome: Some\\(outcome\\), refusal_site \\},"
+        "the public submission reply carries the refusal site alongside the existing reason": "Ok\\(SubmitResult::Refused \\{ recorded_at, reason, site, effect \\}\\) => \\{\\s*refusal_site = site\\.map\\(\\|site\\| site as i32\\);[\\s\\S]*?reply: proto::SubmitReply \\{ database_id: database, outcome: Some\\(outcome\\), refusal_site \\},"
       }
     }
   ]

@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 
-use rtdb_tx::transact::{FenceGate, GuardedWrite};
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_tx::transact::{FenceEnrollment, FenceGate, GuardedWrite};
+use rtdb_value::error::Result;
 
 use crate::{FenceGrant, ShardGrant};
 
@@ -15,16 +15,17 @@ impl ShardWriter {
         let Some(premises) = request.fence_premises().filter(|premises| !premises.is_empty()) else {
             return Ok(Cow::Borrowed(request));
         };
-        if !premises.claims.is_empty() && grant.fence_enrollment == FenceGrant::Unavailable {
-            return Err(Anomaly::from_code(rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE,
-                "The cell fence registers were unreachable during home enrollment"));
-        }
-        let enrolled = grant.fence_enrollment.folded_before(self.globals_through, grant.version);
+        let enrollment = if !premises.claims.is_empty() && grant.fence_enrollment == FenceGrant::Unavailable {
+            FenceEnrollment::Unavailable
+        } else if grant.fence_enrollment.folded_before(self.globals_through, grant.version) {
+            FenceEnrollment::Enrolled
+        } else {
+            FenceEnrollment::Unenrolled
+        };
         let predecessor = self.pipeline.meta();
         Ok(Cow::Owned(request.clone().with_fence_gate(FenceGate {
             incarnation: predecessor.fence_incarnation(),
-            enrolled,
-            pending: None,
+            enrollment,
         })?))
     }
 }

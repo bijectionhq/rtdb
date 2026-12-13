@@ -69,8 +69,9 @@ impl ShardWriter {
                 let occupied = if probes.is_empty() { probes } else { self.certified_occupancy(candidate, probes).await? };
                 check.defer_with_occupancy(&candidate.changes, &candidate.delta, &occupied)
             }
-            Err(error) if error.code == rtdb_writer::errors::SHARD_UNSUPPORTED => self.port.order_turn(ask).await?.defer,
-            Err(error) => return Err(error),
+            Err(error) if error.code == rtdb_writer::errors::SHARD_UNSUPPORTED =>
+                self.port.order_turn(ask).await.map_err(rtdb_tx::transact::reservation_order_refusal)?.defer,
+            Err(error) => return Err(rtdb_tx::transact::reservation_order_refusal(error)),
         };
         match defer {
             Some(until) => Err(rtdb_tx::transact::reservation_deferred(until)),

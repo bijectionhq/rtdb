@@ -1271,11 +1271,11 @@ impl ShardWriter {
             let ordered = request.turn().is_some();
             let mut candidate = None;
             let typed_places = self.typed_places;
-            let decided = cross::resolve_across(&mut self.pipeline, &buffers, peers, self.shard, request, &mut admission, typed_places,
+            let decided = cross::resolve_across(&mut self.pipeline, &buffers, peers, self.shard, request, ready.authority, &mut admission, typed_places,
                 |pipeline, reads: &ReadSet, request, answers| {
                     let base = if ordered { Some(pipeline.read_head(request)?) } else { None };
                     let kernel = rtdb_tx::request::Request::Write(Box::new(request.clone()));
-                    let write = rtdb_tx::decide::WriteContext::new(FEATURES, claims, None)
+                    let write = rtdb_tx::decide::WriteContext::new(FEATURES, claims, ready.authority)
                         .with_visibility(ready.visibility).with_typed_places(typed_places).with_single_shard(self.shard)
                         .with_counter_epoch(rtdb_value::coord::WriterEpoch(self.epoch));
                     let write = match answers {

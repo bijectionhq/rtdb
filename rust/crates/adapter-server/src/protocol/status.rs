@@ -372,10 +372,21 @@ pub fn reason_for_anomaly(error: &Anomaly) -> Reason {
     non_busy_anomaly_refusal(error).unwrap_or(fallback)
 }
 
+pub(crate) fn indeterminate_submit(error: &Anomaly) -> super::SubmitResult {
+    super::SubmitResult::Refused {
+        recorded_at: None, reason: reason_for_anomaly(error), site: None, effect: RefusalEffect::MayHaveApplied,
+    }
+}
+
+fn anomaly_effect(error: &Anomaly, default: RefusalEffect) -> RefusalEffect {
+    if error.prior_use_unknown() { RefusalEffect::MayHaveApplied } else { default }
+}
+
 /// Convert an [`Anomaly`] into a `tonic::Status` preserving its gRPC code, message, and
 /// `rtdb-error-bin` metadata while attaching the encoded typed [`Refusal`] in status details.
 pub fn status_from_anomaly(error: Anomaly, effect: RefusalEffect) -> Status {
     let reason = reason_for_anomaly(&error);
+    let effect = anomaly_effect(&error, effect);
     let base = rtdb_wire::grpc::anomaly(error);
     status_with_metadata(
         base.code(),
@@ -393,9 +404,9 @@ pub fn status_from_external(error: Status, effect: RefusalEffect) -> Status {
     if decode_status_refusal(&error).is_some() {
         return error;
     }
-    let reason = rtdb_wire::grpc::decode_status_anomaly(&error)
-        .map(|anomaly| reason_for_anomaly(&anomaly))
-        .unwrap_or_else(|| reason_for_code(error.code()));
+    let anomaly = rtdb_wire::grpc::decode_status_anomaly(&error);
+    let reason = anomaly.as_ref().map(reason_for_anomaly).unwrap_or_else(|| reason_for_code(error.code()));
+    let effect = anomaly.as_ref().map_or(effect, |anomaly| anomaly_effect(anomaly, effect));
     status_with_metadata(
         error.code(),
         error.message().to_owned(),
@@ -416,7 +427,9 @@ pub(crate) fn status_after_handoff(verb: Verb, error: Status) -> Status {
         Refusal::for_verb(verb, reason, true)
     });
     let reason = refusal.reason.unwrap_or(Reason::Internal(Empty {}));
-    let updated = Refusal::for_verb(verb, reason, true);
+    let effect = rtdb_wire::grpc::decode_status_anomaly(&error).as_ref()
+        .map_or_else(|| effect_for(verb, &reason, true), |anomaly| anomaly_effect(anomaly, effect_for(verb, &reason, true)));
+    let updated = Refusal::new(reason, effect);
     status_with_metadata(
         error.code(),
         error.message().to_owned(),

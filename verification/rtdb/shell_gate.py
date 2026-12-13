@@ -6393,7 +6393,7 @@ class ShellTests(unittest.TestCase):
         group = (
             "                    grant.frame().with_witnessed_lower(witnessed.lower()).with_commit_ts(commit_ts),\n"
             "                    now,\n"
-            "                    rtdb_tx::decide::WriteContext::new(features, claims, None).with_visibility(visibility.as_ref())\n"
+            "                    rtdb_tx::decide::WriteContext::new(features, claims, authority).with_visibility(visibility)\n"
             "                        .with_answer_replays(&answer_replays).with_counter_epoch(writer_epoch.epoch),"
         )
         for law, original, replacement in (
@@ -6439,8 +6439,8 @@ class ShellTests(unittest.TestCase):
         one_now = "        let witnessed = witnessed.ok_or_else(no_writer)?;\n        let now = witnessed.lower();\n"
         group_now = "                let now = witnessed.lower();\n                if self.database.authority()?.epoch"
         one_grant = "        let grant = writer.grant_witnessed(stream, &witnessed, commit_ts, rtdb_tx::time_window::TimeWindow::of(request))?;\n        let (head, keys) = writer.pipeline.read_keys_for(&kernel, scope)?;"
-        one_retry = "        if basis.is_none() && let Some(receipt) = self.database.write_view().retry_receipt(request, scope).await? {\n            return Ok(Planned::Answer(receipt));\n        }\n"
-        group_retry = "                if let Some(receipt) = self.database.write_view().retry_receipt(request, None).await? {\n                    return Ok(Planned::Answer(receipt));\n                }\n"
+        one_retry = "        if let Some(receipt) = self.database.write_view().retry_receipt(request, scope).await? {\n            return Ok(Planned::Answer(receipt));\n        }\n"
+        group_retry = "                if let Some(receipt) = self.database.write_view().retry_receipt(request, authority).await? {\n                    return Ok(Planned::Answer(receipt));\n                }\n"
         took = "            self.next = next(stream.own_lsn(grant.last())?)?;\n        }\n        Ok(())"
         for law, original, replacement in (
             ("the window opens only once the witnessed lower bound reaches not_before, and retry_after is the remaining gap",
@@ -8744,7 +8744,7 @@ class ShellTests(unittest.TestCase):
              "let closure = self.database.erasure_work().hold_family_closure().await;\n        self.database.require_speculative_basis(basis)?;\n        closure?;",
              "self.database.require_speculative_basis(basis)?;"),
             ("a serial write decision holds the family closure before it reads (R5b)",
-             "closure?;\n        if basis.is_some()", "let _ = closure;\n        if basis.is_some()"),
+             "closure?;\n        request.admit_fresh_escrow_issue()", "let _ = closure;\n        request.admit_fresh_escrow_issue()"),
             ("a grouped decision holds the family closure before any of its writes (R5b)",
              "closure.as_ref().map_err(Clone::clone)?;", "let _ = &closure;"),
             ("a grouped decision holds the family closure before any of its writes (R5b)",
@@ -9347,22 +9347,22 @@ class ShellTests(unittest.TestCase):
 
     def test_a_restricted_decision_reads_under_the_callers_visibility_on_every_shard(self):
         shell = "write-kinds"
-        admitted = "an admitted request is an ordinary one unless its visibility restricts, and a restricted one carries it to its decision (SHARD-v2 §4)"
+        admitted = "owner requests preserve admitted visibility and bind the native namespace even under all-label authority (SHARD-v2 §4)"
         ready = "a request ready to decide carries its restricted visibility"
         for law, original, replacement in (
-            (admitted, "if visibility.is_unrestricted() && visibility.reader_scope_token().is_none() { Self::Plain(transact) } else { Self::Restricted { transact, visibility } }",
+            (admitted, "if visibility.is_unrestricted() && visibility.reader_scope_token().is_none() { Self::Plain(transact) } else { Self::Restricted { transact, visibility, namespace: None } }",
              "Self::Plain(transact)"),
             (admitted,
              "if visibility.is_unrestricted() && visibility.reader_scope_token().is_none() { Self::Plain(transact) }",
              "if visibility.is_unrestricted() { Self::Plain(transact) }"),
-            (admitted, "Self::Restricted { visibility, .. } => Some(visibility),", "Self::Restricted { .. } => None,"),
-            (ready, "let visibility = request.visibility();", "let visibility = None;"),
+            (admitted, "Self::Restricted { transact, visibility, namespace: Some(namespace) }", "Self::Plain(transact)"),
+            (ready, "(Kind::Plain, Some(visibility), namespace.map(WriteAuthority::all_labels)),", "(Kind::Plain, None, None),"),
             ("a shard writer's batch decision reads under the caller's visibility (SHARD-v2 §4)",
-             "WriteContext::new(FEATURES, claims, None)\n                        .with_visibility(ready.visibility).with_typed_places(typed_places).with_single_shard(self.shard)",
-             "WriteContext::new(FEATURES, claims, None).with_typed_places(typed_places).with_single_shard(self.shard)"),
+             "WriteContext::new(FEATURES, claims, ready.authority)\n                        .with_visibility(ready.visibility).with_typed_places(typed_places).with_single_shard(self.shard)",
+             "WriteContext::new(FEATURES, claims, ready.authority).with_typed_places(typed_places).with_single_shard(self.shard)"),
             ("a cross-shard coordinator's decision, which reads every other shard at v - 1, reads under the caller's visibility (SHARD-v2 §4)",
-             "WriteContext::new(FEATURES, claims, None)\n                    .with_visibility(ready.visibility).with_typed_places(typed_places).with_binding_xact(self.shard, participants)\n                    .with_counter_epoch(rtdb_value::coord::WriterEpoch(self.epoch));",
-             "WriteContext::new(FEATURES, claims, None).with_typed_places(typed_places).with_binding_xact(self.shard, participants)\n                    .with_counter_epoch(rtdb_value::coord::WriterEpoch(self.epoch));"),
+             "WriteContext::new(FEATURES, claims, ready.authority)\n                    .with_visibility(ready.visibility).with_typed_places(typed_places).with_binding_xact(self.shard, participants)\n                    .with_counter_epoch(rtdb_value::coord::WriterEpoch(self.epoch));",
+             "WriteContext::new(FEATURES, claims, ready.authority).with_typed_places(typed_places).with_binding_xact(self.shard, participants)\n                    .with_counter_epoch(rtdb_value::coord::WriterEpoch(self.epoch));"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -9429,11 +9429,11 @@ class ShellTests(unittest.TestCase):
              "return Ok(());"),
             (VISIBLE_DISPATCH, "Origin::Scoped(_, reply) => {", "Origin::Scoped(_, reply) if false => {"),
             (VISIBLE_DISPATCH,
-             "Origin::Admitted { visibility, reply } => shard_ordinary(database, ShardRequest::admitted(request, visibility), reply).await,",
-             "Origin::Admitted { reply, .. } => shard_ordinary(database, ShardRequest::Plain(request), reply).await,"),
+             "Some(namespace) => ShardRequest::native(request, visibility, namespace),",
+             "Some(_) => ShardRequest::admitted(request, visibility),"),
             (VISIBLE_DISPATCH,
-             "Origin::Admitted { visibility, reply } => shard_ordinary(database, ShardRequest::admitted(request, visibility), reply).await,",
-             "Origin::Admitted { visibility, reply } if !visibility.is_unrestricted() => drop(reply),\n        Origin::Admitted { reply, .. } => shard_ordinary(database, ShardRequest::Plain(request), reply).await,"),
+             "None => ShardRequest::admitted(request, visibility),",
+             "None => ShardRequest::Plain(request),"),
             (VISIBLE_DISPATCH,
              "Origin::Local(reply) => shard_ordinary(database, ShardRequest::Plain(request), reply).await,",
              "Origin::Local(reply) => drop(reply),"),
@@ -12190,13 +12190,13 @@ class ShellTests(unittest.TestCase):
             ("every owner's part is read at the predecessor in the unchanged mode",
              "for (shard, owner_head) in &heads {", ("for (shard, owner_head) in heads.iter().take(1) {",)),
             ("a cross-shard decision uses the ordered owner witness rounds (SHARD-v2 R43)",
-             "resolve_across(&mut self.pipeline, &buffers, peers, self.shard, request, admission, typed_places,",
+             "resolve_across(&mut self.pipeline, &buffers, peers, self.shard, request, ready.authority, admission, typed_places,",
              ("async { Ok::<Option<GuardedWrite>, Anomaly>(None) }",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_rejected_replacements(
             shell, "a granted single-shard decision uses the ordered owner witness rounds (SHARD-v2 R43)",
-            "cross::resolve_across(&mut self.pipeline, &buffers, peers, self.shard, request, &mut admission, typed_places,",
+            "cross::resolve_across(&mut self.pipeline, &buffers, peers, self.shard, request, ready.authority, &mut admission, typed_places,",
             ("async { Ok::<Option<GuardedWrite>, Anomaly>(None) }",))
         self.check_rejected_replacements(
             shell, "the decision takes the owners' judgment of a witnessed guard in place of its own head's",
@@ -14392,8 +14392,8 @@ class ShellTests(unittest.TestCase):
             ("a share folds at its decision's version",
              "record.share_of().map_or(self.version, |(v, _)| Version(v))", "record.share_of().map_or(self.version, |_| self.version)"),
             ("a single-shard decision with peers reads every other shard at v − 1 too",
-             "cross::resolve_across(&mut self.pipeline, &buffers, peers, self.shard, request, &mut admission,",
-             "cross::resolve_across(&mut self.pipeline, &buffers, None, self.shard, request, &mut admission,"),
+             "cross::resolve_across(&mut self.pipeline, &buffers, peers, self.shard, request, ready.authority, &mut admission,",
+             "cross::resolve_across(&mut self.pipeline, &buffers, None, self.shard, request, ready.authority, &mut admission,"),
             ("a write on several shards is a cross-shard transaction that the writes queued before it share the append of",
              "replies.extend(self.transact_cross_after(&neighbours, &ready, participants).await.into_iter().map(WriteOutcome::Answered));", "batch.push(ready);"),
             ("a coordinator reads each peer through that shard's running writer's read side",
@@ -14718,10 +14718,10 @@ class ShellTests(unittest.TestCase):
             ("the anchor chooses the shard of an unscoped receipt only; a scoped receipt is never anchored",
              "(Self::Scoped { .. }, Some(_)) => Err(", "(Self::Scoped { writer, scope }, Some(_)) => Ok(writer.tx_status_scoped(key, &scope, cancellation).await?).or(Err("),
             ("an anchored receipt is read at the shard owning the anchor's place in the current lineage",
-             "self.tx_status_at_via(key, place, route).await", "self.tx_status(key).await"),
+             "self.tx_status_at_via(key, namespace, place, route).await", "self.tx_status(key).await"),
             ("the placed attachment routes a native anchored receipt read",
-             "self.handle.tx_status_anchored_via(key, anchor, self.anchor_route()).await",
-             "self.handle.tx_status_anchored_via(key, anchor, None).await"),
+             "self.handle.tx_status_anchored_via(key, namespace, anchor, self.anchor_route()).await",
+             "self.handle.tx_status_anchored_via(key, namespace, anchor, None).await"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -16952,8 +16952,8 @@ class ShellTests(unittest.TestCase):
             ("the retained Publish intent distinguishes an absent terminal part and commits the exact body",
              "digest.update(StagingPartRef::digest_body(&tail.encode()));", "digest.update([0; 32]);"),
             ("Publish checks the binding before consulting the terminal receipt",
-             "let order = self.begin_publication(admission, id).await?;\n        self.require_current_turn(&turn)?;\n        let key = receipt_key(&id.principal, &id.key);",
-             "let order = TransactionOrder::Local;\n        self.require_current_turn(&turn)?;\n        let key = receipt_key(&id.principal, &id.key);"),
+             "let order = self.begin_publication(admission, id).await?;\n        let key = receipt_key(&id.principal, &id.key);",
+             "let order = TransactionOrder::Local;\n        let key = receipt_key(&id.principal, &id.key);"),
             ("queued publication checks both the bound epoch and grant expiry",
              "                self.require_grant_unexpired(expiry)?;\n", ""),
             ("queued publication checks both the bound epoch and grant expiry",
@@ -19223,8 +19223,8 @@ class ShellTests(unittest.TestCase):
             ("Control gates issuer designation before reserving any birth",
              "admit_escrow_issuer_designation(request.escrow_issuer_principal)?;", ("",)),
             ("the writer gates fresh Issue after retained receipts and before issuer authority",
-             "request.admit_fresh_escrow_issue()?;\n        let mut admission",
-             ("let mut admission",)),
+             "request.admit_fresh_escrow_issue()?;\n        if request.needs_fresh_revocations()",
+             ("if request.needs_fresh_revocations()",)),
             ("the grouped writer gates fresh Issue before taking a grant",
              "request.admit_fresh_escrow_issue()?;\n                let mut admission",
              ("let mut admission",)),
@@ -19280,7 +19280,7 @@ class ShellTests(unittest.TestCase):
             ("fresh issuer identity and epoch match the ordered database before the fence or capacity gates",
              "term.database == view.cut.basis.database_id()", ("true",)),
             ("a durable retry is resolved before opening the issuer authority",
-             "if basis.is_none() && let Some(receipt) = self.database.write_view().retry_receipt(request, scope).await? {",
+             "if let Some(receipt) = self.database.write_view().retry_receipt(request, scope).await? {",
              ("if false && let Some(receipt) = self.database.write_view().retry_receipt(request, scope).await? {",)),
             ("Write alone never issues or settles capacity and the account agrees with the current issuer",
              "!current_issuer || principal != movement.request.account.issuer",
@@ -19325,14 +19325,14 @@ class ShellTests(unittest.TestCase):
              "if receipt_expired(stored.receipt.system_time, retention, meta.witnessed_lo()) {\n                    return Err(unknown_receipt());",
              ("if false {\n                    return Err(unknown_receipt());",)),
             ("the read-only database port carries the exact request fingerprint to anchored status",
-             "self.writes.anchored_receipt(key, anchor, rtdb_tx::transact::ReceiptMatch::AdapterFingerprint(fingerprint))",
-             ("self.writes.anchored_receipt(key, anchor, rtdb_tx::transact::ReceiptMatch::Key)",)),
+             "self.writes.anchored_receipt(key, None, anchor, rtdb_tx::transact::ReceiptMatch::AdapterFingerprint(fingerprint))",
+             ("self.writes.anchored_receipt(key, None, anchor, rtdb_tx::transact::ReceiptMatch::Key)",)),
             ("recovery propagates the fingerprint to the owner or durable Home lookup",
-             "plane.tx_status_at(self.database, key, anchor, wanted).await?",
-             ("plane.tx_status_at(self.database, key, anchor, rtdb_tx::transact::ReceiptMatch::Key).await?",)),
+             "plane.tx_status_at(self.database, key, namespace, anchor, wanted).await?",
+             ("plane.tx_status_at(self.database, key, namespace, anchor, rtdb_tx::transact::ReceiptMatch::Key).await?",)),
             ("recovery checks the same exact receipt on the fresh placed owner",
-             "state.anchored_tx_status(set, key, None, anchor, wanted)",
-             ("state.anchored_tx_status(set, key, None, anchor, rtdb_tx::transact::ReceiptMatch::Key)",)),
+             "state.anchored_tx_status(set, key, namespace, anchor, wanted)",
+             ("state.anchored_tx_status(set, key, namespace, anchor, rtdb_tx::transact::ReceiptMatch::Key)",)),
             ("Exact successor recovery reopens the retained frame and reconfirms the Store before replying",
              "proto::SealKind::Exact => Some(attachment.reopen_adapter_frame(receipt.clone(), &self.cancellation)",
              ("proto::SealKind::Exact => Some(attachment.adapter_cut_evidence(receipt.basis.position(), &self.cancellation)",)),
@@ -23152,7 +23152,7 @@ class ShellTests(unittest.TestCase):
 
     def test_adapter_retry_cannot_ignore_a_recorded_frame(self):
         law = "a recorded retry denies a frame and needs a clear scan from its stored attempt"
-        expired = "judge_step::ReceiptStep::KeyExpired => return Err(Refusal::KeyExpired),"
+        expired = "judge_step::ReceiptStep::KeyExpired => Err(Refusal::KeyExpired),"
         self.check_rejected_replacements(
             "adapter-erase", law, expired, ("judge_step::ReceiptStep::KeyExpired => {}",),
         )
@@ -24185,8 +24185,12 @@ class ShellTests(unittest.TestCase):
              "vf.get() <= through.0 && vf.get() < decision.0", "vf.get() < decision.0"),
             ("the owner binds the ordered fence judge to the grant and owner fold (R84 Appendix F G1)",
              "grant.fence_enrollment.folded_before(self.globals_through, grant.version)", "true"),
-            ("an unavailable fence register refuses a custody claim retryably (R84 Appendix F L2)",
+            ("the owner carries unavailable enrollment to the receipt-first judge (R84 Appendix F L2)",
+             "            FenceEnrollment::Unavailable\n", "            FenceEnrollment::Unenrolled\n"),
+            ("an unavailable fence register refuses a fresh custody claim with indeterminate prior use (R84 Appendix F L2)",
              "rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE", "rtdb_typed::errors::FENCE_LINEAGE_SUPERSEDED"),
+            ("an unavailable fence register refuses a fresh custody claim with indeterminate prior use (R84 Appendix F L2)",
+             "Err(registers_unavailable().with_prior_use_unknown())", "Err(registers_unavailable())"),
             ("the owner peer wire round-trips the enrollment version (R84 Appendix F G1)",
              "Some(FenceEnrollment::Vf(vf.get()))", "None"),
         ):
@@ -24322,13 +24326,29 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
 
-    def test_retained_escrow_precedes_fresh_fence_admission(self):
+    def test_retained_submit_precedes_fresh_fence_admission(self):
         self.check_rejected_replacements(
-            "tenure-fences", "retained escrow alone reaches the exact receipt judge before fresh fence admission (P9)",
-            "if stored.is_none() || submit.external_escrow().is_none() {",
-            ("if true {", "if stored.is_none() {", "if submit.external_escrow().is_none() {",
-             "if stored.is_some() || submit.external_escrow().is_none() {"),
+            "tenure-fences", "every retained keyed Submit reaches exact receipt comparison before fresh fence admission (F1)",
+            "    if let Some(stored) = stored {\n        return retry_adapter",
+            ("    if let Some(stored) = stored.filter(|_| submit.external_escrow().is_some()) {\n        return retry_adapter",),
         )
+
+    def test_live_keyed_receipts_preserve_effect_and_namespace(self):
+        for shell, law, original, mutants in (
+            ("anchored-receipts", "native receipt namespace binds raw authority before forming the reader projection (F2)",
+             "principal.receipt_namespace_for(database.database_id(), birth_key, coverage)",
+             ("principal.receipt_namespace_for(database.database_id(), &[], coverage)",
+              "principal.receipt_namespace_for(database.database_id(), birth_key, &LabelCoverage::All)")),
+            ("anchored-receipts", "seated status reads only the admitted principal slot at its anchor (F2)",
+             "state.anchored_tx_status(reads, key, Some(namespace), place,",
+             ("state.anchored_tx_status(reads, key, None, place,",)),
+            ("reservation-order", "only the keyed order conversion makes an undone reservation indeterminate (F1)",
+             "        error.with_prior_use_unknown()\n    } else {",
+             ("        error\n    } else {",)),
+            ("reservation-order", "the retained Submit compares at the witnessed cutoff with the admitted visibility fingerprint (F1)",
+             "adapter.visibility.bind_submit_fingerprint(digest)", ("digest",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
 
     def test_tenure_fences_refuse_a_different_issuer_and_keep_the_stamp_floor(self):
         for law, original, mutants in (
@@ -27473,10 +27493,10 @@ class ShellTests(unittest.TestCase):
             ("a conflict from a prior incarnation cannot replay its reservation grant",
              "rtdb_tx::transact::reservation_restored(basis.database_id(), mark.at, mark.position, Some(mark.cap.0)),",
              "rtdb_tx::transact::reservation_refused(Refusal::InvalidTicket),"),
-            ("a hosted Submit fences the ticket before receipt lookup",
-             "self.database.require_current_turn(turn)?;", ""),
-            ("a hosted Publish fences the ticket before receipt lookup",
-             "self.require_current_turn(&turn)?;", ""),
+            ("a hosted Submit compares its retained receipt before fresh ticket admission",
+             "self.database.require_keyed_turn(turn)?;", ""),
+            ("a hosted Publish answers its terminal receipt before fresh ticket admission",
+             "self.require_keyed_turn(&turn)?;", ""),
             ("the single-log book considers only current-incarnation reservations",
              "if sequence > incarnation && live.lapse > now.0", "if live.lapse > now.0"),
             ("checkpointed live redemptions restore their full charge and elapsed turns spend no stock",
@@ -27644,7 +27664,7 @@ class ShellTests(unittest.TestCase):
             ("a ticket of an earlier single-log incarnation returns the restore refusal",
              "rtdb_tx::transact::reservation_restored(basis.database_id(), mark.at, mark.position, Some(mark.cap.0)));",
              ("rtdb_value::error::Anomaly::cut_undone(basis.database_id(), mark.at, mark.position, Some(mark.cap.0)));",)),
-            ("at N > 1 a ticket at or below the reservation journal's restore fence is refused reservation-restored before any receipt (SHARD-v2 R60 §3)",
+            ("at N > 1 fresh admission refuses a ticket at or below the journal's restore fence as reservation-restored (SHARD-v2 R60 §3)",
              "&& ticket.sequence() <= fence.through", ("&& false",)),
             ("a ticket of the database this one succeeded is refused reservation-succeeded naming the successor and the cut (SHARD-v2 R60 §3)",
              "Some(succession) if succession.predecessor == ticket.database() => Err(rtdb_tx::transact::reservation_succeeded(succession)),",
@@ -28115,7 +28135,7 @@ class ShellTests(unittest.TestCase):
             ("an owner judges home's book with the certified predecessor occupancy of its census probes (R81)",
              "check.defer_with_occupancy(&candidate.changes, &candidate.delta, &occupied)", ("None",)),
             ("a port that reaches no book this way orders without occupancy evidence (R81)",
-             "=> self.port.order_turn(ask).await?.defer,", ("=> None,",)),
+             "self.port.order_turn(ask).await.map_err(rtdb_tx::transact::reservation_order_refusal)?.defer,", ("=> None,",)),
             ("occupancy is read at the ordered predecessor of the decision (R81)",
              "let before = Version(candidate.version.0.saturating_sub(1));", ("let before = candidate.version;",)),
             ("occupancy is read at every owner of a placed table, each under the committed family mask (R81)",

@@ -251,20 +251,25 @@ impl super::WriterCore {
         if let Some(succession) = self.turns.succession() {
             book.succeed(succession);
         }
-        let own = book.admit(basis.database_id(), *principal, turn.attempt.as_ref(), now).map_err(rtdb_tx::transact::reservation_refused)?;
+        let own = book.admit(basis.database_id(), *principal, turn.attempt.as_ref(), now)
+            .map_err(|refusal| rtdb_tx::transact::reservation_order_refusal(rtdb_tx::transact::reservation_refused(refusal)))?;
         Ok(Some(book.check(own)))
     }
 
-    /// Refuses a ticket of `turn` that belongs to no turn of this database's incarnation, before any receipt is replayed or the
-    /// book is asked (SHARD-v2 R60 §3, "Reservation book"), at every number of shards:
+    /// Checks a fresh keyed order after receipt comparison. Restore and succession leave the key's prior use unknown.
+    pub(super) fn require_keyed_turn(&self, turn: &Turn) -> Result<()> {
+        self.require_current_turn(turn).map_err(rtdb_tx::transact::reservation_order_refusal)
+    }
+
+    /// Refuses a ticket of `turn` that belongs to no turn of this database's incarnation before it can enter the book
+    /// (SHARD-v2 R60 §3, "Reservation book"), at every number of shards:
     /// - Single-log issuance reserves a sequence above the current head, so a restore's marker separates every earlier ticket from
     ///   every ticket issued in the restored incarnation, settled tickets included.
     /// - Home's sequence is its own, so at N > 1 the restore fence the reservation register folds at the `Restored` separates them.
     /// - A ticket of the database this one succeeded (a fork child or a home-loss successor) names the succession.
     ///
     /// Each is refused [`rtdb_tx::errors::RESERVATION_RESTORED`] naming the restore's marker, or
-    /// [`rtdb_tx::errors::RESERVATION_SUCCEEDED`] naming this database and the cut. The seam every decision and every receipt dedup
-    /// of a turn-bearing request calls first.
+    /// [`rtdb_tx::errors::RESERVATION_SUCCEEDED`] naming this database and the cut.
     pub(crate) fn require_current_turn(&self, turn: &Turn) -> Result<()> {
         let Some(ticket) = turn.attempt.as_ref() else { return Ok(()); };
         if matches!(self.options.reservation_policy, crate::ReservationPolicy::Fixed(None)) {

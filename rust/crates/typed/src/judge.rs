@@ -1543,6 +1543,36 @@ impl SubmitJudge {
         Self::judge_at_with_fences(view, visibility, principal, submit, observed, fingerprint, assign_time, None, work, || Ok(()))
     }
 
+    /// Classifies the scoped slot using the canonical, visibility-bound fingerprint when it is comparable.
+    pub fn compare_receipt(
+        retained: Option<RetainedReceipt>, work: Option<&SubmitWork>, fingerprint: impl FnOnce() -> Result<Digest, Refusal>,
+    ) -> Result<Option<crate::submit::Recorded>, Refusal> {
+        if let Some(work) = work { work.receipt_checked(); }
+        let receipt_state = match retained {
+            None => judge_step::ReceiptState::Absent,
+            Some(RetainedReceipt::Redacted { position }) => {
+                judge_step::ReceiptState::Redacted { position: position.0 }
+            }
+            Some(RetainedReceipt::Expired) => judge_step::ReceiptState::Expired,
+            Some(RetainedReceipt::Comparable {
+                fingerprint: original,
+                recorded,
+            }) => judge_step::ReceiptState::Comparable {
+                fingerprint_matches: original == fingerprint()?,
+                recorded,
+            },
+        };
+        match judge_step::decide_receipt(receipt_state) {
+            judge_step::ReceiptStep::Proceed => Ok(None),
+            judge_step::ReceiptStep::Replay(recorded) => Ok(Some(recorded)),
+            judge_step::ReceiptStep::RetryUnverifiable { position } => {
+                Err(Refusal::RetryUnverifiable { position: Version(position) })
+            }
+            judge_step::ReceiptStep::KeyExpired => Err(Refusal::KeyExpired),
+            judge_step::ReceiptStep::KeyConflict => Err(Refusal::KeyConflict),
+        }
+    }
+
     /// Judge the common fence claims before either arm's row guards and mutations.
     /// A hosted grant can assign a position beyond the next local predecessor position.
     pub fn judge_at_with_fences(
@@ -1602,31 +1632,8 @@ impl SubmitJudge {
             return Err(Refusal::InvalidMutation { mutation: 0 });
         }
         unique_schema_ops(submit)?;
-        if let Some(work) = work { work.receipt_checked(); }
-        let receipt_state = match view.receipt(&principal, &submit.retry_key)? {
-            None => judge_step::ReceiptState::Absent,
-            Some(RetainedReceipt::Redacted { position }) => {
-                judge_step::ReceiptState::Redacted { position: position.0 }
-            }
-            Some(RetainedReceipt::Expired) => judge_step::ReceiptState::Expired,
-            Some(RetainedReceipt::Comparable {
-                fingerprint: original,
-                recorded,
-            }) => judge_step::ReceiptState::Comparable {
-                fingerprint_matches: original == fingerprint(submit)?,
-                recorded,
-            },
-        };
-        match judge_step::decide_receipt(receipt_state) {
-            judge_step::ReceiptStep::Proceed => {}
-            judge_step::ReceiptStep::Replay(recorded) => return Ok(Resolution::Replay(recorded)),
-            judge_step::ReceiptStep::RetryUnverifiable { position } => {
-                return Err(Refusal::RetryUnverifiable {
-                    position: Version(position),
-                });
-            }
-            judge_step::ReceiptStep::KeyExpired => return Err(Refusal::KeyExpired),
-            judge_step::ReceiptStep::KeyConflict => return Err(Refusal::KeyConflict),
+        if let Some(recorded) = Self::compare_receipt(view.receipt(&principal, &submit.retry_key)?, work, || fingerprint(submit))? {
+            return Ok(Resolution::Replay(recorded));
         }
         crate::bound::require_fit_authority(submit, visibility.bound_authority())?;
         let position = judge_step::next_position(head.cut.through.0, head.time.map(|time| time.0))

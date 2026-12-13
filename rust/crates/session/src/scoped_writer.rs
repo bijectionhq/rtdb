@@ -8,7 +8,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{ServingScope, serving::WritePort};
 
 pub enum TransactionWriter<'a> {
-    Unscoped(WritePort<'a>),
+    Unscoped { writer: WritePort<'a>, namespace: [u8; 32] },
     Scoped { writer: WritePort<'a>, scope: ServingScope },
 }
 
@@ -27,7 +27,7 @@ impl TransactionWriter<'_> {
     ) -> Result<NativeReceipt> {
         let request = request.0.with_visibility(visibility);
         let receipt = match self {
-            Self::Unscoped(writer) => writer.transact(request, cancellation).await,
+            Self::Unscoped { writer, namespace } => writer.transact(request.with_receipt_namespace(namespace), cancellation).await,
             Self::Scoped { writer, scope } => writer.transact_scoped(request, scope, cancellation).await,
         }?;
         Ok(native_receipt(receipt))
@@ -39,8 +39,7 @@ impl TransactionWriter<'_> {
         self, key: &[u8], anchor: Option<&request::Anchor>, cancellation: &CancellationToken,
     ) -> Result<NativeReceipt> {
         let receipt = match (self, anchor) {
-            (Self::Unscoped(writer), None) => writer.tx_status(key, cancellation).await,
-            (Self::Unscoped(writer), Some(anchor)) => writer.tx_status_anchored(key, anchor, cancellation).await,
+            (Self::Unscoped { writer, namespace }, anchor) => writer.native_tx_status(key, namespace, anchor, cancellation).await,
             (Self::Scoped { writer, scope }, None) => writer.tx_status_scoped(key, &scope, cancellation).await,
             (Self::Scoped { .. }, Some(_)) => Err(rtdb_value::error::Anomaly::from_code(crate::errors::ANCHOR_UNSUPPORTED,
                 "A scoped transaction's receipt is not anchored at a place")),

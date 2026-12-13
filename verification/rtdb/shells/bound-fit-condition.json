@@ -15,7 +15,7 @@
       "require": {
         "only the primary tests fit and a false fit restarts the alternative at the same predecessor (R59)": "let fit = submit\\.fit_condition\\(\\)\\.filter\\(\\|_\\| branch == Branch::Primary\\);\\s*let bounded = match bounds::spend\\(judged, &overlay, &bound_changes, &ordered, fit, reclaims\\) \\{\\s*Ok\\(bounds::Spend::DoesNotFit\\(failed\\)\\) => \\{\\s*let on_false = submit\\.selected_ops\\(Branch::Alternative\\)\\.expect\\(\"a fit condition has an alternative\"\\);\\s*let mut outcome = judge_arm\\(judged, submit, Branch::Alternative, Vec::new\\(\\), on_false, identity, reclaims\\)\\?;\\s*if let BatchOutcome::Writes \\{ fit_denials, \\.\\. \\} = &mut outcome \\{\\s*\\*fit_denials = failed;\\s*\\}\\s*return Ok\\(outcome\\);",
         "an effect-free fit denial still appends its audit receipt (R59)": "&& writes\\.is_empty\\(\\) && adds\\.is_empty\\(\\) && row_deadlines\\.is_empty\\(\\) && cancelled\\.is_empty\\(\\) && erasures\\.is_empty\\(\\) && fit_denials\\.is_empty\\(\\)\\s*\\{\\s*return Ok\\(Resolution::Validated",
-        "fresh fit checks request authority before guards and the definitions before either arm (P11)": "judge_step::ReceiptStep::Replay\\(recorded\\) => return Ok\\(Resolution::Replay\\(recorded\\)\\),[\\s\\S]*?crate::bound::require_fit_authority\\(submit, visibility\\.bound_authority\\(\\)\\)\\?;[\\s\\S]*?let \\(branch, writes, ops\\) = selected\\(&judged, head, submit\\)\\?;\\s*crate::bound::require_admitted_fit\\(submit, view\\)\\?;[\\s\\S]*?let mut outcome = judge_arm\\(&judged, submit, branch, writes, ops, identity, &mut reclaims\\)\\?;"
+        "fresh fit checks request authority before guards and the definitions before either arm (P11)": "if let Some\\(recorded\\) = Self::compare_receipt\\(view\\.receipt\\(&principal, &submit\\.retry_key\\)\\?, work, \\|\\| fingerprint\\(submit\\)\\)\\? \\{\\s*return Ok\\(Resolution::Replay\\(recorded\\)\\);\\s*\\}[\\s\\S]*?crate::bound::require_fit_authority\\(submit, visibility\\.bound_authority\\(\\)\\)\\?;[\\s\\S]*?let \\(branch, writes, ops\\) = selected\\(&judged, head, submit\\)\\?;\\s*crate::bound::require_admitted_fit\\(submit, view\\)\\?;[\\s\\S]*?let mut outcome = judge_arm\\(&judged, submit, branch, writes, ops, identity, &mut reclaims\\)\\?;"
       }
     },
     {
@@ -24,7 +24,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
       ],
       "require": {
-        "a fit without admitted authority performs no fresh definition, guard or capacity reads (P11)": "if predecessor\\.receipt\\.is_some\\(\\) \\{\\s*return Ok\\(predecessor\\);\\s*\\}\\s*if rtdb_typed::bound::require_fit_authority\\(submit, request\\.visibility\\.bound_authority\\(\\)\\)\\.is_err\\(\\) \\{\\s*return Ok\\(predecessor\\);\\s*\\}[\\s\\S]*?predecessor\\.definitions = definitions\\(view\\)\\?;[\\s\\S]*?predecessor\\.read_guards"
+        "a fit without admitted authority performs no fresh definition, guard or capacity reads (P11)": "if rtdb_typed::bound::require_fit_authority\\(submit, request\\.visibility\\.bound_authority\\(\\)\\)\\.is_err\\(\\) \\{\\s*return Ok\\(predecessor\\);\\s*\\}[\\s\\S]*?predecessor\\.definitions = definitions\\(view\\)\\?;[\\s\\S]*?predecessor\\.read_guards"
       }
     },
     {
