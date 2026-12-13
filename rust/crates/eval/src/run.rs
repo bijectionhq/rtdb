@@ -726,21 +726,18 @@ impl<'a> ProgramRun<'a> {
     }
 
     fn eval_field(&mut self, node: &ProgramNode, name: &str, input: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>) -> Result<Vec<Value>> {
+        if matches!(node.data_type(), LogicalType::Scalar(_)) && !selects_payload(node) {
+            return Ok(vec![Value::Null; mask.len()]);
+        }
         match unwrap_run_const(node) {
-            ProgramNode::Lowered(LoweredNode::Struct { fields, .. }) => {
-                return fields.iter().find(|(field, _)| field == name).map_or_else(
-                    || Ok(vec![Value::Null; mask.len()]),
-                    |(_, value)| self.eval_node_masked(value, input, mask, ctx),
-                );
-            }
             ProgramNode::Lowered(LoweredNode::Call { dispatch, args, .. })
                 if dispatch.scalar_id() == rtdb_lang::ScalarId::Patch
                     && args.iter().all(|arg| arg.data_type() != &LogicalType::Nothing
                         && arg.data_type().legs().iter().all(|ty| matches!(ty, LogicalType::Struct(_) | LogicalType::Null))) =>
             {
                 let [base, updates] = args.as_slice() else { unreachable!("bound PATCH arity"); };
-                let base = self.eval_field(base, name, input, mask, ctx)?;
-                let updates = self.eval_field(updates, name, input, mask, ctx)?;
+                let base = self.eval_patch_field(base, name, input, mask, ctx)?;
+                let updates = self.eval_patch_field(updates, name, input, mask, ctx)?;
                 return Ok(base.into_iter().zip(updates).map(|(old, new)| if is_null(&new) { old } else { new }).collect());
             }
             _ => {}
@@ -749,6 +746,21 @@ impl<'a> ProgramRun<'a> {
             Value::Struct(fields) => fields.get(name).cloned().unwrap_or(Value::Null),
             _ => Value::Null,
         }).collect())
+    }
+
+    fn eval_patch_field(&mut self, node: &ProgramNode, name: &str, input: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>) -> Result<Vec<Value>> {
+        let ProgramNode::Lowered(LoweredNode::Struct { fields, .. }) = unwrap_run_const(node) else {
+            return self.eval_field(node, name, input, mask, ctx);
+        };
+        let mut selected = None;
+        for (field, value) in fields {
+            if field == name {
+                selected = Some(self.eval_node_masked(value, input, mask, ctx)?);
+            } else if !matches!(unwrap_run_const(value), ProgramNode::Lowered(LoweredNode::List { .. })) {
+                self.eval_node_masked(value, input, mask, ctx)?;
+            }
+        }
+        Ok(selected.unwrap_or_else(|| vec![Value::Null; mask.len()]))
     }
 
     fn eval_call(
