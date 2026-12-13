@@ -101,6 +101,7 @@ entity SegmentRetirement {
     -- A checked dropped ending can initiate terminal deletion for the exact local extents its checked predecessor walk opens.
     -- An unknown effect stays pending for retry on the same row.
     -- Regional acknowledgement of the exact key tombstone must precede recovery slot retirement and journal settlement.
+    -- The log checks that the acknowledgement belongs to its database and retires only that segment's slots for the journalled extent.
     -- Only settled segment identities may be forgotten by the writer.
     -- Keeper byte removal is best effort.
     -- After a successful regional deletion the same record stores a witnessed deadline for outstanding segment key leases.

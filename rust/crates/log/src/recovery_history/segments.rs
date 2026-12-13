@@ -84,7 +84,7 @@ impl SegmentShipper {
 
     /// The drop journal supplies the same extent after a crash. Tombstone every slot, including
     /// the manifest, before reporting deletion of the regional copy.
-    pub async fn retire(&self, db: &DbRef, id: SegmentId, base: Lsn, end: Lsn) -> Result<()> {
+    pub(crate) async fn retire(&self, db: &DbRef, id: SegmentId, base: Lsn, end: Lsn) -> Result<()> {
         let ranges = chunks(base, end)?;
         let keys = SegmentKeys::new(db, id);
         self.history.retire(&keys.manifest()?).await?;

@@ -37,15 +37,6 @@ pub struct RegionalSegmentDrop {
     segment: SegmentId,
 }
 
-impl RegionalSegmentDrop {
-    pub fn segment_for(&self, log: &DatabaseLog) -> Result<SegmentId> {
-        if !self.db.same_database(&log.db) {
-            return Err(crate::log_error(Refusal::InvalidBasis));
-        }
-        Ok(self.segment)
-    }
-}
-
 /// One pool's log, as one node holds it: the roles of the pool's log handle, the verifier every head read through
 /// it is checked under, and the cell's limits its databases are written under.
 #[derive(Clone)]
@@ -247,6 +238,20 @@ impl DatabaseLog {
 
     fn regional_segment_drop(&self, segment: SegmentId) -> RegionalSegmentDrop {
         RegionalSegmentDrop { db: self.db.clone(), segment }
+    }
+
+    /// Retires the journalled recovery slots after the exact segment's regional key acknowledgement.
+    pub async fn retire_segment_recovery(
+        &self, acknowledgement: RegionalSegmentDrop, base: Lsn, end: Lsn,
+    ) -> Result<SegmentId> {
+        if !acknowledgement.db.same_database(&self.db) {
+            return Err(crate::log_error(Refusal::InvalidBasis));
+        }
+        let segment = acknowledgement.segment;
+        if let Some(recovery) = &self.recovery {
+            recovery.retire(&self.db, segment, base, end).await?;
+        }
+        Ok(segment)
     }
 
     /// Deletes the exact key proved local by the checked ending and its predecessor walk.

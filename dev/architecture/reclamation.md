@@ -39,6 +39,7 @@ Without that coverage or after a definite refusal, RTDB can only reconcile an ex
 The host reads the exact `db/<db>/seg/<segment>` object from its domain key home and follows an observed tombstone with `Change::Keep`.
 The locator is stable across a pool move and independent of the wrapping key's availability.
 Both regions must acknowledge the key tombstone before the pass retires recovery slots or records settlement.
+The passive database log consumes that acknowledgement and retires the named segment's recovery slots for the journalled extent before collection records settlement.
 Keeper byte removal is best effort.
 When the drop's second admission refuses the sole new sender as still needed, RTDB retains the fenced extent as withdrawn.
 A sender register orders that withdrawal against competing retries, which must register before sending and leave the extent pending after a refusal.

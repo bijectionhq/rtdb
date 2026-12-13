@@ -1201,10 +1201,7 @@ impl<'a> CollectionRecords<'a> {
     async fn acknowledge_segment_drop(
         &self, log: &DatabaseLog, extent: SegmentExtent, acknowledgement: RegionalSegmentDrop,
     ) -> Result<()> {
-        let segment = acknowledgement.segment_for(log)?;
-        if let Some(recovery) = log.recovery_shipper() {
-            recovery.retire(&log.db, segment, Lsn(extent.base), Lsn(extent.end)).await?;
-        }
+        let segment = log.retire_segment_recovery(acknowledgement, Lsn(extent.base), Lsn(extent.end)).await?;
         let until = log.segment_key_lease_deadline().await?;
         self.settle_segment_drop(log.database(), Uuid::from_u128(segment.0), until).await
     }

@@ -1,10 +1,13 @@
 use logkeeper::{MemoryRegisters, Objects, PortError};
 use logkeeper_contract::{
     BatchSeal, BoxFuture, CellId, DbId, FeedKey, FenceCertificate, KeeperId, KeyDigest, LOG_FORMAT,
-    Member, NodeId, PositionState, Record, SegmentGenesis, SignedPosition, Signer, Zone, chain_fold, plain_root,
+    Member, NoRoots, NodeId, PositionState, Record, SegmentGenesis, SignedPosition, Signer, Zone, chain_fold, plain_root,
 };
 use logkeeper_proto::{Bucket, Condition, Fencing, RegisterError, SegState, Tag, Versioning};
-use logkeeper_testkit::TestIdentities;
+use logkeeper_testkit::{MemorySegmentKeys, TestIdentities};
+use uuid::Uuid;
+
+use crate::{CellLimits, PoolLog, database_scope::{KeyTombstone, SegmentKeyReconciliation}, memory::KeeperCell};
 
 use super::*;
 
@@ -33,6 +36,19 @@ impl Bucket for Archive {
 
     fn list<'a>(&'a self, _: &'a str) -> BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
         panic!("segment shipping opens exact names")
+    }
+}
+
+struct AcknowledgedKey {
+    db: DbId,
+    segment: SegmentId,
+}
+
+impl SegmentKeyReconciliation for AcknowledgedKey {
+    fn reconcile(&self, db: DbId, segment: SegmentId) -> BoxFuture<'_, KeyTombstone> {
+        Box::pin(async move {
+            if db == self.db && segment == self.segment { KeyTombstone::Retired } else { KeyTombstone::Pending }
+        })
     }
 }
 
@@ -141,4 +157,38 @@ async fn segment_shipping_checks_the_fence_and_preserves_exact_ciphertext() {
     assert!(archive.get(keys.chunk(Lsn(1)).unwrap().as_str()).await.unwrap().unwrap().0.is_empty());
     assert!(archive.get(keys.chunk(Lsn(CHUNK_RECORDS + 1)).unwrap().as_str()).await.unwrap().unwrap().0.is_empty());
     assert!(shipper.ship_predecessor(&fixture.segment, &fixture.successor, &fixture.identities).await.is_err());
+}
+
+#[tokio::test]
+async fn recovery_slots_retire_only_for_the_acknowledged_segment_and_database() {
+    let fixture = ClosedFixture::new();
+    let keeper = KeeperCell::new(std::time::Duration::from_millis(100), Arc::new(MemorySegmentKeys::new())).unwrap();
+    let archive = Arc::new(Archive(MemoryRegisters::new()));
+    let shipper = fixture.shipper(archive.clone(), fixture.records.clone());
+    shipper.ship_predecessor(&fixture.segment, &fixture.successor, &fixture.identities).await.unwrap();
+    let segment = fixture.segment.id;
+    let pool = PoolLog::new(Arc::new(keeper.handle(1, Arc::new(NoRoots))), keeper.verifier(), CellLimits::TEST_DEFAULT, keeper.scope())
+        .with_recovery_history(shipper)
+        .with_segment_key_reconciliation(Arc::new(AcknowledgedKey { db: fixture.segment.db().db, segment }));
+    let log = pool.database(Uuid::from_u128(fixture.segment.db().db.0));
+    let other = pool.database(Uuid::from_u128(2));
+    let base = fixture.segment.genesis.base;
+    let end = fixture.successor.genesis.predecessor_end();
+    let keys = SegmentKeys::new(&log.db, segment);
+    let manifest = keys.manifest().unwrap();
+    let unrelated = SegmentKeys::new(&other.db, segment).manifest().unwrap();
+
+    assert!(other.reconcile_segment_drop(segment).await.is_none());
+    let acknowledgement = log.reconcile_segment_drop(segment).await.unwrap();
+    let refusal = other.retire_segment_recovery(acknowledgement, base, end).await.unwrap_err();
+    assert_eq!(refusal.code(), crate::log_error(Refusal::InvalidBasis).code());
+    assert!(archive.get(unrelated.as_str()).await.unwrap().is_none());
+    assert!(!archive.get(manifest.as_str()).await.unwrap().unwrap().0.is_empty());
+
+    let acknowledgement = log.reconcile_segment_drop(segment).await.unwrap();
+    assert_eq!(log.retire_segment_recovery(acknowledgement, base, end).await.unwrap(), segment);
+    for key in [manifest, keys.chunk(base).unwrap(), keys.chunk(end).unwrap()] {
+        assert!(archive.get(key.as_str()).await.unwrap().unwrap().0.is_empty());
+    }
+    assert!(archive.get(unrelated.as_str()).await.unwrap().is_none());
 }

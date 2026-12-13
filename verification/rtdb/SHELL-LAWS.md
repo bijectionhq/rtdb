@@ -5307,3 +5307,9 @@ No shared descriptor source changed in S3E.
 | `decisions-refuse` · Native transactions carry the admitted principal scope | **REBOUND** | Session dispatch uses `Principal::decision_visibility`. Replacing it with unrestricted visibility fails the check. |
 | `decisions-refuse` · A SQL read recorded in an OCC claim uses decision visibility | **REBOUND** | The tracked read uses the principal's decision projection. Rebuilding it from the reader scope fails the check. |
 | `decisions-refuse` · SQL write admission uses the same decision visibility for open and submit | **ADDED** | Both dispatches pass the decision projection derived after Write admission. Substituting unrestricted visibility at either dispatch fails the check. |
+
+## PC-D14 recovery slot retirement
+
+| Law | Disposition | Surviving coverage |
+| --- | --- | --- |
+| `restorable-floor` · Only a regional acknowledgement for the exact key enables recovery slot retirement and journal settlement | **MOVED** | Collection passes the sealed acknowledgement and recorded extent to the passive database log before storing a lease deadline and settling the row. The log checks the database, uses the acknowledged segment identity and requires the exact recovery slot effect to succeed. The controls bypass the database check, change the extent, ignore a recovery error, or expose the raw segment slot retirement port. |
