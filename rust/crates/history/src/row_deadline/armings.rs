@@ -79,6 +79,8 @@ fn collect_armings(armed: impl IntoIterator<Item = (RowAddress, String, Armed)>)
 
 #[cfg(test)]
 mod tests {
+    use uuid::Uuid;
+
     use super::*;
 
     fn row_in(table: &TableRef, key: &[u8]) -> RowAddress {
@@ -109,7 +111,6 @@ mod tests {
     #[test]
     fn a_retained_snapshot_and_ordered_clears_supply_the_same_original_armings() {
         use super::super::Slot;
-        use uuid::Uuid;
 
         let table = TableRef::new("app", "seats");
         let removed = row_in(&table, b"removed");
