@@ -300,6 +300,26 @@ mod restore_tests {
     use super::*;
     use crate::cell::decode::{DecodedRestore, LifecycleDecodeError};
 
+    fn restore_genesis(signer: &logkeeper_contract::Signer, database: [u8; 16]) -> logkeeper_contract::SegmentGenesis {
+        use crate::protocol::seal_evidence::tests::{genesis, seal};
+        use logkeeper_contract::{CellId, Checkpoint, CheckpointEvidence, DbId, FeedKey, Predecessor, chain_base};
+
+        let mut source = genesis(signer, 1, Predecessor::Empty);
+        source.db.db = DbId(u128::from_be_bytes(database));
+        source.feed_key = FeedKey::for_database(source.db.db);
+        source.db.pool = logkeeper_testkit::test_pool("p");
+        source.db.cell = CellId::new("c").unwrap();
+        let seal = seal(signer, &source, 0, 8, chain_base(source.id()), [8; 32], 8);
+        let predecessor = Predecessor::Checkpoint(Box::new(Checkpoint {
+            db: source.db.clone(), through: seal.last, chain: seal.chain, root: [2; 32], last_masking: Lsn(0),
+            evidence: CheckpointEvidence::Committed { genesis: source.header(), batch_seal: seal },
+        }));
+        let mut marker = genesis(signer, 9, predecessor);
+        marker.db = source.db;
+        marker.feed_key = source.feed_key;
+        marker
+    }
+
     #[test]
     fn a_restore_of_one_log_encodes_none_of_the_fields_of_a_restore_of_shards() {
         use prost::Message as _;
@@ -357,14 +377,11 @@ mod restore_tests {
             anchor: Some(proto::read_cut_evidence::Anchor::Genesis(proto::Empty {})), sealed: None, certificate: None,
         }));
         assert!(restore_done(&done, asked.scope, asked.target, false, &rtdb_history::frame_facts::AlignedFacts).is_err());
-        use crate::protocol::seal_evidence::tests::{genesis, sealed_aligned_restore_entry};
-        use logkeeper_contract::{CellId, DbId, Predecessor, Signer};
+        use crate::protocol::seal_evidence::tests::sealed_aligned_restore_entry;
+        use logkeeper_contract::Signer;
         use rtdb_history::frame_header::RestoredControlFields;
         let signer = Signer::generate().unwrap();
-        let mut segment = genesis(&signer, 9, Predecessor::Empty);
-        segment.db.db = DbId(u128::from_be_bytes([1; 16]));
-        segment.db.pool = logkeeper_testkit::test_pool("p");
-        segment.db.cell = CellId::new("c").unwrap();
+        let segment = restore_genesis(&signer, [1; 16]);
         let signed = sealed_aligned_restore_entry(&signer, &segment, RestoredControlFields {
             marker_position: Lsn(9), marker_version: Version(52), cap_position: Version(0),
             cap_time_micros: None, previous_marker: None, restore_time_micros: Some(500),
@@ -391,8 +408,8 @@ mod restore_tests {
 
     #[test]
     fn a_single_log_cold_restore_opens_exact_without_an_extension() {
-        use crate::protocol::seal_evidence::tests::{genesis, sealed_aligned_restore_entry};
-        use logkeeper_contract::{CellId, DbId, Predecessor, Signer};
+        use crate::protocol::seal_evidence::tests::sealed_aligned_restore_entry;
+        use logkeeper_contract::Signer;
         use prost::Message as _;
         use rtdb_history::{frame_facts::AlignedFacts, frame_header::RestoredControlFields};
 
@@ -403,11 +420,7 @@ mod restore_tests {
         );
         let cut = |position| proto::Cut { database_id: db.0.as_bytes().to_vec().into(), position, time_micros: None };
         let signer = Signer::generate().unwrap();
-        let mut segment = genesis(&signer, 9, Predecessor::Empty);
-        segment.db.db = DbId(db.0.as_u128());
-        segment.feed_key = logkeeper_contract::FeedKey::for_database(segment.db.db);
-        segment.db.pool = logkeeper_testkit::test_pool("p");
-        segment.db.cell = CellId::new("c").unwrap();
+        let segment = restore_genesis(&signer, *db.0.as_bytes());
         let sealed = sealed_aligned_restore_entry(&signer, &segment, RestoredControlFields {
             marker_position: Lsn(9), marker_version: Version(9), cap_position: Version(0),
             cap_time_micros: None, previous_marker: None, restore_time_micros: Some(500),
