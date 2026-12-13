@@ -395,6 +395,9 @@ impl ExpressionBinder<'_, '_> {
                     ast::BinaryOp::RegexNotIMatch => Expr::unary(UnaryOp::Not, call(B::LikeRegex, vec![left, right, Expr::Literal(Value::Utf8("i".into()))])?),
                     other => {
                         let op = binary_operator(*other)?;
+                        if op == BinaryOp::Concat {
+                            reject_array_concat(&left.data_type(), &right.data_type())?;
+                        }
                         if matches!(op, BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq) {
                             comparison(op, left, right)
                         } else {
@@ -1094,6 +1097,22 @@ fn catalog_constant(names: &[rtdb_plan::Identifier], args: Option<&[ast::CallArg
         return Err(error(format!("Invalid arguments to {name}")));
     }
     Ok(Some(Expr::Literal(value)))
+}
+
+fn reject_array_concat(left: &LogicalType, right: &LogicalType) -> Result<()> {
+    use ScalarType as S;
+    for operand in [left, right] {
+        let LogicalType::List { kind: rtdb_value::logical::ListKind::List, element } = operand else { continue; };
+        let element = match element.as_ref() {
+            LogicalType::Scalar(S::I8) => "<Int(8, true)>".into(),
+            LogicalType::Scalar(S::I16) => "<Int(16, true)>".into(),
+            LogicalType::Scalar(S::I32) => "<Int(32, true)>".into(),
+            LogicalType::Scalar(S::I64) => "<Int(64, true)>".into(),
+            element => format!("<{}>", element.type_head()),
+        };
+        return Err(rtdb_value::error::Anomaly::from_code(crate::errors::ILLEGAL_ARG, format!("No matching clause: [<List> {element}]")));
+    }
+    Ok(())
 }
 
 fn character_length_function(unit: &ast::Ident) -> Result<B> {
