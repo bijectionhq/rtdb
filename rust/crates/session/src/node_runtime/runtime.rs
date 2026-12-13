@@ -2,9 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rtdb_auth::{AuthUser, AuthUsers};
+use rtdb_auth::{AuthUser, AuthUsers, Principal};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_database::attached::LocalCatalog;
 use rtdb_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch};
 use rtdb_database::read_selector::ReadSelector;
 use rtdb_observe::{CatalogMetrics, CatalogRows};
@@ -13,57 +12,43 @@ use rtdb_query::catalog_relation::{CatalogColumns, Cell, catalog_name_order, che
 use rtdb_value::{error::{Anomaly, Result}, hash::ValueHash};
 use tokio_util::sync::CancellationToken;
 
-use crate::{MembershipRead, role_memberships};
+use crate::{MembershipRead, ServiceAdmission, check_attachment, role_memberships};
 
-use super::{Database, database::DatabaseFactory};
+use super::{Database, Node};
 
 /// What a query's system-relation providers read from its node, shared by every query on the node.
 pub(crate) struct RuntimeProviders {
     pub system_database: String,
     pub users: Arc<dyn AuthUsers>,
     pub metrics: Arc<dyn CatalogMetrics>,
-    pub catalog: Arc<LocalCatalog<Database>>,
-    pub factory: Arc<DatabaseFactory>,
-    /// The node's own cancellation.
-    pub owner: CancellationToken,
 }
 
 /// Passive auth system-relation provider serving `pg_user`, `pg_roles`, and `pg_auth_members`.
 pub(crate) struct NodeAuthSystemRelation {
-    node: Arc<RuntimeProviders>,
+    node: Node,
+    principal: Arc<Principal>,
     cancellation: CancellationToken,
 }
 
 impl NodeAuthSystemRelation {
-    pub fn new(node: Arc<RuntimeProviders>, cancellation: CancellationToken) -> Self {
-        Self { node, cancellation }
+    pub fn new(node: Node, principal: Arc<Principal>, cancellation: CancellationToken) -> Self {
+        Self { node, principal, cancellation }
     }
 
-    async fn memberships(&self) -> Result<CatalogRows<(String, String)>> {
-        let system_db = self.node.system_database.as_str();
-        let database = self.node.catalog.database(system_db).ok();
-        let head = match &database {
-            Some(database) => Some(
-                database
-                    .serving()
-                    .query()
-                    .current_head(&self.cancellation)
-                    .await?,
-            ),
-            None => None,
-        };
-        let read = database.as_ref().zip(head.as_ref()).map(|(database, head)| MembershipRead {
-            head,
+    async fn memberships(&self, database: &Database) -> Result<CatalogRows<(String, String)>> {
+        let head = database.serving().query().current_head(&self.cancellation).await?;
+        let read = MembershipRead {
+            head: &head,
             cut: head.cut(),
-            storage: &database.storage,
-        });
+            storage: database.storage(),
+        };
         role_memberships(
-            system_db,
-            read,
-            &self.node.factory.memory,
-            || rtdb_value::timestamp::Timestamp(self.node.factory.clock.now().as_micros()),
+            database.name(),
+            Some(read),
+            self.node.memory(),
+            || self.node.now(),
             &self.cancellation,
-            &self.node.owner,
+            self.node.cancellation(),
         )
         .await
     }
@@ -78,16 +63,23 @@ impl SystemRelation for NodeAuthSystemRelation {
         memory: &Arc<MemoryBudget>,
         batch_rows: usize,
     ) -> Result<BoxBatchCursor> {
+        self.cancellation.run_until_cancelled(self.principal.revalidate(self.node.now())).await
+            .ok_or_else(|| Anomaly::from_code(crate::errors::CONNECTION_CANCELLED, "Authorization catalog read was cancelled"))??;
+        let system_database = ServiceAdmission::new(self.node.clone()).resolve_catalog_read(
+            &self.principal, &self.node.runtime.system_database, &self.cancellation,
+        )?;
+        let memberships = match id {
+            SystemRelationId::PgRoles | SystemRelationId::PgAuthMembers => Some(self.memberships(&system_database).await?),
+            _ => None,
+        };
+        check_attachment(&self.principal, &system_database, &self.node, &self.cancellation)?;
         let batches = build_auth_batches(
             id,
             scan,
             memory,
             batch_rows,
-            self.node.users.as_ref(),
-            match id {
-                SystemRelationId::PgRoles | SystemRelationId::PgAuthMembers => Some(self.memberships().await?),
-                _ => None,
-            },
+            self.node.runtime.users.as_ref(),
+            memberships,
         )?;
         Ok(Box::new(VecBatchCursor { batches: batches.into_iter() }))
     }

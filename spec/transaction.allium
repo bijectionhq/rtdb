@@ -63,6 +63,7 @@
 -- An ordered adapter submission binds to the log identity derived from its database.
 -- Transaction claims carry the bounded union of reads from the base and its staged overlays.
 -- System relations describe SQL metadata, storage inventory, authorization, and metrics.
+-- Reading pg_user, pg_roles, or pg_auth_members requires Read authority on the system database under a grant that can read its authorization catalog.
 -- Writer-only operations (version-level erase, adapter submissions) are typed apart from RowEffect and CatalogEffect.
 -- Each branch of a guarded write (then, otherwise) is typed Effects: its CatalogEffects apply before its RowEffects,
 -- each list in order, so a definition takes effect at the transaction's start.

@@ -874,7 +874,7 @@ async fn caller_or_node_cancellation_drops_inflight_identity_refresh_before_quer
                 let node = node.clone(); let principal = Arc::clone(&principal); let cancellation = cancellation.clone();
                 tokio::spawn(async move {
                     let basis = QueryBasis { snapshot: Default::default(), capture: None, resume_token: None, has_await_floor: false, snapshot_time: None, current_time: node.query_instant(), timezone: "UTC".into() };
-                    node.query_context("rtdb", &basis, principal.as_ref(), &cancellation).await
+                    node.query_context("rtdb", &basis, &principal, &cancellation).await
                 })
             };
             entered.acquire().await.unwrap().forget();
@@ -917,7 +917,7 @@ async fn retained_prepared_statements_charge_only_their_own_bytes_after_their_qu
     let mut retained = Vec::new();
     for index in 0..200 {
         let basis = QueryBasis { snapshot: Default::default(), capture: None, resume_token: None, has_await_floor: false, snapshot_time: None, current_time: node.query_instant(), timezone: "UTC".into() };
-        let context = node.query_context("rtdb", &basis, placed::principal().as_ref(), &cancellation).await.unwrap();
+        let context = node.query_context("rtdb", &basis, &placed::principal(), &cancellation).await.unwrap();
         assert!(Arc::ptr_eq(&context.memory, &keeper), "a direct query context reserves from the node's query budget");
         let prepared = PreparedSql::prepare(&format!("SELECT {index} AS n"), &context, Default::default()).unwrap();
         let cursor = prepared.open_query(context, Vec::new()).await.unwrap();
@@ -936,7 +936,7 @@ async fn node_shutdown_cancels_direct_query_contexts_with_independent_caller_tok
     let node = &placed.node;
     let cancellation = CancellationToken::new();
     let basis = QueryBasis { snapshot: Default::default(), capture: None, resume_token: None, has_await_floor: false, snapshot_time: None, current_time: node.query_instant(), timezone: "UTC".into() };
-    let context = node.query_context("rtdb", &basis, placed::principal().as_ref(), &cancellation).await.unwrap();
+    let context = node.query_context("rtdb", &basis, &placed::principal(), &cancellation).await.unwrap();
     let prepared = PreparedSql::prepare("SELECT 1", &context, Default::default()).unwrap();
     let mut cursor = prepared.open_query(context, Vec::new()).await.unwrap();
     placed.stop().await;
@@ -984,7 +984,7 @@ async fn a_read_basis_after_the_latest_completed_tx_names_both_instants() {
         resume_token: None,
         has_await_floor: false,
         snapshot_time: None, current_time: node.query_instant(), timezone: "UTC".into() };
-    let error = node.query_context("rtdb", &basis_at(1_577_836_800_000_000), placed::principal().as_ref(), &cancellation).await.err().unwrap();
+    let error = node.query_context("rtdb", &basis_at(1_577_836_800_000_000), &placed::principal(), &cancellation).await.err().unwrap();
     assert_eq!((error.code.name, error.message.as_deref()), ("rtdb.session/unindexed-tx", Some("system-time (2020-01-01T00:00:00Z) is after the latest completed tx (nil)")));
     assert_eq!(serde_json::Value::Object(error.context.clone().into_iter().collect()), serde_json::json!({
         "latest-completed-tx": null,
@@ -993,7 +993,7 @@ async fn a_read_basis_after_the_latest_completed_tx_names_both_instants() {
     let receipt = placed.put("rtdb", "docs", vec![StructFields::from([("_id".into(), Value::I64(1)), ("value".into(), Value::I64(10))])]).await;
     let latest = placed.head("rtdb").await.snapshot().tx_basis().unwrap();
     assert_eq!(latest.system_time, receipt.system_time);
-    let error = node.query_context("rtdb", &basis_at(1_609_459_200_000_000), placed::principal().as_ref(), &cancellation).await.err().unwrap();
+    let error = node.query_context("rtdb", &basis_at(1_609_459_200_000_000), &placed::principal(), &cancellation).await.err().unwrap();
     let latest_time = rtdb_value::instant_text::Instant::from(latest.system_time).to_iso_string().unwrap();
     let expected = format!("system-time (2021-01-01T00:00:00Z) is after the latest completed tx (#xt/tx-key {{:tx-id {}, :system-time #xt/instant \"{latest_time}\"}})", latest.tx_id.0);
     assert_eq!((error.code.name, error.message.as_deref()), ("rtdb.session/unindexed-tx", Some(expected.as_str())));
