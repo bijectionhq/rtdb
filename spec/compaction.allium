@@ -107,6 +107,8 @@ invariant TaintedInputRequiresErasureRewrite {
                     or c.catalog.tries[inp].admitted_at.value >= c.catalog.last_erase.value)
 }
 
+-- A job plans at the database's newest Home root.
+-- A job request naming an owner other than Home refuses during decoding.
 -- A planner distinguishes an unavailable writer from a successful read of an absent job root.
 -- An index section build reads the owning definition at the job root and uses current time to judge the preparation lease.
 -- Physical erasure deadlines and throttle decisions use the keeper-witnessed lower bound for the database that owns the input catalog.

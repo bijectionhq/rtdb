@@ -515,6 +515,14 @@ class ShellTests(unittest.TestCase):
             "    Shard(u32),\n}", ("    Shard(u64),\n}",),
         )
 
+    def test_home_checkpoint_uses_the_composed_interpreter(self):
+        law = "checkpoint opening refuses retired families before using the composed Home interpreter"
+        for original, mutant in (
+            ("if crate::catalog::placed(admitted.schemas()) { return Err(retired_layout()); }", "if false { return Err(retired_layout()); }"),
+            ("let mut head = extension.open(&snapshots, inventory, frontier)?;", "let mut head = crate::BaseHead.open(&snapshots, inventory, frontier)?;"),
+        ):
+            self.check_rejected_replacements("multi-replay", law, original, (mutant,))
+
     def test_deadline_holder_uses_the_local_or_registered_home(self):
         for original, mutant in (
             ("let holder = SlotHolders::One(HOME_OWNER, home);", "let holder = SlotHolders::One(1, home);"),

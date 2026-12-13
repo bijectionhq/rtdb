@@ -204,7 +204,7 @@ impl RootImage {
         let Some(snapshots) = self.head_sections()? else { return Ok(None) };
         let frontier = self.fold.frontier.unwrap_or(self.at);
         let admitted = IndexHead::checkpoint_admissions(&snapshots, inventory)?;
-        let extension = if crate::catalog::placed(admitted.schemas()) { extension } else { &crate::BaseHead };
+        if crate::catalog::placed(admitted.schemas()) { return Err(retired_layout()); }
         let mut head = extension.open(&snapshots, inventory, frontier)?;
         head.census_fold_mut().install_rows(self.census.rows().clone())?;
         Ok(Some(head))
