@@ -331,6 +331,8 @@ impl ChangeFeedPort for OwnerFeedPort {
 
     fn monotonic(&self) -> Arc<dyn Monotonic> { Arc::clone(&self.monotonic) }
 
+    fn cut_verifier(&self) -> Option<&'static dyn CutVerifier> { self.heads.cut_verifier() }
+
     async fn update_cursor_pin(&self, _: u64, _: CursorPinCommand) -> Reply<CursorPinGrant> {
         Err(invalid_owner_feed())
     }

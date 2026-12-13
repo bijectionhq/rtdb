@@ -1,5 +1,6 @@
 //! Signed evidence for databases that use the shard runtime.
 
+mod codec;
 mod frame;
 mod verifier;
 

@@ -251,6 +251,11 @@ impl ReadCall {
 impl ChangeFeedPort for FeedPort {
     fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { Arc::clone(&self.opened.monotonic) }
 
+    /// A pool listener's installed verifier, through the heads its floors are read with; a catalog-only listener has none.
+    fn cut_verifier(&self) -> Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier> {
+        self.floors.as_ref().and_then(|(heads, _)| heads.cut_verifier())
+    }
+
     async fn update_cursor_pin(&self, id: u64, command: CursorPinCommand) -> Outcome<CursorPinGrant> {
         self.opened.bound_scope().await?;
         let name = format!("cursor:{}", principal_pin_name(&self.opened.principal, id));

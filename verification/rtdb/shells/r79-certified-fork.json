@@ -5,7 +5,7 @@
         "rust/crates/adapter-server/src/cell/decode.rs"
       ],
       "require": {
-        "the fork wire admits exactly one parent proof and opens a certificate at its version": "match \\(&request\\.parent_seal, &request\\.parent_certificate\\) \\{[\\s\\S]*?\\(Some\\(seal\\), None\\)[\\s\\S]*?\\(None, Some\\(certificate\\)\\)[\\s\\S]*?certified_version_cut\\(cut, certificate\\)[\\s\\S]*?_ => return Err\\(invalid_request_status\\(\"adapter fork requires exactly one parent cut proof\"\\)\\)"
+        "the fork wire admits exactly one parent proof and opens a certificate at its version": "match \\(&request\\.parent_seal, &request\\.parent_certificate\\) \\{[\\s\\S]*?\\(Some\\(seal\\), None\\)[\\s\\S]*?\\(None, Some\\(certificate\\)\\)[\\s\\S]*?certified_version_cut\\(cut, certificate, verifier\\)[\\s\\S]*?_ => return Err\\(invalid_request_status\\(\"adapter fork requires exactly one parent cut proof\"\\)\\)"
       }
     },
     {

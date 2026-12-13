@@ -3,8 +3,10 @@
 //! critical placed opening typed.
 
 use rtdb_adapter_api::data::v1 as proto;
-use rtdb_adapter_api::evidence::certificate::{CutVerifier, decode_home_proof, decode_page, decode_placed};
-use rtdb_history::certificate::{Certificate, ClientState as HistoryState, HomeProof, ReadKind};
+use rtdb_adapter_api::evidence::certificate::CutVerifier;
+use rtdb_history::certificate::{Certificate, ClientState as HistoryState, HomeProof, ReadKind, TimeWitness};
+
+use crate::codec::{decode_home_proof, decode_page, decode_placed, decode_time_witness};
 use rtdb_value::error::Result;
 
 /// The R79 placed cut verifier.
@@ -23,6 +25,10 @@ impl CutVerifier for PlacedCutVerifier {
         &self, wire: &proto::CutCertificate, database: [u8; 16], version: u64, kind: &ReadKind, state: &HistoryState,
     ) -> Result<Certificate> {
         decode_page(wire, database, version, kind, state)
+    }
+
+    fn decode_time_witness(&self, wire: &proto::TimeWitness) -> Result<TimeWitness> {
+        decode_time_witness(wire)
     }
 }
 

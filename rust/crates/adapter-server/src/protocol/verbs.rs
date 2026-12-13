@@ -350,6 +350,10 @@ pub trait ChangeFeedPort: Send + Sync + 'static {
 
     fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic>;
 
+    /// The composition's installed placed cut verifier, which alone decodes a delivered placed certificate to reduce it;
+    /// without one a placed certificate is refused typed.
+    fn cut_verifier(&self) -> Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>;
+
     async fn update_cursor_pin(&self, id: u64, command: CursorPinCommand) -> Outcome<CursorPinGrant>;
 
     /// Admits a credential independently of the feed opener and other handles.
@@ -559,7 +563,7 @@ pub fn change_feed<P: ChangeFeedPort>(
         let mut owed = false;
         let mut witness_position = position;
         let mut pending_invalidations = BTreeMap::<InterestId, proto::WitnessInvalidated>::new();
-        let mut certificate_pages = rtdb_adapter_api::evidence::certificate::PageCertificates::default();
+        let mut certificate_pages = rtdb_adapter_api::evidence::certificate::PageCertificates::new(port.cut_verifier());
         let mut awaiting_certificate = false;
         loop {
             let reading = !interests.is_empty();
@@ -1651,7 +1655,7 @@ pub async fn fork(backend: &BoundLifecycle, request: proto::ForkRequest) -> Resu
     use proto::fork_reply::Outcome;
     let verb = Verb::Fork;
     let post = |error| status_after_handoff(verb, error);
-    let decoded = DecodedFork::try_from(&request)?;
+    let decoded = DecodedFork::decode(&request, backend.cut_verifier())?;
     let (child, parent, cut, filtered) = (decoded.child, decoded.parent, decoded.cut, decoded.filter.is_some());
     let certified_incarnation = match &decoded.evidence {
         rtdb_cell::lifecycle::acts::ForkParentEvidence::LogSeal(_) => None,
@@ -1676,7 +1680,7 @@ pub async fn fork(backend: &BoundLifecycle, request: proto::ForkRequest) -> Resu
 pub async fn discard_fork(backend: &BoundLifecycle, request: proto::ForkRequest) -> Result<proto::ForkDiscardReply, Status> {
     use proto::fork_discard_reply::Outcome;
     let verb = Verb::DiscardFork;
-    let decoded = DecodedFork::try_from(&request)?;
+    let decoded = DecodedFork::decode(&request, backend.cut_verifier())?;
     if decoded.mode != Some(proto::LifecycleMode::Order) {
         return Err(invalid_request_status("DiscardFork takes the original fork order"));
     }

@@ -1221,6 +1221,10 @@ impl verbs::ChangeFeedPort for FeedBackend {
 
     fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { Arc::new(rtdb_effects::system::SystemEffects::new()) }
 
+    fn cut_verifier(&self) -> Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier> {
+        Some(&rtdb_shard_proof::PlacedCutVerifier)
+    }
+
     async fn update_cursor_pin(
         &self, id: u64, command: rtdb_history::history_pin::CursorPinCommand,
     ) -> Outcome<rtdb_history::history_pin::CursorPinGrant> {

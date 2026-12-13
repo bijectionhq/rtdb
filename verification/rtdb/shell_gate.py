@@ -21950,7 +21950,7 @@ class ShellTests(unittest.TestCase):
     def test_a_fork_uses_only_the_coordinate_authenticated_by_its_parent_evidence(self):
         for law, original, mutants in (
             ("the fork wire admits exactly one parent proof and opens a certificate at its version",
-             "certified_version_cut(cut, certificate)", ("certified_version_cut(&proto::Cut { position: 0, ..cut.clone() }, certificate)",)),
+             "certified_version_cut(cut, certificate, verifier)", ("certified_version_cut(&proto::Cut { position: 0, ..cut.clone() }, certificate, verifier)",)),
             ("the unplaced fork compares the batch with an LSN from the parent stream map",
              "self.parent_cut_lsn(parent, head, Version(cut.position)).await?", ("Lsn(cut.position)",)),
             ("the unplaced fork compares the batch with an LSN from the parent stream map",
@@ -22124,6 +22124,12 @@ class ShellTests(unittest.TestCase):
             ("wire verification passes the decoded R79 message to the shared verifier (R79 §3.3)",
              "core::verify_and_remember_page(certificate, page_digest(wire), database, v, selection, kind, &mut state.history)",
              ("core::verify_and_remember_page(certificate, page_digest(wire), database, wire.version, selection, kind, &mut state.history)",)),
+            ("a certified version cut, a delivered feed certificate and a placed owner page witness are decoded only by the installed verifier (SHARD-v2 seam F1)",
+             "let certificate = require(verifier)?.decode(wire)?;", ("let certificate = unchecked(wire)?;",)),
+            ("a certified version cut, a delivered feed certificate and a placed owner page witness are decoded only by the installed verifier (SHARD-v2 seam F1)",
+             "let verifier = state.require_verifier()?;\n            let witness", ("let verifier = unchecked;\n            let witness",)),
+            ("a certified version cut, a delivered feed certificate and a placed owner page witness are decoded only by the installed verifier (SHARD-v2 seam F1)",
+             "let certificate = require(self.verifier)?.decode(wire)?;", ("let certificate = unchecked(wire)?;",)),
         ):
             self.check_rejected_replacements("cut-verifier", law, original, mutants)
 

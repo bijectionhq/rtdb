@@ -660,7 +660,7 @@ fn a_delivered_feed_certificate_reuses_only_an_adjacent_verified_page() {
         placed.placement = None;
         wire
     };
-    let mut pages = PageCertificates::default();
+    let mut pages = PageCertificates::new(Some(&rtdb_shard_proof::PlacedCutVerifier));
     let selection = Selection::default();
     let mut state = ClientState::with_verifier(&rtdb_shard_proof::PlacedCutVerifier, Default::default());
     let mut first = certificate(35);

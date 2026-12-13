@@ -56,6 +56,9 @@ pub struct NodeHeads {
 impl NodeHeads {
     pub fn access(&self) -> &HeadAccess { &self.access }
 
+    /// The placed cut verifier installed for this node, or none.
+    pub(crate) fn cut_verifier(&self) -> Option<&'static dyn CutVerifier> { self.cut_verifier }
+
     pub fn route_view_follower(&self) -> rtdb_cell::head_access::RouteViewFollower {
         self.access.route_view_follower()
     }
@@ -181,7 +184,7 @@ pub struct BoundHeads {
 
 impl BoundHeads {
     /// The placed cut verifier installed for this node, or none.
-    pub(crate) fn cut_verifier(&self) -> Option<&'static dyn CutVerifier> { self.heads.cut_verifier }
+    pub(crate) fn cut_verifier(&self) -> Option<&'static dyn CutVerifier> { self.heads.cut_verifier() }
 
     pub(crate) async fn fence_ledger_name(&self, ledger: DatabaseId) -> Reply<String> {
         self.heads.access.binding(ledger.uuid(), self.principal.user_id(), |name| {

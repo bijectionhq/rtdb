@@ -465,6 +465,11 @@ mod restore_tests {
 mod seal_terminal_tests {
     use super::*;
     use crate::cell::decode::{DecodedFork, DecodedSealTerminal, LifecycleDecodeError};
+
+    /// A fork order decoded by a composition that installs the placed cut verifier.
+    pub(super) fn decoded_fork(request: &proto::ForkRequest) -> Result<DecodedFork, tonic::Status> {
+        DecodedFork::decode(request, Some(&rtdb_shard_proof::PlacedCutVerifier))
+    }
     use crate::cell::lifecycle::ForkedChild;
     use proto::terminal_sealed::Evidence;
 
@@ -622,11 +627,11 @@ mod seal_terminal_tests {
         };
         let requested = fork(3, exact.clone());
         let receipt = reply(&requested);
-        let decoded = DecodedFork::try_from(&requested).unwrap();
+        let decoded = decoded_fork(&requested).unwrap();
         assert!(forked(&receipt, decoded.child, decoded.parent, decoded.cut, true, None, Some(&rtdb_shard_proof::PlacedCutVerifier)).is_ok());
         assert!(forked(&receipt, decoded.child, decoded.parent, decoded.cut, false, None, Some(&rtdb_shard_proof::PlacedCutVerifier)).is_err());
-        assert!(DecodedFork::try_from(&fork(3, other_batch)).is_ok());
-        assert!(DecodedFork::try_from(&fork(5, exact)).is_ok());
+        assert!(decoded_fork(&fork(3, other_batch)).is_ok());
+        assert!(decoded_fork(&fork(5, exact)).is_ok());
     }
 
     #[test]
@@ -646,7 +651,7 @@ mod seal_terminal_tests {
             parent_certificate: Some(certificate.clone()),
             ..Default::default()
         };
-        let decoded = DecodedFork::try_from(&request).unwrap();
+        let decoded = decoded_fork(&request).unwrap();
         let ForkParentEvidence::Certified(proof) = &decoded.evidence else { panic!("a certified version") };
         assert_eq!(proof.basis().version(), Version(40));
         assert_eq!(proof.certificate().judge.frame.open().unwrap().at, 21);
@@ -665,13 +670,13 @@ mod seal_terminal_tests {
         assert!(verify_reply(&reply).is_err());
 
         request.parent_cut.as_mut().unwrap().position = 21;
-        assert!(DecodedFork::try_from(&request).is_err());
+        assert!(decoded_fork(&request).is_err());
         request.parent_cut.as_mut().unwrap().position = 40;
         request.parent_seal = Some(Default::default());
-        assert!(DecodedFork::try_from(&request).is_err());
+        assert!(decoded_fork(&request).is_err());
         request.parent_certificate = None;
         request.parent_seal = None;
-        assert!(DecodedFork::try_from(&request).is_err());
+        assert!(decoded_fork(&request).is_err());
     }
 
     #[test]
@@ -894,7 +899,7 @@ mod suspension_tests {
 
     #[test]
     fn fork_request_validation_enforces_typed_disjoint_entries_and_the_entry_cap() {
-        use crate::cell::decode::DecodedFork;
+        use super::seal_terminal_tests::decoded_fork;
         let writer = Signer::generate().unwrap();
         let parent_seal = exact(&writer, 0, 4);
         let base = |filter| proto::ForkRequest {
@@ -923,8 +928,8 @@ mod suspension_tests {
         });
         let entry = |selector, ids| proto::ForkFilterEntry { table: table(), selector, ids };
 
-        assert!(DecodedFork::try_from(&base(Vec::new())).is_ok(), "an empty filter selects the whole database");
-        assert!(DecodedFork::try_from(&base(vec![
+        assert!(decoded_fork(&base(Vec::new())).is_ok(), "an empty filter selects the whole database");
+        assert!(decoded_fork(&base(vec![
             entry(family(b"acct"), None),
             entry(places(&[b"home"]), ids(b"a", Some(b"b"))),
             entry(places(&[b"home"]), ids(b"c", None)),
@@ -933,10 +938,10 @@ mod suspension_tests {
         let max_entries: Vec<_> = (0..rtdb_history::fork_filter::MAX_FORK_FILTER_ENTRIES)
             .map(|i| entry(family(&[b'f', i as u8 + 1]), None))
             .collect();
-        assert!(DecodedFork::try_from(&base(max_entries.clone())).is_ok());
+        assert!(decoded_fork(&base(max_entries.clone())).is_ok());
         let mut too_many = max_entries;
         too_many.push(entry(family(b"last"), None));
-        assert_eq!(DecodedFork::try_from(&base(too_many)).unwrap_err().code(), tonic::Code::InvalidArgument);
+        assert_eq!(decoded_fork(&base(too_many)).unwrap_err().code(), tonic::Code::InvalidArgument);
 
         for invalid in [
             vec![entry(family(b"a"), None), entry(places(&[b"a\0x"]), None)],
@@ -950,7 +955,7 @@ mod suspension_tests {
             vec![entry(None, None)],
             vec![proto::ForkFilterEntry { table: None, ..entry(family(b"a"), None) }],
         ] {
-            assert_eq!(DecodedFork::try_from(&base(invalid)).unwrap_err().code(), tonic::Code::InvalidArgument);
+            assert_eq!(decoded_fork(&base(invalid)).unwrap_err().code(), tonic::Code::InvalidArgument);
         }
     }
 }

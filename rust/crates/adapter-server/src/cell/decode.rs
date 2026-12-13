@@ -579,10 +579,12 @@ pub(crate) struct DecodedFork {
     pub(crate) evidence: rtdb_cell::lifecycle::acts::ForkParentEvidence,
 }
 
-impl TryFrom<&proto::ForkRequest> for DecodedFork {
-    type Error = Status;
-
-    fn try_from(request: &proto::ForkRequest) -> Result<Self, Status> {
+impl DecodedFork {
+    /// Decodes a fork order. A certified parent cut is decoded by the composition's installed placed cut verifier and
+    /// refused without one.
+    pub(crate) fn decode(
+        request: &proto::ForkRequest, verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
+    ) -> Result<Self, Status> {
         use crate::protocol::verbs::lifecycle::{exact_writer_seal, reserved_uuid};
         use rtdb_cell::lifecycle::acts::ForkParentEvidence;
         let child = reserved_uuid(&request.child_database_id)?;
@@ -606,7 +608,7 @@ impl TryFrom<&proto::ForkRequest> for DecodedFork {
                 ForkParentEvidence::LogSeal(writer.bytes().ok_or_else(invalid)?)
             }
             (None, Some(certificate)) => ForkParentEvidence::Certified(
-                rtdb_adapter_api::evidence::certificate::certified_version_cut(cut, certificate)
+                rtdb_adapter_api::evidence::certificate::certified_version_cut(cut, certificate, verifier)
                     .map_err(|_| invalid_request_status("adapter fork requires a full certificate for the requested parent version"))?,
             ),
             _ => return Err(invalid_request_status("adapter fork requires exactly one parent cut proof")),
@@ -1000,7 +1002,7 @@ mod tests {
                 ids: None,
             }],
         };
-        let decoded = DecodedFork::try_from(&request).unwrap();
+        let decoded = DecodedFork::decode(&request, Some(&rtdb_shard_proof::PlacedCutVerifier)).unwrap();
         assert_eq!(decoded.child, Db(uuid::Uuid::from_u128(12)));
         assert_eq!(decoded.parent, Db(uuid::Uuid::from_u128(7)));
         assert_eq!(decoded.cut, TerminalCut { position: 2, time_micros: Some(23) });
@@ -1012,10 +1014,10 @@ mod tests {
         assert_eq!(rtdb_log::writer_seal::WriterSeal::decode(&seal).unwrap().seal, Some(batch));
 
         request.parent_cut.as_mut().unwrap().database_id = vec![3; 16].into();
-        assert!(DecodedFork::try_from(&request).is_err_and(|error| error.code() == tonic::Code::InvalidArgument));
+        assert!(DecodedFork::decode(&request, Some(&rtdb_shard_proof::PlacedCutVerifier)).is_err_and(|error| error.code() == tonic::Code::InvalidArgument));
         request.parent_cut.as_mut().unwrap().database_id = Bytes::copy_from_slice(&7_u128.to_be_bytes());
         request.filter.resize(rtdb_history::fork_filter::MAX_FORK_FILTER_ENTRIES + 1, request.filter[0].clone());
-        let error = DecodedFork::try_from(&request).unwrap_err();
+        let error = DecodedFork::decode(&request, Some(&rtdb_shard_proof::PlacedCutVerifier)).unwrap_err();
         assert_eq!(error.code(), tonic::Code::InvalidArgument);
         assert_eq!(error.message(), "adapter fork filter admits at most 64 entries");
     }
