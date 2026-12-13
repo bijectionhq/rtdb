@@ -234,7 +234,7 @@ mod tempdir {
 impl Cell {
     pub fn new() -> Self {
         // Keepers answer witness requests only for their own cell, as production keepers do.
-        let keepers = MemoryKeepers::new(6, 3, LIMITS.quiet_ms())
+        let keepers = MemoryKeepers::at_wall_epoch(6, 3, LIMITS.quiet_ms(), now_micros())
             .in_cell(CellId::new(CELL).expect("a valid cell name"))
             .expect("fresh keepers take a cell");
         let register_store = rtdb_store::register::RegisterStore::in_memory();
