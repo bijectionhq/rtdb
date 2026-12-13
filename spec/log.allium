@@ -66,7 +66,9 @@
 -- HC3 seals a Control Mark's line time in its continuing header.
 -- Head publication opens the predecessor records and their commitments through the cut certified by the quorum fence.
 -- A busy certification step resumes with the same fenced prefix and arguments until the opening settles or recovery is cancelled.
+-- Certification read errors such as Conflict, NotFound and Forbidden leave the cut undecided and take the retryable Unreachable path.
 -- A definite refusal of the cut judge ends the takeover after the refused conditional put and leaves the published head unchanged.
+-- Each general Logkeeper refusal kind has a distinct code name that decodes to the same typed code and detail.
 -- A reader without the placed frame interpreter receives JudgeRefused with FRAME_EXTENSION_UNSUPPORTED after authenticating the frame.
 -- Recovery without a writer capability ends its roll on JudgeRefused and returns that refusal to its caller.
 -- Ordinary readers continue to use the published head.

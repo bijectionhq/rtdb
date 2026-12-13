@@ -1034,7 +1034,13 @@
    "rtdb.multi/ledger-class",
    "rtdb.multi/lifecycle-conflict",
    "rtdb.multi/limit-exceeded",
-   "rtdb.multi/log",
+   "rtdb.multi/log-refused-busy",
+   "rtdb.multi/log-refused-conflict",
+   "rtdb.multi/log-refused-fault",
+   "rtdb.multi/log-refused-forbidden",
+   "rtdb.multi/log-refused-incorrect",
+   "rtdb.multi/log-refused-not-found",
+   "rtdb.multi/log-refused-unavailable",
    "rtdb.multi/log-tier",
    "rtdb.multi/log-tier-input",
    "rtdb.multi/log-unknown",
@@ -15119,6 +15125,12 @@
     "serde.variant Request::split"
    ],
    "reason": "Revision R B2 hard cutover to the private critical Cell extension arms. The retired placed admin, act and receipt tags stay unavailable. The declare_loss shard field and lifecycle fingerprint discriminators 18, 19, 20 and 21 stay retired. Base declared loss and terminal split retain their existing formats."
+  },
+  {
+   "names": [
+    "error.code rtdb.multi/log"
+   ],
+   "reason": "Give each general Logkeeper refusal a distinct name so its typed code and detail survive the judge boundary."
   }
  ]
 }

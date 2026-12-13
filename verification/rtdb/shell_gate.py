@@ -2600,6 +2600,13 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("pending-dues-scope", law, original, mutants)
 
+    def test_cut_judge_does_not_decide_a_certification_read_conflict(self):
+        self.check_rejected_replacements(
+            "frame-facts", "only deterministic validation codes are definite cut judgments",
+            "    REFUSED_FAULT,\n];",
+            ("    REFUSED_CONFLICT,\n];",),
+        )
+
     def check_rejected_replacements(self, shell, law, original, replacements, *, source_root=ROOT, manifest=None,
                                     control_id=None, occurrences=1):
         manifest = manifest or RULES / f"{shell}.json"

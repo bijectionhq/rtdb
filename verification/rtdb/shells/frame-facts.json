@@ -72,10 +72,19 @@
       ],
       "require": {
         "the takeover CAS classifies both the latest frame and its original through installed facts": "let verified = verify_opening\\(segment, lsn, &record, &batch\\)\\?;[\\s\\S]*?match facts\\.fence_time\\(&verified\\)\\? \\{[\\s\\S]*?let verified = verify_opening\\(segment, original, record, &batch\\)\\?;\\s+let FenceTime::Pending\\(time\\) = facts\\.fence_time\\(&verified\\)\\? else \\{ return Err\\(malformed\\(\\)\\); \\};[\\s\\S]*?previous\\.pending\\.filter\\(\\|\\(lsn, _\\)\\| \\*lsn == original\\)",
-        "a definite cut refusal aborts the register put before publication": "fn cut_refusal\\(error: Anomaly\\) -> RegisterError \\{[\\s\\S]*?RegisterError::Refused \\{ code: crate::refusal::judge_code\\(&error\\.code\\)\\.to_owned\\(\\), detail \\}[\\s\\S]*?let cut = self\\.cut\\(&next, before\\.as_ref\\(\\)\\)\\.await\\.map_err\\(cut_refusal\\)\\?;[\\s\\S]*?self\\.write_head\\("
+        "a definite cut refusal aborts the register put before publication": "fn cut_refusal\\(error: Anomaly\\) -> RegisterError \\{[\\s\\S]*?RegisterError::Refused \\{ code: crate::refusal::judge_code\\(&error\\.code\\)\\.to_owned\\(\\), detail \\}[\\s\\S]*?let cut = self\\.cut\\(&next, before\\.as_ref\\(\\)\\)\\.await\\.map_err\\(cut_refusal\\)\\?;[\\s\\S]*?self\\.write_head\\(",
+        "cut certification retries read failures and refuses only a definite judge code": "fn cut_refusal\\(error: Anomaly\\) -> RegisterError \\{\\s*let detail = error\\.message\\.unwrap_or_default\\(\\);\\s*if crate::refusal::CUT_JUDGE_CODES\\.contains\\(&error\\.code\\) \\{\\s*RegisterError::Refused \\{[^}]+\\}\\s*\\} else if error\\.code == crate::errors::REFUSED_BUSY \\{\\s*RegisterError::Busy\\s*\\} else \\{\\s*RegisterError::Failed\\(detail\\)\\s*\\}\\s*\\}"
       },
       "forbid": {
         "L2 the takeover CAS never decodes a header to classify fence time": "\\bframe_evidence\\(|StoredFrame::(?:decode|opening)\\(|\\.(?:system_time|coordinates)\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/refusal.rs"
+      ],
+      "require": {
+        "only deterministic validation codes are definite cut judgments": "const CUT_JUDGE_CODES: \\[Code; 7\\] = \\[\\s*FRAME_EXTENSION_UNSUPPORTED,\\s*RECORD_OPENING,\\s*FRAME_HEADER,\\s*VERSION_UNMAPPED,\\s*FENCE_CERTIFICATE,\\s*LOG_CORRUPTED,\\s*REFUSED_FAULT,\\s*\\];"
       }
     },
     {

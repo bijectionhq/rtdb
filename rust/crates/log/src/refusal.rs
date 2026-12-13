@@ -1,28 +1,42 @@
 //! Logkeeper's refusals, and the outcome of its writes, as the anomalies the control plane reports.
 
 use logkeeper_contract::{EndCause, Head, Refusal, WriteError};
-use crate::DatabaseLog;
+use rtdb_history::errors::{FRAME_EXTENSION_UNSUPPORTED, FRAME_HEADER, VERSION_UNMAPPED};
 use rtdb_value::error::{Anomaly, Code, Result};
 
-const FRAME_EXTENSION_UNSUPPORTED: &str = "FRAME_EXTENSION_UNSUPPORTED";
+use crate::DatabaseLog;
+use crate::errors::{
+    FENCE_CERTIFICATE, LOG_CORRUPTED, LOG_MALFORMED_REQUEST, LOG_SCOPE, RECORD_OPENING, REFUSED_BUSY,
+    REFUSED_CONFLICT, REFUSED_FAULT, REFUSED_FORBIDDEN, REFUSED_INCORRECT, REFUSED_NOT_FOUND, REFUSED_UNAVAILABLE,
+};
+
+/// Codes that represent a definite ruling when the head register certifies a cut.
+pub(crate) const CUT_JUDGE_CODES: [Code; 7] = [
+    FRAME_EXTENSION_UNSUPPORTED,
+    RECORD_OPENING,
+    FRAME_HEADER,
+    VERSION_UNMAPPED,
+    FENCE_CERTIFICATE,
+    LOG_CORRUPTED,
+    REFUSED_FAULT,
+];
 
 pub(crate) fn judge_code(code: &Code) -> &'static str {
-    if *code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED {
-        FRAME_EXTENSION_UNSUPPORTED
+    if *code == FRAME_EXTENSION_UNSUPPORTED {
+        "FRAME_EXTENSION_UNSUPPORTED"
     } else {
         code.name
     }
 }
 
 pub(crate) fn judge_anomaly(code: &str, detail: String) -> Anomaly {
-    use crate::errors::{FENCE_CERTIFICATE, LOG_CORRUPTED, LOG_MALFORMED_REQUEST, LOG_SCOPE, RECORD_OPENING, REFUSED_FAULT};
-    use rtdb_history::errors::{FRAME_HEADER, VERSION_UNMAPPED};
-
-    let codes = [FENCE_CERTIFICATE, LOG_CORRUPTED, LOG_MALFORMED_REQUEST, LOG_SCOPE, RECORD_OPENING, FRAME_HEADER, VERSION_UNMAPPED];
-    if code == FRAME_EXTENSION_UNSUPPORTED {
-        return Anomaly::from_code(rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED, detail);
-    }
-    match codes.into_iter().find(|known| known.name == code) {
+    let known = CUT_JUDGE_CODES.into_iter()
+        .chain([
+            LOG_MALFORMED_REQUEST, LOG_SCOPE, REFUSED_BUSY, REFUSED_CONFLICT, REFUSED_FORBIDDEN, REFUSED_INCORRECT,
+            REFUSED_NOT_FOUND, REFUSED_UNAVAILABLE,
+        ])
+        .find(|known| judge_code(known) == code);
+    match known {
         Some(known) => Anomaly::from_code(known, detail),
         None => Anomaly::from_code(REFUSED_FAULT, format!("{code}: {detail}")),
     }
@@ -154,6 +168,21 @@ mod tests {
 
     use super::*;
     use crate::segment_log::SegmentLogError;
+
+    #[test]
+    fn log_refusal_codes_round_trip_with_distinct_names_and_original_details() {
+        for code in [
+            REFUSED_BUSY, REFUSED_CONFLICT, REFUSED_FAULT, REFUSED_FORBIDDEN, REFUSED_INCORRECT,
+            REFUSED_NOT_FOUND, REFUSED_UNAVAILABLE,
+        ] {
+            let name = judge_code(&code);
+            assert_eq!(name, code.name);
+            assert_eq!(
+                judge_anomaly(name, "keeper refused".to_owned()),
+                Anomaly::from_code(code, "keeper refused"),
+            );
+        }
+    }
 
     #[test]
     fn out_of_scope_is_permission_denied_at_every_log_boundary() {

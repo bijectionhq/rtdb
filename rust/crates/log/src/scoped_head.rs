@@ -7,7 +7,7 @@ use logkeeper_proto::{CasOutcome, settle};
 use rtdb_history::frame_facts::{AlignedFacts, FenceTime, FrameFacts, LineKind, LinePosition};
 use rtdb_history::lineage::RestoreMark;
 use rtdb_value::coord::Version;
-use rtdb_value::error::{Anomaly, AnomalyCategory};
+use rtdb_value::error::Anomaly;
 use crate::{sealed_frame::{SealedBirth, SealedFrame, SealedRestore}, writer_seal::WriterSeal};
 use uuid::Uuid;
 
@@ -1122,14 +1122,13 @@ fn unreadable(error: Refusal) -> RegisterError {
 }
 
 fn cut_refusal(error: Anomaly) -> RegisterError {
-    let category = error.category();
     let detail = error.message.unwrap_or_default();
-    match category {
-        AnomalyCategory::Busy => RegisterError::Busy,
-        AnomalyCategory::Unavailable | AnomalyCategory::Interrupted => RegisterError::Failed(detail),
-        AnomalyCategory::Incorrect | AnomalyCategory::Unsupported | AnomalyCategory::NotFound
-        | AnomalyCategory::Forbidden | AnomalyCategory::Conflict | AnomalyCategory::Fault =>
-            RegisterError::Refused { code: crate::refusal::judge_code(&error.code).to_owned(), detail },
+    if crate::refusal::CUT_JUDGE_CODES.contains(&error.code) {
+        RegisterError::Refused { code: crate::refusal::judge_code(&error.code).to_owned(), detail }
+    } else if error.code == crate::errors::REFUSED_BUSY {
+        RegisterError::Busy
+    } else {
+        RegisterError::Failed(detail)
     }
 }
 
@@ -1400,7 +1399,13 @@ mod tests {
         assert_eq!(crate::log_anomaly(refusal.clone()), invalid);
         assert_eq!(crate::segment_log::segment_log_error(crate::segment_log::log_error(refusal)), invalid);
         assert_eq!(cut_refusal(crate::log_error(Refusal::Busy)), RegisterError::Busy);
-        assert_eq!(read_error(cut_refusal(crate::log_error(Refusal::Unreachable))), Refusal::Unreachable);
+
+        let conflict = crate::log_error(Refusal::NotFenced);
+        assert_eq!(conflict.code, crate::errors::REFUSED_CONFLICT);
+        assert_eq!(cut_refusal(conflict), RegisterError::Failed("NotFenced".to_owned()));
+        for transient in [Refusal::NotFenced, Refusal::Punctured, Refusal::Fenced, Refusal::InvalidSegmentKey, Refusal::Unreachable] {
+            assert_eq!(read_error(cut_refusal(crate::log_error(transient))), Refusal::Unreachable);
+        }
     }
 
     #[test]

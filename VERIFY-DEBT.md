@@ -5516,6 +5516,15 @@ Each row names a commit whose `Verify:` trailer cites removed crates or tests; t
 - `cargo test --locked -p rtdb-host --features shard --lib takeover_after_prepare_before_place_recovers_the_last_data_batch_time`
 - Compile the updated exhaustive port mappings in `rtdb-deploy`, `rtdb-s3` and `rtdb-keys`, and verify the benchmark lockfile against the workspace path dependencies.
 - `dev/lint-vocabulary.sh` (invokes Cargo).
+
+## Logkeeper takeover certification read retry (minors I-lk9-1)
+
+- `cargo test --locked -p rtdb-log cut_judgment_preserves_definite_validation_and_transient_reads`
+- `cargo test --locked -p rtdb-log log_refusal_codes_round_trip_with_distinct_names_and_original_details`
+- `cargo test --locked -p rtdb-log takeover_of_an_uninstalled_placed_frame_refuses_after_one_put`
+- `cargo test --locked -p rtdb-log roll_recovery_stops_at_the_first_judge_refusal`
+- `dev/lint-vocabulary.sh` (invokes Cargo).
+
 ## Revision R B1 seat registrar (seam-b1)
 
 - `cargo test --locked -p rtdb-log --lib seat::tests`

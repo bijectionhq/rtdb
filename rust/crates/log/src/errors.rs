@@ -51,14 +51,14 @@ pub const NO_WRITER: Code = Code::new("rtdb/no-writer", Kind::Route(RouteRefusal
 pub const QUOTA_BELOW_UNPUBLISHED: Code = Code::new("rtdb.log/quota-below-unpublished", Kind::Incorrect(IncorrectKind::Invalid));
 pub const RECORD_OPENING: Code = Code::new("rtdb.log/record-opening", Kind::Fault(FaultKind::Internal));
 pub const RECORD_TOO_LARGE: Code = Code::new("rtdb/log-record-too-large", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)));
-pub const REFUSED_BUSY: Code = Code::new("rtdb.multi/log", Kind::Busy(BusyKind::Busy));
 /// Logkeeper's definite refusals, one code per kind the refusal maps to ([`crate::refusal::log_error`]).
-pub const REFUSED_CONFLICT: Code = Code::new("rtdb.multi/log", Kind::Conflict(ConflictKind::Conflict));
-pub const REFUSED_FAULT: Code = Code::new("rtdb.multi/log", Kind::Fault(FaultKind::Internal));
-pub const REFUSED_FORBIDDEN: Code = Code::new("rtdb.multi/log", Kind::Forbidden(ForbiddenKind::PermissionDenied));
-pub const REFUSED_INCORRECT: Code = Code::new("rtdb.multi/log", Kind::Incorrect(IncorrectKind::Invalid));
-pub const REFUSED_NOT_FOUND: Code = Code::new("rtdb.multi/log", Kind::NotFound(NotFoundKind::NotFound));
-pub const REFUSED_UNAVAILABLE: Code = Code::new("rtdb.multi/log", Kind::Unavailable(UnavailableKind::Unavailable));
+pub const REFUSED_BUSY: Code = Code::new("rtdb.multi/log-refused-busy", Kind::Busy(BusyKind::Busy));
+pub const REFUSED_CONFLICT: Code = Code::new("rtdb.multi/log-refused-conflict", Kind::Conflict(ConflictKind::Conflict));
+pub const REFUSED_FAULT: Code = Code::new("rtdb.multi/log-refused-fault", Kind::Fault(FaultKind::Internal));
+pub const REFUSED_FORBIDDEN: Code = Code::new("rtdb.multi/log-refused-forbidden", Kind::Forbidden(ForbiddenKind::PermissionDenied));
+pub const REFUSED_INCORRECT: Code = Code::new("rtdb.multi/log-refused-incorrect", Kind::Incorrect(IncorrectKind::Invalid));
+pub const REFUSED_NOT_FOUND: Code = Code::new("rtdb.multi/log-refused-not-found", Kind::NotFound(NotFoundKind::NotFound));
+pub const REFUSED_UNAVAILABLE: Code = Code::new("rtdb.multi/log-refused-unavailable", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const ROOT_BEYOND_TAIL: Code = Code::new("rtdb/root-beyond-tail", Kind::Fault(FaultKind::Internal));
 /// The code of a park whose root and the log's recovered end disagree: the park retries over a fresh root.
 pub const ROOT_UNSETTLED: Code = Code::new("rtdb.multi/root-unsettled", Kind::Busy(BusyKind::Busy));
