@@ -2472,3 +2472,6 @@ entity PendingOwnerHistoryHold {
 -- A loss successor uses the cut and listings supplied by its loss composition.
 -- A birth with no independent owner listing uses the aligned parent's deadline state.
 -- The composed shared fork re-purges the inherited image before publishing its deadline roots and head.
+-- The selected parent lifecycle issues the evidence retained at fork adoption.
+-- A live placed parent authenticates coverage with the roster checked after its Mark.
+-- A retained parent uses its opened catalog roster and sealed evidence.

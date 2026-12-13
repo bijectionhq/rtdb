@@ -4,13 +4,14 @@ use std::sync::{Arc, OnceLock};
 
 use async_trait::async_trait;
 use rtdb_fold_persisted::durable_roots::retained::RegisteredRetainedRoot;
+use rtdb_history::evidence::PlacedEvidence;
 use rtdb_log::{log_error, restorable_floor::RestorableFloor};
 use rtdb_value::{coord::{DatabaseId, Version}, error::Result};
 use rtdb_writer::{
-    Parked, Restored,
+    Parked, Restored, WriterHandle,
     runtime::{
         BaseCapabilities, FloorFrameRead, ForkComposition, ForkDeadlineRequest, ForkImageRequest, ForkRequest, LifecyclePipeline,
-        OwnerFeed, OwnerFeedLease, ReadPipeline, RegisteredForkFloor, RuntimeBundle, RuntimeFactory,
+        LiveForkCertificate, OwnerFeed, OwnerFeedLease, ReadPipeline, RegisteredForkFloor, RuntimeBundle, RuntimeFactory,
     },
 };
 use rtdb_tx::floor::FloorRaise;
@@ -18,6 +19,7 @@ use rtdb_value::timestamp::Timestamp;
 use logkeeper_contract::Lsn;
 
 mod birth_deadlines;
+mod fork_certificate;
 
 /// The installed route resolves the current Home on each reconnect.
 pub trait OwnerFeedPorts: Send + Sync {
@@ -42,8 +44,9 @@ impl RuntimeFactory for ShardRuntimeFactory {
 
     fn open(&self, base: BaseCapabilities) -> Result<RuntimeBundle> {
         let database = DatabaseId(base.opening().database());
+        let stream = base.stream().clone();
         let mut bundle = base.open();
-        bundle.lifecycle = Arc::new(ShardLifecycle { base: bundle.lifecycle, read: bundle.read.clone() });
+        bundle.lifecycle = Arc::new(ShardLifecycle { base: bundle.lifecycle, read: bundle.read.clone(), stream });
         if let Some(ports) = self.owner_feeds.as_ref() {
             bundle.read = Arc::new(PlacedRead {
                 feed: AddressedOwnerFeed {
@@ -113,6 +116,7 @@ impl OwnerFeed for AddressedOwnerFeed {
 struct ShardLifecycle {
     base: Arc<dyn LifecyclePipeline>,
     read: Arc<dyn ReadPipeline>,
+    stream: Arc<WriterHandle>,
 }
 
 #[async_trait]
@@ -149,6 +153,14 @@ impl LifecyclePipeline for ShardLifecycle {
 
     async fn fork_image(&self, request: ForkImageRequest) -> Result<rtdb_fold_persisted::durable_roots::ColdImage> {
         self.base.fork_image(request).await
+    }
+
+    async fn live_fork_certificate(&self, cut: Version) -> Result<LiveForkCertificate> {
+        fork_certificate::live(&self.stream, cut).await
+    }
+
+    async fn retained_fork_certificate(&self, cut: Version) -> Result<Option<PlacedEvidence>> {
+        fork_certificate::retained(&self.stream, self.read.applied_head().await?, cut).await
     }
 
     async fn fork_deadlines(&self, request: ForkDeadlineRequest<'_>) -> Result<Option<rtdb_log::deadline::RowDeadlineRoots>> {

@@ -6122,3 +6122,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Preserve the registered cut and every holder's deadline source through lifecycle selection and child adoption, including re-purge before adoption and independent owner replay before Home accepts work after wake.
 - maps-to: SHARD-v2 R60 P1 §4 seam D, RE5(b), R73, R61.
 - mutation-controls: Bypass the selected lifecycle, omit the loss composition's owner listings, omit inherited re-purge, or skip waking the independently logged owners.
+
+### S2 fork parent certificate issuance
+
+- status: todo
+- files: `rust/crates/cell/src/lifecycle/seats/fork.rs`, `rust/crates/shard/src/database_runtime/fork_certificate.rs`
+- obligation: Preserve the Place boundary and bind the carried birth certificate to the parent's cut and incarnation when issuer selection uses the authenticated runtime.
+- maps-to: SHARD-v2 R79 §3.3 and §6, SHARD decisions 3 and 12.
+- mutation-controls: Bypass the selected lifecycle, reuse a roster taken before Mark, or take an independently supplied retained roster.

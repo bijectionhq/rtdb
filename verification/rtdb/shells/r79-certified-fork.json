@@ -40,6 +40,26 @@
       "require": {
         "the fork reply binds the signed parent version and incarnation": "point\\.cut\\.basis\\.version\\(\\) != Version\\(cut\\.position\\)[\\s\\S]*?if birth_incarnation != certified_incarnation \\{"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats/fork.rs"
+      ],
+      "require": {
+        "fork evidence is issued through the parent's selected lifecycle": "serving\\.runtime\\(storage\\)\\.await\\?;\\s*if let LiveForkCertificate::Checked\\(evidence\\) = runtime\\.lifecycle\\.live_fork_certificate\\(cut\\)\\.await\\? \\{\\s*return Ok\\(evidence\\);[\\s\\S]*?reader\\.load_newest_root\\(\\)\\.await\\?;[\\s\\S]*?runtime\\.lifecycle\\.retained_fork_certificate\\(cut\\)\\.await"
+      },
+      "forbid": {
+        "cell does not capture placed owners or assemble a roster for a fork": "\\b(?:shard_reads|authenticate_retained_evidence|authenticated_evidence|CertifiedRounds)\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/database_runtime/fork_certificate.rs"
+      ],
+      "require": {
+        "the live fork returns no certificate before Place and checks the owner roster again after Mark": "if from == 0 \\|\\| cut\\.0 < from \\{\\s*return Ok\\(LiveForkCertificate::Checked\\(None\\)\\);\\s*\\}[\\s\\S]*?CertifiedRounds::new\\(\\)\\.mark_for\\(&reads, cut, None\\)\\.await\\?;\\s*let reads = stream\\.shard_reads\\(\\)\\.await\\?\\.ok_or_else\\([\\s\\S]*?reads\\.authenticated_evidence\\(database, cut, &selection, &ReadKind::Coverage, None, incarnation\\)\\.await\\?",
+        "the retained fork opens sealed evidence with the retained catalog's roster": "let placement = head\\.meta\\.shard_placement\\(\\);[\\s\\S]*?crate::authenticate_retained_evidence\\(logs\\.as_ref\\(\\), Uuid::from_bytes\\(stream\\.database_id\\(\\)\\), placement, cut\\)\\.await"
+      }
     }
   ]
 }

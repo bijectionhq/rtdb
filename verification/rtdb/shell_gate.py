@@ -16238,6 +16238,17 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(shell, "the masked-format predicate is the encoder's own choice (SHARD-v2 R60 P1 §8)",
             "Ok(MaskedTail::of(&self.root.merges, self.tables.masked(&self.schema)?).is_some())", ("Ok(false)",))
 
+    def test_fork_certificate_issuance_uses_the_selected_parent(self):
+        for law, original, replacement in (
+            ("fork evidence is issued through the parent's selected lifecycle",
+             "runtime.lifecycle.live_fork_certificate(cut)", "base.lifecycle.live_fork_certificate(cut)"),
+            ("the live fork returns no certificate before Place and checks the owner roster again after Mark",
+             "let reads = stream.shard_reads().await?.ok_or_else", "let reads = Some(reads).ok_or_else"),
+            ("the retained fork opens sealed evidence with the retained catalog's roster",
+             "Uuid::from_bytes(stream.database_id()), placement, cut", "Uuid::from_bytes(stream.database_id()), other, cut"),
+        ):
+            self.check_rejected_replacements("r79-certified-fork", law, original, (replacement,))
+
     def test_birth_deadlines_follow_the_parent_runtime_then_the_aligned_log(self):
         shell = "birth-deadlines"
         for law, original, replacement in (

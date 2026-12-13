@@ -10,7 +10,7 @@ use rtdb_fold_persisted::{
     persisted::history::ForkFrom,
 };
 use rtdb_history::{
-    evidence::CarriedVersionCut, fork_filter::ForkFilter, frame_header::FrameCoordinates,
+    evidence::{CarriedVersionCut, PlacedEvidence}, fork_filter::ForkFilter, frame_header::FrameCoordinates,
 };
 use rtdb_log::{AppliedWatch, DatabaseLog, log_error, scoped_head::HeadObservation, sealed_frame::SealedFrame};
 use rtdb_store::fork_upload::staging::WritingForkStaging;
@@ -138,6 +138,8 @@ impl BaseCapabilities {
 
     pub fn opening(&self) -> &AuthenticatedOpening { &self.opening }
 
+    pub fn stream(&self) -> &Arc<WriterHandle> { &self.stream }
+
     pub fn open(self) -> RuntimeBundle {
         let pipeline = Arc::new(BasePipeline(self.stream));
         RuntimeBundle {
@@ -233,6 +235,11 @@ pub struct ForkDeadlineRequest<'a> {
     pub origin: ForkDeadlineOrigin<'a>,
 }
 
+pub enum LiveForkCertificate {
+    Checked(Option<PlacedEvidence>),
+    InspectRetained,
+}
+
 pub enum ForkComposition {
     LogPosition(Lsn),
     RequiresCertificate,
@@ -247,6 +254,8 @@ pub trait LifecyclePipeline: Send + Sync {
     async fn fork(&self, request: ForkRequest<'_>) -> Result<ForkComposition>;
     async fn check_registered_fork_floor(&self, request: RegisteredForkFloor<'_>) -> Result<()>;
     async fn fork_image(&self, request: ForkImageRequest) -> Result<ColdImage>;
+    async fn live_fork_certificate(&self, cut: Version) -> Result<LiveForkCertificate>;
+    async fn retained_fork_certificate(&self, cut: Version) -> Result<Option<PlacedEvidence>>;
     /// Returns composed roots when multiple owner listings supply the birth.
     async fn fork_deadlines(&self, request: ForkDeadlineRequest<'_>) -> Result<Option<rtdb_log::deadline::RowDeadlineRoots>>;
 }
@@ -355,6 +364,14 @@ impl LifecyclePipeline for BasePipeline {
                 self.0.certified_fork_image(child, proof, time, window, filter, staging).await
             }
         }
+    }
+
+    async fn live_fork_certificate(&self, _: Version) -> Result<LiveForkCertificate> {
+        Ok(LiveForkCertificate::InspectRetained)
+    }
+
+    async fn retained_fork_certificate(&self, _: Version) -> Result<Option<PlacedEvidence>> {
+        Ok(None)
     }
 
     async fn fork_deadlines(&self, _: ForkDeadlineRequest<'_>) -> Result<Option<rtdb_log::deadline::RowDeadlineRoots>> {

@@ -24,7 +24,7 @@ use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::timestamp::Timestamp;
 use rtdb_writer::runtime::{
     ForkComposition, ForkDeadlineOrigin, ForkDeadlineRequest, ForkImageRequest, ForkRequest,
-    RegisteredForkFloor, RuntimeBundle,
+    LiveForkCertificate, RegisteredForkFloor, RuntimeBundle,
 };
 
 use super::Seats;
@@ -63,31 +63,17 @@ impl Seats {
     pub(super) async fn parent_certificate(
         &self, parent: Db, cut: Version,
     ) -> Result<Option<rtdb_history::evidence::PlacedEvidence>> {
-        use rtdb_shard::WriterShards as _;
-
-        if let Some(serving) = self.held(parent)
-            && let Some(reads) = serving.writer().shard_reads().await?
-        {
-            let from = reads.placement.mark_fold_state().placed_from();
-            if from == 0 || cut.0 < from { return Ok(None); }
-            rtdb_shard::CertifiedRounds::new().mark_for(&reads, cut, None).await?;
-            let reads = serving.writer().shard_reads().await?.ok_or_else(|| {
-                Anomaly::from_code(rtdb_shard::CERTIFICATE_REQUIRED, "The fork's placed parent is no longer seated")
-                    .with_context("cut", cut.0.into())
-            })?;
-            let selection = rtdb_history::certificate::Selection { tables: Vec::new(), windows: vec![rtdb_value::cell::CellRange::ALL] };
-            let incarnation = reads.placement.mark_fold_state().incarnation().marker_position();
-            return reads.authenticated_evidence(parent.0, cut, &selection, &rtdb_history::certificate::ReadKind::Coverage, None, incarnation)
-                .await.map(Some);
+        let storage = self.databases.opener();
+        if let Some(serving) = self.held(parent) {
+            let runtime = serving.runtime(storage).await?;
+            if let LiveForkCertificate::Checked(evidence) = runtime.lifecycle.live_fork_certificate(cut).await? {
+                return Ok(evidence);
+            }
         }
         let reader = self.databases.reader_database(DatabaseId::from(parent.0)).await?;
         reader.load_newest_root().await?;
-        let head = reader.applied_head().await?;
-        let placement = head.meta.shard_placement();
-        let from = placement.mark_fold_state().placed_from();
-        if from == 0 || cut.0 < from { return Ok(None); }
-        let logs = reader.certificate_logs().await?;
-        rtdb_shard::authenticate_retained_evidence(logs.as_ref(), parent.0, placement, cut).await
+        let runtime = storage.runtime(Arc::new(reader)).await?;
+        runtime.lifecycle.retained_fork_certificate(cut).await
     }
 
     /// Prepares a two-phase fork (`PrepareFork` / `PrepareFilteredFork`): checks an existing child birth

@@ -161,6 +161,8 @@ async fn an_aligned_fork_keeps_its_parents_deadline_event() {
     assert!(!handle.current_head().await.unwrap().state().meta.placed());
 
     let (child, _) = node.fork(parent, "aligned-deadlines-child", None, None).await.unwrap();
+    let adopted = node.log().database(child.0).observe_head().await.unwrap();
+    assert!(adopted.parent_certificate().unwrap().is_none());
     let inherited = ordinary_slots(&node, child).await;
     assert_eq!(inherited.len(), 1);
     assert!(matches!(inherited.get(&row), Some(Some(Slot::Armed(slot))) if slot.event_id == event));
@@ -185,7 +187,11 @@ async fn row_deadlines_armed_on_each_share_survive_a_fork_each_from_its_own_list
     assert!(shares.get(&ShardId::HOME).is_some_and(|count| *count > 0) && shares.get(&ShardId(1)).is_some_and(|count| *count > 0),
         "GUESSED fixture: duties lie on both shares: {shares:?}");
 
-    let (child, _) = node.fork(db, "deadlines-child", None, None).await.unwrap();
+    let cut = node.head_evidence(db).await.unwrap().position;
+    let (child, _) = node.fork(db, "deadlines-child", Some(cut), None).await.unwrap();
+    let adopted = node.log().database(child.0).observe_head().await.unwrap();
+    let evidence = adopted.parent_certificate().unwrap().expect("the placed fork carries its parent certificate");
+    assert_eq!(rtdb_shard_proof::certified_cut(&evidence).unwrap().0, cut);
     let inherited = ordinary_slots(&node, child).await;
     assert_eq!(inherited.len(), armed.len(), "one slot per armed row, none doubled or brought back: {inherited:?}");
     for (row, event) in &armed {

@@ -6051,3 +6051,4 @@ Rust regressions are written and remain unrun under resume item 31.
 
 - Run the existing hosted placed reseat and owner-loss recovery regressions, plus the shard-seat placement controls. Independent owner wake now uses the typed runtime's log registry.
 - s2: selected fork and loss-successor birth deadline dispatch, aligned inheritance and per-holder custody (Rust unrun): `cargo test --locked -p rtdb-host --features hosted --test shard_birth_deadlines`; `cargo test --locked -p rtdb-host --features hosted --test shard_lifecycle_guard`.
+- s2: selected live and retained fork certificate issuance, pre-Place refusal of a placed proof, exact carried version and unchanged aligned birth (Rust unrun): `cargo test --locked -p rtdb-host --features hosted --test shard_birth_deadlines`; `cargo test --locked -p rtdb-host --features hosted --test shard_lifecycle_guard`.
