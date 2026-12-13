@@ -6046,3 +6046,7 @@ Rust regressions are written and remain unrun under resume item 31.
 ## S2 owner feed read facet
 
 - Run the hosted `a_follower_handle_opened_at_one_shard_gains_its_port_after_a_split_exactly_once` regression with the backstop lease and lazy route assertions, plus routed owner-feed and authenticated Mark regressions.
+
+## S2 independent stream wake
+
+- Run the existing hosted placed reseat and owner-loss recovery regressions, plus the shard-seat placement controls. Independent owner wake now uses the typed runtime's log registry.

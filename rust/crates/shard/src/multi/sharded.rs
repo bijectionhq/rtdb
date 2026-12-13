@@ -296,6 +296,64 @@ impl Sharded {
         Ok(())
     }
 
+    /// The wake of a database of shards (SHARD-v1 §8, §9, V5, V7, SHARD-v2 §2): every placed shard whose stream home's
+    /// log names in a `Stream` opens its own Logkeeper database through the installed log registry.
+    ///
+    /// - The database is taken over, which fences the seat of the writer that ran before: nothing it appended lands
+    ///   after this, so what the log holds is final.
+    /// - The shard replays from the root home's root of roots lists for it, or from an empty catalog under its own id,
+    ///   plus its stream's frames above that root's frontier, read from its own database by version ([`own_tail`]),
+    ///   interleaved with home's global records over the same versions ([`ShardWriter::replay_stream`]). A root names a
+    ///   position of the log its last frame lies in, so the replay goes by versions alone.
+    /// - Home learns the stream's head ([`Home::resumed_own`]) and the shard's last time. Home resumed above both bounds
+    ///   of the newest version lease its log holds and takes no such shard as complete through the old lease
+    ///   ([`Home::resuming`]); it writes a lease of its own and owes each such shard a beacon ([`Home::beacon`]), which
+    ///   its port appends to its own log before anything else, so every version of the old lease its stream does not
+    ///   hold is a hole (V7). A shard that never appends it is failed over (V9).
+    /// - A root that covers frames of the shard's own log is recorded in the shard's `U` account, and that log is trimmed
+    ///   below it once home's next root of roots lists it; a root at or below its `Stream` is home's log's. A database home prepared and never named
+    ///   in a `Stream` is disposed of.
+    async fn wake_own_shards(&mut self, home_head: &HeadState, lost: &BTreeSet<uuid::Uuid>) -> Result<()> {
+        let databases = Arc::clone(&self.own);
+        let home = Arc::clone(&self.home);
+        let placement = self.seat_unseated().await?;
+        let own: Vec<(ShardId, uuid::Uuid, Version)> = placement.own_streams()
+            .map(|(shard, stream)| (shard, stream.database(), Version(stream.since))).collect();
+        for (shard, database, since) in own {
+            let Some(mut epoch) = placement.epoch(shard).filter(|_| !placement.ranges_of(shard).is_empty()) else { continue };
+            if lost.contains(&database) {
+                continue;
+            }
+            if self.own_ports.contains_key(&shard) {
+                continue;
+            }
+            let sealed = if placement.has_fence_intent(shard, epoch) {
+                let log = databases.take_over(database).await?;
+                home.read_own_log(shard, Arc::clone(&log));
+                let seat = placement.seat_of(shard).or(self.node.as_deref()).map(str::to_owned);
+                epoch = home.fence(shard, epoch, seat).await?;
+                Some(log)
+            } else {
+                None
+            };
+            // A shard placement seats on another node runs there (SHARD-v2 R4): this node starts only the shards it is
+            // seated for; an unseated one was seated here above, and runs in process only where no node is named.
+            if self.runs_elsewhere(&placement, shard) {
+                continue;
+            }
+            let log = match sealed {
+                Some(log) => log,
+                None => databases.take_over(database).await?,
+            };
+            self.open_independent_owner(home_head, shard, database, epoch, since, log).await?;
+        }
+        if let Err(error) = dispose_prepared(&home, databases.as_ref()).await {
+            tracing::warn!(code = %error.code, database = %self.database,
+                "A shard database home prepared and never placed was not disposed of; the next wake tries again");
+        }
+        home.beacon().await
+    }
+
     /// Whether placement seats the writer of any shard that owns places on a node other than this one.
     fn any_seated_elsewhere(&self) -> bool {
         let placement = self.home.placement();
@@ -1505,27 +1563,9 @@ pub trait ShardedCore: Send + Sync {
     ) -> Result<(rtdb_fold_persisted::head::HeadState, Version)>;
     /// Builds the shard runtime of this seated writer (SHARD-v1 §0, SHARD-v2 §2): [`WriterCore::shard_runtime`] hands the
     /// log to home, which is the one stream of its own database's log, and every shard other than home opens from the
-    /// database named in its `Stream` ([`WriterCore::wake_own_shards`]): from the root home's root of roots lists for it
+    /// database named in its `Stream` ([`Sharded::wake_own_shards`]): from the root home's root of roots lists for it
     /// plus its stream's suffix. A shard that owns no place runs no writer. Refused at N = 1 as `shard_runtime` refuses it.
     async fn start_shards(&mut self, config: &crate::ShardPlane) -> Result<()>;
-    /// The wake of a database of shards (SHARD-v1 §8, §9, V5, V7, SHARD-v2 §2): every placed shard whose stream home's
-    /// log names in a `Stream` opens from its own Logkeeper database ([`WriterCore::shard_databases`]).
-    ///
-    /// - The database is taken over, which fences the seat of the writer that ran before: nothing it appended lands
-    ///   after this, so what the log holds is final.
-    /// - The shard replays from the root home's root of roots lists for it, or from an empty catalog under its own id,
-    ///   plus its stream's frames above that root's frontier, read from its own database by version ([`own_tail`]),
-    ///   interleaved with home's global records over the same versions ([`ShardWriter::replay_stream`]). A root names a
-    ///   position of the log its last frame lies in, so the replay goes by versions alone.
-    /// - Home learns the stream's head ([`Home::resumed_own`]) and the shard's last time. Home resumed above both bounds
-    ///   of the newest version lease its log holds and takes no such shard as complete through the old lease
-    ///   ([`Home::resuming`]); it writes a lease of its own and owes each such shard a beacon ([`Home::beacon`]), which
-    ///   its port appends to its own log before anything else, so every version of the old lease its stream does not
-    ///   hold is a hole (V7). A shard that never appends it is failed over (V9).
-    /// - A root that covers frames of the shard's own log is recorded in the shard's `U` account, and that log is trimmed
-    ///   below it once home's next root of roots lists it; a root at or below its `Stream` is home's log's. A database home prepared and never named
-    ///   in a `Stream` is disposed of.
-    async fn wake_own_shards(&self, sharded: &mut Sharded, home_head: &HeadState, lost: &BTreeSet<uuid::Uuid>) -> Result<()>;
     fn sharded_or_refuse(&mut self) -> Result<&mut Sharded>;
     /// Answers `request` through the shard writer that owns its anchor place ([`Sharded::transact`]).
     async fn shard_transact(&mut self, request: &GuardedWrite) -> Result<Receipt>;
@@ -1884,7 +1924,7 @@ impl ShardedCore for WriterCore {
             home.admit_shard_schemas().await?;
         }
         if placement.own_streams().next().is_some() {
-            self.wake_own_shards(&mut sharded, &home_head, &lost).await?;
+            sharded.wake_own_shards(&home_head, &lost).await?;
         }
         // A fork's child and a declared loss inherit escrow rows listing owners this placement does not name (SHARD-v2 R59): home folds
         // them into its own before it serves, so no block stays listed for a shard that does not exist here.
@@ -1914,7 +1954,7 @@ impl ShardedCore for WriterCore {
             match sharded.complete_loss_roster(roster, None, &mut BTreeMap::new()).await {
                 Ok(()) => {
                     let declared = home.declared_losses().into_iter().map(|(_, database, ..)| database).collect();
-                    self.wake_own_shards(&mut sharded, &home_head, &declared).await?;
+                    sharded.wake_own_shards(&home_head, &declared).await?;
                     if home.declared_losses().is_empty() {
                         home.leave_restoring();
                     }
@@ -1968,51 +2008,6 @@ impl ShardedCore for WriterCore {
         }
         Ok(())
     }
-
-    async fn wake_own_shards(&self, sharded: &mut Sharded, home_head: &HeadState, lost: &BTreeSet<uuid::Uuid>) -> Result<()> {
-        let databases = Arc::clone(&sharded.own);
-        let home = Arc::clone(&sharded.home);
-        let placement = sharded.seat_unseated().await?;
-        let own: Vec<(ShardId, uuid::Uuid, Version)> = placement.own_streams()
-            .map(|(shard, stream)| (shard, stream.database(), Version(stream.since))).collect();
-        for (shard, database, since) in own {
-            let Some(mut epoch) = placement.epoch(shard).filter(|_| !placement.ranges_of(shard).is_empty()) else { continue };
-            if lost.contains(&database) {
-                continue;
-            }
-            if sharded.own_ports.contains_key(&shard) {
-                continue;
-            }
-            let sealed = if placement.has_fence_intent(shard, epoch) {
-                let log = databases.take_over(database).await?;
-                home.read_own_log(shard, Arc::clone(&log));
-                let seat = placement.seat_of(shard).or(sharded.node.as_deref()).map(str::to_owned);
-                epoch = home.fence(shard, epoch, seat).await?;
-                Some(log)
-            } else {
-                None
-            };
-            // A shard placement seats on another node runs there (SHARD-v2 R4): this node starts only the shards it is
-            // seated for; an unseated one was seated here above, and runs in process only where no node is named.
-            if sharded.runs_elsewhere(&placement, shard) {
-                continue;
-            }
-            let log = match sealed {
-                Some(log) => log,
-                None => databases.take_over(database).await?,
-            };
-            sharded.open_independent_owner(home_head, shard, database, epoch, since, log).await?;
-        }
-        if let Err(error) = dispose_prepared(&home, databases.as_ref()).await {
-            tracing::warn!(code = %error.code, database = %self.options().database,
-                "A shard database home prepared and never placed was not disposed of; the next wake tries again");
-        }
-        home.beacon().await
-    }
-
-
-
-
 
     fn sharded_or_refuse(&mut self) -> Result<&mut Sharded> {
         self.plane_state_mut().and_then(|state| state.downcast_mut::<Sharded>())

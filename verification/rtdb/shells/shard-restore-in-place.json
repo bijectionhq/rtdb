@@ -82,7 +82,7 @@
         "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
-        "home resumes an interrupted ROW rewind before it starts the owners (SHARD-v2 R60 §3, A1)": "home_head\\.cut\\(\\)\\.basis\\.position\\(\\) <= restore\\.at[\\s\\S]*?\\.restore_row_deadlines\\(Version\\(restore\\.position\\), restore\\.cap, Version\\(restore\\.at\\)\\)\\.await\\?;[\\s\\S]*?self\\.wake_own_shards"
+        "home resumes an interrupted ROW rewind before it starts the owners (SHARD-v2 R60 §3, A1)": "home_head\\.cut\\(\\)\\.basis\\.position\\(\\) <= restore\\.at[\\s\\S]*?\\.restore_row_deadlines\\(Version\\(restore\\.position\\), restore\\.cap, Version\\(restore\\.at\\)\\)\\.await\\?;[\\s\\S]*?sharded\\.wake_own_shards"
       }
     },
     {

@@ -24,7 +24,7 @@
         "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
-        "Home resumes loss declarations and checks barred heads before taking over owners": "sharded\\.recover_recorded_losses\\(\\)\\.await\\?;\\s*let roster = home\\.recover_loss_roster\\(\\)\\.await\\?;\\s*let sealed = sharded\\.scan_undeclared_owner_losses\\(\\)\\.await\\?;[\\s\\S]*?self\\.wake_own_shards\\(&mut sharded, &home_head, &lost\\)\\.await\\?;",
+        "Home resumes loss declarations and checks barred heads before taking over owners": "sharded\\.recover_recorded_losses\\(\\)\\.await\\?;\\s*let roster = home\\.recover_loss_roster\\(\\)\\.await\\?;\\s*let sealed = sharded\\.scan_undeclared_owner_losses\\(\\)\\.await\\?;[\\s\\S]*?sharded\\.wake_own_shards\\(&home_head, &lost\\)\\.await\\?;",
         "Home completes sealed losses before installing the client runtime": "sharded\\.complete_loss_roster\\(roster, None, &mut BTreeMap::new\\(\\)\\)\\.await[\\s\\S]*?sharded\\.complete_owner_loss_seals\\(sealed\\)\\.await\\?;[\\s\\S]*?let resume_loss = !roster_pending && !home\\.declared_losses\\(\\)\\.is_empty\\(\\);[\\s\\S]*?self\\.install_plane\\(Box::new\\(sharded\\)\\);",
         "The owner opener does not take over a checked lost database": "if lost\\.contains\\(&database\\) \\{\\s*continue;\\s*\\}"
       }
