@@ -6282,3 +6282,15 @@ Implementation only under owner items 31 and 33. The following commands and reca
 
 - S2 review R4 and C6. Run `cargo test --locked -p rtdb-host --features shard,hosted --test shard_lifecycle_guard fork` and `cargo test --locked -p rtdb-shard --lib selected_lifecycle_forks_one_certified_cut_live_and_from_retained_roots`.
   Include cold composition with remote owner listings, a merged parent's retained owner references, and a filtered child's layout preflight.
+
+## S2 post-review switch audit
+
+- s2 judgement. Authenticated placement can choose the shard bundle before Place, but serving the ordered Home still requires one installed authority.
+  Keep the existing appender handoff through first Split and writable reopen while moving its installation into the selected factory.
+  The ordered write, Exact, flush, park, floor, restore and live-fork commands now share one state on the writer task.
+- S2 is incomplete at the seam.
+  The joint switch still depends on first-Split and reopen activation, legacy seated owner reads and followed held custody, follower cut leases, and the remaining loss-birth, fork-point, maintenance and administration ports.
+  The source census and the original review sites are in the design workspace at `holistic-rtdb/implementation/status/seam-s3-checklist.md`.
+- Verify the S2 post-review commands from the sections above in the owner phase.
+  The static hook and targeted source mutants were run without Cargo or proofs.
+  The Exact applied and reaction-custody mutant groups also reported stale controls in unchanged upstream source, at the Xact successor-version expression and the copied-reaction record arm.
