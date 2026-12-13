@@ -3,7 +3,7 @@ use rtdb_format::log_record::shard::{PlaceRange, ShardId};
 use rtdb_value::id::Iid;
 
 fn placement() -> ShardPlacement {
-    use rtdb_shard::record_fixtures::place;
+    use super::place;
     let prefix = |start, end| vec![PlaceRange::Prefixes { start, end: Some(end) }];
     let first = place(&ShardPlacement::default(), 1, ShardId(1), prefix([0x40, 0, 0, 0], [0x80, 0, 0, 0]), 1, None);
     place(&first, 2, ShardId(2), prefix([0x80, 0, 0, 0], [0xc0, 0, 0, 0]), 1, None)

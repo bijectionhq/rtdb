@@ -96,6 +96,7 @@ tracing.workspace = true
 rtdb-crypto = { workspace = true, optional = true }
 
 [dev-dependencies]
+rtdb-shard = { workspace = true, features = ["test-support"] }
 rtdb-pg-codec.workspace = true
 rtdb-embedded.workspace = true
 arrow-array.workspace = true

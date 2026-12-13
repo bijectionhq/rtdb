@@ -40,3 +40,6 @@ pub fn takeover_operation_sections(
     let sections = rtdb_history::Entry::default();
     Ok((crate::write::records::encode_placed(&prepare, &sections)?, crate::write::records::encode_placed(&mark, &sections)?))
 }
+
+#[cfg(test)]
+mod placement_read;
