@@ -246,22 +246,6 @@ impl ShardWriter {
         dues.reporter.arm_scope_job(issuer, due, at.0).await
     }
 
-    /// Jobs for this seat's current stream, including compactions whose folded head still needs a listed reroot.
-    pub(crate) async fn scheduled_scope_jobs(&self, jobs: &ScopeJobs) -> Result<Vec<ScopeJobDue>> {
-        let (Some(dues), Some((issuer, freeze))) = (&self.scope_dues, self.scope_due(OwedScope::FreezeClear, self.shard, Version(0)))
-            else { return Ok(Vec::new()) };
-        let mut work: Vec<_> = self.next_freeze_clear().map(|_| freeze).into_iter().collect();
-        let compactions: Vec<_> = dues.reporter.armed_scope_jobs(issuer).await?.into_iter()
-            .filter(|due| due.job == OwedScope::Compaction && due.owner == self.shard && due.database == freeze.database)
-            .collect();
-        if !compactions.is_empty() {
-            let positions = compactions.iter().map(|due| due.erase).collect();
-            let purged = jobs.receipts.purged(&positions).await?;
-            work.extend(compactions.into_iter().filter(|due| purged.contains(&due.erase)));
-        }
-        Ok(work)
-    }
-
     /// Rebuilds the scope dues from an owner's folded state before it serves or acknowledges an adoption.
     pub(crate) async fn arm_folded_scope_jobs(&self) -> Result<()> {
         self.arm_folded_freeze_clears().await?;

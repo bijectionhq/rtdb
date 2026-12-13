@@ -151,6 +151,8 @@ pub enum Request {
     AttachPlaced(crate::control::PlacedAttach),
     FenceRecovery(crate::fences::rebuild::peer::FenceRecoveryRequest),
     Maintain { db: Db, work: crate::due_runner::MaintenanceWork },
+    RunScopeJob { db: Db, due: crate::due::ScopeJobDue },
+    RunOwnerScopeJob { db: Db, seat: crate::routing::seats::ForwardedSeat, due: crate::due::ScopeJobDue },
     RetireIndexStage { db: Db, seat: crate::routing::seats::ForwardedSeat, through: rtdb_value::coord::Version, table: rtdb_value::id::TableRef },
 }
 
@@ -185,6 +187,7 @@ pub enum Answer {
     RoutesAppended(crate::records::JournalReply),
     FenceRecovery(crate::fences::rebuild::peer::FenceRecoveryAnswer),
     Maintenance { owed: bool },
+    ScopeJob(crate::due_runner::node_executor::ScopeJobLeft),
 }
 
 impl Answer {
@@ -205,9 +208,9 @@ pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
         return false;
     }
     match request {
-        Request::Takeover { .. } | Request::SealHandoff { .. } | Request::Maintain { .. } =>
+        Request::Takeover { .. } | Request::SealHandoff { .. } | Request::Maintain { .. } | Request::RunScopeJob { .. } =>
             !own.is_control() && peer.scope.same_pool(own),
-        Request::RetireIndexStage { .. } => !own.is_control() && data_pool(peer.scope.pool()).is_ok(),
+        Request::RetireIndexStage { .. } | Request::RunOwnerScopeJob { .. } => !own.is_control() && data_pool(peer.scope.pool()).is_ok(),
         Request::DisposeRegisters { .. } | Request::RetirePool { .. } | Request::RotateGrantRoot(_)
         | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::CreatePlaced { .. } | Request::AttachPlaced(_) =>
             own.is_control() && data_pool(peer.scope.pool()).is_ok(),

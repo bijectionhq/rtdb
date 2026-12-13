@@ -43,6 +43,21 @@ impl SeatedRequests {
         writer.retire_index_stage(seat.seat_epoch, through, table, jobs).await
     }
 
+    pub(crate) async fn run_scope_job(
+        &self, db: rtdb_store::register::Db, seat: ForwardedSeat, due: crate::due::ScopeJobDue,
+    ) -> Result<crate::due_runner::node_executor::ScopeJobLeft> {
+        let placement = self.node.source.observe_placement(db.0).await?.placement;
+        if due.owner != seat.shard
+            || placement.epoch(seat.shard) != Some(seat.seat_epoch)
+            || !placement.is_seated(seat.shard, &self.node.node)
+            || placement.stream_of(seat.shard).is_none_or(|stream| stream.database() != due.database)
+        {
+            return Err(writer_unavailable());
+        }
+        let writer = self.node.shards.handle(db.0, seat.shard).await.ok_or_else(writer_unavailable)?;
+        writer.run_scope_job(seat.seat_epoch, due).await.map(crate::due_runner::scope_ground::job_left)
+    }
+
     pub(crate) async fn serve(&self, header: ForwardSeat, stream: &mut NetStream) -> Result<()> {
         let ForwardSeat { database, seat, place, action } = header;
         let reply = async {

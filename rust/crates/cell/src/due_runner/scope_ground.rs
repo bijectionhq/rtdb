@@ -8,6 +8,7 @@
 //! first split, which runs in the shard runtime ([`rtdb_shard::HomeFiles`]), not here.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_shard::PurgeReceipts;
@@ -36,6 +37,29 @@ impl PurgeReceipts for LedgerReceipts {
             }
         }
         Ok(landed)
+    }
+}
+
+/// Runs an exact due at the currently held Home seat.
+pub(crate) async fn run(
+    writer: &rtdb_writer::WriterHandle, opener: &DatabaseOpener, issuer: Uuid, due: &ScopeJobDue,
+) -> Result<super::node_executor::ScopeJobLeft> {
+    use rtdb_shard::{ScopeJobs, WriterShards as _};
+
+    let jobs = ScopeJobs { receipts: Arc::new(LedgerReceipts::for_issuer(opener.clone(), issuer)) };
+    writer.run_scope_job(*due, jobs).await.map(job_left)
+}
+
+pub(crate) fn job_left(report: rtdb_shard::JobsReport) -> super::node_executor::ScopeJobLeft {
+    use super::node_executor::ScopeJobLeft;
+
+    if report.elsewhere {
+        return ScopeJobLeft::Elsewhere;
+    }
+    match (report.until, report.waiting) {
+        (Some(until), _) => ScopeJobLeft::Until(until.0),
+        (None, true) => ScopeJobLeft::Waiting,
+        (None, false) => ScopeJobLeft::Nothing,
     }
 }
 

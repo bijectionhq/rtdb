@@ -188,7 +188,7 @@ pub enum OwedScope {
 }
 
 /// One scoped-erase job, owed by one owner (SHARD-v2 §5.1 R56): armed as a due of the issuer targeted at the owner, as
-/// [`AfterErase`] is. The owner runs it after opening its seat, on its retry timer, or when the pool fires it.
+/// [`AfterErase`] is. The pool fires the due at the current owner.
 ///
 /// It is keyed by the job, the `owner`, the `database` the owner's stream lives in and, for a compaction, the `erase` it follows. A job fired again finds its work done and does
 /// nothing. A database never placed registers no unit, and none is armed.

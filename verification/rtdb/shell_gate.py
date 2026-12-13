@@ -11559,9 +11559,12 @@ class ShellTests(unittest.TestCase):
             ("the staged scan resumes strictly after the last part it read (SHARD-v2 §5.1 §6 step 2, R56)",
              "let mut next = key.to_vec();\n            next.push(0);\n            next",
              ("let next = key.to_vec();\n            next",)),
-            ("the node runs scope work through a current writer and the issuers durable receipts (R87 C.3)",
-             "receipts: Arc::new(super::scope_ground::LedgerReceipts::for_issuer(self.databases.opener().clone(), issuer.0)),",
-             ("receipts: Arc::new(NoReceipts),",)),
+            ("the node runs scope work through a current writer (R87 C.3)",
+             "super::scope_ground::run(seated.seat.writer(), self.databases.opener(), issuer.0, due).await?",
+             ("ScopeJobLeft::Nothing",)),
+            ("the Home writer uses the issuers durable receipts (R87 C.3)",
+             "let jobs = ScopeJobs { receipts: Arc::new(LedgerReceipts::for_issuer(opener.clone(), issuer)) };",
+             ("let jobs = ScopeJobs { receipts: Arc::new(NoReceipts) };",)),
             ("SJ4 a seated owner uses its issuers durable purge receipts",
              "receipts: Arc::new(crate::due_runner::scope_ground::LedgerReceipts::for_issuer(opener.clone(), database)),",
              ("receipts: Arc::new(NoReceipts),",)),
@@ -11611,8 +11614,8 @@ class ShellTests(unittest.TestCase):
             ("a compaction is answered only once the owner's current root holds no older anchor row of a purged unit: the owner writes its root first (SHARD-v2 §5.1 §2) [home]",
              "            self.publish().await?;\n        }\n        let left = self.listed_compaction_debt", ("        }\n        let left = self.listed_compaction_debt",)),
             ("a compaction is answered only once the owner's current root holds no older anchor row of a purged unit: the owner writes its root first (SHARD-v2 §5.1 §2) [seat]",
-             "if due.job == OwedScope::Compaction && !report.waiting {\n            rerooted(writer, flushing, Version(due.erase), report).await?;",
-             ("if false {\n            rerooted(writer, flushing, Version(due.erase), report).await?;",)),
+             "if due.job == OwedScope::Compaction && !report.waiting {\n                            return rerooted(&mut writer, flushing.as_ref(), Version(due.erase), report).await;",
+             ("if false {\n                            return rerooted(&mut writer, flushing.as_ref(), Version(due.erase), report).await;",)),
             ("a compaction is answered only once the owner's current root holds no older anchor row of a purged unit: the owner writes its root first (SHARD-v2 §5.1 §2) [seat]",
              "flushing.publish(writer).await?;\n        let listed = flushing.flush.listed.at(writer.epoch());", ("let listed = flushing.flush.listed.at(writer.epoch());",)),
         ):
@@ -11620,18 +11623,18 @@ class ShellTests(unittest.TestCase):
 
     def test_scope_jobs_run_from_owner_state_after_the_mail_cutover(self):
         for shell, law, original, mutants in (
-            ("scope-remote", "SJ4 the seated owner folds its durable prefix before selecting a job",
-             "writer.catch_up().await?;\n    for due in writer.scheduled_scope_jobs(jobs).await? {",
-             ("for due in writer.scheduled_scope_jobs(jobs).await? {",)),
-            ("scope-remote", "SJ4 a seated owner runs its jobs on the actor timer",
-             "_ = scope_timer.tick(), if scope.is_some() => {",
-             ("_ = scope_timer.tick(), if false => {",)),
-            ("scope-remote", "SJ4 only the current owner stream selects a pending compaction",
-             "due.job == OwedScope::Compaction && due.owner == self.shard && due.database == freeze.database",
-             ("due.job == OwedScope::Compaction", "due.job == OwedScope::Compaction && due.owner == self.shard")),
+            ("scope-remote", "SJ4 the seated owner folds its durable prefix before running a job",
+             "writer.catch_up().await?;\n                        if writer.fenced() {\n                            return Err(crate::stale(\"Home fenced this scope job's owner\"));\n                        }\n                        let report = writer.run_scope_job(&due, jobs).await?;",
+             ("\n                        if writer.fenced() {\n                            return Err(crate::stale(\"Home fenced this scope job's owner\"));\n                        }\n                        let report = writer.run_scope_job(&due, jobs).await?;",)),
+            ("scope-remote", "SJ4 a seated owner runs the exact job ordered by the due queue",
+             "if writer.epoch() != epoch || writer.shard() != due.owner || database != due.database {",
+             ("if writer.epoch() != epoch || writer.shard() != due.owner {",)),
             ("scope-remote", "SJ3 a scheduled compaction requires its own landed receipt",
-             "work.extend(compactions.into_iter().filter(|due| purged.contains(&due.erase)));",
-             ("work.extend(compactions);",)),
+             "match self.work.scope_purge_ready(issuer, due).await {",
+             ("match Ok::<bool, Anomaly>(true) {",)),
+            ("scope-remote", "SJ4 the remote owner executes the pool's exact live claim",
+             "if !self.node.seats().registers().timers().holds_job_claim(&marker, &claimant, now).await? {",
+             ("if false {",)),
             ("scope-remote", "SJ4 a clear waits on a fresh keeper witness",
              "let witnessed = self.port.keeper_lower().await?;",
              ("let witnessed = (self.clock)();",)),
@@ -11657,7 +11660,12 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(
             "scope-mail-deleted", "D4 retired scope mail has no Rust entry point",
-            "const SCOPE_RETRY: Duration =", ("pub fn post_scope_job() {}\nconst SCOPE_RETRY: Duration =",),
+            "enum Command {\n    ScopeJob {", ("pub fn post_scope_job() {}\nenum Command {\n    ScopeJob {",),
+        )
+        self.check_forbidden_replacements(
+            "scope-remote", "SJ4 a seated owner has no scope job poll",
+            "let mut obligation_retry = tokio::time::interval(HOME_RETRY);",
+            ("let mut scope_timer = tokio::time::interval(HOME_RETRY);\nlet mut obligation_retry = tokio::time::interval(HOME_RETRY);",),
         )
 
     def test_a_remote_owner_stages_through_its_seat_and_home_never_calls_a_seat(self):
@@ -23281,11 +23289,11 @@ class ShellTests(unittest.TestCase):
 
     def test_writer_tick_reseals_only_when_needed_and_rechecks_afterward(self):
         guard = "if self.needs_reseal(db) {\n"
-        reseal = "            self.reseal(db).await;\n"
-        recheck = "            again |= self.needs_reseal(db);"
+        reseal = "            self.reseal(db).await;\n        }\n"
+        recheck = "        self.needs_reseal(db)"
         self.check_rejected_replacements(
             "seat-roll", "the writer tick requests reseal when the seat needs it",
-            guard + reseal + recheck, ("if true {\n" + reseal + recheck, guard + recheck, guard + reseal),
+            guard + reseal + recheck, ("if true {\n" + reseal + recheck, guard + "        }\n" + recheck, guard + reseal + "        false"),
         )
 
     def test_append_error_schedules_the_writer_tick_even_while_another_use_holds_the_seat(self):

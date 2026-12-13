@@ -411,24 +411,6 @@ async fn an_owner_arms_only_the_newly_folded_closure_of_its_own_anchor() {
 
 fn jobs_over(purges: Arc<Purges>) -> ScopeJobs { ScopeJobs { receipts: purges } }
 
-#[tokio::test]
-async fn a_seated_owner_picks_only_its_current_streams_purged_compactions() {
-    let (_database, _home, two) = defined().await;
-    let issuer = uuid::Uuid::from_u128(0xd0);
-    let database = two.head().meta.shard_placement().stream_of(ShardId(2)).map_or(issuer, |stream| stream.database());
-    let purged = ScopeJobDue::compaction(ShardId(2), database, 9);
-    let waiting = ScopeJobDue::compaction(ShardId(2), database, 10);
-    let other = ScopeJobDue::compaction(ShardId::HOME, issuer, 9);
-    let old_stream = ScopeJobDue::compaction(ShardId(2), uuid::Uuid::from_u128(0xdead), 9);
-    let armed = Arc::new(Armed::default());
-    for due in [purged, waiting, other, old_stream] {
-        armed.arm_scope_job(issuer, due, 0).await.unwrap();
-    }
-    let two = two.with_scope_dues(Some(ScopeDues::new(armed, issuer)));
-    let jobs = jobs_over(Arc::new(Purges { landed: BTreeSet::from([9]) }));
-    assert_eq!(two.scheduled_scope_jobs(&jobs).await.unwrap(), vec![purged]);
-}
-
 /// SHARD-v2 §5.1 R56 (unrun): a job the due runner fires runs what it owes and answers whether work is left: a freeze clear clears the
 /// stale freeze and waits on the live one; a compaction compacts what its receipts allow; a database never placed, which registers
 /// no unit, owes no clear and no compaction.

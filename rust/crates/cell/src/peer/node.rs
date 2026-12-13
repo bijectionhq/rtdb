@@ -175,6 +175,27 @@ impl NodeHandler {
         }
         seated.retire_index_stage(db, seat, through, table, self.node.residency().domain_jobs().clone()).await
     }
+    async fn owner_scope_job(
+        &self, peer: &Certified, db: Db, seat: crate::routing::seats::ForwardedSeat, due: crate::due::ScopeJobDue,
+    ) -> Result<crate::due_runner::node_executor::ScopeJobLeft> {
+        let seated = self.seated_requests.as_ref().ok_or_else(peer::unauthenticated)?;
+        if !admits_shard_member(&self.node, &self.records, self.wall.as_ref(), peer).await? {
+            return Err(peer::unauthenticated());
+        }
+        let cell = super::own_cell(&peer.scope);
+        let route = self.records.read_route(&cell, db).await?.ok_or_else(peer::unauthenticated)?;
+        let issuer_pool = route.value.pool;
+        if issuer_pool.as_str() != peer.scope.pool() || !self.records.same_shard_scope(self.node.seats().pool(), &issuer_pool).await? {
+            return Err(peer::unauthenticated());
+        }
+        let marker = crate::due_queue::DueMarker::scope_job(issuer_pool, 0, db, &due);
+        let claimant = NodeId::new(peer.node.to_string());
+        let now = crate::wall_millis(self.wall.as_ref());
+        if !self.node.seats().registers().timers().holds_job_claim(&marker, &claimant, now).await? {
+            return Err(peer::unauthenticated());
+        }
+        seated.run_scope_job(db, seat, due).await
+    }
 
 }
 
@@ -219,7 +240,7 @@ impl Handler for NodeHandler {
 
     async fn handle(&self, peer: Certified, request: Request, mut stream: NetStream) {
         let needs_member = match &request {
-            Request::Takeover { .. } | Request::SealHandoff { .. } | Request::Maintain { .. } => true,
+            Request::Takeover { .. } | Request::SealHandoff { .. } | Request::Maintain { .. } | Request::RunScopeJob { .. } => true,
             Request::Act(act) => !peer.scope.is_control() && act.follows_pool_writer(),
             Request::Read(_) => !peer.scope.is_control(),
             _ => false,
@@ -269,13 +290,26 @@ impl Handler for NodeHandler {
                     Err(error) => Answer::refused(&error),
                 }
             }
+            Request::RunScopeJob { db, due } if live_member => {
+                let claimant = NodeId::new(peer.node.to_string());
+                match self.node.mover().scope_job_here(db, &due, &claimant).await {
+                    Ok(left) => Answer::ScopeJob(left),
+                    Err(error) => Answer::refused(&error),
+                }
+            }
+            Request::RunOwnerScopeJob { db, seat, due } => {
+                match self.owner_scope_job(&peer, db, seat, due).await {
+                    Ok(left) => Answer::ScopeJob(left),
+                    Err(error) => Answer::refused(&error),
+                }
+            }
             Request::RetireIndexStage { db, seat, through, table } => {
                 match self.retire_index_stage(&peer, db, seat, through, table).await {
                     Ok(owed) => Answer::Maintenance { owed },
                     Err(error) => Answer::refused(&error),
                 }
             }
-            Request::Maintain { .. } => Answer::refused(&peer::unauthenticated()),
+            Request::Maintain { .. } | Request::RunScopeJob { .. } => Answer::refused(&peer::unauthenticated()),
             Request::Drain => {
                 let node = Arc::clone(&self.node);
                 tokio::spawn(async move { node.mover().drain().await });
@@ -425,7 +459,7 @@ impl Handler for FollowerHandler {
             }
             Request::Move { .. } | Request::Takeover { .. } | Request::SealHandoff { .. } | Request::Drain
             | Request::Act(_) | Request::Read(_) | Request::FenceRecovery(_) | Request::Maintain { .. }
-            | Request::RetireIndexStage { .. } => {
+            | Request::RunScopeJob { .. } | Request::RunOwnerScopeJob { .. } | Request::RetireIndexStage { .. } => {
                 Answer::refused(&Anomaly::from_code(crate::errors::FOLLOWER_READS, "A read follower writes, holds and moves no database"))
             }
             Request::Admin(_) | Request::DisposeRegisters { .. } | Request::RetirePool { .. } | Request::RotateGrantRoot(_)

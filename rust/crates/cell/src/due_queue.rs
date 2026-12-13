@@ -868,19 +868,21 @@ impl DueRegisters<'_> {
         &self, pool: &Pool, db: Db, work: &crate::due_runner::MaintenanceWork, node: &NodeId, now: Millis,
     ) -> Result<bool> {
         use crate::due_runner::MaintenanceWork;
-        let (kind, id) = match work {
-            MaintenanceWork::Pass => (DueKind::Maintenance, db.to_string()),
-            MaintenanceWork::ExpireIndex(expiry) => {
-                let marker = DueMarker::index_expiry(pool.clone(), db, expiry);
-                (marker.kind, marker.id)
-            }
+        let marker = match work {
+            MaintenanceWork::Pass => DueMarker::of_db(pool.clone(), 0, DueKind::Maintenance, db),
+            MaintenanceWork::ExpireIndex(expiry) => DueMarker::index_expiry(pool.clone(), db, expiry),
         };
-        let subject = db.to_string();
-        let key = subject_key(pool, &subject)?;
+        self.holds_job_claim(&marker, node, now).await
+    }
+
+    pub(crate) async fn holds_job_claim(&self, expected: &DueMarker, node: &NodeId, now: Millis) -> Result<bool> {
+        let subject = expected.subject();
+        let key = subject_key(&expected.pool, subject)?;
         let Some(index) = read_env::<MarkerIndex>(self.store, &key, DUE_FORMAT).await? else { return Ok(false); };
         Ok(index.value.iter().any(|(key, entry)| {
             entry.body.claim.as_ref().is_some_and(|claim| claim.node == *node)
-                && DueMarker::from_index(pool, &subject, key).is_some_and(|marker| marker.kind == kind && marker.id == id && now < marker.at)
+                && DueMarker::from_index(&expected.pool, subject, key)
+                    .is_some_and(|marker| marker.kind == expected.kind && marker.id == expected.id && now < marker.at)
         }))
     }
 
@@ -1820,6 +1822,26 @@ mod tests {
         let rebuilt = timers.rebuild(&pool, successor.bucket()).await.unwrap();
         assert_eq!(rebuilt, [successor.clone()], "a new shard owner publishes what the summary announced");
         assert!(timers.current(&successor).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_scope_claim_binds_the_owner_and_erase() {
+        let registers = Registers::in_memory();
+        let pool = Pool::new("p");
+        let issuer = db(3);
+        let node = NodeId::new("n");
+        let timers = registers.timers();
+        let shard = rtdb_format::log_record::shard::ShardId(1);
+        let job = crate::due::ScopeJobDue::compaction(shard, db(4).0, 5);
+        let marker = DueMarker::scope_job(pool.clone(), 20, issuer, &job);
+        timers.advance(&marker, node.as_str(), &serde_json::to_string(&job).unwrap()).await.unwrap();
+        let work = timers.due(&pool, &marker.prefix(), 20, 1).await.unwrap().pop().unwrap();
+        timers.retime(&work, 100, Attempt::Claim { by: &node }).await.unwrap().unwrap();
+
+        assert!(timers.holds_job_claim(&marker, &node, 21).await.unwrap());
+        let other = DueMarker::scope_job(pool, 20, issuer, &crate::due::ScopeJobDue::compaction(shard, db(4).0, 6));
+        assert!(!timers.holds_job_claim(&other, &node, 21).await.unwrap());
+        assert!(!timers.holds_job_claim(&marker, &node, 100).await.unwrap());
     }
 
     #[tokio::test]

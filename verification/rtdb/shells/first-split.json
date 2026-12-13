@@ -50,7 +50,15 @@
         "rust/crates/cell/src/due_runner/node_executor.rs"
       ],
       "require": {
-        "the node runs scope work through a current writer and the issuers durable receipts (R87 C.3)": "receipts:\\ Arc::new\\(super::scope_ground::LedgerReceipts::for_issuer\\(self\\.databases\\.opener\\(\\)\\.clone\\(\\),\\ issuer\\.0\\)\\),\\\n\\ \\ \\ \\ \\ \\ \\ \\ \\};\\\n\\ \\ \\ \\ \\ \\ \\ \\ let\\ report\\ =\\ writer\\.run_scope_job\\(\\*due,\\ jobs\\)\\.await\\?;"
+        "the node runs scope work through a current writer (R87 C.3)": "let\\s+local\\s+=\\s+self\\.acts\\.residency\\(\\)\\.get\\(issuer\\)\\.and_then\\(\\|tenancy\\|\\s+tenancy\\.held\\(\\)\\);\\s+let\\s+left\\s+=\\s+match\\s+\\(&local,\\s+&self\\.family_peers\\)\\s+\\{\\s+\\(Some\\(seated\\),\\s+_\\)\\s+=>\\s+super::scope_ground::run\\(seated\\.seat\\.writer\\(\\),\\s+self\\.databases\\.opener\\(\\),\\s+issuer\\.0,\\s+due\\)\\.await\\?,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/due_runner/scope_ground.rs"
+      ],
+      "require": {
+        "the Home writer uses the issuers durable receipts (R87 C.3)": "let\\s+jobs\\s+=\\s+ScopeJobs\\s+\\{\\s+receipts:\\s+Arc::new\\(LedgerReceipts::for_issuer\\(opener\\.clone\\(\\),\\s+issuer\\)\\)\\s+\\};\\s+writer\\.run_scope_job\\(\\*due,\\s+jobs\\)\\.await\\.map\\(job_left\\)"
       }
     },
     {

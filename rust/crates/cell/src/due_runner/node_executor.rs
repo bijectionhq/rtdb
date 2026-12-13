@@ -103,7 +103,7 @@ pub trait PoolDueWork: Send + Sync {
 }
 
 /// What a scoped-erase job left to a later fire (SHARD-v2 §5.1 R56).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub enum ScopeJobLeft {
     /// Nothing: the job's work is done.
     Nothing,
@@ -635,21 +635,35 @@ impl PoolDueWork for NodePoolDueWork {
     }
 
     async fn scope_job(&self, issuer: Db, due: &ScopeJobDue) -> Result<ScopeJobLeft> {
-        use rtdb_shard::{ScopeJobs, WriterShards as _};
-
-        let seated = self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held())
-            .ok_or_else(|| scope_job_pending("no writer of the database is held here"))?;
-        let writer = seated.seat.writer();
-        let jobs = ScopeJobs {
-            receipts: Arc::new(super::scope_ground::LedgerReceipts::for_issuer(self.databases.opener().clone(), issuer.0)),
+        let local = self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held());
+        let left = match (&local, &self.family_peers) {
+            (Some(seated), _) => super::scope_ground::run(seated.seat.writer(), self.databases.opener(), issuer.0, due).await?,
+            (None, Some(peers)) => peers.scope_job_at_home(issuer, due).await?,
+            (None, None) => return Err(scope_job_pending("the due has no route to the current Home writer")),
         };
-        let report = writer.run_scope_job(*due, jobs).await?;
-        if report.elsewhere { return Ok(ScopeJobLeft::Elsewhere); }
-        Ok(match (report.until, report.waiting) {
-            (Some(until), _) => ScopeJobLeft::Until(until.0),
-            (None, true) => ScopeJobLeft::Waiting,
-            (None, false) => ScopeJobLeft::Nothing,
-        })
+        if left != ScopeJobLeft::Elsewhere || due.owner == ShardId::HOME {
+            return Ok(left);
+        }
+        let Some(peers) = &self.family_peers else { return Ok(left) };
+        let placement = if let Some(seated) = local {
+            let Some(reads) = seated.seat.writer().shard_reads().await? else { return Ok(left) };
+            reads.placement
+        } else {
+            let log = self.log.database(issuer.0);
+            let observed = log.head().await.map_err(log_error)?;
+            if !matches!(&observed.value, Head::Hot { .. }) { return Ok(left) }
+            let opener = self.databases.opener();
+            let buffers = opener.buffers();
+            let reader = opener.reader_at_head(log, observed, buffers.object_store().as_ref(), None).await?;
+            reader.confirmed_head().await?.meta.shard_placement().clone()
+        };
+        if placement.stream_of(due.owner).is_none_or(|stream| stream.database() != due.database) {
+            return Ok(left);
+        }
+        let (Some(node), Some(epoch)) = (placement.seat_of(due.owner), placement.epoch(due.owner))
+            else { return Ok(left) };
+        let owner = rtdb_maintenance::jobs::CatalogSeat { shard: due.owner, epoch, node: node.to_owned() };
+        peers.scope_job_at_seat(issuer, owner, *due).await
     }
 
     async fn collect(&self, db: Db) -> Result<rtdb_erasure::Collected> {
@@ -978,9 +992,7 @@ impl NodeDueExecutor {
             return Ok(FireOutcome::Done);
         }
         if self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).is_none() {
-            if matches!(self.acts.wake(issuer, false, SeatKind::Erasure).await?, Outcome::Redirect { .. }) {
-                return self.later_owner_scope_job(issuer).await;
-            }
+            self.acts.wake(issuer, false, SeatKind::Erasure).await?;
         }
         let ran = self.work.scope_job(issuer, due).await;
         let transient = self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).is_some_and(|seated| seated.transient_erase());
@@ -1023,10 +1035,8 @@ impl NodeDueExecutor {
     async fn fire_hold_fence_close(&self, issuer: Db, due: &ScopeJobDue) -> Result<FireOutcome> {
         // No purge receipt gates this job: the Home is woken for it at once (the instance it judges is the debt).
         let acts = &self.acts;
-        if acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).is_none()
-            && matches!(acts.wake(issuer, false, SeatKind::Erasure).await?, Outcome::Redirect { .. })
-        {
-            return self.later_owner_scope_job(issuer).await;
+        if acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).is_none() {
+            acts.wake(issuer, false, SeatKind::Erasure).await?;
         }
         let ran = self.work.scope_job(issuer, due).await;
         let transient = self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).is_some_and(|seated| seated.transient_erase());

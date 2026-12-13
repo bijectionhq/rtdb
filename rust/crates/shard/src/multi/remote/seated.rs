@@ -48,9 +48,6 @@ use rtdb_writer::{WriterCore, flush::Publications};
 /// How long a seated writer waits before it asks home again after a refused or lost call.
 const HOME_RETRY: Duration = Duration::from_millis(250);
 
-/// Backstop for a seated owner's durable scope work.
-const SCOPE_RETRY: Duration = Duration::from_secs(5);
-
 /// What placement assigns a node for one shard: the epoch it holds it under and the database its stream lives in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Assigned {
@@ -92,6 +89,11 @@ use crate::{multi::erase_runs::{self, Admission, Authority, EraseRuns}, owner::{
 type WriterJob = Box<dyn for<'a> FnOnce(&'a mut ShardWriter) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> + Send>;
 
 enum Command {
+    ScopeJob {
+        epoch: u64,
+        due: rtdb_writer::due::ScopeJobDue,
+        answer: oneshot::Sender<Result<JobsReport>>,
+    },
     RetireIndexStage {
         epoch: u64,
         through: Version,
@@ -150,6 +152,12 @@ impl ShardHandle {
         futures::future::try_join_all(answers).await.map_err(|_| gone())
     }
 
+    pub async fn run_scope_job(&self, epoch: u64, due: rtdb_writer::due::ScopeJobDue) -> Result<JobsReport> {
+        let (answer, received) = oneshot::channel();
+        self.commands.send(Command::ScopeJob { epoch, due, answer }).map_err(|_| gone())?;
+        received.await.map_err(|_| gone())?
+    }
+
     pub async fn retire_index_stage(
         &self, epoch: u64, through: Version, table: rtdb_value::id::TableRef,
         jobs: Arc<rtdb_maintenance::jobs::DomainJobs>,
@@ -196,7 +204,7 @@ impl RunningShard {
         let stop = CancellationToken::new();
         let epoch = writer.epoch();
         let coordinator = writer.shard();
-        let task = tokio::spawn(drive(writer, home, queue, stop.clone(), flushing, scope));
+        let task = tokio::spawn(drive(writer, home, queue, stop.clone(), flushing, scope, database));
         Self { epoch, database, handle: ShardHandle { commands, coordinator, erase_runs: Arc::new(EraseRuns::default()) }, stop, _task: task }
     }
 
@@ -224,14 +232,12 @@ impl Drop for RunningShard {
 /// behalf) as the lane of an in-process shard does, and runs the requests it is sent, one batch at a time.
 async fn drive(
     mut writer: ShardWriter, home: Arc<dyn HomeSide>, mut queue: mpsc::UnboundedReceiver<Command>, stop: CancellationToken,
-    flushing: Option<Flushing>, scope: Option<ScopeJobs>,
+    flushing: Option<Flushing>, scope: Option<ScopeJobs>, database: Uuid,
 ) {
     let mut seen = home.pushed().await.unwrap_or(0);
     let mut obligation_due = true;
     let mut obligation_retry = tokio::time::interval(HOME_RETRY);
     obligation_retry.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    let mut scope_timer = tokio::time::interval(SCOPE_RETRY);
-    scope_timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     // The flush home owes the seat (SHARD-v2 R60 S3) is pulled likewise, where the seat flushes its own root.
     let mut flush_due = flushing.is_some();
     // The named history holds home's floor mail hands every owner (R76), pulled on start, so a seat that took over keeps what its
@@ -304,13 +310,6 @@ async fn drive(
                     }
                 }
             }
-            _ = scope_timer.tick(), if scope.is_some() => {
-                if let Some(jobs) = &scope
-                    && let Err(error) = run_owner_scope_jobs(&mut writer, jobs, flushing.as_ref()).await
-                {
-                    tracing::debug!(code = %error.code, shard = writer.shard().0, "The seated owner will retry its scope jobs");
-                }
-            }
             () = tokio::time::sleep(HOME_RETRY), if staging_due || flush_due => {}
             () = tokio::time::sleep(HOME_RETRY), if floors_due => {}
             () = async { tokio::time::sleep(expiry.expect("an armed expiry")).await }, if expiry.is_some() => {
@@ -365,6 +364,24 @@ async fn drive(
                     }
                     let _ = answered.send(());
                     after_writer_batch(&mut writer, flushing.as_ref()).await;
+                }
+                Some(Command::ScopeJob { epoch, due, answer }) => {
+                    let result = async {
+                        if writer.epoch() != epoch || writer.shard() != due.owner || database != due.database {
+                            return Err(crate::stale("A different owner holds the scope job's stream"));
+                        }
+                        let jobs = scope.as_ref().ok_or_else(gone)?;
+                        writer.catch_up().await?;
+                        if writer.fenced() {
+                            return Err(crate::stale("Home fenced this scope job's owner"));
+                        }
+                        let report = writer.run_scope_job(&due, jobs).await?;
+                        if due.job == OwedScope::Compaction && !report.waiting {
+                            return rerooted(&mut writer, flushing.as_ref(), Version(due.erase), report).await;
+                        }
+                        Ok(report)
+                    }.await;
+                    let _ = answer.send(result);
                 }
                 Some(Command::RetireIndexStage { epoch, through, table, jobs, answer }) => {
                     let result = async {
@@ -499,18 +516,6 @@ async fn flush_seat(writer: &mut ShardWriter, home: &dyn HomeSide, flushing: &Fl
         Some(root) => home.publish_shard_root(shard, epoch, root).await.map(drop),
         None => flushing.publish(writer).await,
     }
-}
-
-/// Replays the owner's durable work at seat start and on its retry timer.
-async fn run_owner_scope_jobs(writer: &mut ShardWriter, jobs: &ScopeJobs, flushing: Option<&Flushing>) -> Result<()> {
-    writer.catch_up().await?;
-    for due in writer.scheduled_scope_jobs(jobs).await? {
-        let report = writer.run_scope_job(&due, jobs).await?;
-        if due.job == OwedScope::Compaction && !report.waiting {
-            rerooted(writer, flushing, Version(due.erase), report).await?;
-        }
-    }
-    Ok(())
 }
 
 /// A seat reroots only when Home's durable listing still holds this erase's older rows.

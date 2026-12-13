@@ -169,10 +169,60 @@ impl Mover {
         Ok(FireOutcome::Later { at: now.saturating_add(delay) })
     }
 
+    pub(crate) async fn scope_job_at_home(
+        &self, db: Db, due: &crate::due::ScopeJobDue,
+    ) -> Result<crate::due_runner::node_executor::ScopeJobLeft> {
+        use crate::due_runner::node_executor::ScopeJobLeft;
+        let Some(writer) = self.residency.remote_writer(db).await? else { return Ok(ScopeJobLeft::Elsewhere) };
+        let Some(NodeRef { node, addr: Some(addr) }) = self.presence.node_of(writer).await else { return Ok(ScopeJobLeft::Elsewhere) };
+        let member = rtdb_store::register::NodeId::new(node);
+        let pool = self.residency.seats().pool();
+        match self.dialer.request_member(&addr, pool, &member, writer, &Request::RunScopeJob { db, due: *due }).await? {
+            Answer::ScopeJob(left) => Ok(left),
+            Answer::Refused(error) => Err(error),
+            _ => Err(not_held()),
+        }
+    }
+
+    /// The Home writer runs the exact job claimed by the sending due runner.
+    pub(crate) async fn scope_job_here(
+        &self, db: Db, due: &crate::due::ScopeJobDue, claimant: &rtdb_store::register::NodeId,
+    ) -> Result<crate::due_runner::node_executor::ScopeJobLeft> {
+        let seats = self.residency.seats();
+        let now = crate::wall_millis(self.wall.as_ref());
+        let marker = crate::due_queue::DueMarker::scope_job(seats.pool().clone(), 0, db, due);
+        if !seats.registers().timers().holds_job_claim(&marker, claimant, now).await? {
+            return Err(Anomaly::from_code(crate::errors::DUE_EXECUTOR, "The peer holds no claim for this scope job"));
+        }
+        let hold = self.residency.use_holding_for(DatabaseId::from(db.0), WakeKind::Demand)?.ok_or_else(not_held)?;
+        self.residency.run_scope_job(hold, due).await
+    }
+
+    pub(crate) async fn scope_job_at_seat(
+        &self, db: Db, owner: rtdb_maintenance::jobs::CatalogSeat, due: crate::due::ScopeJobDue,
+    ) -> Result<crate::due_runner::node_executor::ScopeJobLeft> {
+        match self.request_at_seat(db, owner, |seat| Request::RunOwnerScopeJob { db, seat, due }).await? {
+            Answer::ScopeJob(left) => Ok(left),
+            Answer::Refused(error) => Err(error),
+            _ => Err(not_held()),
+        }
+    }
+
     pub(super) async fn retire_at_seat(
         &self, db: Db, owner: rtdb_maintenance::jobs::CatalogSeat, through: rtdb_value::coord::Version,
         table: rtdb_value::id::TableRef,
     ) -> Result<bool> {
+        match self.request_at_seat(db, owner, |seat| Request::RetireIndexStage { db, seat, through, table }).await? {
+            Answer::Maintenance { owed } => Ok(owed),
+            Answer::Refused(error) => Err(error),
+            _ => Err(not_held()),
+        }
+    }
+
+    async fn request_at_seat(
+        &self, db: Db, owner: rtdb_maintenance::jobs::CatalogSeat,
+        request: impl FnOnce(crate::routing::seats::ForwardedSeat) -> Request,
+    ) -> Result<Answer> {
         use crate::membership::{MemberStatus, Membership};
         use rtdb_store::register::NodeId;
 
@@ -190,12 +240,7 @@ impl Mover {
         };
         let key = member.writer_key().ok_or_else(not_held)?;
         let seat = crate::routing::seats::ForwardedSeat { shard: owner.shard, seat_epoch: owner.epoch };
-        let request = Request::RetireIndexStage { db, seat, through, table };
-        match self.dialer.request_member(member.addr(), &pool, &member.node, key, &request).await? {
-            Answer::Maintenance { owed } => Ok(owed),
-            Answer::Refused(error) => Err(error),
-            _ => Err(not_held()),
-        }
+        self.dialer.request_member(member.addr(), &pool, &member.node, key, &request(seat)).await
     }
 
     /// The current local writer serves the pool's already-claimed obligation.

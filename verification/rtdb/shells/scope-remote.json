@@ -5,9 +5,11 @@
         "rust/crates/shard/src/multi/remote/seated.rs"
       ],
       "require": {
-        "SJ4 the seated owner folds its durable prefix before selecting a job": "writer\\.catch_up\\(\\)\\.await\\?;\\\n\\ \\ \\ \\ for\\ due\\ in\\ writer\\.scheduled_scope_jobs\\(jobs\\)\\.await\\?\\ \\{",
-        "SJ4 a seated writer starts its scope timer and repeats on errors": "let\\ mut\\ scope_timer\\ =\\ tokio::time::interval\\(SCOPE_RETRY\\);\\\n\\ \\ \\ \\ scope_timer\\.set_missed_tick_behavior\\(tokio::time::MissedTickBehavior::Delay\\);",
-        "SJ4 a seated owner runs its jobs on the actor timer": "_\\ =\\ scope_timer\\.tick\\(\\),\\ if\\ scope\\.is_some\\(\\)\\ =>\\ \\{"
+        "SJ4 the seated owner folds its durable prefix before running a job": "writer\\.catch_up\\(\\)\\.await\\?;\\s+if\\s+writer\\.fenced\\(\\)\\s+\\{\\s+return\\s+Err\\(crate::stale\\(\"Home\\s+fenced\\s+this\\s+scope\\s+job's\\s+owner\"\\)\\);\\s+\\}\\s+let\\s+report\\s+=\\s+writer\\.run_scope_job\\(\\&due,\\s+jobs\\)\\.await\\?;",
+        "SJ4 a seated owner runs the exact job ordered by the due queue": "Some\\(Command::ScopeJob\\s+\\{\\s+epoch,\\s+due,\\s+answer\\s+\\}\\)\\s+=>\\s+\\{[\\s\\S]*?if\\s+writer\\.epoch\\(\\)\\s+!=\\s+epoch\\s+\\|\\|\\s+writer\\.shard\\(\\)\\s+!=\\s+due\\.owner\\s+\\|\\|\\s+database\\s+!=\\s+due\\.database\\s+\\{"
+      },
+      "forbid": {
+        "SJ4 a seated owner has no scope job poll": "\\bscope_timer\\b|\\bscheduled_scope_jobs\\b"
       }
     },
     {
@@ -15,8 +17,6 @@
         "rust/crates/shard/src/multi/writer/scope_jobs.rs"
       ],
       "require": {
-        "SJ4 only the current owner stream selects a pending compaction": "due\\.job\\ ==\\ OwedScope::Compaction\\ \\&\\&\\ due\\.owner\\ ==\\ self\\.shard\\ \\&\\&\\ due\\.database\\ ==\\ freeze\\.database",
-        "SJ3 a scheduled compaction requires its own landed receipt": "work\\.extend\\(compactions\\.into_iter\\(\\)\\.filter\\(\\|due\\|\\ purged\\.contains\\(\\&due\\.erase\\)\\)\\);",
         "SJ4 a clear waits on a fresh keeper witness": "let\\ witnessed\\ =\\ self\\.port\\.keeper_lower\\(\\)\\.await\\?;\\\n\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ report\\.cleared\\ =\\ self\\.clear_stale_freezes\\(witnessed\\)\\.await\\?;"
       }
     },
@@ -26,7 +26,8 @@
       ],
       "require": {
         "SJ3 a fire waits for a live remote owner": "if\\ left\\ ==\\ ScopeJobLeft::Elsewhere\\ \\{\\\n\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ return\\ self\\.later_owner_scope_job\\(issuer\\)\\.await;",
-        "SJ3 a fire rechecks the passive freeze state before settlement": "if\\ !compaction\\ \\&\\&\\ left\\ ==\\ ScopeJobLeft::Nothing\\ \\{\\\n\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ return\\ Ok\\(match\\ self\\.work\\.scope_freeze_debt\\(issuer,\\ due\\)\\.await\\?\\ \\{"
+        "SJ3 a fire rechecks the passive freeze state before settlement": "if\\ !compaction\\ \\&\\&\\ left\\ ==\\ ScopeJobLeft::Nothing\\ \\{\\\n\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ return\\ Ok\\(match\\ self\\.work\\.scope_freeze_debt\\(issuer,\\ due\\)\\.await\\?\\ \\{",
+        "SJ3 a scheduled compaction requires its own landed receipt": "match\\s+self\\.work\\.scope_purge_ready\\(issuer,\\s+due\\)\\.await\\s+\\{[\\s\\S]*?Ok\\(false\\)\\s+=>\\s+return\\s+Ok\\(FireOutcome::NotYet\\),"
       }
     },
     {
@@ -35,6 +36,14 @@
       ],
       "require": {
         "SJ4 a seated owner uses its issuers durable purge receipts": "receipts:\\ Arc::new\\(crate::due_runner::scope_ground::LedgerReceipts::for_issuer\\(opener\\.clone\\(\\),\\ database\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/peer/node.rs"
+      ],
+      "require": {
+        "SJ4 the remote owner executes the pool's exact live claim": "let\\s+marker\\s+=\\s+crate::due_queue::DueMarker::scope_job\\(issuer_pool,\\s+0,\\s+db,\\s+\\&due\\);[\\s\\S]*?if\\s+!self\\.node\\.seats\\(\\)\\.registers\\(\\)\\.timers\\(\\)\\.holds_job_claim\\(\\&marker,\\s+\\&claimant,\\s+now\\)\\.await\\?\\s+\\{[\\s\\S]*?seated\\.run_scope_job\\(db,\\s+seat,\\s+due\\)\\.await"
       }
     }
   ]

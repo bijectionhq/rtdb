@@ -175,6 +175,8 @@ entity ControlDatabase {
     fork_filter: ForkFilter?
     row_deadlines: List<RowDeadline>
     -- Sharded due queue:
+    -- A quiet seated writer does not poll for maintenance.
+    -- A claimed scope job reaches its current Home writer by its exact issuer, scope and claim.
     due_shard_count: Integer
     -- Due reporting (audit 7 S8):
     due_invitations_armed_before_record: Boolean
