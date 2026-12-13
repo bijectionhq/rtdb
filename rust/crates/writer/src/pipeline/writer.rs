@@ -2180,6 +2180,16 @@ impl Writes<'_> {
         self.append_sections(writer_epoch, sections).await
     }
 
+    /// Durably admit the selected extension's lazy families while the aligned stream owns the append.
+    pub async fn admit_runtime_families(&mut self, inventory: &rtdb_history::admission::SchemaInventory) -> Result<()> {
+        let writer_epoch = self.database.authority()?;
+        let admitted = self.database.state().transactions.head().meta.admitted_schemas();
+        if let Some(admission) = admitted.lazy_admissions(inventory)? {
+            self.append_sections(writer_epoch, rtdb_history::Entry::single(&admission)?).await?;
+        }
+        Ok(())
+    }
+
     pub(super) async fn admit_revocation_schemas(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         use rtdb_fold_persisted::history::PrincipalRevocationCheckpoint;
         use rtdb_value::schema::Schema;

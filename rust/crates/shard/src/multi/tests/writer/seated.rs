@@ -2604,6 +2604,7 @@ async fn base_replay_hands_its_authenticated_prefix_to_home_at_the_first_extensi
     let prefix = Committed::read_head(&base, &catalogs, retention, None, None).await.ok().unwrap();
     assert!(!prefix.transactions.head().meta.placed());
 
+    let admission_at = Lsn(prefix.head.0 + 1);
     let writer = WriterHandle::fixture(writer);
     let handoff = writer.split_shard_to(ShardId::HOME, ShardId(1), shard_one_places(), None, NonZeroU32::new(2).unwrap()).await.unwrap();
     let end = placed.head().await.unwrap();
@@ -2613,6 +2614,14 @@ async fn base_replay_hands_its_authenticated_prefix_to_home_at_the_first_extensi
     assert_eq!(through, end);
     assert_eq!(at.0, resume.head.0 + 1);
     assert!(resume.transactions.head().meta.placed());
+
+    let seated = base.seat().unwrap();
+    let admitted = seated.log.frame_batch(&seated.segment(), admission_at).await.unwrap().take(admission_at).unwrap();
+    admitted.verify().unwrap();
+    assert!(!admitted.frame.opening.header.requires_extension());
+    let prefix_at_admission = Committed::read_through(&base, &catalogs, retention, admission_at, None, None).await.ok().unwrap();
+    assert!(prefix_at_admission.transactions.head().meta.placed());
+    assert!(prefix_at_admission.transactions.head().meta.shard_placement().capacity().is_none());
 
     let replayed = ShardPlane::default().continue_replay(&placed, &catalogs, retention, at, through, kind, *resume).await.ok().unwrap();
     assert_eq!(replayed.head, end);

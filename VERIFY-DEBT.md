@@ -5983,3 +5983,6 @@ Rust regressions are written and remain unrun under resume item 31.
 ## Record-family review authenticated refusal
 
 - Run `cargo test --locked -p rtdb-shard --lib home_appends_only_its_own_stream_to_its_seated_log_and_refuses_another_shard_s_batch`, `cargo test --locked -p rtdb-log --lib an_uninstalled_record_refuses_after_the_seal_and_does_not_authorise_puncture`, and `cargo test --locked -p rtdb-writer --lib record_protection` for the shared admission port.
+## S2 first split admission
+
+- Run `cargo test --locked -p rtdb-shard --lib base_replay_hands_its_authenticated_prefix_to_home_at_the_first_extension`, `cargo test --locked -p rtdb-shard --lib a_wake_before_the_first_place_uses_the_durable_prepare_width`, and the admission-only declared-loss and N = 1 golden regressions.

@@ -21482,6 +21482,18 @@ class ShellTests(unittest.TestCase):
             ("if end_position == target.cut.position", "if true"),
         )
 
+    def test_first_split_admits_the_catalog_on_the_aligned_stream(self):
+        for law, original, mutants in (
+            ("the aligned writer admits the placed families before handing the stream to Home",
+             "core.writes().admit_runtime_families(&inventory).await?;\n    core.set_shards(capacity);",
+             ("core.set_shards(capacity);",
+              "core.set_shards(capacity);\n    core.writes().admit_runtime_families(&inventory).await?;")),
+            ("runtime admission appends the checked lazy schema section on the base stream",
+             "if let Some(admission) = admitted.lazy_admissions(inventory)? {\n            self.append_sections(writer_epoch, rtdb_history::Entry::single(&admission)?).await?;",
+             ("if let Some(admission) = admitted.lazy_admissions(inventory)? { let _ = admission;",)),
+        ):
+            self.check_rejected_replacements("database-runtime", law, original, mutants)
+
     def test_database_runtime_authentication_and_fork_dispatch(self):
         for law, original, mutants in (
             ("only the authenticated opening selects the factory",
