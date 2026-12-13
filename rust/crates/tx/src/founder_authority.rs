@@ -50,7 +50,6 @@ impl FounderAuthority {
         if database == [0; 16] { return Err(invalid("A founder has a nonzero database ID")); }
         Ok(Self {
             cell, founder: database, stale_work_bound_micros: None, entry_revision: NonZeroU64::MIN,
-        }),
         })
     }
 
