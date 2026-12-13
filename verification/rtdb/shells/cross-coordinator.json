@@ -32,7 +32,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/log_entry.rs"
+        "rust/crates/shard/src/write/records.rs"
       ],
       "require": {
         "a share's receipt row folds only where the folding shard owns the anchor, by its placement at the fold": "let\\s+placement\\s*=\\s*head\\.meta\\.placed_decide\\(\\);\\s*let\\s+elsewhere\\s*=\\s*!tx\\.is_router_change\\(\\)\\s*&&\\s*placement\\.owner_shard\\(tx\\.anchor\\(\\)\\.anchor_cell\\(\\)\\)\\s*!=\\s*own;\\s*let\\s+foreign\\s*=\\s*foreign_deadlines\\(&tx,\\s*head,\\s*own\\)\\?;\\s*Ok\\(TransactionRecord::Tx\\(tx\\.with_receipt_elsewhere\\(elsewhere\\)\\.with_foreign_deadlines\\(foreign\\)\\.with_kept_owner\\(own\\)\\)\\)"
@@ -43,7 +43,7 @@
         "rust/crates/shard/src/multi/replay.rs"
       ],
       "require": {
-        "replay folds a share at the decision's version with home's receipt": "let\\s*record\\s*=\\s*rtdb_tx::log_entry::share_for\\(share,\\s*prefix\\.transactions\\.head\\(\\),\\s*ShardId::HOME, &rtdb_shard_proof::PlacedRecordFacts\\)\\?;\\s*receipt\\s*=\\s*prefix\\.transactions\\.apply\\(v,\\s*record\\)\\?;"
+        "replay folds a share at the decision's version with home's receipt": "let\\s*record\\s*=\\s*crate::write::records::share_for\\(share,\\s*prefix\\.transactions\\.head\\(\\),\\s*ShardId::HOME, prefix\\.transactions\\.record_facts\\(\\)\\)\\?;\\s*receipt\\s*=\\s*prefix\\.transactions\\.apply\\(v,\\s*record\\)\\?;"
       }
     },
     {
@@ -51,7 +51,7 @@
         "rust/crates/shard/src/owner/reads/exact.rs"
       ],
       "require": {
-        "an exact fold folds each frame at its decision's version through the read's version once, a share with its own receipt": "let\\s*frames:\\s*Vec<\\&CommittedFrame>\\s*=\\s*frames\\.iter\\(\\)\\.filter\\(\\|frame\\|\\s*frame\\.fold_version\\(\\)\\s*<=\\s*v\\s*\\&\\&\\s*frame\\.fold_version\\(\\)\\s*>\\s*folded\\)\\.collect\\(\\);[\\s\\S]*?let\\s*record\\s*=\\s*rtdb_tx::log_entry::share_for\\(share,\\s*state\\.head\\(\\),\\s*own, &rtdb_shard_proof::PlacedRecordFacts\\)\\?;\\s*state\\.apply_prefetched\\(buffers,\\s*v,\\s*record\\)\\.await\\?;"
+        "an exact fold folds each frame at its decision's version through the read's version once, a share with its own receipt": "let\\s*frames:\\s*Vec<\\&CommittedFrame>\\s*=\\s*frames\\.iter\\(\\)\\.filter\\(\\|frame\\|\\s*frame\\.fold_version\\(\\)\\s*<=\\s*v\\s*\\&\\&\\s*frame\\.fold_version\\(\\)\\s*>\\s*folded\\)\\.collect\\(\\);[\\s\\S]*?let\\s*record\\s*=\\s*crate::write::records::share_for\\(share,\\s*state\\.head\\(\\),\\s*own, state\\.record_facts\\(\\)\\)\\?;\\s*state\\.apply_prefetched\\(buffers,\\s*v,\\s*record\\)\\.await\\?;"
       }
     },
     {

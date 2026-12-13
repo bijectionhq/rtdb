@@ -106,7 +106,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/log_entry.rs"
+        "rust/crates/shard/src/write/records.rs"
       ],
       "require": {
         "a participant of a cross-shard share arms only the deadlines of the rows it owns (SHARD-v2 R12, §4)": "let\\s*foreign\\s*=\\s*foreign_deadlines\\(\\&tx,\\s*head,\\s*own\\)\\?;\\s*Ok\\(TransactionRecord::Tx\\(tx\\.with_receipt_elsewhere\\(elsewhere\\)\\.with_foreign_deadlines\\(foreign\\)\\.with_kept_owner\\(own\\)\\)\\)",

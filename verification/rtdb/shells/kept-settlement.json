@@ -77,7 +77,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/log_entry.rs"
+        "rust/crates/shard/src/write/records.rs"
       ],
       "require": {
         "a participant settles the events of its Xact share as their owner": "\\.with_foreign_deadlines\\(foreign\\)\\.with_kept_owner\\(own\\)"

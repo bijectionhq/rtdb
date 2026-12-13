@@ -6175,3 +6175,6 @@ Implementation only under owner items 31 and 33. The following commands and reca
 ## S2 followed serving
 
 - Run `cargo test --locked -p rtdb-host --features shard --test sharded a_follower_handle_opened_at_one_shard_gains_its_port_after_a_split_exactly_once` and the followed ranked SQL read regressions with and without a Home lease.
+## Head and record post-review share fold
+
+- RF-1. Run `cargo test --locked -p rtdb-shard --lib a_shard_stream_folds_a_cross_shard_share_at_its_version_and_nothing_else_of_the_protocol`, `cargo test --locked -p rtdb-tx --lib r123_xact_cover_folds_at_the_logical_cut_on_coordinator_and_terminal_replay`, and the placed deadline transfer and retained replay regressions.

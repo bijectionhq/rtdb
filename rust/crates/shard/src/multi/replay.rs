@@ -153,7 +153,7 @@ impl PlacedReplay for HomeReplay {
             && let Some((_, share)) = shard_record.share_of()
             && !prefix.rooted(prefix.version_of(lsn, entry)?)
         {
-            let record = rtdb_tx::log_entry::share_for(share, prefix.transactions.head(), ShardId::HOME, &rtdb_shard_proof::PlacedRecordFacts)?;
+            let record = crate::write::records::share_for(share, prefix.transactions.head(), ShardId::HOME, prefix.transactions.record_facts())?;
             let TransactionRecord::Tx(tx) = &record;
             rtdb_tx::typed::bound_places::check_replay_bounds(prefix.transactions.head(), tx)?;
             prefix.prepare_index_reads(&record).await?;
@@ -218,7 +218,7 @@ impl PlacedReplay for HomeReplay {
                 if let Some((v, share)) = shard_record.share_of()
                     && !prefix.rooted(frame_version)
                 {
-                    let record = rtdb_tx::log_entry::share_for(share, prefix.transactions.head(), ShardId::HOME, &rtdb_shard_proof::PlacedRecordFacts)?;
+                    let record = crate::write::records::share_for(share, prefix.transactions.head(), ShardId::HOME, prefix.transactions.record_facts())?;
                     receipt = prefix.transactions.apply(v, record)?;
                 }
             }

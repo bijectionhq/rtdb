@@ -40,7 +40,7 @@ pub const SHARD_EXACT_ROOT_MISSING: &str = "rtdb.shard/exact-root-missing";
 /// prefetched at the head it applies to, so a typed write to a table with an ordered index derives its entries.
 ///
 /// `own` is the shard whose part this is: a cross-shard share writes its transaction's receipt row only where `own` owns
-/// the transaction's anchor ([`rtdb_tx::log_entry::share_for`]).
+/// the transaction's anchor ([`crate::write::records::share_for`]).
 ///
 /// [`DbHead::restored`]: rtdb_fold_persisted::history::DbHead::restored
 /// [`HeadState::restored_shard`]: rtdb_fold_persisted::head::HeadState::restored_shard
@@ -99,7 +99,7 @@ pub async fn fold_exact(
         match &frame.record {
             Record::Shard(record @ (ShardRecord::Xact { .. } | ShardRecord::Copy { .. })) => {
                 if let Some((v, share)) = record.share_of() {
-                    let record = rtdb_tx::log_entry::share_for(share, state.head(), own, &rtdb_shard_proof::PlacedRecordFacts)?;
+                    let record = crate::write::records::share_for(share, state.head(), own, state.record_facts())?;
                     state.apply_prefetched(buffers, v, record).await?;
                 }
             }

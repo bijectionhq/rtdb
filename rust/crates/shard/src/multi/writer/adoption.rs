@@ -123,7 +123,7 @@ impl ShardWriter {
                 // A transaction (its `TxBatch` section, Pass B) folds at its version, and a cross-shard share at its
                 // slot's, restricted to the places this shard owns (SHARD-v1 §6).
                 record if holds_transaction(&frame.sections) || matches!(record, Record::Shard(ShardRecord::Xact { .. } | ShardRecord::Copy { .. })) => {
-                    let Some((at, record)) = super::stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard)? else { continue };
+                    let Some((at, record)) = super::stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard, self.pipeline.durable().record_facts())? else { continue };
                     let TransactionRecord::Tx(tx) = record;
                     let head = self.pipeline.durable().head().clone();
                     rtdb_tx::typed::bound_places::check_replay_bounds(&head, &tx)?;
@@ -196,7 +196,7 @@ impl ShardWriter {
                 }
                 continue;
             }
-            let Some((at, record)) = super::stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard)? else {
+            let Some((at, record)) = super::stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard, self.pipeline.durable().record_facts())? else {
                 self.fold_own_controls(frame.version, &frame.sections)?;
                 continue;
             };

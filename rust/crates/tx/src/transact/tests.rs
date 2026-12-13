@@ -1722,7 +1722,7 @@ fn r123_xact_cover_folds_at_the_logical_cut_on_coordinator_and_terminal_replay()
         let version = 3;
         let share = payload.as_ref();
         assert!(share.sections.iter().any(|entry| entry.family() == CustodyEdep::NAME));
-        let TransactionRecord::Tx(resolved) = crate::log_entry::share_for(share, &head, owner, &rtdb_format::log_record::AlignedRecordFacts)?;
+        let TransactionRecord::Tx(resolved) = crate::log_entry::share_transaction(share, &rtdb_format::log_record::AlignedRecordFacts)?;
         let installed = resolved.metadata().fold(&base.advance(at(version))?, Timestamp::MIN, &head.snapshot().addresses(), owner)?;
         assert_eq!(installed.index().edep_at(Version(2)), Some(first));
         assert_eq!(installed.index().edep_at(Version(version)), Some(expected));

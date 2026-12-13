@@ -1386,7 +1386,7 @@ pub struct ResolvedTransact {
     receipt_elsewhere: bool,
     /// The rows whose armed deadlines in its submit frame lie at a place the applying shard does not own, which applying
     /// it must not arm (SHARD-v2 R12, §4): a cross-shard share carries the whole frame, so each participant arms only
-    /// the deadlines of its own rows. Set only by [`log_entry::share_for`]; empty in every record a log holds.
+    /// the deadlines of its own rows. Set by the share fold; empty in every record a log holds.
     foreign_deadlines: BTreeSet<rtdb_history::row_deadline::RowAddress>,
     /// The shard applying it, whose partial settles the kept events it carries (SHARD-v2 R44): an event is settled only by
     /// the shard it names as the owner of its row's cell. `None` is home, or an unplaced database's writer. Set only by

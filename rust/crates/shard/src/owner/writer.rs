@@ -399,7 +399,7 @@ impl ShardWriter {
                 // The cells it holds changed: its expiry timer reads its index's minimum again (SHARD-v2 R69).
                 self.reopen_row_expiry();
             }
-            let Some((at, record)) = stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard)? else {
+            let Some((at, record)) = stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard, self.pipeline.durable().record_facts())? else {
                 self.fold_own_controls(frame.version, &frame.sections)?;
                 self.note_frame(frame.version, frame.lsn);
                 continue;
@@ -1129,7 +1129,7 @@ impl ShardWriter {
                 self.pipeline.withdraw();
                 folded = true;
             }
-            if let Some((at, record)) = stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard)? {
+            if let Some((at, record)) = stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard, self.pipeline.durable().record_facts())? {
                 self.note_router_copy(&record);
                 self.note_closure(at, &record).await?;
                 // A copy home appended on this owner's behalf carries no delta: it is published as it folds (SHARD-v2 R69).
@@ -1185,7 +1185,7 @@ impl ShardWriter {
                 // The cells it holds changed: its expiry timer reads its index's minimum again (SHARD-v2 R69).
                 self.reopen_row_expiry();
             }
-            if let Some((at, record)) = stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard)? {
+            if let Some((at, record)) = stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard, self.pipeline.durable().record_facts())? {
                 // A coordinator's own `Xact` share among them was never staged under its append: its delta is published by
                 // the catch-up below, and staging a landed frame's delta again changes nothing (SHARD-v2 R69).
                 self.note_closure(at, &record).await?;
@@ -1666,19 +1666,20 @@ impl ShardWriter {
 /// (SHARD-v2 §4), the transaction's one serialization point on every participant: a participant's copy of it, or the
 /// share its coordinator's own `Xact` carries. `None` for a record that folds no transaction: a refused or voided
 /// decision, and a copy with no writes. A share writes the transaction's receipt row only
-/// where `own`, by `head`'s placement map, owns the transaction's anchor ([`rtdb_tx::log_entry::share_for`]).
+/// where `own`, by `head`'s placement map, owns the transaction's anchor ([`crate::write::records::share_for`]).
 pub(crate) fn stream_record(
     version: Version, record: &Record, sections: &rtdb_history::Entry, head: &HeadState, own: ShardId,
+    facts: &dyn rtdb_format::log_record::RecordFacts,
 ) -> Result<Option<(Version, TransactionRecord)>> {
     // A transaction is its entry's `TxBatch` section (Pass B), whatever its record.
-    if let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(sections, &rtdb_shard_proof::PlacedRecordFacts)? {
+    if let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(sections, facts)? {
         let tx = if tx.metadata().owner_counter_edit().is_some() { tx.with_kept_owner(own) } else { tx };
         return Ok(Some((version, TransactionRecord::Tx(tx))));
     }
     Ok(match record {
         Record::Shard(record) => match record.share_of() {
             Some((v, share)) => {
-                let transaction = rtdb_tx::log_entry::share_for(share, head, own, &rtdb_shard_proof::PlacedRecordFacts)?;
+                let transaction = crate::write::records::share_for(share, head, own, facts)?;
                 let TransactionRecord::Tx(tx) = &transaction;
                 // A resumed Home can re-mail a copy already covered by this owner's installed state.
                 if matches!(record, ShardRecord::Copy { .. }) && tx.carries_r114_global()

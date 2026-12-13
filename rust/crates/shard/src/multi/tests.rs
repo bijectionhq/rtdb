@@ -1326,7 +1326,7 @@ async fn a_shard_stream_folds_a_cross_shard_share_at_its_version_and_nothing_els
         rtdb_tx::transact::TransactionRecord::from_entry(&frame.sections, &rtdb_shard_proof::PlacedRecordFacts).ok().flatten().map(|record| record.encode().unwrap().to_vec())
     }).unwrap();
     let copy = Record::Shard(ShardRecord::Copy { v: 5, kind: CopyKind::Xact { share: share.clone(), sections: Vec::new() } });
-    let (folds_at, record) = crate::owner::writer::stream_record(Version(9), &copy, &rtdb_history::Entry::default(), home.head(), ShardId::HOME).unwrap().unwrap();
+    let (folds_at, record) = crate::owner::writer::stream_record(Version(9), &copy, &rtdb_history::Entry::default(), home.head(), ShardId::HOME, &rtdb_shard_proof::PlacedRecordFacts).unwrap().unwrap();
     assert_eq!(folds_at, Version(5), "a share folds at the decision's version, not at its copy's");
     assert!(matches!(record, rtdb_tx::transact::TransactionRecord::Tx(_)));
 
@@ -1341,7 +1341,7 @@ async fn a_shard_stream_folds_a_cross_shard_share_at_its_version_and_nothing_els
         ],
         scoped: None,
     });
-    let (folds_at, _) = crate::owner::writer::stream_record(Version(6), &xact, &rtdb_history::Entry::default(), home.head(), ShardId::HOME).unwrap().unwrap();
+    let (folds_at, _) = crate::owner::writer::stream_record(Version(6), &xact, &rtdb_history::Entry::default(), home.head(), ShardId::HOME, &rtdb_shard_proof::PlacedRecordFacts).unwrap().unwrap();
     assert_eq!(folds_at, Version(5), "the coordinator folds its own share from its Xact, at the decision's version");
 
     let refused = ShardRecord::Xact {
@@ -1351,7 +1351,7 @@ async fn a_shard_stream_folds_a_cross_shard_share_at_its_version_and_nothing_els
     let empty = ShardRecord::Copy { v: 5, kind: CopyKind::Xact { share: Vec::new(), sections: Vec::new() } };
     for record in [refused, empty, ShardRecord::Copy { v: 5, kind: CopyKind::Refuse }, ShardRecord::Copy { v: 5, kind: CopyKind::Void }] {
         let record = Record::Shard(record);
-        assert!(crate::owner::writer::stream_record(Version(9), &record, &rtdb_history::Entry::default(), home.head(), ShardId::HOME).unwrap().is_none(), "{record:?}");
+        assert!(crate::owner::writer::stream_record(Version(9), &record, &rtdb_history::Entry::default(), home.head(), ShardId::HOME, &rtdb_shard_proof::PlacedRecordFacts).unwrap().is_none(), "{record:?}");
     }
 }
 

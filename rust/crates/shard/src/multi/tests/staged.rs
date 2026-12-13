@@ -222,7 +222,7 @@ async fn r114_a_home_part_and_placed_publish_share_one_version_and_gate_an_idle_
     }).unwrap();
     let repeated = Version(two.stream_through().0 + 1);
     assert!(crate::owner::writer::stream_record(repeated, &Record::Shard(copy), &rtdb_history::Entry::default(),
-        two.head(), ShardId(2)).unwrap().is_none());
+        two.head(), ShardId(2), &rtdb_shard_proof::PlacedRecordFacts).unwrap().is_none());
 
     let replay = run_r114(&database, &mut home, &request, &[ShardId(1), ShardId(2)]).await;
     assert_eq!(replay.basis, receipt.basis);

@@ -1238,7 +1238,7 @@ impl ShardWriter {
     /// reads it back from home and folds it, and the writer is uncertain until then.
     async fn fold_own_xact(&mut self, at: Version, lsn: logkeeper_contract::Lsn, record: &Record) {
         self.pipeline.withdraw();
-        let folded = match stream_record(at, record, &rtdb_history::Entry::default(), self.head(), self.shard) {
+        let folded = match stream_record(at, record, &rtdb_history::Entry::default(), self.head(), self.shard, self.pipeline.durable().record_facts()) {
             // The coordinator's own share is folded after its append, never staged under it: its automatic-expiry delta is
             // published as it folds, as a participant's copy is (SHARD-v2 R69), and so are the rows its closure ends (R73).
             Ok(Some((v, share))) => match self.note_closure(v, &share).await {

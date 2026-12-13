@@ -14,7 +14,7 @@
         "rust/crates/shard/src/multi/writer/adoption.rs"
       ],
       "require": {
-        "CUT-T replay applies each selected share at stream_record's version": "async fn replay_stream_bounded\\([\\s\\S]*?let Some\\(\\(at, record\\)\\) = super::stream_record\\(frame\\.version, &frame\\.record, &frame\\.sections, self\\.head\\(\\), self\\.shard\\)\\?[\\s\\S]*?apply_prefetched_staged\\(&self\\.buffers, at\\.0, record\\)\\.await\\?"
+        "CUT-T replay applies each selected share at stream_record's version": "async fn replay_stream_bounded\\([\\s\\S]*?let Some\\(\\(at, record\\)\\) = super::stream_record\\(frame\\.version, &frame\\.record, &frame\\.sections, self\\.head\\(\\), self\\.shard, self\\.pipeline\\.durable\\(\\)\\.record_facts\\(\\)\\)\\?[\\s\\S]*?apply_prefetched_staged\\(&self\\.buffers, at\\.0, record\\)\\.await\\?"
       }
     },
     {
