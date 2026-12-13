@@ -19,7 +19,7 @@ use crate::admin::grant_roots::{self, GrantRootAdmin};
 use crate::protocol::status::{RefusalEffect, internal_status, status_from_anomaly};
 
 use rtdb_adapter_api::admin_paths;
-use rtdb_cell::control::{ControlPlane, RotateEscrowIssuer};
+use rtdb_cell::{control::{ControlPlane, RotateEscrowIssuer}, records::Db};
 use rtdb_wire::admin::v1 as proto;
 use tokio::{
     io::{AsyncRead, AsyncWrite, ReadBuf},
@@ -72,7 +72,7 @@ impl UnaryService<proto::RotateEscrowIssuerRequest> for RotateIssuer {
                 return Err(invalid_request_status("An issuer rotation needs a retry key"));
             }
             let rotated = control.rotate_escrow_issuer(RotateEscrowIssuer {
-                database: rtdb_store::register::Db(database_id), new_principal, expected_writer_epoch,
+                database: Db(database_id), new_principal, expected_writer_epoch,
                 expected_issuer_revision, expected_entry_revision, retry_key: request.retry_key,
             }).await.map_err(|error| status_from_anomaly(error, RefusalEffect::MayHaveApplied))?;
             Ok(Response::new(proto::EscrowIssuerRotated {
