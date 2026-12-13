@@ -6,6 +6,7 @@ use futures::future::BoxFuture;
 use hyper::{body::Incoming, server::conn::http2, service::service_fn};
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use parking_lot::Mutex;
+use rtdb_adapter_api::evidence::certificate::CutVerifier;
 use rtdb_cell::{peer::Dialer, routing::{Candidate, CellRouter}};
 use rtdb_database::delivery::{DeliveryCutoff, egress::{ConnectionEgress, EgressIo}};
 use rtdb_effects::{Effects, Tick, WallTime};
@@ -32,6 +33,7 @@ pub(crate) struct RoutedIngress {
     clients: ClientPoolTrust,
     effects: Effects,
     candidates: usize,
+    cut_verifier: Option<&'static dyn CutVerifier>,
     channels: Mutex<BTreeMap<Upstream, CachedChannel>>,
 }
 
@@ -51,8 +53,11 @@ struct CachedChannel {
 }
 
 impl RoutedIngress {
-    pub(crate) fn new(router: Arc<CellRouter>, dialer: Dialer, clients: ClientPoolTrust, effects: Effects, candidates: usize) -> Arc<Self> {
-        Arc::new(Self { router, dialer, clients, effects, candidates, channels: Mutex::default() })
+    pub(crate) fn new(
+        router: Arc<CellRouter>, dialer: Dialer, clients: ClientPoolTrust, effects: Effects, candidates: usize,
+        cut_verifier: Option<&'static dyn CutVerifier>,
+    ) -> Arc<Self> {
+        Arc::new(Self { router, dialer, clients, effects, candidates, cut_verifier, channels: Mutex::default() })
     }
 
     pub(crate) async fn serve(self: Arc<Self>, listening: Listening) -> Result<()> {

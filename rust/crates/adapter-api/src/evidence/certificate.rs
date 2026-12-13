@@ -1020,9 +1020,14 @@ mod tests {
 
     #[test]
     fn owner_complete_through_distinguishes_an_absent_dependency_from_zero() {
-        let wire = proto::OwnerCompleteThrough { edep_evidence: Some(Default::default()), ..Default::default() };
-        assert_eq!(proto::OwnerCompleteThrough::decode(wire.encode_to_vec().as_slice()).unwrap().custody_edep, Some(Default::default()));
-        assert!(proto::OwnerCompleteThrough::default().encode_to_vec().is_empty());
+        use super::super::edep::{Opening, admit};
+        let zero = proto::EdepEvidence { observation: Some(proto::edep_evidence::Observation::Base(0)) };
+        for (edep_evidence, expected) in [(None, None), (Some(zero), Some((Opening::SingleLog, 0)))] {
+            let wire = proto::OwnerCompleteThrough { edep_evidence: edep_evidence.clone(), ..Default::default() };
+            let decoded = proto::OwnerCompleteThrough::decode(wire.encode_to_vec().as_slice()).unwrap();
+            assert_eq!(decoded.edep_evidence, edep_evidence);
+            assert_eq!(admit(decoded.edep_evidence.as_ref(), Some(Opening::SingleLog), None).unwrap(), expected);
+        }
     }
 
     #[test]

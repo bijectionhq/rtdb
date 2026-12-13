@@ -32,7 +32,7 @@ impl DataService {
         let (call, _held) = match self.writer(&admitted, &name, None, Right::Write, WriterPurpose::Serving).await? {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => {
-                let mut client = relay(peer).await?;
+                let mut client = self.relay(peer).await?;
                 return relayed_reply(run(&admitted, client.swap_fence_lineage(relayed(&metadata, body)), RefusalEffect::MayHaveApplied).await);
             }
         };
@@ -84,7 +84,7 @@ impl DataService {
         let (call, _held) = match self.at_writer(&admitted, &body.database, body.writer_epoch).await? {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => {
-                let mut client = relay(peer).await?;
+                let mut client = self.relay(peer).await?;
                 return relayed_reply(run(&admitted, client.read_fences(relayed(&metadata, body)), RefusalEffect::NotApplied).await);
             }
         };

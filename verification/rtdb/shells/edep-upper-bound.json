@@ -15,7 +15,7 @@
         "rust/crates/fold-persisted/src/history/custody_edep/tests.rs"
       ],
       "require": {
-        "D5 scalar maximum has identity, is associative and is monotone": "fn\\s+optional_scalar_max_has_identity_and_is_associative_and_monotone\\(\\)"
+        "D5 scalar maximum has identity, is associative and is monotone": "fn\\s+optional_scalar_max_has_identity_and_is_associative_and_monotone\\(\\)\\s*\\{\\s*for a in \\[None, Some\\(0\\), Some\\(1\\), Some\\(u64::MAX\\)\\] \\{\\s*assert_eq!\\(a\\.max\\(None\\), a\\);\\s*assert_eq!\\(a\\.max\\(a\\), a\\);\\s*for b in \\[None, Some\\(0\\), Some\\(70\\)\\] \\{\\s*assert_eq!\\(a\\.max\\(b\\), b\\.max\\(a\\)\\);\\s*assert!\\(a <= a\\.max\\(b\\)\\);\\s*for c in \\[None, Some\\(0\\), Some\\(42\\)\\] \\{\\s*assert_eq!\\(a\\.max\\(b\\)\\.max\\(c\\), a\\.max\\(b\\.max\\(c\\)\\)\\);\\s*assert!\\(b > c \\|\\| a\\.max\\(b\\) <= a\\.max\\(c\\)\\);"
       }
     }
   ]

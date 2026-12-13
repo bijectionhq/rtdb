@@ -101,7 +101,7 @@ impl DataService {
         }
         let (database, attached, source, _hold) = match target {
             FamilyMemberTarget::Writer(WriterTarget::Peer(peer)) if !routed => {
-                let mut peer = relay(peer).await.map_err(|_| incomplete())?;
+                let mut peer = self.relay(peer).await.map_err(|_| incomplete())?;
                 let metadata = client.map(|(_, metadata)| metadata).unwrap_or_default();
                 let request = Request::from_parts(metadata, Default::default(), request);
                 let response = peer.descendant_binding_probe(request).await?;

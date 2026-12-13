@@ -14,7 +14,7 @@ use tonic::{
     codec::Streaming,
     codegen::{Body, Bytes, StdError, http::uri::PathAndQuery},
 };
-use crate::evidence::retired_wire::CheckedReplyCodec;
+use crate::evidence::{certificate::CutVerifier, retired_wire::CheckedReplyCodec};
 
 use rtdb_wire::admin::v1 as admin;
 
@@ -115,7 +115,7 @@ macro_rules! unary {
         $(#[$doc])*
         pub async fn $name(&mut self, request: impl IntoRequest<$request>) -> Result<Response<$reply>, Status> {
             self.ready().await?;
-            self.inner.unary(request.into_request(), PathAndQuery::from_static($path), CheckedReplyCodec::default()).await
+            self.inner.unary(request.into_request(), PathAndQuery::from_static($path), CheckedReplyCodec::new(self.cut_verifier)).await
         }
     };
 }
@@ -123,9 +123,16 @@ macro_rules! unary {
 macro_rules! client {
     ($(#[$doc:meta])* $client:ident) => {
         $(#[$doc])*
-        #[derive(Clone, Debug)]
+        #[derive(Clone)]
         pub struct $client<T> {
             inner: Grpc<T>,
+            cut_verifier: Option<&'static dyn CutVerifier>,
+        }
+
+        impl<T: std::fmt::Debug> std::fmt::Debug for $client<T> {
+            fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.debug_struct(stringify!($client)).field("inner", &self.inner).finish_non_exhaustive()
+            }
         }
 
         impl<T> $client<T>
@@ -136,7 +143,13 @@ macro_rules! client {
             <T::ResponseBody as Body>::Error: Into<StdError> + Send,
         {
             pub fn new(inner: T) -> Self {
-                Self { inner: Grpc::new(inner) }
+                Self { inner: Grpc::new(inner), cut_verifier: None }
+            }
+
+            /// Installs the extension used to admit critical placed dependency observations in replies.
+            pub fn with_cut_verifier(mut self, verifier: Option<&'static dyn CutVerifier>) -> Self {
+                self.cut_verifier = verifier;
+                self
             }
 
             /// Limits the size of a decoded reply message.
@@ -174,7 +187,7 @@ where
     /// One read: its pages at one admitted cut, through the terminal page, or one refusal.
     pub async fn read(&mut self, request: impl IntoRequest<data::ReadRequest>) -> Result<Response<Streaming<data::ReadReply>>, Status> {
         self.ready().await?;
-        self.inner.server_streaming(request.into_request(), PathAndQuery::from_static(data_paths::READ), CheckedReplyCodec::default()).await
+        self.inner.server_streaming(request.into_request(), PathAndQuery::from_static(data_paths::READ), CheckedReplyCodec::new(self.cut_verifier)).await
     }
 
     /// One submit session in request order. Each request may first emit advisory `Decided` progress.
@@ -185,7 +198,7 @@ where
         requests: impl IntoStreamingRequest<Message = data::SubmitRequest>,
     ) -> Result<Response<Streaming<data::SubmitReply>>, Status> {
         self.ready().await?;
-        self.inner.streaming(requests.into_streaming_request(), PathAndQuery::from_static(data_paths::SUBMIT), CheckedReplyCodec::default()).await
+        self.inner.streaming(requests.into_streaming_request(), PathAndQuery::from_static(data_paths::SUBMIT), CheckedReplyCodec::new(self.cut_verifier)).await
     }
 
     /// One typed change feed: its first command opens it, each later one registers, renews or unregisters one interest
@@ -196,7 +209,7 @@ where
         commands: impl IntoStreamingRequest<Message = data::ChangesCommand>,
     ) -> Result<Response<Streaming<data::ChangesReply>>, Status> {
         self.ready().await?;
-        self.inner.streaming(commands.into_streaming_request(), PathAndQuery::from_static(data_paths::CHANGES), CheckedReplyCodec::default()).await
+        self.inner.streaming(commands.into_streaming_request(), PathAndQuery::from_static(data_paths::CHANGES), CheckedReplyCodec::new(self.cut_verifier)).await
     }
 
     /// Drives one family Read from the private cell ingress connection.
@@ -205,7 +218,7 @@ where
         commands: impl IntoStreamingRequest<Message = data::FamilyScanCommand>,
     ) -> Result<Response<Streaming<data::FamilyScanStep>>, Status> {
         self.ready().await?;
-        self.inner.streaming(commands.into_streaming_request(), PathAndQuery::from_static(data_paths::FAMILY_SCAN), CheckedReplyCodec::default()).await
+        self.inner.streaming(commands.into_streaming_request(), PathAndQuery::from_static(data_paths::FAMILY_SCAN), CheckedReplyCodec::new(self.cut_verifier)).await
     }
 
     pub async fn subscribe_global_changes(
@@ -213,7 +226,7 @@ where
     ) -> Result<Response<Streaming<data::GlobalChangesPage>>, Status> {
         self.ready().await?;
         self.inner.server_streaming(request.into_request(), PathAndQuery::from_static(data_paths::SUBSCRIBE_GLOBAL_CHANGES),
-            CheckedReplyCodec::default()).await
+            CheckedReplyCodec::new(self.cut_verifier)).await
     }
 
     unary!(read_index, data_paths::READ_INDEX, data::ReadIndexRequest, data::ReadIndexReply);
@@ -253,7 +266,7 @@ where
         &mut self, request: impl IntoRequest<data::PublishRequest>,
     ) -> Result<Response<Streaming<data::PublicationReplyPage>>, Status> {
         self.ready().await?;
-        self.inner.server_streaming(request.into_request(), PathAndQuery::from_static(data_paths::PUBLISH_PAGES), CheckedReplyCodec::default()).await
+        self.inner.server_streaming(request.into_request(), PathAndQuery::from_static(data_paths::PUBLISH_PAGES), CheckedReplyCodec::new(self.cut_verifier)).await
     }
 
     unary!(abandon, data_paths::ABANDON, data::AbandonRequest, data::AbandonReply);
@@ -281,7 +294,7 @@ where
         requests: impl IntoStreamingRequest<Message = cell::WatchSessionRequest>,
     ) -> Result<Response<Streaming<cell::WatchSessionReply>>, Status> {
         self.ready().await?;
-        self.inner.streaming(requests.into_streaming_request(), PathAndQuery::from_static(cell_paths::WATCH_SESSION), CheckedReplyCodec::default()).await
+        self.inner.streaming(requests.into_streaming_request(), PathAndQuery::from_static(cell_paths::WATCH_SESSION), CheckedReplyCodec::new(self.cut_verifier)).await
     }
 
     unary!(heads, cell_paths::HEADS, cell::HeadsRequest, cell::HeadsReply);

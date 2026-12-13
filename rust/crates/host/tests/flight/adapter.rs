@@ -2403,7 +2403,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         assert_eq!(first.offset, 0);
         assert_eq!(commitment.manifest, manifest);
         rtdb_adapter_api::evidence::publication::check_request(&commitment, &publish).unwrap();
-        let reply = rtdb_adapter_api::evidence::publication::open(&commitment, first.payload).unwrap();
+        let reply = rtdb_adapter_api::evidence::publication::open(&commitment, first.payload, None).unwrap();
         assert!(matches!(reply.outcome, Some(submit_reply::Outcome::Applied(applied))
             if applied.cut.as_ref() == Some(&cuts[0])));
         assert!(pages.message().await.unwrap().is_none());

@@ -734,7 +734,7 @@ impl DataService {
         };
         match target {
             FamilyMemberTarget::Writer(WriterTarget::Peer(peer)) if !routed => {
-                let mut peer = relay(peer).await.map_err(|_| incomplete())?;
+                let mut peer = self.relay(peer).await.map_err(|_| incomplete())?;
                 let ceiling = request.ceiling;
                 let metadata = client.map(|(_, metadata)| metadata).unwrap_or_default();
                 let request = Request::from_parts(metadata, Default::default(), request);

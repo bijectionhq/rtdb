@@ -15075,6 +15075,16 @@
   {
    "names": [
     "error.code rtdb.error/edep-floor-unwitnessed",
+    "raw.birth.discriminator 3 (COVERED_BIRTH)",
+    "raw.domain \\xffrtdb.edep-cover.v1\\0",
+    "raw.domain rtdb.data.v1/edep-cover\\0",
+    "raw.domain rtdb.lifecycle/edep-cover/v1\\0",
+    "raw.domain rtdb.memory/edep-cover/v1\\0",
+    "raw.domain rtdb.read/edep-cover/v1\\0",
+    "raw.domain rtdb.read/edep-cover\\0",
+    "raw.proto.field Adopted#7 (giver_cover)",
+    "schema rtdb.fold.EdepCoverRegister proto:8425e6f0edbd2d6d994a87172fb9f0a8c0e15b6d62d134284fc4d65da3971940",
+    "schema rtdb.fold.EdepCoverStamp proto:8425e6f0edbd2d6d994a87172fb9f0a8c0e15b6d62d134284fc4d65da3971940",
     "serde.variant IncorrectKind::edep-floor-unwitnessed"
    ],
    "reason": "D5 retires the R123 custody coverage floor and replaces structured custody dependencies with optional scalar observations"

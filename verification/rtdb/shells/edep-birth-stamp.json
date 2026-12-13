@@ -5,7 +5,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "R123 a fork or a successor joins the client cover at the new stream's first version": "(?s)let\\s+first\\s+=\\s+state\\.stream\\.version\\(first_lsn\\)\\?;.*?head\\.with_edep_at\\(first,\\s+fork\\.custody_edep\\)"
+        "R123 a fork or a successor joins the client cover at the new stream's first version": "let\\s+first\\s*=\\s*state\\.stream\\.version\\(first_lsn\\)\\?;\\s*state\\.transactions\\.fold_control\\(\\|head\\|\\s*head\\.with_edep_at\\(first,\\s*fork\\.custody_edep\\)\\)\\?;"
       }
     },
     {
@@ -13,7 +13,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "R123 a created database joins the optional cover at genesis": "(?s)head\\.meta\\s+=\\s+Arc::new\\(meta\\.with_edep_at\\(Version\\(1\\),\\s+\\*custody_edep\\)\\?\\);"
+        "R123 a created database joins the optional cover at genesis": "head\\.meta\\s*=\\s*Arc::new\\(meta\\.with_edep_at\\(Version\\(1\\),\\s*\\*custody_edep\\)\\?\\);"
       }
     },
     {
@@ -37,7 +37,7 @@
         "rust/crates/fold-persisted/src/durable_roots.rs"
       ],
       "require": {
-        "PO-1 the client-cover birth envelope is omitted when unenrolled": "(?s)let\\s+Some\\(dependency\\)\\s+=\\s+dependency\\s+else\\s+\\{\\s+return\\s+Ok\\(bytes\\)\\s+\\};"
+        "PO-1 the client-cover birth envelope is omitted when unenrolled": "let\\s+Some\\(dependency\\)\\s*=\\s*dependency\\s+else\\s*\\{\\s*return\\s+Ok\\(bytes\\)\\s*\\};"
       }
     }
   ]

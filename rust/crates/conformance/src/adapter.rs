@@ -8,7 +8,6 @@ use std::{
 };
 
 use bytes::Bytes;
-use prost::Message as _;
 use rtdb_adapter_api::{
     CellClient, DataClient,
     cell::v1 as cell,
@@ -492,8 +491,9 @@ fn refused_read(reason: Reason, query: &Query, at: Option<u64>) -> Result<Read> 
 }
 
 fn status_reason(status: &Status) -> Result<Reason> {
-    let details = wire::Refusal::decode(status.details()).map_err(|_| status.clone())?;
-    details.reason.ok_or_else(|| status.clone().into())
+    rtdb_adapter_api::status::decode_refusal(status, None)?
+        .and_then(|details| details.reason)
+        .ok_or_else(|| status.clone().into())
 }
 
 pub fn now() -> Timestamp {

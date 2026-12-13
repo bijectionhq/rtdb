@@ -474,6 +474,6 @@ mod tests {
             assembled.extend_from_slice(&page.payload);
         }
         assert!(assembled.len() > PAGE_BYTES);
-        assert_eq!(open(&commitment, assembled.into()).unwrap(), reply);
+        assert_eq!(open(&commitment, assembled.into(), None).unwrap(), reply);
     }
 }

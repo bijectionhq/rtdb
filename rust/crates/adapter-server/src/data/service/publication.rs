@@ -29,7 +29,7 @@ impl DataService {
                 Ok(Response::new(reply))
             }
             Placed::Peer(stream) => {
-                let client = relay(stream).await?;
+                let client = self.relay(stream).await?;
                 relayed_reply(run(&admitted, peer(client, relayed(&metadata, body)), effect).await)
             }
         }
@@ -73,7 +73,7 @@ impl DataService {
                     })
                 }
                 Placed::Peer(stream) => {
-                    let mut client = relay(stream).await?;
+                    let mut client = self.relay(stream).await?;
                     let response = relayed_reply(run(&admitted, client.publish_pages(relayed(&metadata, body)), effect).await)?;
                     let mut pages = response.into_inner();
                     Box::pin(async_stream::try_stream! {

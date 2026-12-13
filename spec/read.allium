@@ -1262,6 +1262,9 @@ entity OnDemandMark {
 -- D5 evidence carries the maximum admitted custody-sequencer version, including observed zero.
 -- No examined input gives no observation.
 -- The critical placed arm is admitted by the installed extension.
+-- Clients refuse an unsupported critical placed dependency before exposing a witness invalidation, place census, family member page, owner counter page or refusal to the caller.
+-- This includes refusal details carried by gRPC status and each examined registry owner within a refusal.
+-- Registry-owner observations require the critical placed arm.
 -- The evidence arm agrees with the cut opening, including on an aligned owner of a placed database.
 -- A relay with a placed contribution returns placed evidence for its combined observation.
 -- Refusals include each examined registry owner and the observation accumulated before refusal.

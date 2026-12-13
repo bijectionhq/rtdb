@@ -15073,11 +15073,11 @@ class ShellTests(unittest.TestCase):
             ("a tail holding a transaction at or below the head is refused before anything is applied",
              "frame.version <= applied && holds_transaction(&frame.sections)", "false"),
             ("Adopted is appended once per Place",
-             "        if self.adopted(place) {\n            return Ok(None);\n        }\n        let giver_edep = merge.map(MergeRoot::final_cover).transpose()?.flatten();",
-             "        let giver_edep = merge.map(MergeRoot::final_cover).transpose()?.flatten();"),
+             "        if self.adopted(place) {\n            return Ok(None);\n        }\n        let giver_edep = merge.and_then(MergeRoot::final_edep);",
+             "        let giver_edep = merge.and_then(MergeRoot::final_edep);"),
             ("Adopted is appended once per Place",
-             "        if self.adopted(place) {\n            return Ok(None);\n        }\n        let giver_edep = merge.map(MergeRoot::final_cover).transpose()?.flatten();",
-             "        let giver_edep = merge.map(MergeRoot::final_cover).transpose()?.flatten();"),
+             "        if self.adopted(place) {\n            return Ok(None);\n        }\n        let giver_edep = merge.and_then(MergeRoot::final_edep);",
+             "        if self.adopted(place) && merge.is_some() {\n            return Ok(None);\n        }\n        let giver_edep = merge.and_then(MergeRoot::final_edep);"),
             ("a shard ends only once it owns no place", " || !giver.places().is_empty()", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
@@ -17494,7 +17494,13 @@ class ShellTests(unittest.TestCase):
             ("snap", "self.port.adopt_slots(&moved, slots.clone(), lanes.clone()).await?;", "self.port.adopt_slots(&moved, Default::default(), lanes.clone()).await?;"),
             ("note_writer", "        self.adopted.insert(place);\n        self.progress.note_adopted(place);\n", "        self.adopted.insert(place);\n"),
             ("note_writer", "        self.adopted.insert(place);\n        self.progress.note_adopted(place);\n", "        self.progress.note_adopted(place);\n"),
-            ("note_replay", "                self.fold_merge_cover(frame.version, giver_edep.as_ref())?;\n                self.note_adopted(Version(*place));\n                if *from != self.shard", "                self.fold_merge_cover(frame.version, giver_edep.as_ref())?;\n                self.adopted.insert(Version(*place));\n                if *from != self.shard"),
+            ("note_replay", "                self.fold_merge_edep(frame.version, *giver_edep)?;\n                self.note_adopted(Version(*place));\n                if *from != self.shard", "                self.fold_merge_edep(frame.version, *giver_edep)?;\n                self.adopted.insert(Version(*place));\n                if *from != self.shard"),
+            ("note_frames",
+             "self.apply_global(&global).await?;\n            }\n            if let Record::Shard(ShardRecord::Adopted { place, root, giver_edep, .. }) = &frame.record {\n                self.fold_merge_edep(frame.version, *giver_edep)?;",
+             "self.apply_global(&global).await?;\n            }\n            if let Record::Shard(ShardRecord::Adopted { place, root, giver_edep, .. }) = &frame.record {\n                self.fold_merge_edep(frame.version, None)?;"),
+            ("note_frames",
+             "for frame in reopened.landed {\n            if let Record::Shard(ShardRecord::Adopted { place, root, giver_edep, .. }) = &frame.record {\n                self.fold_merge_edep(frame.version, *giver_edep)?;",
+             "for frame in reopened.landed {\n            if let Record::Shard(ShardRecord::Adopted { place, root, giver_edep, .. }) = &frame.record {\n                self.fold_merge_edep(frame.version, None)?;"),
             ("remote", "progress.note_rooted(read.adoption.rooted);", ""),
             ("remote", "progress.note_adopted(*place);", ""),
             ("seated", "&& writer.note_listed_root(root, since)", "&& root.frontier > since"),
@@ -28629,7 +28635,9 @@ class ShellTests(unittest.TestCase):
             ('PO-1 unenrolled owner checkpoints omit the register',
              'if !self.custody_edep.is_empty() {', ('if true {',)),
             ('RG-merge replay joins the same saved cover at Adopted after the copied rows',
-             'self.fold_adopted(Version(*place), *from, root.is_some(), tail).await?;\n                    self.transactions.fold_control(|head| head.with_merge_custody_edep(frame_version, *giver_edep))?;', ('self.fold_adopted(Version(*place), *from, root.is_some(), tail).await?;',)),
+             'self.fold_adopted(Version(*place), *from, root.is_some(), tail).await?;\n                    self.transactions.fold_control(|head| head.with_merge_custody_edep(frame_version, *giver_edep))?;',
+             ('self.fold_adopted(Version(*place), *from, root.is_some(), tail).await?;',
+              'self.fold_adopted(Version(*place), *from, root.is_some(), tail).await?;\n                    let frame_version = Version(1);\n                    self.transactions.fold_control(|head| head.with_merge_custody_edep(frame_version, *giver_edep))?;')),
             ("CO-CARRY a split checkpoints the giver's cut at Place before adoption",
              'let cover = receiver.carry_split_custody_edep(giver_head, handoff.place)?;', ('let cover = false;',)),
         ):
@@ -28762,11 +28770,24 @@ class ShellTests(unittest.TestCase):
              "drain(..through - 1);", "drain(..through);"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
+        for assertion in (
+            "assert_eq!(a.max(None), a);",
+            "assert_eq!(a.max(a), a);",
+            "assert_eq!(a.max(b), b.max(a));",
+            "assert!(a <= a.max(b));",
+            "assert_eq!(a.max(b).max(c), a.max(b.max(c)));",
+            "assert!(b > c || a.max(b) <= a.max(c));",
+        ):
+            self.check_rejected_replacements(
+                "edep-upper-bound", "D5 scalar maximum has identity, is associative and is monotone", assertion, ("",))
 
     def test_r123_lifecycle_cover_mutants(self):
         for law, original, mutants in (
             ("R123 a fork or a successor joins the client cover at the new stream's first version",
-             'let first = state.stream.version(first_lsn)?;\n                state.transactions.fold_control(|head| head.with_edep_at(first, fork.custody_edep))?;', ('let first = state.stream.version(first_lsn)?;', 'state.transactions.fold_control(|head| head.with_edep_at(Version(1), fork.custody_edep))?;')),
+             'let first = state.stream.version(first_lsn)?;\n                state.transactions.fold_control(|head| head.with_edep_at(first, fork.custody_edep))?;',
+             ('let first = state.stream.version(first_lsn)?;',
+              'state.transactions.fold_control(|head| head.with_edep_at(Version(1), fork.custody_edep))?;',
+              'let first = state.stream.version(first_lsn)?;\n                let first = Version(1);\n                state.transactions.fold_control(|head| head.with_edep_at(first, fork.custody_edep))?;')),
             ('R123 a created database joins the optional cover at genesis',
              'head.meta = Arc::new(meta.with_edep_at(Version(1), *custody_edep)?);', ('head.meta = Arc::new(meta);',)),
             ('R123 a composed birth selects every source at the certified cut',

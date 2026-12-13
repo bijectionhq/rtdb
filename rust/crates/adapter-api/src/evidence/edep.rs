@@ -4,7 +4,7 @@ use rtdb_history::evidence::{EvidenceTag, PlacedEvidence};
 use rtdb_value::error::{Anomaly, Result};
 
 use super::certificate::{CERTIFICATE_INVALID, CutVerifier, require};
-use crate::data::v1::{CutCertificate, EdepEvidence, PlacedEdepEvidence, cut_certificate, edep_evidence};
+use crate::data::v1::{self as wire, CutCertificate, EdepEvidence, PlacedEdepEvidence, cut_certificate, edep_evidence};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Opening {
@@ -53,6 +53,42 @@ pub fn admit(
     }
     Ok(Some((actual, version)))
 }
+
+impl wire::Refusal {
+    /// Admits the refusal's dependency evidence and all examined registry owners before use.
+    pub fn admitted_edep(&self, verifier: Option<&'static dyn CutVerifier>) -> Result<Option<(Opening, u64)>> {
+        let observation = admit(self.edep_evidence.as_ref(), None, verifier)?;
+        for owner in &self.registry_owners {
+            owner.admitted_edep(verifier)?;
+        }
+        Ok(observation)
+    }
+}
+
+impl wire::refusal::RegistryOwnerEvidence {
+    /// Admits the observation of a placed registry owner.
+    pub fn admitted_edep(&self, verifier: Option<&'static dyn CutVerifier>) -> Result<Option<(Opening, u64)>> {
+        admit(self.edep_evidence.as_ref(), Some(Opening::CriticalPlaced), verifier)
+    }
+}
+
+macro_rules! admit_coordinate_evidence {
+    ($($carrier:ty),+ $(,)?) => {$(
+        impl $carrier {
+            /// Admits the dependency at the reported coordinate, whose opening is carried by the observation.
+            pub fn admitted_edep(&self, verifier: Option<&'static dyn CutVerifier>) -> Result<Option<(Opening, u64)>> {
+                admit(self.edep_evidence.as_ref(), None, verifier)
+            }
+        }
+    )+};
+}
+
+admit_coordinate_evidence!(
+    wire::WitnessInvalidated,
+    wire::PlaceCensusReply,
+    wire::FamilyMemberPageReply,
+    wire::OwnerCounterPage,
+);
 
 /// Renders the version observed by the cut's authenticated runtime.
 pub fn encode(

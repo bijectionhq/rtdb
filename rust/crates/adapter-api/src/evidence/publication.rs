@@ -8,6 +8,7 @@ use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
 use rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result};
 use sha2::{Digest as _, Sha256};
 
+use super::certificate::CutVerifier;
 use crate::data::v1 as proto;
 
 pub const PAGE_BYTES: usize = 256 << 10;
@@ -89,7 +90,9 @@ pub fn verify(commitment: &proto::PublicationReplyCommitment, slot: &PoolSignerS
 }
 
 /// Opens the concatenated page payloads. A caller authenticating a remote reply also verifies its seal and exact request.
-pub fn open(commitment: &proto::PublicationReplyCommitment, bytes: Bytes) -> Result<proto::SubmitReply> {
+pub fn open(
+    commitment: &proto::PublicationReplyCommitment, bytes: Bytes, verifier: Option<&'static dyn CutVerifier>,
+) -> Result<proto::SubmitReply> {
     commitment_digest(commitment)?;
     let digest: [u8; 32] = Sha256::digest(&bytes).into();
     if commitment.length != bytes.len() as u64 || commitment.reply_sha256.as_ref() != digest.as_slice() {
@@ -97,6 +100,9 @@ pub fn open(commitment: &proto::PublicationReplyCommitment, bytes: Bytes) -> Res
     }
     let reply = proto::SubmitReply::decode(bytes).map_err(|_| invalid())?;
     if reply.database_id != commitment.database_id || reply.outcome.is_none() { return Err(invalid()); }
+    if let Some(proto::submit_reply::Outcome::Refusal(refusal)) = &reply.outcome {
+        refusal.admitted_edep(verifier)?;
+    }
     Ok(reply)
 }
 
@@ -122,8 +128,8 @@ mod tests {
         seal(&mut commitment, "cell", "pool", &signer).unwrap();
         assert_eq!(verify(&commitment, &signer.slot()).unwrap().pool, "pool");
         check_request(&commitment, &request).unwrap();
-        assert_eq!(open(&commitment, bytes.clone()).unwrap(), reply);
-        assert!(open(&commitment, bytes.slice(1..)).is_err());
+        assert_eq!(open(&commitment, bytes.clone(), None).unwrap(), reply);
+        assert!(open(&commitment, bytes.slice(1..), None).is_err());
         let changed = proto::PublishRequest { terminal: Some(proto::PublicationPart::default()), ..request };
         assert!(check_request(&commitment, &changed).is_err());
         let wrong_request = proto::PublicationReplyCommitment {

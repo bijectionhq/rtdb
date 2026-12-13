@@ -45,7 +45,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "RG-merge replay joins the same saved cover at Adopted after the copied rows": "(?s)self\\.fold_adopted\\(Version\\(\\*place\\),\\s+\\*from,\\s+root\\.is_some\\(\\),\\s+tail\\)\\.await\\?;.*?head\\.with_merge_custody_edep\\(frame_version,\\s+\\*giver_edep\\)"
+        "RG-merge replay joins the same saved cover at Adopted after the copied rows": "self\\.fold_adopted\\(Version\\(\\*place\\),\\s*\\*from,\\s*root\\.is_some\\(\\),\\s*tail\\)\\.await\\?;\\s*self\\.transactions\\.fold_control\\(\\|head\\|\\s*head\\.with_merge_custody_edep\\(frame_version,\\s*\\*giver_edep\\)\\)\\?;"
       }
     },
     {

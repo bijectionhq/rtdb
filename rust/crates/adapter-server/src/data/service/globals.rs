@@ -26,7 +26,7 @@ impl DataService {
         let (call, _held) = match self.at_writer(&admitted, &body.database, body.writer_epoch).await? {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => {
-                let mut client = relay(peer).await?;
+                let mut client = self.relay(peer).await?;
                 return relayed_reply(run(&admitted, client.read_global_generations(relayed(&metadata, body)), RefusalEffect::NotApplied).await);
             }
         };
@@ -117,7 +117,7 @@ impl DataService {
         let (call, held) = match self.at_writer(&admitted, &body.database, body.writer_epoch).await? {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => {
-                let mut client = relay(peer).await?;
+                let mut client = self.relay(peer).await?;
                 let peer = run(&admitted, client.subscribe_global_changes(relayed(&metadata, body)), RefusalEffect::NotApplied).await?
                     .map_err(|status| status_from_external(status, RefusalEffect::NotApplied))?.into_inner();
                 let stream = futures::stream::try_unfold((admitted, peer, charge), |(admitted, mut peer, charge)| async move {

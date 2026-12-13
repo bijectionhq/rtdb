@@ -1,11 +1,35 @@
 //! Status details shared by the adapter codec and request admission.
 
 use prost::Message;
+use rtdb_value::error::{Anomaly, Kind};
 use tonic::{Code, Status};
 
-use crate::data::v1::{Empty, Refusal, RefusalEffect, refusal::Reason};
+use crate::data::v1::{Empty, Refusal, RefusalEffect, refusal::{self, Reason}};
+use crate::evidence::{certificate::CutVerifier, retired_wire};
 
 pub fn invalid_request_status(message: impl Into<String>) -> Status {
     let refusal = Refusal::new(Reason::InvalidRequest(Empty {}), RefusalEffect::NotApplied);
     Status::with_details(Code::InvalidArgument, message, refusal.encode_to_vec().into())
+}
+
+/// Decodes and admits a status's refusal details before exposing them to a client.
+pub fn decode_refusal(status: &Status, verifier: Option<&'static dyn CutVerifier>) -> Result<Option<Refusal>, Status> {
+    if status.details().is_empty() {
+        return Ok(None);
+    }
+    let refusal = retired_wire::decode_refusal(status.details())?;
+    refusal.admitted_edep(verifier).map_err(edep_refusal)?;
+    Ok((refusal.reason.is_some() && refusal.effect() != refusal::Effect::Unspecified).then_some(refusal))
+}
+
+pub(crate) fn edep_refusal(error: Anomaly) -> Status {
+    let reason = match &error.kind {
+        Kind::Unsupported(_) => Reason::Unsupported(refusal::Unsupported { feature: error.code.name.to_owned() }),
+        _ => Reason::InvalidRequest(Empty {}),
+    };
+    let status = rtdb_wire::grpc::anomaly(error);
+    let refusal = Refusal::new(reason, RefusalEffect::MayHaveApplied);
+    Status::with_details_and_metadata(
+        status.code(), status.message(), refusal.encode_to_vec().into(), status.metadata().clone(),
+    )
 }

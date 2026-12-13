@@ -32,19 +32,13 @@ fn unavailable() -> Status {
 }
 
 fn negotiated(status: Status) -> Status {
-    if status.code() == tonic::Code::Unimplemented {
+    if status.code() == tonic::Code::Unimplemented && status.details().is_empty() {
         return unsupported_status(
             FAMILY_RELAY_FEATURE,
             "The pool does not serve the family member relay",
         );
     }
     status
-}
-
-fn data_client(channel: Channel) -> DataClient<Channel> {
-    DataClient::new(channel)
-        .max_decoding_message_size(MAX_MESSAGE_BYTES)
-        .max_encoding_message_size(MAX_MESSAGE_BYTES)
 }
 
 fn answer_deadline(metadata: &MetadataMap) -> Option<u64> {
@@ -57,6 +51,13 @@ fn answer_deadline(metadata: &MetadataMap) -> Option<u64> {
 }
 
 impl RoutedIngress {
+    fn data_client(&self, channel: Channel) -> DataClient<Channel> {
+        DataClient::new(channel)
+            .with_cut_verifier(self.cut_verifier)
+            .max_decoding_message_size(MAX_MESSAGE_BYTES)
+            .max_encoding_message_size(MAX_MESSAGE_BYTES)
+    }
+
     pub(super) fn forward_family(
         self: Arc<Self>,
         request: http::Request<Body>,
@@ -71,7 +72,7 @@ impl RoutedIngress {
         Box::pin(serve_forwarded_read(request, move |request: Request<proto::ReadRequest>| -> BoxFuture<'static, Result<Response<Replies>, Status>> {
             Box::pin(async move {
                 let channel = Arc::clone(&self).channel(home.clone(), Arc::clone(&hint), false).await?;
-                let mut root = data_client(channel);
+                let mut root = self.data_client(channel);
                 if !request
                     .get_ref()
                     .queries
@@ -172,7 +173,7 @@ impl RoutedIngress {
                                     call.get_ref().routed.as_ref(),
                                 )?;
                                 let channel = Arc::clone(&self).channel(target, hint, false).await?;
-                                let mut peer = data_client(channel);
+                                let mut peer = self.data_client(channel);
                                 require_family_relay(&mut peer, call.metadata()).await?;
                                 let reply = peer.family_member_page(call).await.map_err(negotiated)?;
                                 self.forward_member_answer(reply, &fence, report_deadline)
@@ -191,7 +192,7 @@ impl RoutedIngress {
                                     call.get_ref().routed.as_ref(),
                                 )?;
                                 let channel = Arc::clone(&self).channel(target, hint, false).await?;
-                                let mut peer = data_client(channel);
+                                let mut peer = self.data_client(channel);
                                 require_family_relay(&mut peer, call.metadata()).await?;
                                 let reply = peer
                                     .descendant_binding_probe(call)
@@ -270,7 +271,7 @@ impl RoutedIngress {
             body,
         );
         let channel = Arc::clone(&self).channel(target, hint, false).await?;
-        let mut peer = data_client(channel);
+        let mut peer = self.data_client(channel);
         require_family_relay(&mut peer, call.metadata()).await?;
         let response = peer.family_member_page(call).await.map_err(negotiated)?;
         let deadline = answer_deadline(response.metadata()).ok_or_else(unavailable)?;
