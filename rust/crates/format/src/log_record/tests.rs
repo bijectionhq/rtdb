@@ -82,7 +82,7 @@ fn the_base_operation_preserves_the_whole_opaque_field() {
         let extension = Record::try_decode(&bytes).unwrap();
         assert_eq!(extension, Record::Extension { tag, bytes: bytes.clone() });
         assert_eq!(Schema::encode(&extension).unwrap(), bytes);
-        assert_eq!(AlignedRecordFacts.open(&extension).unwrap_err().code, crate::errors::RECORD_EXTENSION_UNSUPPORTED);
+        assert_eq!(AlignedRecordFacts.project_extension(&extension).unwrap_err().code, crate::errors::RECORD_EXTENSION_UNSUPPORTED);
     }
 }
 
