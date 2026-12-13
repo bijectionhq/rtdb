@@ -1,10 +1,13 @@
 = PostgreSQL value codecs
 
-Encodes and decodes PostgreSQL values for the server and source.
+Encodes and decodes PostgreSQL values for RTDB's SQL frontend, query catalog and Transit codec.
 Its layer is `Foundation`.
 
 `rtdb-pg-codec` owns the `PgType` catalog and OID helpers and supplies exact, checked native PostgreSQL text and binary conversions (`CellEncoder`, `decode`, `encode`, `read_text`).
-The frontend and PostgreSQL CDC source share the text decoder.
+The PostgreSQL frontend uses it for Bind arguments and result values, and the query catalog uses its PostgreSQL type descriptors.
+The Transit codec shares its text conversions and the SQL expression engine shares its array parser.
+Bijection Sources declares PostgreSQL CDC and Bijection's PostgreSQL gateway owns logical replication.
+See https://github.com/bijectionhq/bijection/blob/main/llm-wiki/wiki/connectors/postgres-cdc.md[Bijection's SQL change-data connectors].
 
 == Ownership
 
@@ -50,7 +53,8 @@ Several pinned encoders differ from PostgreSQL's usual binary representations.
 Interval and timestamp-range output remain textual in both formats, and OID/regclass/regproc output remains unsigned decimal ASCII in both formats.
 Duration has no binary writer, JSONB has no writer, and integer binary arrays reject null elements.
 The text-array binary writer can emit null elements, while the pinned array reader rejects them.
-Known types without a pinned reader fail explicitly; unknown CDC OIDs remain strings.
+Known types without a pinned reader fail explicitly.
+The low-level text reader returns UTF-8 for unrecognized OIDs.
 
 `tests/wire_values.rs` records numeric bytes, temporal rounding, the textual binary writers, array null handling, JSONB versioning, exact JSON digits, float exponent boundaries, malformed inputs, and reservation lifetimes.
 The cases map to `PgType.kt`, `NumericBin.kt`, `xtdb.pgwire-test`, and `PostgresSourceTypesPropertyTest`.
