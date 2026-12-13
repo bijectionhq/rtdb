@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/proto/rtdb.shard.v1.proto"
+        "rust/proto/rtdb.shard.placed.proto"
       ],
       "require": {
         "GrantAsk reserves both the old name and tag 13": "message GrantAsk \\{[^}]*?\\breserved 13;\\s*reserved \"adopt_place\";"

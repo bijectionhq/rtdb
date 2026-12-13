@@ -16,7 +16,7 @@ mod operator;
 mod seat_requests;
 #[path = "shard_front.rs"]
 mod shard_front;
-use shard_front::{AgentWake, FollowerPorts, IdleOwnerFront, PeerHome, ShardFront};
+use shard_front::{AgentWake, FollowerPorts, PeerHome, ShardFront};
 
 const DIAL_WITHIN: Duration = Duration::from_secs(10);
 
@@ -99,8 +99,6 @@ struct PlacedNode {
 }
 
 impl NodeExtension for PlacedNode {
-    fn idle_beacon(&self) -> Arc<dyn IdleBeacon> { self.home.clone() }
-
     fn prepare_listener(&mut self) {
         self.front = match self.mode {
             Options::Local => None,
@@ -179,13 +177,10 @@ impl NodeExtension for PlacedNode {
         } else {
             None
         };
-        let ports: Arc<dyn ShardPorts> = match self.front {
-            Some(front) => front,
-            None => Arc::new(IdleOwnerFront(AgentWake(Arc::downgrade(agent)))),
-        };
-        let protocols = placed_protocols(
-            Arc::clone(agent), pool.registers.control_records(), Arc::clone(pool.effects.wall()), ports, requests.as_ref(),
+        let front = self.front.map(|front| front as Arc<dyn ShardPorts>);
+        let (placed, protocols) = placed_protocols(
+            Arc::clone(agent), pool.registers.control_records(), Arc::clone(pool.effects.wall()), front, requests.as_ref(),
         );
-        Ok(PeerServices { protocols, requests })
+        Ok(PeerServices { placed: Some(placed), protocols, requests })
     }
 }

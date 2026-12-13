@@ -606,7 +606,7 @@ async fn remote_idle_beacon_requires_an_eligible_checked_archive_and_an_advanced
     let passive = access.open_owner_archive(&reader(), "pool", database).await.unwrap();
     assert!(!access.advance_idle_owner_time("pool", &passive, at, through).await.unwrap());
 
-    for (response, advanced) in [(at, false), (through, true)] {
+    for (response, advanced) in [(Version(0), false), (at, false), (through, true)] {
         let beacon = Arc::new(Beacon { response, requests: Mutex::default() });
         let reader = reader().with_idle_beacon(beacon.clone());
         let archive = access.open_owner_archive(&reader, "pool", database).await.unwrap();

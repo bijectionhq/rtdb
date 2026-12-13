@@ -158,7 +158,7 @@
         "rust/crates/shard/src/multi/port.rs",
         "rust/crates/shard/src/multi/remote/peers.rs",
         "rust/crates/shard-api/src/*.rs",
-        "rust/proto/rtdb.shard.v1.proto"
+        "rust/proto/rtdb.shard.placed.proto"
       ],
       "forbid": {
         "the shard port carries no visibility: a caller's visibility never crosses a machine on a shard call, so a remote shard cannot widen it (SHARD-v2 \u00a74)": "DecisionVisibility|ReaderScope|[Vv]isibility"

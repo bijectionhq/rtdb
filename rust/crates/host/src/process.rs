@@ -42,7 +42,9 @@ use rtdb_cell::routing::CellRouter;
 use rtdb_cell::membership::{Membership, MembershipClient};
 use rtdb_edge::front::{FlightIngress, Front, PgwireIngress};
 use rtdb_edge::ingress::{Ingress, Splice};
-use rtdb_cell::peer::advertised;
+use rtdb_cell::head_access::{RemoteIdleBeacon, SealedChangesReader};
+use rtdb_cell::peer::{Dialer, advertised, idle_owner::IdleOwnerProtocol};
+use rtdb_cell::pool_reads::HomeRoute;
 use rtdb_cell::peer::node::{AdapterIngress, NodeHandler};
 use rtdb_net::{NetAddress, NetStream, Network};
 use rtdb_cell::zone_peers;
@@ -703,11 +705,13 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         settings.heads.attach_footprint_inventory(rtdb_cell::head_access::FootprintInventory::new(opener.clone()));
         settings.heads.attach_fork_filter_reader(rtdb_cell::head_access::ForkFilterReader::new(pool.clone(), opener.clone()));
         let databases = rtdb_cell::databases::writer_databases(opener, collection, jobs, Arc::clone(&membership));
-        let mut reader = rtdb_cell::head_access::SealedChangesReader::new(pool.clone(), databases.opener().clone());
+        let route = Arc::new(HomeRoute::new(pool.clone(), own_log.clone(), settings.registers.control_records(), Arc::clone(effects.wall())));
+        let dial = Dialer::new(settings.network.clone(), settings.identity.clone(), Duration::from_secs(10), Arc::clone(effects.wall()))?;
+        let beacon = Arc::new(RemoteIdleBeacon::new(route, dial));
         if let Some(extension) = &mut extension {
             extension.attach_readers(&settings.heads, databases.opener(), pool_runtime);
-            reader = reader.with_idle_beacon(extension.idle_beacon());
         }
+        let reader = SealedChangesReader::new(pool.clone(), databases.opener().clone()).with_idle_beacon(beacon);
         settings.heads.attach_sealed_changes_reader(reader);
         Ok::<_, Anomaly>((databases, roots, rotations, demand_registration))
     }.await;
@@ -818,10 +822,11 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     driver.spawn(rtdb_edge::front::serve(client, front, effects.monotonic().clone(), cancellation.clone()));
     let heads = Arc::clone(&settings.heads);
     let roots_rotated = Arc::new(move |version| heads.roots_rotated(version));
-    let peers = match extension {
+    let mut peers = match extension {
         Some(extension) => extension.launch(&mut driver, pool_runtime, &agent, buffers, &settings.memory)?,
         None => database_runtime::PeerServices::default(),
     };
+    peers.protocols.push(Arc::new(IdleOwnerProtocol::new(Arc::clone(&agent), peers.placed)));
     let handler = Arc::new(NodeHandler {
         node: agent.clone(), records: registers.control_records(), wall: Arc::clone(effects.wall()),
         extension_protocols: peers.protocols, seated_requests: peers.requests,

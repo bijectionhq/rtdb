@@ -1,6 +1,6 @@
 //! The gRPC paths of `rtdb.shard.v1.ShardPort`.
 
-pub const SERVICE: &str = "rtdb.shard.v1.ShardPort";
+pub use rtdb_wire::idle_owner::{SERVICE, IDLE_OWNER_TIME_PATH as MARK};
 pub const GRANT: &str = "/rtdb.shard.v1.ShardPort/Grant";
 pub const GRANT_BATCH: &str = "/rtdb.shard.v1.ShardPort/GrantBatch";
 pub const SUBMIT_BATCH: &str = "/rtdb.shard.v1.ShardPort/SubmitBatch";
@@ -13,7 +13,6 @@ pub const XACT_END: &str = "/rtdb.shard.v1.ShardPort/XactEnd";
 pub const FORWARDED: &str = "/rtdb.shard.v1.ShardPort/Forwarded";
 pub const STREAM_ROUND: &str = "/rtdb.shard.v1.ShardPort/StreamRound";
 pub const COMPLETENESS: &str = "/rtdb.shard.v1.ShardPort/Completeness";
-pub const MARK: &str = "/rtdb.shard.v1.ShardPort/Mark";
 pub const REGISTER: &str = "/rtdb.shard.v1.ShardPort/Register";
 pub const ATTACH: &str = "/rtdb.shard.v1.ShardPort/Attach";
 pub const HOME_EPOCH: &str = "/rtdb.shard.v1.ShardPort/HomeEpoch";

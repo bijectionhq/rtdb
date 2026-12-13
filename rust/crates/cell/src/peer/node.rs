@@ -46,6 +46,8 @@ impl AdapterSession {
 /// listener of its own: the connection is one of the node's peer front.
 #[async_trait::async_trait]
 pub trait ShardPorts: Send + Sync {
+    fn has_endpoint(&self, db_id: DatabaseId) -> bool;
+
     /// Admits `peer` for `db_id`'s home as the shard `shard` names (`None` for a follower), or refuses it.
     async fn admit(&self, peer: &Certified, db_id: DatabaseId, shard: Option<u32>) -> Result<Box<dyn ShardSession>>;
 }
@@ -56,48 +58,25 @@ pub trait ShardSession: Send {
     async fn serve(self: Box<Self>, stream: NetStream);
 }
 
-/// Registers a shard stream on the common TLS listener.
-pub struct ShardProtocol(Arc<dyn ShardPorts>);
-
-impl ShardProtocol {
-    pub fn new(ports: Arc<dyn ShardPorts>) -> Self { Self(ports) }
-}
-
-#[async_trait::async_trait]
-impl peer::ExtensionProtocol for ShardProtocol {
-    fn alpn(&self) -> &'static str { peer::SHARD_ALPN }
-
-    async fn serve(&self, own: &PoolAddress, peer: &Certified, mut stream: NetStream, monotonic: &dyn Monotonic) -> Result<()> {
-        let open: peer::ShardOpen = peer::read_open(&mut stream, self.alpn(), monotonic).await?;
-        let admitted = if peer::admits_shard(own, peer, open.shard) {
-            self.0.admit(peer, open.db_id, open.shard).await
-        } else {
-            Err(peer::open_forbidden())
-        };
-        let session = peer::answer_open(&mut stream, self.alpn(), admitted).await?;
-        session.serve(stream).await;
-        Ok(())
-    }
-}
-
 struct ShardMembership {
     node: Arc<crate::agent::Agent>,
     records: crate::records::ControlRecords,
     wall: Arc<dyn rtdb_effects::WallClock>,
 }
 
-struct MemberShardPorts {
+/// The placed admission and front that share the idle-owner listener during the cutover.
+pub struct PlacedPorts {
     access: Arc<ShardMembership>,
-    ports: Arc<dyn ShardPorts>,
+    front: Option<Arc<dyn ShardPorts>>,
 }
 
-#[async_trait::async_trait]
-impl ShardPorts for MemberShardPorts {
-    async fn admit(&self, peer: &Certified, db_id: DatabaseId, shard: Option<u32>) -> Result<Box<dyn ShardSession>> {
-        if peer.role == PoolRole::Member && !self.access.admits_shard_member(peer).await? {
-            return Err(peer::open_forbidden());
-        }
-        self.ports.admit(peer, db_id, shard).await
+impl PlacedPorts {
+    pub(super) async fn admits_member(&self, peer: &Certified) -> Result<bool> {
+        self.access.admits_shard_member(peer).await
+    }
+
+    pub(super) fn front(&self) -> Option<&dyn ShardPorts> {
+        self.front.as_deref()
     }
 }
 
@@ -130,15 +109,13 @@ impl peer::ExtensionProtocol for SeatProtocol {
 
 pub fn placed_protocols(
     node: Arc<crate::agent::Agent>, records: crate::records::ControlRecords, wall: Arc<dyn rtdb_effects::WallClock>,
-    ports: Arc<dyn ShardPorts>, requests: Option<&Arc<crate::shard_node::forwarded::SeatedRequests>>,
-) -> Vec<Arc<dyn peer::ExtensionProtocol>> {
+    front: Option<Arc<dyn ShardPorts>>, requests: Option<&Arc<crate::shard_node::forwarded::SeatedRequests>>,
+) -> (PlacedPorts, Vec<Arc<dyn peer::ExtensionProtocol>>) {
     let access = Arc::new(ShardMembership { node, records, wall });
-    let front = Arc::new(MemberShardPorts { access: Arc::clone(&access), ports });
-    let mut protocols: Vec<Arc<dyn peer::ExtensionProtocol>> = vec![Arc::new(ShardProtocol::new(front))];
-    if let Some(requests) = requests {
-        protocols.push(Arc::new(SeatProtocol { access, requests: Arc::clone(requests) }));
-    }
-    protocols
+    let protocols = requests.map(|requests| {
+        Arc::new(SeatProtocol { access: Arc::clone(&access), requests: Arc::clone(requests) }) as Arc<dyn peer::ExtensionProtocol>
+    }).into_iter().collect();
+    (PlacedPorts { access, front }, protocols)
 }
 
 pub struct NodeHandler {

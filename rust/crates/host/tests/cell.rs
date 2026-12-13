@@ -42,6 +42,47 @@ async fn head(node: &Node, db: Db) -> Head {
     node.log().database(db.0).head().await.expect("the database has a head").value
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pool_member_requests_an_idle_beacon_from_the_remote_held_owner() {
+    use rtdb_cell::{
+        head_access::{IdleBeacon, RemoteIdleBeacon, SealedChangesReader},
+        peer::{Dialer, idle_owner::owner_unavailable},
+        pool_reads::HomeRoute,
+    };
+    use rtdb_value::coord::{DatabaseId, Version};
+
+    let cell = Cell::new();
+    let owner = cell.start_node().await.unwrap();
+    let reader = cell.start_node().await.unwrap();
+    let db = owner.create("orders").await.unwrap();
+    let database = DatabaseId::from(db.0);
+    let _session = owner.session(db).await.unwrap();
+    owner.put(db, &[(1, "last write")]).await.unwrap();
+    assert!(reader.seats().held(db).is_none());
+
+    let effects = rtdb_effects::system::effects();
+    let network = Arc::new(rtdb_net::TcpNetwork::new(Arc::clone(effects.monotonic())));
+    let dial = Dialer::new(network, reader.identity().clone(), Duration::from_secs(10), Arc::clone(effects.wall())).unwrap();
+    let pool = reader.pool();
+    let route = Arc::new(HomeRoute::new(pool.clone(), reader.log().clone(), reader.registers().control_records(), Arc::clone(effects.wall())));
+    let (routed_pool, addr) = route.addr_of(database).await.unwrap().unwrap();
+    assert_eq!(routed_pool, pool);
+    let Err(refusal) = dial.open_shard(&addr, &pool, database, Some(1)).await else { panic!("A seated opening reached the idle owner") };
+    assert_eq!(refusal.code, owner_unavailable().code);
+
+    let beacon = Arc::new(RemoteIdleBeacon::new(route, dial));
+    let access = reader.head_access();
+    let changes = SealedChangesReader::new(pool.clone(), reader.storage().clone()).with_idle_beacon(beacon.clone());
+    let archive = access.open_owner_archive(&changes, pool.as_str(), db.0).await.unwrap();
+    let at = archive.home().cut().basis.version();
+    assert_eq!(beacon.request(database, at).await.unwrap(), Version(0));
+    cell.advance_witness(Duration::from_secs(2));
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(access.advance_idle_owner_time(pool.as_str(), &archive, at, Version(u64::MAX)).await.unwrap());
+    let advanced = access.open_owner_archive(&changes, pool.as_str(), db.0).await.unwrap();
+    assert!(advanced.home().cut().basis.version() > at);
+}
+
 #[cfg(feature = "shard")]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_custody_duty_fires_at_the_receiver_after_source_erase_and_closure() {

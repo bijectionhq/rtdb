@@ -8,10 +8,9 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::agent::Agent;
 use rtdb_cell::control::AdminExtension;
 use rtdb_cell::due_runner::DueExtension;
-use rtdb_cell::head_access::IdleBeacon;
 use rtdb_cell::lifecycle::extension::LifecycleExtension;
 use rtdb_cell::membership::Membership;
-use rtdb_cell::peer::ExtensionProtocol;
+use rtdb_cell::peer::{ExtensionProtocol, node::PlacedPorts};
 use rtdb_cell::pool_reads::FollowerHome;
 use rtdb_cell::registers::Registers;
 use rtdb_cell::shard_node::forwarded::SeatedRequests;
@@ -184,7 +183,6 @@ impl Installation {
 }
 
 pub(crate) trait NodeExtension: Send + Sync {
-    fn idle_beacon(&self) -> Arc<dyn IdleBeacon>;
     fn prepare_listener(&mut self);
     fn attach_opener(
         &mut self, opener: DatabaseOpener, node: &NodeId, pool: PoolRuntime<'_>, membership: &Arc<Membership>,
@@ -204,6 +202,7 @@ pub(crate) trait NodeExtension: Send + Sync {
 
 #[derive(Default)]
 pub(crate) struct PeerServices {
+    pub placed: Option<PlacedPorts>,
     pub protocols: Vec<Arc<dyn ExtensionProtocol>>,
     pub requests: Option<Arc<SeatedRequests>>,
 }

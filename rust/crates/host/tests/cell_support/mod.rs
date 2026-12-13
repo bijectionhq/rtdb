@@ -474,7 +474,7 @@ impl Cell {
             node: Arc::clone(&agent),
             records: self.registers.control_records(),
             wall: Arc::clone(effects.wall()),
-            extension_protocols: Vec::new(),
+            extension_protocols: vec![Arc::new(peer::idle_owner::IdleOwnerProtocol::new(Arc::clone(&agent), None))],
             seated_requests: None,
             flight: None,
             roots_rotated: Arc::new(|_| {}),

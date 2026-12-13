@@ -537,7 +537,14 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 
 -- A zone's peer-cache roster carries the live member's advertised address on the same transport as the other node listeners.
 
--- The peer listener offers adapter relay and shard carriage through distinct ALPN protocols, each with a separate opening frame.
+-- The peer listener offers adapter relay and owner time through distinct ALPN protocols, each with a separate opening frame.
+-- Every writer node offers the idle-owner Mark on rtdb-shard/1, including a one-log installation.
+-- An unseated caller in the same pool can request owner time from a held seat over a Mark-only session.
+-- A member caller must still hold a current pool membership before it reaches that seat.
+-- The checked owner reader requests an idle Beacon from a held same-pool seat or through the authenticated Home route's Mark-only request after observing a hot log.
+-- A remote idle response advances the archive only when its version exceeds the checked applied version.
+-- The caller resolves the current Home on every dial and retries a lost reply up to five total attempts.
+-- A placed remote Home can serve placed calls on the same opening when the placed installation has its front.
 -- A control peer's Drain request starts the node's normal drain and acknowledges the request without waiting for that drain to finish.
 -- A verified current node can open an adapter relay to its own pool, and followers may receive relayed reads until they drain.
 -- A non-overload Busy anomaly keeps its originating RTDB code through native gRPC and peer error carriage.

@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/proto/rtdb.shard.v1.proto"
+        "rust/proto/rtdb.shard.placed.proto"
       ],
       "forbid": {
         "D4 retired scope mail has no RPC declaration": "^\\s*rpc\\s+Scope(?:Work|Done)\\("

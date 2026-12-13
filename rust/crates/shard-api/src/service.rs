@@ -17,7 +17,7 @@ use std::{
 use prost::{Message, bytes::Buf};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, Result}};
-use rtdb_wire::{error_codec::encode_anomaly, shard::v1 as pb};
+use rtdb_wire::error_codec::encode_anomaly;
 use rtdb_shard::{CallKey, HomeEndpoint, HomeSide, Report, TurnCheckAsk, peer_lost};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tonic::{
@@ -33,7 +33,7 @@ use crate::{
     client::{Duplex, Link},
     codec,
     errors::{FORBIDDEN, MALFORMED},
-    paths,
+    paths, proto as pb,
     wire::Wire,
 };
 
@@ -94,49 +94,6 @@ where
         .add_service(ShardService::new(endpoint, role))
         .serve_with_incoming(incoming)
         .await
-        .map_err(|error| peer_lost(error.to_string()))
-}
-
-/// Serves only the existing Mark request on an already seated single-log Home.
-pub async fn serve_idle_owner_time<S, Ask, Answer>(ask: Ask, stream: S) -> Result<()>
-where
-    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
-    Ask: Fn(Version) -> Answer + Clone + Send + Sync + 'static,
-    Answer: Future<Output = Result<Option<Version>>> + Send + 'static,
-{
-    #[derive(Clone)]
-    struct IdleOwner<Ask>(Ask);
-
-    impl<Ask> NamedService for IdleOwner<Ask> {
-        const NAME: &'static str = paths::SERVICE;
-    }
-
-    impl<Ask, Answer> Service<http::Request<Body>> for IdleOwner<Ask>
-    where
-        Ask: Fn(Version) -> Answer + Clone + Send + Sync + 'static,
-        Answer: Future<Output = Result<Option<Version>>> + Send + 'static,
-    {
-        type Response = http::Response<Body>;
-        type Error = Infallible;
-        type Future = BoxFuture<std::result::Result<Self::Response, Self::Error>>;
-
-        fn poll_ready(&mut self, _: &mut Context<'_>) -> Poll<std::result::Result<(), Self::Error>> {
-            Poll::Ready(Ok(()))
-        }
-
-        fn call(&mut self, request: http::Request<Body>) -> Self::Future {
-            if request.uri().path() != paths::MARK {
-                return Box::pin(async { Ok(Status::permission_denied("This Home serves owner time").into_http()) });
-            }
-            unary(self.0.clone(), request, |ask, q: pb::MarkRequest| async move {
-                let w = ask(Version(q.through)).await?.map_or(0, |version| version.0);
-                Ok(pb::MarkReply { w, error: None })
-            })
-        }
-    }
-
-    let incoming = tokio_stream::once(Ok::<_, std::io::Error>(Link::new(Box::new(stream) as Box<dyn Duplex>)));
-    tonic::transport::Server::builder().add_service(IdleOwner(ask)).serve_with_incoming(incoming).await
         .map_err(|error| peer_lost(error.to_string()))
 }
 

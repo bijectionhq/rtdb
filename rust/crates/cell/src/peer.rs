@@ -25,6 +25,7 @@ use rtdb_net::{Acceptance, BoundListener, Hello, NetAddress, NetStream, Network,
 use rtdb_net::listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening};
 use tokio_util::sync::CancellationToken;
 
+pub mod idle_owner;
 pub mod node;
 pub mod seat;
 
@@ -36,20 +37,12 @@ pub(crate) const REQUEST_WITHIN: Duration = Duration::from_secs(10);
 const PEER_SERVER_NAME: &str = "rtdb-peer";
 const ADAPTER_ALPN: &str = "rtdb-adapter/1";
 const INGRESS_ALPN: &str = "rtdb-pool-http2/1";
-const SHARD_ALPN: &str = "rtdb-shard/1";
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AdapterOpen {
     proof: rtdb_crypto::ConnectionProof,
     client_addr: Option<SocketAddr>,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ShardOpen {
-    db_id: DatabaseId,
-    shard: Option<u32>,
 }
 
 use rtdb_store::register::{Db, Pool};
@@ -376,14 +369,6 @@ impl Dialer {
             return Err(Anomaly::from_code(crate::errors::PEER_IDENTITY, "The peer does not hold the routed member's identity"));
         }
         Ok(stream)
-    }
-
-    pub async fn open_shard(&self, addr: &str, pool: &Pool, db_id: DatabaseId, shard: Option<u32>) -> Result<NetStream> {
-        let (stream, peer) = self.dial_alpn(addr, SHARD_ALPN).await?;
-        if peer.role != PoolRole::Member || peer.scope.pool() != pool.as_str() {
-            return Err(unauthenticated());
-        }
-        self.open(stream, addr, SHARD_ALPN, &ShardOpen { db_id, shard }).await
     }
 
     async fn dial_alpn(&self, addr: &str, alpn: &str) -> Result<(NetStream, Certified)> {
@@ -915,6 +900,8 @@ mod tests {
 
     #[async_trait::async_trait]
     impl node::ShardPorts for RefusedShardPort {
+        fn has_endpoint(&self, _: DatabaseId) -> bool { true }
+
         async fn admit(&self, peer: &Certified, _: DatabaseId, shard: Option<u32>) -> Result<Box<dyn node::ShardSession>> {
             assert_eq!(peer.role, PoolRole::Follower);
             assert_eq!(shard, None);
@@ -940,7 +927,7 @@ mod tests {
         let bound = net.bind(NetAddress::ephemeral_memory()).await.unwrap();
         let addr = bound.local_addr().to_string();
         let cancel = CancellationToken::new();
-        let task = tokio::spawn(serve(bound, clock, server, wall.clone(), Arc::new(ServiceRefusals(vec![Arc::new(node::ShardProtocol::new(Arc::new(RefusedShardPort)))])), cancel.clone()));
+        let task = tokio::spawn(serve(bound, clock, server, wall.clone(), Arc::new(ServiceRefusals(vec![Arc::new(idle_owner::IdleOwnerProtocol::with_ports(Arc::new(RefusedShardPort)))])), cancel.clone()));
 
         let other_pool = Dialer::new(net.clone(), foreign, REQUEST_WITHIN, wall.clone()).unwrap();
         let (stream, _) = other_pool.dial_alpn(&addr, ADAPTER_ALPN).await.unwrap();

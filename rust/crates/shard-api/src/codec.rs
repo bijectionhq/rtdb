@@ -11,7 +11,7 @@ use rtdb_value::schema::Schema;
 use rtdb_history::Entry;
 use rtdb_tx::{system_time::{TimeReq, TimeRefusal}, time_window::{TimeWindow, WindowFit}};
 use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, ReservationStock, ReservationStockExhaustion, Result}, timestamp::Timestamp};
-use rtdb_wire::shard::v1 as pb;
+use crate::proto as pb;
 use rtdb_shard::{
     AskEraseTurn, AwaitEraseTurn, EraseDeferred, EraseGrant, ErasePlan, EraseTicket, EraseTurn, EraseTurnAnswer, EraseXactAsk, FrozenErase,
     reservation::{AfterConflict, Check, Footprint, Grant, Refusal, Rival, Ticket, Turn},

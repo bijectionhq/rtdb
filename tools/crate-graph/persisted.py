@@ -12,6 +12,7 @@ Extracted from production source (test code, test targets and the test crates ar
   key.prefix   the leading `segment/` of object-key literals in key builders and matchers
   metric       dotted metric names in the metrics crate and in files that build `CatalogMetric`s
   error.code   namespaced `rtdb…/code` anomaly codes
+  wire.literal frozen idle-owner ALPN and RPC path
 
 Names are keyed by the name itself (with its owning type for serde and prost), never by file, so moving code does
 not change the snapshot. Under the per-family schema model (Pass B §3.3, X5), `--check` fails when a snapshot name
@@ -199,6 +200,7 @@ KEY_PREFIX = re.compile(r'(~?[a-z][a-z0-9_-]*)/')
 NOT_KEYS = {'a', 'ab', 'alias', 'application', 'assumed-role', 'first', 'key', 'new', 'other', 'outside', 'position',
             'posix', 'prefix', 'role', 'rtdb', 'second', 'subdir', 'sun', 'test', 'xt', 'xtdb', 'zoneinfo'}
 METRIC = re.compile(r'[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+')
+FROZEN_WIRE = re.compile(r'\bconst IDLE_OWNER_(?:ALPN|TIME_PATH)\s*:\s*&str\s*=\s*$')
 ERROR_CODE = re.compile(r'rtdb(?:\.[a-z0-9_-]+)*/[a-z0-9][a-z0-9._-]*')
 
 
@@ -213,6 +215,7 @@ def literal_names(crate, f, add):
         if f.code[m.start() + 1:m.end() - 1].strip(): continue  # not a string literal (blanking leaves only spaces)
         if skipped(f, m.start()): continue
         s = m.group(1)
+        if FROZEN_WIRE.search(f.code[max(0, m.start() - 100):m.start()]): add('wire.literal', s)
         if ERROR_CODE.fullmatch(s): add('error.code', s); continue
         if is_metric and METRIC.fullmatch(s) and not re.search(r'target\s*:\s*$', f.code[max(0, m.start() - 20):m.start()]):
             add('metric', s); continue

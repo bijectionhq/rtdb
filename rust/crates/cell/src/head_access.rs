@@ -21,6 +21,8 @@ use crate::head_evidence::{self, BindingRefusal, ConfirmedHead, NameGone};
 use crate::pool_feed::{PoolFeed, PoolFeedVerifier};
 use crate::seal_history::{HistoryError, HistoryStart, SealHistory};
 
+mod remote_idle_beacon;
+pub use remote_idle_beacon::RemoteIdleBeacon;
 mod row_deadlines;
 pub(crate) use row_deadlines::deadline_holders_at_head;
 mod route_view;

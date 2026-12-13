@@ -6433,3 +6433,9 @@ Implementation only under owner items 31 and 33. The following commands and reca
 - FINISH-RTDB reviews `cell::head_access::owner_archive` and the Home log selection.
   Hosted assembly takes both the archive pool and the resolver's local pool from the same `LogkeeperLogs`, whose `PoolLogs::of` clones the same domain verifier for every accepted pool.
   `PoolLog::database` clones that verifier into the scoped log and changing only the recorded pool on the old resolver path cannot alter the verifier.
+### S3E P6 · base idle-owner peer
+
+- Written and unrun in the base and shard builds: `cargo test --locked -p rtdb-host --features hosted --test cell a_pool_member_requests_an_idle_beacon_from_the_remote_held_owner` and the same command with `--features shard` at the pre-land.
+  The two-node regression exercises the authenticated route, refusal of a seated claim, zero for an ineligible request, and the advanced checked archive after a remote Beacon.
+- Updated and unrun in both builds: `cargo test --locked -p rtdb-host --features hosted --test sealed_changes remote_idle_beacon_requires_an_eligible_checked_archive_and_an_advanced_reply` and the same command with `--features shard` at the pre-land.
+- Shared peer opening and placed compatibility at the pre-land: `cargo test --locked -p rtdb-cell adapter_and_shard_alpn_apply_certificate_admission_on_one_listener` and `cargo test --locked -p rtdb-shard-api a_follower_marks_and_registers_over_the_wire`.

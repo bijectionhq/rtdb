@@ -29,6 +29,7 @@ logkeeper.workspace = true
 logkeeper-contract.workspace = true
 rtdb-shard.workspace = true
 rtdb-writer.workspace = true
+rtdb-wire.workspace = true
 rtdb-erasure.workspace = true
 rtdb-maintenance.workspace = true
 rtdb-tx.workspace = true
@@ -41,11 +42,17 @@ base64.workspace = true
 bincode = "1"
 bytes.workspace = true
 futures.workspace = true
+http.workspace = true
+hyper-util = { version = "=0.1.18", features = ["tokio"] }
 parking_lot.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 tokio.workspace = true
+tokio-stream = "=0.1.19"
+tonic = "=0.14.5"
+tonic-prost = "=0.14.5"
+tower = { version = "=0.5.3", features = ["util"] }
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 tokio-util.workspace = true
 tracing.workspace = true

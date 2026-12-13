@@ -32,7 +32,9 @@ pub mod v1 {
     }
 }
 
-pub mod shard {
+pub mod idle_owner {
+    pub const SERVICE: &str = "rtdb.shard.v1.ShardPort";
+    pub const IDLE_OWNER_TIME_PATH: &str = "/rtdb.shard.v1.ShardPort/Mark";
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/rtdb.shard.v1.rs"));
     }

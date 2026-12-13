@@ -1,6 +1,7 @@
 //! What every reply of `rtdb.shard.v1` has in common: an error field that carries home's refusal in-band.
 
-use rtdb_wire::{error::v1::Error, shard::v1 as pb};
+use rtdb_wire::error::v1::Error;
+use crate::proto as pb;
 
 pub trait Wire: prost::Message + Default + Send + Sync + 'static {
     /// The reply that says home refused the call.

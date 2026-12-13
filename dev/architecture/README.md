@@ -183,7 +183,7 @@ Host supplies the shard runtime factory to the registry in `rtdb-writer::runtime
 A seated or followed attachment keeps one bundle generation until the checked prefix admits a placed catalog family.
 The `ShardPlane` and `WriterShards` entry points still serve the existing ordered writer and placed capture paths.
 `rtdb-shard-api` serves and calls the internal `rtdb.shard.v1.ShardPort` protocol between home and remote shard writers or followers (SHARD-v2 R4).
-The node serves this protocol over `rtdb-shard/1` ALPN on its peer listener when configured with `ShardHome::Remote`.
+The placed front serves its methods on the common `rtdb-shard/1` ALPN when the host installs remote seats.
 `rtdb-shard-proof` is part of the shard extension layer and owns the search for signed owner and Mark frames used by R79 proofs, and `admit_for_decision`, the one admission of a placed frame's version and time for a shard decision, and `PlacedCutVerifier`, the implementation of adapter-api's `CutVerifier` that host installs into the wire client and the adapter server: the one placed cut codec, which decodes a delivered placed certificate and encodes a carried one (`PlacedEvidence`) for the wire. It also owns the R79 placed verifier itself: `Certificate`, `AckRoster` and its verified roster, R79 admission (`verify`, with S1, CR3/CR4 and tenure), page reuse and `CertifiedVersionCut`. Base crates hold a certificate only as the opaque `PlacedEvidence` (a certified fork cut as `CarriedVersionCut`) and reach its content through the installed verifier or the shard runtime; `rtdb_history::certificate` keeps the single-log and embedded judge.
 `rtdb-shard-proof` interprets the opaque operation payload and checks its canonical encoding, and the database-selected Home replay applies the placed operation.
 The base log interface carries original operation bytes.
@@ -278,6 +278,9 @@ Its directory continuations use the cell's bound on register-derived fields.
 The cell serves archived owner cuts and gives live owner feeds a narrow port to register with Home and request a Mark.
 The cell confirms database heads and owns the pool change feed's opaque positions, scheduling and continuity checks.
 `rtdb-cell::seat::Seat` owns the writer's job supervision, fencing, parking and administration.
+Every writer node registers `rtdb-cell::peer::idle_owner` on its authenticated peer listener.
+`rtdb-cell::head_access::RemoteIdleBeacon` resolves the current Home and requests the Mark-only service through that listener.
+`rtdb-wire` generates the base `Mark` messages, and the placed descriptor view is compiled within `rtdb-shard-api`.
 The cell hands serving consumers a placed database through the `rtdb-database` attachment port.
 The edge serves ingress using the cell's routing contract.
 The cell owns the peer protocol, including adapter and shard relay admission.

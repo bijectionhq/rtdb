@@ -52,7 +52,8 @@ fn grant_ask(shard: u32) -> GrantAsk {
 #[tokio::test]
 async fn the_retired_grant_ask_tag_refuses_both_grant_requests_in_band() {
     use prost::Message;
-    use rtdb_wire::{error::v1::{ErrorKind, OutcomeEffect}, shard::v1 as pb};
+    use rtdb_wire::error::v1::{ErrorKind, OutcomeEffect};
+    use crate::proto as pb;
     use tonic::{Request, client::Grpc};
     use tonic_prost::ProstCodec;
 
@@ -454,7 +455,7 @@ fn a_redemption_identity_survives_the_wire() {
     let plain = codec::reserve_request(&ReserveAsk { conflict: AfterConflict::new([1; 16], [2; 32], 3, Err(rtdb_shard::reservation::Refusal::EmptyFootprint)), ..ask }).unwrap();
     assert_eq!((plain.predecessor, plain.attempt.clone()), (None, None), "a plain ask names no identity");
     assert_eq!(codec::reserve_ask(&plain).unwrap().conflict.deciding(), None);
-    let half = rtdb_wire::shard::v1::ReserveRequest { attempt: None, ..wire };
+    let half = crate::proto::ReserveRequest { attempt: None, ..wire };
     assert!(codec::reserve_ask(&half).is_err(), "an identity names its predecessor and its attempt together");
 }
 
@@ -642,7 +643,7 @@ fn a_framed_grant_carries_its_holders_slots_over_the_wire() {
 
     let malformed = |holders: Vec<(ShardId, HolderSlots)>, grants: Vec<rtdb_shard::ShardGrant>| {
         let mut wire = codec::granted(&rtdb_shard::Granted { grants, holders: Default::default(), ..reply.clone() }).unwrap();
-        wire.holders = holders.into_iter().map(|(shard, slots)| rtdb_wire::shard::v1::XactHolderSlots {
+        wire.holders = holders.into_iter().map(|(shard, slots)| crate::proto::XactHolderSlots {
             shard: shard.0, held_at: slots.held_at.0, terminal_at: slots.terminal_at.0,
         }).collect();
         codec::granted_from(&wire).unwrap_err().code

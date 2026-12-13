@@ -14,7 +14,7 @@ use std::{
 
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, Result}, timestamp::Timestamp};
-use rtdb_wire::{error_codec::decode_anomaly, shard::v1 as pb};
+use rtdb_wire::error_codec::decode_anomaly;
 use rtdb_shard::{
     AskEraseTurn, AwaitEraseTurn, EraseGrant, EraseTurnAnswer, EraseXactAsk,
     BatchGranted, CallKey, CommittedFrame, Forwarded, FrameBatch, GrantAsk, Granted, HomeLog, HomeSide, Owing, ReadLeaseGrant, Registration, Resending,
@@ -29,7 +29,7 @@ use uuid::Uuid;
 use crate::{
     codec,
     errors::{FORBIDDEN, MALFORMED, UNKNOWN_CALL},
-    paths,
+    paths, proto as pb,
     wire::Wire,
 };
 

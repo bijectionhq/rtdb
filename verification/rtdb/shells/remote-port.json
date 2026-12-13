@@ -18,7 +18,7 @@
         "a lost batch grant is repeated with the same key": "resending\\(self\\.attempts, \\|\\| self\\.inner\\.grant_batch\\(key, ask\\.clone\\(\\), reports\\.clone\\(\\)\\)\\)",
         "a lost submit is repeated": "resending\\(self\\.attempts, \\|\\| self\\.inner\\.submit_batch\\(batch\\.clone\\(\\), reports\\.clone\\(\\)\\)\\)",
         "only a lost call is repeated": "Err\\(error\\) if is_peer_lost\\(&error\\) && tried < attempts",
-        "a submit applies reports, settles owed work and admits under the current epoch (R87 §2.1, census moved to owner)": "report\\.send\\(home, shard\\)\\.await\\?;\\s*\\}\\s*let owing = home\\.owed\\(shard\\)\\.await\\?;[\\s\\S]*?if owing\\.owes && batch\\.home_epoch >= home\\.home_epoch\\(\\)\\.await\\? \\{\\s*let mail = home\\.mail\\(shard\\)\\.await\\?;[\\s\\S]*?home\\.admit\\(&batch, false\\)\\.await\\?;"
+        "a submit applies reports, settles owed work and admits under the current epoch (R87 \u00a72.1, census moved to owner)": "report\\.send\\(home, shard\\)\\.await\\?;\\s*\\}\\s*let owing = home\\.owed\\(shard\\)\\.await\\?;[\\s\\S]*?if owing\\.owes && batch\\.home_epoch >= home\\.home_epoch\\(\\)\\.await\\? \\{\\s*let mail = home\\.mail\\(shard\\)\\.await\\?;[\\s\\S]*?home\\.admit\\(&batch, false\\)\\.await\\?;"
       }
     },
     {
@@ -180,11 +180,11 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/peer/node.rs"
+        "rust/crates/cell/src/peer/idle_owner.rs"
       ],
       "require": {
-        "a shard writer certificate names a current pool member before the front checks its seat": "if peer\\.role == PoolRole::Member && !self\\.access\\.admits_shard_member\\(peer\\)\\.await\\? \\{\\s*return Err\\(peer::open_forbidden\\(\\)\\);\\s*\\}\\s*self\\.ports\\.admit\\(peer, db_id, shard\\)\\.await",
-        "the shard ALPN passes only an admitted certificate to the shard handler": "impl peer::ExtensionProtocol for ShardProtocol \\{\\s*fn alpn\\(&self\\) -> &\\x27static str \\{ peer::SHARD_ALPN \\}[\\s\\S]*?let open: peer::ShardOpen = peer::read_open\\([^;]+;\\s*let admitted = if peer::admits_shard\\(own, peer, open\\.shard\\) \\{\\s*self\\.0\\.admit\\(peer, open\\.db_id, open\\.shard\\)\\.await"
+        "a shard writer certificate names a current pool member before the front checks its seat": "if peer\\.role == PoolRole::Member && !self\\.admits_member\\(peer\\)\\.await\\? \\{\\s*return Err\\(super::open_forbidden\\(\\)\\);\\s*\\}[\\s\\S]*?if let Some\\(front\\) = self\\.front\\(\\) \\{\\s*return front\\.admit\\(peer, db_id, shard\\)\\.await;",
+        "the shard ALPN passes only an admitted certificate to the shard handler": "impl ExtensionProtocol for IdleOwnerProtocol \\{\\s*fn alpn\\(&self\\) -> &\\x27static str \\{ IDLE_OWNER_ALPN \\}[\\s\\S]*?let open: OwnerOpen = super::read_open\\([^;]+;\\s*let admitted = if super::admits_shard\\(own, peer, open\\.shard\\) \\{\\s*self\\.0\\.admit\\(peer, open\\.db_id, open\\.shard\\)\\.await"
       }
     },
     {
@@ -192,7 +192,15 @@
         "rust/crates/host/src/database_runtime/placed.rs"
       ],
       "require": {
-        "the installed runtime registers the shard peer protocols on the common listener": "let protocols = placed_protocols\\(\\s*Arc::clone\\(agent\\), pool\\.registers\\.control_records\\(\\), Arc::clone\\(pool\\.effects\\.wall\\(\\)\\), ports, requests\\.as_ref\\(\\),\\s*\\);\\s*Ok\\(PeerServices \\{ protocols, requests \\}\\)"
+        "the installed runtime registers the shard peer protocols on the common listener": "let \\(placed, protocols\\) = placed_protocols\\(\\s*Arc::clone\\(agent\\), pool\\.registers\\.control_records\\(\\), Arc::clone\\(pool\\.effects\\.wall\\(\\)\\), front, requests\\.as_ref\\(\\),\\s*\\);\\s*Ok\\(PeerServices \\{ placed: Some\\(placed\\), protocols, requests \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/process.rs"
+      ],
+      "require": {
+        "the host forwards the installed shard peers to the common listener": "Some\\(extension\\) => extension\\.launch\\([^;]+\\)\\?,[\\s\\S]*?peers\\.protocols\\.push\\(Arc::new\\(IdleOwnerProtocol::new\\(Arc::clone\\(&agent\\), peers\\.placed\\)\\)\\);[\\s\\S]*?extension_protocols: peers\\.protocols"
       }
     }
   ]

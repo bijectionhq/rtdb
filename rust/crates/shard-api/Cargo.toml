@@ -29,6 +29,10 @@ uuid.workspace = true
 http.workspace = true
 hyper-util = { version = "=0.1.18", features = ["tokio"] }
 
+[build-dependencies]
+prost-build.workspace = true
+protoc-bin-vendored.workspace = true
+
 [dev-dependencies]
 rtdb-index.workspace = true
 rtdb-typed.workspace = true

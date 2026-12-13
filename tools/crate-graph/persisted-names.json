@@ -10932,6 +10932,10 @@
    "WireReply::NotOffered",
    "WriterCommitEnd::Complete",
    "WriterCommitEnd::Receipt"
+  ],
+  "wire.literal": [
+   "/rtdb.shard.v1.ShardPort/Mark",
+   "rtdb-shard/1"
   ]
  },
  "renames": [

@@ -560,3 +560,15 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
 | Law | Disposition | Binding |
 | --- | --- | --- |
 | Application declarations cannot claim the stored attachment column. | NEW | `captured-erasure` binds the typed refusal and the name shared with storage, the SQL binder after normalization, the DDL executor before staging, and the typed identifier grammar. |
+
+## S3E P6 · Base idle-owner peer
+
+| Classification | Law and control | Binding |
+| --- | --- | --- |
+| MOVED | The idle requester uses the authenticated Home route and Mark-only request. The principal and destination mutations travel with it. | `n1-idle-floor.json` on `cell/src/head_access/remote_idle_beacon.rs`, `test_n1_idle_floor_mutants` |
+| MOVED | The shared ALPN admits the certificate before dispatch, and a member's live membership precedes any placed seat check. The admission bypass mutations travel with both checks. | `remote-port.json` on `cell/src/peer/idle_owner.rs`, `test_the_node_builds_a_shard_front_only_for_remote_shards_and_trusts_only_the_certificate` |
+| MOVED | The installed placed protocols reach the common listener, and the host builds no endpoint itself. The omitted registration and invented endpoint mutations travel with the composition. | `remote-port.json` on `host/src/database_runtime/placed.rs` and `host/src/process.rs`, same controls |
+| MOVED | The remote descriptor keeps the retired Grant Ask tag, rejects retired scope mail and describes every retained write kind. | `retired-grant-ask-field.json`, `scope-mail-deleted.json`, and `write-kinds.json` on `rust/proto/rtdb.shard.placed.proto` |
+| MOVED | The production sealed-changes reader uses the configured writer storage. The wrong-opener mutant stays on the base reader construction. | `sealed-changes.json` on `host/src/process.rs` |
+
+`n1-idle-floor.json` also binds the byte-exact opening and Mark descriptor, the typed retry limit and reply, and the unconditional node registration to omission or replacement controls.
