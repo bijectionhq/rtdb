@@ -49,7 +49,7 @@ pub enum RowDeadlineHead {
 impl RowDeadlineHead {
     pub fn from_head(head: &Versioned<Head>) -> Result<Self, Refusal> {
         let annex = HeadAnnex::decode(&head.annex).ok_or(Refusal::Corrupted)?;
-        if annex.row_deadline_append.is_some() { return Err(Refusal::Busy); }
+        if annex.has_pending_row_deadline_append() { return Err(Refusal::Busy); }
         Ok(Self::at_head(&head.value, annex.row_deadlines))
     }
 
@@ -72,10 +72,10 @@ impl DatabaseLog {
         if matches!(observed.value, Head::End { .. }) {
             return Err(Refusal::Ended { current: Box::new(observed) }.into());
         }
-        let mut annex = HeadAnnex::decode(&observed.annex).ok_or(Refusal::Corrupted)?;
+        let mut annex = self.read_annex(&observed).await?;
         if annex.row_deadline_append.is_some() { return Err(Refusal::Busy.into()); }
         annex.row_deadlines = next;
-        self.heads.set_annex(&self.db, observed.version, annex.encode()).await
+        self.write_annex(observed.version, annex).await
     }
 
     /// Commits the row-deadline firing into the head annex via the same head CAS.
@@ -85,7 +85,7 @@ impl DatabaseLog {
         if matches!(observed.value, Head::End { .. }) {
             return Err(Refusal::Ended { current: Box::new(observed) }.into());
         }
-        let current = HeadAnnex::decode(&observed.annex).ok_or(Refusal::Corrupted)?.row_deadlines;
+        let current = self.read_annex(&observed).await?.row_deadlines;
         if next.fired.is_none() || next.fired == current.fired || next.slots == current.slots {
             return Err(Refusal::InvalidBasis.into());
         }
@@ -103,26 +103,26 @@ impl DatabaseLog {
             Head::Hot { genesis, .. } if append.at < genesis.base => return Err(Refusal::InvalidBasis.into()),
             Head::Hot { .. } => {}
         }
-        let mut annex = HeadAnnex::decode(&observed.annex).ok_or(Refusal::Corrupted)?;
+        let mut annex = self.read_annex(&observed).await?;
         if annex.row_deadline_append == Some(append) { return Ok(observed); }
         if annex.row_deadline_append.is_some() { return Err(Refusal::Busy.into()); }
         annex.row_deadline_append = Some(append);
-        self.heads.set_annex(&self.db, observed.version, annex.encode()).await
+        self.write_annex(observed.version, annex).await
     }
 
     pub async fn cancel_unwritten_row_deadline_append(&self, observed: Versioned<Head>, append: RowDeadlineAppend) -> WriteResult<Versioned<Head>> {
-        let mut annex = HeadAnnex::decode(&observed.annex).ok_or(Refusal::Corrupted)?;
+        let mut annex = self.read_annex(&observed).await?;
         if annex.row_deadline_append != Some(append) || !matches!(observed.value, Head::Hot { .. }) {
             return Err(Refusal::InvalidBasis.into());
         }
         annex.row_deadline_append = None;
-        self.heads.set_annex(&self.db, observed.version, annex.encode()).await
+        self.write_annex(observed.version, annex).await
     }
 
     /// Selects the index roots from the exact append. A sealed head can resolve its frozen index without a new CAS.
     pub async fn read_row_deadline_head(&self, observed: &Versioned<Head>) -> ReadResult<RowDeadlineHead> {
         self.check_head(&observed.value)?;
-        let annex = HeadAnnex::decode(&observed.annex).ok_or(Refusal::Corrupted)?;
+        let annex = self.read_annex(observed).await?;
         let roots = self.decided_row_deadline_roots(&observed.value, &annex).await?;
         Ok(RowDeadlineHead::at_head(&observed.value, roots))
     }
@@ -130,7 +130,7 @@ impl DatabaseLog {
     /// Historical slot evidence for a fork, including at a retained terminal cut.
     pub async fn retained_deadline_slots(&self, observed: &Versioned<Head>) -> ReadResult<Option<Digest32>> {
         self.check_head(&observed.value)?;
-        let annex = HeadAnnex::decode(&observed.annex).ok_or(Refusal::Corrupted)?;
+        let annex = self.read_annex(observed).await?;
         if let Some(slots) = annex.retained_deadline_slots {
             return Ok(Some(slots));
         }
@@ -142,11 +142,11 @@ impl DatabaseLog {
         if matches!(observed.value, Head::End { .. }) {
             return Err(Refusal::Ended { current: Box::new(observed) }.into());
         }
-        let mut annex = HeadAnnex::decode(&observed.annex).ok_or(Refusal::Corrupted)?;
+        let mut annex = self.read_annex(&observed).await?;
         if annex.row_deadline_append.is_none() { return Ok(observed); }
         annex.row_deadlines = self.decided_row_deadline_roots(&observed.value, &annex).await?;
         annex.row_deadline_append = None;
-        self.heads.set_annex(&self.db, observed.version, annex.encode()).await
+        self.write_annex(observed.version, annex).await
     }
 
     async fn decided_row_deadline_roots(&self, head: &Head, annex: &HeadAnnex) -> ReadResult<RowDeadlineRoots> {

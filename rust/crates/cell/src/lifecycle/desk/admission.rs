@@ -172,8 +172,8 @@ impl LifecycleDesk {
             LifecycleRequest::Suspend { name, db, identity, .. } => {
                 LifecycleAct::Suspend { name: name.clone(), db: *db, identity: identity.clone() }
             }
-            LifecycleRequest::Resume { name, db, expected_head, .. } => {
-                LifecycleAct::Resume { name: name.clone(), db: *db, expected_head: *expected_head }
+            LifecycleRequest::Resume { db, suspended_epoch, expected_cut, .. } => {
+                LifecycleAct::Resume { db: *db, suspended_epoch: *suspended_epoch, expected_cut: *expected_cut }
             }
             LifecycleRequest::MovePool { .. } => unreachable!("Move is settled at its route owner"),
             LifecycleRequest::ClearQuarantine { name, db, seal, .. } => {

@@ -3,7 +3,8 @@ use std::collections::BTreeMap;
 use logkeeper_contract::{Ending, HeadVersion, Lsn, Next, Versioned};
 use rtdb_value::canonical_size::document_bytes;
 use rtdb_log::{PoolLog, restorable_floor::RestorableFloor};
-use crate::records::{QuarantineRecord, QuarantineStatus, Resume, ScopeRef, Suspension, SuspensionRecord};
+use crate::records::ScopeRef;
+use crate::standing::{Quarantine, Service, StandingEvent, SuspensionCut, SuspensionId};
 use crate::test_support::hosted_cell::HostedCell;
 use rtdb_tx::transact::{Cell as TxCell, Effects, Row, RowEffect, GuardedWrite, Window};
 use rtdb_value::{id::{EntityId, TableRef}, value::Value};
@@ -27,9 +28,9 @@ struct Fixture {
 impl Fixture {
     async fn new() -> Self {
         let database = Uuid::from_u128(42);
-        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10))).with_scoped_heads();
         cell.create(database).await;
-        let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), database);
+        let log = cell.logs().observer(database);
         let registers = Registers::in_memory();
         let access = HeadAccess::new(registers, Arc::new(TestPool(log.pool())), None, Cell::new("cell"));
         let inventory = FootprintInventory::new(cell.storage().clone());
@@ -44,6 +45,33 @@ impl Fixture {
         let parked = writer.park_cold().await.unwrap();
         writer.seal_parked(parked).await.unwrap()
     }
+}
+
+async fn fixture_standing(log: &DatabaseLog, head: Versioned<Head>, standing: &Standing) -> Versioned<Head> {
+    log.compare_control_annex(head, standing.encode().unwrap()).await.unwrap()
+}
+
+async fn suspension_fixture(log: &DatabaseLog, key: &[u8]) -> (Versioned<Head>, TerminalCut, ScopeRef) {
+    let observed = log.observe_head().await.unwrap();
+    let scope = ScopeRef { database_id: Db(log.database()), writer_epoch: observed.writer_epoch };
+    let fence = recorded_cut(&observed);
+    let cut = SuspensionCut {
+        head_position: fence.position, head_version: observed.head.version.0 + 1,
+        time_micros: fence.time_micros, frame_digest: observed.cut.frame_digest,
+    };
+    let standing = Standing::read_live(log, &observed.head).await.unwrap().suspend_at(
+        SuspensionId { database_id: scope.database_id.0, writer_epoch: scope.writer_epoch, retry_key: key.to_vec() }, cut,
+    ).unwrap();
+    (fixture_standing(log, observed.head, &standing).await, fence, scope)
+}
+
+async fn verify_fixture_erases(log: &DatabaseLog, head: Versioned<Head>, through: u64) -> Versioned<Head> {
+    let mut standing = Standing::read_live(log, &head).await.unwrap();
+    let Standing::Live { service: Service::Suspended { verified_through, .. }, .. } = &mut standing else {
+        panic!("expected a held fixture")
+    };
+    *verified_through = through;
+    fixture_standing(log, head, &standing).await
 }
 
 fn request(key: u8, op: RowEffect) -> GuardedWrite {
@@ -203,14 +231,15 @@ async fn logical_census_matches_a_recount_through_restore_register_rebuild_and_q
     assert_eq!(after.groups().map(|(name, total)| (name.to_owned(), total)).collect::<BTreeMap<_, _>>(), expected);
     assert_eq!(after.ungrouped(), remainder);
 
-    let incident = QuarantineRecord { genesis: vec![1], held: None, sent: vec![2], status: QuarantineStatus::Pending };
-    let quarantine = fixture.access.registers.control_records();
-    quarantine.record_quarantine(&fixture.access.cell, Db(database), &incident).await.unwrap();
-    assert!(matches!(fixture.census(edited.version).await,
+    let quarantine = Standing::default().step(StandingEvent::RecordQuarantine(Quarantine {
+        evidence_digest: [1; 32], verified_through: None,
+    })).unwrap();
+    let quarantined = fixture_standing(&fixture.log, edited, &quarantine).await;
+    assert!(matches!(fixture.census(quarantined.version).await,
         Census::At(CensusAt { version, cut: quarantined_cut, register, contents: CensusContents::WriterQuarantined, .. })
-            if version == edited.version.0 && quarantined_cut == cut && register.digest() == replacement.digest()));
-    quarantine.forget_quarantine(&fixture.access.cell, Db(database)).await.unwrap();
-    assert!(matches!(fixture.census(edited.version).await, Census::At(CensusAt { contents: CensusContents::Exact(totals), .. }) if totals == after));
+            if version == quarantined.version.0 && quarantined_cut == cut && register.digest() == replacement.digest()));
+    let cleared = fixture_standing(&fixture.log, quarantined, &Standing::default()).await;
+    assert!(matches!(fixture.census(cleared.version).await, Census::At(CensusAt { contents: CensusContents::Exact(totals), .. }) if totals == after));
 }
 
 #[tokio::test]
@@ -224,24 +253,13 @@ async fn logical_census_reads_the_recorded_cut_while_a_suspend_is_sealing() {
     let mut writer = fixture.cell.writer(database, 1).await;
     writer.transact(put(2, 2, "after the recorded cut")).await.unwrap();
     let hot = fixture.log.head().await.unwrap();
-    let scope = ScopeRef { database_id: Db(database), writer_epoch: hot.version.0 };
-    let suspensions = fixture.access.registers.control_records();
-    let opening = SuspensionRecord::Suspending { scope, retry_key: vec![5; 16], retired_through: 0 };
-    suspensions.put_suspension(&fixture.access.cell, Db(database), None, &opening).await.unwrap();
     let prepared = writer.park_cold().await.unwrap();
     let committed = fixture.cell.logs().committed(database).await.unwrap();
     assert_eq!(assert_docs(fixture.census(hot.version).await, &hot, 1), expected);
     assert_eq!(fixture.log.head().await.unwrap(), hot);
     assert_eq!(fixture.cell.logs().committed(database).await.unwrap(), committed);
-    let parked = writer.seal_parked(prepared).await.unwrap();
-    let observed = fixture.log.observe_head().await.unwrap();
-    let fence = recorded_cut(&observed);
-    let suspended = opening.suspended(Suspension {
-        scope, retry_key: vec![5; 16], fence, fence_head_version: parked.version.0,
-        frame_digest: observed.cut.frame_digest, sealed: None,
-    }).unwrap();
-    let current = suspensions.suspension(&fixture.access.cell, Db(database)).await.unwrap().unwrap();
-    suspensions.put_suspension(&fixture.access.cell, Db(database), Some(&current.tag), &suspended).await.unwrap();
+    writer.seal_parked(prepared).await.unwrap();
+    let (parked, fence, scope) = suspension_fixture(&fixture.log, &[5; 16]).await;
     assert!(matches!(fixture.census(hot.version).await,
         Census::HeadChanged(CensusHead { version, cut, held: Some(held), .. })
             if version == parked.version.0 && cut == fence && held.scope == scope && held.retry_key == vec![5; 16]));
@@ -251,8 +269,10 @@ async fn logical_census_reads_the_recorded_cut_while_a_suspend_is_sealing() {
 async fn logical_census_names_the_quarantined_head_and_cut() {
     let fixture = Fixture::new().await;
     let head = fixture.log.head().await.unwrap();
-    let quarantine = QuarantineRecord { genesis: vec![1], held: None, sent: vec![2], status: QuarantineStatus::Pending };
-    fixture.access.registers.control_records().record_quarantine(&fixture.access.cell, Db(fixture.log.database()), &quarantine).await.unwrap();
+    let quarantine = Standing::default().step(StandingEvent::RecordQuarantine(Quarantine {
+        evidence_digest: [1; 32], verified_through: None,
+    })).unwrap();
+    let head = fixture_standing(&fixture.log, head, &quarantine).await;
     assert!(matches!(fixture.census(head.version).await,
         Census::At(CensusAt { version, cut, register, contents: CensusContents::WriterQuarantined, .. })
             if version == head.version.0 && cut.position == head.value.recorded().0 && cut.time_micros.is_none()
@@ -266,18 +286,10 @@ async fn logical_census_replaces_a_floor_raise_and_erase_during_sealing_under_th
     let mut writer = fixture.cell.writer(database, 1).await;
     writer.transact(put(1, 1, "retained")).await.unwrap();
     writer.transact(put(2, 2, "erase during sealing")).await.unwrap();
-    let before = fixture.park(&mut writer).await;
-    let observed = fixture.log.observe_head().await.unwrap();
-    let fence = recorded_cut(&observed);
-    let scope = ScopeRef { database_id: Db(database), writer_epoch: before.version.0 };
+    fixture.park(&mut writer).await;
     let key = vec![5; 16];
-    let suspensions = fixture.access.registers.control_records();
-    let suspended = SuspensionRecord::Suspending { scope, retry_key: key.clone(), retired_through: 0 }
-        .suspended(Suspension {
-            scope, retry_key: key.clone(), fence, fence_head_version: before.version.0,
-            frame_digest: observed.cut.frame_digest, sealed: None,
-        }).unwrap();
-    suspensions.put_suspension(&fixture.access.cell, Db(database), None, &suspended).await.unwrap();
+    let (before, fence, scope) = suspension_fixture(&fixture.log, &key).await;
+    let observed = fixture.log.observe_head().await.unwrap();
 
     let raised = fixture.log.raise_restorable_floor(observed, RestorableFloor {
         position: fence.position, time_micros: fence.time_micros,
@@ -293,9 +305,7 @@ async fn logical_census_replaces_a_floor_raise_and_erase_during_sealing_under_th
     })).await.unwrap();
     let after = fixture.park(&mut writer).await;
     let after_cut = recorded_cut(&fixture.log.observe_head().await.unwrap());
-    let current = suspensions.suspension(&fixture.access.cell, Db(database)).await.unwrap().unwrap();
-    let verified = current.value.verified(fence.position, after_cut.position).unwrap();
-    suspensions.put_suspension(&fixture.access.cell, Db(database), Some(&current.tag), &verified).await.unwrap();
+    let after = verify_fixture_erases(&fixture.log, after, after_cut.position).await;
 
     assert!(matches!(fixture.census(before.version).await,
         Census::HeadChanged(CensusHead { version, cut, held: Some(held), .. })
@@ -304,79 +314,26 @@ async fn logical_census_replaces_a_floor_raise_and_erase_during_sealing_under_th
 }
 
 #[tokio::test]
-async fn logical_census_never_answers_a_retired_version_and_reports_absence_or_a_new_suspension_after_resume() {
+async fn logical_census_compares_register_revisions_separately_from_retired_writer_epochs() {
     let fixture = Fixture::new().await;
-    let database = fixture.log.database();
-    let mut writer = fixture.cell.writer(database, 1).await;
-    writer.transact(put(1, 1, "before resume")).await.unwrap();
-    let before = fixture.park(&mut writer).await;
-    let observed = fixture.log.observe_head().await.unwrap();
-    let fence = recorded_cut(&observed);
-    let first_scope = ScopeRef { database_id: Db(database), writer_epoch: before.version.0 };
-    let first_key = vec![5; 16];
-    let suspension = Suspension {
-        scope: first_scope, retry_key: first_key.clone(), fence, fence_head_version: before.version.0,
-        frame_digest: observed.cut.frame_digest, sealed: None,
-    };
-    let suspensions = fixture.access.registers.control_records();
-    let suspended = SuspensionRecord::Suspending { scope: first_scope, retry_key: first_key, retired_through: 0 }
-        .suspended(suspension.clone()).unwrap();
-    suspensions.put_suspension(&fixture.access.cell, Db(database), None, &suspended).await.unwrap();
-
-    let current = suspensions.suspension(&fixture.access.cell, Db(database)).await.unwrap().unwrap();
-    let resuming = current.value.resuming(Resume {
-        suspension, retry_key: vec![8; 16], resumed: fence, sealed: None,
-    }, before.version.0).unwrap();
-    suspensions.put_suspension(&fixture.access.cell, Db(database), Some(&current.tag), &resuming).await.unwrap();
-
-    let retired = fixture.access.logical_census("pool", database, before.version.0, Some(&fixture.inventory)).await.unwrap_err();
-    assert_eq!(retired.code.name, rtdb_value::error::GONE);
-
-    let mut writer = fixture.cell.writer(database, 1).await;
-    let after_resume = fixture.log.head().await.unwrap();
-    let current = suspensions.suspension(&fixture.access.cell, Db(database)).await.unwrap().unwrap();
-    let resumed = current.value.resumed(after_resume.version.0).unwrap();
-    suspensions.put_suspension(&fixture.access.cell, Db(database), Some(&current.tag), &resumed).await.unwrap();
-
-    assert!(matches!(fixture.census(before.version).await,
-        Census::HeadChanged(CensusHead { version, held: None, .. }) if version == after_resume.version.0));
-
-    let second_scope = ScopeRef { database_id: Db(database), writer_epoch: after_resume.version.0 };
-    let second_key = vec![7; 16];
-    let second_parked = fixture.park(&mut writer).await;
-    let second_observed = fixture.log.observe_head().await.unwrap();
-    let second_cut = recorded_cut(&second_observed);
-    let current = suspensions.suspension(&fixture.access.cell, Db(database)).await.unwrap().unwrap();
-    let second_suspended = SuspensionRecord::Suspending {
-        scope: second_scope, retry_key: second_key.clone(), retired_through: before.version.0,
-    }.suspended(Suspension {
-        scope: second_scope, retry_key: second_key.clone(), fence: second_cut,
-        fence_head_version: second_parked.version.0, frame_digest: second_observed.cut.frame_digest, sealed: None,
-    }).unwrap();
-    suspensions.put_suspension(&fixture.access.cell, Db(database), Some(&current.tag), &second_suspended).await.unwrap();
-
-    assert!(matches!(fixture.census(before.version).await,
-        Census::HeadChanged(CensusHead { version, cut, held: Some(held), .. })
-            if version == second_parked.version.0 && cut == second_cut && held.scope == second_scope && held.retry_key == second_key));
+    let head = fixture.log.head().await.unwrap();
+    let next_revision = head.version.0 + 1;
+    let standing = Standing::Live { service: Service::Serving { retired_through: next_revision }, quarantine: None };
+    let head = fixture_standing(&fixture.log, head, &standing).await;
+    assert_eq!(next_revision, head.version.0);
+    assert_docs(fixture.census(head.version).await, &head, 0);
+    assert!(matches!(fixture.census(HeadVersion(next_revision - 1)).await,
+        Census::HeadChanged(CensusHead { version, held: None, .. }) if version == next_revision));
 }
 
 #[tokio::test]
-async fn logical_census_refuses_an_ended_head_even_while_a_suspension_record_remains() {
+async fn logical_census_refuses_an_ended_head_even_while_the_head_carries_suspension() {
     let fixture = Fixture::new().await;
     let database = fixture.log.database();
     let mut writer = fixture.cell.writer(database, 1).await;
     writer.transact(put(1, 1, "dropped while suspended")).await.unwrap();
-    let before = fixture.park(&mut writer).await;
-    let observed = fixture.log.observe_head().await.unwrap();
-    let fence = recorded_cut(&observed);
-    let scope = ScopeRef { database_id: Db(database), writer_epoch: before.version.0 };
-    let suspended = SuspensionRecord::Suspending { scope, retry_key: vec![5; 16], retired_through: 0 }
-        .suspended(Suspension {
-            scope, retry_key: vec![5; 16], fence, fence_head_version: before.version.0,
-            frame_digest: observed.cut.frame_digest, sealed: None,
-        }).unwrap();
-    fixture.access.registers.control_records()
-        .put_suspension(&fixture.access.cell, Db(database), None, &suspended).await.unwrap();
+    fixture.park(&mut writer).await;
+    let (before, _, _) = suspension_fixture(&fixture.log, &[5; 16]).await;
     fixture.log.seal(before.version, Next::End(Ending::Terminal {
         expected_end: Lsn(before.value.recorded().0), memo: bytes::Bytes::new(),
     })).await.unwrap();
@@ -467,7 +424,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
         let log = PoolLog::new(handle.clone(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope).with_scoped_heads(tier.scoped_heads());
         (handle, log)
     };
-    let (writer_log, from_log) = open(&from);
+    let (_, from_log) = open(&from);
     let (_, to_log) = open(&to);
     let logs = Arc::new(MovePools(BTreeMap::from([(from.clone(), from_log.clone()), (to.clone(), to_log.clone())])));
     let databases: Arc<dyn WriterDatabases> = Arc::new(TestDatabases::of(&cell));
@@ -486,9 +443,9 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
             ends: Arc::new(NoopEnds),
         }));
         let heads = PoolHeads::new(Cell::new("cell"), pool.clone(), own, logs.clone(), registers.control_records());
-        let node_heads = Arc::new(NodeHeads::new(heads, seats, logs.clone(), rtdb_effects::system::monotonic()));
+        let node_heads = Arc::new(NodeHeads::new(heads, seats.clone(), logs.clone(), rtdb_effects::system::monotonic()));
         let reporter = crate::due_runner::CellDueReporter::new(registers.clone(), pool.clone(), "node");
-        Arc::new(LifecycleActs::new(
+        (Arc::new(LifecycleActs::new(
             Cell::new("cell"),
             pool.clone(),
             residency,
@@ -496,9 +453,9 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
             reporter,
             node_heads,
             rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
-        ))
+        )), seats)
     };
-    let (source, destination) = (lifecycle(&from), lifecycle(&to));
+    let ((source, source_seats), (destination, _)) = (lifecycle(&from), lifecycle(&to));
     let access = HeadAccess::new(registers.clone(), logs, None, Cell::new("cell"));
     let inventory = FootprintInventory::new(cell.storage().clone());
 
@@ -513,23 +470,30 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     put_birth_root(objects.as_ref(), db.0, &birth, None).await.unwrap();
     from_db.create(birth.root).await.unwrap();
 
-    let mut writer = cell.logs().writer_on(db.0, 1, writer_log).await.unwrap();
-    writer.transact(put(1, 1, "first")).await.unwrap();
-    writer.transact(put(2, 2, "second")).await.unwrap();
-    let cold = writer.park_cold().await.unwrap();
-    let parked = writer.seal_parked(cold).await.unwrap();
-    drop(writer);
+    source.wake(db, false, SeatKind::Serving).await.unwrap();
+    let seat = source_seats.held(db).unwrap();
+    seat.writer().transact(put(1, 1, "first")).await.unwrap();
+    seat.writer().transact(put(2, 2, "second")).await.unwrap();
+    drop(seat);
 
-    let observed = from_db.observe_head().await.unwrap();
-    let fence = recorded_cut(&observed);
-    let scope = ScopeRef { database_id: db, writer_epoch: parked.version.0 };
+    let epoch = from_db.observe_head().await.unwrap().writer_epoch;
+    let first = SuspensionId { database_id: db.0, writer_epoch: epoch, retry_key: vec![4; 16] };
+    let LifecycleOutcome::Suspended { cut, .. } = source.suspend(db, first, crate::due::DueSet::empty()).await.unwrap()
+        else { panic!("expected a suspension"); };
+    assert!(source_seats.held(db).is_none());
+    assert_eq!(source.wake(db, false, SeatKind::Serving).await.unwrap_err().code.name, rtdb_value::error::SUSPENDED);
+    let expected = TerminalCut { position: cut.head_position, time_micros: cut.time_micros };
+    assert!(matches!(source.resume(db, epoch, expected, crate::due::DueSet::empty()).await.unwrap(), LifecycleOutcome::Resumed { .. }));
+
+    let epoch = from_db.observe_head().await.unwrap().writer_epoch;
     let retry_key = vec![5; 16];
-    let suspended = SuspensionRecord::Suspending { scope, retry_key: retry_key.clone(), retired_through: 0 }
-        .suspended(Suspension {
-            scope, retry_key: retry_key.clone(), fence, fence_head_version: parked.version.0,
-            frame_digest: observed.cut.frame_digest, sealed: None,
-        }).unwrap();
-    registers.control_records().put_suspension(&Cell::new("cell"), db, None, &suspended).await.unwrap();
+    let identity = SuspensionId { database_id: db.0, writer_epoch: epoch, retry_key: retry_key.clone() };
+    let LifecycleOutcome::Suspended { cut, .. } = source.suspend(db, identity, crate::due::DueSet::empty()).await.unwrap()
+        else { panic!("expected a second suspension"); };
+    let parked = from_db.head().await.unwrap();
+    let fence = TerminalCut { position: cut.head_position, time_micros: cut.time_micros };
+    let scope = ScopeRef { database_id: db, writer_epoch: epoch };
+    assert_eq!(parked.version.0, cut.head_version);
 
     let before = access.logical_census(from.as_str(), db.0, parked.version.0, Some(&inventory)).await.unwrap();
     let Census::At(CensusAt { as_of: before_as_of, contents: CensusContents::Exact(ref before_aggregate), .. }) = before
@@ -584,14 +548,8 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     let (empty_from_db, empty_to_db) = (from_log.database(empty_db.0), to_log.database(empty_db.0));
     let empty_birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, register.clone()).unwrap();
     put_birth_root(objects.as_ref(), empty_db.0, &empty_birth, None).await.unwrap();
-    let empty_parked = empty_from_db.create(empty_birth.root).await.unwrap();
-    let empty_scope = ScopeRef { database_id: empty_db, writer_epoch: empty_parked.version.0 };
-    let empty_suspended = SuspensionRecord::Suspending { scope: empty_scope, retry_key: vec![6; 16], retired_through: 0 }
-        .suspended(Suspension {
-            scope: empty_scope, retry_key: vec![6; 16], fence: TerminalCut { position: 0, time_micros: None },
-            fence_head_version: empty_parked.version.0, frame_digest: None, sealed: None,
-        }).unwrap();
-    registers.control_records().put_suspension(&Cell::new("cell"), empty_db, None, &empty_suspended).await.unwrap();
+    empty_from_db.create(empty_birth.root).await.unwrap();
+    let (empty_parked, _, empty_scope) = suspension_fixture(&empty_from_db, &[6; 16]).await;
     records.publish_unnamed_route(&cell_name, &from, empty_db).await.unwrap();
     let MoveReservation::Selected(stamp) = records.reserve_route_move(
         &cell_name, &from, &to, empty_db, RouteGeneration::FIRST, &order, MoveAdmission::Order { name: None },
@@ -629,25 +587,12 @@ async fn parent_erase_masking_a_suspended_child_advances_version_and_census_give
     fixture.cell.logs().bear_fork(child, parent, at, root, ForkCut::Head, DEFAULT_HISTORY_WINDOW).await.unwrap();
 
     let mut child_writer = fixture.cell.writer(child, 1).await;
-    let before = fixture.park(&mut child_writer).await;
+    fixture.park(&mut child_writer).await;
     drop(child_writer);
 
     let child_log = fixture.log.pool().database(child);
-    let observed_before = child_log.observe_head().await.unwrap();
-    let fence = recorded_cut(&observed_before);
-    let scope = ScopeRef { database_id: Db(child), writer_epoch: before.version.0 };
     let retry_key = vec![7; 16];
-    let suspended = SuspensionRecord::Suspending { scope, retry_key: retry_key.clone(), retired_through: 0 }
-        .suspended(Suspension {
-            scope, retry_key: retry_key.clone(), fence, fence_head_version: before.version.0,
-            frame_digest: observed_before.cut.frame_digest, sealed: None,
-        }).unwrap();
-    let tag = match fixture.access.registers.control_records()
-        .put_suspension(&Cell::new("cell"), Db(child), None, &suspended).await.unwrap()
-    {
-        rtdb_store::register::CasOutcome::Applied(tag) => tag,
-        rtdb_store::register::CasOutcome::Conflict => panic!("initial suspension put must apply"),
-    };
+    let (before, fence, scope) = suspension_fixture(&child_log, &retry_key).await;
 
     assert_docs(
         fixture.access.logical_census("pool", child, before.version.0, Some(&fixture.inventory)).await.unwrap(),
@@ -692,12 +637,8 @@ async fn parent_erase_masking_a_suspended_child_advances_version_and_census_give
     assert!(after.version > before.version, "parent erase masking a suspended child must advance the child head version");
     assert!(after_cut.position > fence.position);
     assert_eq!(end, after_cut.position);
-    let verified = suspended.verified(from, after_cut.position).unwrap();
-    assert!(matches!(
-        fixture.access.registers.control_records()
-            .put_suspension(&Cell::new("cell"), Db(child), Some(&tag), &verified).await.unwrap(),
-        rtdb_store::register::CasOutcome::Applied(_)
-    ));
+    assert!(from <= fence.position);
+    let after = verify_fixture_erases(&child_log, after, after_cut.position).await;
 
     let changed = fixture.access.logical_census("pool", child, before.version.0, Some(&fixture.inventory)).await.unwrap();
     assert!(matches!(
@@ -746,20 +687,9 @@ async fn logical_census_fences_the_first_batch_after_a_wake_and_after_a_resume()
     writer.transact(put(2, 2, "after wake")).await.unwrap();
     assert!(writer.applied_head().await.unwrap().meta.census_fold().moment_time() >= as_of,
         "first batch after wake must be timed at or after issued as_of");
-    let before_suspend = fixture.park(&mut writer).await;
+    fixture.park(&mut writer).await;
     drop(writer);
-
-    // 4. Suspend at before_suspend, read LogicalCensus at keeper time 90_000 while suspended.
-    let observed = fixture.log.observe_head().await.unwrap();
-    let fence = recorded_cut(&observed);
-    let scope = ScopeRef { database_id: Db(database), writer_epoch: before_suspend.version.0 };
-    let suspensions = fixture.access.registers.control_records();
-    let suspended = SuspensionRecord::Suspending { scope, retry_key: vec![5; 16], retired_through: 0 }
-        .suspended(Suspension {
-            scope, retry_key: vec![5; 16], fence, fence_head_version: before_suspend.version.0,
-            frame_digest: observed.cut.frame_digest, sealed: None,
-        }).unwrap();
-    suspensions.put_suspension(&fixture.access.cell, Db(database), None, &suspended).await.unwrap();
+    let (before_suspend, _, scope) = suspension_fixture(&fixture.log, &[5; 16]).await;
 
     shared_logs.set_time(90_000);
     let Census::At(CensusAt { as_of: suspended_as_of, contents: CensusContents::Exact(_), .. }) = fixture.census(before_suspend.version).await
@@ -768,22 +698,11 @@ async fn logical_census_fences_the_first_batch_after_a_wake_and_after_a_resume()
 
     // 5. Resume from suspension with keepers that lost their media witnessing 30_000: first batch after Resume must be
     // timed >= 90_000.
-    let current = suspensions.suspension(&fixture.access.cell, Db(database)).await.unwrap().unwrap();
-    let resuming = current.value.resuming(Resume {
-        suspension: Suspension {
-            scope, retry_key: vec![5; 16], fence, fence_head_version: before_suspend.version.0,
-            frame_digest: observed.cut.frame_digest, sealed: None,
-        },
-        retry_key: vec![8; 16], resumed: fence, sealed: None,
-    }, before_suspend.version.0).unwrap();
-    suspensions.put_suspension(&fixture.access.cell, Db(database), Some(&current.tag), &resuming).await.unwrap();
-
     shared_logs.replace_keepers(30_000);
     let mut writer = shared_logs.writer(database, 1).await.unwrap();
     let resumed_head = fixture.log.head().await.unwrap();
-    let current = suspensions.suspension(&fixture.access.cell, Db(database)).await.unwrap().unwrap();
-    let resumed = current.value.resumed(resumed_head.version.0).unwrap();
-    suspensions.put_suspension(&fixture.access.cell, Db(database), Some(&current.tag), &resumed).await.unwrap();
+    let serving = Standing::Live { service: Service::Serving { retired_through: scope.writer_epoch }, quarantine: None };
+    fixture_standing(&fixture.log, resumed_head, &serving).await;
 
     writer.transact(put(3, 3, "after resume")).await.unwrap();
     assert!(writer.applied_head().await.unwrap().meta.census_fold().moment_time() >= suspended_as_of,

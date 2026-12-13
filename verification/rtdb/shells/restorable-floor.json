@@ -184,7 +184,7 @@
         "rust/crates/log/src/restorable_floor.rs"
       ],
       "require": {
-        "a floor raise judges the cold cut and pending deadline appends at the floor frame's log position, never its version (engine audit A9)": "if matches!\\(head\\.value, Head::Cold\\(logkeeper_contract::ColdImage \\{ cut: logkeeper_contract::Cut \\{ through, \\.\\. \\}, \\.\\. \\}\\) if through < at\\) \\{\\s+return Err\\(Refusal::InvalidBasis\\.into\\(\\)\\);\\s+\\}\\s+let mut annex = HeadAnnex::decode\\(&head\\.annex\\)\\.ok_or\\(Refusal::Corrupted\\)\\?;\\s+if annex\\.row_deadline_append\\.is_some_and\\(\\|append\\| append\\.at\\(\\) <= at\\) \\{"
+        "a floor raise judges the cold cut and pending deadline appends at the floor frame's log position, never its version (engine audit A9)": "if matches!\\(head\\.value, Head::Cold\\(logkeeper_contract::ColdImage \\{ cut: logkeeper_contract::Cut \\{ through, \\.\\. \\}, \\.\\. \\}\\) if through < at\\) \\{\\s+return Err\\(Refusal::InvalidBasis\\.into\\(\\)\\);\\s+\\}\\s+let mut annex = self\\.read_annex\\(&head\\)\\.await\\?;\\s+if annex\\.row_deadline_append\\.is_some_and\\(\\|append\\| append\\.at\\(\\) <= at\\) \\{"
       }
     },
     {

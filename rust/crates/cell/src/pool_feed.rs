@@ -392,6 +392,7 @@ pub struct KeeperAdvance {
     pub head_version: u64,
     pub head: Head,
     pub annex_bytes: Bytes,
+    pub standing_bytes: Bytes,
     pub previous_fired_root: Option<[u8; 32]>,
     pub source_id: u64,
     pub source_seq: u64,
@@ -515,7 +516,7 @@ fn decode_advances(
         let annex = HeadAnnex::decode(&adv.annex_bytes).ok_or_else(|| {
             FeedPollError::MalformedFrame { detail: "Invalid HeadAnnex bytes on keeper advance".into() }
         })?;
-        let standing = Standing::decode(&annex.control).map_err(|e| {
+        let standing = Standing::decode(&adv.standing_bytes).map_err(|e| {
             FeedPollError::MalformedFrame { detail: e.to_string() }
         })?;
         let kind = classify_head(&adv.head, &annex, &standing, adv.previous_fired_root);
@@ -1145,6 +1146,7 @@ mod tests {
                 basis: RootBasis::Empty,
             }),
             annex_bytes: Bytes::new(),
+            standing_bytes: Bytes::new(),
             previous_fired_root: None,
             source_id,
             source_seq,

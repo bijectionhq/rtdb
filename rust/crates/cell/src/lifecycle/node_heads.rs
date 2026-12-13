@@ -102,6 +102,14 @@ impl HeadAuthority for NodeHeads {
                 };
                 self.with_standing(db, outcome, &next_standing).await
             }
+            SealOp::Suspend { expected_version, identity } => {
+                let parked = self.seats.park_suspended(db, expected_version, identity).await?;
+                Ok(SealOutcome::Sealed {
+                    version: parked.version.0,
+                    lsn: parked.value.recorded().0,
+                    writer_epoch: self.heads.read(db).await?.map_or(0, |committed| committed.writer_epoch),
+                })
+            }
             SealOp::End { expected_version, decision } => {
                 // §2.10-H.19 U7: an End waits, retryably, while an instance its database issued stands; a loss is declared over a
                 // writer that is gone, and its successor carries the issuer on.
@@ -191,6 +199,7 @@ impl HeadAuthority for NodeHeads {
         Ok(self.heads.read(db).await?.map(|committed| HeadView {
             version: committed.version(),
             position: committed.position(),
+            time_micros: committed.time_micros,
             writer_epoch: committed.writer_epoch,
             standing: committed.standing,
         }))

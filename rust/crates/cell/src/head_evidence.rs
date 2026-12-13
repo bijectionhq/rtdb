@@ -115,12 +115,11 @@ pub async fn observe(pool: &PoolLog, db: Db) -> Result<HeadObservation> {
     Ok(observed)
 }
 
-pub async fn require_scope(
-    registers: &Registers, cell: &Cell, pool: &PoolLog, db: Db, observed: &HeadObservation, asked_epoch: u64,
-) -> Result<()> {
+pub async fn require_scope(pool: &PoolLog, db: Db, observed: &HeadObservation, asked_epoch: u64) -> Result<()> {
     if observed.head.pool != pool.scope.pool { return Err(log_error(logkeeper_contract::Refusal::NotInScope)); }
-    let admission = registers.control_records().suspension_admission(cell, db).await?;
-    admission.require_scope(&pool.database(db.0).db, observed.writer_epoch, asked_epoch)
+    let log = pool.database(db.0);
+    crate::standing::Standing::read_live(&log, &observed.head).await?
+        .require_reader_scope(&log.db, observed.writer_epoch, asked_epoch)
 }
 
 pub async fn parked(

@@ -45,7 +45,6 @@ pub use loss::{LostHome, LossCut, LossRecord, LossStage, SurvivingCut, UndoneInt
 pub use quarantine::{QuarantineBound, QuarantineEvidenceRecord, QuarantineRecord, QuarantineStatus, quarantined};
 pub use restore::{RestoreReceipt, RestoredCut};
 mod routes;
-pub mod suspension;
 mod terminal_principal_revocations;
 mod terminal_evidence_cutover;
 pub use names::{Departure, RouteClaim};
@@ -56,10 +55,7 @@ pub use routes::{
 pub use routes::appender::{JournalReply, JournalRequest, RouteAppender};
 pub(crate) use routes::appender::RouteAppends;
 pub(crate) use routes::{MoveAdmission, MovePhase, MoveReservation, NamedMove, Relocation};
-pub use suspension::{
-    HeldSuspension, Resume, ResumeStep, ScopeRef, SuspendStep, Suspension, SuspensionRecord,
-    WriterAdmission,
-};
+pub use rtdb_writer::{ScopeRef, WriterAdmission};
 
 const OWNER: Owner = rtdb_store::register_owner!();
 
@@ -152,8 +148,6 @@ pub enum ControlFamily {
     NameIndex,
     /// Cell-scoped mutable writer equivocation quarantine record (`Pending | Verified | Accepted`).
     Quarantine,
-    /// Cell-scoped mutable suspension state (`Suspending | Suspended | Resuming | Resumed`).
-    Suspension,
     /// The cell's grant root set: one register every pool admits chains under, written only by the control process.
     GrantRoots,
     /// Immutable terminal trust facts, keyed by authenticated Submit principal.
@@ -210,7 +204,6 @@ impl ControlFamily {
         Self::ParkedSeal,
         Self::NameIndex,
         Self::Quarantine,
-        Self::Suspension,
         Self::GrantRoots,
         Self::TerminalPrincipalRevocation,
         Self::FounderAuthority,
@@ -275,7 +268,7 @@ impl ControlFamily {
             Self::ParkedSeal => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "parked-seal", 2),
             Self::NameIndex => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "name-index", 1),
             Self::Quarantine => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "quarantine", 1),
-            Self::Suspension => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "suspension", 2),
+
             Self::GrantRoots => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "grant-roots", 5),
             Self::TerminalPrincipalRevocation => RegisterFamily::new(
                 ScopeKind::Cell, GrantClass::CellTrustCreateOnly, WriteDiscipline::CreateOnly, OWNER, "terminal-principal-revocation", 1,

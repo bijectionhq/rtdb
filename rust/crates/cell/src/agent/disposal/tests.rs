@@ -234,8 +234,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
             | crate::records::ControlFamily::ForkDisposition
             | crate::records::ControlFamily::ParkedSeal
             | crate::records::ControlFamily::NameIndex
-            | crate::records::ControlFamily::Quarantine
-            | crate::records::ControlFamily::Suspension => {
+            | crate::records::ControlFamily::Quarantine => {
                 assert!(has_family(&before, family, &db_str), "fixture did not produce {family:?}");
                 assert!(!has_family(&after, family, &db_str), "disposal left {family:?}");
             }

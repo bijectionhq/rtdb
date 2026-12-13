@@ -321,6 +321,28 @@ impl DatabaseLog {
         self.seal_with_cut(version, next, Some(cut), None).await.map(Sealed::into_head)
     }
 
+    /// Parks at an exact predecessor and publishes the prepared standing in that same keeper CAS.
+    pub async fn seal_parked_with_standing(
+        &self, version: HeadVersion, next: Next, cut: RecordedCut, standing: Bytes,
+    ) -> WriteResult<Versioned<Head>> {
+        use crate::head_annex::{ControlKind, HeadAnnex};
+        let Next::Park { through, .. } = &next else { return Err(Refusal::InvalidBasis.into()); };
+        let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
+        let control = registers.prepare_control(&self.db, ControlKind::Standing, standing)
+            .await.map_err(crate::scoped_head::read_error)?;
+        let _park = registers.scope_park_cut(self.db.clone(), version, *through, cut, Some(control));
+        let sealed = self.heads.seal(&self.db, version, next).await?.into_head();
+        let unknown = || WriteError::unknown(logkeeper_contract::UnknownCause::Register);
+        let kept = self.observe_head().await.map_err(|_| unknown())?;
+        if kept.head.version != sealed.version || kept.head.value != sealed.value
+            || kept.last_seal != sealed.version
+            || !HeadAnnex::decode(&kept.head.annex).is_some_and(|annex| annex.control_digest == Some(control))
+        {
+            return Err(unknown());
+        }
+        Ok(kept.head)
+    }
+
     pub async fn seal_parked_with_row_deadlines(
         &self, version: HeadVersion, next: Next, cut: RecordedCut, row_deadlines: Option<RowDeadlineRoots>,
     ) -> WriteResult<Versioned<Head>> {
@@ -340,7 +362,7 @@ impl DatabaseLog {
         self.seal_with_cut(version, next, None, None).await
     }
 
-    /// Seals a successor or split End at the predecessor that holds its prepared evidence.
+    /// Writes the terminal or split End at the exact prepared keeper predecessor.
     pub async fn seal_terminal_at(&self, version: HeadVersion, next: Next) -> WriteResult<Sealed> {
         let registers = self.scoped_heads.as_ref()
             .ok_or_else(|| WriteError::unknown(logkeeper_contract::UnknownCause::Register))?;
@@ -368,7 +390,7 @@ impl DatabaseLog {
                 .map(|(roots, registers)| registers.scope_restore_row_deadlines(self.db.clone(), roots));
             let _park_cut = match (&next, cut, &self.scoped_heads) {
                 (Next::Park { through, .. }, Some(cut), Some(registers)) => {
-                    Some(registers.scope_park_cut(self.db.clone(), expected, *through, cut))
+                    Some(registers.scope_park_cut(self.db.clone(), expected, *through, cut, None))
                 }
                 _ => None,
             };
@@ -403,9 +425,34 @@ impl DatabaseLog {
         Ok(Sealed::Settled(stored))
     }
 
-    /// Reads the opaque control-plane section carried by `observed`'s head annex.
-    pub fn control_annex(observed: &Versioned<Head>) -> ReadResult<Bytes> {
-        Ok(crate::head_annex::HeadAnnex::decode(&observed.annex).ok_or(Refusal::Corrupted)?.control)
+    pub async fn read_annex(&self, observed: &Versioned<Head>) -> ReadResult<crate::head_annex::HeadAnnex> {
+        match &self.scoped_heads {
+            Some(registers) => registers.open_annex(&self.db, &observed.annex).await.map_err(crate::scoped_head::read_error),
+            None => crate::head_annex::HeadAnnex::decode(&observed.annex).ok_or(Refusal::Corrupted),
+        }
+    }
+
+    pub(crate) async fn write_annex(
+        &self, version: HeadVersion, mut annex: crate::head_annex::HeadAnnex,
+    ) -> WriteResult<Versioned<Head>> {
+        let bytes = match &self.scoped_heads {
+            Some(registers) => registers.encode_annex(&self.db, &mut annex).await.map_err(crate::scoped_head::read_error)?,
+            None => annex.encode(),
+        };
+        self.heads.set_annex(&self.db, version, bytes).await
+    }
+
+    /// Opens the Cell standing named by the observed head's annex.
+    pub async fn control_annex(&self, observed: &Versioned<Head>) -> ReadResult<Bytes> {
+        use crate::head_annex::{ControlKind, HeadAnnex};
+        match &self.scoped_heads {
+            Some(registers) => registers.read_control_record(&self.db, &observed.annex, ControlKind::Standing).await,
+            None => {
+                let annex = HeadAnnex::decode(&observed.annex).ok_or(Refusal::Corrupted)?;
+                if annex.control_digest.is_some() { return Err(Refusal::Corrupted); }
+                Ok(annex.control)
+            }
+        }
     }
 
     /// Marks a namespace in its ledger's head before appending its first lineage stamp.
@@ -415,20 +462,13 @@ impl DatabaseLog {
             if observed.writer_epoch != writer_epoch || !matches!(&observed.head.value, Head::Hot { .. }) {
                 return Err(Refusal::HeadMoved { current: Box::new(observed.head) }.into());
             }
-            let mut annex = crate::head_annex::HeadAnnex::decode(&observed.head.annex)
-                .ok_or(Refusal::Corrupted)?;
+            let mut annex = self.read_annex(&observed.head).await?;
             if !annex.lineage_stamps.insert(namespace) {
                 return Ok(());
             }
-            let encoded = annex.encode();
-            if encoded.len() > logkeeper_contract::MAX_HEAD_ANNEX {
-                return Err(Refusal::InvalidBasis.into());
-            }
-            match self.heads.set_annex(&self.db, observed.head.version, encoded).await {
+            match self.write_annex(observed.head.version, annex).await {
                 Ok(kept) => {
-                    if !crate::head_annex::HeadAnnex::decode(&kept.annex)
-                        .is_some_and(|annex| annex.lineage_stamps.contains(&namespace))
-                    {
+                    if !self.read_annex(&kept).await?.lineage_stamps.contains(&namespace) {
                         return Err(Refusal::Corrupted.into());
                     }
                     return Ok(());
@@ -446,13 +486,18 @@ impl DatabaseLog {
         &self, observed: Versioned<Head>, control: Bytes,
     ) -> WriteResult<Versioned<Head>> {
         self.check_head(&observed.value)?;
-        let mut annex = crate::head_annex::HeadAnnex::decode(&observed.annex).ok_or(Refusal::Corrupted)?;
-        annex.control = control;
-        let encoded = annex.encode();
-        if encoded.len() > logkeeper_contract::MAX_HEAD_ANNEX {
-            return Err(Refusal::InvalidBasis.into());
+        let mut annex = self.read_annex(&observed).await?;
+        if let Some(registers) = &self.scoped_heads {
+            let digest = registers.prepare_control(&self.db, crate::head_annex::ControlKind::Standing, control)
+                .await.map_err(crate::scoped_head::read_error)?;
+            annex.control = Bytes::new();
+            annex.control_digest = Some(digest);
+        } else if annex.control_digest.is_none() {
+            annex.control = control;
+        } else {
+            return Err(Refusal::Corrupted.into());
         }
-        self.heads.set_annex(&self.db, observed.version, encoded).await
+        self.write_annex(observed.version, annex).await
     }
 
     async fn birth_feed_key(&self) -> WriteResult<FeedKey> {

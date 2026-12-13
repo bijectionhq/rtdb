@@ -88,7 +88,6 @@ async fn forget_disposed_registers(registers: &Registers, cell: &Cell, pool: &Po
     registers.control_records().forget_parked_seal(cell, db).await?;
     registers.control_records().forget_census_fence(cell, db).await?;
     rtdb_fold_persisted::ledger::masking_mark::MaskingMarkRegisters::new(shared.objects()).forget(domain.as_str(), db).await?;
-    registers.control_records().forget_suspension(cell, db).await?;
     registers.control_records().forget_quarantine(cell, db).await?;
     shared.terminals().forget_seal(cell, db).await?;
     registers.fired_dues().forget_database(pool, db).await?;

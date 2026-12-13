@@ -30,7 +30,7 @@ use super::Seats;
 use crate::decide::{self, Place};
 use crate::due_queue::{DueKind, DueMarker};
 use crate::lifecycle::acts::{Born, ForkParentEvidence, PreparedFork};
-use crate::lifecycle::pool_heads::standing_of;
+use crate::standing::Standing;
 use crate::records::ParkedSeal;
 
 /// How long a fork edge stays open before its due item closes it if the preparer crashes after adopting.
@@ -40,11 +40,11 @@ fn evidence_mismatch() -> Anomaly {
     Anomaly::from_code(crate::errors::FORK_EVIDENCE, "The evidence does not anchor the parent's exact cut")
 }
 
-pub(super) fn require_fork_parent_unsuspended(log: &DatabaseLog, head: &Versioned<Head>) -> Result<()> {
+pub(super) async fn require_fork_parent_unsuspended(log: &DatabaseLog, head: &Versioned<Head>) -> Result<()> {
     if matches!(&head.value, Head::End { .. }) {
         return Ok(());
     }
-    standing_of(head, None)?.writer_admission().require_unsuspended(&log.db)
+    Standing::read_live(log, head).await?.writer_admission().require_unsuspended(&log.db)
 }
 
 
@@ -88,7 +88,7 @@ impl Seats {
         let observed = self.observe(parent).await?.ok_or_else(|| {
             Anomaly::from_code(crate::errors::UNKNOWN_DATABASE, format!("{parent} does not exist"))
         })?;
-        require_fork_parent_unsuspended(&parent_log, &observed.head)?;
+        require_fork_parent_unsuspended(&parent_log, &observed.head).await?;
         let current = observed.head.clone();
         let place = decide::place(&current, self.me, &self.pool);
         match &place {

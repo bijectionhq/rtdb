@@ -23,7 +23,7 @@
         "rust/crates/cell/src/lifecycle/pool_heads.rs"
       ],
       "require": {
-        "terminal standing reads evidence selected by the committed End head": "(?s)standing_of\\(&observed\\.head, self\\.sealed_evidence\\(db, &observed\\.head\\)\\.await\\?\\)\\?.*?async fn sealed_evidence\\(&self, db: Db, head: &Versioned<Head>\\).*?self\\.records\\.read_terminal_evidence\\(&self\\.cell, db, head\\.version\\.0\\)\\.await\\?;.*?if evidence\\.database != db \\|\\| !recorded\\.matches_head\\(&head\\.value\\) \\{.*?Ok\\(Some\\(evidence\\.digest\\(\\)\\)\\)",
+        "terminal standing reads evidence selected by the committed End head": "(?s)terminal_standing\\(&observed\\.head, self\\.sealed_evidence\\(db, &observed\\.head\\)\\.await\\?\\)\\?.*?async fn sealed_evidence\\(&self, db: Db, head: &Versioned<Head>\\).*?self\\.records\\.read_terminal_evidence\\(&self\\.cell, db, head\\.version\\.0\\)\\.await\\?;.*?if evidence\\.database != db \\|\\| !recorded\\.matches_head\\(&head\\.value\\) \\{.*?Ok\\(Some\\(evidence\\.digest\\(\\)\\)\\)",
         "an unknown exact End only replays its own successor version": "let attempted = if !exact && observed\\.last_seal <= expected \\{ observed\\.head\\.version \\} else \\{ expected \\};\\s*match after_unknown_seal\\(&next, attempted, &observed\\.head\\)[\\s\\S]*?AfterUnknown::Landed if !exact \\|\\| expected\\.0\\.checked_add\\(1\\) == Some\\(observed\\.head\\.version\\.0\\) => \\{\\s*return Ok\\(observed\\.head\\);"
       }
     },
@@ -235,7 +235,7 @@
       ],
       "require": {
         "a park keeps Exact or FenceBacked evidence before dropping the segment": "match\\s+kept\\.cloned\\(\\)\\.or_else\\(\\|\\|\\s*sealed_at_park\\(segment,\\s*&head\\.value\\)\\)\\s*\\{\\s*Some\\(exact\\)\\s*=>\\s*self\\.keep_parked_exact\\(db,\\s*head\\.version\\.0,\\s*&exact\\)\\.await\\?,\\s*None\\s*=>\\s*keep_parked_fence\\(&self\\.registers,\\s*&self\\.cell,\\s*&self\\.log\\(db\\),\\s*&head,\\s*head\\.version\\.0\\)\\.await\\?,\\s*\\}\\s*self\\.drop_parked_segment\\(segment,\\s*&head\\)\\.await\\?;",
-        "a park reads the observed settled head before sealing parked": "let\\s+settled\\s*=\\s*serving\\.writer\\(\\)\\.settled_head\\(\\)\\.await[\\s\\S]*?let\\s+sealed\\s*=\\s*serving\\.writer\\(\\)\\.seal_parked\\(parked\\)\\.await;"
+        "a park reads the observed settled head before sealing parked": "let\\s+settled\\s*=\\s*serving\\.writer\\(\\)\\.settled_head\\(\\)\\.await[\\s\\S]*?let\\s+sealed\\s*=\\s*serving\\.writer\\(\\)\\.seal_parked_under\\(parked, standing\\)\\.await;"
       }
     },
     {

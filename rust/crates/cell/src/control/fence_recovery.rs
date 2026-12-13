@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use logkeeper_contract::{CellId, DbId, DbRef, Head, Lsn, Refusal};
-use rtdb_log::{head_annex::HeadAnnex, scoped_head::{HeadCensus, HeadObservation}};
+use rtdb_log::scoped_head::{HeadCensus, HeadObservation};
 use rtdb_typed::fence::{FenceAuthority, FenceNamespace, FenceRegister, LineageStamp};
 use rtdb_value::coord::DatabaseId;
 
@@ -194,7 +194,8 @@ impl FenceRebuildPools for PoolRecovery<'_> {
     ) -> Result<Vec<FenceLedgerListing>> {
         let mut marked = BTreeMap::new();
         for home in self.observed_homes().await? {
-            let annex = HeadAnnex::decode(&home.observed.head.annex).ok_or_else(invalid_record)?;
+            let address = self.address(&home.pool, home.database).await?;
+            let annex = self.plane.heads.read_annex(&address, &home.observed.head.annex).await.map_err(rtdb_log::log_error)?;
             if annex.lineage_stamps.contains(&namespace.0) {
                 marked.insert((home.pool.clone(), home.database), home);
             }

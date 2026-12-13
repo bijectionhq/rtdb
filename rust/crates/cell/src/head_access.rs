@@ -541,7 +541,7 @@ impl HeadAccess {
         let current = head_evidence::observe(&pool, db).await?;
         if let Some(epoch) = writer_epoch {
             if matches!(current.head.value, Head::End { .. }) { return Err(Anomaly::ended()); }
-            head_evidence::require_scope(&self.registers, &self.cell, &pool, db, &current, epoch).await?;
+            head_evidence::require_scope(&pool, db, &current, epoch).await?;
         }
         Ok(opening)
     }
@@ -656,7 +656,7 @@ impl HeadAccess {
             }
             match &observed.head.value {
                 Head::End { end, .. } => return Err(HistoryError::Retired(end.0)),
-                _ => head_evidence::require_scope(&self.registers, &self.cell, &pool_log, db, &observed, epoch).await?,
+                _ => head_evidence::require_scope(&pool_log, db, &observed, epoch).await?,
             }
         }
         history.restore_chain(&pool_log.database(database), &self.registers, (&self.cell, &Pool::new(pool)), from_marker, limit).await

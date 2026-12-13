@@ -45,8 +45,7 @@ impl rtdb_database::ReaderScope for StandingScope {
         if matches!(observed.head.value, logkeeper_contract::Head::End { .. }) {
             return Err(Anomaly::gone("The database has ended"));
         }
-        let control = rtdb_log::DatabaseLog::control_annex(&observed.head).map_err(rtdb_log::log_error)?;
-        Standing::decode(&control)?.require_reader_scope(&self.log.db, observed.writer_epoch, writer_epoch)
+        Standing::read_live(&self.log, &observed.head).await?.require_reader_scope(&self.log.db, observed.writer_epoch, writer_epoch)
     }
 }
 
@@ -59,6 +58,13 @@ const STANDING_TAG: &[u8] = b"rtdb/standing/v1\0";
 pub struct SuspensionId {
     pub database_id: Uuid,
     pub writer_epoch: u64,
+    pub retry_key: Vec<u8>,
+}
+
+/// The suspension covering a census head or a refused expected-head CAS.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeldSuspension {
+    pub scope: crate::records::ScopeRef,
     pub retry_key: Vec<u8>,
 }
 
@@ -98,6 +104,7 @@ pub enum Service {
     /// pool moves (preserving `identity`), and `Resume` (with `expected_head` CAS).
     Suspended {
         identity: SuspensionId,
+        fence: SuspensionCut,
         cut: SuspensionCut,
         verified_through: u64,
         non_erase_at: Option<u64>,
@@ -248,6 +255,18 @@ impl StandingRefusal {
 }
 
 impl Standing {
+    pub(crate) async fn read_live(log: &rtdb_log::DatabaseLog, head: &logkeeper_contract::Versioned<logkeeper_contract::Head>) -> Result<Self> {
+        if matches!(&head.value, logkeeper_contract::Head::End { .. }) { return Err(Anomaly::ended()); }
+        let control = log.control_annex(head).await.map_err(rtdb_log::log_error)?;
+        Self::decode(&control)
+    }
+
+    pub(crate) fn suspend_at(&self, identity: SuspensionId, cut: SuspensionCut) -> Result<Self> {
+        let suspending = self.step(StandingEvent::BeginSuspend { identity: identity.clone(), cut })
+            .map_err(StandingRefusal::into_anomaly)?;
+        suspending.step(StandingEvent::CompleteSuspend { identity, cut }).map_err(StandingRefusal::into_anomaly)
+    }
+
     /// Total pure state transition over `Standing::Live`, refusing every event on `Standing::Ended`.
     pub fn step(&self, event: StandingEvent) -> std::result::Result<Self, StandingRefusal> {
         let Self::Live { service, quarantine } = self else {
@@ -270,6 +289,7 @@ impl Standing {
                     Ok(Self::Live {
                         service: Service::Suspended {
                             identity,
+                            fence: cut,
                             cut,
                             verified_through: cut.head_position,
                             non_erase_at: None,
@@ -283,7 +303,7 @@ impl Standing {
             },
 
             StandingEvent::EraseWhileSuspended { expected_head, next_cut, non_erase_at } => match service {
-                Service::Suspended { identity, cut, verified_through, non_erase_at: existing_non_erase, retired_through } => {
+                Service::Suspended { identity, fence, cut, verified_through, non_erase_at: existing_non_erase, retired_through } => {
                     if expected_head.position != cut.head_position || expected_head.version != cut.head_version {
                         return Err(StandingRefusal::HeadMismatch {
                             current_head: cut.head_position,
@@ -298,8 +318,13 @@ impl Standing {
                     Ok(Self::Live {
                         service: Service::Suspended {
                             identity: identity.clone(),
+                            fence: *fence,
                             cut: next_cut,
-                            verified_through: (*verified_through).max(next_cut.head_position),
+                            verified_through: if merged_non_erase.is_none() {
+                                (*verified_through).max(next_cut.head_position)
+                            } else {
+                                *verified_through
+                            },
                             non_erase_at: merged_non_erase,
                             retired_through: *retired_through,
                         },
@@ -319,9 +344,10 @@ impl Standing {
                         cut: SuspensionCut { head_version: next_head_version, ..*cut },
                         retired_through: *retired_through,
                     },
-                    Service::Suspended { identity, cut, verified_through, non_erase_at, retired_through } => {
+                    Service::Suspended { identity, fence, cut, verified_through, non_erase_at, retired_through } => {
                         Service::Suspended {
                             identity: identity.clone(),
+                            fence: *fence,
                             cut: SuspensionCut { head_version: next_head_version, ..*cut },
                             verified_through: *verified_through,
                             non_erase_at: *non_erase_at,
@@ -418,6 +444,25 @@ impl Standing {
     pub fn is_quarantined(&self) -> bool { matches!(self, Self::Live { quarantine: Some(_), .. }) }
     pub fn is_suspended(&self) -> bool { matches!(self, Self::Live { service: Service::Suspended { .. }, .. }) }
 
+    pub(crate) fn held_at(&self, db: rtdb_store::register::Db, version: u64, position: u64) -> Option<HeldSuspension> {
+        let Self::Live {
+            service: Service::Suspended { identity, fence, verified_through, non_erase_at: None, .. }, ..
+        } = self else { return None; };
+        (identity.database_id == db.0 && version >= fence.head_version
+            && (fence.head_position..=*verified_through).contains(&position)).then(|| HeldSuspension {
+            scope: crate::records::ScopeRef { database_id: db, writer_epoch: identity.writer_epoch },
+            retry_key: identity.retry_key.clone(),
+        })
+    }
+
+    pub(crate) fn require_due_work(&self, log: &rtdb_log::DatabaseLog) -> Result<()> {
+        self.require_unquarantined(rtdb_store::register::Db(log.database()))?;
+        if matches!(self, Self::Live { service: Service::Resuming { .. }, .. }) {
+            return Err(rtdb_log::log_error(logkeeper_contract::Refusal::Busy));
+        }
+        self.writer_admission().require_unsuspended(&log.db)
+    }
+
     /// Refuses `db` while this standing records a quarantine: a quarantined database has no writer and serves no
     /// adapter reader until its quarantine is cleared.
     pub fn require_unquarantined(&self, db: rtdb_store::register::Db) -> Result<()> {
@@ -431,7 +476,7 @@ impl Standing {
         use crate::records::{ScopeRef, WriterAdmission};
         match self {
             Self::Live { service: Service::Suspending { identity, cut, retired_through }
-                | Service::Suspended { identity, cut, retired_through, .. }, .. } => WriterAdmission::Suspended {
+                | Service::Suspended { identity, fence: cut, retired_through, .. }, .. } => WriterAdmission::Suspended {
                 scope: ScopeRef { database_id: rtdb_store::register::Db(identity.database_id), writer_epoch: identity.writer_epoch },
                 fence: Some(rtdb_value::coord::TerminalCut { position: cut.head_position, time_micros: cut.time_micros }),
                 retired_through: *retired_through,

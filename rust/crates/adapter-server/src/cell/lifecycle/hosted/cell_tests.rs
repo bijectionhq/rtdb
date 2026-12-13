@@ -55,10 +55,10 @@ impl ActDispatcher for RecordingDispatcher {
                 identity,
                 cut: SuspensionCut { head_position: 5, head_version: 3, time_micros: Some(500), frame_digest: None },
             }),
-            LifecycleAct::Resume { db, expected_head, .. } => Ok(LifecycleOutcome::Resumed {
+            LifecycleAct::Resume { db, expected_cut, .. } => Ok(LifecycleOutcome::Resumed {
                 identity: SuspensionId { database_id: db.0, writer_epoch: 2, retry_key: vec![1; 16] },
                 successor_epoch: 3,
-                resumed_position: expected_head.position,
+                resumed_position: expected_cut.position,
             }),
             other => panic!("unexpected act in hosted lifecycle test: {other:?}"),
         }
@@ -71,6 +71,7 @@ impl ActDispatcher for RecordingDispatcher {
             LifecycleRead::Head { .. } => Ok(LifecycleReadAnswer::Head(Some(HeadView {
                 version: 3,
                 position: 5,
+                time_micros: None,
                 writer_epoch: 2,
                 standing: Standing::default(),
             }))),
@@ -152,6 +153,30 @@ async fn create_and_replay_via_hosted_desk_produce_identical_proto_replies() {
     let Done::Created(created) = first else { panic!("expected birth") };
     assert_eq!(created.scope.unwrap().pool, "chosen");
     assert_eq!(dispatcher.acts.lock().len(), 1, "idempotent replay does not re-dispatch");
+}
+
+#[tokio::test]
+async fn resume_replays_without_a_fresh_head_read_and_binds_the_original_scope_and_time() {
+    let (api, dispatcher, _) = api_harness();
+    let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("pool-1") };
+    let original = DecodedResume {
+        scope: rtdb_cell::records::ScopeRef { database_id: Db(Uuid::from_u128(42)), writer_epoch: 2 },
+        retry_key: Bytes::from(vec![9; 16]),
+        expected: rtdb_value::coord::TerminalCut { position: 5, time_micros: Some(500) },
+    };
+    let first = api.dispatch(&caller, None, Request::Resume(original.clone())).await.unwrap();
+    let replay = api.dispatch(&caller, None, Request::Resume(original.clone())).await.unwrap();
+    assert_eq!(first, replay);
+
+    let mut another_scope = original.clone();
+    another_scope.scope.writer_epoch += 1;
+    let mut absent_time = original;
+    absent_time.expected.time_micros = None;
+    for conflict in [another_scope, absent_time] {
+        assert!(api.dispatch(&caller, None, Request::Resume(conflict)).await.is_err());
+    }
+    assert_eq!(dispatcher.acts.lock().len(), 1);
+    assert!(dispatcher.reads.lock().is_empty());
 }
 
 #[tokio::test]

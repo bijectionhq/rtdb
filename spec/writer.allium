@@ -556,3 +556,7 @@ entity CensusFencedAppend {
         appended implies earliest_commit_time >= checked_fence_time
     }
 }
+
+-- Suspension parks after the writer settles admitted work and fences its segment.
+-- The Park seal publishes the checked root and the prepared standing together.
+-- The suspension fence's physical position, optional time and frame digest come from the parked cut.

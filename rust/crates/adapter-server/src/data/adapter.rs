@@ -2084,7 +2084,7 @@ mod tests {
             let successor = suspension::successor(&cell, DATABASE, 2, epoch).await;
             let successor_epoch = cell.logs().head(DATABASE).await.unwrap().version.0;
             assert!(successor_epoch > epoch);
-            suspension::resume(&registers, seat.maintenance(), DATABASE, epoch, successor_epoch).await;
+            suspension::restrict_to_erasure(seat.maintenance()).await;
             let mut chunks = read.chunks;
             let delivered = chunks.next().await.expect("the captured page is answered");
             assert!(matches!(delivered, Err(Reason::Suspended(_))), "{:?}", delivered.err());
@@ -2099,7 +2099,7 @@ mod tests {
             define(&writer).await;
             let read = reading(&writer, epoch).await.checked_read(DecodedRead::try_from(&typed_read()).unwrap()).await.unwrap();
             seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
-            suspension::suspend(&registers, seat.maintenance(), DATABASE, epoch).await;
+            suspension::restrict_to_erasure(seat.maintenance()).await;
             let mut chunks = read.chunks;
             let delivered = chunks.next().await.expect("the captured page is answered");
             assert!(matches!(delivered, Err(Reason::Suspended(_))), "{:?}", delivered.err());
@@ -2250,7 +2250,7 @@ mod tests {
             let pause = Arc::new(Pause::default());
             let pending = paused_poll(&writer, epoch, &pause).await;
             seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
-            suspension::suspend(&registers, seat.maintenance(), DATABASE, epoch).await;
+            suspension::restrict_to_erasure(seat.maintenance()).await;
             pause.release.notify_one();
             let (id, reason) = lapsed(pending.await.unwrap());
             assert_eq!(id, 1);

@@ -43,6 +43,11 @@ impl HostedCell {
     }
 
     /// A cell whose collection keeps its reclaim registers and fork staging in `registers`.
+    pub fn with_scoped_heads(mut self) -> Self {
+        self.logs = self.logs.with_scoped_heads();
+        self
+    }
+
     pub fn reclaiming_in(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, registers: rtdb_log::terminal_register::Registers) -> Self {
         Self::open(clock, Some(registers))
     }

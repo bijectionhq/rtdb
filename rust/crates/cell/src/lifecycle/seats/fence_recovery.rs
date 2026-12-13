@@ -1,10 +1,9 @@
 //! Pool-side fence loss operations on an observed home writer epoch or committed fold.
 
 use rtdb_effects::WallClock;
-use rtdb_log::head_annex::HeadAnnex;
 use rtdb_typed::fence::{FenceNamespace, FenceRegister};
 
-use crate::fences::{invalid_record, registers_unavailable};
+use crate::fences::registers_unavailable;
 use crate::fences::rebuild::peer::{FenceRecoveryAnswer, FenceRecoveryRequest, LedgerScan, SCAN_PAGE, StampScan};
 use crate::membership::{MemberStatus, Membership};
 
@@ -69,11 +68,11 @@ impl Seats {
 
     async fn read_fence_fold(&self, db: Db, marked: Option<FenceNamespace>) -> Result<(Lsn, FenceRegister)> {
         let observed = self.observe(db).await?.ok_or_else(registers_unavailable)?;
+        let log = self.log(db);
         if let Some(namespace) = marked {
-            let annex = HeadAnnex::decode(&observed.head.annex).ok_or_else(invalid_record)?;
+            let annex = log.read_annex(&observed.head).await.map_err(rtdb_log::log_error)?;
             if !annex.lineage_stamps.contains(&namespace.0) { return Err(registers_unavailable()); }
         }
-        let log = self.log(db);
         let opener = self.databases.opener();
         let opened = if matches!(observed.head.value, Head::End { .. }) {
             opener.sealed_reader_at_head(log, observed.head).await?

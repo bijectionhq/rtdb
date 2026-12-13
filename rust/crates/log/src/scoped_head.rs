@@ -1,3 +1,5 @@
+mod annex_records;
+
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use bytes::Bytes;
@@ -14,7 +16,7 @@ use crate::{sealed_frame::{SealedBirth, SealedRestore, SignedHomeBoundary}, writ
 use uuid::Uuid;
 
 use crate::deadline::{RowDeadlineRoots, decided_row_deadline_roots, terminal_end};
-use crate::head_annex::HeadAnnex;
+use crate::head_annex::{ControlDigest, HeadAnnex};
 use crate::segment_log::commitment::verify_opening;
 
 const TAG: &[u8] = b"rtdb/head-scope/v13\0";
@@ -47,11 +49,20 @@ struct ActiveScopes {
     next_id: u64,
     restoring: Vec<(u64, RestoreTurn)>,
     rolling: Vec<(u64, SegmentId, [u8; 32])>,
-    park_cuts: Vec<(u64, DbRef, HeadVersion, Lsn, RecordedCut)>,
+    parks: Vec<(u64, ParkBinding)>,
     moves: Vec<(u64, DbRef, HeadVersion)>,
     restore_row_deadlines: Vec<(u64, DbRef, RowDeadlineRoots)>,
     fork_row_deadlines: Vec<(u64, DbRef, Digest32, RowDeadlineRoots)>,
     seal_read_heads: Vec<(u64, ObservedRegister)>,
+}
+
+#[derive(Clone)]
+struct ParkBinding {
+    db: DbRef,
+    version: HeadVersion,
+    position: Lsn,
+    cut: RecordedCut,
+    control: Option<ControlDigest>,
 }
 
 enum ScopeKind {
@@ -77,7 +88,7 @@ impl Drop for ScopedHeadGuard {
         match self.kind {
             ScopeKind::Restore => scopes.restoring.retain(|(id, _)| *id != self.id),
             ScopeKind::Roll => scopes.rolling.retain(|(id, _, _)| *id != self.id),
-            ScopeKind::ParkCut => scopes.park_cuts.retain(|(id, _, _, _, _)| *id != self.id),
+            ScopeKind::ParkCut => scopes.parks.retain(|(id, _)| *id != self.id),
             ScopeKind::Move => scopes.moves.retain(|(id, _, _)| *id != self.id),
             ScopeKind::RestoreRowDeadlines => scopes.restore_row_deadlines.retain(|(id, _, _)| *id != self.id),
             ScopeKind::ForkRowDeadlines => scopes.fork_row_deadlines.retain(|(id, _, _, _)| *id != self.id),
@@ -355,7 +366,11 @@ impl HeadCensus {
     }
 
     pub async fn keys(&self) -> Result<Vec<String>, Refusal> {
-        self.bucket.list(Self::PREFIX).await.map_err(read_error)
+        let mut keys = self.bucket.list(Self::PREFIX).await.map_err(read_error)?;
+        keys.retain(|key| !key.rsplit_once("/annex/").is_some_and(|(head, digest)| {
+            head.split('/').count() == 4 && digest.len() == 64
+        }));
+        Ok(keys)
     }
 
     pub async fn read_key(&self, cell: &logkeeper_contract::CellId, key: &str) -> ReadResult<(logkeeper_contract::DbId, HeadObservation)> {
@@ -373,6 +388,10 @@ impl HeadCensus {
 
     pub async fn read(&self, db: &DbRef) -> Result<HeadObservation, Refusal> {
         self.heads.read(db, None).await
+    }
+
+    pub async fn read_annex(&self, db: &DbRef, bytes: &[u8]) -> ReadResult<HeadAnnex> {
+        self.heads.open_annex(db, bytes).await.map_err(read_error)
     }
 }
 
@@ -471,11 +490,11 @@ impl ScopedHeadRegisters {
     }
 
     pub(crate) fn scope_park_cut(
-        &self, db: DbRef, version: HeadVersion, position: Lsn, cut: RecordedCut,
+        &self, db: DbRef, version: HeadVersion, position: Lsn, cut: RecordedCut, control: Option<ControlDigest>,
     ) -> ScopedHeadGuard {
         let mut scopes = self.scopes.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let id = Self::alloc_scope_id(&mut scopes);
-        scopes.park_cuts.push((id, db, version, position, cut));
+        scopes.parks.push((id, ParkBinding { db, version, position, cut, control }));
         ScopedHeadGuard { scopes: Arc::clone(&self.scopes), kind: ScopeKind::ParkCut, id }
     }
 
@@ -525,9 +544,14 @@ impl ScopedHeadRegisters {
 
     fn park_cut(&self, db: &DbRef, versions: std::ops::RangeInclusive<HeadVersion>, position: Lsn) -> Option<RecordedCut> {
         let scopes = self.scopes.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        scopes.park_cuts.iter().rev().find_map(|(_, scope_db, version, scope_position, cut)| {
-            (*scope_db == *db && versions.contains(version) && *scope_position == position).then_some(*cut)
+        scopes.parks.iter().rev().find_map(|(_, park)| {
+            (park.db == *db && versions.contains(&park.version) && park.position == position).then_some(park.cut)
         })
+    }
+
+    fn controlled_park(&self, db: &DbRef) -> Option<ParkBinding> {
+        let scopes = self.scopes.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        scopes.parks.iter().rev().find_map(|(_, park)| (park.db == *db && park.control.is_some()).then(|| park.clone()))
     }
 
     fn restore_row_deadlines_for(&self, db: &DbRef) -> Option<RowDeadlineRoots> {
@@ -1077,7 +1101,7 @@ fn encode_with_birth(epoch: u64, cut: RecordedCut, record: &[u8], birth: BirthEv
 
 impl ScopedHeadRegisters {
     async fn retire_row_deadlines(&self, next: &mut HeadRecord, current: &HeadRecord, through: Lsn) -> Result<(), RegisterError> {
-        let mut annex = HeadAnnex::decode(&next.annex).ok_or_else(malformed)?;
+        let mut annex = self.open_annex(&next.db, &next.annex).await?;
         let roots = match annex.row_deadline_append {
             Some(append) if append.at() <= through => {
                 let log = self.source.get().and_then(|bound| bound.client.upgrade()).ok_or_else(malformed)?;
@@ -1088,21 +1112,21 @@ impl ScopedHeadRegisters {
         annex.retained_deadline_slots = roots.slots;
         annex.row_deadlines = RowDeadlineRoots { slots: None, fired: roots.fired };
         annex.row_deadline_append = None;
-        next.annex = annex.encode();
+        next.annex = self.encode_annex(&next.db, &mut annex).await?;
         Ok(())
     }
 
     async fn settle_row_deadline_reservation(
         &self, next: &mut HeadRecord, current: &HeadRecord,
     ) -> Result<bool, RegisterError> {
-        let mut annex = HeadAnnex::decode(&next.annex).ok_or_else(malformed)?;
+        let mut annex = self.open_annex(&next.db, &next.annex).await?;
         if annex.row_deadline_append.is_none() { return Ok(false); }
         let through = next.head.recorded();
         let log = self.source.get().and_then(|bound| bound.client.upgrade()).ok_or_else(malformed)?;
         annex.row_deadlines = decided_row_deadline_roots(log.as_ref(), &current.head, Some(through), &annex)
             .await.map_err(unreadable)?;
         annex.row_deadline_append = None;
-        next.annex = annex.encode();
+        next.annex = self.encode_annex(&next.db, &mut annex).await?;
         Ok(true)
     }
 
@@ -1338,6 +1362,21 @@ impl ScopedHeadRegisters {
                 let annex = encode_with_birth(*epoch, *cut, &bytes, birth, *last_seal);
                 return self.write_head(key, annex, condition).await;
             }
+            let mut controlled_park = false;
+            if let Some((current, ..)) = before.as_ref()
+                && matches!((&current.head, &next.head), (Head::Hot { .. }, Head::Cold(_)))
+                && let Some(park) = self.controlled_park(&next.db)
+            {
+                // Logkeeper's retry after a competing annex CAS must not rebase the prepared park.
+                if current.version != park.version || next.head.recorded() != park.position || turn.is_some() {
+                    return Err(RegisterError::Ambiguous);
+                }
+                let mut annex = self.open_annex(&next.db, &next.annex).await?;
+                annex.control_digest = park.control;
+                annex.control = Bytes::new();
+                next.annex = self.encode_annex(&next.db, &mut annex).await?;
+                controlled_park = true;
+            }
             let fork_evidence = match &next.head {
                 Head::Cold(image) if condition == Condition::Absent
                     && matches!(image.basis, logkeeper_contract::RootBasis::Fork { .. }) =>
@@ -1355,9 +1394,11 @@ impl ScopedHeadRegisters {
             {
                 Bytes::from(next.bytes())
             } else if let Some(roots) = fork_evidence.as_ref() {
-                let mut annex = HeadAnnex::decode(&next.annex).ok_or_else(malformed)?;
+                let mut annex = self.open_annex(&next.db, &next.annex).await?;
                 annex.row_deadlines = *roots;
-                next.annex = annex.encode();
+                next.annex = self.encode_annex(&next.db, &mut annex).await?;
+                Bytes::from(next.bytes())
+            } else if controlled_park {
                 Bytes::from(next.bytes())
             } else {
                 bytes
@@ -1370,10 +1411,10 @@ impl ScopedHeadRegisters {
                     let bytes = if matches!(next.head, Head::Cold(..))
                         && let Some(roots) = self.restore_row_deadlines_for(&next.db)
                     {
-                        let mut annex = HeadAnnex::decode(&next.annex).ok_or_else(malformed)?;
+                        let mut annex = self.open_annex(&next.db, &next.annex).await?;
                         annex.row_deadlines = roots;
                         annex.row_deadline_append = None;
-                        next.annex = annex.encode();
+                        next.annex = self.encode_annex(&next.db, &mut annex).await?;
                         Bytes::from(next.bytes())
                     } else {
                         bytes
@@ -1820,7 +1861,7 @@ mod tests {
         let child = Arc::clone(&parent);
         let db = DbRef { cell: CellId::new("c").unwrap(), pool: logkeeper_testkit::test_pool("p"), db: DbId(2) };
         let cut = RecordedCut::parked(Some(42), [7; 32]);
-        let guard = parent.scope_park_cut(db.clone(), HeadVersion(3), Lsn(5), cut);
+        let guard = parent.scope_park_cut(db.clone(), HeadVersion(3), Lsn(5), cut, None);
         assert_eq!(child.park_cut(&db, HeadVersion(1)..=HeadVersion(3), Lsn(5)), Some(cut));
         assert_eq!(child.park_cut(&db, HeadVersion(1)..=HeadVersion(2), Lsn(5)), None);
         drop(guard);

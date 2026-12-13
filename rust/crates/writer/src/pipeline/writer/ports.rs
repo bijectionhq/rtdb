@@ -89,7 +89,7 @@ pub(super) enum WriterControl {
     ReadMasks(Reply<std::sync::Arc<rtdb_fold_core::erasure::LineageErasures>>),
     ObserveHead(Reply<()>),
     Roll(Reply<Roll>),
-    SealParked { parked: ColdParked, reply: Reply<Versioned<Head>> },
+    SealParked { parked: ColdParked, standing: Option<(HeadVersion, bytes::Bytes)>, reply: Reply<Versioned<Head>> },
     RestoreCapTime { version: Version, reply: Reply<Option<Timestamp>> },
     SetHistoryWindow { window: Duration, reply: Reply<()> },
     RaiseFloor { requested: u64, reply: Reply<rtdb_tx::floor::FloorRaise> },
@@ -385,8 +385,8 @@ impl WriterControl {
                 let result = db.seat_lifecycle().roll().await;
                 finish(db, status, reply, result);
             }
-            Self::SealParked { parked, reply } => {
-                let result = db.seat_lifecycle().seal_parked(parked).await;
+            Self::SealParked { parked, standing, reply } => {
+                let result = db.seat_lifecycle().seal_parked_under(parked, standing).await;
                 finish(db, status, reply, result);
             }
             Self::RestoreCapTime { version, reply } => {
@@ -951,7 +951,11 @@ impl WriterHandle {
     }
 
     pub async fn seal_parked(&self, parked: ColdParked) -> Result<Versioned<Head>> {
-        self.call_control(|reply| WriterControl::SealParked { parked, reply }).await
+        self.seal_parked_under(parked, None).await
+    }
+
+    pub async fn seal_parked_under(&self, parked: ColdParked, standing: Option<(HeadVersion, bytes::Bytes)>) -> Result<Versioned<Head>> {
+        self.call_control(|reply| WriterControl::SealParked { parked, standing, reply }).await
     }
 
     pub async fn fork_image(

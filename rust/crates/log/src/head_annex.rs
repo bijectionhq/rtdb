@@ -8,6 +8,10 @@ use rtdb_value::coord::Version;
 
 use crate::{WitnessedDeadline, deadline::{RowDeadlineAppend, RowDeadlineRoots}, restorable_floor::RestorableFloor};
 
+mod bounded;
+pub use bounded::{ControlDigest, ControlKind};
+pub(crate) use bounded::NeutralDigest;
+
 /// The tag of an annex that carries no version ceiling: every annex RTDB wrote before R60, and every annex of a database
 /// of one shard, which has no home to raise a ceiling (R60 §8: N = 1 is unchanged byte for byte).
 const TAG: &[u8] = b"rtdb/head-annex/v4\0";
@@ -38,6 +42,8 @@ pub struct HeadAnnex {
     pub retained_deadline_slots: Option<[u8; 32]>,
     /// Opaque control-plane section owned by `rtdb-cell` (encodes `Standing`).
     pub control: Bytes,
+    pub(crate) control_digest: Option<ControlDigest>,
+    pub(crate) neutral_digest: Option<NeutralDigest>,
     /// R60 RV2: no version of the database's line above it was ever granted. Home raises it by compare-and-set, in strides
     /// of [`crate::version_ceiling::VERSION_CEILING_STRIDE`], before any version lease passes it, and a home-loss successor
     /// reads it from the ended head to place its first version above every version the lost home could have granted.
@@ -50,6 +56,9 @@ pub struct HeadAnnex {
 
 impl HeadAnnex {
     pub fn decode(bytes: &[u8]) -> Option<Self> {
+        if let Some(body) = bounded::body(bytes) {
+            return bounded::decode(body);
+        }
         if bytes.is_empty() {
             return Some(Self::default());
         }
@@ -141,11 +150,53 @@ impl HeadAnnex {
             control: Bytes::copy_from_slice(control),
             version_ceiling,
             lineage_stamps,
+            control_digest: None,
+            neutral_digest: None,
         };
         ((position != 0 || time_micros.is_none()) && value != Self::default()).then_some(value)
     }
 
+    pub fn has_pending_row_deadline_append(&self) -> bool {
+        self.row_deadline_append.is_some() || self.neutral_digest.is_some_and(|neutral| neutral.pending_append)
+    }
+
+    pub(crate) fn append_neutral(&self, out: &mut Vec<u8>) {
+        out.push(u8::from(self.row_deadline_append.is_some()));
+        if let Some(append) = self.row_deadline_append {
+            out.extend_from_slice(&append.at().0.to_be_bytes());
+            out.extend_from_slice(&append.commitment());
+            put_roots(out, append.next());
+        }
+        for namespace in &self.lineage_stamps {
+            out.extend_from_slice(namespace);
+        }
+    }
+
+    pub(crate) fn open_neutral(&mut self, body: &[u8]) -> Option<()> {
+        let (&kind, mut body) = body.split_first()?;
+        self.row_deadline_append = match kind {
+            0 => None,
+            1 => {
+                let (at, rest) = body.split_first_chunk::<8>()?;
+                let (commitment, rest) = rest.split_first_chunk::<32>()?;
+                body = rest;
+                Some(RowDeadlineAppend::new(Lsn(u64::from_be_bytes(*at)), *commitment, read_roots(&mut body)?)?)
+            }
+            _ => return None,
+        };
+        while !body.is_empty() {
+            let (namespace, rest) = body.split_first_chunk::<32>()?;
+            if self.lineage_stamps.last().is_some_and(|last| last >= namespace) { return None; }
+            self.lineage_stamps.insert(*namespace);
+            body = rest;
+        }
+        (self.row_deadline_append.is_some() || !self.lineage_stamps.is_empty()).then_some(())
+    }
+
     pub fn encode(&self) -> Bytes {
+        if let Some(control) = self.control_digest {
+            return bounded::encode(self, control);
+        }
         if *self == Self::default() {
             return Bytes::new();
         }
@@ -333,6 +384,7 @@ mod tests {
             control: Bytes::from_static(b"standing-payload"),
             version_ceiling: None,
             lineage_stamps: BTreeSet::new(),
+            ..HeadAnnex::default()
         }
     }
 

@@ -9,7 +9,7 @@
 //!
 //! `Standing` is the annex's control section on a `Live` head. An `End` head is final: Logkeeper
 //! carries the annex forward through the seal and refuses every later annex write, so the head's
-//! own [`EndCause`] is the authority for [`Standing::Ended`] and [`standing_of`] derives the
+//! own [`EndCause`] is the authority for [`Standing::Ended`] and `terminal_standing` derives the
 //! [`TerminalDecision`] from it. A `seal_terminal` decision's evidence digest is the digest of the
 //! create-only [`TerminalSealEvidenceRecord`](crate::records::TerminalSealEvidenceRecord) written
 //! before the `End` that references it.
@@ -42,6 +42,7 @@ const SEAL_ATTEMPTS: usize = 3;
 pub struct Committed {
     pub head: Versioned<Head>,
     pub writer_epoch: u64,
+    pub time_micros: Option<i64>,
     pub standing: Standing,
 }
 
@@ -58,11 +59,8 @@ impl Committed {
 /// The committed [`Standing`] of `head`. A `Live` head answers its annex's control section; an
 /// `End` head answers the decision its [`EndCause`] records. `sealed_evidence` is the digest of the
 /// terminal-seal evidence record, read only for a `seal_terminal` `End`.
-pub fn standing_of(head: &Versioned<Head>, sealed_evidence: Option<[u8; 32]>) -> Result<Standing> {
-    let Head::End { end, cause, .. } = &head.value else {
-        let control = DatabaseLog::control_annex(head).map_err(log_error)?;
-        return Standing::decode(&control);
-    };
+fn terminal_standing(head: &Versioned<Head>, sealed_evidence: Option<[u8; 32]>) -> Result<Standing> {
+    let Head::End { end, cause, .. } = &head.value else { return Err(log_error(Refusal::InvalidBasis)); };
     let end_position = end.0;
     let decision = match cause {
         EndCause::Lost { successor: Some((_, successor)) } => {
@@ -177,10 +175,12 @@ impl PoolHeads {
                 to_pool: observed.head.pool.name.as_str().to_owned(),
                 end_position: observed.head.value.recorded().0,
             })
+        } else if matches!(&observed.head.value, Head::End { .. }) {
+            terminal_standing(&observed.head, self.sealed_evidence(db, &observed.head).await?)?
         } else {
-            standing_of(&observed.head, self.sealed_evidence(db, &observed.head).await?)?
+            Standing::read_live(&log, &observed.head).await?
         };
-        Ok(Some(Committed { head: observed.head, writer_epoch: observed.writer_epoch, standing }))
+        Ok(Some(Committed { head: observed.head, writer_epoch: observed.writer_epoch, time_micros: observed.cut.time_micros, standing }))
     }
 
     async fn sealed_evidence(&self, db: Db, head: &Versioned<Head>) -> Result<Option<[u8; 32]>> {
@@ -365,7 +365,7 @@ impl PoolHeads {
             // A retry after the move uses the version of that CAS for the carried suspension cut.
             observed.last_seal.0.checked_sub(1).ok_or_else(|| log_error(Refusal::Corrupted))?
         };
-        Ok((source_version, head.value.recorded().0, standing_of(&head, None)?))
+        Ok((source_version, head.value.recorded().0, Standing::read_live(&log, &head).await?))
     }
 
     /// Retires `child`, a reserved fork never born, by the keepers' create-only fence keyed by its
@@ -444,21 +444,24 @@ mod tests {
     #[test]
     fn a_live_head_answers_the_standing_its_annex_control_section_carries() {
         let standing = suspended();
-        assert_eq!(standing_of(&annexed(cold(9), &standing), None).unwrap(), standing);
-        assert_eq!(standing_of(&annexed(cold(9), &Standing::default()), None).unwrap(), Standing::default());
+        for standing in [standing, Standing::default()] {
+            let head = annexed(cold(9), &standing);
+            let annex = rtdb_log::head_annex::HeadAnnex::decode(&head.annex).unwrap();
+            assert_eq!(Standing::decode(&annex.control).unwrap(), standing);
+        }
     }
 
     #[test]
     fn an_end_head_answers_the_decision_its_cause_records_whatever_its_annex_carries() {
         let live = suspended();
         let dropped = annexed(ended(EndCause::Terminal { last: None, memo: Bytes::new() }), &live);
-        assert_eq!(standing_of(&dropped, None).unwrap(), Standing::Ended(TerminalDecision::Dropped { end_position: 12 }));
+        assert_eq!(terminal_standing(&dropped, None).unwrap(), Standing::Ended(TerminalDecision::Dropped { end_position: 12 }));
 
         let memo = TerminalMemo { successor: uuid::Uuid::from_u128(8), capture_digest: [6; 32] }.encode().into_bytes();
         let sealed = annexed(ended(EndCause::Terminal { last: None, memo }), &live);
-        assert_eq!(standing_of(&sealed, None).unwrap_err().code, crate::errors::TERMINAL_EVIDENCE_UNSETTLED);
+        assert_eq!(terminal_standing(&sealed, None).unwrap_err().code, crate::errors::TERMINAL_EVIDENCE_UNSETTLED);
         assert_eq!(
-            standing_of(&sealed, Some([4; 32])).unwrap(),
+            terminal_standing(&sealed, Some([4; 32])).unwrap(),
             Standing::Ended(TerminalDecision::Sealed {
                 successor: uuid::Uuid::from_u128(8),
                 capture_digest: [6; 32],

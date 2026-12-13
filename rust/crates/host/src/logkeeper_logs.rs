@@ -25,7 +25,7 @@ use logkeeper_contract::{
 use rtdb_store::register::Pool;
 use rtdb_identity::NodeIdentity;
 use rtdb_effects::Effects;
-use rtdb_log::{CellLimits, PoolLog};
+use rtdb_log::{CellLimits, PoolLog, head_annex::ControlKind};
 use rtdb_log::append_capacity::AppendCapacity;
 use rtdb_log::database_scope::{KeyTombstone, SegmentKeyReconciliation};
 use rtdb_log::keeper::{KeeperBoundary, LogTier, Scale};
@@ -461,8 +461,11 @@ impl KeeperAdvanceSource for LogkeeperLogs {
                 .flatten()
                 .and_then(|b| b.encode().ok())
                 .map(bytes::Bytes::from);
+            let standing_bytes = scoped_heads.read_control_record(&db, &observed.head.annex, ControlKind::Standing)
+                .await.map_err(ReadRangeError::KeeperRefused)?;
             entries.push(KeeperAdvance {
                 db,
+                standing_bytes,
                 feed_key: evidence.feed_key.into(),
                 head_version: observed.head.version.0,
                 head: observed.head.value.clone(),
@@ -619,8 +622,11 @@ impl KeeperAdvanceSource for LogkeeperLogs {
                 .flatten()
                 .and_then(|b| b.encode().ok())
                 .map(bytes::Bytes::from);
+            let standing_bytes = scoped_heads.read_control_record(&db, &observed.head.annex, ControlKind::Standing)
+                .await.map_err(ReadRangeError::KeeperRefused)?;
             entries.push(KeeperAdvance {
                 db,
+                standing_bytes,
                 feed_key: change.feed_key.into(),
                 head_version: observed.head.version.0,
                 head: observed.head.value,

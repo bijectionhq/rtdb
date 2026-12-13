@@ -119,6 +119,17 @@ impl HeadAuthority for FakeHeads {
                 entry.0 += 1;
                 entry.3 = next_standing;
             }
+            SealOp::Suspend { expected_version, identity } => {
+                assert_eq!(entry.0, expected_version);
+                assert_eq!(entry.2, identity.writer_epoch);
+                entry.0 += 1;
+                let cut = rtdb_cell::standing::SuspensionCut {
+                    head_position: entry.1, head_version: entry.0, time_micros: None, frame_digest: None,
+                };
+                entry.3 = entry.3.step(rtdb_cell::standing::StandingEvent::BeginSuspend { identity: identity.clone(), cut })
+                    .and_then(|standing| standing.step(rtdb_cell::standing::StandingEvent::CompleteSuspend { identity, cut }))
+                    .map_err(rtdb_cell::standing::StandingRefusal::into_anomaly)?;
+            }
             SealOp::Seat { next_standing, writer_epoch, .. } => {
                 entry.0 += 1;
                 entry.2 = writer_epoch;
@@ -221,6 +232,7 @@ impl HeadAuthority for FakeHeads {
         let view = heads.get(&db).map(|(version, position, writer_epoch, standing)| HeadView {
             version: *version,
             position: *position,
+            time_micros: None,
             writer_epoch: *writer_epoch,
             standing: standing.clone(),
         });

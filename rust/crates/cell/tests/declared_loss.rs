@@ -103,6 +103,7 @@ impl HeadAuthority for QuietHeads {
         Ok(self.standings.lock().get(&db).cloned().map(|(v, p, s)| HeadView {
             version: v,
             position: p,
+            time_micros: None,
             writer_epoch: 1,
             standing: s,
         }))

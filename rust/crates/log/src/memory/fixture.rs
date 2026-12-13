@@ -120,6 +120,21 @@ impl KeeperCell {
     /// A fresh log client of node `node`, fetching the roots its checkpoints name through `roots`, as a process that
     /// starts does. It never reuses a witnessed interval, so a clock the test sets is read at once.
     pub fn handle(&self, node: u8, roots: Arc<dyn logkeeper_contract::RootFetch>) -> logkeeper::Log {
+        self.handle_on(node, roots, self.shared.registers.clone())
+    }
+
+    pub fn scoped_handle(
+        &self, node: u8, roots: Arc<dyn logkeeper_contract::RootFetch>, root_time: crate::scoped_head::RootTime,
+    ) -> (Arc<logkeeper::Log>, Arc<crate::scoped_head::ScopedHeadRegisters>) {
+        let registers = Arc::new(crate::scoped_head::ScopedHeadRegisters::new(self.shared.registers.clone()));
+        let log = Arc::new(self.handle_on(node, roots.clone(), registers.clone()));
+        registers.bind_log(&log, self.scope(), roots, Some(root_time));
+        (log, registers)
+    }
+
+    fn handle_on(
+        &self, node: u8, roots: Arc<dyn logkeeper_contract::RootFetch>, registers: Arc<dyn logkeeper::Objects>,
+    ) -> logkeeper::Log {
         let key = Self::key(node);
         let boundary = self.shared.ports.boundary(key, NodeId(u128::from(node)), self.shared.scope.pool.clone());
         let port: Arc<dyn KeeperPort> = Arc::new(Silenceable {
@@ -130,7 +145,7 @@ impl KeeperCell {
         let wall = Arc::clone(&self.shared.wall);
         logkeeper::Log::new(
             port,
-            Arc::clone(&self.shared.registers) as Arc<dyn logkeeper::Objects>,
+            registers,
             Arc::clone(&self.shared.segment_keys),
             logkeeper::KeeperSet::new(self.shared.keepers.members()),
             self.shared.scope.cell.clone(),

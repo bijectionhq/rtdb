@@ -103,6 +103,8 @@ pub enum SealOp {
     Seat { expected_version: u64, writer_epoch: u64, next_standing: Standing },
     /// Park a seated database into `Cold` carrying `next_standing`.
     Park { expected_version: u64, next_standing: Standing },
+    /// Ends the specified serving epoch and publishes its suspension at the Park seal.
+    Suspend { expected_version: u64, identity: SuspensionId },
     /// Seal a terminal `End` carrying `Standing::Ended(decision)`.
     End { expected_version: u64, decision: TerminalDecision },
     /// Restore the database to `target_position` under `next_standing`: an append under the seated
@@ -387,7 +389,7 @@ impl LifecycleActs {
         plan: SealPlan<SealOp>,
         post_seal_records: Vec<PostSealRecord>,
     ) -> Result<SealOutcome> {
-        let releases_tenancy = matches!(plan.seal, SealOp::Park { .. } | SealOp::End { .. } | SealOp::DeclareLost { .. });
+        let releases_tenancy = matches!(plan.seal, SealOp::Park { .. } | SealOp::Suspend { .. } | SealOp::End { .. } | SealOp::DeclareLost { .. });
 
         // 1. Pre-seal cover report (when needed).
         if let Some(cover) = &plan.cover {
@@ -469,29 +471,28 @@ impl LifecycleActs {
         identity: SuspensionId,
         parked_set: DueSet,
     ) -> Result<LifecycleOutcome> {
-        let (version, lsn, current) = self.heads.read_standing(db).await?;
-        let cut = SuspensionCut {
-            head_position: lsn,
-            head_version: version + 1,
-            time_micros: None,
-            frame_digest: None,
-        };
-        let suspending = current
-            .step(StandingEvent::BeginSuspend { identity: identity.clone(), cut })
-            .map_err(|r| r.into_anomaly())?;
-        let suspended = suspending
-            .step(StandingEvent::CompleteSuspend { identity: identity.clone(), cut })
-            .map_err(|r| r.into_anomaly())?;
-
+        let (version, _, current) = self.heads.read_standing(db).await?;
+        if let Standing::Live { service: Service::Suspended { identity: held, fence: cut, .. }, .. } = &current
+            && held == &identity
+        {
+            return Ok(LifecycleOutcome::Suspended { identity, cut: *cut });
+        }
+        let successor = version.checked_add(1).ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?;
         let plan = SealPlan::for_park(
             parked_set,
-            SealOp::Park { expected_version: version, next_standing: suspended },
-            version + 1,
+            SealOp::Suspend { expected_version: version, identity: identity.clone() },
+            successor,
         );
-        let outcome = self.execute_seal_plan(db, plan, Vec::new()).await?;
-
-        match outcome {
-            SealOutcome::Sealed { .. } => Ok(LifecycleOutcome::Suspended { identity, cut }),
+        match self.execute_seal_plan(db, plan, Vec::new()).await? {
+            SealOutcome::Sealed { .. } => {
+                let (_, _, standing) = self.heads.read_standing(db).await?;
+                if let Standing::Live { service: Service::Suspended { identity: held, fence: cut, .. }, .. } = standing
+                    && held == identity
+                {
+                    return Ok(LifecycleOutcome::Suspended { identity, cut });
+                }
+                Err(Anomaly::from_code(rtdb_log::errors::LOG_UNKNOWN, "The original suspension seal cannot be confirmed"))
+            }
             SealOutcome::Equivocated(_) => Err(Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, "Writer equivocated during suspend; database quarantined")),
         }
     }
@@ -502,10 +503,13 @@ impl LifecycleActs {
     pub async fn resume(
         &self,
         db: Db,
-        expected_head: ExpectedHead,
+        suspended_epoch: u64,
+        expected_cut: TerminalCut,
         serving_set: DueSet,
     ) -> Result<LifecycleOutcome> {
-        let (version, _lsn, current) = self.heads.read_standing(db).await?;
+        let view = self.heads.head_view(db).await?.ok_or_else(Anomaly::ended)?;
+        let version = view.version;
+        let current = view.standing;
         let identity = match &current {
             Standing::Live {
                 service: Service::Suspended { identity, .. } | Service::Resuming { identity, .. },
@@ -515,6 +519,17 @@ impl LifecycleActs {
                 return Err(Anomaly::from_code(crate::errors::STANDING_STATE, "Database is not suspended"));
             }
         };
+        if identity.database_id != db.0 || identity.writer_epoch != suspended_epoch {
+            return Err(Anomaly::gone("The suspension scope has been replaced"));
+        }
+        if expected_cut != (TerminalCut { position: view.position, time_micros: view.time_micros }) {
+            return Err(crate::standing::StandingRefusal::HeadMismatch {
+                current_head: view.position,
+                current_version: version,
+                suspension_identity: identity,
+            }.into_anomaly());
+        }
+        let expected_head = ExpectedHead { position: view.position, version };
         let retire_through = identity.writer_epoch;
         let resuming = current
             .step(StandingEvent::BeginResume { expected_head, retire_through })
@@ -702,6 +717,13 @@ mod tests {
                     state.2 = next_standing;
                     self.events.lock().push(format!("seal:v{}", state.0));
                 }
+                SealOp::Suspend { expected_version, identity } => {
+                    assert_eq!(state.0, expected_version);
+                    state.0 += 1;
+                    let cut = SuspensionCut { head_position: state.1, head_version: state.0, time_micros: None, frame_digest: None };
+                    state.2 = state.2.suspend_at(identity, cut)?;
+                    self.events.lock().push(format!("seal:v{}", state.0));
+                }
                 SealOp::Seat { expected_version, writer_epoch, next_standing } => {
                     if *self.fail_next_seat.lock() {
                         *self.fail_next_seat.lock() = false;
@@ -831,7 +853,7 @@ mod tests {
 
         async fn head_view(&self, _db: Db) -> Result<Option<HeadView>> {
             let (version, position, standing) = self.standing.lock().clone();
-            Ok(Some(HeadView { version, position, writer_epoch: *self.writer_epoch_seen.lock(), standing }))
+            Ok(Some(HeadView { version, position, time_micros: None, writer_epoch: *self.writer_epoch_seen.lock(), standing }))
         }
 
         async fn verify_fork_log_cut(&self, _: Db, _: TerminalCut, _: &[u8]) -> Result<()> { Ok(()) }
@@ -930,7 +952,7 @@ mod tests {
 
         // Resume with wrong expected_head refuses with head-moved carrying suspension identity.
         let err = acts
-            .resume(db, ExpectedHead { position: 99, version: 5 }, DueSet::empty())
+            .resume(db, 4, TerminalCut { position: 99, time_micros: None }, DueSet::empty())
             .await
             .unwrap_err();
         assert_eq!(err.code.name, "rtdb.multi/head-moved");
@@ -938,7 +960,7 @@ mod tests {
         // Resume with exact expected_head seats successor epoch (writer_epoch + 1 = 5) before
         // completing to Serving at head version 7.
         let resumed = acts
-            .resume(db, ExpectedHead { position: 10, version: 5 }, DueSet::empty())
+            .resume(db, 4, TerminalCut { position: 10, time_micros: None }, DueSet::empty())
             .await
             .unwrap();
         assert_eq!(
@@ -993,7 +1015,7 @@ mod tests {
         // A failed seat must NOT complete the resume into Serving.
         *trace.fail_next_seat.lock() = true;
         let seat_err = acts
-            .resume(db, ExpectedHead { position: 10, version: 5 }, DueSet::empty())
+            .resume(db, 12, TerminalCut { position: 10, time_micros: None }, DueSet::empty())
             .await
             .unwrap_err();
         assert_eq!(seat_err.category(), AnomalyCategory::Unavailable);
@@ -1007,7 +1029,7 @@ mod tests {
         // Once seating succeeds, resume retires through writer_epoch (12), seats successor 13,
         // and commits Serving at head version 7 (separate from epoch 13).
         let resumed = acts
-            .resume(db, ExpectedHead { position: 10, version: 5 }, DueSet::empty())
+            .resume(db, 12, TerminalCut { position: 10, time_micros: None }, DueSet::empty())
             .await
             .unwrap();
         assert_eq!(
@@ -1025,7 +1047,7 @@ mod tests {
         acts.suspend(db, id2, DueSet::empty()).await.unwrap();
         *trace.equivocate_next.lock() = true;
         let equiv_err = acts
-            .resume(db, ExpectedHead { position: 10, version: 8 }, DueSet::empty())
+            .resume(db, 13, TerminalCut { position: 10, time_micros: None }, DueSet::empty())
             .await
             .unwrap_err();
         assert_eq!(equiv_err.code.name, rtdb_value::error::WRITER_QUARANTINED);

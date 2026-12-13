@@ -12,7 +12,7 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 use rtdb_budget::lru::Lru;
 use rtdb_database::DatabaseHandle;
-use rtdb_log::{DatabaseLog, PoolLog, log_error};
+use rtdb_log::{PoolLog, log_error};
 use rtdb_store::register::{Db, Pool};
 use rtdb_value::{coord::DatabaseId, error::Result};
 use rtdb_writer::DatabaseOpener;
@@ -70,8 +70,7 @@ pub(crate) async fn open_pool_follower(
     let head = read.head().await.map_err(log_error)?;
     if head.pool != read.db.pool { return Err(log_error(logkeeper_contract::Refusal::NotInScope)); }
     rtdb_log::checked_head(&read, &head.value)?;
-    let control = DatabaseLog::control_annex(&head).map_err(log_error)?;
-    Standing::decode(&control)?.require_unquarantined(db)?;
+    Standing::read_live(&read, &head).await?.require_unquarantined(db)?;
     let buffers = opener.buffers();
     let database = opener.reader_at_head(read, head, buffers.object_store().as_ref(), None).await?;
     let scope = Arc::new(StandingScope { pool: pool.clone(), log: log.database(db.0) });

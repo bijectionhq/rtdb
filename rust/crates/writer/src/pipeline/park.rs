@@ -31,6 +31,10 @@ pub struct ColdParked {
     pub(super) recorded: RecordedCut,
 }
 
+impl ColdParked {
+    pub fn recorded_cut(&self) -> RecordedCut { self.recorded }
+}
+
 impl WriterCore {
     /// Returns the single writer's authority once home holds the full history for a park.
     pub(super) async fn prepare_park(&mut self) -> Result<AppendAuthority> {
@@ -137,12 +141,23 @@ impl SeatLifecycle<'_> {
     /// `rtdb/park-tail-moving`, and one the log refuses for a chain digest other than the recovered one
     /// `rtdb/chain-mismatch`.
     pub async fn seal_parked(&mut self, parked: ColdParked) -> Result<Versioned<Head>> {
+        self.seal_parked_under(parked, None).await
+    }
+
+    pub(super) async fn seal_parked_under(
+        &mut self, parked: ColdParked, standing: Option<(logkeeper_contract::HeadVersion, bytes::Bytes)>,
+    ) -> Result<Versioned<Head>> {
         let seat = self.database.db_log.seat().cloned().ok_or_else(no_writer)?;
         self.database.seat.seat_opened.ok_or_else(no_writer)?;
         let published = (parked.root.root_publish.through.0, parked.root.root_publish.root);
         let version = super::seat::seat_version(&seat).await?;
         let writer_epoch = AppendAuthority { epoch: rtdb_value::coord::WriterEpoch(version.0) };
-        match seat.log.seal_parked(version, parked.root.park(parked.chain)?, parked.recorded).await {
+        let next = parked.root.park(parked.chain)?;
+        let sealed = match standing {
+            Some((expected, standing)) => seat.log.seal_parked_with_standing(expected, next, parked.recorded, standing).await,
+            None => seat.log.seal_parked(version, next, parked.recorded).await,
+        };
+        match sealed {
             Ok(head) => {
                 self.database.seat.unseat();
                 // The seal expects the head's current version, which an annex change (a raised restorable floor) or a

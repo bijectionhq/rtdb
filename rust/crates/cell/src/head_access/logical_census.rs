@@ -1,7 +1,8 @@
 use rtdb_fold_persisted::{census::Aggregate, durable_roots::{ColdImage, ColdRoot}};
 use rtdb_format::census::CensusRegister;
 use rtdb_log::scoped_head::HeadObservation;
-pub use crate::records::HeldSuspension;
+pub use crate::standing::HeldSuspension;
+use crate::standing::Standing;
 use rtdb_value::coord::TerminalCut;
 use rtdb_value::timestamp::Timestamp;
 
@@ -48,22 +49,14 @@ impl HeadAccess {
         let version = observed.head.version.0;
         if version != expected { return self.changed_census_head(&here, &pool, db, observed, inventory).await; }
         self.ended_or_moved(&here, db, &observed.head).await?;
-        let suspensions = self.registers.control_records();
-        let retired = || async {
-            Ok::<_, Anomaly>(suspensions.suspension(&self.cell, db).await?
-                .is_some_and(|record| version <= record.value.retired_through()))
-        };
-        if retired().await? {
-            return Err(Anomaly::gone(format!("A resume retired head version {version}")));
-        }
         let cut = recorded_cut(&observed);
         let quarantine = self.registers.control_records();
-        let quarantined = || async {
+        let incident_pending = || async {
             Ok::<_, Anomaly>(quarantine.quarantine(&self.cell, db).await?.is_some_and(|record| record.active()))
         };
-        let initially_quarantined = quarantined().await?;
+        let initially_quarantined = Standing::read_live(&log, &observed.head).await?.is_quarantined() || incident_pending().await?;
         let data = census_at(&log, &observed, inventory, !initially_quarantined).await;
-        let quarantined = initially_quarantined || quarantined().await?;
+        let quarantined = initially_quarantined || incident_pending().await?;
         let read_time = rtdb_log::KeeperTime::new(&log).witness().await?.upper();
         let (register, aggregate, as_of) = match (data, quarantined) {
             (Ok((register, Some((aggregate, moment_time)))), false) => {
@@ -82,9 +75,6 @@ impl HeadAccess {
         let current = head_evidence::observe(&pool, db).await?;
         if current.head.version.0 != version { return self.changed_census_head(&here, &pool, db, current, inventory).await; }
         self.ended_or_moved(&here, db, &current.head).await?;
-        if retired().await? {
-            return Err(Anomaly::gone(format!("A resume retired head version {version}")));
-        }
         let contents = if quarantined {
             CensusContents::WriterQuarantined
         } else {
@@ -96,14 +86,13 @@ impl HeadAccess {
     async fn changed_census_head(
         &self, here: &Pool, pool: &rtdb_log::PoolLog, db: Db, mut observed: HeadObservation, inventory: Option<&FootprintInventory>,
     ) -> Result<Census> {
-        let suspensions = self.registers.control_records();
+        let log = pool.database(db.0);
         for _ in 0..3 {
             self.ended_or_moved(here, db, &observed.head).await?;
             let version = observed.head.version.0;
             let cut = recorded_cut(&observed);
-            let held = suspensions.suspension(&self.cell, db).await?
-                .and_then(|record| record.value.held_identity(db, version, cut.position));
-            let register = census_at(&pool.database(db.0), &observed, inventory, false).await;
+            let held = Standing::read_live(&log, &observed.head).await?.held_at(db, version, cut.position);
+            let register = census_at(&log, &observed, inventory, false).await;
             observed = head_evidence::observe(pool, db).await?;
             if observed.head.version.0 == version {
                 return Ok(Census::HeadChanged(CensusHead { version, cut, held, register: register?.0 }));

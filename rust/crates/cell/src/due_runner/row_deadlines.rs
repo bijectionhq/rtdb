@@ -161,8 +161,7 @@ async fn fire_timer(
             return Ok(records.read_route(&cell, db).await?.is_some_and(|route| route.value.pool.as_str() == observed.pool.name.as_str()));
         }
         if matches!(observed.value, Head::End { .. }) { return Ok(true); }
-        registers.control_records().suspension_admission(&cell, db).await?
-            .require_unsuspended(&log.db)?;
+        crate::standing::Standing::read_live(&log, &observed).await?.require_due_work(&log)?;
         let roots = match RowDeadlineHead::from_head(&observed) {
             Ok(RowDeadlineHead::Open(roots)) => roots,
             Ok(_) => return Ok(true),
@@ -244,8 +243,7 @@ pub(crate) async fn convert_reaction_due(
         for successor in &converted.armed {
             arm(registers, pool, db, successor, "keyed-reaction-conversion").await?;
         }
-        let cell = Cell::new(log.db.cell.as_str());
-        registers.control_records().suspension_admission(&cell, db).await?.require_unsuspended(&log.db)?;
+        crate::standing::Standing::read_live(log, &observed).await?.require_due_work(log)?;
         match log.compare_row_deadline_roots(observed, converted.roots).await {
             Ok(_) => {
                 registers.fired_dues().forget(pool, &FiredDue { db, timer: due.clone() }).await?;
@@ -809,8 +807,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_due_row_deadline_does_not_advance_a_suspended_parked_head() {
-        use crate::records::{ScopeRef, Suspension, SuspensionRecord};
-        use rtdb_value::coord::TerminalCut;
+        use crate::standing::{Standing, SuspensionCut, SuspensionId};
 
         let pool = Pool::new("pool");
         let (cell_id, pool_id) = (CellId::new("cell").unwrap(), logkeeper_testkit::test_pool(pool.as_str()));
@@ -841,21 +838,10 @@ mod tests {
         arm(&registers, &pool, db, &ready, "test").await.unwrap();
         let marker = DueMarker::of_row_deadline(pool.clone(), db, &ready);
 
-        let cell = Cell::new(cell_id.as_str());
-        let suspended = SuspensionRecord::Suspended {
-            suspension: Suspension {
-                scope: ScopeRef { database_id: db, writer_epoch: parked.version.0 },
-                retry_key: vec![9; 16],
-                fence: TerminalCut { position: 0, time_micros: None },
-                fence_head_version: parked.version.0,
-                frame_digest: None,
-                sealed: None,
-            },
-            verified_through: 0,
-            non_erase_at: None,
-            retired_through: 0,
-        };
-        registers.control_records().put_suspension(&cell, db, None, &suspended).await.unwrap();
+        let identity = SuspensionId { database_id: db.0, writer_epoch: parked.version.0, retry_key: vec![9; 16] };
+        let cut = SuspensionCut { head_position: 0, head_version: parked.version.0 + 1, time_micros: None, frame_digest: None };
+        let standing = Standing::default().suspend_at(identity, cut).unwrap();
+        let parked = log.compare_control_annex(parked, standing.encode().unwrap()).await.unwrap();
 
         let refused = fire(&registers, &logs, &marker).await.unwrap_err();
         assert_eq!(refused.code.name, rtdb_value::error::SUSPENDED);
@@ -873,8 +859,7 @@ mod tests {
         let wall = Arc::clone(effects.wall());
         det.block_on(async move {
         use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::{ColdImage, put_birth_root}};
-        use crate::records::{Resume, ScopeRef, Suspension, SuspensionRecord};
-        use rtdb_value::coord::TerminalCut;
+        use crate::standing::{Service, Standing, SuspensionCut, SuspensionId};
         use crate::test_support::hosted_cell::HostedCell;
         use rtdb_typed::submit::{Mutation, PutRow, Submit, Term};
         use rtdb_typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue};
@@ -967,21 +952,15 @@ mod tests {
         let roots = index.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([(row, slots)])).await.unwrap();
         log.compare_row_deadline_roots(parked, roots).await.unwrap();
         assert!(fire(&registers, &pool_log, &DueMarker::of_row_deadline(pool.clone(), db, &earlier_fired)).await.unwrap());
-        let suspended_head = log.head().await.unwrap();
-
-        let cell_name = Cell::new(cell_id.as_str());
-        let suspension = Suspension {
-            scope: ScopeRef { database_id: db, writer_epoch: suspended_head.version.0 },
-            retry_key: vec![9; 16],
-            fence: TerminalCut { position: suspended_head.value.recorded().0, time_micros: Some(100) },
-            fence_head_version: suspended_head.version.0,
-            frame_digest: None,
-            sealed: None,
+        let observed = log.observe_head().await.unwrap();
+        let identity = SuspensionId { database_id: db.0, writer_epoch: epoch, retry_key: vec![9; 16] };
+        let cut = SuspensionCut {
+            head_position: observed.head.value.recorded().0, head_version: observed.head.version.0 + 1,
+            time_micros: observed.cut.time_micros, frame_digest: observed.cut.frame_digest,
         };
-        let suspended = SuspensionRecord::Suspending {
-            scope: suspension.scope, retry_key: suspension.retry_key.clone(), retired_through: 0,
-        }.suspended(suspension.clone()).unwrap();
-        registers.control_records().put_suspension(&cell_name, db, None, &suspended).await.unwrap();
+        let standing = Standing::default().suspend_at(identity, cut).unwrap();
+        let suspended_head = log.compare_control_annex(observed.head, standing.encode().unwrap()).await.unwrap();
+        let cell_name = Cell::new(cell_id.as_str());
 
         let due_marker = DueMarker::of_row_deadline(pool.clone(), db, &due_during);
         monotonic.sleep(Duration::from_millis(50)).await;
@@ -1040,11 +1019,8 @@ mod tests {
             assert!(high.rows.is_empty() && high.watermark.is_none());
         }
 
-        let current = registers.control_records().suspension(&cell_name, db).await.unwrap().unwrap();
-        let resumed = current.value.resuming(Resume {
-            suspension, retry_key: vec![8; 16], resumed: TerminalCut { position: suspended_head.value.recorded().0, time_micros: Some(100) }, sealed: None,
-        }, suspended_head.version.0).unwrap().resumed(suspended_head.version.0 + 1).unwrap();
-        registers.control_records().put_suspension(&cell_name, db, Some(&current.tag), &resumed).await.unwrap();
+        let resumed = Standing::Live { service: Service::Serving { retired_through: epoch }, quarantine: None };
+        log.compare_control_annex(suspended_head.clone(), resumed.encode().unwrap()).await.unwrap();
 
         assert!(fire(&registers, &pool_log, &due_marker).await.unwrap());
         registers.timers().clear(&due_marker).await.unwrap();

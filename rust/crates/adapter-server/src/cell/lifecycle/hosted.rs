@@ -16,7 +16,7 @@ use rtdb_cell::records::{
     ForkDiscardFence, ForkDiscardTarget, LifecycleOutcome, NameRecord, Pool, ReceiptKey, ScopeRef,
     ServingScope, TerminalSealEvidenceRecord,
 };
-use rtdb_cell::standing::{ExpectedHead, Service, Standing, SuspensionCut, SuspensionId};
+use rtdb_cell::standing::{Service, Standing, SuspensionCut, SuspensionId};
 use rtdb_effects::WallClock;
 use rtdb_log::sealed_frame::SealedBirth;
 use rtdb_log::terminal_register::TerminalSource;
@@ -393,30 +393,12 @@ impl LifecycleApi {
             }
             Request::Resume(req) => {
                 let scope = req.scope;
-                let name = self.resolve_name_for_db(scope.database_id).await.map_err(|e| refusal(&e))?;
-                let head_version = match self
-                    .desk
-                    .read(
-                        caller,
-                        LifecycleReadRequest {
-                            name: name.clone(),
-                            pool: self.pool.clone(),
-                            read: LifecycleRead::Head { db: scope.database_id },
-                        },
-                    )
-                    .await
-                {
-                    Ok(LifecycleReadAnswer::Head(Some(view))) => view.version,
-                    Ok(LifecycleReadAnswer::Head(None)) => return Err(gone(GoneCause::Unspecified)),
-                    Ok(_) => return Err(unavailable()),
-                    Err(error) => return Err(refusal(&error)),
-                };
                 let (now, key) = self.receipt_key(caller, &req.retry_key);
                 let cell_req = LifecycleRequest::Resume {
-                    name,
                     pool: self.pool.clone(),
                     db: scope.database_id,
-                    expected_head: ExpectedHead { position: req.expected.position, version: head_version },
+                    suspended_epoch: scope.writer_epoch,
+                    expected_cut: req.expected,
                 };
                 match self.desk.admit(caller, &key, now, cell_req).await {
                     Ok(outcome) => self.render_outcome(&outcome, None).await.unwrap_or_else(|e| Err(refusal(&e))),
@@ -636,7 +618,7 @@ fn render_standing_read(
 ) -> Reply<Done> {
     match standing {
         Standing::Live {
-            service: Service::Suspended { identity, cut, .. } | Service::Suspending { identity, cut, .. },
+            service: Service::Suspended { identity, fence: cut, .. } | Service::Suspending { identity, cut, .. },
             ..
         } => Ok(Done::SuspensionRead(SuspensionRead::Suspended(render_suspension_receipt(identity, cut, pool, cell)))),
         Standing::Live { service: Service::Serving { .. } | Service::Resuming { .. }, .. } => {
@@ -805,7 +787,7 @@ mod tests {
         let identity = SuspensionId { database_id: db.0, writer_epoch: 4, retry_key: vec![9; 16] };
         let cut = SuspensionCut { head_position: 7, head_version: 6, time_micros: Some(7), frame_digest: None };
         let suspended = Standing::Live {
-            service: Service::Suspended { identity, cut, verified_through: 7, non_erase_at: None, retired_through: 0 },
+            service: Service::Suspended { identity, fence: cut, cut, verified_through: 7, non_erase_at: None, retired_through: 0 },
             quarantine: None,
         };
         let read = render_standing_read(db, 4, &suspended, &pool, &cell).unwrap();

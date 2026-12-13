@@ -1846,7 +1846,7 @@ mod writer_scope {
             AttachmentAt { database: DATABASE, version: successor_epoch, segment: 2 },
             permit,
         ).await.unwrap();
-        suspension::resume(&registers, seat.maintenance(), DATABASE, epoch, successor_epoch).await;
+        suspension::restrict_to_erasure(seat.maintenance()).await;
         let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
         let retired_reply = scoped_read(&mut client, "tenant-resumed", epoch, read()).await;
         let read_reply::Outcome::Refusal(refused) = retired_reply else { panic!("a retired epoch must never serve a page: {retired_reply:?}") };
@@ -1863,7 +1863,7 @@ mod writer_scope {
         define(&writer).await;
         let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
         seat.maintenance().set_history_window(std::time::Duration::from_secs(60)).await.unwrap();
-        suspension::suspend(&registers, seat.maintenance(), DATABASE, epoch).await;
+        suspension::restrict_to_erasure(seat.maintenance()).await;
         let reply = scoped_read(&mut client, "tenant", epoch, typed_read()).await;
         assert!(matches!(reply, read_reply::Outcome::Refusal(refused) if matches!(refused.reason, Some(Reason::Suspended(_)))));
         let reply = scoped_changes(&mut client, epoch, typed_changes()).await;
@@ -2136,7 +2136,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         assert!(matches!(replies.message().await.unwrap().unwrap().outcome, Some(submit_reply::Outcome::Decided(_))));
         assert!(matches!(replies.message().await.unwrap().unwrap().outcome, Some(submit_reply::Outcome::Applied(_))));
 
-        crate::fixtures::suspension::suspend(&registers, seat.maintenance(), DATABASE, epoch).await;
+        crate::fixtures::suspension::restrict_to_erasure(seat.maintenance()).await;
         send.send(on_session(erase(2, &[b"erased"]))).await.unwrap();
         drop(send);
         let refused = replies.message().await.unwrap().unwrap().outcome;
@@ -2733,7 +2733,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         assert_eq!(after.meta.reservation_register(), &book);
         assert_eq!(after.meta.staging_root().charged_bytes(), 0);
 
-        crate::fixtures::suspension::suspend(&registers, seat.maintenance(), DATABASE, epoch).await;
+        crate::fixtures::suspension::restrict_to_erasure(seat.maintenance()).await;
         for paged in [false, true] {
             let refused = publish_over(&mut client, ticketed.clone(), paged).await.unwrap_err();
             let refused = decode_status_refusal(&refused).unwrap();

@@ -73,7 +73,7 @@
         "rust/crates/writer/src/pipeline/park.rs"
       ],
       "require": {
-        "park seals the fresh matching seat version": "let version = super::seat::seat_version\\(&seat\\)\\.await\\?;\\s*let writer_epoch = AppendAuthority \\{ epoch: rtdb_value::coord::WriterEpoch\\(version\\.0\\) \\};\\s*match seat\\.log\\.seal_parked\\(version, parked\\.root\\.park\\(parked\\.chain\\)\\?, parked\\.recorded\\)\\.await"
+        "park seals the fresh matching seat version": "let version = super::seat::seat_version\\(&seat\\)\\.await\\?;\\s*let writer_epoch = AppendAuthority \\{ epoch: rtdb_value::coord::WriterEpoch\\(version\\.0\\) \\};\\s*let\\s+next\\s*=\\s*parked\\.root\\.park\\(parked\\.chain\\)\\?;\\s*let sealed = match standing \\{\\s*Some\\(\\(expected, standing\\)\\) => seat\\.log\\.seal_parked_with_standing\\(expected, next, parked\\.recorded, standing\\)\\.await,\\s*None => seat\\.log\\.seal_parked\\(version, next, parked\\.recorded\\)\\.await,"
       }
     },
     {
@@ -81,7 +81,7 @@
         "rust/crates/log/src/database_scope.rs"
       ],
       "require": {
-        "the park seals the same database and version with its recorded cut": "let expected = observed\\.head\\.version;[\\s\\S]*?let _park_cut = match \\(&next, cut, &self\\.scoped_heads\\) \\{\\s*\\(Next::Park \\{ through, \\.\\. \\}, Some\\(cut\\), Some\\(registers\\)\\) => \\{\\s*Some\\(registers\\.scope_park_cut\\(self\\.db\\.clone\\(\\), expected, \\*through, cut\\)\\)\\s*\\}\\s*_ => None,\\s*\\};\\s*let result = self\\.heads\\.seal\\(&self\\.db, expected, next\\.clone\\(\\)\\)\\.await;"
+        "the park seals the same database and version with its recorded cut": "let expected = observed\\.head\\.version;[\\s\\S]*?let _park_cut = match \\(&next, cut, &self\\.scoped_heads\\) \\{\\s*\\(Next::Park \\{ through, \\.\\. \\}, Some\\(cut\\), Some\\(registers\\)\\) => \\{\\s*Some\\(registers\\.scope_park_cut\\(self\\.db\\.clone\\(\\), expected, \\*through, cut, None\\)\\)\\s*\\}\\s*_ => None,\\s*\\};\\s*let result = self\\.heads\\.seal\\(&self\\.db, expected, next\\.clone\\(\\)\\)\\.await;"
       }
     },
     {

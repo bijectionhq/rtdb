@@ -97,7 +97,7 @@ impl DatabaseLog {
             if matches!(head.value, Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, .. }, .. }) if through < at) {
                 return Err(Refusal::InvalidBasis.into());
             }
-            let mut annex = HeadAnnex::decode(&head.annex).ok_or(Refusal::Corrupted)?;
+            let mut annex = self.read_annex(&head).await?;
             if annex.row_deadline_append.is_some_and(|append| append.at() <= at) {
                 return Err(Refusal::Busy.into());
             }

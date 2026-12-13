@@ -20,7 +20,6 @@ use rtdb_cell::lifecycle::desk::{
 };
 use rtdb_cell::records::{DropRecord, HistoryPolicy, NameRecord, ReceiptKey, RouteGeneration};
 use rtdb_cell::routing::{CellRouter as Edge, Next as EdgeNext, RouteControl as Control};
-use rtdb_cell::standing::{ExpectedHead, SuspensionId};
 
 async fn created(node: &Node, name: &str) -> Db {
     node.create(name, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.expect("create")
@@ -308,38 +307,7 @@ async fn a_request_sent_by_a_stale_ring_is_redirected_to_the_writer() {
 }
 
 // -------------------------------------------------------------------------------------------------
-// Gate 6: suspend parks, blocks serving wakes, moves pools suspended, and resumes cleanly
-
-#[tokio::test]
-async fn a_suspended_database_refuses_serving_wakes_and_resumes_at_its_head() {
-    let registers = registers();
-    let storage = Arc::new(FakeStorage::default());
-    let p = pool("p");
-    let shared = SharedLog::default();
-    let x = node(&registers, &storage, vec![(p.clone(), shared.as_writer(key(1)))], "x", key(1));
-    let y = node(&registers, &storage, vec![(p, shared.as_writer(key(2)))], "y", key(2));
-    let db = created(&x, "n").await;
-    assert_eq!(x.wake(db, false).await.expect("wake"), Outcome::Writing { db });
-
-    let writer_epoch = head(&x.log, db).await.version.0;
-    let identity = SuspensionId { database_id: db.0, writer_epoch, retry_key: vec![7; 16] };
-    let parked_due = x.acts.heads().derive(db, rtdb_cell::due::Disposition::Parked).await.expect("derive");
-    let suspended = x.acts.suspend(db, identity.clone(), parked_due).await.expect("suspend");
-    let LifecycleOutcome::Suspended { identity: id, cut } = suspended else { panic!("expected suspended") };
-    assert_eq!(id, identity);
-    assert!(matches!(head(&x.log, db).await.value, Head::Cold(..)));
-    assert!(x.seats.held(db).is_none());
-
-    let refused = y.wake(db, false).await.unwrap_err();
-    assert_eq!(refused.code.name, rtdb_value::error::SUSPENDED);
-    assert!(y.seats.held(db).is_none());
-
-    let serving_due = x.acts.heads().derive(db, rtdb_cell::due::Disposition::Serving).await.expect("derive");
-    let expected = ExpectedHead { position: cut.head_position, version: cut.head_version };
-    let resumed = x.acts.resume(db, expected, serving_due).await.expect("resume");
-    assert!(matches!(resumed, LifecycleOutcome::Resumed { identity: id, .. } if id == identity));
-    assert_eq!(y.wake(db, false).await.expect("wake after resume"), Outcome::Writing { db });
-}
+// Gate 6 uses a scoped keeper head in head_access::logical_census::tests.
 
 #[tokio::test]
 async fn before_seal_hook_runs_once_per_seal() {

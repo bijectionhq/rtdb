@@ -39,7 +39,7 @@ use crate::records::{
 use rtdb_format::census::CensusRegister;
 use rtdb_history::fork_filter::ForkFilter;
 use crate::decide::{LossEvidence, check_loss_evidence};
-use crate::standing::{ExpectedHead, SuspensionId};
+use crate::standing::SuspensionId;
 pub use super::receipt_step::{
     ExistingReceipt, FinishReceiptStep, ReceiptAdmissionStep, admit_receipt_step, finish_receipt_step,
 };
@@ -208,10 +208,10 @@ pub enum LifecycleRequest {
         identity: SuspensionId,
     },
     Resume {
-        name: DatabaseName,
         pool: Pool,
         db: Db,
-        expected_head: ExpectedHead,
+        suspended_epoch: u64,
+        expected_cut: TerminalCut,
     },
     MovePool {
         name: Option<DatabaseName>,
@@ -267,13 +267,13 @@ impl LifecycleRequest {
             | Self::Drop { name, .. }
             | Self::Restore { name, .. }
             | Self::Suspend { name, .. }
-            | Self::Resume { name, .. }
             | Self::EditHistoryWindow { name, .. }
             | Self::ClearQuarantine { name, .. }
             | Self::SealTerminal { name, .. }
             | Self::DeclareLost { name, .. }
             | Self::EditCensusRegister { name, .. }
             | Self::Extension { name, .. } => LifecycleTarget::Name(name),
+            Self::Resume { db, .. } => LifecycleTarget::Database(*db),
             Self::PrepareFork { parent, .. } => LifecycleTarget::Name(parent),
             Self::Fork { child, .. } | Self::DiscardFork { child, .. } => LifecycleTarget::Name(child),
             Self::Attach { name, child, .. } => match name {
@@ -442,10 +442,17 @@ impl LifecycleRequest {
                 h.update(identity.writer_epoch.to_be_bytes());
                 h.update(&identity.retry_key);
             }
-            Self::Resume { db, expected_head, .. } => {
+            Self::Resume { db, suspended_epoch, expected_cut, .. } => {
                 h.update(db.0.as_bytes());
-                h.update(expected_head.position.to_be_bytes());
-                h.update(expected_head.version.to_be_bytes());
+                h.update(suspended_epoch.to_be_bytes());
+                h.update(expected_cut.position.to_be_bytes());
+                match expected_cut.time_micros {
+                    None => h.update([0]),
+                    Some(time) => {
+                        h.update([1]);
+                        h.update(time.to_be_bytes());
+                    }
+                }
             }
             Self::MovePool { to_pool, db, route_generation, .. } => {
                 h.update(to_pool.as_str().as_bytes());
@@ -582,7 +589,7 @@ pub enum LifecycleAct {
         retry_digest: [u8; 32],
     },
     Suspend { name: DatabaseName, db: Db, identity: SuspensionId },
-    Resume { name: DatabaseName, db: Db, expected_head: ExpectedHead },
+    Resume { db: Db, suspended_epoch: u64, expected_cut: TerminalCut },
     /// The source pool's half of a pool move: `End{Moved{to_pool}}`.
     MovePool { db: Db, to_pool: Pool, authority: MoveAuthority },
     /// The destination pool's half of a pool move: adopt what `from_pool` ended and bind `name` there.
@@ -699,6 +706,7 @@ impl LifecycleRead {
 pub struct HeadView {
     pub version: u64,
     pub position: u64,
+    pub time_micros: Option<i64>,
     pub writer_epoch: u64,
     pub standing: crate::standing::Standing,
 }

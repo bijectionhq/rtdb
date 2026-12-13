@@ -220,8 +220,7 @@ impl PoolReads {
         if head.pool != log.db.pool {
             return Err(cross_pool());
         }
-        let control = DatabaseLog::control_annex(&head).map_err(log_error)?;
-        Standing::decode(&control)?.require_unquarantined(db)?;
+        Standing::read_live(&log, &head).await?.require_unquarantined(db)?;
         Ok((log, head))
     }
 

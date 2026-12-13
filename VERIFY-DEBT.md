@@ -6830,3 +6830,18 @@ Rust regressions and the new static mutation control are written and remain unru
 - `cargo test --locked -p rtdb-wire retained_release_unverifiable_round_trips_its_position`
 - `cargo test --locked -p rtdb-fold-persisted history::staging`
 - The staged-root descriptor cut needs joint golden recapture and qualification, including the hosted restore and erase paths.
+## PC-D18 Wave 3 · Resume intake
+
+- `cargo test --locked -p rtdb-adapter-server resume_replays_without_a_fresh_head_read_and_binds_the_original_scope_and_time` was written and left unrun.
+- `cargo test --locked -p rtdb-cell resume_retires_writer_epoch_separately_from_head_version_and_seats_before_complete` and `cargo test --locked -p rtdb-cell a_suspended_database_refuses_serving_wakes_and_resumes_at_its_head` remain unrun after the Resume port cutover.
+- The standing and suspension source controls keep the verified-cut and successor-seat obligations at the internal head revision.
+
+## PC-D18 Wave 3 · standing at the keeper Park
+
+- Written and unrun: `cargo test --locked -p rtdb-log --lib a_controlled_park_selects_the_standing_at_the_epoch_ending_seal`, `cargo test --locked -p rtdb-log --lib bounded_annex_has_238_bytes_with_every_section_present`, and `cargo test --locked -p rtdb-log --lib bounded_annex_opens_large_neutral_state_and_rejects_a_swapped_control_kind`.
+- Updated and unrun: `cargo test --locked -p rtdb-cell --lib logical_census`, `cargo test --locked -p rtdb-cell --lib a_due_row_deadline`, `cargo test --locked -p rtdb-cell --test lifecycle_cutover an_applied_restore_replays_its_unfinished_receipt_after_suspension`, and the focused host and adapter scoped-delivery regressions.
+- Rebind the `standing`, `suspension`, `scoped-delivery`, `row-deadline-head`, `terminal-successor`, `pool-feed`, and `tenure-fences` controls to the keeper head.
+- The independent Cell suspension table and its deadline, census, scope and disposal ports are gone by design.
+  The retired table's extent, matching retry and epoch-floor obligations belong to head standing and desk settlement.
+- Deployment qualification still owes inventory of legacy suspension and active quarantine rows, record reachability and expiry, private byte comparison, crash recovery at the Park CAS, and proof review of a receipt retry across a successor or pool publication.
+- The keeper-backed census Move regression now exercises Suspend, blocked serving wake, Resume and a second Suspend before adoption. Run `cargo test --locked -p rtdb-cell --lib logical_census_preserves_suspension_identity_totals_and_census_register_across_a_pool_move`.

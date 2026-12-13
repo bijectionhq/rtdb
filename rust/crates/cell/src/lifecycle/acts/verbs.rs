@@ -131,9 +131,9 @@ impl LifecycleActs {
                 let parked = self.heads.derive(db, Disposition::Parked).await?;
                 self.suspend(db, identity, parked).await
             }
-            LifecycleAct::Resume { db, expected_head, .. } => {
+            LifecycleAct::Resume { db, suspended_epoch, expected_cut } => {
                 let serving = self.heads.derive(db, Disposition::Serving).await?;
-                self.resume(db, expected_head, serving).await
+                self.resume(db, suspended_epoch, expected_cut, serving).await
             }
             LifecycleAct::MovePool { db, to_pool, authority } => self.move_out(db, to_pool, &authority).await,
             LifecycleAct::Adopt { name, db, from_pool, authority } => self.adopt(db, name.as_ref(), from_pool, &authority).await,
@@ -788,7 +788,7 @@ impl LifecycleActs {
                 receipt: Some(Box::new(receipt)),
             });
         }
-        if let Standing::Live { service: Service::Suspending { identity, cut, .. } | Service::Suspended { identity, cut, .. }, .. } = &current {
+        if let Standing::Live { service: Service::Suspending { identity, cut, .. } | Service::Suspended { identity, fence: cut, .. }, .. } = &current {
             return Err(Anomaly::suspended(
                 *identity.database_id.as_bytes(), identity.writer_epoch, Some((cut.head_position, cut.time_micros)),
             ).with_context("pool", self.pool.as_str().into()).with_context("cell", self.cell.as_str().into()));

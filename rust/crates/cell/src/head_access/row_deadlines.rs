@@ -9,7 +9,7 @@ use {
     rtdb_history::row_deadline::{Armed, FiredPending, Slot},
 };
 use crate::fired_dues::{FiredDue, FiredDuePosition, FiredSelection};
-use crate::records::WriterAdmission;
+use crate::standing::Standing;
 use rtdb_database::read_progress::InflightBasis;
 use rtdb_database::read_tokens::ReadTokens;
 use rtdb_typed::submit::reaction::{ReactionDebt, ReactionDebtSelection};
@@ -391,6 +391,9 @@ impl HeadAccess {
             RowDeadlineHead::Frozen { fired, .. } if admit_terminal => (true, RowDeadlineRoots { slots: None, fired }),
             _ => return Ok(None),
         };
+        if !terminal {
+            Standing::read_live(&log, &observed.head).await?.require_unquarantined(Db(database))?;
+        }
         let opened = if terminal {
             let hold = self.confirm_sealed_hold(reader, pool, database).await?;
             if hold.head != observed.head { return Err(changed().into()); }
@@ -439,16 +442,10 @@ impl HeadAccess {
         let head = read.handle.current_head().await?;
         let admission = read.handle.admit_replica_read(Some(head.cut().basis.position())).await?;
         let head = admission.mask(&head);
-        let suspended = !read.terminal && self.pending_dues_suspended(database).await?;
+        let suspended = !read.terminal && Standing::read_live(&read.log, &read.observed.head).await?.is_suspended();
         Ok(PendingDuesRead { access: self, reader, database, scope, read, head, suspended })
     }
 
-    async fn pending_dues_suspended(&self, database: Uuid) -> Result<bool> {
-        Ok(matches!(
-            self.registers.control_records().suspension_admission(&self.cell, Db(database)).await?,
-            WriterAdmission::Suspended { .. }
-        ))
-    }
 }
 
 /// A passive capture of the live or sealed image and the selected owners, used on the caller's task.

@@ -233,7 +233,7 @@ async fn hot_move_carries_admission_evidence_and_fences_the_source_in_one_cas() 
 
     let adopter = open(2, &target_pool);
     let target = at(&adopter, &target_pool);
-    let guard = adopter.scoped_heads().scope_park_cut(target.db.clone(), version, Lsn(1), cut);
+    let guard = adopter.scoped_heads().scope_park_cut(target.db.clone(), version, Lsn(1), cut, None);
     let Sealed::Hot { head, writer } = target.seal(version, Next::Move { to: target_pool.clone() }).await.unwrap()
         else { panic!("the target has a writer"); };
     drop(guard);
@@ -832,4 +832,41 @@ async fn birth_and_unborn_retirement_share_one_domain_slot_across_pools() {
     let other = DbRef { pool: target, ..child };
     assert_eq!(to.log().unwrap().birth(&other, Birth::empty(other.db, Bytes::new())).await,
         Err(WriteError::Definite(Refusal::RetiredUnborn { receipt: Box::new(receipt) })));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_controlled_park_selects_the_standing_at_the_epoch_ending_seal() {
+    use crate::{CellLimits, PoolLog, head_annex::HeadAnnex, scoped_head::RecordedCut};
+    use logkeeper_contract::{Head, Lsn};
+
+    let cell = CellId::new("cell").unwrap();
+    let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
+    let tier = tier(&keepers, &cell, &pool, &cell);
+    let log = PoolLog::new(tier.log().unwrap(), keepers.identities(), CellLimits::TEST_DEFAULT, Scope { cell, pool })
+        .with_scoped_heads(tier.scoped_heads()).database(uuid::Uuid::from_u128(51));
+    let born = log.create(Bytes::from_static(b"root")).await.unwrap();
+    let Sealed::Hot { head, writer: _writer } = log.seal(born.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap()
+        else { panic!("expected a serving epoch"); };
+    let segment = head.value.segment().unwrap();
+    let fenced = log.maintenance.fence(&segment).await.unwrap();
+    let (end, chain) = crate::fenced_end(log.verifier.as_ref(), &segment, fenced).unwrap();
+    let park = Next::Park { root: Bytes::from_static(b"parked"), through: end, chain, last_masking: Lsn(0) };
+    let mut newer = HeadAnnex::default();
+    newer.control = Bytes::from_static(b"predecessor standing");
+    let newer = log.heads.set_annex(&log.db, head.version, newer.encode()).await.unwrap();
+    let standing = Bytes::from_static(b"suspended at the park seal");
+    let cut = RecordedCut::default();
+
+    let stale = log.seal_parked_with_standing(head.version, park.clone(), cut, standing.clone()).await.unwrap_err();
+    assert!(matches!(stale, WriteError::Definite(Refusal::HeadMoved { .. })));
+    assert_eq!(log.head().await.unwrap(), newer);
+
+    let parked = log.seal_parked_with_standing(newer.version, park, cut, standing.clone()).await.unwrap();
+    let selected = log.observe_head().await.unwrap();
+    assert!(matches!(parked.value, Head::Cold(_)));
+    assert_eq!(parked.version.0, newer.version.0 + 1);
+    assert_eq!(selected.last_seal, parked.version);
+    assert_eq!(selected.head, parked);
+    assert_eq!(log.control_annex(&selected.head).await.unwrap(), standing);
 }
