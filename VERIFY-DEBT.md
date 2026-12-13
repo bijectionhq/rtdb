@@ -6617,6 +6617,8 @@ Rust regressions and the new static mutation control are written and remain unru
   The remaining failures predate S3E.
   At `af4ae3ebc6`, after gate-debt's repairs, qualification checked 356 plain shells and ran 783 self-test cases with zero failures and seven pinned Logkeeper skips.
   The persisted-name check at the same revision reported no findings.
+  At `237c2b8129`, qualification again checked 356 plain shells and ran all 785 self-test cases, with 778 passing, zero failures, and seven skips.
+  The persisted-name check used fresh locked Cargo metadata and exited successfully with zero rejected disappearances and six newly discovered names.
 
 ### s3e judgement
 
