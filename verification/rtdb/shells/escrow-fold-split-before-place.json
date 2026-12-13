@@ -5,7 +5,7 @@
         "rust/crates/shard/src/multi/topology.rs"
       ],
       "require": {
-        "the giver folds before either split Place and then applies the Place (R87 §2.7.3, R59 MOVED)": "giver\\.fold_own_headroom\\(\\)\\.await\\?;\\s*giver\\.require_escrow_place\\(places\\)\\.await\\?;\\s*let Bound \\{ through, \\.\\. \\} = arm\\.place\\(epoch, seat\\)\\.await\\?;\\s*giver\\.catch_up\\(\\)\\.await\\?;"
+        "the giver folds before either split Place and then applies the Place (R87 \u00a72.7.3, R59 MOVED)": "giver\\.require_escrow_place\\(places\\)\\.await\\?;\\s*(?://[^\\n]*\\n\\s*)?giver\\.fold_own_headroom\\(\\)\\.await\\?;\\s*let Bound \\{ through, \\.\\. \\} = arm\\.place\\(epoch, seat\\)\\.await\\?;\\s*giver\\.catch_up\\(\\)\\.await\\?;"
       }
     },
     {
@@ -13,7 +13,7 @@
         "rust/crates/shard/src/multi/remote/topology.rs"
       ],
       "require": {
-        "a remote split only folds after checking for a repeated Place and before a new seating Place (R87 §2.7.3)": "\\n        return Ok\\(Handoff \\{ giver, receiver, places, epoch, place \\}\\);[\\s\\S]*?giving\\.catch_up\\(\\)\\.await\\?;\\s+giving\\.fold_own_headroom\\(\\)\\.await\\?;\\s*giving\\.require_escrow_place\\(&places\\)\\.await\\?;\\s+if let Some\\(seating\\) = seating \\{\\s+seating\\.record\\(receiver, named, seat, epoch\\)\\.await\\?;\\s+\\}\\s+let Bound \\{ through, \\.\\. \\} = arm\\.place"
+        "a remote split only folds after checking for a repeated Place and before a new seating Place (R87 \u00a72.7.3)": "\\n        return Ok\\(Handoff \\{ giver, receiver, places, epoch, place \\}\\);[\\s\\S]*?giving\\.catch_up\\(\\)\\.await\\?;\\s+giving\\.require_escrow_place\\(&places\\)\\.await\\?;\\s*giving\\.fold_own_headroom\\(\\)\\.await\\?;\\s+if let Some\\(seating\\) = seating \\{\\s+seating\\.record\\(receiver, named, seat, epoch\\)\\.await\\?;\\s+\\}\\s+let Bound \\{ through, \\.\\. \\} = arm\\.place"
       }
     },
     {
@@ -21,7 +21,7 @@
         "rust/crates/shard/src/multi/topology.rs"
       ],
       "require": {
-        "both split receiver paths exclude the giver escrow blocks from their base (R87 §2.7.3)": "let base = base\\.without_giver_blocks_for_split\\(\\);\\s+let catalog = base\\.catalog\\(\\)\\.with_catalog_id"
+        "both split receiver paths exclude the giver escrow blocks from their base (R87 \u00a72.7.3)": "let base = base\\.without_giver_blocks_for_split\\(\\);\\s+let catalog = base\\.catalog\\(\\)\\.with_catalog_id"
       }
     },
     {
@@ -29,7 +29,7 @@
         "rust/crates/fold-persisted/src/head.rs"
       ],
       "require": {
-        "only the owner-local block relation is excluded from both catalog and snapshot (R87 §2.7.3)": "let table = bound::bound_blocks_table\\(\\)\\.table\\.table_ref\\(\\);\\s+let catalog = self\\.catalog\\(\\)\\.without_split_table\\(&table\\);\\s+let snapshot = self\\.snapshot\\(\\)\\.without_split_table\\(&table\\);"
+        "only the owner-local block relation is excluded from both catalog and snapshot (R87 \u00a72.7.3)": "let table = bound::bound_blocks_table\\(\\)\\.table\\.table_ref\\(\\);\\s+let catalog = self\\.catalog\\(\\)\\.without_split_table\\(&table\\);\\s+let snapshot = self\\.snapshot\\(\\)\\.without_split_table\\(&table\\);"
       }
     },
     {
@@ -37,7 +37,15 @@
         "rust/crates/fold-persisted/src/snapshot/snapshot.rs"
       ],
       "require": {
-        "the split image drops the owner-local block relation from all row views (R87 §2.7.3)": "visible\\.trie_catalog = Arc::new\\(visible\\.trie_catalog\\.without_split_table\\(table\\)\\);\\s+visible\\.durable = Arc::new\\(visible\\.durable\\.without_split_table\\(table\\)\\);\\s+visible\\.layered\\.remove\\(table\\);"
+        "the split image drops the owner-local block relation from all row views (R87 \u00a72.7.3)": "visible\\.trie_catalog = Arc::new\\(visible\\.trie_catalog\\.without_split_table\\(table\\)\\);\\s+visible\\.durable = Arc::new\\(visible\\.durable\\.without_split_table\\(table\\)\\);\\s+visible\\.layered\\.remove\\(table\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/writer/system.rs"
+      ],
+      "require": {
+        "the first split checks every parent for open obligations and every moved parent for retained obligations": "(?s)let first = self\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.version\\(\\) == 0;\\s*let rows = self\\.stored_bound_rows\\(&table\\)\\.await\\?;\\s*for row in rows \\{.*?let moves = moving\\.iter\\(\\)\\.any\\(\\|range\\| range\\.holds\\(cell\\)\\);\\s*require_parent_escrow_place\\(&row, first, moves\\)\\?;.*?fn require_parent_escrow_place\\(.*?if !first && !moves \\{ return Ok\\(\\(\\)\\); \\}\\s*let parent = bound::read_parent\\(row\\)\\.ok_or_else\\(.*?\\(first && parent\\.external\\.has_open_obligations\\(\\)\\) \\|\\| \\(moves && parent\\.external\\.has_retained_obligations\\(\\)\\)"
       }
     }
   ]

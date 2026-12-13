@@ -733,6 +733,10 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
 -- A receiver whose own transaction head trails these carried receipts retains them under its placed checkpoint.
 -- A borrow or reclaim reaching a parent still listing a merging giver answers retryable merge-folding from durable placement and the parent's listing.
 -- SHARD-v2 R59 and R87 §2.7.3: a split's giver folds its headroom back to the parent by a system Xact before the Place, while the parent is still at its pre-Place owner.
+-- Before folding headroom or recording a new seat for a split, the giver checks its ordered external escrow parent rows.
+-- The first split refuses an open block or Held charge even if its parent would stay at Home.
+-- Every split refuses to move a parent with a retained external block or charge, including a terminal charge that still supplies replay evidence.
+-- An unreadable affected parent refuses the split before changing headroom, seating or placement.
 -- A split receiver's base excludes the giver's escrow blocks from its catalog and live rows.
 -- R87 §2.7.4 and R60 L-a: during Restoring a lost merge giver's installed successor contributes an ordinary copied Adopted into home.
 -- The lost giver's escrow is never folded in the loss declaration, succession or adoption.

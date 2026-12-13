@@ -5685,3 +5685,8 @@ Runtime, placement, admission, loss and replay regressions listed in the design 
 
 - Run `cargo test --locked -p rtdb-tx --lib external_escrow_movement_requires_the_current_issuer_or_the_exact_holder` and `cargo test --locked -p rtdb-adapter-server --lib holder_receipt_recovery_removes_private_capacity_evidence`.
 - Exercise a dual-grant Release after rotation with a different recorded charge holder, after a failed founder read with the exact charge holder, and on an Exact retry under the original holder principal.
+
+## P9 split refusal before headroom fold
+
+- Run `cargo test --locked -p rtdb-shard --lib a_first_split_checks_unmoved_obligations_and_a_later_split_checks_moved_tombstones`.
+- Exercise local and remote split refusal with an enrolled zero-remaining block, and verify that neither a native headroom fold nor a new seating intent lands on refusal.

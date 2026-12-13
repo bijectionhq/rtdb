@@ -28740,7 +28740,7 @@ class ShellTests(unittest.TestCase):
 
     def test_r87_escrow_folds_before_split_place(self):
         fold = "    giver.fold_own_headroom().await?;\n"
-        check = "    giver.require_escrow_place(places).await?;\n"
+        check = "    giver.require_escrow_place(places).await?;\n    // R87 §2.7.3: fold using the pre-Place owners, before a parent in the moving range changes owners.\n"
         place = (
             "    let Bound { through, .. } = arm.place(epoch, seat).await?;\n"
             "    giver.catch_up().await?;\n"
@@ -28748,7 +28748,7 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "escrow-fold-split-before-place",
             "the giver folds before either split Place and then applies the Place (R87 §2.7.3, R59 MOVED)",
-            fold + check + place, (place + fold + check, check + place, fold + place),
+            check + fold + place, (place + fold + check, check + place, fold + place, fold + check + place),
         )
 
     def test_r87_remote_escrow_folds_before_seating_place(self):
@@ -28763,7 +28763,16 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "escrow-fold-split-before-place",
             "a remote split only folds after checking for a repeated Place and before a new seating Place (R87 §2.7.3)",
-            fold + check + place, (place + fold + check, check + place, fold + place),
+            check + fold + place, (place + fold + check, check + place, fold + place, fold + check + place),
+        )
+
+    def test_split_refuses_open_and_retained_escrow_obligations(self):
+        self.check_rejected_replacements(
+            "escrow-fold-split-before-place",
+            "the first split checks every parent for open obligations and every moved parent for retained obligations",
+            "(first && parent.external.has_open_obligations()) || (moves && parent.external.has_retained_obligations())",
+            ("(first && moves && parent.external.has_open_obligations()) || (moves && parent.external.has_retained_obligations())",
+             "(first && parent.external.has_open_obligations()) || (moves && parent.external.has_open_obligations())"),
         )
 
     def test_r94_global_expectations(self):
