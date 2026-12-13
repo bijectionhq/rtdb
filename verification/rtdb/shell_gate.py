@@ -672,19 +672,12 @@ class ShellTests(unittest.TestCase):
             ("read(&path(lineage)).await, Err(Error::Punctured)",),
         )
 
-    def test_r100_ledger_partition_mutants(self):
+    def test_home_mask_register_and_bulk_candidates(self):
         for shell, law, original, mutant in (
-            ('ledger-partition-follows-place', 'K8 the mark publication opens every historical publisher partition',
-             'for (publisher, set) in written.scoped_partitions {',
-             'for (publisher, set) in written.scoped_partitions.into_iter().take(1) {'),
-            ('ledger-partition-follows-place', 'K8 a publisher advances only its own historical partition mark',
-             'let through = marks.through.entry(publisher).or_insert(position);',
-             'let through = marks.through.entry(0).or_insert(position);'),
-            ('ledger-partition-follows-place', 'K8 acknowledgement reads back every publisher mark',
-             'publishers.iter().all(|&publisher| recorded.covers_publisher(publisher, position))', 'true'),
-            ('lazy-mask-per-unit', 'LF1 a fenced append opens only the selected publisher and candidate pages',
-             'pages.for_publisher(publisher).intersects(&self.store, set, units).await?',
-             'entry.units.iter().any(|unit| units.contains(unit))'),
+            ('ledger-partition-follows-place', 'the Home mask register rejects unknown fields and joins the observed mark monotonically',
+             'let joined = observed.as_ref().map_or(to, |observed| observed.value.joined(to));', 'let joined = to;'),
+            ('lazy-mask-per-unit', 'LF1 fresh closure checks scan candidate bulk pages or exact ordinary digests',
+             'pages.intersects(&self.store, bulk.set, units).await?', 'false'),
             ('lazy-mask-per-unit', 'LF1 a digest lookup opens a single indexed page',
              'let page = self.read_page(store, range, page_count(set, at)).await?;\n        Ok(page.binary_search(digest).is_ok())',
              'let page = self.all(store, set, u64::MAX).await?;\n        Ok(page.binary_search(digest).is_ok())'),
@@ -826,9 +819,6 @@ class ShellTests(unittest.TestCase):
             ("the current transaction batch descriptor is admitted on open",
              'inventory.add::<crate::sections::TxBatch>().expect("unique schema family");',
              ('inventory.add_lazy::<crate::sections::TxBatch>().expect("unique schema family");', "")),
-            ('R97 inherited erasure retains the issuer ledger bindings alongside closures (K12)',
-             'erased.bind_family_anchors(*issuer.as_bytes(), position, self.anchors.iter().copied());',
-             ('', 'erased.bind_family_anchors(*issuer.as_bytes(), position, []);')),
             ("framed sections refuse a noncurrent descriptor before decoding",
              "if self.schema != T::ID {\n            return Err(behind_schema(&self.family, self.schema));\n        }",
              ("", "if self.schema != T::ID { return T::try_decode(&self.bytes); }")),
@@ -2596,7 +2586,7 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("purge-receipt", law, original, mutants)
         self.check_rejected_replacements(
             "owner-mask-fence",
-            "the family window names each member holding or clear by its retained files' unit sets, every current owner, and every retired or earlier-claimed database with no root here (SHARD-v2 R53)",
+            "the family window classifies each member's retained roots and carries forward departed members",
             "for catalog in plan.retained_catalogs(member).await? {",
             ("for catalog in [Arc::clone(&member.catalog)] {",),
         )
@@ -6653,7 +6643,7 @@ class ShellTests(unittest.TestCase):
             ("a masking mark is published inside the settled exclusive publication fence (REDESIGNED \u00a72.10-H.16.1, HG6: a Publishing instance in the family slot, settled by every subtree lease)",
              "fence.close(store).await?;\n        Ok(marked)", "Ok(marked)"),
             ("a new or recovered ledger entry publishes keys before raising and reading its mark",
-             "let publishers = publish_entry_keys(&self.units, &self.domain, self.database, position).await?;", "let publishers = BTreeSet::new();"),
+             "publish_entry_keys(&self.units, &self.domain, self.database, position).await?;", ""),
             ("a new ledger entry over the unrooted mark requires a pass",
              "rtdb_reclaim::needs_masking(newest, mark.newest(*issuer.as_bytes()))", "false"),
         ):
@@ -6703,8 +6693,7 @@ class ShellTests(unittest.TestCase):
             ("keys.push(page_key(domain, issuer, position, table, page)?);",
              "keys.push(page_key(domain, issuer, position, table, 0)?);"),
             ("keys.extend(objects.keys(units, excluded).await?);", ""),
-            (".for_publisher(publisher).keys(units, set).await?", ".keys(units, set).await?"),
-            ("units.publish_erase_closure(keys).await?;", "units.publish_erase_closure(keys).await.ok();"),
+            ("units.publish_erase_closure(keys).await.map_err(Into::into)", "Ok(())"),
         ):
             self.check_rejected_replacements("placed-erase-receipt", law, original, (replacement,))
 
@@ -7060,8 +7049,8 @@ class ShellTests(unittest.TestCase):
             ("a fork-family member closes a unit its chain's erase ledgers name, whenever it was forked or restored (R5b)",
              "if self.view.head.snapshot().lineage_erasures().closes(&digest) {", "if self.view.head.snapshot().lineage_erasures().closes(&[0; 32]) {"),
             ("an erase ledger entry names each unit its erase closed by digest alone (R5b)",
-             "inflight_micros, units, anchors, resolves, shards,\n        kept_totals, confirmed_kept_totals,",
-             "inflight_micros, units: Vec::new(), anchors, resolves, shards,\n        kept_totals, confirmed_kept_totals,"),
+             "inflight_micros, units, resolves,\n        kept_totals,",
+             "inflight_micros, units: Vec::new(), resolves,\n        kept_totals,"),
             ("a family member's read of its chain's ledgers closes every unit their entries name (R5b)",
              "entry.read_into(store, domain, &mut erased, *db, position, &subjects, limit).await?;", "let _ = (&entry, &subjects);"),
             ("a remask past a moved ancestor's mark closes the units its new entries name (R5b)",
@@ -7144,61 +7133,28 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_scoped_erase_publication_waits_for_the_complete_durable_prefix(self):
-        shell = "scoped-erase-publication"
-        for law, original, replacement in (
-            ("the scoped ledger stores confirmed carries without enlisting unrelated shards",
-             "owed.inflight, BTreeSet::new(), confirmed_kept_totals,",
-             "owed.inflight, confirmed_kept_totals, BTreeSet::new(),"),
-            ("the sealed ledger exposes both forms of carry evidence",
-             "self.kept_totals.iter().chain(&self.confirmed_kept_totals)",
-             "self.kept_totals.iter()"),
-            ("the receipt includes the owner confirmations from the sealed ledger",
-             "let mut kept_totals = evidence.kept_totals.clone();\n    kept_totals.extend(entry.receipt_kept_totals().cloned());",
-             "let mut kept_totals = evidence.kept_totals.clone();\n    kept_totals.extend(entry.kept_totals.iter().cloned());"),
-        ):
-            self.check_rejected_replacements(shell, law, original, (replacement,))
+    def test_home_purge_receipt_uses_kept_totals_from_the_original_entry(self):
+        self.check_rejected_replacements(
+            "scoped-erase-publication", "the Home receipt takes kept totals from the original sealed entry",
+            "let kept_totals = entry.kept_totals.clone();", ("let kept_totals = BTreeSet::new();",),
+        )
+        self.check_rejected_replacements(
+            "placed-erase-receipt", "the authenticated ledger refuses unknown fields before key publication",
+            "#[serde(deny_unknown_fields)]\npub struct Entry {", ("pub struct Entry {",),
+        )
 
-    def test_the_erase_job_plans_every_shard_database_of_a_sharded_member(self):
-        shell = "erase-shards"
+    def test_the_erase_job_plans_each_retained_family_member_catalog(self):
         for law, original, replacement in (
-            ("outside reach also protects shard files named by another reader's retained roots",
+            ("outside reach protects files named by another reader's retained roots",
              "for catalog in self.retained_catalogs(&member).await? {", "for catalog in [Arc::clone(&member.catalog)] {"),
-            ("the independent audit walks each member and all of its retained shard catalogs",
+            ("the independent audit walks every member's retained catalogs",
              "for catalog in plan.retained_catalogs(member).await? {", "for catalog in [Arc::clone(&member.catalog)] {"),
-            ("the erase job's plan lists, after each database it reaches, the shard stream databases that database seats and whose roots it lists (SHARD-v2 R5c)",
-             "members.push(member);\n            members.extend(shards);", "members.push(member);\n            let _ = shards;"),
-            ("a shard's catalog is installed from its listed root, under home's keys (SHARD-v2 R5c)",
-             "BoundedCatalog::install(root, store.clone(), self.storage.object_names(home.database).await?",
-             "BoundedCatalog::install(home.root, store.clone(), self.storage.object_names(home.database).await?"),
-            ("a shard member's coverage is the log position its listed root reaches (SHARD-v2 R5c)",
-             "keys: home.database, root, catalog: Arc::new(catalog), through, chain",
-             "keys: home.database, root, catalog: Arc::new(catalog), through: home.through, chain"),
-            ("a shard stream's database is a member once, whatever databases of the family seat it (SHARD-v2 R5c)",
-             "if seen.contains(&database) || members.iter().any(|member| member.database == database) { continue; }", ""),
-            ("a shard no longer placed, and every retired owner database of the family, needs disposal settlement as well as an audited object rewrite (SHARD-v2 R53)",
-             "&outcome.reached, &retired).await?;", "&outcome.reached, &BTreeMap::new()).await?;"),
-            ("a shard no longer placed, and every retired owner database of the family, needs disposal settlement as well as an audited object rewrite (SHARD-v2 R53)",
-             "if let Some(retired) = self.settled_retired_shards(retired.into_iter()).await? {", "if let Some(retired) = Some(BTreeMap::new()) {"),
-            ("a shard no longer placed, and every retired owner database of the family, needs disposal settlement as well as an audited object rewrite (SHARD-v2 R53)",
-             "\n                    .chain(owners.retired.iter().copied()).chain(window_retired.iter().copied()).collect();", ".collect();"),
-            ("the family window's owner inventory joins every member's durable placement, waking nothing (SHARD-v2 R53)",
-             "owners.extend(&codec.erasure_owners(&meta));", "let _ = meta;"),
-            ("the family window's owner inventory joins every member's durable placement, waking nothing (SHARD-v2 R53)",
-             "for member in members.iter().filter(|member| member.database != issuer) {",
-             "for member in members.iter().filter(|member| member.database == issuer) {"),
-            ("retired shard storage requires its disposal receipt and a keeper witness past the key lease",
-             "records.disposal_settled(database).await? else { return Ok(None) }", "records.disposal_settled(database).await? else { continue }"),
-            ("retired shard storage requires its disposal receipt and a keeper witness past the key lease",
-             "receipt.lease_deadline.judge(now) == Verdict::Past", "receipt.lease_deadline.judge(now) != Verdict::NotYet"),
-            ("coverage is recorded through each retired shard log's terminal position",
-             "for (database, through) in retired {", "for (database, through) in retired.iter().take(0) {"),
-            ("coverage is recorded through each retired shard log's terminal position",
-             "through: *through", "through: 0"),
-            ("a shard member's keys and successor scopes are those of the database whose keyring published it (SHARD-v2 R5c)",
-             "follows(member.keys, &member.chain)", "follows(member.database, &member.chain)"),
+            ("the erase walk follows committed child edges once and opens each member catalog",
+             "pending.extend(lineage::children(store, database).await?);", ""),
+            ("the purge plans objects through each retained root of the member",
+             "for root in birth.iter().map(|birth| birth.fork().catalog_root()).chain(published) {", "for root in published {"),
         ):
-            self.check_rejected_replacements(shell, law, original, (replacement,))
+            self.check_rejected_replacements("erase-shards", law, original, (replacement,))
 
     def test_a_burst_keeps_several_batches_in_flight_and_settles_a_failure_behind_it_once(self):
         shell = "group-commit"
@@ -10875,35 +10831,35 @@ class ShellTests(unittest.TestCase):
     def test_an_owner_fences_its_writes_and_flush_against_the_committed_mask_and_a_purge_claims_before_it_rewrites(self):
         shell = "owner-mask-fence"
         for law, original, mutants in (
-            ("a window of the issuer alone claims nothing, so N = 1 writes no claim (SHARD-v2 R53)",
-             "&& owners.current.is_empty() && owners.retired.is_empty();", ("&& owners.current.is_empty();",)),
-            ("a window of the issuer alone claims nothing, so N = 1 writes no claim (SHARD-v2 R53)",
+            ("the issuer alone skips a claim only if no earlier claim named a family window",
+             "let has_claim = !alone || !earlier.is_empty();", ("let has_claim = !alone;",)),
+            ("the issuer alone skips a claim only if no earlier claim named a family window",
              "let alone = members.iter().all(|member| member.database == issuer)", ("let alone = members.iter().any(|member| member.database == issuer)",)),
-            ("the family window names each member holding or clear by its retained files' unit sets, every current owner, and every retired or earlier-claimed database with no root here (SHARD-v2 R53)",
+            ("the family window classifies each member's retained roots and carries forward departed members",
              "if self.retained_may_hold_units(&plan, member, units).await? {", ("if false {",)),
-            ("the family window names each member holding or clear by its retained files' unit sets, every current owner, and every retired or earlier-claimed database with no root here (SHARD-v2 R53)",
-             "            .chain(earlier.iter().copied())\n", ("",)),
-            ("the family window names each member holding or clear by its retained files' unit sets, every current owner, and every retired or earlier-claimed database with no root here (SHARD-v2 R53)",
-             "            .filter(|database| !rooted.contains(database))\n", ("",)),
-            ("the family window names each member holding or clear by its retained files' unit sets, every current owner, and every retired or earlier-claimed database with no root here (SHARD-v2 R53)",
+            ("the family window classifies each member's retained roots and carries forward departed members",
+             "window.retired = earlier.iter().copied()", ("window.retired = std::iter::empty()",)),
+            ("the family window classifies each member's retained roots and carries forward departed members",
+             ".filter(|database| !window.holding.contains(database) && !window.clear.contains(database))", ("",)),
+            ("the family window classifies each member's retained roots and carries forward departed members",
              "file.require_held_unit_evidence(table)?;\n                if units.is_empty() || rtdb_maintenance::unit_purge::may_hold_units",
              ("if units.is_empty() || rtdb_maintenance::unit_purge::may_hold_units",
               "file.require_held_unit_evidence(table)?;\n                if rtdb_maintenance::unit_purge::may_hold_units",
               "file.require_held_unit_evidence(table)?;\n                if units.is_empty() || false && rtdb_maintenance::unit_purge::may_hold_units")),
-            ("the family window names every database whose staging still holds the erase's units: a part carrying one, or a payload no root of its key group holds whose key custody is not retired in both regions (SHARD-v2 R53, R37)",
+            ("a member owes a staged part or an unretired unheld payload carrying an erased unit",
              "window.staged = self.staged_holding(members, units).await?;", ("",)),
-            ("the family window names every database whose staging still holds the erase's units: a part carrying one, or a payload no root of its key group holds whose key custody is not retired in both regions (SHARD-v2 R53, R37)",
+            ("a member owes a staged part or an unretired unheld payload carrying an erased unit",
              "if root.carries_units(&reader, &self.storage.options().memory, &closed).await? {", ("if false {",)),
-            ("the family window names every database whose staging still holds the erase's units: a part carrying one, or a payload no root of its key group holds whose key custody is not retired in both regions (SHARD-v2 R53, R37)",
+            ("a member owes a staged part or an unretired unheld payload carrying an erased unit",
              "if page.iter().any(|payload| !held.contains(&payload.address) && payload.units.intersects(&closed)) {",
              ("if false {", "if page.iter().any(|payload| !held.contains(&payload.address)) {",
               "if page.iter().any(|payload| payload.units.intersects(&closed)) {")),
-            ("a staging hold intersects e's units (SHARD-v2 R53, R37): a protected payload no root of its key group holds holds the group only where its recorded units intersect the erase's",
+            ("a protected payload outside the member staging root blocks settlement only on an exact unit intersection",
              "if page.iter().any(|payload| !held.contains(&payload.address) && payload.units.intersects(&closed)) {",
              ("if page.iter().any(|payload| !held.contains(&payload.address)) {",
               "if page.iter().any(|payload| !held.contains(&payload.address) && !payload.units.intersects(&closed)) {")),
-            ("the family window names every database whose staging still holds the erase's units: a part carrying one, or a payload no root of its key group holds whose key custody is not retired in both regions (SHARD-v2 R53, R37)",
-             "group.1.extend(root.protected_payloads(&reader).await?);", ("group.1.extend(records_of_every_payload);",)),
+            ("a member owes a staged part or an unretired unheld payload carrying an erased unit",
+             "let held = root.protected_payloads(&reader).await?;", ("let held = records_of_every_payload;",)),
             ("a pass whose window found staging holding an erased unit leaves the erase owed and fails retryably, so its timer runs it again (SHARD-v2 R53, R37)",
              "                if !window.staged.is_empty() {\n                    staged_pending.push((position, entry.erase_by));\n                }\n", ("",)),
             ("a pass whose window found staging holding an erased unit leaves the erase owed and fails retryably, so its timer runs it again (SHARD-v2 R53, R37)",
@@ -10929,8 +10885,10 @@ class ShellTests(unittest.TestCase):
             ("a protected body is stored only with its units: the page store takes them with every payload it holds the key of (SHARD-v2 R53, R37) (port)",
              "async fn put_staged_payload(\n        &self, _page: PageDescriptor, _bytes: Bytes, _units: &rtdb_value::unit_digest::ProtectedUnits,",
              ("async fn put_staged_payload(\n        &self, _page: PageDescriptor, _bytes: Bytes,",)),
-            ("a retired database of the window settles only once its disposal is judged settled, and the pass records the disposal (SHARD-v2 R53)",
-             ".chain(window_retired.iter().copied()).collect();", (".collect();",)),
+            ("a departed family member discharges only after exact disposal and regional lease expiry",
+             "receipt.lease_deadline.judge(now) == Verdict::Past", ("receipt.lease_deadline.judge(now) != Verdict::NotYet",)),
+            ("a departed family member discharges only after exact disposal and regional lease expiry",
+             "records.disposal_settled(database).await? else { return Ok(None) }", ("records.disposal_settled(database).await? else { continue }",)),
             ("a retired database's settled disposal is recorded with its coverage, discharging its files in the receipt (SHARD-v2 R53)",
              "progress.write(erased.issuer, erased.position, &EraseProgress::Disposed { db: *database.as_bytes(), end: *through }).await?;", ("",)),
             ("the pass's work record names the pass that claimed (SHARD-v2 R53)",
@@ -10946,8 +10904,6 @@ class ShellTests(unittest.TestCase):
              "if let Some(owners) = self.rewrite_claims.get(pass) {", ("if let Some(owners) = self.rewrite_claims.values().next() {",)),
             ("a claim without a work record is an unfinished rewrite (SHARD-v2 R53)",
              "!self.swept_by_pass.contains_key(*pass)", ("self.swept_by_pass.contains_key(*pass)",)),
-            ("an owner's fence is witnessed per erase and database (SHARD-v2 R52, R53)",
-             "self.owner_fences.contains(&fence).then_some(fence)", ("Some(fence)",)),
             ("a mask-fence due is keyed apart from the other follow-ups of its erase (SHARD-v2 R52, R53)",
              "OwedAfterErase::OwnerFence => 'f',", ("OwedAfterErase::OwnerFence => 'k',",)),
         ):
@@ -11231,20 +11187,17 @@ class ShellTests(unittest.TestCase):
         shell = "shard-routers"
         for law, original, replacements in (
             ("a model is retired only once the erase purged its stored copy (SHARD-v2 ix-routers I3)",
-             "self.require_router_purge(erased_at, *model).await?;", ("",)),
-            ("the router surface waits for every member's retirement of every model (SHARD-v2 ix-routers I3)",
-             "flat_map(|model| members.iter().map(move |member| (*member, model)))",
-             ("flat_map(|model| members.iter().take(1).map(move |member| (*member, model)))",)),
-            ("a retirement counts only from the member that holds the model (SHARD-v2 ix-routers I3)",
-             "retirement.database == member &&", ("true &&",)),
+             "self.require_router_purge(erased_at, model).await?;", ("",)),
+            ("the router surface requires a post-erase issuer retirement for every affected model",
+             "retirement.database == issuer &&", ("true &&",)),
             ("a retirement counts only after the erase (SHARD-v2 ix-routers I3)",
              "retirement.retired_at > erased_at", ("retirement.retired_at >= Version(0)",)),
             ("a router follow-up waits until every member is covered (SHARD-v2 ix-routers I3)",
              "members.iter().all(|member| evidence.covered.contains_key(member))", ("true",)),
             ("a router follow-up is owed only once the erase reached what it waits on (SHARD-v2 ix-routers I3)",
-             "after.owed == OwedAfterErase::RouterRetirement && !retirement_ready(", ("false && !retirement_ready(",)),
-            ("the purge status waits for the retirement of every shard database the erase reached (SHARD-v2 ix-routers I3)",
-             "std::iter::once(*issuer.as_bytes()).chain(entry.shards.iter().copied())", ("std::iter::once(*issuer.as_bytes())",)),
+             "if !retirement_ready(&std::collections::BTreeSet::from([issuer.0]), &evidence) {", ("if false {",)),
+            ("purge status checks the original issuer for router retirements",
+             "evidence.retired_routers(*issuer.as_bytes()", ("evidence.retired_routers([0; 16]",)),
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 
@@ -14137,12 +14090,7 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("mark-fold", law, original, mutants)
 
 
-    def test_erase_member_uses_the_installed_owner_stream(self):
-        law = "the erase plan gets each independent catalog root from the installed codec"
-        self.check_rejected_replacements(
-            "erase-shards", law, "self.storage.head_codec().erasure_roots(&head, &home.catalog)",
-            ("Vec::<rtdb_fold_persisted::ErasureCatalogRoot>::new()",),
-        )
+
 
     def test_catalog_io_requires_its_installed_head_codec(self):
         law = "production catalog checkpoint and opening use the installed head codec (seam decision 17 Q1)"

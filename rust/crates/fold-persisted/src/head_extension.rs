@@ -3,7 +3,7 @@
 use rtdb_history::{Entry, admission::SchemaInventory};
 use rtdb_value::{coord::{Lsn, Version}, error::Result, object::ObjectRef, timestamp::Timestamp};
 
-use crate::{catalog::{AnchorTable, BoundedCatalog, placed, roots::base_inventory}, history::{DbHead, OwnerDatabases}};
+use crate::{catalog::{AnchorTable, placed, roots::base_inventory}, history::DbHead};
 
 /// The authenticated marker and cut of a restore that has just folded.
 #[derive(Clone, Copy)]
@@ -14,25 +14,10 @@ pub struct HeadRestore {
     pub home_position: Option<Lsn>,
 }
 
-/// An independent log whose listed catalog contributes to an erase's coverage.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ErasureCatalogRoot {
-    pub database: uuid::Uuid,
-    pub root: ObjectRef,
-    pub through: Lsn,
-}
-
 pub trait HeadExtension: std::any::Any + Send + Sync {
     fn catalog_extension(&self) -> Option<&'static dyn crate::catalog::CatalogExtension> { None }
 
     fn restored(&self, head: DbHead, _restore: HeadRestore) -> DbHead { head }
-
-    /// The current or retired independent owner databases an erase reaches.
-    fn erasure_owners(&self, _head: &DbHead) -> OwnerDatabases { OwnerDatabases::default() }
-
-    /// The independent owner streams an erase can read through the roots Home lists.
-    fn erasure_roots(&self, _head: &DbHead, _catalog: &BoundedCatalog) -> Vec<ErasureCatalogRoot> { Vec::new() }
-
 
     fn register_schemas(&self, inventory: &mut SchemaInventory) -> Result<()>;
 

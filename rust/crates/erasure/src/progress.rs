@@ -12,9 +12,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use bytes::Bytes;
 use rtdb_blob::key::ObjectKey;
 use {rtdb_keys::names::KeyringId, rtdb_keys::names::LineageId};
-use rtdb_fold_persisted::ledger::erase_ledger::{self, OwnerFence};
+use rtdb_fold_persisted::ledger::erase_ledger;
 use rtdb_index::generation::RouterRetirement;
-use rtdb_index::kept_total::KeptTotalIdentity;
 use rtdb_store::ObjectRead;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::{coord::Version, id::Iid};
@@ -54,23 +53,11 @@ pub enum EraseProgress {
     /// A pass found the recovery region's copy of every keyring the erase recorded, the set whose
     /// [`EraseEvidence::keyrings_digest`] is `keyrings`, holding what the serving region's copy holds.
     RecoveryInStep { keyrings: [u8; 32] },
-    /// The place owner confirmed a router's retirement after replacing its sections and purging its model.
+    /// The issuer confirmed a router's retirement after replacing its sections and purging its model.
     RouterRetired(RouterRetirement),
-    /// The place owner confirmed a payload-free summary carry through the erase.
-    KeptTotal(KeptTotalIdentity),
-    /// An owner database fenced its writes and flush against the committed family mask after applying the erase (SHARD-v2
-    /// R52, R53), recorded by the owner's own writer, wherever it runs.
-    OwnerFenced(OwnerFence),
-    /// The pass named `pass` claims the rewrite of `owners`, the databases of the erase's family window (every member's newest
-    /// root and the complete owner inventory its durable placements name) whose live files may hold one of the erase's units,
-    /// recorded and published before its first rewrite (SHARD-v2 R53). `clear` names the databases of the window whose live
-    /// files the pass found to hold none (the Bloom filter, then the exact set), and `retired` the databases of the window that
-    /// hold no live root any more, retired owner databases and disposed members, which only a settled disposal discharges.
-    /// `staged` names the databases of the window whose staging still holds one of the units: a staged part that carries one,
-    /// or a protected payload no staging root holds whose key custody is not yet retired in both regions (SHARD-v2 R53, R37);
-    /// this claim discharges none of them.
-    /// The pass's `Swept` record names the same `pass`, so the work it did is attributed to the owners it claimed, and a claim
-    /// without one is a rewrite that did not finish. A claim recorded before the window was read names `owners` alone.
+    /// Before rewriting, a pass records members whose reachable files may hold the erase's units.
+    /// The claim also records clear members, previously named members whose roots are gone, and members with unresolved staging custody.
+    /// The matching `Swept` record completes the claim.
     RewriteClaimed {
         pass: [u8; 16],
         owners: BTreeSet<[u8; 16]>,
@@ -113,10 +100,6 @@ pub struct EraseEvidence {
     pub recovery_in_step: BTreeSet<[u8; 32]>,
     /// Router retirements committed by the place owners and witnessed after their physical purge.
     pub router_retirements: BTreeSet<RouterRetirement>,
-    /// Projection identities for which the erase retained a summary contribution.
-    pub kept_totals: BTreeSet<KeptTotalIdentity>,
-    /// The owner databases that fenced their writes and flush against the committed family mask.
-    pub owner_fences: BTreeSet<OwnerFence>,
     /// The owners each pass claimed to rewrite, by the pass.
     pub rewrite_claims: BTreeMap<[u8; 16], BTreeSet<[u8; 16]>>,
     /// The databases of the family window each pass's claim found to hold none of the erase's units in their live files, by
@@ -152,44 +135,21 @@ impl RewriteWork {
 }
 
 impl EraseEvidence {
-    /// The retirement facts for every model the erase named, from every database of `members`, the issuer and each shard
-    /// database its ledger entry names (SHARD-v2 ix-routers): a shard that ever held a place keeps the copy it held, so
-    /// the purge of the router surface settles only once each of them retired the model after the erase. `None` while a
-    /// member has not.
+    /// Each model named by the erase needs an issuer retirement strictly after the erase cut.
     pub fn retired_routers(
-        &self, members: &BTreeSet<[u8; 16]>, erased_at: Version, models: impl IntoIterator<Item = Iid>,
+        &self, issuer: [u8; 16], erased_at: Version, models: impl IntoIterator<Item = Iid>,
     ) -> Option<BTreeSet<RouterRetirement>> {
-        models.into_iter().flat_map(|model| members.iter().map(move |member| (*member, model))).map(|(member, model)| {
+        models.into_iter().map(|model| {
             self.router_retirements.iter().find(|retirement| {
-                retirement.database == member && retirement.model == model && retirement.retired_at > erased_at
+                retirement.database == issuer && retirement.model == model && retirement.retired_at > erased_at
             }).copied()
         }).collect()
     }
 
-    /// The carry confirmations of every database of `shards`, the shard stream databases the erase's ledger entry names, for
-    /// each total the erase kept (`carried`, as the entry records them for the issuer) (SHARD-v2 ix-guard, R28): a shard
-    /// holds the payload-free counts of the places it owns, so the purge of the carry settles only once each shard database
-    /// confirmed every kept total under its own name. `None` while a shard has not. With no shard, as at N = 1, the
-    /// issuer's entry alone settles it.
-    pub fn confirmed_kept_totals(
-        &self, shards: &BTreeSet<[u8; 16]>, carried: &BTreeSet<KeptTotalIdentity>,
-    ) -> Option<BTreeSet<KeptTotalIdentity>> {
-        carried.iter().flat_map(|total| shards.iter().map(move |shard| KeptTotalIdentity { database: *shard, ..total.clone() }))
-            .map(|owed| self.kept_totals.get(&owed).cloned()).collect()
-    }
-
-    /// The fence witnesses of every database of `members` for the erase at `erased_at` (SHARD-v2 R52, R53), `None` while an
-    /// owner has not recorded its own: the purge of the owners' storage waits for each to hold the committed mask.
-    pub fn fenced_owners(&self, members: &BTreeSet<[u8; 16]>, erased_at: Version) -> Option<BTreeSet<OwnerFence>> {
-        members.iter().map(|database| {
-            let fence = OwnerFence { database: *database, erased_at: erased_at.0 };
-            self.owner_fences.contains(&fence).then_some(fence)
-        }).collect()
-    }
-
-    /// Every owner database some pass claimed to rewrite (SHARD-v2 R53): what a retry or an owner change cannot lose.
-    pub fn claimed_owners(&self) -> BTreeSet<[u8; 16]> {
-        self.rewrite_claims.values().flatten().copied().collect()
+    /// Every member any pass named remains in scope until its disposal has settled.
+    pub fn claimed_members(&self) -> BTreeSet<[u8; 16]> {
+        self.rewrite_claims.values().chain(self.rewrite_clear.values()).flatten().copied()
+            .chain(self.rewrite_retired.iter().copied()).collect()
     }
 
     /// The claimed passes that recorded no work: a rewrite a failed pass began and did not finish, which the next pass
@@ -370,8 +330,6 @@ impl<'a> EraseProgressRecords<'a> {
                 EraseProgress::Keyring { lineage, keyring } => { out.keyrings.insert(KeyringId { lineage: LineageId(lineage), keyring }); }
                 EraseProgress::RecoveryInStep { keyrings } => { out.recovery_in_step.insert(keyrings); }
                 EraseProgress::RouterRetired(retirement) => { out.router_retirements.insert(retirement); }
-                EraseProgress::KeptTotal(total) => { out.kept_totals.insert(total); }
-                EraseProgress::OwnerFenced(fence) => { out.owner_fences.insert(fence); }
                 EraseProgress::RewriteClaimed { pass, owners, clear, retired, staged } => {
                     out.rewrite_claims.entry(pass).or_default().extend(owners);
                     out.rewrite_clear.entry(pass).or_default().extend(clear);
@@ -427,7 +385,7 @@ impl<'a> EraseProgressRecords<'a> {
                 EraseProgress::Covered { .. } | EraseProgress::Audited { .. } | EraseProgress::Swept { .. }
                 | EraseProgress::Settled { .. } | EraseProgress::Keyring { .. } | EraseProgress::RecoveryInStep { .. }
                 | EraseProgress::RouterRetired(_)
-                | EraseProgress::KeptTotal(_) | EraseProgress::OwnerFenced(_) | EraseProgress::RewriteClaimed { .. }
+                | EraseProgress::RewriteClaimed { .. }
                 | EraseProgress::Disposed { .. } => {}
             }
         }
@@ -513,50 +471,10 @@ mod tests {
             ]),
             ..Default::default()
         };
-        let settled = |evidence: &EraseEvidence| evidence.retired_routers(&BTreeSet::from([owner]), Version(20), [left, right]);
+        let settled = |evidence: &EraseEvidence| evidence.retired_routers(owner, Version(20), [left, right]);
         assert_eq!(settled(&evidence), None);
         evidence.router_retirements.insert(good_right);
         assert_eq!(settled(&evidence), Some(BTreeSet::from([good_left, good_right])));
-    }
-
-    #[test]
-    fn a_purge_waits_for_the_retirement_of_every_shard_database_that_held_the_model() {
-        let (issuer, first, second) = ([1; 16], [2; 16], [3; 16]);
-        let model = Iid([5; 16]);
-        let retired = |database| RouterRetirement { database, model, retired_at: Version(30) };
-        let members = BTreeSet::from([issuer, first, second]);
-        let mut evidence = EraseEvidence { router_retirements: BTreeSet::from([retired(issuer), retired(first)]), ..Default::default() };
-        assert_eq!(evidence.retired_routers(&members, Version(20), [model]), None, "a shard that has not reported holds the purge");
-        evidence.router_retirements.insert(RouterRetirement { retired_at: Version(19), ..retired(second) });
-        assert_eq!(evidence.retired_routers(&members, Version(20), [model]), None, "a retirement before the erase is no evidence");
-        evidence.router_retirements.insert(retired(second));
-        assert_eq!(
-            evidence.retired_routers(&members, Version(20), [model]),
-            Some(BTreeSet::from([retired(issuer), retired(first), retired(second)])),
-        );
-        assert_eq!(evidence.retired_routers(&BTreeSet::from([issuer]), Version(20), [model]), Some(BTreeSet::from([retired(issuer)])),
-            "a database of one shard settles on its own retirement, as before");
-    }
-
-    /// SHARD-v2 ix-guard (R28): each owner shard database confirms the totals the erase kept under its own name; the purge
-    /// waits for every one and lists them all.
-    #[test]
-    fn a_purge_waits_for_every_shard_database_to_confirm_the_totals_the_erase_kept() {
-        let (issuer, first, second) = ([1; 16], [2; 16], [3; 16]);
-        let total = |database| KeptTotalIdentity {
-            database, table: rtdb_value::id::TableRef::new("app", "events"), index: "total".into(), generation: 2, projection: [4; 32],
-        };
-        let carried = BTreeSet::from([total(issuer)]);
-        let shards = BTreeSet::from([first, second]);
-        let mut evidence = EraseEvidence { kept_totals: BTreeSet::from([total(first)]), ..Default::default() };
-        assert_eq!(evidence.confirmed_kept_totals(&shards, &carried), None, "a shard that has not confirmed holds the purge");
-        evidence.kept_totals.insert(KeptTotalIdentity { generation: 1, ..total(second) });
-        assert_eq!(evidence.confirmed_kept_totals(&shards, &carried), None, "a confirmation of another generation is no evidence");
-        evidence.kept_totals.insert(total(second));
-        assert_eq!(evidence.confirmed_kept_totals(&shards, &carried), Some(BTreeSet::from([total(first), total(second)])));
-        assert_eq!(evidence.confirmed_kept_totals(&BTreeSet::new(), &carried), Some(BTreeSet::new()),
-            "a database of one shard settles on the issuer's own entry, as before");
-        assert_eq!(evidence.confirmed_kept_totals(&shards, &BTreeSet::new()), Some(BTreeSet::new()), "an erase that kept no total owes none");
     }
 
     #[test]
@@ -585,34 +503,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_kept_total_progress_record_round_trips_by_erase_and_owner() {
-        let (_raw, units) = sealed_store().await;
-        let issuer = Uuid::from_u128(5);
-        let (keys, sealing) = sealing_handle(&units, issuer).await;
-        let total = KeptTotalIdentity {
-            database: *Uuid::from_u128(6).as_bytes(), table: rtdb_value::id::TableRef::new("app", "events"),
-            index: "total".into(), generation: 2, projection: [3; 32],
-        };
-        let progress = EraseProgressRecords::new(sealing.as_ref(), "test");
-        progress.write(issuer, 9, &EraseProgress::KeptTotal(total.clone())).await.unwrap();
-        keys.publish().await.unwrap();
-        let read = EraseProgressRecords::new(units.as_ref(), "test");
-        assert_eq!(read.evidence(issuer, 9).await.unwrap().kept_totals, BTreeSet::from([total]));
-        assert!(read.evidence(issuer, 10).await.unwrap().kept_totals.is_empty());
-    }
-
-    /// SHARD-v2 R52, R53 (unrun): an owner's mask-fence witness is keyed by the erase and its database, so a purge waits for each
-    /// owner's own; a pass's rewrite claim names its owners, and its work record, under the same pass, is attributed to exactly
-    /// them, whatever a retry or a later pass claimed, while a claim with no work record is an unfinished rewrite.
-    #[tokio::test]
-    async fn an_owner_fence_is_witnessed_per_database_and_a_rewrite_claim_attributes_its_pass_work_to_the_owners_it_named() {
+    async fn a_rewrite_claim_attributes_work_only_to_members_it_named() {
         let (_raw, units) = sealed_store().await;
         let issuer = Uuid::from_u128(5);
         let (one, two) = ([1; 16], [2; 16]);
         let (keys, sealing) = sealing_handle(&units, issuer).await;
         let progress = EraseProgressRecords::new(sealing.as_ref(), "test");
         let swept = |pass: [u8; 16], patched| EraseProgress::Swept { pass, patched, punctured: 0, sketch_pages: 0, index_sections: 0 };
-        progress.write(issuer, 9, &EraseProgress::OwnerFenced(OwnerFence { database: one, erased_at: 9 })).await.unwrap();
         progress.write(issuer, 9, &EraseProgress::RewriteClaimed { pass: [7; 16], owners: BTreeSet::from([one, two]), clear: BTreeSet::new(), retired: BTreeSet::new(), staged: BTreeSet::new() }).await.unwrap();
         progress.write(issuer, 9, &swept([7; 16], 3)).await.unwrap();
         progress.write(issuer, 9, &EraseProgress::RewriteClaimed { pass: [8; 16], owners: BTreeSet::from([one]), clear: BTreeSet::new(), retired: BTreeSet::new(), staged: BTreeSet::new() }).await.unwrap();
@@ -621,10 +518,7 @@ mod tests {
 
         let evidence = EraseProgressRecords::new(units.as_ref(), "test").evidence(issuer, 9).await.unwrap();
         let members = BTreeSet::from([one, two]);
-        assert_eq!(evidence.fenced_owners(&members, Version(9)), None, "the purge waits for the owner that has not fenced");
-        assert_eq!(evidence.fenced_owners(&BTreeSet::from([one]), Version(9)), Some(BTreeSet::from([OwnerFence { database: one, erased_at: 9 }])));
-        assert_eq!(evidence.fenced_owners(&BTreeSet::from([one]), Version(10)), None, "a fence is of one erase");
-        assert_eq!(evidence.claimed_owners(), members);
+        assert_eq!(evidence.claimed_members(), members);
         assert_eq!(evidence.unfinished_rewrites(), BTreeSet::from([[8; 16]]), "a claim with no work record is unfinished");
         let attributed = evidence.attributed_work();
         assert_eq!(attributed.len(), 1, "a work record whose pass claimed nothing is attributed to no one");
@@ -653,6 +547,7 @@ mod tests {
         assert_eq!(evidence.rewrite_retired, BTreeSet::from([[3; 16]]));
         assert_eq!(evidence.rewrite_staged, BTreeMap::from([([7; 16], BTreeSet::from([[2; 16]]))]));
         assert_eq!(evidence.disposed, BTreeMap::from([([3; 16], 40)]));
+        assert_eq!(evidence.claimed_members(), BTreeSet::from([[1; 16], [2; 16], [3; 16]]));
 
         #[derive(Serialize)]
         enum Older { RewriteClaimed { pass: [u8; 16], owners: BTreeSet<[u8; 16]> } }
@@ -696,35 +591,6 @@ mod tests {
             let digest = Sha256::digest(&bytes).into();
             assert_eq!(verify_and_decode(&key, digest, &bytes).unwrap_err().code, crate::errors::ERASE_PROGRESS);
         }
-    }
-
-    #[tokio::test]
-    async fn a_purge_over_a_remote_shard_settles_once_that_shard_recorded_its_own_witness() {
-        let (_raw, units) = sealed_store().await;
-        let (issuer, remote) = (Uuid::from_u128(5), Uuid::from_u128(6));
-        let model = Iid([8; 16]);
-        let members = BTreeSet::from([*issuer.as_bytes(), *remote.as_bytes()]);
-        let retired = |database: [u8; 16]| RouterRetirement { database, model, retired_at: Version(30) };
-        let record = |database: [u8; 16]| {
-            let units = Arc::clone(&units);
-            async move {
-                let (keys, sealing) = sealing_handle(&units, issuer).await;
-                EraseProgressRecords::new(sealing.as_ref(), "test")
-                    .write(issuer, 9, &EraseProgress::RouterRetired(retired(database))).await.unwrap();
-                keys.publish().await.unwrap();
-            }
-        };
-        let reader = EraseProgressRecords::new(units.as_ref(), "test");
-        record(*issuer.as_bytes()).await;
-        let evidence = reader.evidence(issuer, 9).await.unwrap();
-        assert_eq!(evidence.retired_routers(&members, Version(20), [model]), None, "the purge waits for the remote shard");
-        record(*remote.as_bytes()).await;
-        let evidence = reader.evidence(issuer, 9).await.unwrap();
-        assert_eq!(
-            evidence.retired_routers(&members, Version(20), [model]),
-            Some(BTreeSet::from([retired(*issuer.as_bytes()), retired(*remote.as_bytes())])),
-            "the witness the remote node recorded settles it, with nothing sent over the shard protocol",
-        );
     }
 
     #[tokio::test]

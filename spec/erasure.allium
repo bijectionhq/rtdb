@@ -635,12 +635,14 @@ rule FamilyEraseCompletesInTwoPhases {
     -- Each member must apply that mask or refuse admission, including before its own resolving entry is published.
     -- From then on no admitted read returns a version carrying the unit.
     -- It answers purged, with its receipt, only once its family window is purged, read from durable records alone (SHARD-v2 R53): never a wake due, a peer's reply or a member's resolution.
-    -- Each purge pass records the window before its first rewrite: every member database and every owner database, current and retired, joined over the newest roots and placements of the family.
+    -- Each purge pass records the window before its first rewrite using the family member roots and previously claimed members.
+    -- A member named by an earlier claim still requires its own disposal evidence after its roots disappear, including when the issuer is the only rooted member.
+    -- Disposal must settle and its regional key leases must have elapsed on witnessed keeper time.
     -- A database is holding when any current, retained or inherited root names a file that may carry the erase's units.
     -- Negative evidence uses the file's Bloom filter and exact unit set, fail-safe.
     -- A database whose retained roots supply only negative evidence is clear, and one with no live root is retired.
     -- Each holding or clear database is discharged by a completed rewrite claim attributed to the erase that names it, or by its recorded settled disposal; each retired database by its recorded settled disposal alone.
-    -- Staged payloads count too (R37): a claim discharges a database only where its window found the database's staging free of the erase's units, no staged part carrying one and no protected payload held by no staging root of its key group whose key custody (`collection/staged-payload/…`) is not yet retired in both regions; until a pass finds every such part discarded or abandoned and its keys retired, the pass fails retryably and pages near the legal deadline (`LEGAL_ERASURE_BOUND`).
+    -- Staged payloads count too (R37): a claim discharges a database only where its window found the database's staging free of the erase's units, no staged part carrying one and no protected payload outside the member's staging root whose key custody (`collection/staged-payload/…`) is not yet retired in both regions; until a pass finds every such part discarded or abandoned and its keys retired, the pass fails retryably and pages near the legal deadline (`LEGAL_ERASURE_BOUND`).
     -- Hosted EraseStatus refuses EraseStagingHeld when an attributed staging claim still holds a member's settlement.
     -- The caller retries receipt status for the same erase.
     -- A claim is completed by its pass's work record, and attributed to the erase when it is recorded at the erase's position, or at a later position of the issuer whose erase closes every unit this one closes: one rewrite discharges several erases.
@@ -662,17 +664,11 @@ rule FamilyEraseCompletesInTwoPhases {
 -- A witness invalidation reports the registers and admitted masks of the owners it judged under the same held cut.
 -- The admitted masks include the committed family mask and closures already folded by the selected owners.
 
--- R100 binds each scoped entry's digest pages to the historical owners of its anchor cells at the grant predecessor.
--- The issuer advances a separate monotone mark for each historical publisher when it publishes that partition's pages.
--- The issuer advances the common prefix and those publisher marks in one masking register write.
--- A scoped erase's publication reads back every publisher mark before it returns.
--- A point lookup under the captured common prefix opens one of the entry's named publisher partitions whose mark covers the closure.
--- The fenced append checks only its attached digests in one such copy, without opening ordinary historical subject pages or other publisher copies.
--- Every publisher was a copy participant.
--- Each publisher's partition has the complete digest set, and the common masking mark waits for the publication of all copies.
--- A point reader resolves the anchor's current owner at the issuer's placement read mark and asks only that owner for the closing position.
--- It uses the closing position and the placement trail to open a marked historical publisher's page.
--- The family ledger remains the carrier of exact-version and purge evidence.
+-- The issuer publishes the exact entry's keys before advancing its one monotone mask mark, and reads the mark back before acknowledgement.
+-- A fresh closure check uses the committed prefix and tests each attached digest against the exact ordinary set or the relevant authenticated bulk pages.
+-- An authenticated entry or masking register with unknown fields refuses at its owning decoder.
+-- The issuer entry supplies kept totals.
+-- The issuer's confirmed post-erase router retirements settle the router surface.
 
 rule LedgerCarriesExactVersions {
     -- The batch stages no event for an erase by unit.

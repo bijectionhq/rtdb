@@ -1,7 +1,5 @@
 //! Ownership coordinates exchanged across the head decision and erasure ports.
 
-use std::collections::BTreeSet;
-
 use rtdb_format::log_record::shard::{PlaceRange};
 use rtdb_value::cell::{Cell, CellRange};
 use serde::{Deserialize, Serialize};
@@ -93,23 +91,5 @@ impl PlacedRange {
 pub struct PlaceOwner {
     pub shard: u32,
     pub epoch: Option<u64>,
-}
-
-/// The databases of a placed database's owners, as its durable placement names them (SHARD-v2 R53): `current`, each holding an owner's own stream now, and `retired`, each having held
-/// one and not yet collected. A database is in one of the two at most.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct OwnerDatabases {
-    pub current: BTreeSet<uuid::Uuid>,
-    pub retired: BTreeSet<uuid::Uuid>,
-}
-
-impl OwnerDatabases {
-    /// The inventory of a whole fork family: `other`'s owners joined with these; a database current in either is current.
-    pub fn extend(&mut self, other: &Self) {
-        self.current.extend(other.current.iter().copied());
-        self.retired.extend(other.retired.iter().copied());
-        let current = &self.current;
-        self.retired.retain(|database| !current.contains(database));
-    }
 }
 

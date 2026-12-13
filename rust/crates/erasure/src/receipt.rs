@@ -1,11 +1,9 @@
 //! The purge receipt of an erase across its family window (SHARD-v2 R53), settled from durable records alone.
 //!
-//! Each purge pass of an erase reads the family window from durable state: every member's newest root (the issuer, its fork
-//! family and the shard databases each root lists) and the complete owner inventory their placements name, current and
-//! retired. Before its first rewrite it records the window in its rewrite claim: the databases whose live files may hold one of
-//! the erase's units (each file's Bloom filter, then its exact unit set, fail-safe), those it found clear, and those that hold
-//! no live root any more. Its work record names the same pass, which completes the claim. A disposal it judged settled past
-//! its key leases is recorded too.
+//! Each purge pass reads the current, retained and inherited roots of the issuer's family.
+//! Before its first rewrite the pass records members that may hold a unit, members it found clear, and earlier members whose roots are gone.
+//! The pass's work record completes its claim.
+//! A disposal judged settled past its regional key leases is recorded as evidence for that member.
 //!
 //! The receipt reads only those progress records and the erase ledger's entries: never a wake due, never a peer's reply, and
 //! never a member's own resolution of the erase. The erase at `e` settles iff

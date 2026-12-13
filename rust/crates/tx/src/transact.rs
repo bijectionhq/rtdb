@@ -1436,24 +1436,6 @@ impl ResolvedTransact {
         self
     }
 
-    /// Routing bindings for the selectors of the committed arm of an unplaced typed erase.
-    /// The canonical request already records those selectors, so replay derives identical ledger metadata.
-    pub(crate) fn erased_anchor_keys(&self) -> Result<BTreeSet<rtdb_value::unit_digest::UnitAnchorKey>> {
-        use rtdb_typed::submit::{Evidence, Mutation};
-        let Some(Evidence::Applied { branch, erasures, .. }) = &self.receipt.adapter else {
-            return Ok(BTreeSet::new());
-        };
-        if erasures.is_empty() { return Ok(BTreeSet::new()); }
-        let request = self.request.as_ref().ok_or_else(invalid_record)?.decode()?;
-        let (_, submit) = request.adapter_submit().ok_or_else(invalid_record)?;
-        let ops = submit.selected_ops(*branch).ok_or_else(invalid_record)?;
-        // Committed pre-R97 selectors may be short. Their digests still close on replay.
-        Ok(ops.iter().filter_map(|op| match op {
-            Mutation::Erase(erase) => Some(erase.units.iter()),
-            _ => None,
-        }).flatten().filter_map(|unit| rtdb_value::unit_digest::UnitAnchorKey::of(unit).ok()).collect())
-    }
-
     pub fn receipt(&self) -> &Receipt { &self.receipt }
 
     pub fn tx_key(&self) -> TxKey {

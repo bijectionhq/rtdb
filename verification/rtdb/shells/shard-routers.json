@@ -5,8 +5,7 @@
         "rust/crates/erasure/src/progress.rs"
       ],
       "require": {
-        "the router surface waits for every member's retirement of every model (SHARD-v2 ix-routers I3)": "flat_map\\(\\|model\\| members\\.iter\\(\\)\\.map\\(move \\|member\\| \\(\\*member,\\s*model\\)\\)\\)",
-        "a retirement counts only from the member that holds the model (SHARD-v2 ix-routers I3)": "retirement\\.database == member &&",
+        "the router surface requires a post-erase issuer retirement for every affected model": "models\\.into_iter\\(\\)\\.map\\(\\|model\\|\\s+\\{\\s+self\\.router_retirements\\.iter\\(\\)\\.find\\(\\|retirement\\|\\s+\\{[\\s\\S]*?retirement\\.database\\s+==\\s+issuer\\s+\\&\\&\\s+retirement\\.model\\s+==\\s+model\\s+\\&\\&\\s+retirement\\.retired_at\\s+>\\s+erased_at[\\s\\S]*?\\}\\)\\.copied\\(\\)\\s+\\}\\)\\.collect\\(\\)",
         "a retirement counts only after the erase (SHARD-v2 ix-routers I3)": "retirement\\.retired_at > erased_at"
       }
     },
@@ -23,7 +22,7 @@
         "rust/crates/database/src/adapter.rs"
       ],
       "require": {
-        "the purge status waits for the retirement of every shard database the erase reached (SHARD-v2 ix-routers I3)": "std::iter::once\\(\\*issuer\\.as_bytes\\(\\)\\)\\.chain\\(entry\\.shards\\.iter\\(\\)\\.copied\\(\\)\\)"
+        "purge status checks the original issuer for router retirements": "Ok\\(evidence\\.retired_routers\\(\\*issuer\\.as_bytes\\(\\),\\s+rtdb_value::coord::Version\\(position\\),\\s+models\\.into_keys\\(\\)\\)\\)"
       }
     },
     {

@@ -127,24 +127,16 @@ pub(super) struct DigestPages<'a> {
     domain: &'a str,
     issuer: Uuid,
     position: u64,
-    publisher: Option<u32>,
 }
 
 impl<'a> DigestPages<'a> {
     pub(super) fn new(domain: &'a str, issuer: Uuid, position: u64) -> Self {
-        Self { domain, issuer, position, publisher: None }
-    }
-
-    pub(super) fn for_publisher(self, publisher: u32) -> Self {
-        Self { publisher: Some(publisher), ..self }
+        Self { domain, issuer, position }
     }
 
     fn key(&self, kind: &str, hash: Hash) -> Result<ObjectKey> {
         let hex: String = hash.iter().map(|byte| format!("{byte:02x}")).collect();
-        let name = match self.publisher {
-            Some(publisher) => format!("partition-{publisher:08x}-{kind}-{hex}"),
-            None => format!("bulk-{kind}-{hex}"),
-        };
+        let name = format!("bulk-{kind}-{hex}");
         Ok(page_prefix(self.domain, self.issuer, self.position)?.join(&ObjectKey::new(name)?)?)
     }
 
@@ -300,13 +292,6 @@ mod tests {
             concat!(
                 "data/test/erase-ledger/pages/00000000000000000000000000000001/0000000000000042/",
                 "bulk-page-abababababababababababababababababababababababababababababababab",
-            ),
-        );
-        assert_eq!(
-            pages.for_publisher(0x2a).key("index", digest).unwrap().as_str(),
-            concat!(
-                "data/test/erase-ledger/pages/00000000000000000000000000000001/0000000000000042/",
-                "partition-0000002a-index-abababababababababababababababababababababababababababababababab",
             ),
         );
     }

@@ -2,19 +2,10 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold-persisted/src/ledger/erase_ledger.rs"
-      ],
-      "require": {
-        "the scoped ledger stores confirmed carries without enlisting unrelated shards": "pub async fn write_with_confirmed_kept_totals\\([\\s\\S]*?owed\\.inflight, BTreeSet::new\\(\\), confirmed_kept_totals,",
-        "the sealed ledger exposes both forms of carry evidence": "self\\.kept_totals\\.iter\\(\\)\\.chain\\(&self\\.confirmed_kept_totals\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/database/src/adapter.rs"
       ],
       "require": {
-        "the receipt includes the owner confirmations from the sealed ledger": "let mut kept_totals = evidence\\.kept_totals\\.clone\\(\\);\\s*kept_totals\\.extend\\(entry\\.receipt_kept_totals\\(\\)\\.cloned\\(\\)\\);"
+        "the Home receipt takes kept totals from the original sealed entry": "let\\s+kept_totals\\s+=\\s+entry\\.kept_totals\\.clone\\(\\);"
       }
     }
   ]

@@ -34,14 +34,6 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/ledger/erase_ledger.rs"
-      ],
-      "require": {
-        "R97 inherited erasure retains the issuer ledger bindings alongside closures (K12)": "erased\\.bind_family_anchors\\(\\*issuer\\.as_bytes\\(\\),\\ position,\\ self\\.anchors\\.iter\\(\\)\\.copied\\(\\)\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/value/src/schema.rs"
       ],
       "require": {

@@ -737,7 +737,6 @@
    "rtdb.flight-sql/transport",
    "rtdb.flight-sql/tx-control-as-sql",
    "rtdb.flight-sql/unsupported-ingest-mode",
-   "rtdb.fold-core/erase-anchor-evidence",
    "rtdb.fold-core/invalid-polygon",
    "rtdb.fold-core/recorded-erase-inflight",
    "rtdb.fold-core/unsorted-events",
@@ -8855,10 +8854,8 @@
    "EraseProgress::Covered",
    "EraseProgress::Disposed",
    "EraseProgress::Judged",
-   "EraseProgress::KeptTotal",
    "EraseProgress::Keyring",
    "EraseProgress::Landed",
-   "EraseProgress::OwnerFenced",
    "EraseProgress::RecoveryInStep",
    "EraseProgress::RewriteClaimed",
    "EraseProgress::RouterRetired",
@@ -15748,6 +15745,14 @@
     "serde.variant TenantAccess::granted"
    ],
    "reason": "The tenant birth and first-publication records now carry typed selectors. The former subject-only TenantAccess arm is retired at the zero-user name-binding and fork-disposition format cut."
+  },
+  {
+   "names": [
+    "error.code rtdb.fold-core/erase-anchor-evidence",
+    "serde.variant EraseProgress::KeptTotal",
+    "serde.variant EraseProgress::OwnerFenced"
+   ],
+   "reason": "K11 E3: the Home ledger owns carried totals and strict D1 owns its mask fence. S3E retired independent owner receipts and anchor routing."
   }
  ]
 }

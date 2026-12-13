@@ -5115,3 +5115,17 @@ No shared descriptor source changed in S3E.
 | A first-split scan can skip an unreadable staged part only with exact retirement proof | GONE BY DESIGN with the first split, along with selective split registration and its resume cursor. A fresh Home Publish still requires every named body to open and agree with its retained custody. Stage still checks the body and its cell before holding it. |
 | A placed lapse discard releases only leased parts at the witnessed deadline | GONE BY DESIGN with placed lapse discard. The Home lease shell requires the append cutoff to include both deadlines, rejects equality at append and at Publish, and keeps the bound on new leases. The Home regression holds stock through lapse and releases it through Abandon. |
 | Shared reaction admission checks every decoded edit | MOVED to the Home request and Stage paths, preserving validation of both arms and rejecting inline Repartition. The deleted placed publication admission predicate does not apply to a catalog the selector already refuses. |
+
+## K11 E3 family inventory and ledger disposition
+
+| Law | Disposition | Surviving coverage |
+| --- | --- | --- |
+| `erase-shards` R5c · Install listed independent roots and project the placed owner inventory | **GONE BY DESIGN** | The walk follows durable child edges and reaches each member's current, retained and registered birth roots. Out-of-scope readers' retained roots continue to protect their files. |
+| `erase-shards` and `owner-mask-fence` R53 · Retired owners supply settled disposal after the regional key lease | **REBOUND** | A departed family member stays in the window from the original claims and discharges only after exact disposal and witnessed lease expiry. |
+| `owner-mask-fence` R53 and R37 · Complete family claims and exact staged custody | **REBOUND** | The issuer skips a claim only with no other rooted member and no prior claimed window. Each member's authenticated root and custody index determine its staging hold. |
+| `owner-mask-fence` R52/R53 · Placed owner fence progress | **GONE BY DESIGN** | Strict D1 and the per-member ordered closure resolution continue to guard writes and reads. |
+| `ledger-partition-follows-place` K8 · Publish and reread historical publisher marks | **GONE BY DESIGN** | `placed-erase-receipt` still binds original key publication before the one Home mark and readback. The mark rejects retired fields and remains monotone. |
+| `lazy-mask-per-unit` LF1 · Open a selected publisher's closure pages | **REBOUND** | The fresh Home mark selects the committed prefix, and ordinary exact digests or authenticated bulk candidates answer closure. |
+| `r97-shard-anchor` K12 · Carry issuer lookup anchors into a placed resolution | **GONE BY DESIGN** | `erased-units` retains exact digest closure and the distinct member-local resolution rule, and the ledger rejects the retired field. |
+| `scoped-erase-publication` R28 · Per-owner kept-total confirmations | **GONE BY DESIGN** | The original sealed issuer ledger contributes the kept totals to the Home receipt. |
+| `shard-routers` I3 · Wait for independent placed router owners | **GONE BY DESIGN** | Each model still requires a post-erase retirement from the exact issuer. |

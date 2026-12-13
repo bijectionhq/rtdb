@@ -118,9 +118,6 @@ impl Reclamation<'_> {
         let now = self.time.witness_scope().await?;
         for position in positions {
             let (entry, subjects) = erase_ledger::subjects(store, domain, issuer, position).await?;
-            if !entry.shards.is_empty() {
-                break;
-            }
             for &(ancestor, erase) in &entry.resolves {
                 if retirement::at(store, domain, Uuid::from_bytes(ancestor), erase).await?.is_none() {
                     result.pending += 1;

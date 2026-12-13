@@ -37,7 +37,7 @@ mod scoped_hold;
 #[doc(hidden)]
 pub mod test_admission;
 mod placement_values;
-pub use placement_values::{OwnerDatabases, PlaceOwner, PlacedRange};
+pub use placement_values::{PlaceOwner, PlacedRange};
 mod snapshots;
 mod staging;
 mod text_epochs;

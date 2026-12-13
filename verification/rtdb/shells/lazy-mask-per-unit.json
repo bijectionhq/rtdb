@@ -13,7 +13,7 @@
         "rust/crates/fold-persisted/src/ledger/erase_ledger.rs"
       ],
       "require": {
-        "LF1 a fenced append opens only the selected publisher and candidate pages": "pages\\.for_publisher\\(publisher\\)\\.intersects\\(&self\\.store, set, units\\)\\.await\\?"
+        "LF1 fresh closure checks scan candidate bulk pages or exact ordinary digests": "let\\s+closed\\s+=\\s+if\\s+let\\s+Some\\(bulk\\)\\s+=\\s+entry\\.bulk_closure\\s+\\{\\s+pages\\.intersects\\(\\&self\\.store,\\s+bulk\\.set,\\s+units\\)\\.await\\?\\s+\\}\\s+else\\s+\\{\\s+entry\\.units\\.iter\\(\\)\\.any\\(\\|unit\\|\\s+units\\.contains\\(unit\\)\\)\\s+\\};"
       }
     }
   ]

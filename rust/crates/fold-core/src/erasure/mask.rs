@@ -106,21 +106,6 @@ pub struct FamilyErase {
     pub issuer: [u8; 16],
     pub position: u64,
     pub units: BTreeSet<[u8; 32]>,
-    pub anchors: BTreeSet<rtdb_value::unit_digest::UnitAnchorKey>,
-}
-
-impl FamilyErase {
-    /// A placed resolution must route every closure identity using the issuer's recorded binding.
-    pub fn anchor_keys(&self) -> rtdb_value::error::Result<impl Iterator<Item = rtdb_value::unit_digest::UnitAnchorKey> + '_> {
-        if self.anchors.len() != self.units.len()
-            || self.anchors.iter().map(|anchor| anchor.digest().0).collect::<BTreeSet<_>>() != self.units
-        {
-            return Err(rtdb_value::error::Anomaly::from_code(
-                crate::errors::ERASE_ANCHOR_EVIDENCE, "A placed resolution needs the issuer's R97 anchor cell for each unit",
-            ));
-        }
-        Ok(self.anchors.iter().copied())
-    }
 }
 
 /// A ledger erase keeps its issuer and source coordinate until it is projected onto a receiving history.
@@ -465,18 +450,8 @@ impl LineageErasures {
         let units: BTreeSet<[u8; 32]> = units.into_iter().collect();
         if !units.is_empty() {
             self.family.entry((issuer, position))
-                .or_insert_with(|| FamilyErase { issuer, position, units: BTreeSet::new(), anchors: BTreeSet::new() })
+                .or_insert_with(|| FamilyErase { issuer, position, units: BTreeSet::new() })
                 .units.extend(units);
-        }
-    }
-
-    /// Retains the routing keys alongside an issued erase's exact closure identities.
-    pub fn bind_family_anchors(
-        &mut self, issuer: [u8; 16], position: u64,
-        anchors: impl IntoIterator<Item = rtdb_value::unit_digest::UnitAnchorKey>,
-    ) {
-        if let Some(erase) = self.family.get_mut(&(issuer, position)) {
-            erase.anchors.extend(anchors);
         }
     }
 
@@ -610,7 +585,6 @@ impl LineageErasures {
         self.merge(other);
         for erase in other.family.values() {
             self.issue_family(erase.issuer, erase.position, erase.units.iter().copied());
-            self.bind_family_anchors(erase.issuer, erase.position, erase.anchors.iter().copied());
         }
         for (table, iids) in &other.tables {
             let whole = iids.erased.values().map(|mark| mark.time);
@@ -968,7 +942,7 @@ mod tests {
 
         let mut fork = LineageErasures::default();
         fork.extend_inherited(&issued);
-        assert_eq!(fork.unresolved(), vec![FamilyErase { issuer: root, position: 5, units: BTreeSet::from([gone]), anchors: BTreeSet::new() }],
+        assert_eq!(fork.unresolved(), vec![FamilyErase { issuer: root, position: 5, units: BTreeSet::from([gone]) }],
             "an erase that closed no unit owes nothing");
         assert!(fork.closes(&gone) && !fork.closes_on_member(&gone) && !fork.closes(&other));
 

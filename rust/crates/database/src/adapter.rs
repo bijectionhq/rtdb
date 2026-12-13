@@ -53,7 +53,6 @@ async fn settled(
     let Some(units) = entry.ordinary_purge_units() else { return Ok(Settlement::Pending) };
     let evidence = rtdb_erasure::progress::EraseProgressRecords::new(site.store.as_ref(), &site.domain)
         .evidence(site.database, position).await?;
-    // The family window includes each member and owner database, current and retired.
     let receipt = if !units.is_empty() && entry.resolves.is_empty() {
         match family_receipt(site, position, entry, &evidence).await? {
             Ok(receipt) => Some(receipt),
@@ -63,10 +62,7 @@ async fn settled(
     } else {
         None
     };
-    let shards = entry.shards();
-    if !evidence.covered.contains_key(&site.database) || !evidence.recovery_settled()
-        || shards.iter().any(|shard| !evidence.covered.contains_key(shard))
-    {
+    if !evidence.covered.contains_key(&site.database) || !evidence.recovery_settled() {
         return Ok(Settlement::Pending);
     }
     let (_, subjects) = rtdb_fold_persisted::ledger::erase_ledger::subjects(
@@ -77,11 +73,7 @@ async fn settled(
         return Ok(Settlement::Pending);
     }
     let Some(routers) = retired_routers(site, site.database, position, entry, &evidence).await? else { return Ok(Settlement::Pending) };
-    if !carries_confirmed(entry, &evidence) {
-        return Ok(Settlement::Pending);
-    }
-    let mut kept_totals = evidence.kept_totals.clone();
-    kept_totals.extend(entry.receipt_kept_totals().cloned());
+    let kept_totals = entry.kept_totals.clone();
     let settlement = durable_settlement(position, &evidence, receipt.as_ref().map(|(receipt, _)| receipt));
     let mut purge = MemberPurge::read(site, site.database, position, evidence).await?;
     if let Some((receipt, later)) = receipt {
@@ -423,14 +415,6 @@ impl MemberPurge {
     }
 }
 
-/// Whether every shard database `entry` names confirmed the totals the erase kept (SHARD-v2 ix-guard, R28): each owner shard
-/// holds the payload-free counts of the places it owns, and the purge receipt lists each shard's own. An erase that kept no
-/// total, or a database of one shard, owes none and the entry alone settles it.
-fn carries_confirmed(entry: &rtdb_fold_persisted::ledger::erase_ledger::Entry, evidence: &rtdb_erasure::progress::EraseEvidence) -> bool {
-    let shards: std::collections::BTreeSet<[u8; 16]> = entry.shards.iter().copied().collect();
-    evidence.confirmed_kept_totals(&shards, &entry.kept_totals).is_some()
-}
-
 async fn retired_routers(
     site: &rtdb_writer::EraseSite, issuer: uuid::Uuid, position: u64,
     entry: &rtdb_fold_persisted::ledger::erase_ledger::Entry, evidence: &rtdb_erasure::progress::EraseEvidence,
@@ -439,9 +423,7 @@ async fn retired_routers(
     if !entry.tables.iter().any(|(table, _)| *table == models) { return Ok(Some(Default::default())); }
     let (_, subjects) = rtdb_fold_persisted::ledger::erase_ledger::subjects(site.store.as_ref(), &site.domain, issuer, position).await?;
     let models = subjects.reach(&models).unwrap_or_default();
-    // Every shard database that held a copy retires it: the purge waits on each, not on the first to report (SHARD-v2).
-    let members: std::collections::BTreeSet<[u8; 16]> = std::iter::once(*issuer.as_bytes()).chain(entry.shards.iter().copied()).collect();
-    Ok(evidence.retired_routers(&members, rtdb_value::coord::Version(position), models.into_keys()))
+    Ok(evidence.retired_routers(*issuer.as_bytes(), rtdb_value::coord::Version(position), models.into_keys()))
 }
 
 #[cfg(test)]
