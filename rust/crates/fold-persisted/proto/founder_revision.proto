@@ -1,8 +1,0 @@
-syntax = "proto3";
-package rtdb.fold;
-
-message FounderRevisionFloor {
-  bytes founder = 1;
-  uint64 revision = 2;
-  bytes body_sha256 = 3;
-}

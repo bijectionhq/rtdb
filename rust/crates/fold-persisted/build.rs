@@ -17,6 +17,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // object identity); rtdb-format compiles its Rust types, and the family's identity is derived over its descriptor.
     println!("cargo:rerun-if-changed=../format/proto/trie.proto");
     config.extern_path(".rtdb.format.trie", "::rtdb_format::trie::proto");
+    // Reserved family: rtdb.fold.FounderRevisionFloor (founder = 1, revision = 2, body_sha256 = 3).
     let families = [
         ("HISTORY_PIN", "retention.proto", "HistoryPin"),
         ("HISTORY_PIN_RELEASED", "retention.proto", "HistoryPinReleased"),
@@ -65,7 +66,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("GENERATION_FLOORS", "generation_floors.proto", "GenerationFloors"),
         ("PRINCIPAL_REVOCATION_CHECKPOINT", "principal_revocations.proto", "PrincipalRevocationCheckpoint"),
         ("FENCE_FLOORS", "fence_floors.proto", "FenceFloors"),
-        ("FOUNDER_REVISION_FLOOR", "founder_revision.proto", "FounderRevisionFloor"),
         ("FENCE_EDITS", "fence_edits.proto", "FenceEdits"),
         ("ANCHOR_ATTEMPTS", "anchor_attempts.proto", "AnchorAttempts"),
         ("FENCES_ENROLLED", "fences_enrolled.proto", "FencesEnrolled"),
@@ -74,7 +74,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("VERSIONED_CARRIES", "kept_versions.proto", "VersionedCarries"),
         ("CARRIES_FOLDED", "carries_folded.proto", "CarriesFolded"),
     ];
-    let paths = ["retention.proto", "erasure.proto", "census.proto", "publication.proto", "catalog.proto", "rows.proto", "registers.proto", "placement.proto", "dedicated_turns.proto", "placement_trail.proto", "edits.proto", "text_epochs.proto", "text_erase.proto", "text_writes.proto", "staging.proto", "addresses.proto", "address_history.proto", "text_sample.proto", "expiry_carries.proto", "purge.proto", "kept_versions.proto", "carries_folded.proto", "generation_floors.proto", "global_generations.proto", "owner_counters.proto", "custody_edep.proto", "edep_restore.proto", "fence_floors.proto", "founder_revision.proto", "fence_edits.proto", "fences_enrolled.proto", "anchor_attempts.proto", "principal_revocations.proto"]
+    let paths = ["retention.proto", "erasure.proto", "census.proto", "publication.proto", "catalog.proto", "rows.proto", "registers.proto", "placement.proto", "dedicated_turns.proto", "placement_trail.proto", "edits.proto", "text_epochs.proto", "text_erase.proto", "text_writes.proto", "staging.proto", "addresses.proto", "address_history.proto", "text_sample.proto", "expiry_carries.proto", "purge.proto", "kept_versions.proto", "carries_folded.proto", "generation_floors.proto", "global_generations.proto", "owner_counters.proto", "custody_edep.proto", "edep_restore.proto", "fence_floors.proto", "fence_edits.proto", "fences_enrolled.proto", "anchor_attempts.proto", "principal_revocations.proto"]
         .map(|file| PathBuf::from("proto").join(file));
     let descriptors = config.load_fds(&paths, &["proto", "../tx/proto", "../format/proto"])?;
     let mut schemas = String::new();

@@ -15,7 +15,6 @@ mod erasure;
 mod expiry_carries;
 mod fence_edits;
 mod fence_floors;
-mod founder_revision;
 mod fences_enrolled;
 mod fork_child;
 mod generation_floors;
@@ -61,7 +60,6 @@ pub use global_generations::{GlobalGenerations, SetGlobals};
 pub use owner_counters::{CounterDecision, CounterPage, OwnerCounterEdit, OwnerCounterSnapshot, decode_owner_counter_add,
     decode_owner_counter_settlement, encode_owner_counter_add, encode_owner_counter_settlement};
 pub use fence_floors::FenceFloors;
-pub use founder_revision::FounderRevisionFloor;
 pub use fence_edits::{FenceEdits, FoldedFences, decode_fence_operation, encode_fence_operation};
 pub use fences_enrolled::FencesEnrolled;
 pub(crate) use purge::PurgeFrontiers;
@@ -150,7 +148,6 @@ pub struct IndexHead {
     custody_edep: CustodyEdepHistory,
     pub(crate) revocations: PrincipalRevocationCheckpoint,
     pub(crate) fence_floors: FenceFloors,
-    founder_revision: Option<FounderRevisionFloor>,
     /// The versioning of this owner's kept-count carries (SHARD-v2 R60 P1 K2); empty at N = 1.
     pub(crate) versioned_carries: VersionedCarries,
     pub(crate) live: LiveRows,
@@ -308,7 +305,6 @@ impl IndexHead {
         VersionedCarries::NAME,
         FenceFloors::NAME,
         PrincipalRevocationCheckpoint::NAME,
-        FounderRevisionFloor::NAME,
         GlobalGenerations::NAME,
         OwnerCounterSnapshot::NAME,
         CustodyEdepHistory::NAME,
@@ -345,7 +341,6 @@ impl IndexHead {
             custody_edep: CustodyEdepHistory::default(),
             fence_floors: FenceFloors::default(),
             revocations: PrincipalRevocationCheckpoint::default(),
-            founder_revision: None,
             versioned_carries: VersionedCarries::default(),
             live: LiveRows::default(),
             limits: crate::meta::HeadLimits::default(),
@@ -712,9 +707,6 @@ impl IndexHead {
         if !self.fence_floors.0.is_empty() {
             sections.push(Framed::encode(&self.fence_floors)?.into_untyped());
         }
-        if let Some(floor) = self.founder_revision {
-            sections.push(Framed::encode(&floor)?.into_untyped());
-        }
         // Only where an owner logged a K11 completion (R60 RE5(a)): a database that never splits writes what it always wrote.
         if !self.purge_frontiers.is_empty() {
             sections.push(Framed::encode(&self.purge_frontiers)?.into_untyped());
@@ -768,13 +760,6 @@ impl IndexHead {
             None => VersionedCarries::default(),
         };
         let lineage: Lineage = snapshot(snapshots)?;
-        let founder_revision: Option<FounderRevisionFloor> = snapshots.decode_section()?;
-        if let Some(floor) = founder_revision {
-            floor.require_founder(lineage.id.0)?;
-            require_admitted_family::<FounderRevisionFloor>(&admitted)?;
-        } else if admitted.schemas().any(|(family, _)| family == FounderRevisionFloor::NAME) {
-            return Err(invalid("The admitted founder revision snapshot is absent"));
-        }
         let custody_edep: CustodyEdepHistory = snapshots.decode_section()?.unwrap_or_default();
         if !custody_edep.is_empty() {
             require_admitted_family::<CustodyEdepHistory>(&admitted)?;
@@ -807,7 +792,6 @@ impl IndexHead {
             custody_edep,
             fence_floors: snapshots.decode_section()?.unwrap_or_default(),
             revocations: snapshots.decode_section()?.unwrap_or_default(),
-            founder_revision,
             versioned_carries,
             live: snapshot(snapshots)?,
             limits: crate::meta::HeadLimits::default(),
@@ -988,9 +972,6 @@ impl Head<HostRegisters> {
         let mut families = Vec::new();
         if !self.index.custody_edep.is_empty() {
             families.extend([CustodyEdep::NAME, CustodyEdepHistory::NAME]);
-        }
-        if self.index.founder_revision.is_some() {
-            families.push(FounderRevisionFloor::NAME);
         }
         families.extend_from_slice(extension.birth_families(self));
         if families.is_empty() {

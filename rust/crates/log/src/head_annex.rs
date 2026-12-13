@@ -1,10 +1,10 @@
-use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64};
+use std::collections::BTreeSet;
 
 use bytes::Bytes;
 
 use logkeeper_contract::Lsn;
 
-use rtdb_value::{coord::Version, error::{Anomaly, Kind, Result, UnavailableKind}};
+use rtdb_value::coord::Version;
 
 use crate::{WitnessedDeadline, deadline::{RowDeadlineAppend, RowDeadlineRoots}, restorable_floor::RestorableFloor};
 
@@ -18,34 +18,7 @@ const TAG_V5: &[u8] = b"rtdb/head-annex/v5\0";
 const TAG_V6: &[u8] = b"rtdb/head-annex/v6\0";
 /// A checked floor's physical archive boundary, followed by its annex.
 const TAG_V7: &[u8] = b"rtdb/head-annex/v7\0";
-// Retired annex prefix: rtdb/head-annex/v8.
-/// A nonempty map of verified founder revisions and their canonical body digests.
-const TAG_V9: &[u8] = b"rtdb/head-annex/v9\0";
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct FounderRevision {
-    pub revision: NonZeroU64,
-    pub body_digest: [u8; 32],
-}
-
-impl FounderRevision {
-    /// Ordered ingress refuses rollback and equivocation even when the candidate signature verifies.
-    pub fn advances(self, known: Self) -> Result<bool> {
-        if self.revision < known.revision {
-            return Err(founder_unavailable("The verified founder revision is below the admission floor"));
-        }
-        if self.revision == known.revision {
-            return if self.body_digest == known.body_digest { Ok(false) } else {
-                Err(founder_unavailable("Two founder bodies claim the same revision"))
-            };
-        }
-        Ok(true)
-    }
-}
-
-fn founder_unavailable(message: &'static str) -> Anomaly {
-    Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(), message)
-}
+// Reserved annex prefixes: rtdb/head-annex/v8 and rtdb/head-annex/v9.
 
 /// Owner-sectioned head annex carried by Logkeeper heads (Pass C §3.1, §4; Amendment 7 keeps
 /// row-deadline roots alongside `RestorableFloor` and the opaque control-plane `Standing` section).
@@ -73,50 +46,13 @@ pub struct HeadAnnex {
     pub version_ceiling: Option<Version>,
     /// Namespaces for which this database is a ledger with a started stamp append.
     pub lineage_stamps: BTreeSet<[u8; 32]>,
-    /// The highest verified revision of each founder authority used by this database.
-    pub founder_revisions: BTreeMap<[u8; 16], FounderRevision>,
 }
 
 impl HeadAnnex {
-    /// Installs a verified founder revision, returning whether the stored floor advances.
-    pub(crate) fn advance_founder_revision(&mut self, founder: [u8; 16], candidate: FounderRevision) -> Result<bool> {
-        if founder == [0; 16] {
-            return Err(founder_unavailable("The verified founder has no database identity"));
-        }
-        if let Some(&known) = self.founder_revisions.get(&founder) && !candidate.advances(known)? {
-            return Ok(false);
-        }
-        if self.founder_revisions.len() >= usize::from(u16::MAX) && !self.founder_revisions.contains_key(&founder) {
-            return Err(founder_unavailable("The founder revision annex is full"));
-        }
-        self.founder_revisions.insert(founder, candidate);
-        Ok(true)
-    }
-
     pub fn decode(bytes: &[u8]) -> Option<Self> {
         if bytes.is_empty() {
             return Some(Self::default());
         }
-        let mut founder_revisions = BTreeMap::new();
-        let bytes = if let Some(remaining) = bytes.strip_prefix(TAG_V9) {
-            let (count, mut remaining) = remaining.split_first_chunk::<2>()?;
-            let count = u16::from_be_bytes(*count);
-            if count == 0 { return None; }
-            for _ in 0..count {
-                let (founder, rest) = remaining.split_first_chunk::<16>()?;
-                let (revision, rest) = rest.split_first_chunk::<8>()?;
-                let (body_digest, rest) = rest.split_first_chunk::<32>()?;
-                let revision = NonZeroU64::new(u64::from_be_bytes(*revision))?;
-                if *founder == [0; 16] || founder_revisions.last_key_value().is_some_and(|(last, _)| last >= founder) {
-                    return None;
-                }
-                founder_revisions.insert(*founder, FounderRevision { revision, body_digest: *body_digest });
-                remaining = rest;
-            }
-            remaining
-        } else {
-            bytes
-        };
         let (floor_lsn, bytes) = if let Some(remaining) = bytes.strip_prefix(TAG_V7) {
             let (at, remaining) = remaining.split_first_chunk::<8>()?;
             (Some(Lsn(u64::from_be_bytes(*at))), remaining)
@@ -205,7 +141,6 @@ impl HeadAnnex {
             control: Bytes::copy_from_slice(control),
             version_ceiling,
             lineage_stamps,
-            founder_revisions,
         };
         ((position != 0 || time_micros.is_none()) && value != Self::default()).then_some(value)
     }
@@ -216,16 +151,6 @@ impl HeadAnnex {
         }
         let control_len = u16::try_from(self.control.len()).expect("control annex section fits u16");
         let mut bytes = Vec::new();
-        if !self.founder_revisions.is_empty() {
-            let count = u16::try_from(self.founder_revisions.len()).expect("founder revision annex section fits u16");
-            bytes.extend_from_slice(TAG_V9);
-            bytes.extend_from_slice(&count.to_be_bytes());
-            for (founder, floor) in &self.founder_revisions {
-                bytes.extend_from_slice(founder);
-                bytes.extend_from_slice(&floor.revision.get().to_be_bytes());
-                bytes.extend_from_slice(&floor.body_digest);
-            }
-        }
         if let Some(at) = self.floor_lsn {
             bytes.extend_from_slice(TAG_V7);
             bytes.extend_from_slice(&at.0.to_be_bytes());
@@ -408,7 +333,6 @@ mod tests {
             control: Bytes::from_static(b"standing-payload"),
             version_ceiling: None,
             lineage_stamps: BTreeSet::new(),
-            founder_revisions: BTreeMap::new(),
         }
     }
 
@@ -482,38 +406,15 @@ mod tests {
     }
 
     #[test]
-    fn the_founder_revision_annex_preserves_the_body_digest_and_rejects_noncanonical_entries() {
-        let revisions = BTreeMap::from([
-            ([2; 16], FounderRevision { revision: NonZeroU64::MIN, body_digest: [3; 32] }),
-            ([5; 16], FounderRevision { revision: NonZeroU64::new(4).unwrap(), body_digest: [6; 32] }),
-        ]);
-        let original = full();
-        assert!(!original.encode().starts_with(TAG_V9));
-        let marked = HeadAnnex { founder_revisions: revisions, ..original.clone() };
-        let encoded = marked.encode();
-        let first = TAG_V9.len() + 2;
-        let second = first + 56;
-        assert!(encoded.starts_with(TAG_V9));
-        assert_eq!(&encoded[second + 56..], original.encode().as_ref());
-        assert_eq!(HeadAnnex::decode(&encoded), Some(marked));
-        let mut malformed = encoded.to_vec();
-        malformed[second..second + 16].fill(2);
-        assert_eq!(HeadAnnex::decode(&malformed), None);
-        let mut malformed = encoded.to_vec();
-        malformed[first + 16..first + 24].fill(0);
-        assert_eq!(HeadAnnex::decode(&malformed), None);
-    }
-
-    #[test]
-    fn a_reopened_founder_floor_rejects_a_lower_revision_or_a_different_body_at_the_same_revision() {
-        let mut annex = full();
-        let founder = [8; 16];
-        let candidate = FounderRevision { revision: NonZeroU64::new(4).unwrap(), body_digest: [9; 32] };
-        assert!(annex.advance_founder_revision(founder, candidate).unwrap());
-        let mut reopened = HeadAnnex::decode(&annex.encode()).unwrap();
-        assert!(!reopened.advance_founder_revision(founder, candidate).unwrap());
-        assert!(reopened.advance_founder_revision(founder, FounderRevision { body_digest: [10; 32], ..candidate }).is_err());
-        assert!(reopened.advance_founder_revision(founder, FounderRevision { revision: NonZeroU64::MIN, ..candidate }).is_err());
-        assert_eq!(reopened, annex);
+    fn retired_v9_prefix_is_refused_over_a_valid_annex() {
+        let surviving = full().encode();
+        let retired = [
+            b"rtdb/head-annex/v9\0\0\x01".as_slice(),
+            &[2; 16],
+            &4u64.to_be_bytes(),
+            &[3; 32],
+            surviving.as_ref(),
+        ].concat();
+        assert_eq!(HeadAnnex::decode(&retired), None);
     }
 }

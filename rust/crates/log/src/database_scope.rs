@@ -418,40 +418,6 @@ impl DatabaseLog {
         Err(Refusal::Busy.into())
     }
 
-    /// Records a verified founder authority before it is used under the caller's writer epoch.
-    pub async fn advance_founder_revision(
-        &self, writer_epoch: u64, founder: [u8; 16], candidate: crate::head_annex::FounderRevision,
-    ) -> Result<()> {
-        for _ in 0..8 {
-            let observed = self.observe_head().await.map_err(crate::log_anomaly)?;
-            if observed.writer_epoch != writer_epoch || !matches!(&observed.head.value, Head::Hot { .. }) {
-                return Err(crate::log_anomaly(Refusal::HeadMoved { current: Box::new(observed.head) }));
-            }
-            let mut annex = crate::head_annex::HeadAnnex::decode(&observed.head.annex)
-                .ok_or_else(|| crate::log_anomaly(Refusal::Corrupted))?;
-            if !annex.advance_founder_revision(founder, candidate)? {
-                return Ok(());
-            }
-            let encoded = annex.encode();
-            if encoded.len() > logkeeper_contract::MAX_HEAD_ANNEX {
-                return Err(crate::log_anomaly(Refusal::InvalidBasis));
-            }
-            match self.heads.set_annex(&self.db, observed.head.version, encoded).await {
-                Ok(kept) => {
-                    let exact = crate::head_annex::HeadAnnex::decode(&kept.annex)
-                        .and_then(|annex| annex.founder_revisions.get(&founder).copied());
-                    if exact != Some(candidate) {
-                        return Err(crate::log_anomaly(Refusal::Corrupted));
-                    }
-                    return Ok(());
-                }
-                Err(WriteError::Definite(Refusal::HeadMoved { .. })) | Err(WriteError::Unknown(_)) => {}
-                Err(error) => return Err(crate::write_anomaly(error)),
-            }
-        }
-        Err(crate::log_anomaly(Refusal::Busy))
-    }
-
     /// Atomically updates the opaque control-plane section in `observed`'s head annex, keeping the
     /// writer epoch and all other annex sections intact (Pass C §3.1, T5).
     pub async fn compare_control_annex(

@@ -2779,22 +2779,9 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("terminal-principal-revocations", law, original, mutants)
 
-    def test_founder_revision_floor_requires_monotone_epoch_checked_CAS(self):
-        shell = "founder-revision-floor"
+    def test_founder_edits_use_the_verified_cas_predecessor(self):
+        shell = "founder-authority"
         for law, original, mutants in (
-            ("the live founder floor rejects lower revisions and equal-revision conflicting bodies",
-             "if self.revision < known.revision {", ("if false {",)),
-            ("the live founder floor rejects lower revisions and equal-revision conflicting bodies",
-             "self.body_digest == known.body_digest", ("true",)),
-            ("the canonical founder floor carries the exact positive revision and body digest in founder order",
-             "last >= founder", ("last > founder",)),
-            ("the canonical founder floor carries the exact positive revision and body digest in founder order",
-             "bytes.extend_from_slice(&floor.body_digest);", ("bytes.extend_from_slice(&[0; 32]);",)),
-            ("the writer advances the founder floor only by CAS under the current hot epoch and checks readback",
-             "let observed = self.observe_head().await.map_err(crate::log_anomaly)?;\n            if observed.writer_epoch != writer_epoch || !matches!(&observed.head.value, Head::Hot { .. }) {",
-             ("let observed = self.observe_head().await.map_err(crate::log_anomaly)?;\n            if false {",)),
-            ("the writer advances the founder floor only by CAS under the current hot epoch and checks readback",
-             "if exact != Some(candidate) {", ("if false {",)),
             ("Control checks the caller revision once and reapplies the edit to each verified whole-entry CAS predecessor",
              "None if revision != expected_entry_revision => {", ("None if false => {",)),
             ("Control checks the caller revision once and reapplies the edit to each verified whole-entry CAS predecessor",
@@ -2808,14 +2795,12 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    def test_logical_predecessor_and_founder_floor_are_authenticated(self):
-        shell = "founder-revision-floor"
+    def test_logical_predecessor_is_authenticated(self):
+        shell = "founder-authority"
         for law, original, mutants in (
             ("the head binds its logical predecessor from its keeper seal and retains it across physical rolls",
              "let birth = if roll.is_none() { birth.after_seal(&next.head, epoch) } else { birth };",
              ("let birth = birth.after_seal(&next.head, epoch);",)),
-            ("a root records a historical founder floor and refuses a missing or foreign admitted snapshot",
-             "floor.require_founder(lineage.id.0)?;", ("",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -14996,8 +14981,8 @@ class ShellTests(unittest.TestCase):
              ("lineage_stamps.last().is_some_and(|last| *last > namespace)", "false")),
             (unwraps, "            remaining\n        } else {\n            bytes\n        };\n        let (version_ceiling, body)",
              ("            namespaces\n        } else {\n            bytes\n        };\n        let (version_ceiling, body)",)),
-            (unwraps, "            lineage_stamps,\n            founder_revisions,",
-             ("            lineage_stamps: BTreeSet::new(),\n            founder_revisions,",)),
+            (unwraps, "            lineage_stamps,",
+             ("            lineage_stamps: BTreeSet::new(),",)),
             (stride, "pub const VERSION_CEILING_STRIDE: u64 = 1 << 32;", ("pub const VERSION_CEILING_STRIDE: u64 = 1 << 16;",)),
             (stride, "checked_next_multiple_of(VERSION_CEILING_STRIDE)", ("checked_add(0)",)),
             ("a raise refuses an End head, whose ceiling is final",

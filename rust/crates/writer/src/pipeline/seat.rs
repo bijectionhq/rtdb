@@ -507,7 +507,6 @@ impl SeatLifecycle<'_> {
         }
         self.database.recover_archive_prefix(opened).await?;
         self.database.catch_up(through).await?;
-        self.database.recover_founder_floor().await?;
         self.database.erasure_work().refresh_ledgers().await?;
         self.database.seat.witnessed.resume(self.database.state().witnessed.clone());
         if self.database.state().epoch > writer_epoch.epoch {

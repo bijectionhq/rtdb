@@ -1,0 +1,28 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/cell/src/records/founder_authority.rs"
+      ],
+      "require": {
+        "Control checks the caller revision once and reapplies the edit to each verified whole-entry CAS predecessor": "(?s)let mut observed: Option<FounderAuthority> = None;\\s*let outcome = register\\.cas_update\\(&key, DEFAULT_CAS_BUDGET, \\|signed\\| \\{\\s*let signed = signed\\.ok_or_else\\(.*?\\)\\?;\\s*let current = signed\\.verify\\(cell, db\\)\\?;\\s*let revision = current\\.entry_revision\\(\\);\\s*match observed \\{\\s*None if revision != expected_entry_revision => \\{.*?Some\\(ref previous\\) if revision < previous\\.entry_revision\\(\\)\\s*\\|\\| \\(revision == previous\\.entry_revision\\(\\) && &current != previous\\).*?let next = edit\\.apply\\(&current\\)\\?;\\s*observed = Some\\(current\\);\\s*next\\.map\\(\\|next\\| SignedFounder::sign\\(&next, control\\)\\)\\.transpose\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/founder_authority.rs"
+      ],
+      "require": {
+        "a stale-work raise only changes the bound and advances the one revision by exactly one": "(?s)let mut next = current\\.clone\\(\\);\\s*match self \\{\\s*Self::RaiseStaleWorkBound\\(requested\\) => \\{.*?if requested == held \\{ return Ok\\(None\\); \\}\\s*if requested < held \\{.*?next\\.stale_work_bound_micros = Some\\(requested\\);\\s*\\}\\s*\\}\\s*next\\.entry_revision = advance\\(current\\.entry_revision\\)\\?;.*?fn advance\\(revision: NonZeroU64\\) -> Result<NonZeroU64> \\{\\s*revision\\.checked_add\\(1\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/scoped_head.rs"
+      ],
+      "require": {
+        "the head binds its logical predecessor from its keeper seal and retains it across physical rolls": "(?s)pub fn epoch_predecessor.*?epoch == self.writer_epoch && matches!\\(&self.head.value, Head::Hot \\{ \\.\\. \\}\\).*?Head::Hot \\{ genesis, \\.\\. \\} => Some\\(\\(epoch, genesis.predecessor.digest\\(\\)\\)\\).*?let birth = if roll.is_none\\(\\) \\{ birth.after_seal\\(&next.head, epoch\\) \\} else \\{ birth \\};\\s*self.write_head\\(key, encode_with_birth\\(epoch, cut, &bytes, birth, next.version\\), condition\\)"
+      }
+    }
+  ]
+}

@@ -58,37 +58,6 @@ pub(super) struct FenceDrain {
 }
 
 impl super::WriterCore {
-    /// The replay floor belongs to its original prefix. Join it into the live annex only after recovering that prefix.
-    pub(super) async fn recover_founder_floor(&self) -> Result<()> {
-        let meta = &self.state().transactions.head().meta;
-        let founder = meta.lineage_id().0;
-        let seat = self.db_log.seat().ok_or_else(super::no_writer)?;
-        let mut recovered: BTreeMap<_, _> = meta.historical_founder_revision().map(|floor| (founder, floor)).into_iter().collect();
-        let predecessors: BTreeSet<_> = meta.ancestors().first().map(|parent| parent.database_id).into_iter()
-            .chain(meta.succeeds_loss()).collect();
-        for predecessor in predecessors {
-            if let Ok(parent) = seat.log.sibling(Uuid::from_bytes(predecessor)).observe_head().await {
-                let annex = rtdb_log::head_annex::HeadAnnex::decode(&parent.head.annex).ok_or_else(registers_unavailable)?;
-                for (founder, candidate) in annex.founder_revisions {
-                    if let Some(&known) = recovered.get(&founder) {
-                        if candidate.revision < known.revision || !candidate.advances(known)? { continue; }
-                    }
-                    recovered.insert(founder, candidate);
-                }
-            }
-        }
-        if !recovered.is_empty() {
-            let observed = seat.log.observe_head().await.map_err(rtdb_log::log_error)?;
-            let annex = rtdb_log::head_annex::HeadAnnex::decode(&observed.head.annex).ok_or_else(registers_unavailable)?;
-            for (founder, candidate) in recovered {
-                if annex.founder_revisions.get(&founder).is_none_or(|known| known.revision <= candidate.revision) {
-                    seat.log.advance_founder_revision(seat.epoch.0, founder, candidate).await?;
-                }
-            }
-        }
-        Ok(())
-    }
-
     /// The counter must still match when an approval from the cell store reaches the ordered append.
     pub fn fence_drain_count(&self, namespace: FenceNamespace) -> u64 {
         self.seat.fence_drains.get(&namespace).map_or(0, |drain| drain.count)

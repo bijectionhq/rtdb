@@ -170,7 +170,6 @@ pub(crate) fn base_inventory() -> rtdb_history::admission::SchemaInventory {
     inventory.add::<crate::history::GenerationFloorSection>().expect("unique schema family");
     inventory.add_lazy::<crate::history::PrincipalRevocationCheckpoint>().expect("unique schema family");
     inventory.add_lazy::<crate::history::FenceFloors>().expect("unique schema family");
-    inventory.add_lazy::<crate::history::FounderRevisionFloor>().expect("unique schema family");
     inventory.add_lazy::<crate::history::FenceEdits>().expect("unique schema family");
     inventory.add::<crate::history::TextSamplePublished>().expect("unique schema family");
     inventory.add::<crate::history::StagingRoot>().expect("unique schema family");
@@ -441,6 +440,19 @@ mod tests {
         assert!(inventory.reads(rtdb_history::lineage::RestoreCause::NAME, rtdb_history::lineage::RestoreCause::ID));
         assert!(inventory.lazy_write_schemas().any(|(family, _)| family == rtdb_history::lineage::RestoreCause::NAME),
             "SHARD-v2 R60 S7: the restore cause is admitted only where a database of shards writes it");
+    }
+
+    #[test]
+    fn retired_founder_revision_schema_is_refused() {
+        use rtdb_history::admission::{AdmittedSchemas, SchemaAdmitted};
+        use rtdb_value::schema::SchemaId;
+
+        let family = "rtdb.fold.FounderRevisionFloor";
+        let inventory = host_inventory();
+        assert!(inventory.write_schemas().chain(inventory.lazy_write_schemas()).all(|(name, _)| name != family));
+        let admission = SchemaAdmitted::from_single(family, SchemaId([1; 32]));
+        let error = AdmittedSchemas::default().apply(admission, &inventory).unwrap_err();
+        assert!(error.is(&Kind::Unsupported(UnsupportedKind::BehindSchema)));
     }
 
     #[test]

@@ -6010,6 +6010,7 @@ Rust regressions are written and remain unrun under resume item 31.
 - Run `cargo test --locked -p rtdb-tx an_ordered_fence_end_has_no_row_writes_and_replays_its_receipt` and `cargo test --locked -p rtdb-tx bound_put_checks_its_exact_payload_on_the_owner_and_in_a_carried_subset` for retained transaction and frame behaviour.
 - Run `cargo test --locked -p rtdb-writer fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_no_cell_store` for ordinary fence receipts, namespace drain and durable terminal revocation.
 - Run `cargo test --locked -p rtdb-tx a_fit_condition_spends_or_records_the_denial_arm_at_the_same_cut` and `cargo test --locked -p rtdb-budget escrow::bound` for commit-judged fit and native R59 accounting.
+- The post-review retirement supersedes the historical founder-floor fold, recovery and annex tests above. Run `cargo test --locked -p rtdb-log --lib retired_v9_prefix_is_refused_over_a_valid_annex`, `cargo test --locked -p rtdb-fold-persisted --lib retired_founder_revision_schema_is_refused` and `cargo test --locked -p rtdb-tx --lib founder_authority`.
 - The implementation lane ran the Cargo-free static shell checks. The checkpoint lane owns Rust builds and test execution.
 ## S2 runtime schema preflight
 

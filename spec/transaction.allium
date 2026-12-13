@@ -303,9 +303,6 @@ rule CommitTransaction {
 -- That transition keeps committed spend, returns leased headroom and sets the parent to Exact.
 -- Exact credits pay parent debt before adding to free capacity.
 -- A credit leaving debt zero and more than one eighth of the maximum free reopens lending.
--- An authenticated root records the historical founder revision at the cut it covers.
--- Replay starts from that historical floor and joins live and predecessor annex floors by maximum after recovery.
--- A lower revision or an unequal body at the same revision fails a founder floor advance.
 -- An exact authenticated receipt replays at its original cut before fresh fence and authority checks.
 -- A changed request under the same retained key conflicts.
 -- A fresh R84 namespace act uses the deciding predecessor's terminal revocations for the acting principal.

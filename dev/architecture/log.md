@@ -47,6 +47,7 @@ The successor carries the source feed key, annex, recorded cut and birth and res
 An empty head annex is encoded as zero bytes.
 A nondefault annex without a version ceiling or stamp namespaces starts with `rtdb/head-annex/v4\0`.
 An annex with a ceiling uses `rtdb/head-annex/v5\0` followed by the eight-byte big-endian ceiling and the same body.
+Head-annex prefixes `rtdb/head-annex/v8\0` and `rtdb/head-annex/v9\0` are reserved and refused.
 A nonempty ledger namespace set prefixes either encoding with `rtdb/head-annex/v6\0`, a two-byte big-endian count, and the 32-byte namespaces in strictly ascending order.
 RTDB's sole write fence is `SeatWriter` over pass C's per-database `WriterEpoch` and `handoff`: at most one writer epoch appends at any order point.
 The adapter admits the decoded database and optional predecessor for Handoff, then checks the returned cut and the authenticated predecessor's immediate successor.

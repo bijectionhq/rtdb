@@ -107,12 +107,6 @@
    "schema_id": "proto:82afecdec0812bc375447d078afe9c4f9e56cf0ace2d15c7aae121de55316989",
    "proto_scope": "rtdb.fold.FlushCut"
   },
-  "rtdb.fold.FounderRevisionFloor": {
-   "crate": "rtdb-fold-persisted",
-   "type": "FounderRevisionFloor",
-   "schema_id": "proto:631de7d2622c0f109125b55f5b92765486e827310b50eb7c755a87a58f28b5a4",
-   "proto_scope": "rtdb.fold.FounderRevisionFloor"
-  },
   "rtdb.fold.GenerationFloors": {
    "crate": "rtdb-fold-persisted",
    "type": "GenerationFloorSection",
@@ -5031,9 +5025,6 @@
    "rtdb.fold.ForkEdgeEntry.evidence=3",
    "rtdb.fold.ForkEdgeEntry.predecessor=1",
    "rtdb.fold.ForkEdgeEntry.through=2",
-   "rtdb.fold.FounderRevisionFloor.body_sha256=3",
-   "rtdb.fold.FounderRevisionFloor.founder=1",
-   "rtdb.fold.FounderRevisionFloor.revision=2",
    "rtdb.fold.GenerationFloors.Floor.minimum=2",
    "rtdb.fold.GenerationFloors.Floor.protection=1",
    "rtdb.fold.GenerationFloors.floors=1",
@@ -7741,7 +7732,6 @@
    "rtdb.fold.FlushCut",
    "rtdb.fold.ForkCapEntry",
    "rtdb.fold.ForkEdgeEntry",
-   "rtdb.fold.FounderRevisionFloor",
    "rtdb.fold.GenerationFloors",
    "rtdb.fold.GenerationFloors.Floor",
    "rtdb.fold.GlobalGenerations",
@@ -15443,6 +15433,15 @@
     "serde.variant LaneCommit::Split"
    ],
    "reason": "R74 replaces adaptive topology with an authenticated fixed-fanout publication layout, generation-addressed progress and exact firing checks. Split, Merge and Neighbor scopes and the pre-generation range and address are retired."
+  },
+  {
+   "names": [
+    "proto.field rtdb.fold.FounderRevisionFloor.body_sha256=3",
+    "proto.field rtdb.fold.FounderRevisionFloor.founder=1",
+    "proto.field rtdb.fold.FounderRevisionFloor.revision=2",
+    "proto.message rtdb.fold.FounderRevisionFloor"
+   ],
+   "reason": "Bijection round 66 and escrow-delete post-review principle (d): the retired escrow issuer opening was the sole production source of the founder revision floor. Reserve its entire root snapshot scope and field numbers."
   }
  ]
 }
