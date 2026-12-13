@@ -41,7 +41,10 @@ use rtdb_log::segment_log::{DropCoveredError, FreshHead, SeatedLog, SegmentLog, 
 use rtdb_store::register::Db;
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::{Version, WriterEpoch}};
 use rtdb_shard_proof::certificate_in_stream;
-use rtdb_writer::OwnerPoolResolver;
+use rtdb_writer::{
+    OwnerPoolResolver,
+    cut_evidence::{as_certificate_frame, certificate_log_end, home_certificate_extent},
+};
 use uuid::Uuid;
 
 use crate::owner::home::log::{HomeLog, SegmentHomeLog};
@@ -415,21 +418,15 @@ impl LogShardDatabases {
     }
 
     async fn certificate_extent(&self, database: Uuid) -> Result<(DatabaseLog, CertificateFloor, Lsn)> {
-        let log = if database == self.home.database() { self.home.clone() } else { self.log_of(database).await? };
+        if database == self.home.database() {
+            let log = self.home.clone();
+            let (floor, end) = home_certificate_extent(&log).await?;
+            return Ok((log, CertificateFloor::for_home(floor), end));
+        }
+        let log = self.log_of(database).await?;
         let observed = log.head().await.map_err(log_anomaly)?;
-        let end = match &observed.value {
-            Head::End { end, .. } => {
-                rtdb_log::checked_head(&log, &observed.value)?;
-                *end
-            }
-            Head::Hot { .. } | Head::Cold(..) => rtdb_log::FreshProbe::new(log.clone()).cut().await?.position(),
-        };
-        let floor = if database == self.home.database() {
-            let retained = rtdb_log::restorable_floor::RetainedHistory::from_head(&observed).map_err(log_anomaly)?;
-            CertificateFloor::for_home(Version(retained.collected_before))
-        } else {
-            CertificateFloor::for_owner(owner_collected_before(&self.archive, &log).await?)
-        };
+        let end = certificate_log_end(&log, &observed.value).await?;
+        let floor = CertificateFloor::for_owner(owner_collected_before(&self.archive, &log).await?);
         Ok((log, floor, end))
     }
 
@@ -539,13 +536,6 @@ impl LogShardDatabases {
         let Sealed::Hot { head, writer } = sealed else { return Err(rtdb_log::no_writer()) };
         Won::failover(log, writer, self.store.as_ref(), head).await
     }
-}
-
-fn as_certificate_frame(frame: rtdb_log::sealed_frame::SealedFrame) -> Result<rtdb_history::certificate::SealedFrame> {
-    let rtdb_log::sealed_frame::SealedFrame { witness, frame } = frame;
-    let seal = witness.seal.ok_or_else(|| Anomaly::from_code(crate::errors::CERTIFICATE_REQUIRED,
-        "The committed frame has no Exact seal"))?;
-    Ok(rtdb_history::certificate::SealedFrame { genesis: witness.genesis, seal, opening: frame.opening, path: frame.path })
 }
 
 fn ended() -> Anomaly {

@@ -10,9 +10,7 @@ use crate::records::{NameRecord, suspension::{Resume, Suspension}};
 use crate::registers::Registers;
 use rtdb_log::terminal_register::TerminalEvidence;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_log::sealed_frame::SealedFrames};
-use rtdb_history::{
-    certificate::{Invalid, SealedFrame, SingleLogTimeWitness, VerifiedOwnerPage}, evidence::PlacedEvidence, lineage::ForkFilterOpening,
-};
+use rtdb_history::lineage::ForkFilterOpening;
 use rtdb_writer::DatabaseOpener;
 use rtdb_value::coord::{DatabaseId, Version};
 use uuid::Uuid;
@@ -33,6 +31,9 @@ mod footprint;
 mod logical_census;
 mod floors;
 mod live_owner_feed;
+mod owner_archive;
+pub use owner_archive::{ArchiveOwnerCertificate, ArchiveOwnerCut, ArchiveOwnerProof, LiveOwner, OwnerArchive};
+use owner_archive::ArchiveStreams;
 pub use live_owner_feed::{LiveOwnerFeed, LiveOwnerRead};
 pub use floors::{Incarnation, IncarnationFloor, IncarnationFloors, MAX_INCARNATIONS, MAX_RESTORE_TARGETS, Retirement};
 pub use footprint::{FootprintBound, FootprintInventory, FootprintUnknown, RetainedFootprint};
@@ -178,146 +179,6 @@ impl SealedDatabase {
             return Ok(verified_exact(&self.log, witness, position));
         }
         Ok(None)
-    }
-}
-
-/// A certified archive page, or the boundary that must be delivered on its own.
-pub enum ArchiveOwnerCut {
-    Page { certificate: ArchiveOwnerCertificate, owner: VerifiedOwnerPage },
-    Boundary(PlacedEvidence),
-}
-
-/// The retained cut used to open an owner head and resolve its cursor time.
-pub struct ArchiveOwnerCertificate(rtdb_shard::ArchiveOwnerCertificate);
-
-pub enum ArchiveOwnerProof<'a> {
-    SingleLog { frame: &'a SealedFrame, witness: Option<&'a SingleLogTimeWitness> },
-    /// The placed certificate and time witness, both carried opaque to the transport edge.
-    Placed { certificate: PlacedEvidence, witness: Option<PlacedEvidence> },
-}
-
-impl ArchiveOwnerCertificate {
-    pub fn version(&self) -> u64 { self.0.version() }
-
-    pub fn owner_database(&self, owner: rtdb_format::log_record::shard::ShardId) -> Option<Uuid> {
-        self.0.owner_database(owner)
-    }
-
-    /// The page's proof, its placed certificate carried opaque to the transport edge.
-    pub fn proof(&self) -> Result<ArchiveOwnerProof<'_>> {
-        Ok(match &self.0 {
-            rtdb_shard::ArchiveOwnerCertificate::SingleLog { frame, witness, .. } =>
-                ArchiveOwnerProof::SingleLog { frame, witness: witness.as_ref() },
-            rtdb_shard::ArchiveOwnerCertificate::Placed { certificate, witness } =>
-                ArchiveOwnerProof::Placed {
-                    certificate: certificate.evidence().map_err(Invalid::anomaly)?,
-                    witness: witness.as_ref().map(|witness| witness.evidence()).transpose().map_err(Invalid::anomaly)?,
-                },
-        })
-    }
-}
-
-/// A passively opened Home and the retained sealed streams used for an owner archive.
-pub struct OwnerArchive {
-    home: CapturedHead,
-    home_pool: Pool,
-    applied: rtdb_value::coord::Version,
-    stream: Arc<rtdb_writer::WriterHandle>,
-    handle: DatabaseHandle,
-    opener: DatabaseOpener,
-    databases: Arc<rtdb_shard::LogShardDatabases>,
-    admission: rtdb_database::ReadAdmission,
-    floor: RestorableFloor,
-    terminal: bool,
-    idle_beacon: Option<Arc<dyn IdleBeacon>>,
-}
-
-/// A scope's owner stream and the observed version of its installed head.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct LiveOwner {
-    pub shard: rtdb_format::log_record::shard::ShardId,
-    pub database: Uuid,
-    pub pool: logkeeper_contract::PoolId,
-    pub installed_head: Option<u64>,
-}
-
-impl OwnerArchive {
-    pub fn home(&self) -> &CapturedHead { &self.home }
-
-    pub fn read_tokens(&self) -> rtdb_database::read_tokens::ReadTokens { self.handle.read_tokens() }
-
-    pub async fn current_counter_owner(
-        &self, owner: rtdb_format::log_record::shard::ShardId, database: Uuid,
-    ) -> Result<CapturedHead> {
-        let head = self.databases.fold_feed_owner(&self.opener, self.home.state(), owner, database).await?;
-        Ok(self.admission.admit_owner(&CapturedHead::from(head)))
-    }
-
-    pub fn files(&self) -> DatabaseFiles { self.handle.files() }
-
-    pub fn floor(&self) -> RestorableFloor { self.floor }
-
-    pub fn terminal(&self) -> bool { self.terminal }
-
-    pub async fn certify(
-        &self, after: rtdb_value::coord::Version, through: rtdb_value::coord::Version,
-        selection: &rtdb_history::certificate::Selection, hint: Option<rtdb_format::log_record::shard::ShardId>,
-        partial: bool,
-    ) -> Result<ArchiveOwnerCut> {
-        let cut = self.databases.certify_archive_owner_page(
-            self.home.state(), self.applied, after, through, selection, hint, partial,
-        ).await?;
-        Ok(match cut {
-            rtdb_shard::ArchiveOwnerCut::Page { certificate, owner } => {
-                ArchiveOwnerCut::Page { certificate: ArchiveOwnerCertificate(certificate), owner }
-            }
-            rtdb_shard::ArchiveOwnerCut::Boundary(certificate) =>
-                ArchiveOwnerCut::Boundary(certificate.evidence().map_err(Invalid::anomaly)?),
-        })
-    }
-
-    pub async fn certify_feed(
-        &self, version: rtdb_value::coord::Version, selection: &rtdb_history::certificate::Selection,
-        kind: &rtdb_history::certificate::ReadKind,
-    ) -> Result<PlacedEvidence> {
-        self.databases.certify_archive_feed(self.home.state(), version, selection, kind).await?.evidence().map_err(Invalid::anomaly)
-    }
-
-    pub async fn owner_head(
-        &self, cut: &ArchiveOwnerCertificate, owner: rtdb_format::log_record::shard::ShardId,
-    ) -> Result<CapturedHead> {
-        let head = self.databases.archive_owner_head(&self.opener, self.home.state(), &cut.0, owner).await?;
-        Ok(self.admission.admit_owner(&CapturedHead::from(head)))
-    }
-
-    /// The owner stream for this logical database and its installed physical location.
-    pub async fn live_owner(
-        &self, after: rtdb_value::coord::Version, cells: &rtdb_value::cell::CellRange,
-    ) -> Result<LiveOwner> {
-        let (shard, database) = self.databases.live_owner_stream(self.home.state(), after, cells)?;
-        let (pool, installed_head) = self.databases.owner_feed_location(database).await?;
-        Ok(LiveOwner { shard, database, pool, installed_head })
-    }
-
-    pub async fn live_owner_head(&self, owner: &LiveOwner) -> Result<CapturedHead> {
-        let head = self.databases.fold_feed_owner(&self.opener, self.home.state(), owner.shard, owner.database).await?;
-        Ok(self.admission.admit_owner(&CapturedHead::from(head)))
-    }
-
-    pub async fn cursor_time(
-        &self, cut: &ArchiveOwnerCertificate, owner: rtdb_format::log_record::shard::ShardId,
-        through: rtdb_value::coord::Version,
-    ) -> Result<Option<rtdb_value::timestamp::Timestamp>> {
-        match &cut.0 {
-            rtdb_shard::ArchiveOwnerCertificate::SingleLog { .. } =>
-                rtdb_fold_persisted::persisted::recorded_time(self.home.state(), &self.opener.buffers(), through).await,
-            rtdb_shard::ArchiveOwnerCertificate::Placed { certificate: cut, .. } =>
-                self.databases.archive_owner_cursor_time(self.home.state(), cut, owner, through).await,
-        }
-    }
-
-    pub async fn check_family_closure(&self) -> Result<()> {
-        self.handle.require_current_family(&rtdb_database::read_progress::InflightBasis::of(&self.home)).await
     }
 }
 
@@ -664,10 +525,15 @@ impl HeadAccess {
         }
         let (applied, home) = opened.replayed_head().await?;
         let home = admission.mask(&CapturedHead::from(home));
-        let databases = rtdb_shard::shard_databases(&reader.opener, database, log).await?;
+        let streams = if home.placed_from().is_some() {
+            ArchiveStreams::Placed(rtdb_shard::shard_databases(&reader.opener, database, log).await?)
+        } else {
+            let source = reader.opener.archive_source(database).await?;
+            ArchiveStreams::SingleLog(rtdb_writer::cut_evidence::HomeArchive::new(log, source))
+        };
         Ok(OwnerArchive {
             home, home_pool: Pool::new(home_pool), applied, stream: opened, handle, opener: reader.opener.clone(),
-            databases, admission, floor, terminal,
+            streams, admission, floor, terminal,
             idle_beacon: reader.idle_beacon.clone(),
         })
     }

@@ -34,6 +34,9 @@
       ],
       "require": {
         "an owner's admitted state is the committed mask whole, joined with the owner's own folded masks (SHARD-v2 R52)": "let mut masks = \\(\\*\\*committed\\)\\.clone\\(\\);\\s*masks\\.extend\\(own\\);\\s*self\\.with_lineage_erasures\\(Arc::new\\(masks\\)\\)"
+      },
+      "forbid": {
+        "the aligned owner admission needs no resolution gate (SHARD-v2 R52)": "pub fn require_resolved_(?:in|at)\\b"
       }
     },
     {

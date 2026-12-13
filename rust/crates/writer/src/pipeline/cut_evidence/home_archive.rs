@@ -1,0 +1,209 @@
+//! Single-log owner page evidence from Home's retained stream.
+
+use logkeeper_contract::{Head, Lsn};
+use rtdb_fold_persisted::head::HeadState;
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_history::{
+    certificate::{self, ClientState, Invalid, ReadKind, Selection, SingleLogTimeWitness, VerifiedOwnerPage},
+    errors::{CERTIFICATE_REQUIRED, SHARD_MOVED},
+    frame_facts::{AlignedFacts, FrameClock, FrameFacts},
+};
+use rtdb_log::{DatabaseLog, log_anomaly, restorable_floor::RetainedHistory, sealed_frame::SealedFrame};
+use rtdb_value::{cell::CellRange, coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
+
+use super::ArchiveSource;
+
+/// A passive reader of the checked Home log and its retained seal packs.
+pub struct HomeArchive {
+    log: DatabaseLog,
+    source: ArchiveSource,
+}
+
+pub struct CertifiedHomePage {
+    pub version: Version,
+    pub frame: certificate::SealedFrame,
+    pub witness: Option<SingleLogTimeWitness>,
+    pub owner: VerifiedOwnerPage,
+}
+
+impl HomeArchive {
+    pub fn new(log: DatabaseLog, source: ArchiveSource) -> Self { Self { log, source } }
+
+    pub fn log(&self) -> &DatabaseLog { &self.log }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn certify(
+        &self, home: &HeadState, applied: Version, after: Version, through: Version, selection: &Selection,
+        hint: Option<ShardId>, partial: bool,
+    ) -> Result<CertifiedHomePage> {
+        let missing = || owner_certificate_required(through);
+        let [window] = selection.windows.as_slice() else { return Err(missing()) };
+        let [_] = selection.tables.as_slice() else { return Err(missing()) };
+        let owner = single_log_scope_owner(window, hint)?;
+        let limit = through.min(home.cut().basis.version());
+        let top = through.min(applied);
+        let marker = Version(home.meta.index().last_restore_marker().unwrap_or(0));
+        let idle = if !partial && after >= limit && top > after {
+            let checkpoint = self.idle_time_checkpoint().await?;
+            self.latest_home_certificate_frame(home, top, limit.max(after).max(marker), checkpoint)
+                .await?.filter(|frame| frame.opening.header.idle_witness().zip(home.meta.witnessed_lo())
+                    .is_some_and(|(sealed, folded)| sealed <= folded))
+        } else {
+            None
+        };
+        let (version, frame) = match idle {
+            Some(frame) => (Version(frame.open().map_err(Invalid::anomaly)?.version), frame),
+            None => {
+                let cut = single_log_page_cut(after, limit, partial).ok_or_else(missing)?;
+                let frame = self.home_certificate_frame(cut).await?.ok_or_else(missing)?;
+                (cut, frame)
+            }
+        };
+        home.check_not_undone(version.0)?;
+        let header = &frame.opening.header;
+        let witness = if header.system_time()?.is_some() {
+            Some(SingleLogTimeWitness::Judge)
+        } else {
+            let checkpoint = self.idle_time_checkpoint().await?;
+            let marker = home.meta.index().last_restore_marker().filter(|marker| *marker <= version.0).unwrap_or(0);
+            let covered = checkpoint.zip(header.coordinates()?.lsn(version)).is_some_and(|(checkpoint, at)| at <= checkpoint);
+            let folded = header.idle_witness().zip(home.meta.witnessed_lo()).is_some_and(|(sealed, folded)| sealed <= folded);
+            if folded && version.0 > marker && covered {
+                Some(SingleLogTimeWitness::Judge)
+            } else {
+                self.latest_home_certificate_frame(home, version, Version(marker), checkpoint).await?
+                    .map(|frame| SingleLogTimeWitness::OwnerFrame(Box::new(frame)))
+            }
+        };
+        let mut client = ClientState::default();
+        let kind = ReadKind::OwnerPage { after: after.0, owner: owner.0, witness: witness.clone() };
+        let verified = certificate::verify_single_log_owner_cut(
+            &frame, self.log.database().into_bytes(), version.0, selection, &kind,
+            &mut client, Some(self.log.verifier.as_ref()),
+        ).map_err(Invalid::anomaly)?;
+        let owner = verified.owner_page.ok_or_else(missing)?;
+        Ok(CertifiedHomePage { version, frame, witness, owner })
+    }
+
+    async fn idle_time_checkpoint(&self) -> Result<Option<Lsn>> {
+        Ok(rtdb_fold_persisted::durable_roots::newest_checkpoint(self.source.store.as_ref(), self.log.database()).await?
+            .map(|checkpoint| checkpoint.through))
+    }
+
+    /// The first continuing Home frame at this version. Search physical positions, keeping the logical collection floor.
+    async fn home_certificate_frame(&self, cut: Version) -> Result<Option<certificate::SealedFrame>> {
+        let (floor, end) = home_certificate_extent(&self.log).await?;
+        let from = cut.max(floor);
+        let (mut low, mut high) = (1, end.0);
+        let mut first = None;
+        while low <= high {
+            let middle = low + (high - low) / 2;
+            let mut landed = None;
+            for at in middle..=high {
+                if let Some(frame) = self.source.frame(&self.log, Lsn(at)).await?
+                    && let Some((version, _)) = admit_aligned_frame(&frame)?
+                {
+                    landed = Some((at, version, frame));
+                    break;
+                }
+            }
+            if let Some((at, version, frame)) = landed {
+                if version < from {
+                    let Some(next) = at.checked_add(1) else { break };
+                    low = next;
+                    continue;
+                }
+                first = Some((version, frame));
+            }
+            high = middle - 1;
+        }
+        first.filter(|(version, _)| *version == cut).map(|(_, frame)| as_certificate_frame(frame)).transpose()
+    }
+
+    async fn latest_home_certificate_frame(
+        &self, home: &HeadState, through: Version, after: Version, idle_through: Option<Lsn>,
+    ) -> Result<Option<certificate::SealedFrame>> {
+        let (floor, end) = home_certificate_extent(&self.log).await?;
+        for at in (1..=end.0).rev().map(Lsn) {
+            let Some(frame) = self.source.frame(&self.log, at).await? else { continue };
+            let Some((version, time)) = admit_aligned_frame(&frame)? else { continue };
+            if version < floor { break; }
+            if version > through { continue; }
+            if version <= after { break; }
+            let idle = idle_through.is_some_and(|checkpoint| at <= checkpoint)
+                && frame.frame.opening.header.idle_witness().is_some();
+            if (time.is_none() && !idle) || home.meta.undone_restore(version.0).is_some() { continue; }
+            return as_certificate_frame(frame).map(Some);
+        }
+        Ok(None)
+    }
+}
+
+/// Home's collection floor is a version, independent of the physical end where the search starts.
+pub async fn home_certificate_extent(log: &DatabaseLog) -> Result<(Version, Lsn)> {
+    let observed = log.head().await.map_err(log_anomaly)?;
+    let end = certificate_log_end(log, &observed.value).await?;
+    let retained = RetainedHistory::from_head(&observed).map_err(log_anomaly)?;
+    Ok((Version(retained.collected_before), end))
+}
+
+pub async fn certificate_log_end(log: &DatabaseLog, head: &Head) -> Result<Lsn> {
+    match head {
+        Head::End { end, .. } => {
+            rtdb_log::checked_head(log, head)?;
+            Ok(*end)
+        }
+        Head::Hot { .. } | Head::Cold(_) => Ok(rtdb_log::FreshProbe::new(log.clone()).cut().await?.position()),
+    }
+}
+
+fn admit_aligned_frame(frame: &SealedFrame) -> Result<Option<(Version, Option<Timestamp>)>> {
+    let opened = frame.frame.verify(&frame.witness, frame.position()?)?;
+    let header = &opened.opening().header;
+    // The durable log may have entered placement since this archive captured its aligned head.
+    if header.is_genesis() || header.requires_extension() { return Ok(None); }
+    let version = AlignedFacts.line(&opened).map_err(|_| Invalid::Malformed.anomaly())?.version;
+    let time = match AlignedFacts.clock(&opened).map_err(|_| Invalid::Malformed.anomaly())? {
+        FrameClock::Untimed => None,
+        FrameClock::Batch(time) => Some(time),
+    };
+    Ok(Some((version, time)))
+}
+
+pub fn as_certificate_frame(SealedFrame { witness, frame }: SealedFrame) -> Result<certificate::SealedFrame> {
+    let seal = witness.seal.ok_or_else(|| Anomaly::from_code(CERTIFICATE_REQUIRED,
+        "The committed frame has no Exact seal"))?;
+    Ok(certificate::SealedFrame { genesis: witness.genesis, seal, opening: frame.opening, path: frame.path })
+}
+
+pub fn owner_certificate_required(version: Version) -> Anomaly {
+    Anomaly::from_code(CERTIFICATE_REQUIRED, "A verifying certificate is required for this placed cut")
+        .with_context("cut", version.0.into())
+}
+
+/// Home owns the whole implicit tile below the first Place.
+pub fn single_log_scope_owner(window: &CellRange, hint: Option<ShardId>) -> Result<ShardId> {
+    if !CellRange::ALL.overlaps(window) || hint.is_some_and(|hint| hint != ShardId::HOME) {
+        return Err(Anomaly::from_code(SHARD_MOVED, "The archive scope does not have one matching owner"));
+    }
+    Ok(ShardId::HOME)
+}
+
+pub fn single_log_page_cut(after: Version, limit: Version, partial: bool) -> Option<Version> {
+    if partial && after <= limit { Some(after) } else { (after < limit).then_some(limit) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn single_log_owner_pages_use_home_and_finish_a_partial_commit_before_advancing() {
+        let part = CellRange::new(1, Some(2)).unwrap();
+        assert_eq!(single_log_scope_owner(&part, None).unwrap(), ShardId::HOME);
+        assert_eq!(single_log_scope_owner(&part, Some(ShardId(1))).unwrap_err().code, SHARD_MOVED);
+        assert_eq!(single_log_page_cut(Version(2), Version(4), true), Some(Version(2)));
+        assert_eq!(single_log_page_cut(Version(2), Version(4), false), Some(Version(4)));
+        assert_eq!(single_log_page_cut(Version(4), Version(4), false), None);
+    }
+}

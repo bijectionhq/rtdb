@@ -4131,6 +4131,14 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - shell classifications: MOVED — none. LOST — none.
 - regression: `rust/crates/host/tests/sealed_changes.rs` parks both writers, then uses a passive node to request the retired giver's last page, the merge boundary, and a stale-hint refusal. The sealed Home head is unchanged by the requests.
 
+## S3E P5 aligned owner archive opening
+
+- status: todo
+- files: `rust/crates/cell/src/head_access/owner_archive.rs`, `rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs`, `verification/tla/OwnerArchiveSources.tla`.
+- obligation: Extend the passive archive binding to the aligned Home stream and show that the same retained Exact frame, checkpointed idle-time witness and scope are admitted within the collected and restored bounds of the retained history.
+- maps-to: SHARD-v2 §9, S3-R9 R2, `owner-archive-passive`, `owner-single-log`, `n1-idle-floor`.
+- mutation-controls: select the placed archive at one log, use a physical collection floor, accept an unchecked Beacon, or omit the Home keeper verifier.
+
 ## R87 C.3 live closure arming (SJ2)
 
 - status: todo

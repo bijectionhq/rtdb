@@ -5,7 +5,8 @@
         "rust/crates/cell/src/head_access.rs"
       ],
       "require": {
-        "OP2 a placed archive opens only the retained terminal or passive confirmed head": "reader\\.opener\\.reader_at_head\\(log\\.clone\\(\\),\\ observed,\\ buffers\\.object_store\\(\\)\\.as_ref\\(\\),\\ None\\)\\.await\\?,\\ floor"
+        "OP2 a placed archive opens only the retained terminal or passive confirmed head": "reader\\.opener\\.reader_at_head\\(log\\.clone\\(\\),\\ observed,\\ buffers\\.object_store\\(\\)\\.as_ref\\(\\),\\ None\\)\\.await\\?,\\ floor",
+        "S3-R9 only placed archives open the owner database inventory after capturing Home": "let \\(applied, home\\) = opened\\.replayed_head\\(\\)\\.await\\?;\\s*let home = admission\\.mask\\(&CapturedHead::from\\(home\\)\\);\\s*let streams = if home\\.placed_from\\(\\)\\.is_some\\(\\) \\{\\s*ArchiveStreams::Placed\\(rtdb_shard::shard_databases\\(&reader\\.opener, database, log\\)\\.await\\?\\)\\s*\\} else \\{\\s*let source = reader\\.opener\\.archive_source\\(database\\)\\.await\\?;\\s*ArchiveStreams::SingleLog\\(rtdb_writer::cut_evidence::HomeArchive::new\\(log, source\\)\\)"
       }
     },
     {
@@ -30,6 +31,32 @@
       ],
       "require": {
         "OP2 the archive rechecks custody and lineage before emitting a page": "archive\\.check_family_closure\\(\\)\\.await\\.map_err\\(\\|error\\|\\ refusal\\(\\&error\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access/owner_archive.rs"
+      ],
+      "require": {
+        "S3-R9 a single-log archive certifies through the base Home stream": "ArchiveStreams::SingleLog\\(archive\\) => \\{\\s*let CertifiedHomePage \\{ version, frame, witness, owner \\} =\\s*archive\\.certify\\(home, self\\.applied, after, through, selection, hint, partial\\)\\.await\\?;",
+        "SHARD-v2 \u00a79 a single-log page cursor reads the recorded Home time": "Certificate::SingleLog \\{ \\.\\. \\}[\\s\\S]*?rtdb_fold_persisted::persisted::recorded_time\\(self\\.home\\.state\\(\\), &self\\.opener\\.buffers\\(\\), through\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs"
+      ],
+      "require": {
+        "SHARD-v2 \u00a79 the archive verifies the opening under the checked Home log keeper verifier": "home\\.check_not_undone\\(version\\.0\\)\\?;[\\s\\S]*?certificate::verify_single_log_owner_cut\\(\\s*&frame, self\\.log\\.database\\(\\)\\.into_bytes\\(\\), version\\.0, selection, &kind,\\s*&mut client, Some\\(self\\.log\\.verifier\\.as_ref\\(\\)\\),",
+        "SHARD-v2 \u00a79 only an Exact authenticated aligned continuing frame supplies Home evidence": "let opened = frame\\.frame\\.verify\\(&frame\\.witness, frame\\.position\\(\\)\\?\\)\\?;\\s*let header = &opened\\.opening\\(\\)\\.header;\\s*(?://[^\\n]*\\n\\s*)?if header\\.is_genesis\\(\\) \\|\\| header\\.requires_extension\\(\\) \\{ return Ok\\(None\\); \\}\\s*let version = AlignedFacts\\.line\\(&opened\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/logkeeper_logs.rs"
+      ],
+      "require": {
+        "S3-R9 both the configured and requested pool logs clone the same domain keeper verifier": "impl PoolLogs for LogkeeperLogs \\{[\\s\\S]*?if pool\\.domain != self\\.own\\.domain \\{\\s*return Err\\(rtdb_log::log_error\\(Refusal::NotInScope\\)\\);\\s*\\}[\\s\\S]*?PoolLog::new\\(log, Arc::clone\\(&self\\.verifier\\), self\\.limits, Scope \\{ cell: self\\.cell_id\\.clone\\(\\), pool \\}\\)"
       }
     }
   ]

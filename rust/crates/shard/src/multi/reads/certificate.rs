@@ -15,16 +15,19 @@ use rtdb_history::{
 use rtdb_history::evidence::PlacedEvidence;
 use rtdb_shard_proof::{Certificate, HomeProof, OwnerEvidence, OwnerProof, SealedOwner, TimeWitness, TrailProof};
 use rtdb_value::{cell::CellRange, coord::{Lsn, Version}, error::{Anomaly, Result}};
-use rtdb_writer::errors::INCOMPLETE;
+use rtdb_writer::{
+    cut_evidence::{owner_certificate_required as required, single_log_page_cut, single_log_scope_owner},
+    errors::INCOMPLETE,
+};
 use uuid::Uuid;
 
 use rtdb_shard_proof::SegmentEntry;
 use crate::{CertificateFrames, ShardDatabases};
 
 use self::archive_plan::{
-    archive_scope_owner, next_owner_boundary, plan_owner_page, single_log_page_limit, single_log_scope_owner,
+    archive_scope_owner, next_owner_boundary, plan_owner_page, single_log_page_limit,
 };
-use self::passive::{judge_row, owner_opening, required, row, selection_at, trail_at};
+use self::passive::{judge_row, owner_opening, row, selection_at, trail_at};
 
 pub(crate) struct LogCertificateFrames(pub std::sync::Arc<dyn ShardDatabases>);
 
@@ -51,13 +54,6 @@ pub(crate) mod passive {
     };
     use rtdb_shard_proof::{PlacementProof, ProvenRow, RowAtU, SealedOwner, SegmentEntry, SegmentProof, TableClass, TenureProof, TrailProof};
     use rtdb_value::{coord::Version, error::Anomaly};
-
-    use crate::errors::CERTIFICATE_REQUIRED;
-
-    pub(super) fn required(version: Version) -> Anomaly {
-        Anomaly::from_code(CERTIFICATE_REQUIRED, "A verifying certificate is required for this placed cut")
-            .with_context("cut", version.0.into())
-    }
 
     fn proof<L: FoldLeaf>(rows: &[L], first: usize, n: usize) -> Option<RangeProof> {
         RangeProof::prove(&rows.iter().map(FoldLeaf::leaf).collect::<Vec<_>>(), first as u64, n as u64)
@@ -336,7 +332,7 @@ impl ArchiveOwnerCertificate {
 impl crate::LogShardDatabases {
     /// Plans and proves a page using a durable Home head and retained owner seals. This call never takes a writer seat.
     pub async fn certify_archive_owner_page(
-        &self, home: &rtdb_fold_persisted::HeadState, applied: Version, after: Version, through: Version, selection: &Selection, owner_hint: Option<ShardId>,
+        &self, home: &rtdb_fold_persisted::HeadState, after: Version, through: Version, selection: &Selection, owner_hint: Option<ShardId>,
         partial: bool,
     ) -> Result<ArchiveOwnerCut> {
         let missing = || required(through);
@@ -348,24 +344,8 @@ impl crate::LogShardDatabases {
         let placed_from = state.placed_from();
         if let Some(limit) = single_log_page_limit(after, through, home.cut().basis.version(), placed_from, partial) {
             let owner = single_log_scope_owner(window, owner_hint)?;
-            let top = through.min(applied);
-            let marker = Version(home.meta.index().last_restore_marker().unwrap_or(0));
-            let idle = if placed_from == 0 && !partial && after >= limit && top > after {
-                let checkpoint = self.idle_time_checkpoint(database).await?;
-                self.latest_owner_certificate_frame(database, owner, top, Some(limit.max(after).max(marker)), state.undone(), checkpoint)
-                    .await?.filter(|frame| frame.opening.header.idle_witness().zip(home.meta.witnessed_lo())
-                        .is_some_and(|(sealed, folded)| sealed <= folded))
-            } else {
-                None
-            };
-            let (cut, frame) = match idle {
-                Some(frame) => (Version(frame.open().map_err(certificate::Invalid::anomaly)?.version), frame),
-                None => {
-                    let (cut, _) = plan_owner_page(after, limit, None, partial).ok_or_else(missing)?;
-                    let frame = CertificateFrames::certificate_frame(self, database, owner, cut, cut, None).await?.ok_or_else(missing)?;
-                    (cut, frame)
-                }
-            };
+            let cut = single_log_page_cut(after, limit, partial).ok_or_else(missing)?;
+            let frame = CertificateFrames::certificate_frame(self, database, owner, cut, cut, None).await?.ok_or_else(missing)?;
             home.check_not_undone(cut.0)?;
             let witness = if frame.opening.header.system_time()?.is_some() {
                 Some(certificate::SingleLogTimeWitness::Judge)
@@ -470,7 +450,7 @@ impl crate::LogShardDatabases {
         let placement = home.meta.shard_placement();
         let state = placement.mark_fold_state();
         let placed_from = state.placed_from();
-        if placed_from == 0 || after.0 < placed_from {
+        if after.0 < placed_from {
             return Ok((single_log_scope_owner(window, None)?, Uuid::from_bytes(home.cut().basis.database_id())));
         }
         let judge = state.judge().ok_or_else(missing)?;
@@ -545,7 +525,7 @@ impl crate::LogShardDatabases {
 // The archive shells bind the plan and the frames it requests in this source file.
 mod archive_plan {
     use rtdb_format::log_record::shard::ShardId;
-    use rtdb_history::{certificate, mark_fold::{PlacementLeaf, TrailLeaf}};
+    use rtdb_history::mark_fold::{PlacementLeaf, TrailLeaf};
     use rtdb_value::{cell::CellRange, coord::Version, error::{Anomaly, Result}};
 
     pub(super) fn next_owner_boundary<'a>(
@@ -566,14 +546,7 @@ mod archive_plan {
         Ok(owner)
     }
 
-    pub(super) fn single_log_scope_owner(window: &CellRange, hint: Option<ShardId>) -> Result<ShardId> {
-        archive_scope_owner(&[certificate::SINGLE_LOG_TILE], window, hint)
-    }
-
     pub(super) fn single_log_page_limit(after: Version, through: Version, durable: Version, placed_from: u64, partial: bool) -> Option<Version> {
-        if placed_from == 0 {
-            return Some(through.min(durable));
-        }
         if after.0.saturating_add(1) < placed_from || (partial && after.0 < placed_from) {
             return Some(through.min(durable).min(Version(placed_from - 1)));
         }
@@ -607,7 +580,6 @@ fn first_placement_junction_caps_single_log_owner_pages_before_the_first_place()
     assert_eq!(limit(9, 15, 13, 10, false), None);
     assert_eq!(limit(9, 15, 13, 10, true), Some(Version(9)));
     assert_eq!(limit(10, 15, 13, 10, false), None);
-    assert_eq!(limit(9, 15, 13, 0, false), Some(Version(13)));
     let window = CellRange { start: 5, end: Some(12) };
     assert_eq!(single_log_scope_owner(&window, Some(ShardId::HOME)).unwrap(), ShardId::HOME);
     assert_eq!(single_log_scope_owner(&window, Some(ShardId(1))).unwrap_err().code, crate::errors::SHARD_MOVED);

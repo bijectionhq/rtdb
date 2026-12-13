@@ -37,7 +37,7 @@
         "rust/crates/shard/src/multi/reads/certificate.rs"
       ],
       "require": {
-        "MB6 pre-placement trail entries stay on the Home single-log line": "pub async fn certify_archive_owner_page\\([\\s\\S]*?single_log_page_limit\\(after, through, home\\.cut\\(\\)\\.basis\\.version\\(\\), placed_from, partial\\)[\\s\\S]*?let kind = ReadKind::FeedBoundary \\{ after: after\\.0 \\};[\\s\\S]*?let next = next_owner_boundary[\\s\\S]*?pub fn live_owner_stream\\([\\s\\S]*?if placed_from == 0 \\|\\| after\\.0 < placed_from[\\s\\S]*?trail_at\\(state, judge, after, None\\)"
+        "MB6 pre-placement trail entries stay on the Home single-log line": "pub async fn certify_archive_owner_page\\([\\s\\S]*?single_log_page_limit\\(after, through, home\\.cut\\(\\)\\.basis\\.version\\(\\), placed_from, partial\\)[\\s\\S]*?let kind = ReadKind::FeedBoundary \\{ after: after\\.0 \\};[\\s\\S]*?let next = next_owner_boundary[\\s\\S]*?pub fn live_owner_stream\\([\\s\\S]*?if after\\.0 < placed_from[\\s\\S]*?trail_at\\(state, judge, after, None\\)"
       }
     },
     {
@@ -69,7 +69,7 @@
         "rust/crates/adapter-api/src/evidence/certificate.rs"
       ],
       "require": {
-        "MB1 the first placement predecessor must survive the boundary’s undo set": "if boundary\\.undone\\.iter\\(\\)\\.any\\(\\|interval\\| interval\\.holds\\(after\\)\\) \\{\\s*return Err\\(Invalid::Undone\\.anomaly\\(\\)\\);"
+        "MB1 the first placement predecessor must survive the boundary\u2019s undo set": "if boundary\\.undone\\.iter\\(\\)\\.any\\(\\|interval\\| interval\\.holds\\(after\\)\\) \\{\\s*return Err\\(Invalid::Undone\\.anomaly\\(\\)\\);"
       }
     }
   ]

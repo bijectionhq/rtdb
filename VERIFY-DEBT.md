@@ -6426,3 +6426,10 @@ Implementation only under owner items 31 and 33. The following commands and reca
 - At owner qualification, run `cargo test --locked -p rtdb-host --features hosted,shard --test shard_lifecycle_guard`, `cargo test --locked -p rtdb-host --features hosted,shard --test shard_home_loss`, and `cargo test --locked -p rtdb-shard --lib a_loss_after_prepare_reopens_with_placed_admissions_in_its_birth_catalog`.
 - Qualify the placed replay handoff with an aligned checkpoint, an admitted family in the suffix, and an unmarked placed operation.
 - Retest the full static mutation suites at owner qualification. Two broad runners have unrelated stale controls already on main, at the base Reservation fold and an AfterErase due-kind match.
+
+### S3E P5 single-log owner archives
+
+- Run `cargo test --locked -p rtdb-writer single_log_owner_pages_use_home_and_finish_a_partial_commit_before_advancing`, `cargo test --locked -p rtdb-host --test sealed_changes`, and `cargo test --locked -p rtdb-host --features shard --test sealed_changes` during final qualification.
+- FINISH-RTDB reviews `cell::head_access::owner_archive` and the Home log selection.
+  Hosted assembly takes both the archive pool and the resolver's local pool from the same `LogkeeperLogs`, whose `PoolLogs::of` clones the same domain verifier for every accepted pool.
+  `PoolLog::database` clones that verifier into the scoped log and changing only the recorded pool on the old resolver path cannot alter the verifier.

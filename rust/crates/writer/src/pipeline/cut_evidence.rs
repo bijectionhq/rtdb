@@ -13,6 +13,12 @@ use rtdb_unit_store::{publication::{UploadTag, WriterEpoch as PublicationEpoch},
 use rtdb_value::coord::{Version, WriterEpoch};
 use std::sync::Arc;
 
+mod home_archive;
+pub use home_archive::{
+    CertifiedHomePage, HomeArchive, as_certificate_frame, certificate_log_end, home_certificate_extent,
+    owner_certificate_required, single_log_page_cut, single_log_scope_owner,
+};
+
 const ARCHIVE_PAGE: usize = 128;
 pub(super) const PACK_RECORDS: u64 = 256;
 

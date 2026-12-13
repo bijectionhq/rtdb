@@ -2,10 +2,11 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/multi/reads/certificate.rs"
+        "rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs"
       ],
       "require": {
-        "An idle time witness comes from a committed checkpointed Beacon": "let checkpoint = self\\.idle_time_checkpoint\\(database\\)\\.await\\?;\\s*self\\.latest_owner_certificate_frame\\(database, owner, top, Some\\(limit\\.max\\(after\\)\\.max\\(marker\\)\\), state\\.undone\\(\\), checkpoint\\)\\s*\\.await\\?\\.filter\\(\\|frame\\| frame\\.opening\\.header\\.idle_witness\\(\\)\\.zip\\(home\\.meta\\.witnessed_lo\\(\\)\\)"
+        "An idle time witness comes from a committed checkpointed Beacon": "if !partial && after >= limit && top > after \\{\\s*let checkpoint = self\\.idle_time_checkpoint\\(\\)\\.await\\?;\\s*self\\.latest_home_certificate_frame\\(home, top, limit\\.max\\(after\\)\\.max\\(marker\\), checkpoint\\)\\s*\\.await\\?\\.filter\\(\\|frame\\| frame\\.opening\\.header\\.idle_witness\\(\\)\\.zip\\(home\\.meta\\.witnessed_lo\\(\\)\\)\\s*\\.is_some_and\\(\\|\\(sealed, folded\\)\\| sealed <= folded\\)\\)",
+        "A timed witness has its own time or a checkpointed Beacon and lies outside undone history": "let idle = idle_through\\.is_some_and\\(\\|checkpoint\\| at <= checkpoint\\)\\s*&& frame\\.frame\\.opening\\.header\\.idle_witness\\(\\)\\.is_some\\(\\);\\s*if \\(time\\.is_none\\(\\) && !idle\\) \\|\\| home\\.meta\\.undone_restore\\(version\\.0\\)\\.is_some\\(\\) \\{ continue; \\}"
       }
     },
     {

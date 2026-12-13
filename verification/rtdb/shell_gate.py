@@ -3527,8 +3527,12 @@ class ShellTests(unittest.TestCase):
             ("    admission.require_cut(version)?;\n    for (_, head) in &heads { admission.require_resolved_at(head.shard_placement())?; }\n    let heads",))
         self.check_forbidden_replacements(
             shell, "no read gate waits on a member's resolution of a family erase (SHARD-v2 R52)",
-            "/// An owner's state as a read admitted under `committed`",
-            ("pub fn require_resolved_in(masks: &LineageErasures, placement: &ShardPlacement) -> Result<()> { Ok(()) }\n/// An owner's state as a read admitted under `committed`",))
+            "pub struct FamilyClosure {",
+            ("pub fn require_resolved_in() {}\npub struct FamilyClosure {",))
+        self.check_forbidden_replacements(
+            shell, "the aligned owner admission needs no resolution gate (SHARD-v2 R52)",
+            "    /// Admits the owner under the whole committed family mask",
+            ("pub fn require_resolved_in(masks: &LineageErasures, placement: &ShardPlacement) -> Result<()> { Ok(()) }\n    /// Admits the owner under the whole committed family mask",))
 
     def test_a_frozen_flush_masks_attached_unit_rows_and_their_entries(self):
         shell = "captured-erasure"
@@ -20269,8 +20273,8 @@ class ShellTests(unittest.TestCase):
         shell = "owner-page-time-three-valued"
         self.check_rejected_replacements(
             shell, "R79 Home collection bounds versions and owner collection bounds physical positions",
-            "CertificateFloor::for_home(Version(retained.collected_before))",
-            ("CertificateFloor::for_owner(Lsn(retained.collected_before))",),
+            "CertificateFloor::for_home(floor)",
+            ("CertificateFloor::for_owner(Lsn(floor.0))",),
         )
         self.check_rejected_replacements(
             shell, "R79 Home collection bounds versions and owner collection bounds physical positions",
@@ -32063,12 +32067,44 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("sub-reader-pin-bound", law, original, mutants)
 
+    def test_single_log_owner_archive_mutants(self):
+        for shell, law, original, mutant in (
+            ("owner-archive-passive", "S3-R9 only placed archives open the owner database inventory after capturing Home",
+             "let streams = if home.placed_from().is_some() {", "let streams = if true {"),
+            ("owner-archive-passive", "S3-R9 a single-log archive certifies through the base Home stream",
+             "archive.certify(home, self.applied, after, through, selection, hint, partial).await?;",
+             "archive.certify(home, self.applied, after, through, selection, hint, false).await?;"),
+            ("owner-archive-passive", "SHARD-v2 §9 a single-log page cursor reads the recorded Home time",
+             "rtdb_fold_persisted::persisted::recorded_time(self.home.state(), &self.opener.buffers(), through).await,",
+             "Ok(Some(self.home.cut().system_time)),"),
+            ("owner-archive-passive", "SHARD-v2 §9 the archive verifies the opening under the checked Home log keeper verifier",
+             "&mut client, Some(self.log.verifier.as_ref()),", "&mut client, None,"),
+            ("owner-archive-passive", "SHARD-v2 §9 the archive verifies the opening under the checked Home log keeper verifier",
+             "home.check_not_undone(version.0)?;", ""),
+            ("owner-archive-passive", "SHARD-v2 §9 only an Exact authenticated aligned continuing frame supplies Home evidence",
+             "if header.is_genesis() || header.requires_extension() { return Ok(None); }",
+             "if header.is_genesis() { return Ok(None); }"),
+            ("owner-archive-passive", "S3-R9 both the configured and requested pool logs clone the same domain keeper verifier",
+             "PoolLog::new(log, Arc::clone(&self.verifier), self.limits, Scope { cell: self.cell_id.clone(), pool })",
+             "PoolLog::new(log, pool.verifier(), self.limits, Scope { cell: self.cell_id.clone(), pool })"),
+            ("owner-page-time-three-valued", "R79 the Home evidence floor comes from the logical collection receipt",
+             "Ok((Version(retained.collected_before), end))", "Ok((Version(end.0), end))"),
+            ("owner-page-time-three-valued", "R79 the aligned Exact search starts at the logical collection floor",
+             "let from = cut.max(floor);", "let from = cut;"),
+            ("owner-page-time-three-valued", "R79 the aligned timed search honors the logical collection floor",
+             "if version < floor { break; }", "if false { break; }"),
+            ("sealed-changes", "SHARD-v2 §9 a retained owner page is certified through the checked archive before its wire proof is emitted",
+             "let certificate = archive.certify(after, target, &selection, owner.hint, false).await.map_err(archive_refusal)?;",
+             "let certificate = unverified_page();"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
     def test_owner_single_log_refuse_never_placed(self):
         shell = "owner-single-log"
         law = "SHARD-v2 §9 owner reads do not refuse never-placed databases"
         for original, refusal in (
             ("let floor = archive.floor();\n        if after < floor.position {",
-             "if archive.home().placement_view().first_place() == 0 { return Err(invalid_owner_feed()); }"),
+             "if archive.home().placed_from().is_none() { return Err(invalid_owner_feed()); }"),
             ("home.check_not_undone(request.after).map_err(|error| refusal(&error))?;",
              "if home.shard_placement().mark_fold_state().placed_from() == 0 { return Err(Reason::InvalidRequest(Empty {})); }"),
             ("let placed_from = state.placed_from();\n        if let Some(limit) = single_log_page_limit(after, through, home.cut().basis.version(), placed_from, partial) {",
@@ -32141,8 +32177,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             'first-placement-junction', 'MB6 pre-placement trail entries stay on the Home single-log line',
-            'if placed_from == 0 || after.0 < placed_from {',
-            ('if placed_from == 0 {',),
+            'if after.0 < placed_from {',
+            ('if after.0 <= placed_from {',),
         )
         self.check_rejected_replacements(
             'first-placement-junction', 'MB5 Home authenticates any one nonempty single-log owner window',
@@ -32168,9 +32204,13 @@ class ShellTests(unittest.TestCase):
     def test_owner_single_log_evidence_mutants(self):
         for law, original, mutant in (
             ("SHARD-v2 §9 Home completeness is capped at the captured durable head and opens its Exact frame",
-             "return Some(through.min(durable));", "return Some(through);"),
+             "let limit = through.min(home.cut().basis.version());", "let limit = through;"),
             ("MB5 Home owns every window below the first Place",
-             "archive_scope_owner(&[certificate::SINGLE_LOG_TILE], window, hint)", "Ok(ShardId::HOME)"),
+             "if !CellRange::ALL.overlaps(window) || hint.is_some_and(|hint| hint != ShardId::HOME) {", "if false {"),
+            ("SHARD-v2 §9 a partial cursor finishes the same commit before advancing",
+             "if partial && after <= limit { Some(after) }", "if partial && after <= limit { Some(limit) }"),
+            ("SHARD-v2 §9 Home completeness is capped at the captured durable head and opens its Exact frame",
+             "first.filter(|(version, _)| *version == cut)", "first.filter(|(version, _)| *version >= cut)"),
             ("SHARD-v2 §9 the verified Home tiling derives from an authenticated single-log frame",
              "owner_windows, owner_leaves: vec![SINGLE_LOG_TILE], owner_page", "owner_windows: Vec::new(), owner_leaves: Vec::new(), owner_page"),
             ("SHARD-v2 §9 the single-log frame witnesses its own signed time",
@@ -32237,9 +32277,12 @@ class ShellTests(unittest.TestCase):
              ("if progress.epoch != complete.epoch {", "if progress.time.map(|time| time.0) != complete.time_micros {")),
             ("owner-page-handoff", "OP6 a retired giver opens its historical row and respects its terminal fence",
              "if retired && frame.version > current.fenced_through {", ("if false {",)),
+            ("owner-page-handoff", "OP6 an ended stream is opened through its checked terminal",
+             "rtdb_log::checked_head(log, head)?;\n            Ok(*end)",
+             ("Ok(*end)", "rtdb_log::checked_head(log, head)?;\n            Ok(Lsn(0))")),
             ("owner-page-handoff", "OP6 the archive reads an ended owner through its authenticated terminal",
-             "rtdb_log::checked_head(&log, &observed.value)?;\n                *end",
-             ("*end", "rtdb_log::checked_head(&log, &observed.value)?;\n                Lsn(0)")),
+             "let end = certificate_log_end(&log, &observed.value).await?;",
+             ("let end = observed.value.recorded();",)),
             ("owner-page-handoff", "OP1 archive admission checks the scope and hint before opening a boundary",
              "let owner = archive_scope_owner(&opening.placement, window, owner_hint)?;",
              ("let owner = owner_hint.unwrap_or(ShardId::HOME);",)),
@@ -32428,6 +32471,14 @@ class ShellTests(unittest.TestCase):
             ("An idle time witness comes from a committed checkpointed Beacon",
              "frame.opening.header.idle_witness().zip(home.meta.witnessed_lo())",
              "sample.lower().zip(home.meta.witnessed_lo())"),
+            ("An idle time witness comes from a committed checkpointed Beacon",
+             "if !partial && after >= limit && top > after {",
+             "if after >= limit && top > after {"),
+            ("A timed witness has its own time or a checkpointed Beacon and lies outside undone history",
+             "idle_through.is_some_and(|checkpoint| at <= checkpoint)",
+             "idle_through.is_some()"),
+            ("A timed witness has its own time or a checkpointed Beacon and lies outside undone history",
+             "|| home.meta.undone_restore(version.0).is_some()", ""),
             ("A later grant includes the durable folded HeadWitness",
              ".max(mark_floor).max(meta.witnessed_lo())", ".max(mark_floor)"),
             ("A fork child carries the source HeadWitness",

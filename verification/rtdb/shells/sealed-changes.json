@@ -1,13 +1,17 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/fold-persisted/src/head.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/head.rs"
+      ],
       "require": {
         "an aligned head holds the full history only without placed admissions or owner roots (S3-R9)": "pub fn holds_full_history\\(&self\\) -> bool \\{\\s*!self\\.meta\\.placed\\(\\) && self\\.catalog\\(\\)\\.shard_roots\\(\\)\\.is_empty\\(\\)\\s*\\}"
       }
     },
     {
-      "paths": ["rust/crates/shard/src/lifecycle.rs"],
+      "paths": [
+        "rust/crates/shard/src/lifecycle.rs"
+      ],
       "require": {
         "the shard runtime certifies Home history only when the placement is held and the root lists no other owner": "fn home_holds_history\\(head: &HeadState\\) -> bool \\{\\s*head\\.meta\\.shard_placement\\(\\)\\.held_by_home\\(\\) && head\\.catalog\\(\\)\\.shard_roots\\(\\)\\.is_empty\\(\\)\\s*\\}"
       }
@@ -109,7 +113,7 @@
         "rust/crates/database/src/feeds/adapter_changes.rs"
       ],
       "require": {
-        "placed indexed sealed changes read home alone only after certifying that home holds every owner's cells, streams and roots (SHARD-v2 §2, R46, R60 P1 §4)": "(?s)pub async fn read_sealed_registry_window\\(.*?\\{\\s*certify_home_history\\(head\\)\\?;\\s*let through = match change_window.*?pub\\(crate\\) fn certify_home_history\\(head: &CapturedHead\\) -> Result<\\(\\)> \\{\\s*let state = head\\.state\\(\\);\\s*let holds_history = if state\\.meta\\.placed\\(\\) \\{\\s*rtdb_shard::home_holds_history\\(state\\)\\s*\\} else \\{\\s*state\\.holds_full_history\\(\\)\\s*\\};\\s*if !holds_history \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::BASIS_UNRETAINED,"
+        "placed indexed sealed changes read home alone only after certifying that home holds every owner's cells, streams and roots (SHARD-v2 \u00a72, R46, R60 P1 \u00a74)": "(?s)pub async fn read_sealed_registry_window\\(.*?\\{\\s*certify_home_history\\(head\\)\\?;\\s*let through = match change_window.*?pub\\(crate\\) fn certify_home_history\\(head: &CapturedHead\\) -> Result<\\(\\)> \\{\\s*let state = head\\.state\\(\\);\\s*let holds_history = if state\\.meta\\.placed\\(\\) \\{\\s*rtdb_shard::home_holds_history\\(state\\)\\s*\\} else \\{\\s*state\\.holds_full_history\\(\\)\\s*\\};\\s*if !holds_history \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::BASIS_UNRETAINED,"
       }
     },
     {
@@ -126,6 +130,14 @@
       ],
       "require": {
         "home holds a database's history only when no shard owns a range and no shard's stream lies in its own database": "pub fn held_by_home\\(&self\\) -> bool \\{\\s*self\\.independent_streams\\(\\)\\.next\\(\\)\\.is_none\\(\\) && self\\.shards\\(\\)\\.all\\(\\|shard\\| self\\.ranges_of\\(shard\\)\\.is_empty\\(\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
+      ],
+      "require": {
+        "SHARD-v2 \u00a79 a retained owner page is certified through the checked archive before its wire proof is emitted": "let mut archive = self\\.heads\\.access\\.open_owner_archive\\(reader, pool, id\\)\\.await[\\s\\S]*?archive\\.certify\\([\\s\\S]*?ArchiveOwnerProof::SingleLog \\{ frame, witness \\}"
       }
     }
   ]

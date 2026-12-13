@@ -31,15 +31,17 @@ rust/crates/cell/src/due_runner/scope_ground.rs	let scope_dues = rtdb_shard::Sco
 rust/crates/cell/src/due_runner/scope_ground.rs	pub(crate) fn job_left(report: rtdb_shard::JobsReport) -> super::node_executor::ScopeJobLeft {
 rust/crates/cell/src/due_runner/scope_ground.rs	use rtdb_shard::PurgeReceipts;
 rust/crates/cell/src/due_runner/scope_ground.rs	use rtdb_shard::{ScopeJobs, WriterShards as _};
+rust/crates/cell/src/head_access.rs	ArchiveStreams::Placed(rtdb_shard::shard_databases(&reader.opener, database, log).await?)
 rust/crates/cell/src/head_access.rs	databases: Arc<rtdb_shard::LogShardDatabases>,
-rust/crates/cell/src/head_access.rs	let databases = rtdb_shard::shard_databases(&reader.opener, database, log).await?;
-rust/crates/cell/src/head_access.rs	pub struct ArchiveOwnerCertificate(rtdb_shard::ArchiveOwnerCertificate);
-rust/crates/cell/src/head_access.rs	rtdb_shard::ArchiveOwnerCertificate::Placed { certificate, witness } =>
-rust/crates/cell/src/head_access.rs	rtdb_shard::ArchiveOwnerCertificate::Placed { certificate: cut, .. } =>
-rust/crates/cell/src/head_access.rs	rtdb_shard::ArchiveOwnerCertificate::SingleLog { .. } =>
-rust/crates/cell/src/head_access.rs	rtdb_shard::ArchiveOwnerCertificate::SingleLog { frame, witness, .. } =>
-rust/crates/cell/src/head_access.rs	rtdb_shard::ArchiveOwnerCut::Boundary(certificate) =>
-rust/crates/cell/src/head_access.rs	rtdb_shard::ArchiveOwnerCut::Page { certificate, owner } => {
+rust/crates/cell/src/head_access/owner_archive.rs	Certificate::FromPlaced(rtdb_shard::ArchiveOwnerCertificate::Placed { certificate, witness }) =>
+rust/crates/cell/src/head_access/owner_archive.rs	Certificate::FromPlaced(rtdb_shard::ArchiveOwnerCertificate::Placed { certificate: cut, .. }) =>
+rust/crates/cell/src/head_access/owner_archive.rs	FromPlaced(rtdb_shard::ArchiveOwnerCertificate),
+rust/crates/cell/src/head_access/owner_archive.rs	Placed(Arc<rtdb_shard::LogShardDatabases>),
+rust/crates/cell/src/head_access/owner_archive.rs	fn placed(&self, through: Version) -> Result<&rtdb_shard::LogShardDatabases> {
+rust/crates/cell/src/head_access/owner_archive.rs	rtdb_shard::ArchiveOwnerCut::Boundary(certificate) =>
+rust/crates/cell/src/head_access/owner_archive.rs	rtdb_shard::ArchiveOwnerCut::Page { certificate, owner } => {
+rust/crates/cell/src/head_access/owner_archive.rs	| Certificate::FromPlaced(rtdb_shard::ArchiveOwnerCertificate::SingleLog { .. }) =>
+rust/crates/cell/src/head_access/owner_archive.rs	| Certificate::FromPlaced(rtdb_shard::ArchiveOwnerCertificate::SingleLog { frame, witness, .. }) =>
 rust/crates/cell/src/head_access/row_deadlines.rs	// verdict the seat that runs the shards gives ([`rtdb_shard::reaction_holders_in`]): each custodian of a split place.
 rust/crates/cell/src/head_access/row_deadlines.rs	/// One firing's event lies in exactly one custodian's slot ([`rtdb_shard::DeadlineHolders`]).
 rust/crates/cell/src/head_access/row_deadlines.rs	/// The holders a shard runtime resolved ([`rtdb_shard::ShardReads::deadline_holders`]).
