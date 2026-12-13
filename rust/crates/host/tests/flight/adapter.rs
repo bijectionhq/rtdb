@@ -717,7 +717,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     assert!(matches!(authority.outcome, Some(Outcome::AuthorityRegistered(_))));
     assert!(matches!(registered.outcome, Some(Outcome::Registered(_))));
     let Some(Outcome::Page(page)) = page.outcome else { panic!("expected an owner page") };
-    let verified = verify_owner_change_page(&page, database.0, opening.version, &selection, tile.shard, &mut state).unwrap();
+    let verified = verify_owner_change_page(&page, database.0, opening.version, &selection, rtdb_value::coord::HOME_OWNER, &mut state).unwrap();
     assert_eq!(verified.version, ceiling.version);
     assert_eq!(verified.owner_page.unwrap().time, Some(receipt.system_time));
     assert_eq!(page.groups[0].events[0].id.as_ref(), b"one");

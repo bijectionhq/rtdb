@@ -195,10 +195,6 @@ fn scan_certificate(page: &proto::ReadPage) -> &proto::CutCertificate {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn strict_scan_on_one_log_verifies_home_and_its_window() {
     let mut fixture = ScanFixture::start(1).await;
     let query = fixture.query(64);
