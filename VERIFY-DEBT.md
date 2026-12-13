@@ -6694,6 +6694,11 @@ Rust regressions and the new static mutation control are written and remain unru
 ### pc-d3 native labelled receipt projection
 
 - Updated and unrun: `cargo test --locked -p rtdb-host --test flight a_labelled_principals_tx_status_finds_its_own_write` for the public position on fresh writes, exact retry, guard-only Transact and TxStatus under the same authenticated namespace.
+
+### pc-d3 capability root observation
+
+- Written and unrun: `cargo test --locked -p rtdb-trust --lib a_capability_observation_keeps_the_root_and_log_versions_from_one_snapshot`.
+- The `scoped-delivery` mutation checks for a split snapshot, unchecked leaf-root generation and expiry equality remain unrun.
 ## PC-D14 recovery slot retirement
 
 - Written and unrun: `cargo test --locked -p rtdb-log --lib recovery_slots_retire_only_for_the_acknowledged_segment_and_database`.

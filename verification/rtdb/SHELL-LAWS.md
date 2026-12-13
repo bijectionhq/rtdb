@@ -5314,6 +5314,12 @@ No shared descriptor source changed in S3E.
 | --- | --- | --- |
 | `anchored-receipts` F2 · Native receipt namespace binds raw authority before forming the reader projection | **REBOUND** | Session still derives the slot before projecting and keeps the write labels. Reintroducing the verb test on the reader projection fails the check, as do the existing substitutions for the raw birth and coverage inputs. |
 
+## pc-d3 capability root observation
+
+| Law | Disposition | Binding and mutation |
+| --- | --- | --- |
+| `scoped-delivery` · One fresh snapshot supplies both root register positions and validates the leaf root | **ADDED** | `AdmittedCapability::observed_roots` uses one validated snapshot and binds it to the capability. Reading the positions separately, trusting the carried root as current or accepting expiry equality all fail the check. |
+
 ## PC-D14 recovery slot retirement
 
 | Law | Disposition | Surviving coverage |

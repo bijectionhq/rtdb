@@ -15491,6 +15491,15 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("read-consistency", law, original, ("",))
 
+    def test_capability_root_observation_samples_one_validated_snapshot(self):
+        law = "one fresh snapshot supplies both root register positions and validates the leaf root"
+        for original, replacement in (
+            ("versions: observed.versions(), root_version, fresh_until", "versions: self.roots.versions(), root_version, fresh_until"),
+            ("let current = observed.root_version(root);", "let current = Some(version);"),
+            ("root_version == version && now < self.expires_at()", "root_version == version && now <= self.expires_at()"),
+        ):
+            self.check_rejected_replacements("scoped-delivery", law, original, (replacement,))
+
     def test_scoped_delivery_checks_the_captured_page_with_the_conservative_lease(self):
         for shell, law, original, replacement in (
             ("suspension", "reads check the writer scope after capturing each chunk",

@@ -235,6 +235,25 @@ pub struct AdmittedCapability {
     fresh_until: Tick,
 }
 
+/// A checked root generation and its register positions from one capability observation.
+#[derive(Debug)]
+pub struct CapabilityRootObservation<'a> {
+    capability: &'a AdmittedCapability,
+    versions: RootVersions,
+    root_version: u64,
+    fresh_until: Tick,
+}
+
+impl CapabilityRootObservation<'_> {
+    pub fn capability(&self) -> &AdmittedCapability { self.capability }
+
+    pub fn versions(&self) -> RootVersions { self.versions }
+
+    pub fn root_version(&self) -> u64 { self.root_version }
+
+    pub fn fresh_until(&self) -> Tick { self.fresh_until }
+}
+
 impl AdmittedCapability {
     pub fn leaf(&self) -> &Leaf {
         &self.leaf
@@ -323,15 +342,16 @@ impl AdmittedCapability {
         self.observed_roots(now).map(drop)
     }
 
-    pub fn observed_roots(&self, now: WallTime) -> Result<Arc<PoolRoots>> {
+    /// Samples both roots registers and validates the leaf under that same sample.
+    pub fn observed_roots(&self, now: WallTime) -> Result<CapabilityRootObservation<'_>> {
         let root = &self.leaf.root;
         let version = self.leaf.root_version;
-        let (observed, _) = self.roots.snapshot().map_err(|error| root.refused(error, version, None))?;
+        let (observed, fresh_until) = self.roots.snapshot().map_err(|error| root.refused(error, version, None))?;
         let current = observed.root_version(root);
-        if now >= self.expires_at() || current != Some(version) {
+        let Some(root_version) = current.filter(|&root_version| root_version == version && now < self.expires_at()) else {
             return Err(root.refused(invalid_grant(), version, current));
-        }
-        Ok(observed)
+        };
+        Ok(CapabilityRootObservation { capability: self, versions: observed.versions(), root_version, fresh_until })
     }
 
     pub fn rights_on(&self, target: AccessTarget<'_>, now: WallTime) -> Result<RightSet> {
@@ -450,6 +470,53 @@ mod tests {
         cached.install(with_operator(&PoolSigner::new(1, &[1; 32]), &PoolSigner::new(9, &[9; 32])), monotonic.now());
         assert!(live.check(WallTime::from_micros(1)).is_ok());
         assert_eq!(cached.versions(), RootVersions { cell: 1, signer: 1 });
+    }
+
+    #[test]
+    fn a_capability_observation_keeps_the_root_and_log_versions_from_one_snapshot() {
+        let det = DeterministicEffects::new(Seed(10), FaultPlan::empty()).unwrap();
+        let monotonic = Arc::clone(det.effects().monotonic());
+        let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
+        let signer = PoolSigner::new(1, &[1; 32]);
+        let operator = PoolSigner::new(9, &[9; 32]);
+        let first = with_operator(&signer, &operator);
+        let second = first.roots().apply(RootTransition::Register {
+            id: RootId::try_from("other".to_owned()).unwrap(),
+            ceiling: RootCeiling { coverage: Coverage::Cell, rights: RightSet::ALL },
+            rule: RootRule::Single { key: signer.slot().key().clone() },
+        }).unwrap();
+        roots.install(first, monotonic.now());
+
+        let leaf = Leaf {
+            cell: cell(),
+            root: RootRef::Operator(root_id()),
+            root_version: 1,
+            parent_digest: [0; 32],
+            subject_key: [2; 32],
+            coverage: Coverage::Cell,
+            rights: RightSet::only(Right::Read),
+            expires_at: Timestamp(1_000),
+            access: None,
+        };
+        let chain = Chain::single_leaf(cell(), leaf.root.clone(), 1, Signed::sign(&leaf, &operator).unwrap()).unwrap();
+        let now = WallTime::from_micros(1);
+        let admitted = roots.admit(&chain, leaf.subject_key, now).unwrap();
+        let before = admitted.observed_roots(now).unwrap();
+        assert_eq!(before.versions(), RootVersions { cell: 1, signer: 1 });
+        assert_eq!(before.capability().chain_digest(), chain.digest());
+
+        roots.install(PoolRoots::new(pool(), second.clone(), Some(signer.slot())), monotonic.now());
+        let after = admitted.observed_roots(now).unwrap();
+        assert_eq!(after.root_version(), 1);
+        assert_eq!(after.versions(), RootVersions { cell: 2, signer: 1 });
+        assert_eq!(after.fresh_until(), monotonic.now().saturating_add(ROOT_SET_REFRESH));
+        assert!(admitted.observed_roots(WallTime::from_micros(1_000)).is_err());
+
+        roots.observe_rotation(RootVersions { cell: 3, signer: 1 });
+        assert!(admitted.observed_roots(now).is_err());
+        roots.install(PoolRoots::new(pool(), second.apply(RootTransition::Remove { id: root_id() }).unwrap(), Some(signer.slot())), monotonic.now());
+        assert!(admitted.observed_roots(now).is_err());
+        assert_eq!(after.versions(), RootVersions { cell: 2, signer: 1 });
     }
 
     #[test]

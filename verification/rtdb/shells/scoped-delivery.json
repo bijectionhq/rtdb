@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/trust/src/trust_roots.rs"
+      ],
+      "require": {
+        "one fresh snapshot supplies both root register positions and validates the leaf root": "pub fn observed_roots\\([\\s\\S]*?let \\(observed, fresh_until\\) = self\\.roots\\.snapshot\\(\\)[^;]+;\\s*let current = observed\\.root_version\\(root\\);\\s*let Some\\(root_version\\) = current\\.filter\\(\\|&root_version\\| root_version == version && now < self\\.expires_at\\(\\)\\) else \\{\\s*return Err\\(root\\.refused\\(invalid_grant\\(\\), version, current\\)\\);\\s*\\};\\s*Ok\\(CapabilityRootObservation \\{ capability: self, versions: observed\\.versions\\(\\), root_version, fresh_until \\}\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/log/src/scoped_head.rs"
       ],
       "require": {

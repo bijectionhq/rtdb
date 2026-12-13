@@ -497,6 +497,10 @@ rule RootSetIsPublicVerificationMaterial {
         client.answer = node.roots.public_material
 }
 
+-- Capability use observations bind the cell roots register position, pool signer position and resolved leaf-root generation from one fresh snapshot.
+-- A mismatch or absent root, a stale snapshot or an expired leaf refuses the observation.
+-- The snapshot positions determine which edits the observation covers, while its freshness bounds how long it may be used.
+
 rule PoolSignerIsThePoolsOwn {
     -- Each pool's signer is the pool's own key, held in the pool's own register beside the cell set; its chains name it by pool and admit only in that pool.
     when: ChainAdmitted(chain, connection)
