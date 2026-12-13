@@ -60,7 +60,7 @@ pub fn install() -> Installation {
         #[cfg(not(feature = "shard"))]
         { None }
     };
-    let heads = extension.is_none().then_some(&BaseHead as &dyn HeadExtension);
+    let heads = Some(extension.as_ref().map_or(&BaseHead as &dyn HeadExtension, |extension| extension.heads()));
     Installation { heads, extension }
 }
 
@@ -75,6 +75,7 @@ pub(crate) struct PoolRuntime<'a> {
 }
 
 trait Extension: Send + Sync {
+    fn heads(&self) -> &'static dyn HeadExtension;
     fn cut_verifier(&self) -> &'static dyn CutVerifier;
     fn frame_facts(&self) -> &'static dyn FrameFacts;
     fn record_facts(&self) -> &'static dyn RecordFacts;

@@ -198,11 +198,11 @@ impl RootImage {
     fn record_head(
         &mut self, head: &DbHead, schema: &TableCatalog, extension: Option<(&dyn HeadExtension, &SchemaInventory)>,
     ) -> Result<()> {
-        self.record_anchors(head)?;
-        let snapshots = match extension {
-            Some((extension, inventory)) => extension.checkpoint(head, inventory)?,
-            None => head.snapshots()?,
+        let (snapshots, anchors) = match extension {
+            Some((extension, inventory)) => (extension.checkpoint(head, inventory)?, extension.checkpoint_anchors(head)?),
+            None => (head.snapshots()?, head.checkpoint_anchors()?),
         };
+        self.record_anchors(anchors);
         self.record_head_snapshots(head, schema, snapshots)
     }
 
@@ -230,12 +230,9 @@ impl RootImage {
     /// table as it stood at the root's cut, and none where it anchors no unit (SHARD-v2 §5.1 §2, R56). Once a purged unit's
     /// live row is its tombstone, the next root's page holds only the tombstone, and the page an older root names retires
     /// with that root.
-    fn record_anchors(&mut self, head: &DbHead) -> Result<()> {
-        let rows = head.shard_placement().unit_scopes().anchors();
-        if rows == self.anchors.table.rows() && (rows.is_empty() || self.anchors.page.is_some()) { return Ok(()); }
-        let table = AnchorTable::new(rows.clone())?;
+    fn record_anchors(&mut self, table: AnchorTable) {
+        if table == *self.anchors.table && (table.is_empty() || self.anchors.page.is_some()) { return; }
         self.set_anchors(table);
-        Ok(())
     }
 
     fn set_anchors(&mut self, table: AnchorTable) {
@@ -268,17 +265,10 @@ impl RootImage {
             None => DbHead::restore_through(&snapshots, inventory, frontier)?,
         };
         head.census_fold_mut().install_rows(self.census.rows().clone())?;
-        if !self.anchors.table.is_empty() {
-            let anchors = self.anchors.table.rows();
-            // The authenticated birth root supplies the admission with the attempt-bearing rows it carries.
-            if anchors.values().any(|anchor| anchor.erasing.is_some_and(|freeze| freeze.attempt.is_some()))
-                && !crate::history::AnchorAttempts::is_admitted(&head)
-            {
-                return Err(corrupt("Anchor attempts in a root require their schema admission"));
-            }
-            head = head.with_anchors(anchors.clone());
-        }
-        Ok(Some(head))
+        match extension {
+            Some(extension) => extension.open_anchors(head, &self.anchors.table),
+            None => head.open_checkpoint_anchors(&self.anchors.table),
+        }.map(Some)
     }
 }
 
@@ -626,14 +616,16 @@ impl BoundedCatalog {
         self.with_head_image_with(head, None)
     }
 
-    pub(crate) fn with_head_image_with(
+    pub fn with_head_image_with(
         &self, head: &DbHead, extension: Option<(&dyn HeadExtension, &SchemaInventory)>,
     ) -> Result<Self> {
         let mut next = self.clone();
         let head = head.compact_expiry_carries(next.root.fold.read_floor());
         next.root.record_head(&head, &next.schema, extension)?;
-        let placement = head.shard_placement();
-        next.root.merges.composed.retain(|place, _| !placement.merge_finished(place.0));
+        next.root.merges.composed.retain(|place, _| !match extension {
+            Some((extension, _)) => extension.merge_finished(&head, *place),
+            None => head.shard_placement().merge_finished(place.0),
+        });
         Ok(next)
     }
 
@@ -642,7 +634,7 @@ impl BoundedCatalog {
         self.head_image_with(None, &crate::catalog::roots::host_inventory())
     }
 
-    pub(crate) fn head_image_with(
+    pub fn head_image_with(
         &self, extension: Option<&dyn HeadExtension>, inventory: &SchemaInventory,
     ) -> Result<Option<DbHead>> {
         self.root.head(extension, inventory)

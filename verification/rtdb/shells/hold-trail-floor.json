@@ -13,10 +13,10 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history.rs"
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
       ],
       "require": {
-        "HT a restored checkpoint checks that the trail covers the history floor": "let placement = ShardPlacement::restore_sections\\(snapshots\\)\\?;[\\s\\S]*?placement.require_hold_trail\\(index.retention.raised.map_or\\(0, \\|raised\\| raised.position\\)\\)\\?;\\s*Ok\\(Self\\(census, placement, reservations\\)\\)"
+        "HT a restored checkpoint checks that the trail covers the history floor": "pub fn open_checkpoint\\(sections: &Entry, history_floor: u64\\) -> Result<Self> \\{\\s*let placement = Self::restore_sections\\(sections\\)\\?;[\\s\\S]*?placement\\.require_hold_trail\\(history_floor\\)\\?;\\s*Ok\\(placement\\)"
       }
     },
     {
@@ -51,7 +51,15 @@
         "rust/crates/fold-persisted/src/history/reservation.rs"
       ],
       "require": {
-        "The new base checkpoint refuses the retired family before opening dedicated turns": "(?s)pub\\(super\\) fn restore\\(snapshots: &Entry\\).*?section\\(\"rtdb.fold.ShardPlacementSnapshot\"\\).*?behind_schema\\(retired.family\\(\\), retired.schema\\(\\)\\).*?decode_section\\(\\)\\?"
+        "The new base checkpoint refuses the retired family before opening dedicated turns": "(?s)pub\\(super\\) fn refuse_retired_snapshot\\(snapshots: &Entry\\).*?section\\(\\\"rtdb.fold.ShardPlacementSnapshot\\\"\\).*?behind_schema\\(retired.family\\(\\), retired.schema\\(\\)\\).*?decode_section\\(\\)\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history.rs"
+      ],
+      "require": {
+        "the retired mixed family is refused before checkpoint family claims (seam decision 17 Q1, P11)": "ReservationRegister::refuse_retired_snapshot\\(snapshots\\)\\?;\\s*for section in snapshots\\.sections\\(\\) \\{"
       }
     }
   ],

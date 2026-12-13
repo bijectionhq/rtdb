@@ -1126,7 +1126,8 @@ impl Home {
     pub(crate) async fn admit_shard_schemas(self: &Arc<Self>) -> Result<()> {
         let admission = {
             let state = self.lock();
-            state.meta.admitted_schemas().lazy_admissions(&rtdb_fold_persisted::catalog::roots::host_inventory())?
+            let heads: &dyn rtdb_fold_persisted::HeadExtension = &crate::PlacedHead;
+            state.meta.admitted_schemas().lazy_admissions(&heads.inventory()?)?
         };
         let Some(admission) = admission else { return Ok(()) };
         let sections = rtdb_history::Entry::new(vec![rtdb_value::schema::Framed::encode(&admission)?.into_untyped()])?;

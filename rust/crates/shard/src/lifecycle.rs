@@ -74,7 +74,10 @@ mod tests {
         let (record, sections) = rtdb_tx::log_entry::decode_continuing(&bytes).unwrap();
         let head = DbHead::genesis(database)
             .fold_frame(Cut::new(database, 1), None, None, &sections, &record, &inventory).unwrap();
-        let snapshots = head.snapshots().unwrap();
+        let snapshots = base.checkpoint(&head, &inventory).unwrap();
+        let shard: &dyn HeadExtension = &crate::PlacedHead;
+        let with_shard = shard.checkpoint(&head, &shard.inventory().unwrap()).unwrap();
+        assert_eq!(snapshots.encode().unwrap(), with_shard.encode().unwrap());
         assert!(snapshots.section(ReservationSnapshot::NAME).is_some());
         assert!(snapshots.section(PlacementSnapshot::NAME).is_none());
         let reopened = DbHead::restore(&snapshots, &inventory).unwrap();

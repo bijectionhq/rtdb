@@ -23,6 +23,8 @@ const DIAL_WITHIN: Duration = Duration::from_secs(10);
 pub(super) struct Extension;
 
 impl super::Extension for Extension {
+    fn heads(&self) -> &'static dyn HeadExtension { &rtdb_shard::PlacedHead }
+
     fn register_families(&self) -> &'static [RegisterFamily] {
         const FAMILIES: &[RegisterFamily] = &[
             ControlFamily::RouteSeatHint.declaration(),

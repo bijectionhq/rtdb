@@ -1332,7 +1332,7 @@ class ShellTests(unittest.TestCase):
             ('hold-trail-floor', 'HT an emitted checkpoint checks that the trail covers the history floor',
              'self.require_hold_trail(history_floor)?;', ('let _ = history_floor;',)),
             ('hold-trail-floor', 'HT a restored checkpoint checks that the trail covers the history floor',
-             'placement.require_hold_trail(index.retention.raised.map_or(0, |raised| raised.position))?;', ('',)),
+             'placement.require_hold_trail(history_floor)?;', ('',)),
             ('hold-trail-floor', 'H.10 restore uses every retained placement step and requires the placed section',
              'let trail = PlacementTrail::restore(trail, version, &ranges, &epochs)?;', ('let trail = PlacementTrail::default();',)),
             ('hold-trail-floor', 'H.10 restore uses every retained placement step and requires the placed section',
@@ -1987,7 +1987,7 @@ class ShellTests(unittest.TestCase):
             ('anchor-attempt-qualifiers', 'PO-2 replay requires the ordinal row once the family is admitted', '&& admitted != (*attempt != AnchorAttempt::Unqualified)', ('&& !admitted && *attempt != AnchorAttempt::Unqualified',)),
             ('anchor-attempt-qualifiers', 'PO-2 the transaction fold enforces qualification', 'tx.check_anchor_attempts(&self.head.meta)?;', ('let _ = tx;',)),
             ('anchor-attempt-qualifiers', "PO-2 a copy preserves its share's placed-only sections", 'CopyKind::Xact { share: share.payload.clone(), sections: share.sections.clone() }', ('CopyKind::Xact { share: share.payload.clone(), sections: Vec::new() }',)),
-            ('anchor-attempt-qualifiers', 'PO-3 an attempt-bearing birth root holds the schema admission', '&& !crate::history::AnchorAttempts::is_admitted(&head)', ('&& false',)),
+            ('anchor-attempt-qualifiers', 'PO-3 an attempt-bearing birth root holds the schema admission', '&& !AnchorAttempts::is_admitted(&self)', ('&& false',)),
             ('anchor-attempt-qualifiers', "PO-3 genesis repeats the attempt-bearing root's admission", 'families.push(AnchorAttempts::NAME);', ('',)),
             ('cross-fold', 'the share decoder refuses an invalid payload with share-invalid', 'Anomaly::from_code(crate::errors::SHARE_INVALID, "A cross-shard share is one resolved transaction")', ('Anomaly::from_code(crate::errors::ENTRY_METADATA, "A cross-shard share is one resolved transaction")',)),
         ):
@@ -11835,19 +11835,19 @@ class ShellTests(unittest.TestCase):
             ("a tombstone holds no place, parent, child or freeze (SHARD-v2 §5.1 §2)",
              "row.closed.is_some() && row.compacted && row.places.is_empty()", ("row.closed.is_some() && row.compacted",)),
             ("a root records its head's anchor table on a page of its own whenever it records the head (SHARD-v2 §5.1 §2, R56)",
-             "        self.record_anchors(head)?;\n", ("        let _ = head;\n",)),
+             "        self.record_anchors(anchors);\n", ("        let _ = anchors;\n",)),
             ("a fork catalog keeps Home anchors and rebuilds any mixed page for the child (SHARD-v2 §5.1 §2, R56, HP-2)",
              "let anchors = self.root.anchors.table.for_birth();", ("let anchors = AnchorTable::default();",)),
             ("a fork anchor page retains only Home anchors (SHARD-v2 §5.1 §2, R56, HP-2)",
              "Self(self.0.iter().filter(|(unit, _)| unit.cell().is_home())",
              ("Self(self.0.iter()", "Self(self.0.iter().filter(|(unit, _)| !unit.cell().is_home())")),
             ("a root names a new anchor-table page only where the head's rows changed, and none where it anchors no unit (SHARD-v2 §5.1 §2, R56)",
-             "if rows == self.anchors.table.rows() && (rows.is_empty() || self.anchors.page.is_some()) { return Ok(()); }",
-             ("if true { return Ok(()); }", "if rows == self.anchors.table.rows() { return Ok(()); }")),
+             "if table == *self.anchors.table && (table.is_empty() || self.anchors.page.is_some()) { return; }",
+             ("if true { return; }", "if table == *self.anchors.table { return; }")),
             ("a root names a new anchor-table page only where the head's rows changed, and none where it anchors no unit (SHARD-v2 §5.1 §2, R56)",
              "self.anchors = if table.is_empty() { AnchorImage::default() } else {", ("self.anchors = if false { AnchorImage::default() } else {",)),
             ("an install restores the head's anchors from the anchor-table page its root names (SHARD-v2 §5.1 §2, R56)",
-             "head = head.with_anchors(anchors.clone());", ("head = head.with_anchors(Default::default());",)),
+             "extension.open_anchors(head, &self.anchors.table)", ("Ok(head)",)),
             ("an install refuses an anchor-table page that anchors no unit, which no root names (SHARD-v2 §5.1 §2)",
              "if table.is_empty() {\n            return Err(corrupt(", ("if false {\n            return Err(corrupt(",)),
             ("a top page writes its anchor-table reference last and only where it names one, so a database never placed writes the bytes it wrote before (SHARD-v2 §5.1 §2, N = 1)",
@@ -23364,8 +23364,8 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, own, original, (replacement,))
         host = "a host head omits an absent placement and refuses an explicitly absent snapshot"
         for original, replacement in (
-            ("if !self.1.is_absent() {", "if true {"),
-            ("if placement.is_absent() && snapshots.section(PlacementSnapshot::NAME).is_some() {", "if false {"),
+            ("if self.is_absent() {\n            return Ok(Vec::new());", "if false {\n            return Ok(Vec::new());"),
+            ("if placement.is_absent() && sections.section(PlacementSnapshot::NAME).is_some() {", "if false {"),
         ):
             self.check_rejected_replacements(shell, host, original, (replacement,))
         generic = ("a register at its absent state writes no snapshot, a missing snapshot restores it absent, "

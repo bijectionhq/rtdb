@@ -53,7 +53,7 @@
         "rust/crates/shard/src/catalog_flush.rs"
       ],
       "require": {
-        "Home checkpoints retain the durable Control fold (R87 HC2)": "home_handle\\.append_exclusive\\(count,\\s+Some\\(chain\\),[\\s\\S]*?head\\.meta\\.shard_placement\\(\\)\\.clone\\(\\)\\.with_home_controls\\(\\&placement\\)[\\s\\S]*?let\\s+catalog\\s+=\\s+folded\\.catalog\\(\\)\\.with_head_image\\(meta\\.as_ref\\(\\)\\)\\?;"
+        "Home checkpoints retain the durable Control fold (R87 HC2)": "home_handle\\.append_exclusive\\(count,\\s+Some\\(chain\\),[\\s\\S]*?head\\.meta\\.shard_placement\\(\\)\\.clone\\(\\)\\.with_home_controls\\(\\&placement\\)[\\s\\S]*?let\\s+catalog\\s+=\\s+crate::PlacedHead::checkpoint_catalog\\(folded\\.catalog\\(\\),\\s*meta\\.as_ref\\(\\)\\)\\?;"
       }
     },
     {

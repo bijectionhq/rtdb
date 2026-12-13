@@ -865,24 +865,29 @@ impl RegisterSet<IndexHead> for HostRegisters {
     }
 
     fn snapshots(&self, index: &IndexHead) -> Result<Vec<Section>> {
-        let mut sections = vec![self.0.snapshot(index)?];
-        sections.extend(self.2.snapshot()?);
-        if !self.1.is_absent() {
-            let history_floor = index.retention.raised.map_or(0, |raised| raised.position);
-            sections.extend(self.1.snapshot_sections(history_floor)?);
-        }
+        let mut sections = self.base_snapshots(index)?;
+        sections.extend(self.1.checkpoint_sections(index.retention.raised.map_or(0, |raised| raised.position))?);
         Ok(sections)
     }
 
     fn restore(snapshots: &Entry, index: &IndexHead) -> Result<Self> {
+        Self::open(snapshots, index, ShardPlacement::open_checkpoint)
+    }
+}
+
+impl HostRegisters {
+    fn base_snapshots(&self, index: &IndexHead) -> Result<Vec<Section>> {
+        let mut sections = vec![self.0.snapshot(index)?];
+        sections.extend(self.2.snapshot()?);
+        Ok(sections)
+    }
+
+    fn open(
+        snapshots: &Entry, index: &IndexHead, placement: impl FnOnce(&Entry, u64) -> Result<ShardPlacement>,
+    ) -> Result<Self> {
         let (census,) = <(CensusHostRegister,) as RegisterSet<IndexHead>>::restore(snapshots, index)?;
         let reservations = ReservationRegister::restore(snapshots)?;
-        let placement = ShardPlacement::restore_sections(snapshots)?;
-        if placement.is_absent() && snapshots.section(PlacementSnapshot::NAME).is_some() {
-            return Err(Anomaly::from_code(rtdb_history::errors::ABSENT_SNAPSHOT,
-                format!("The register snapshot {} records the absent state", PlacementSnapshot::NAME)));
-        }
-        placement.require_hold_trail(index.retention.raised.map_or(0, |raised| raised.position))?;
+        let placement = placement(snapshots, index.retention.raised.map_or(0, |raised| raised.position))?;
         Ok(Self(census, placement, reservations))
     }
 }
@@ -891,6 +896,38 @@ impl RegisterSet<IndexHead> for HostRegisters {
 pub type DbHead = Head<HostRegisters>;
 
 impl Head<HostRegisters> {
+    /// The common register sections of a root at this head.
+    pub fn base_checkpoint_sections(&self) -> Result<Vec<Section>> {
+        let mut sections = self.index.snapshots()?;
+        sections.extend(self.rest.base_snapshots(&self.index)?);
+        Ok(sections)
+    }
+
+    /// Opens the common registers and lets the head codec restore its placement state.
+    pub fn open_checkpoint_with(
+        snapshots: &Entry, inventory: &SchemaInventory, frontier: Version,
+        placement: impl FnOnce(&Entry, u64) -> Result<ShardPlacement>,
+    ) -> Result<Self> {
+        Self::restore_with(snapshots, inventory, frontier, |snapshots, index| HostRegisters::open(snapshots, index, placement))
+    }
+
+    pub fn checkpoint_anchors(&self) -> Result<crate::catalog::AnchorTable> {
+        crate::catalog::AnchorTable::new(self.rest.1.unit_scopes().anchors().clone())
+    }
+
+    /// The authenticated birth root supplies the admission with the attempt-bearing rows it carries.
+    pub fn open_checkpoint_anchors(self, anchors: &crate::catalog::AnchorTable) -> Result<Self> {
+        if anchors.is_empty() {
+            return Ok(self);
+        }
+        if anchors.rows().values().any(|anchor| anchor.erasing.is_some_and(|freeze| freeze.attempt.is_some()))
+            && !AnchorAttempts::is_admitted(&self)
+        {
+            return Err(Anomaly::from_code(crate::errors::CORRUPT_PAGE, "Anchor attempts in a root require their schema admission"));
+        }
+        Ok(self.with_anchors(anchors.rows().clone()))
+    }
+
     /// Repeats the lazy families the birth root carries in the new log's genesis.
     pub fn inherited_birth_admission(&self) -> Result<Option<SchemaAdmitted>> {
         let mut families = Vec::new();
@@ -1220,15 +1257,23 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
     }
 
     pub(crate) fn restore_through(snapshots: &Entry, inventory: &SchemaInventory, owner_frontier: Version) -> Result<Self> {
+        Self::restore_with(snapshots, inventory, owner_frontier, R::restore)
+    }
+
+    fn restore_with(
+        snapshots: &Entry, inventory: &SchemaInventory, owner_frontier: Version,
+        restore: impl FnOnce(&Entry, &IndexHead) -> Result<R>,
+    ) -> Result<Self> {
         Self::validate_claims()?;
         let rest_families = R::snapshot_families()?;
+        ReservationRegister::refuse_retired_snapshot(snapshots)?;
         for section in snapshots.sections() {
             if !IndexHead::SNAPSHOTS.contains(&section.family()) && !rest_families.contains(section.family()) {
                 return Err(invalid(format!("Unclaimed register snapshot {}", section.family())));
             }
         }
         let index = Arc::new(IndexHead::restore_snapshots(snapshots, inventory, owner_frontier)?);
-        let rest = R::restore(snapshots, &index)?;
+        let rest = restore(snapshots, &index)?;
         Ok(Self { index, rest })
     }
 

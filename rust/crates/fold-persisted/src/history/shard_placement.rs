@@ -1527,7 +1527,25 @@ impl ShardPlacement {
 }
 
 impl ShardPlacement {
-    pub(super) fn snapshot_sections(&self, history_floor: u64) -> Result<Vec<Section>> {
+    /// The checkpoint sections are absent until the placement register holds state.
+    pub fn checkpoint_sections(&self, history_floor: u64) -> Result<Vec<Section>> {
+        if self.is_absent() {
+            return Ok(Vec::new());
+        }
+        self.snapshot_sections(history_floor)
+    }
+
+    pub fn open_checkpoint(sections: &Entry, history_floor: u64) -> Result<Self> {
+        let placement = Self::restore_sections(sections)?;
+        if placement.is_absent() && sections.section(PlacementSnapshot::NAME).is_some() {
+            return Err(Anomaly::from_code(rtdb_history::errors::ABSENT_SNAPSHOT,
+                format!("The register snapshot {} records the absent state", PlacementSnapshot::NAME)));
+        }
+        placement.require_hold_trail(history_floor)?;
+        Ok(placement)
+    }
+
+    fn snapshot_sections(&self, history_floor: u64) -> Result<Vec<Section>> {
         self.require_hold_trail(history_floor)?;
         self.trim_hold_trail(history_floor, history_floor).encode_sections()
     }
@@ -1540,7 +1558,7 @@ impl ShardPlacement {
         Ok(sections)
     }
 
-    pub(super) fn restore_sections(sections: &Entry) -> Result<Self> {
+    fn restore_sections(sections: &Entry) -> Result<Self> {
         if let Some(placement) = sections.section(PlacementSnapshot::NAME) {
             let trail = sections.section(PlacementTrailSnapshot::NAME);
             if placement.bytes().len().saturating_add(trail.map_or(0, |section| section.bytes().len()))

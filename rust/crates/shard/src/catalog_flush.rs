@@ -266,7 +266,7 @@ impl CatalogFlush {
             let head = head.make_event_resident(&event).await?;
             head.step(folded_at.max(writer.applied_through()), &event)?
         };
-        let catalog = head.catalog().with_head_image(head.meta.as_ref())?.with_frontier(frontier, through);
+        let catalog = crate::PlacedHead::checkpoint_catalog(head.catalog(), head.meta.as_ref())?.with_frontier(frontier, through);
         // As home's flush: a root whose image leaves a table's last write unflushed, or flushed past the root's frontier,
         // is not published, since the union of exact reads across shard roots assumes every root's image complete.
         if !catalog.image_complete(frontier) {
@@ -346,7 +346,7 @@ impl CatalogFlush {
             // As a shard's flush: the root of roots lists home among the roots the union of exact reads across shards
             // takes complete against their frontiers, so home's image is judged against its clamped frontier before the
             // root is written. The group's versions are holes, and nothing of it is appended, if it is not.
-            let catalog = folded.catalog().with_head_image(meta.as_ref())?;
+            let catalog = crate::PlacedHead::checkpoint_catalog(folded.catalog(), meta.as_ref())?;
             let catalog = if frontier < beacon { catalog.with_frontier(frontier, through) } else { catalog };
             if !catalog.image_complete(frontier) {
                 return Err(Anomaly::from_code(crate::errors::SHARD_IMAGE_INCOMPLETE, "Home's image is incomplete at its root's frontier"));

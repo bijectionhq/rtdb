@@ -1,21 +1,37 @@
 //! The section schemas, snapshot fold and root obligations installed for a database.
 
 use rtdb_history::{Entry, admission::SchemaInventory};
-use rtdb_value::{coord::Version, error::Result, object::ObjectRef};
+use rtdb_value::{coord::Version, error::Result, object::ObjectRef, schema::Schema};
 
-use crate::{catalog::roots::base_inventory, history::DbHead};
+use crate::{catalog::{AnchorTable, placed, roots::base_inventory}, history::{AnchorAttempts, DbHead}};
 
 pub trait HeadExtension: Send + Sync {
     fn register_schemas(&self, inventory: &mut SchemaInventory) -> Result<()>;
 
     fn open(&self, snapshots: &Entry, inventory: &SchemaInventory, frontier: Version) -> Result<DbHead> {
-        DbHead::restore_through(snapshots, inventory, frontier)
+        if let Some(section) = snapshots.sections().iter().find(|section| placed([(section.family(), section.schema())])) {
+            return Err(rtdb_value::schema::behind_schema(section.family(), section.schema()));
+        }
+        DbHead::open_checkpoint_with(snapshots, inventory, frontier, |_, _| Ok(Default::default()))
     }
 
     fn checkpoint(&self, head: &DbHead, inventory: &SchemaInventory) -> Result<Entry> {
-        head.index().admitted().require_readable_by(inventory)?;
-        head.snapshots()
+        head.admitted_schemas().require_readable_by(inventory)?;
+        Entry::new(head.base_checkpoint_sections()?)
     }
+
+    fn checkpoint_anchors(&self, _head: &DbHead) -> Result<AnchorTable> {
+        Ok(AnchorTable::default())
+    }
+
+    fn open_anchors(&self, head: DbHead, anchors: &AnchorTable) -> Result<DbHead> {
+        if !anchors.is_empty() {
+            return Err(rtdb_value::schema::behind_schema(AnchorAttempts::NAME, AnchorAttempts::ID));
+        }
+        Ok(head)
+    }
+
+    fn merge_finished(&self, _head: &DbHead, _place: Version) -> bool { false }
 
     fn referenced_roots(&self, _head: &DbHead) -> Result<Vec<ObjectRef>> {
         Ok(Vec::new())
@@ -43,7 +59,7 @@ impl HeadExtension for BaseHead {
 mod tests {
     use super::*;
     use rtdb_history::admission::{AdmittedSchemas, SchemaAdmitted};
-    use rtdb_value::{error::{Kind, UnsupportedKind}, schema::Schema};
+    use rtdb_value::error::{Kind, UnsupportedKind};
     use crate::history::PlacementSnapshot;
 
     #[test]

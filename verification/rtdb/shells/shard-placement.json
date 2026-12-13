@@ -42,7 +42,6 @@
         "rust/crates/fold-persisted/src/history.rs"
       ],
       "require": {
-        "a host head omits an absent placement and refuses an explicitly absent snapshot": "if !self.1.is_absent\\(\\) \\{[\\s\\S]*?sections.extend\\(self.1.snapshot_sections\\(history_floor\\)\\?\\);[\\s\\S]*?if placement.is_absent\\(\\) && snapshots.section\\(PlacementSnapshot::NAME\\).is_some\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_history::errors::ABSENT_SNAPSHOT,",
         "a database head folds a SHARD-v1 record into its placement register only, leaving its cut": "pub\\s+fn\\s+fold_shard_record\\(&self,\\s+record:\\s+&ShardRecord,\\s+version:\\s+u64\\)\\s+->\\s+Result<Self>\\s+\\{\\s+let\\s+mut\\s+next\\s+=\\s+self\\.clone\\(\\);(?:\\s*//[^\\n]*)*\\s*let\\s+placement\\s+=\\s+if\\s+matches!\\(record,\\s+ShardRecord::Place\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\{\\s*self\\.rest\\.1\\.with_home_database\\(self\\.index\\.cut\\.basis\\.database_id\\(\\)\\)\\s*\\}\\s+else\\s+\\{\\s*self\\.rest\\.1\\.clone\\(\\)\\s*\\};\\s+next\\.rest\\.1\\s+=\\s+placement\\.fold_record\\(record,\\s+version\\)\\?;\\s+Ok\\(next\\)\\s+\\}"
       }
     },
@@ -52,6 +51,14 @@
       ],
       "require": {
         "ABSENT_SNAPSHOT is declared rtdb.history/absent-snapshot with kind Kind::Incorrect(IncorrectKind::Invalid)": "pub\\s+const\\s+ABSENT_SNAPSHOT:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.history/absent\\-snapshot\",\\s*Kind::Incorrect\\(IncorrectKind::Invalid\\),?\\s*\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+      ],
+      "require": {
+        "a host head omits an absent placement and refuses an explicitly absent snapshot": "pub fn checkpoint_sections\\([\\s\\S]*?if self\\.is_absent\\(\\) \\{\\s*return Ok\\(Vec::new\\(\\)\\);\\s*\\}\\s*self\\.snapshot_sections\\(history_floor\\)[\\s\\S]*?if placement\\.is_absent\\(\\) && sections\\.section\\(PlacementSnapshot::NAME\\)\\.is_some\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_history::errors::ABSENT_SNAPSHOT,"
       }
     }
   ]

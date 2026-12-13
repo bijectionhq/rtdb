@@ -34,6 +34,8 @@ mod due_inventory;
 mod claims;
 mod kept_owner;
 mod errors;
+mod head_extension;
+pub use head_extension::PlacedHead;
 mod lifecycle;
 pub use lifecycle::{home_holds_history, placed_fork_cut_lsn};
 pub use errors::{CERTIFICATE_REQUIRED, SHARD_STALE, SPAN_BUSY};

@@ -236,10 +236,14 @@ impl ReservationRegister {
         Ok(Some(Framed::encode(&snapshot)?.into_untyped()))
     }
 
-    pub(super) fn restore(snapshots: &Entry) -> Result<Self> {
+    pub(super) fn refuse_retired_snapshot(snapshots: &Entry) -> Result<()> {
         if let Some(retired) = snapshots.section("rtdb.fold.ShardPlacementSnapshot") {
             return Err(rtdb_value::schema::behind_schema(retired.family(), retired.schema()));
         }
+        Ok(())
+    }
+
+    pub(super) fn restore(snapshots: &Entry) -> Result<Self> {
         let Some(ReservationSnapshot(snapshot)) = snapshots.decode_section()? else {
             return Ok(Self::default());
         };

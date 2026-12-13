@@ -6028,3 +6028,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: the protected and positioned readers open an operation with the same signed controls and return the admitted opaque bytes across the base boundary.
 - maps-to: SHARD decision 16, R87 X.11 and XT-TIME, R79 §3.1.
 - mutation-controls: return synthesized extension bytes, skip the positioned check or admit an uninstalled record.
+
+## Head register H4 checkpoint codec
+
+- status: todo
+- files: rust/crates/shard/src/head_extension.rs, rust/crates/fold-persisted/src/catalog/pages/root.rs, rust/crates/fold-persisted/src/history/shard_placement.rs
+- obligation: installed placed checkpoints record and restore the same trail, anchor page and merge retirement projection at one cut, and never-placed checkpoint bytes are independent of whether the shard codec is installed.
+- maps-to: SHARD-v2 §5.1 §2, R60 P1 §3, HT, and seam decision 17 Q1/G6
+- mutation-controls: skip the anchor page, skip the trail floor at open, and allow the base codec to open the placed section

@@ -183,7 +183,8 @@ pub(crate) fn base_inventory() -> rtdb_history::admission::SchemaInventory {
     inventory
 }
 
-fn register_placed_schemas(inventory: &mut rtdb_history::admission::SchemaInventory) -> Result<()> {
+#[doc(hidden)]
+pub fn register_placed_schemas(inventory: &mut rtdb_history::admission::SchemaInventory) -> Result<()> {
     // R60 RE5(a): logged only by the owners of a placed database, so admitted with the placement map's, never by an open.
     inventory.add_lazy::<crate::history::PurgeLogged>()?;
     inventory.add_lazy::<crate::history::PurgeFrontiers>()?;

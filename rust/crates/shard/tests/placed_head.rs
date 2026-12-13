@@ -19,8 +19,17 @@ fn a_db_head_restores_the_installed_placement_and_refuses_it_in_the_base_fold() 
     assert_eq!(placed.shard_placement().owner(rtdb_value::cell::Cell::in_place(rtdb_value::id::Place::At([0x50, 0, 0, 0]), 9)).shard, ShardId(1));
     let beacon = placed.fold_frame(Cut::new([1; 16], 2), None, None, &Entry::default(), &Record::Beacon, &inventory).unwrap();
     assert_eq!(beacon.shard_placement(), placed.shard_placement());
-    let restored = DbHead::restore(&beacon.snapshots().unwrap(), &inventory).unwrap();
+    use rtdb_fold_persisted::{BaseHead, HeadExtension, history::PlacementSnapshot};
+    use rtdb_value::{error::{Kind, UnsupportedKind}, schema::Schema};
+
+    let placed_codec: &dyn HeadExtension = &rtdb_shard::PlacedHead;
+    let base_codec: &dyn HeadExtension = &BaseHead;
+    let snapshots = placed_codec.checkpoint(&beacon, &inventory).unwrap();
+    assert!(snapshots.section(PlacementSnapshot::NAME).is_some());
+    let restored = placed_codec.open(&snapshots, &inventory, Version(2)).unwrap();
     assert_eq!(restored.rest(), beacon.rest());
+    let error = base_codec.open(&snapshots, &base_codec.inventory().unwrap(), Version(2)).unwrap_err();
+    assert!(error.is(&Kind::Unsupported(UnsupportedKind::BehindSchema)));
     let stale = ShardRecord::Place { places: vec![], shard: ShardId(1), epoch: 0, seat: None };
     assert_eq!(beacon.fold_shard_record(&stale, 3).unwrap_err().code.name,
         PLACEMENT_INVALID);

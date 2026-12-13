@@ -109,7 +109,7 @@
         "rust/crates/shard/src/catalog_flush.rs"
       ],
       "require": {
-        "an owner's root records its head, the pins collection retires its roots against (R76)": "let\\s+catalog\\s*=\\s*head\\.catalog\\(\\)\\.with_head_image\\(head\\.meta\\.as_ref\\(\\)\\)\\?\\.with_frontier\\(frontier,\\s*through\\);"
+        "an owner's root records its head, the pins collection retires its roots against (R76)": "let\\s+catalog\\s*=\\s*crate::PlacedHead::checkpoint_catalog\\(head\\.catalog\\(\\),\\s*head\\.meta\\.as_ref\\(\\)\\)\\?\\.with_frontier\\(frontier,\\s*through\\);"
       }
     },
     {

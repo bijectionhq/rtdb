@@ -5829,3 +5829,14 @@ Rust regressions are written and remain unrun under resume item 31.
 ## Record-family opaque frame agreement
 
 - Run `cargo test --locked -p rtdb-shard --lib write::agreement`, `cargo test --locked -p rtdb-writer --lib pipeline::tests::differential`, and `cargo test --locked -p rtdb-log --lib an_uninstalled_record_refuses_after_the_seal_and_does_not_authorise_puncture`.
+
+## Head register H4 checkpoint
+
+- Run `cargo test --locked -p rtdb-shard --test placed_head a_db_head_restores_the_installed_placement_and_refuses_it_in_the_base_fold`, `cargo test --locked -p rtdb-shard --lib a_never_placed_database_with_reservations_stays_base`, `cargo test --locked -p rtdb-fold-persisted --lib a_never_placed_dedicated_turn_checkpoint_reopens_and_refuses_the_retired_format`, and the head, trail and anchor shell mutants in `verification/rtdb/shell_gate.py`.
+- Hosted flush and retained open through the installed codec remain unrun under rule 17.
+
+## head-reg judgement
+
+- Decision 17 Q1 names the pre-P11 reservation family, while landed P11 retires that family and refuses it on reopen.
+  Keep P11's current `rtdb.fold.DedicatedTurnSnapshot` identity and bytes, and reject the retired shared family on both runtime paths.
+  The placed codec owns the already separate placed snapshot and trail families.
