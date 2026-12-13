@@ -417,15 +417,12 @@ async fn a_batch_crossing_two_bounds_across_owners_names_the_earliest_crossing_a
     assert!(!written_at(&two, &far, b"a2").await);
 }
 
-/// Stages `part` as the part `name` at its owner `writer`, addressed by the cell of the row `row` at `place`, admitted under `CLEARED`
-/// (SHARD-v2 R64: a stage commits its admitted token with the part, and the owner's grant accepts only a token some held part carries).
-async fn stage_cleared(
+async fn stage_part(
     writer: &mut ShardWriter, ground: &rtdb_writer::publication::StagingGround, id: &rtdb_tx::publication::PublicationId,
     place: &[u8], row: &[u8], name: u8, part: rtdb_tx::publication::Part,
 ) {
     use rtdb_tx::publication::{PartCell, PartKey};
     let key = PartKey { cell: PartCell::at(super::staged::cell_of(writer, place, row)), name: vec![name] };
-    let part = part.with_reader_scope_token(Some(CLEARED));
     let root = writer.head().meta.staging_root().clone();
     let (_, edit) = ground.directory().stage(&root, id, key, None, part, ground.limit, None).await.unwrap();
     ground.pages.finish().await.unwrap();
@@ -436,8 +433,7 @@ async fn stage_cleared(
 /// the one ordered cut over every target, as the plain Xact is. The declaration, the primary arm's put and the denial arm's put are
 /// staged at home, and the primary arm's put of the full group `a` at shard 2. The publication commits as one `Xact`, the denial arm is
 /// chosen, the receipt records exactly the failed target, only the denial arm settles (at home) and neither primary effect does, both
-/// staging roots are released at the one grant, and a retry of the same publication reads the shared denial receipt. Written unrun;
-/// fixtures are guesses (the staged helpers are `staged.rs`'s, and a part's token is `CLEARED`).
+/// staging roots are released at the one grant, and a retry of the same publication reads the shared denial receipt.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_staged_publish_fit_across_owners_is_judged_at_one_cut_and_only_the_chosen_arm_settles() {
     use rtdb_fold_persisted::history::StagingRoot;
@@ -458,9 +454,9 @@ async fn a_staged_publish_fit_across_owners_is_judged_at_one_cut_and_only_the_ch
     let at_home = Part::fragment(
         Vec::new(), vec![put_group(&near, b"b1", "b", None)], Some(condition), vec![put_group(&near, b"c1", "c", None)],
     ).unwrap();
-    stage_cleared(&mut home, &ground, &id, &near, b"b1", 1, at_home).await;
+    stage_part(&mut home, &ground, &id, &near, b"b1", 1, at_home).await;
     let at_two = Part::fragment(Vec::new(), vec![put_group(&far, b"a2", "a", None)], None, Vec::new()).unwrap();
-    stage_cleared(&mut two, &ground, &id, &far, b"a2", 2, at_two).await;
+    stage_part(&mut two, &ground, &id, &far, b"a2", 2, at_two).await;
 
     let held = super::staged::holdings(&ground, &id, &[(ShardId::HOME, &home), (ShardId(2), &two)]).await;
     let manifest = manifest_across(&held).unwrap().expect("both owners hold parts");
