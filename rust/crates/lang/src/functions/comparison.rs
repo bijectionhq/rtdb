@@ -289,7 +289,7 @@ pub fn defs() -> Vec<FunctionDef> {
             names: Nameable::named("compare"),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::fixed([TypePattern::Any, TypePattern::Any]),
-                result: ResultRule::Derived(|args| Ok(comparison_result(args)?.maybe())),
+                result: ResultRule::Derived(|args| ResultRule::FixedNullable(comparison_result(args)?).derive(args)),
                 kernel: Kernel::Elementwise(eval_compare),
                 volatility: Volatility::Immutable,
             }]),

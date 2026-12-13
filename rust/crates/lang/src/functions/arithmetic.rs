@@ -573,7 +573,11 @@ pub fn defs() -> Vec<FunctionDef> {
             names: Nameable::named("_meta_double"),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::fixed([TypePattern::Any]),
-                result: f64_rule(),
+                result: ResultRule::Derived(|args| Ok(match &args[0] {
+                    LogicalType::Nothing => LogicalType::Nothing,
+                    LogicalType::Scalar(scalar) if crate::types::is_numeric_scalar(scalar) => LogicalType::Scalar(ScalarType::F64),
+                    _ => LogicalType::Null,
+                })),
                 kernel: Kernel::Elementwise(|args, _| {
                     let [a] = args else { return Err(type_mismatch("_meta_double expects 1 argument")); };
                     if matches!(a, Value::Null | Value::Undefined) { return Ok(Value::Null); }
