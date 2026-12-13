@@ -1621,7 +1621,10 @@ impl ShardWriter {
         if digests.is_empty() {
             return Ok(());
         }
-        self.pipeline.fold_control(|meta| Ok(meta.close_units(digests, at.0)))
+        self.pipeline.fold_control(|meta| {
+            let base = meta.close_units_base(digests);
+            Ok(meta.placed_decide().close_units(base, digests, at))
+        })
     }
 
     /// Notes the rows `record`, a transaction this owner is about to fold at `at`, ends by a scoped erase's closure of its units

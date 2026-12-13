@@ -1095,11 +1095,9 @@ impl Head<HostRegisters> {
         self.rest.1.restored_fold(marker, cap);
     }
 
-    /// Closes the units `digests` in the erased-units ledger of the placement map at the version `version` of the erase's
-    /// global record (SHARD-v2 A13). The head's cut and every other register stay.
-    pub fn close_units(&self, digests: &[[u8; 32]], version: u64) -> Self {
+    /// Removes contributions of closed units from the base clearance register.
+    pub fn close_units_base(&self, digests: &[[u8; 32]]) -> Self {
         let mut next = self.clone();
-        next.rest.1 = self.rest.1.close_units(digests, version);
         for unit in digests {
             next.total_clearance_mut().close_unit(unit).expect("a closure removes an existing clearance contribution");
         }

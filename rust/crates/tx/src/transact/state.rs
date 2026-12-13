@@ -595,7 +595,10 @@ impl TransactState {
         let digests = crate::erased_units::closed_by(tx.effects());
         if digests.is_empty() { return Ok(false); }
         let digests: Vec<[u8; 32]> = digests.into_iter().map(|digest| digest.0).collect();
-        self.head = self.head.clone().with_meta(Arc::new(self.head.meta.close_units(&digests, version)));
+        let meta = &self.head.meta;
+        let base = meta.close_units_base(&digests);
+        let next = meta.placed_decide().close_units(base, &digests, Version(version));
+        self.head = self.head.clone().with_meta(Arc::new(next));
         Ok(true)
     }
 

@@ -97,7 +97,7 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "a participant folds a scoped erase's closure at the Xact's version, with its writes (SHARD-v2 §5.1 K6, X11)": "Effect::Closure\\s*\\{\\s*units\\s*\\}\\s*=>\\s*meta\\s*=\\s*meta\\.close_units\\(units,\\s*cut\\.basis\\.position\\(\\)\\),"
+        "a participant folds a scoped erase's closure at the Xact's version, with its writes (SHARD-v2 §5.1 K6, X11)": "Effect::Closure\\s*\\{\\s*units\\s*\\}\\s*=>\\s*\\{\\s*let base = meta\\.close_units_base\\(units\\);\\s*meta = meta\\.placed_decide\\(\\)\\.close_units\\(base, units, cut\\.basis\\.version\\(\\)\\);\\s*\\}"
       }
     },
     {

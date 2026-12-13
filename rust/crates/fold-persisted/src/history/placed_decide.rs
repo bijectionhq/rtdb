@@ -4,9 +4,9 @@ use std::collections::BTreeSet;
 
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_typed::erase::binding::{BindingPoint, BoundUnit};
-use rtdb_value::{cell::Cell, error::Result, id::Place, unit_digest::UnitAnchorKey};
+use rtdb_value::{cell::Cell, coord::Version, error::Result, id::Place, unit_digest::UnitAnchorKey};
 
-use super::ShardPlacement;
+use super::{DbHead, ShardPlacement};
 
 pub trait PlacedDecide: Send + Sync {
     fn owner_shard(&self, cell: Cell) -> ShardId;
@@ -23,6 +23,8 @@ pub trait PlacedDecide: Send + Sync {
     fn binding_at(&self, point: &BindingPoint, carrier: Place) -> Option<BoundUnit>;
     fn block_holder(&self, owner: ShardId) -> ShardId;
     fn folding_owner(&self, owner: ShardId) -> bool;
+
+    fn close_units(&self, head: DbHead, digests: &[[u8; 32]], at: Version) -> DbHead;
 }
 
 impl PlacedDecide for ShardPlacement {
@@ -65,6 +67,10 @@ impl PlacedDecide for ShardPlacement {
     fn folding_owner(&self, owner: ShardId) -> bool {
         merging_giver(self, owner) || (self.epoch(owner).is_none()
             && self.merged_streams().any(|(_, merge)| merge.shard() == owner && merge.ended().is_some()))
+    }
+
+    fn close_units(&self, head: DbHead, digests: &[[u8; 32]], at: Version) -> DbHead {
+        head.with_shard_placement(self.close_units(digests, at.0))
     }
 }
 

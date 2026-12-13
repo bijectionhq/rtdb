@@ -1655,7 +1655,9 @@ async fn k9_the_fold_set_at_the_append_closes_a_unit_by_a_copy_or_by_the_committ
     let meta = Arc::clone(&writers[1].head().meta);
     let open = AppendFolds::new(rtdb_fold_core::erasure::LineageErasures::none(), Arc::clone(&meta));
     assert_eq!(open.closed_in_entry(&entry).unwrap(), None, "nothing closes the unit");
-    let copied = AppendFolds::new(rtdb_fold_core::erasure::LineageErasures::none(), Arc::new(meta.close_units(&[digest], at + 1)));
+    let base = meta.close_units_base(&[digest]);
+    let closed = meta.placed_decide().close_units(base, &[digest], Version(at + 1));
+    let copied = AppendFolds::new(rtdb_fold_core::erasure::LineageErasures::none(), Arc::new(closed));
     assert_eq!(copied.closed_in_entry(&entry).unwrap(), Some(digest), "the copy folded since the decision closes it");
     let mut masks = rtdb_fold_core::erasure::LineageErasures::default();
     masks.close_units([digest], Timestamp(1));

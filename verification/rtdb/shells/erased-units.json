@@ -252,7 +252,7 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "a shard folds the units an erase global closes into its head's ledger at the record's version": "pub\\s+fn\\s+fold_erased_units\\(&mut\\s+self,\\s*tx:\\s*&super::ResolvedTransact,\\s*version:\\s*u64\\)\\s*->\\s*Result<bool>\\s*\\{\\s*let\\s+digests\\s*=\\s*crate::erased_units::closed_by\\(tx\\.effects\\(\\)\\);\\s*if\\s+digests\\.is_empty\\(\\)\\s*\\{\\s*return\\s+Ok\\(false\\);\\s*\\}\\s*let\\s+digests:\\s*Vec<\\[u8;\\s*32\\]>\\s*=\\s*digests\\.into_iter\\(\\)\\.map\\(\\|digest\\|\\s*digest\\.0\\)\\.collect\\(\\);[\\s\\S]*?close_units\\(&digests,\\s*version\\)"
+        "a shard folds the units an erase global closes into its head's ledger at the record's version": "pub\\s+fn\\s+fold_erased_units\\(&mut\\s+self,\\s*tx:\\s*&super::ResolvedTransact,\\s*version:\\s*u64\\)\\s*->\\s*Result<bool>\\s*\\{\\s*let\\s+digests\\s*=\\s*crate::erased_units::closed_by\\(tx\\.effects\\(\\)\\);\\s*if\\s+digests\\.is_empty\\(\\)\\s*\\{\\s*return\\s+Ok\\(false\\);\\s*\\}\\s*let\\s+digests:\\s*Vec<\\[u8;\\s*32\\]>\\s*=\\s*digests\\.into_iter\\(\\)\\.map\\(\\|digest\\|\\s*digest\\.0\\)\\.collect\\(\\);[\\s\\S]*?let base = meta\\.close_units_base\\(&digests\\);\\s*let next = meta\\.placed_decide\\(\\)\\.close_units\\(base, &digests, Version\\(version\\)\\);"
       }
     },
     {
@@ -269,7 +269,7 @@
       ],
       "require": {
         "a shard applies an erase global to its ledger before any later version, in the durable head and every staged decision's metadata": "closed_by\\(tx\\.effects\\(\\)\\)\\.into_iter\\(\\)\\.map\\(\\|digest\\|\\s*digest\\.0\\)\\.collect\\(\\);\\s*self\\.close_units\\(&closed,\\s*global\\.version\\)\\?;",
-        "a shard's ledger folds through the pipeline's control fold, which updates the durable head and the staged metadata": "self\\.pipeline\\.fold_control\\(\\|meta\\|\\s*Ok\\(meta\\.close_units\\(digests,\\s*at\\.0\\)\\)\\)"
+        "a shard's ledger folds through the pipeline's control fold, which updates the durable head and the staged metadata": "self\\.pipeline\\.fold_control\\(\\|meta\\| \\{\\s*let base = meta\\.close_units_base\\(digests\\);\\s*Ok\\(meta\\.placed_decide\\(\\)\\.close_units\\(base, digests, at\\)\\)\\s*\\}\\)"
       }
     },
     {
