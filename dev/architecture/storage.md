@@ -110,8 +110,9 @@ Collection copies the catalog and its reachable immutable objects before it ship
 Each copied unit retains its original sealed bytes.
 Hosted purge receipts include a Replica line once the regional key and deletion evidence settles.
 
-The regional recovery importer still owes evidence that each covered closure was shipped and its keyring names were published before the certified masking mark advanced.
-It must verify that ordering before it exposes the rebuilt prefix.
+The shipped checkpoint and fenced-segment manifests authenticate their own contents.
+The recovery bucket currently holds checkpoint roots, catalog dependencies and segment records at separate original object names.
+E2 must attest that a complete cut is readable within the operation's single certified prefix and that each covered closure and its keyring names were shipped before the certified masking mark advanced.
 
 ### Erasure across regions
 
@@ -129,6 +130,7 @@ A region loss is a Control-declared event; RTDB decides nothing about it.
 A cell rebuilt in the recovery region is a new RTDB cell: it gets fresh registers, a fresh deployment and identity, fresh pool signers and fresh grant roots, and its callers mint fresh roots of their own.
 It receives history, never keys (RG-673(2)): whatever Control restores into it arrives as history, which the new cell seals under its own keys.
 A regional rebuild requires a certified durable prefix in the recovery history bucket or another surviving source of history.
-The loss operation must bind the covered prefix, its reader and the rebuilt cell.
-Recovery stays unavailable until E2 can authenticate the certificate, check the exact coverage and import under the new authority.
+The loss operation must bind a fresh E2 certificate for the lost cell, the exact covered cut and prefix, the dedicated expiring reader, and the rebuilt cell.
+Control currently refuses regional recovery because the retained records do not supply that certificate or a read path that can open the source history through that reader alone.
+The existing declared-loss successor reads the lost database through the current Cell's Store and keeper ports.
 The lost cell's recovery key bucket and domain-key replica are not adopted by the new cell; they keep the lost cell's erasures exact (every purge and destruction reaches them) until the lost cell is retired.
