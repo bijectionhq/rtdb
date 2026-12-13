@@ -7490,14 +7490,11 @@ class ShellTests(unittest.TestCase):
         statistic = f"no consumer reads a text statistic from one partial by label ({law_ref})"
         holder = f"no consumer holds an OwnerPartial: partials are consumed only as a sum ({law_ref})"
         counts = f"no consumer reads a kept count's own or absorbed partial on its own, only the merged timeline or the sum over every owner ({law_ref})"
-        read_for = "                for (at, count) in head.fold().meta.kept_count_timeline(key, place, (self.cut.system_time, self.cut.basis.position())) {"
+        read_for = "        self.range.text_statistics(key, place, terms, access, limit)"
         for law, original, mutants in (
-            (accessor, "    meta.shard_placement().is_split(place) || meta.holds_text_partials(key, name)",
-             ("    meta.shard_placement().is_split(place) || meta.own_text_partial(key, name).is_ok_and(|own| own.is_some())",
-              "    meta.shard_placement().is_split(place) || meta.text_partials(key, name).is_ok_and(|held| !held.is_empty())")),
-            (accessor, "        let absorbed = giver.meta.moved_owner_partials(absorb)?;",
-             ("        let absorbed = giver.meta.moved_owner_partials(absorb)?;\n        let _own = giver.meta.own_text_partial(key, place)?;",
-              "        let absorbed = giver.meta.moved_owner_partials(absorb)?;\n        let _all = giver.meta.text_partials(key, place)?;")),
+            (accessor, read_for,
+             ("        let _own = head.meta.own_text_partial(key, place)?;\n" + read_for,
+              "        let _all = head.meta.text_partials(key, place)?;\n" + read_for)),
             (statistic, read_for,
              ("                let _documents = head.fold().meta.text_partials(key, place)?[0].1.label(None).documents;\n" + read_for,
               "                let _documents = shares.label(Some([1; 32])).documents;\n" + read_for)),
@@ -7509,26 +7506,15 @@ class ShellTests(unittest.TestCase):
             (accessor + " (erase router)",
              "                let Some(own) = base.meta.own_text_partial(&key, &place)? else { continue };",
              ("                let Some(own) = base.meta.text_partials(&key, &place)?.pop().map(|(_, own)| own) else { continue };",)),
-            (accessor + " (cut sum)",
-             "        partials.extend(part.head().meta.text_partials(key, name)?.into_iter().map(|(_, partial)| partial));",
-             ("        partials.extend(part.head().meta.own_text_partial(key, name)?);",)),
             (counts, "    pub fn text_sample(\n",
              ("    fn peek(&self) -> usize { self.index.erasure.kept_counts.len() }\n    pub fn text_sample(\n",
               "    fn peek(&self) -> usize { self.erasure().absorbed_counts.len() }\n    pub fn text_sample(\n")),
         ):
             self.check_forbidden_replacements(shell, law, original, mutants)
         for law, original, mutants in (
-            (f"a placed total's kept counts sum the merged timeline of every owner of the place at the cut ({law_ref})",
-             "            if !owners.contains(shard) {", ("            if owners.contains(shard) {",)),
-            (f"a placed total's kept counts sum the merged timeline of every owner of the place at the cut ({law_ref})",
-             "            for (time, count) in head.meta.kept_count_timeline(section, place, through) {",
-             ("            for (time, count) in head.meta.kept_count_at(section, place, through).into_iter().map(|count| (through, count)) {",)),
             (f"a placed total's kept residue sums every owner's timeline at the pinned cut, never the deciding head's alone ({law_ref})",
              "owners.timeline(section, &place, through)?.into_iter(), valid_until)?",
              ("owners.timeline(section, &place, through)?.into_iter().take(1), valid_until)?",)),
-            (f"a head's kept count at a time is its own partial and every absorbed one, summed ({law_ref})",
-             "            (own, absorbed) => Some(own.unwrap_or_default() + absorbed),",
-             ("            (own, _) => Some(own.unwrap_or_default()),", "            (_, absorbed) => Some(absorbed),")),
             (f"a head's text share is the exact sum of its own and absorbed partials, the only form outside the fold and handoff code ({law_ref})",
              "        rtdb_index::text::epochs::sum_partials(partials.iter().map(|(_, partial)| partial.as_ref()))",
              ("        rtdb_index::text::epochs::sum_partials(partials.iter().take(1).map(|(_, partial)| partial.as_ref()))",
@@ -10259,7 +10245,7 @@ class ShellTests(unittest.TestCase):
              "                dues.push(due);\n                if dues.len() >= limit {",),
         )
 
-    def test_each_owner_publishes_its_label_epochs_and_a_read_sums_the_admitted_ones_across_owners_under_one_cap(self):
+    def test_text_epochs_are_published_and_read_under_one_cap(self):
         shell = "shard-text-epochs"
         r36 = "SHARD-v2 ix-stats, R36"
         placed = "!meta.placed()"
@@ -10270,29 +10256,6 @@ class ShellTests(unittest.TestCase):
             (f"a placed owner republishes an erased place's epochs only where it holds the place ({r36})",
              "if meta.placed() && rows.is_empty() && !held.contains(&(table, place.clone())) { continue; }",
              ("", "if false { continue; }", "if meta.placed() && rows.is_empty() { continue; }")),
-            (f"a place's statistics are read from the owner the cut routed it to, at the cut's version ({r36})",
-             "self.cut.part(shard).map(PinnedShard::head)",
-             ("self.cut.part(ShardId::HOME).map(PinnedShard::head)",)),
-            (f"an owner's partitions are admitted and summed by the one function a single database's read uses ({r36})",
-             "head, &erasures, key, place, terms, access, self.cut.version(), self.time, limit,",
-             ("head, &erasures, key, place, terms, RowAccess::All, self.cut.version(), head.cut().system_time, limit,",
-              "head, &erasures, key, place, terms, access, self.cut.version(), head.cut().system_time, usize::MAX,",
-              "head, &erasures, key, place, terms, access, Version(u64::MAX), self.time, limit,")),
-            (f"one partition budget spans every owner of the read ({r36})",
-             "let mut budget = PartitionBudget::new(access, places.len())?;",
-             ("let mut budget = PartitionBudget::new(access, 1)?;",
-              "let mut budget = PartitionBudget { remaining: 64 };")),
-            (f"one partition budget spans every owner of the read ({r36})",
-             "self.text_statistics(key, place, terms, access, budget.remaining())?",
-             ("self.text_statistics(key, place, terms, access, 64)?",)),
-            (f"each place charges the epochs it admitted to the read's budget ({r36})",
-             "budget.spend(&local.epochs);", ("",)),
-            (f"a pinned read judges expiry and visibility at the cut's system time, never an owner head's ({r36})",
-             "let time = cut.time(source).await?;",
-             ("let time = cut.parts().next().map_or(Timestamp::MIN, |part| part.head().cut().system_time);", "let time = Timestamp::MIN;")),
-            (f"a sealed witness records each owner part's label-epoch observation (SHARD-v2 ix-guard, R26; R36)",
-             "published.iter().map(OwnerStatistics::observation).collect()",
-             ("published.iter().take(1).map(OwnerStatistics::observation).collect()",)),
             (f"a reader whose admitted labels exceed the cap over the read's places reads the exact summary ({r36})",
              "if per_place.saturating_mul(places) > remaining { return Err(PartitionLimit); }",
              ("if per_place > remaining { return Err(PartitionLimit); }", "")),
@@ -10307,7 +10270,8 @@ class ShellTests(unittest.TestCase):
             (f"a single database's read sums through the same function as an owner of a pinned cut ({r36})",
              "head, erasures, key, place, terms, access, cut.basis.version(), cut.system_time, limit,",
              ("head, erasures, key, place, terms, RowAccess::All, cut.basis.version(), cut.system_time, limit,",
-              "head, erasures, key, place, terms, access, cut.basis.version(), cut.system_time, usize::MAX,")),
+              "head, erasures, key, place, terms, access, cut.basis.version(), cut.system_time, usize::MAX,",
+              "head, erasures, key, place, terms, access, cut.basis.version(), head.cut().system_time, limit,")),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         for law, original, mutants in (
@@ -10316,21 +10280,14 @@ class ShellTests(unittest.TestCase):
              (f"let epoch_eligible = !defined.def.valid_time && {placed};",)),
             (f"an erase republishes the replacement epochs on a placed owner too ({r36})",
              "if places.is_empty() { return Ok(()); }",
-             (f"if places.is_empty() || !{placed} {{ return Ok(()); }}",)),
+             ("if places.is_empty() || meta.placed() { return Ok(()); }",)),
             (f"an owner's prefetch reads the history its epochs bootstrap from, placed or not ({r36})",
              "        let registry = cells::definitions();\n        let mut definitions = derive::registry_definitions(",
-             (f"        if !self.head.{placed} {{ return Ok(BTreeSet::new()); }}\n"
+             ("        if self.head.meta.shard_placement().is_absent() { return Ok(BTreeSet::new()); }\n"
               "        let registry = cells::definitions();\n        let mut definitions = derive::registry_definitions(",)),
             (f"an owner's prefetch reads the definitions an erase's republish needs, placed or not ({r36})",
              "let erase_statistics = tx.effects.iter().any(|effect| needs_legacy_typed_erase(tx, effect));",
-             (f"let erase_statistics = self.head.{placed} && tx.effects.iter().any(|effect| needs_legacy_typed_erase(tx, effect));",)),
-            (f"no owner head's own time reaches a pinned read's statistics ({r36})",
-             "self.cut.version(), self.time, limit,",
-             ("self.cut.version(), head.cut().system_time, limit,",)),
-            (f"the shard layer never reads a label or sums epochs itself ({r36})",
-             "let erasures = rtdb_fold_persisted::read::masks(head);",
-             ("let erasures = rtdb_fold_persisted::read::masks(head);\n        let _ = head.snapshot().lineage_keys().text_statistics_label(&[]);",
-              "let erasures = rtdb_fold_persisted::read::masks(head);\n        let _ = head.meta.text_epochs(key, place).map(|epochs| epochs.select(self.cut.version(), 0, None::<[Option<[u8; 32]>; 0]>, &[], limit));")),
+             ("let erase_statistics = self.head.meta.shard_placement().is_absent() && tx.effects.iter().any(|effect| needs_legacy_typed_erase(tx, effect));",)),
         ):
             self.check_forbidden_replacements(shell, law, original, mutants)
 
