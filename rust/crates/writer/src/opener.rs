@@ -231,8 +231,12 @@ impl DatabaseOpener {
         Self { ports, ..self.clone() }
     }
 
+    pub fn head_codec(&self) -> &'static dyn rtdb_fold_persisted::HeadExtension {
+        self.ports.head_extension.unwrap_or(&rtdb_fold_persisted::BaseHead)
+    }
+
     pub fn read_schemas(&self) -> Result<rtdb_history::admission::SchemaInventory> {
-        self.ports.head_extension.unwrap_or(&rtdb_fold_persisted::BaseHead).inventory()
+        self.head_codec().inventory()
     }
 
     pub fn incidents(&self) -> &Arc<dyn rtdb_observe::IncidentSink> {

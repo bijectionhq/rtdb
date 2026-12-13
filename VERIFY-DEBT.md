@@ -6019,3 +6019,13 @@ Rust regressions are written and remain unrun under resume item 31.
 
 - Run `cargo test --locked -p rtdb-shard --lib an_inherited_placed_fork_uses_the_base_pipeline_until_its_own_first_split` and the matching loss-successor unsized fixture.
 - Run the hosted seated fork-image, certified fork and stage-2 re-open regressions in the qualification phase.
+
+
+## Head register H10 collection and erasure inventory
+
+- Run `cargo test --locked -p rtdb-shard --lib collection_keeps_returned_owner_epochs_and_requires_each_listed_epoch`, `cargo test --locked -p rtdb-erasure --lib collection`, and the collection epoch and erase member static mutants.
+
+## Head register remaining switch
+
+- The installed checkpoint codec, restore and erasure hooks, staging closure projection, and SegmentEntry move are on main.
+- Move the concrete ShardPlacement and MarkFoldState ownership and placement protobufs into shard after converting the remaining concrete projections, and remove direct mixed-layout catalog utilities from production paths.

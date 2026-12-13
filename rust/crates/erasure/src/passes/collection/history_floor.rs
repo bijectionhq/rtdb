@@ -34,9 +34,9 @@ impl ByReachability {
         let Some(ColdRoot::Root(root)) = durable_roots::newest_cold(store, db).await? else { return Ok(false) };
         let reader = Reclamation::over(storage, KeeperTime::new(log));
         let catalog = reader.collection_catalog(db, &root).await?;
-        let Some(meta) = catalog.head_image()? else { return Ok(false) };
+        let Some(meta) = storage.open_head(&catalog)? else { return Ok(false) };
         let Some(raised) = meta.raised_floor() else { return Ok(false) };
-        if !catalog.shard_roots().is_empty() || meta.shard_placement().shards().next().is_some() {
+        if !catalog.shard_roots().is_empty() || meta.placed() {
             return Ok(false);
         }
         let at = raised.position.min(history.in_force.position);
@@ -71,9 +71,9 @@ impl Reclamation<'_> {
             _ => None,
         }) else { return Ok(false) };
         let catalog = self.collection_catalog(db, newest).await?;
-        let Some(meta) = catalog.head_image()? else { return Ok(false) };
+        let Some(meta) = self.storage.open_head(&catalog)? else { return Ok(false) };
         let Some(raised) = meta.raised_floor() else { return Ok(false) };
-        let required = if meta.shard_placement().shards().next().is_none() && catalog.shard_roots().is_empty() {
+        let required = if !meta.placed() && catalog.shard_roots().is_empty() {
             raised.position.min(history.in_force.position)
         } else if history.in_force.time_micros == Some(raised.time.0) {
             history.in_force.position
@@ -115,9 +115,10 @@ impl Reclamation<'_> {
             }
         }
         let mut candidate = Version(required);
-        // The placement epochs retain every named shard, including a shard that gave all its places away.
-        for shard in meta.shard_placement().shards().chain(catalog.shard_roots().iter().map(|root| root.shard)) {
-            let Some(epoch) = meta.shard_placement().epoch(shard) else { return Ok(true) };
+        let Some(epochs) = self.storage.head_codec().collection_epochs(&meta, catalog.shard_roots()) else {
+            return Ok(true);
+        };
+        for (shard, epoch) in epochs {
             let Some(evidence) = shards.iter().find(|proof| proof.shard == shard && proof.placement_epoch == epoch) else {
                 return Ok(true);
             };

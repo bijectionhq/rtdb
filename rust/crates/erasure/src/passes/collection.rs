@@ -1049,9 +1049,9 @@ impl Reclamation<'_> {
         Ok((deleted.len(), left))
     }
 
-    /// Whether `db` is a database of shards: its newest root is a root of roots that lists a shard root, or its placement
-    /// names a shard other than home, as it keeps doing once the shard merged back (SHARD-v2 §2). A database of one shard
-    /// is not, and its records are settled as they always were. An ended database is judged by its final record alone.
+    /// Whether the newest root lists a shard root or admits the placed runtime.
+    /// The admission remains after merging back to Home (SHARD-v2 §2).
+    /// An ended database is judged by its final record alone.
     async fn is_sharded(&self, db: Uuid) -> Result<bool> {
         let store = self.storage.store().as_ref();
         if CollectionRecords::new(store).has_final_retirement(db).await? {
@@ -1059,9 +1059,7 @@ impl Reclamation<'_> {
         }
         let Some(root) = rtdb_fold_persisted::durable_roots::newest_root(store, db).await? else { return Ok(false) };
         let catalog = self.collection_catalog(db, &root).await?;
-        let placed = catalog.head_image()?.is_some_and(|meta| {
-            meta.shard_placement().shards().any(|shard| shard != rtdb_format::log_record::shard::ShardId::HOME)
-        });
+        let placed = self.storage.open_head(&catalog)?.is_some_and(|meta| meta.placed());
         Ok(!catalog.shard_roots().is_empty() || placed)
     }
 

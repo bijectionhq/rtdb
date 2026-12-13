@@ -381,12 +381,11 @@ impl<'a> ErasePlan<'a> {
     /// for log coverage. A shard whose root home does not list yet has flushed no file to erase.
     /// `seen` holds the shard databases an earlier member already named: one is a member once.
     async fn shard_members(&self, home: &Member, seen: &BTreeSet<Uuid>) -> Result<Vec<Member>> {
-        let Some(head) = home.catalog.head_image()? else { return Ok(Vec::new()) };
+        let Some(head) = self.storage.open_head(&home.catalog)? else { return Ok(Vec::new()) };
         let store = self.storage.store();
         let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
         let mut members: Vec<Member> = Vec::new();
-        for (shard, stream) in head.shard_placement().own_streams() {
-            let database = stream.database();
+        for (shard, database) in self.storage.head_codec().erasure_streams(&head) {
             let Some(listed) = home.catalog.shard_roots().iter().find(|listed| listed.shard == shard) else { continue };
             if seen.contains(&database) || members.iter().any(|member| member.database == database) { continue; }
             // The shard's catalog is published under home's keys and read through home's successors, as home's flush

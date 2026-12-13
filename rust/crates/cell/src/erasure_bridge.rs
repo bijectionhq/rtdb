@@ -107,6 +107,7 @@ impl DomainCollection {
             self.objects.clone(),
         ).with_masking_marks(opener.masking_marks().cloned()).with_retirement_windows(self.retirement_windows)
             .with_frame_facts(opener.frame_facts())
+            .with_head_codec(opener.head_codec())
             .with_settlement_inputs(Arc::new(crate::due_runner::scope_ground::ScopeSettlement::over(opener.clone())))
     }
 

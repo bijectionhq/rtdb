@@ -534,14 +534,13 @@ pub(super) async fn raise_if_suspended_segment_late(
 /// The databases of the family window whose purge counts only once a durable root of theirs records it (R60 RE5(a)): every
 /// database of shards among the issuer and its members, and every owner stream's database. Empty for a window of no placed
 /// database, as at N = 1.
-fn placed_owner_databases(members: &[plan::Member], owners: &rtdb_fold_persisted::history::OwnerDatabases) -> Result<BTreeSet<[u8; 16]>> {
+fn placed_owner_databases(
+    storage: &ErasureStorage, members: &[plan::Member], owners: &rtdb_fold_persisted::history::OwnerDatabases,
+) -> Result<BTreeSet<[u8; 16]>> {
     let mut placed: BTreeSet<[u8; 16]> = owners.current.iter().map(|database| *database.as_bytes()).collect();
     for member in members {
-        let Some(meta) = member.catalog.head_image()? else { continue };
-        let placement = meta.shard_placement();
-        if placement.own_streams().next().is_some()
-            || placement.shards().any(|shard| shard != rtdb_format::log_record::shard::ShardId::HOME)
-        {
+        let Some(meta) = storage.open_head(&member.catalog)? else { continue };
+        if meta.placed() {
             placed.insert(*member.database.as_bytes());
         }
     }
@@ -637,7 +636,7 @@ impl Collector {
         let writer_epoch = rtdb_unit_store::reclaim_ledger::CollectionRecords::new(self.storage.store().as_ref()).registered_epoch(issuer).await?;
         let members = plan.members(issuer).await?;
         let resolved = match members.iter().find(|member| member.database == issuer) {
-            Some(own) => own.catalog.head_image()?.map(|meta| (own, meta)),
+            Some(own) => self.storage.open_head(&own.catalog)?.map(|meta| (own, meta)),
             None => None,
         };
         let Some((own, own_meta)) = resolved else {
@@ -655,21 +654,22 @@ impl Collector {
         let mut behind: Vec<(u64, Timestamp)> = Vec::new();
         let mut retired_pending: Vec<(u64, Timestamp)> = Vec::new();
         let mut staged_pending: Vec<(u64, Timestamp)> = Vec::new();
-        let placed: BTreeSet<Uuid> = own_meta.shard_placement().owner_databases().current;
         // SHARD-v2 R53: the family window settles over the complete owner inventory, read from each member's newest durable
         // root: every retired owner database of the issuer or of any member, not yet collected, may still hold an erased unit's
         // versions in its log, so the purge waits for its settled disposal. Nothing is woken, and no resolution record is read.
-        let mut owners = own_meta.shard_placement().owner_databases();
+        let codec = self.storage.head_codec();
+        let mut owners = codec.erasure_owners(&own_meta);
+        let placed = owners.current.clone();
         for member in members.iter().filter(|member| member.database != issuer) {
-            if let Some(meta) = member.catalog.head_image()? {
-                owners.extend(&meta.shard_placement().owner_databases());
+            if let Some(meta) = self.storage.open_head(&member.catalog)? {
+                owners.extend(&codec.erasure_owners(&meta));
             }
         }
         // A window of the issuer alone, as at N = 1 with no fork, claims nothing: its own coverage is its receipt.
         let alone = members.iter().all(|member| member.database == issuer) && owners.current.is_empty() && owners.retired.is_empty();
         // R60 RE5(a): the placed owners of the window, whose rewrite counts only once a durable root of theirs records it. None
         // for a window of no placed database, as at N = 1, whose claims await nothing and encode as they did.
-        let placed_owners = placed_owner_databases(&members, &owners)?;
+        let placed_owners = placed_owner_databases(&self.storage, &members, &owners)?;
         let mut checkpoint_pending: Vec<(u64, Timestamp)> = Vec::new();
         let mut incidents = Vec::new();
         for (index, &position) in positions.iter().enumerate() {

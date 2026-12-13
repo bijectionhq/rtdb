@@ -88,7 +88,7 @@ pub(super) async fn retire_root_objects(
         .collect();
     let replacement = if let Some(raised) = meta.as_ref().and_then(|meta| meta.raised_floor())
         && catalog.shard_roots().is_empty()
-        && meta.as_ref().is_some_and(|meta| meta.shard_placement().shards().next().is_none())
+        && meta.as_ref().is_some_and(|meta| !meta.placed())
         && restorable.time_micros.is_some_and(|time| time >= raised.time.0)
         && scoped_hold_floor.is_none_or(|held| held >= raised.time)
         && pin_floor.is_none_or(|held| held >= raised.time)

@@ -2432,6 +2432,8 @@ entity PendingOwnerHistoryHold {
 -- The shard runtime routes a session's bound read places and the first place of a write from the same captured placement.
 
 -- The installed shard runtime supplies the independent owner databases an erase reaches and the placement of its follow-up dues.
+-- Collection requires current epoch evidence for every known owner and every owner listed by the checkpoint.
+-- The installed shard codec supplies those epochs and the erase family's independent stream identities.
 -- The base runtime has no independent owner stream and arms single-log follow-ups.
 
 -- SHARD decision 16 gives placed operation consumers the installed RecordFacts interpreter, beside FrameFacts.

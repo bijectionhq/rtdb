@@ -1,9 +1,10 @@
 //! The section schemas, snapshot fold and root obligations installed for a database.
 
+use rtdb_format::log_record::shard::ShardId;
 use rtdb_history::{Entry, admission::SchemaInventory};
 use rtdb_value::{coord::{Lsn, Version}, error::Result, object::ObjectRef, schema::Schema, timestamp::Timestamp};
 
-use crate::{catalog::{AnchorTable, placed, roots::base_inventory}, history::{AnchorAttempts, DbHead}};
+use crate::{catalog::{AnchorTable, ShardRoot, placed, roots::base_inventory}, history::{AnchorAttempts, DbHead, OwnerDatabases}};
 
 /// The authenticated marker and cut of a restore that has just folded.
 #[derive(Clone, Copy)]
@@ -18,6 +19,17 @@ pub trait HeadExtension: Send + Sync {
     fn restored(&self, head: DbHead, _restore: HeadRestore) -> DbHead { head }
     /// Closing copies held at the captured Stage predecessor.
     fn stage_closures(&self, _head: &DbHead) -> Vec<u64> { Vec::new() }
+
+    /// The current or retired independent owner databases an erase reaches.
+    fn erasure_owners(&self, _head: &DbHead) -> OwnerDatabases { OwnerDatabases::default() }
+
+    /// The independent owner streams an erase can read through the roots Home lists.
+    fn erasure_streams(&self, _head: &DbHead) -> Vec<(ShardId, uuid::Uuid)> { Vec::new() }
+
+    /// Current epochs for every owner that must prove collection. A missing epoch blocks certification.
+    fn collection_epochs(&self, _head: &DbHead, listed: &[ShardRoot]) -> Option<Vec<(ShardId, u64)>> {
+        listed.is_empty().then(Vec::new)
+    }
 
     fn register_schemas(&self, inventory: &mut SchemaInventory) -> Result<()>;
 

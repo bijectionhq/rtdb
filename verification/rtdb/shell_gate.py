@@ -8940,7 +8940,7 @@ class ShellTests(unittest.TestCase):
             ("a shard no longer placed, and every retired owner database of the family, needs disposal settlement as well as an audited object rewrite (SHARD-v2 R53)",
              "\n                    .chain(owners.retired.iter().copied()).chain(window_retired.iter().copied()).collect();", ".collect();"),
             ("the family window's owner inventory joins every member's durable placement, waking nothing (SHARD-v2 R53)",
-             "owners.extend(&meta.shard_placement().owner_databases());", "let _ = meta;"),
+             "owners.extend(&codec.erasure_owners(&meta));", "let _ = meta;"),
             ("the family window's owner inventory joins every member's durable placement, waking nothing (SHARD-v2 R53)",
              "for member in members.iter().filter(|member| member.database != issuer) {",
              "for member in members.iter().filter(|member| member.database == issuer) {"),
@@ -22434,6 +22434,26 @@ class ShellTests(unittest.TestCase):
              "_ => frame,\n    }\n}", ("_ => Version(frame.0.saturating_sub(1)),\n    }\n}",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_collection_requires_the_installed_epochs_and_exact_evidence(self):
+        for law, original, mutant in (
+            ("collection demands an epoch for every known or listed owner (SHARD-v2 R1)",
+             "placement.shards().chain(listed.iter().map(|root| root.shard))", "placement.shards()"),
+            ("collection demands an epoch for every known or listed owner (SHARD-v2 R1)",
+             "Some((shard, placement.epoch(shard)?))", "Some((shard, 0))"),
+            ("collection certifies only with current epoch evidence for every required owner (SHARD-v2 R1)",
+             "proof.shard == shard && proof.placement_epoch == epoch", "proof.shard == shard"),
+            ("collection certifies only with current epoch evidence for every required owner (SHARD-v2 R1)",
+             "candidate = candidate.min(evidence.collected_before);", "candidate = candidate.max(evidence.collected_before);"),
+        ):
+            self.check_rejected_replacements("floor-evidence", law, original, (mutant,))
+
+    def test_erase_member_uses_the_installed_owner_stream(self):
+        law = "a shard stream's database is a member of its own, named by its stream's database and read through its listed root (SHARD-v2 R5c)"
+        self.check_rejected_replacements(
+            "erase-shards", law, "self.storage.head_codec().erasure_streams(&head)",
+            ("Vec::<(ShardId, Uuid)>::new()",),
+        )
 
     def test_catalog_io_requires_its_installed_head_codec(self):
         law = "production catalog checkpoint and opening use the installed head codec (seam decision 17 Q1)"

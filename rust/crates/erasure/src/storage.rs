@@ -7,7 +7,7 @@ use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use logkeeper_contract::{Head, Versioned};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_fold_persisted::catalog::PageCache;
+use rtdb_fold_persisted::{BaseHead, HeadExtension, catalog::{BoundedCatalog, PageCache}, history::DbHead};
 use rtdb_fold_persisted::ledger::erase_ledger::{self, MaskingMarks};
 use rtdb_keys::lineage::{LineageKeys, LineageSecrets, ObjectNameKey};
 use rtdb_log::{DatabaseLog, restorable_floor::RestorableFloor};
@@ -66,6 +66,7 @@ pub struct ErasureOptions {
 #[derive(Clone)]
 pub struct ErasureStorage {
     frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
+    head_codec: &'static dyn HeadExtension,
     domain: StorageDomain,
     store: Arc<UnitStore>,
     keys: Arc<dyn KeyService>,
@@ -97,6 +98,7 @@ impl ErasureStorage {
     ) -> Self {
         Self {
             frame_facts: &rtdb_history::frame_facts::AlignedFacts,
+            head_codec: &BaseHead,
             domain,
             store,
             keys,
@@ -121,6 +123,17 @@ impl ErasureStorage {
     pub fn with_frame_facts(mut self, facts: &'static dyn rtdb_history::frame_facts::FrameFacts) -> Self {
         self.frame_facts = facts;
         self
+    }
+
+    pub fn with_head_codec(mut self, codec: &'static dyn HeadExtension) -> Self {
+        self.head_codec = codec;
+        self
+    }
+
+    pub(crate) fn head_codec(&self) -> &'static dyn HeadExtension { self.head_codec }
+
+    pub(crate) fn open_head(&self, catalog: &BoundedCatalog) -> Result<Option<DbHead>> {
+        catalog.head_image_with(Some(self.head_codec), &self.head_codec.inventory()?)
     }
 
     pub(crate) fn frame_facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts {

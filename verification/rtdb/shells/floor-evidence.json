@@ -2,6 +2,22 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/shard/src/head_extension.rs"
+      ],
+      "require": {
+        "collection demands an epoch for every known or listed owner (SHARD-v2 R1)": "placement\\.shards\\(\\)\\.chain\\(listed\\.iter\\(\\)\\.map\\(\\|root\\| root\\.shard\\)\\)\\s*\\.map\\(\\|shard\\| Some\\(\\(shard, placement\\.epoch\\(shard\\)\\?\\)\\)\\)\\.collect\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collection/history_floor.rs"
+      ],
+      "require": {
+        "collection certifies only with current epoch evidence for every required owner (SHARD-v2 R1)": "let Some\\(epochs\\) = self\\.storage\\.head_codec\\(\\)\\.collection_epochs\\(&meta, catalog\\.shard_roots\\(\\)\\) else \\{\\s*return Ok\\(true\\);\\s*\\};\\s*for \\(shard, epoch\\) in epochs \\{\\s*let Some\\(evidence\\) = shards\\.iter\\(\\)\\.find\\(\\|proof\\| proof\\.shard == shard && proof\\.placement_epoch == epoch\\) else \\{\\s*return Ok\\(true\\);\\s*\\};\\s*candidate = candidate\\.min\\(evidence\\.collected_before\\);"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell/src/seal_history.rs"
       ],
       "require": {

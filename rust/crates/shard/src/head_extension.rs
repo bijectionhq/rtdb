@@ -2,9 +2,10 @@
 
 use rtdb_fold_persisted::{
     HeadExtension, HeadRestore,
-    catalog::{AnchorTable, BoundedCatalog, roots::register_placed_schemas},
-    history::{AnchorAttempts, DbHead, ShardPlacement},
+    catalog::{AnchorTable, BoundedCatalog, ShardRoot, roots::register_placed_schemas},
+    history::{AnchorAttempts, DbHead, OwnerDatabases, ShardPlacement},
 };
+use rtdb_format::log_record::shard::ShardId;
 use rtdb_history::{Entry, admission::SchemaInventory};
 use rtdb_value::{coord::Version, error::Result, schema::Schema};
 
@@ -24,6 +25,20 @@ impl HeadExtension for PlacedHead {
 
     fn stage_closures(&self, head: &DbHead) -> Vec<u64> {
         head.shard_placement().closure_versions().collect()
+    }
+
+    fn erasure_owners(&self, head: &DbHead) -> OwnerDatabases {
+        head.shard_placement().owner_databases()
+    }
+
+    fn erasure_streams(&self, head: &DbHead) -> Vec<(ShardId, uuid::Uuid)> {
+        head.shard_placement().own_streams().map(|(shard, stream)| (shard, stream.database())).collect()
+    }
+
+    fn collection_epochs(&self, head: &DbHead, listed: &[ShardRoot]) -> Option<Vec<(ShardId, u64)>> {
+        let placement = head.shard_placement();
+        placement.shards().chain(listed.iter().map(|root| root.shard))
+            .map(|shard| Some((shard, placement.epoch(shard)?))).collect()
     }
 
     fn register_schemas(&self, inventory: &mut SchemaInventory) -> Result<()> {
@@ -103,6 +118,38 @@ mod tests {
     use rtdb_fold_persisted::{BaseHead, catalog::roots::host_inventory, history::{AnchorAttempt, AnchorChange, DbHead}};
     use rtdb_format::log_record::shard::{FreezeAttempt, ShardId};
     use rtdb_value::unit_digest::UnitAnchorKey;
+
+    #[test]
+    fn collection_keeps_returned_owner_epochs_and_requires_each_listed_epoch() -> Result<()> {
+        use rtdb_format::log_record::shard::PlaceRange;
+        use rtdb_value::{coord::Lsn, object::{ObjectRef, PhysicalObjectName}};
+
+        let base: &dyn HeadExtension = &BaseHead;
+        let codec: &dyn HeadExtension = &PlacedHead;
+        let head = DbHead::genesis([1; 16]);
+        let owner = ShardId(1);
+        let unrecorded = ShardId(2);
+        let database = uuid::Uuid::from_u128(42);
+        let places = [PlaceRange::Prefixes { start: [1, 0, 0, 0], end: Some([2, 0, 0, 0]) }];
+        let placement = head.shard_placement().with_prepared_stream(owner, database, 3, 5)?
+            .with_transfer(&places, owner, 1, None, 6)?.with_stream(owner, database, 7)?;
+        let returned = placement.with_transfer(&places, ShardId::HOME, 1, None, 8)?
+            .with_stream(owner, uuid::Uuid::nil(), 9)?;
+        let placed = head.with_shard_placement(placement);
+        let merged = head.with_shard_placement(returned);
+        assert!(base.erasure_streams(&head).is_empty());
+        assert_eq!(codec.erasure_streams(&placed), [(owner, database)]);
+        assert!(codec.erasure_owners(&merged).retired.contains(&database));
+        assert!(codec.collection_epochs(&merged, &[]).unwrap().contains(&(owner, 1)));
+
+        let listed = [ShardRoot {
+            shard: unrecorded, places: Vec::new(), frontier: Version(9), through: Lsn(4),
+            root: ObjectRef { name: PhysicalObjectName { database_id: database, sequence: 9 }.history_name(), digest: [3; 32] },
+        }];
+        assert!(codec.collection_epochs(&merged, &listed).is_none());
+        assert!(base.collection_epochs(&head, &listed).is_none());
+        Ok(())
+    }
 
     #[test]
     fn the_restore_hook_fences_to_the_lease_and_keeps_aligned_bytes() -> Result<()> {

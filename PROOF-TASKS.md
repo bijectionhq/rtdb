@@ -6105,3 +6105,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: compose the base lineage rewind and reservation fence with the shard incarnation under the same authenticated marker on live and replay paths.
 - maps-to: SHARD-v2 R60 §3, R79 §6 and seam decision 17 Q2
 - mutation-controls: omit either shard or journal effect, replace the lease bound with zero, or use the logical version for the Home log position
+
+
+## Head register H10 collection and erasure inventory
+
+- status: todo
+- files: rust/crates/erasure/src/passes/collection/history_floor.rs, rust/crates/erasure/src/passes/erasure/plan.rs, rust/crates/shard/src/head_extension.rs
+- obligation: require collection evidence from all known and root-listed owner epochs, and carry the authenticated stream identity into the erase family membership.
+- maps-to: SHARD-v2 R1, R5c and R53
+- mutation-controls: skip a listed owner, certify an earlier epoch, or strip an independent owner stream
