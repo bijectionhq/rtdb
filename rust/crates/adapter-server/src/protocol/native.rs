@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use bytes::Bytes;
 use prost::Message;
 use rtdb_typed::{model::TableName, reservation::{Ticket, Turn}, submit as tx};
-use rtdb_value::{id::TableRef, labels::timestamp::Timestamp};
+use rtdb_value::{id::TableRef, timestamp::Timestamp};
 use tonic::Status;
 
 use crate::protocol::{
@@ -892,7 +892,7 @@ mod tests {
                 on_false: vec![tx::Mutation::Observe(observed(4))],
             }),
         };
-        let wire = typed_wire::submit_to_wire(&request, database, "ledger-data", None, proto::SealKind::Exact, None, None).unwrap();
+        let wire = typed_wire::submit_to_wire(&request, database, "ledger-data", None, proto::SealKind::Exact, None).unwrap();
         let lower = DecodedSubmit::decode(&wire, wire.encoded_len()).unwrap().order.unwrap().transaction.unwrap();
         assert_eq!(lower.bind(log), request);
         assert!(super::super::verbs::data_features().iter().any(|name| name == "typed.arm-observations"));
@@ -913,7 +913,7 @@ mod tests {
             database_id: log.bytes(), retry_key: vec![7; 16], guards: vec![],
             ops: vec![tx::Mutation::Fence(operation)], alternative: None, within: None,
         };
-        let wire = typed_wire::submit_to_wire(&submit, database, "ledger-data", None, proto::SealKind::Exact, None, None).unwrap();
+        let wire = typed_wire::submit_to_wire(&submit, database, "ledger-data", None, proto::SealKind::Exact, None).unwrap();
         let claim = FenceClaim { fence: id, value: std::num::NonZeroU64::MIN };
         let incarnation = FenceIncarnation { database, marker: Version(2) };
         let wire = typed_wire::fences::submit_premises(wire, &[claim], Some(incarnation));
@@ -954,7 +954,7 @@ mod tests {
             }),
             within: None,
         };
-        let wire = typed_wire::submit_to_wire(&submit, database, "jobs", Some(1), proto::SealKind::Covering, None, None).unwrap();
+        let wire = typed_wire::submit_to_wire(&submit, database, "jobs", Some(1), proto::SealKind::Covering, None).unwrap();
         let lowered = lower_submit_branches(&wire);
         assert!(matches!(lowered, Err(DataSubmitError::UnitIdTooShort)), "{lowered:?}");
     }
@@ -971,7 +971,7 @@ mod tests {
         ];
         let submit = tx::Submit { database_id: LogId::of(database).bytes(), retry_key: vec![3; 16], guards: vec![],
             ops: ops.clone(), alternative: None, within: None };
-        let wire = typed_wire::submit_to_wire(&submit, database, "jobs", Some(1), proto::SealKind::Covering, None, None).unwrap();
+        let wire = typed_wire::submit_to_wire(&submit, database, "jobs", Some(1), proto::SealKind::Covering, None).unwrap();
         assert_eq!(lower_submit_branches(&wire).unwrap().0, ops);
     }
 
@@ -996,7 +996,7 @@ mod tests {
             database_id: LogId::of(database).bytes(), retry_key: vec![3; 16], guards: vec![],
             ops: ops.clone(), alternative: None, within: None,
         };
-        let mut wire = typed_wire::submit_to_wire(&submit, database, "jobs", Some(1), proto::SealKind::Covering, None, None).unwrap();
+        let mut wire = typed_wire::submit_to_wire(&submit, database, "jobs", Some(1), proto::SealKind::Covering, None).unwrap();
         assert_eq!(lower_submit_branches(&wire).unwrap().0, ops);
         let Some(proto::mutation::Op::Reaction(advance)) = &mut wire.mutations[1].op else { panic!("expected a reaction mutation"); };
         let Some(proto::reaction_edit::Edit::Advance(advance)) = &mut advance.edit else { panic!("expected a cursor advance"); };
@@ -1052,9 +1052,9 @@ mod tests {
         let oversized = DecodedSubmit::decode(&request, tx::SUBMIT_ENVELOPE.max_bytes as usize + 1).unwrap();
         assert!(oversized.order.is_none());
         assert!(!oversized.erases_only());
-        request.reader_scope_token = Some(Bytes::from_static(&[11; 31]));
-        assert!(DecodedSubmit::decode(&request, request.encoded_len()).is_err());
-        request.reader_scope_token = None;
+        let mut retired = request.encode_to_vec();
+        prost::encoding::bytes::encode(16, &vec![11; 31], &mut retired);
+        assert!(rtdb_adapter_api::evidence::retired_wire::check_request_fields::<proto::SubmitRequest>(&retired).is_err());
         request.basis_generation.as_mut().unwrap().incarnation = Bytes::from_static(&[7; 15]);
         assert!(DecodedSubmit::decode(&request, request.encoded_len()).is_err());
     }
@@ -1146,7 +1146,7 @@ mod tests {
                 }),
                 within: tx::HistoryWindow::between(Timestamp(10), Timestamp(20)),
             };
-            let wire = typed_wire::submit_to_wire(&submit, database, "named", Some(4), proto::SealKind::Exact, None, None).unwrap();
+            let wire = typed_wire::submit_to_wire(&submit, database, "named", Some(4), proto::SealKind::Exact, None).unwrap();
             assert_eq!(wire.database, "named");
             assert_eq!(wire.database_id.as_ref(), database.0);
             assert_eq!(wire.writer_epoch, Some(4));
@@ -1182,7 +1182,7 @@ mod tests {
         let submit = tx::Submit {
             database_id: db_log.bytes(), retry_key: vec![3; 16], guards: vec![], ops, alternative: None, within: None,
         };
-        let wire = typed_wire::submit_to_wire(&submit, database, "named", Some(4), proto::SealKind::Exact, None, None).unwrap();
+        let wire = typed_wire::submit_to_wire(&submit, database, "named", Some(4), proto::SealKind::Exact, None).unwrap();
         let bytes = wire.encode_to_vec();
         let wire = proto::SubmitRequest::decode(bytes.as_slice()).unwrap();
         let binding = WriterBinding { database, db_log, epoch: WriterEpoch(4) };
