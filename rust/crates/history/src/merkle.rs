@@ -391,7 +391,7 @@ mod tests {
         let mut padded = proof.clone();
         padded.right.push([9; 32]);
         assert!(!padded.verifies(run, &tree), "an unused hash");
-        assert!(!proof.verifies(run, &TreeRoot { size: 12, ..tree }), "another size");
+        assert!(!proof.verifies(run, &TreeRoot::of(&leaves(12))), "another tree size");
         assert!(!proof.verifies(&[], &tree), "an empty run");
         assert_eq!(RangeProof::prove(&all, 10, 2), None, "past the end");
     }
