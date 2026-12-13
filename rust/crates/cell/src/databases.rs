@@ -60,6 +60,7 @@ pub fn pool_ports(
     PoolPorts {
         head_extension: None,
         frame_facts: None,
+        record_facts: None,
         due_reporter: Some(crate::due_runner::CellDueReporter::new(registers.clone(), pool.clone(), node.as_str())),
         masking_marks: Some(rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks::new(
             registers.shared().clone(), domain.as_str().to_owned(), lease,
