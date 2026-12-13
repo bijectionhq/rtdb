@@ -1791,6 +1791,7 @@ mod tests {
                 database_id: to_wire(TENANT),
                 retry_key: vec![3; 16].into(),
                 mutations: vec![proto::Mutation {
+                    bound_debits: Vec::new(),
                     op: Some(proto::mutation::Op::Define(proto::TableDef { table: Some(table()), ..Default::default() })),
                 }],
                 ..Default::default()
@@ -2837,6 +2838,7 @@ mod tests {
                 database_id: to_wire(TENANT),
                 retry_key: vec![21; 16].into(),
                 mutations: vec![proto::Mutation {
+                    bound_debits: Vec::new(),
                     op: Some(proto::mutation::Op::Define(proto::TableDef {
                         table: Some(typed_wire::table_to_wire(&table)),
                         visibility: Some(proto::table_def::Visibility { column: "_place".into() }),
