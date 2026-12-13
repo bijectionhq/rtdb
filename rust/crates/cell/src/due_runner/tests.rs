@@ -158,6 +158,64 @@ async fn a_home_router_retirement_is_one_due_per_erase_and_fires_at_the_issuer()
 }
 
 #[tokio::test]
+async fn retired_payloads_refuse_before_relocation_move_wait_or_claim() {
+    use crate::due::{AfterErase, DueTarget};
+    use crate::due_queue::Invitation;
+    use rtdb_fold_persisted::row_deadlines::RowDeadlineTimer;
+
+    let pool = Pool::new("p");
+    let db = Db(Uuid::from_u128(79));
+
+    for owner in [0, 2] {
+        let exec = Arc::new(MockExecutor::default());
+        *exec.move_fenced.lock() = true;
+        let (registers, runner) = runner(exec.clone());
+        let timers = registers.timers();
+        let base = RowDeadlineTimer {
+            target: DueTarget::Unsharded, table: TableRef::new("public", "seats"), row_key: b"seat".to_vec(),
+            role: "hold".into(), at_micros: 0, event_id: Uuid::from_u128(90 + u128::from(owner)),
+        };
+        let marker = DueMarker::of_row_deadline(pool.clone(), db, &base);
+        row_deadlines::arm(&registers, &pool, db, &base, "n").await.unwrap();
+        let stale = timers.due(&pool, &marker.prefix(), 0, 8).await.unwrap().pop().unwrap();
+        timers.clear(&marker).await.unwrap();
+
+        let row = RowDeadlineTimer { target: DueTarget::Shard(owner), ..base };
+        row_deadlines::arm(&registers, &pool, db, &row, "n").await.unwrap();
+        let work = timers.due(&pool, &marker.prefix(), 0, 8).await.unwrap().pop().unwrap();
+        assert_ne!(work, stale);
+        runner.fire_work(&stale, false).await.unwrap();
+
+        assert!(timers.split(&pool, &marker.prefix()).await.unwrap());
+        assert_eq!(runner.fire_work(&work, true).await.unwrap_err().code, crate::errors::EXTENSION_UNSUPPORTED);
+        assert!(timers.due(&pool, &marker.prefix(), 0, 8).await.unwrap().contains(&work));
+        assert_eq!(timers.invitation(&marker).await.unwrap(), Invitation::Armed { claim: None });
+        assert_eq!(runner.fire_purpose(db, &DuePurpose::RowDeadline(RowDeadlineDue::from(&row))).await.unwrap_err().code,
+            crate::errors::EXTENSION_UNSUPPORTED);
+        assert!(exec.row_fires.lock().is_empty());
+    }
+
+    let exec = Arc::new(MockExecutor::default());
+    let (registers, runner) = runner(exec.clone());
+    let timers = registers.timers();
+    for (position, owed, owner, placed) in [
+        (1, "RouterRetirement", DueTarget::Shard(0), 0),
+        (2, "RouterRetirement", DueTarget::Unsharded, 7),
+        (3, "PurgeLog", DueTarget::Unsharded, 0),
+    ] {
+        let marker = DueMarker::after_erase(pool.clone(), db, &AfterErase::router_retirement(db.0, position));
+        let payload = serde_json::json!({ "position": position, "owed": owed, "owner": owner, "placed": placed, "database": db.0 });
+        timers.arm_named(&marker, "n", Some(&payload.to_string())).await.unwrap();
+        let work = timers.due(&pool, &marker.prefix(), 0, 8).await.unwrap()
+            .into_iter().find(|work| work.marker == marker).unwrap();
+        assert_eq!(runner.fire_work(&work, false).await.unwrap_err().code, crate::errors::EXTENSION_UNSUPPORTED);
+        assert_eq!(timers.invitation(&marker).await.unwrap(), Invitation::Armed { claim: None });
+    }
+    assert!(exec.row_fires.lock().is_empty());
+    assert!(exec.fired.lock().is_empty());
+}
+
+#[tokio::test]
 async fn a_shard_hand_off_mid_fire_neither_double_fires_nor_loses_the_due() {
     let exec = Arc::new(MockExecutor::default());
     let old_owner = Arc::new(Owner(Mutex::new(true)));

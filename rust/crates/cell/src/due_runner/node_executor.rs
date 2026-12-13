@@ -689,6 +689,7 @@ impl DueExecutor for NodeDueExecutor {
     }
 
     async fn fire_row_deadline(&self, db: Db, row: &RowDeadlineDue) -> Result<()> {
+        row_deadlines::require_home_target(row.target)?;
         if self.work.convert_reaction_due(db, row).await? { return Ok(()); }
         let holder = self.work.deadline_holder(db, row).await?;
         let fired = row_deadlines::fire_due(&self.registers, &self.log, &self.pool, db, holder, row).await?;

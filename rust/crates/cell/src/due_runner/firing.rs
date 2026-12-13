@@ -9,6 +9,7 @@ impl DueRunner {
     pub async fn fire_purpose(&self, db: Db, purpose: &DuePurpose) -> Result<FireOutcome> {
         match purpose {
             DuePurpose::RowDeadline(row) => {
+                row_deadlines::require_home_target(row.target)?;
                 // Amendment 7: deferred (never dropped!) while Suspended; destination-only after move.
                 match self.executor.head_state(db).await? {
                     HeadFireState::Suspended => Ok(FireOutcome::Deferred),
@@ -125,6 +126,19 @@ impl DueRunner {
     /// [`DueRegisters::retime`]: crate::due_queue::DueRegisters::retime
     pub(crate) async fn fire_work(&self, work: &DueWork, split: bool) -> Result<()> {
         let timers = self.registers.timers();
+        match work.marker.kind {
+            DueKind::RowDeadline => {
+                if let Some(payload) = timers.current_marker_name(work).await? {
+                    row_payload(&work.marker, &payload)?;
+                }
+            }
+            DueKind::AfterErase => {
+                if let Some(payload) = timers.current_marker_name(work).await? {
+                    after_erase_payload(&work.marker, &payload)?;
+                }
+            }
+            _ => {}
+        }
         if split && timers.relocate(work).await? {
             return Ok(());
         }
@@ -185,7 +199,7 @@ impl DueRunner {
         }
         let timers = self.registers.timers();
         let at_micros = marker.at.saturating_mul(1_000);
-        let malformed = |what: &str| Anomaly::from_code(crate::errors::DUE_KEY, format!("{} names no {what}", marker.key()));
+        let malformed = |what: &str| malformed(marker, what);
         let db = || marker.db().ok_or_else(|| malformed("database"));
         let purpose = match marker.kind {
             DueKind::RegisterDisposal => {
@@ -195,14 +209,9 @@ impl DueRunner {
                 });
             }
             DueKind::RowDeadline => {
-                let (db, event_id) = marker.row_deadline_subject().ok_or_else(|| malformed("row deadline"))?;
                 let Some(payload) = timers.marker_name(claimed).await? else { return Ok(FireOutcome::Superseded) };
-                let timer: rtdb_fold_persisted::row_deadlines::RowDeadlineTimer =
-                    serde_json::from_str(&payload).map_err(|_| malformed("row deadline payload"))?;
-                if timer.event_id != event_id {
-                    return Err(malformed("matching row deadline payload"));
-                }
-                return self.fire_purpose(db, &DuePurpose::RowDeadline(RowDeadlineDue::from(&timer))).await;
+                let (db, row) = row_payload(marker, &payload)?;
+                return self.fire_purpose(db, &DuePurpose::RowDeadline(row)).await;
             }
             DueKind::Orphan | DueKind::Fence => {
                 let subject = timers.marker_segment(claimed).await?.ok_or_else(|| malformed("segment subject"))?;
@@ -234,11 +243,7 @@ impl DueRunner {
             DueKind::Erasure => DuePurpose::Erase { due_at_micros: Some(at_micros) },
             DueKind::AfterErase => {
                 let Some(payload) = timers.marker_name(claimed).await? else { return Ok(FireOutcome::Superseded) };
-                let after: crate::due::AfterErase = serde_json::from_str(&payload).map_err(|_| malformed("erase follow-up payload"))?;
-                if !marker.names_after_erase(db()?, &after) {
-                    return Err(malformed("matching erase follow-up payload"));
-                }
-                DuePurpose::AfterErase(after)
+                DuePurpose::AfterErase(after_erase_payload(marker, &payload)?)
             }
             DueKind::ScopeJob => {
                 let Some(payload) = timers.marker_name(claimed).await? else { return Ok(FireOutcome::Superseded) };
@@ -282,4 +287,34 @@ impl DueRunner {
             None => Ok(false),
         }
     }
+}
+
+fn row_payload(marker: &DueMarker, payload: &str) -> Result<(Db, RowDeadlineDue)> {
+    let (db, event_id) = marker.row_deadline_subject().ok_or_else(|| malformed(marker, "row deadline"))?;
+    let timer: rtdb_fold_persisted::row_deadlines::RowDeadlineTimer =
+        serde_json::from_str(payload).map_err(|_| malformed(marker, "row deadline payload"))?;
+    row_deadlines::require_home_target(timer.target)?;
+    if timer.event_id != event_id {
+        return Err(malformed(marker, "matching row deadline payload"));
+    }
+    Ok((db, RowDeadlineDue::from(&timer)))
+}
+
+fn after_erase_payload(marker: &DueMarker, payload: &str) -> Result<crate::due::AfterErase> {
+    let after = crate::due::AfterErase::decode_invitation(payload)
+        .map_err(|_| malformed(marker, "erase follow-up payload"))?
+        .ok_or_else(extension_required)?;
+    let db = marker.db().ok_or_else(|| malformed(marker, "database"))?;
+    if !marker.names_after_erase(db, &after) {
+        return Err(malformed(marker, "matching erase follow-up payload"));
+    }
+    Ok(after)
+}
+
+fn malformed(marker: &DueMarker, what: &str) -> Anomaly {
+    Anomaly::from_code(crate::errors::DUE_KEY, format!("{} names no {what}", marker.key()))
+}
+
+pub(super) fn extension_required() -> Anomaly {
+    Anomaly::from_code(crate::errors::EXTENSION_UNSUPPORTED, "The due work requires its runtime extension")
 }

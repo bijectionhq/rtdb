@@ -31,7 +31,7 @@
         "rust/crates/cell/src/due_runner/firing.rs"
       ],
       "require": {
-        "a fired follow-up runs only the payload its marker names (SHARD-v2 R52, R53)": "if !marker\\.names_after_erase\\(db\\(\\)\\?, &after\\) \\{\\s*return Err\\(malformed\\(\"matching erase follow-up payload\"\\)\\);"
+        "a fired follow-up runs only the payload its marker names (SHARD-v2 R52, R53)": "if !marker\\.names_after_erase\\(db, &after\\) \\{\\s*return Err\\(malformed\\(marker, \"matching erase follow-up payload\"\\)\\);"
       }
     },
     {

@@ -79,11 +79,20 @@ impl AfterErase {
     pub fn router_retirement(database: Uuid, position: u64) -> Self {
         Self { position, database }
     }
+
+    /// Decodes a persisted invitation. A recognized retired follow-up has no Home purpose.
+    pub fn decode_invitation(payload: &str) -> serde_json::Result<Option<Self>> {
+        let wire: AfterEraseWire = serde_json::from_str(payload)?;
+        Ok(wire.try_into().ok())
+    }
 }
 
 #[derive(Serialize, Deserialize)]
 enum OwedAfterErase {
     RouterRetirement,
+    KeptTotals,
+    OwnerFence,
+    PurgeLog,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -91,13 +100,18 @@ enum OwedAfterErase {
 struct AfterEraseWire {
     position: u64,
     owed: OwedAfterErase,
+    #[serde(default, skip_serializing_if = "DueTarget::is_unsharded")]
+    owner: DueTarget,
     placed: u64,
     database: Uuid,
 }
 
 impl From<AfterErase> for AfterEraseWire {
     fn from(after: AfterErase) -> Self {
-        Self { position: after.position, owed: OwedAfterErase::RouterRetirement, placed: 0, database: after.database }
+        Self {
+            position: after.position, owed: OwedAfterErase::RouterRetirement, owner: DueTarget::Unsharded,
+            placed: 0, database: after.database,
+        }
     }
 }
 
@@ -105,8 +119,8 @@ impl TryFrom<AfterEraseWire> for AfterErase {
     type Error = &'static str;
 
     fn try_from(wire: AfterEraseWire) -> std::result::Result<Self, Self::Error> {
-        let AfterEraseWire { position, owed: OwedAfterErase::RouterRetirement, placed, database } = wire;
-        if placed != 0 {
+        let AfterEraseWire { position, owed, owner, placed, database } = wire;
+        if !matches!(owed, OwedAfterErase::RouterRetirement) || !owner.is_unsharded() || placed != 0 {
             return Err("A router retirement requires the Home log");
         }
         Ok(Self::router_retirement(database, position))

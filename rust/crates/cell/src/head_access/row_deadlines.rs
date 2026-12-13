@@ -324,6 +324,7 @@ impl HeadAccess {
     }
 
     async fn fired_standing(&self, pool: &Pool, due: &FiredDue) -> Result<FiredStanding> {
+        crate::due_runner::row_deadlines::require_home_target(due.timer.target)?;
         if self.registers.control_records().holds_incoming_dues(&self.cell, pool, due.db).await? {
             return Ok(FiredStanding::Undecided);
         }

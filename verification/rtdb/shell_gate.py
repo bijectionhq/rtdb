@@ -9964,7 +9964,7 @@ class ShellTests(unittest.TestCase):
              ("DueKind::ScopeJob | DueKind::Maintenance | DueKind::IndexExpiry) && armed.id == marker.id",
               "DueKind::AfterErase | DueKind::Maintenance | DueKind::IndexExpiry) && armed.id == marker.id")),
             ("a fired follow-up runs only the payload its marker names (SHARD-v2 R52, R53)",
-             "if !marker.names_after_erase(db()?, &after) {", ("if false {",)),
+             "if !marker.names_after_erase(db, &after) {", ("if false {",)),
             ("a follow-up whose owner's witness is recorded is done without waking anything, so a replayed due is a no-op (SHARD-v2 R52, R53)",
              "if !self.work.after_erase_owed(issuer, after).await? {\n            return Ok(FireOutcome::Done);",
              ("if false {\n            return Ok(FireOutcome::Done);",)),

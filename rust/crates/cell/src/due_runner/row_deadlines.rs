@@ -92,11 +92,19 @@ pub(crate) async fn stage_move(
     registers.fired_dues().reconcile(to, db, &pending).await
 }
 
+pub(crate) fn require_home_target(target: crate::due::DueTarget) -> Result<()> {
+    if !target.is_unsharded() {
+        return Err(super::firing::extension_required());
+    }
+    Ok(())
+}
+
 pub(crate) async fn fire(registers: &Registers, logs: &PoolLog, marker: &DueMarker) -> Result<bool> {
     if marker.pool.as_str() != logs.scope.pool.name.as_str() { return Err(invalid("The deadline marker is outside this pool")); }
     let (db, event_id) = marker.row_deadline_subject().ok_or_else(|| invalid("Malformed row deadline marker"))?;
     let Some(payload) = registers.timers().marker_name(marker).await? else { return Ok(true); };
     let due: RowDeadlineTimer = serde_json::from_str(&payload).map_err(|error| invalid(error.to_string()))?;
+    require_home_target(due.target)?;
     if due.event_id != event_id || due.at_micros < 0 || pacing_millis(due.at_micros) > marker.at {
         return Err(invalid("The row deadline payload does not match the marker"));
     }
@@ -114,6 +122,7 @@ pub(crate) async fn fire_due(
         return Err(invalid("The deadline pool does not match this pool log"));
     }
     let due = RowDeadlineTimer::from(row);
+    require_home_target(due.target)?;
     if due.at_micros < 0 {
         return Err(invalid("The row deadline timestamp is negative"));
     }
@@ -1608,6 +1617,28 @@ mod tests {
         // A fire recorded before its head CAS, which has not landed: the slot still holds the event armed.
         let in_flight = FiredDue { db, timer: armed.clone() };
         registers.fired_dues().record(&pool, &in_flight).await.unwrap();
+
+        let before = log.head().await.unwrap();
+        let indexed_before = registers.fired_dues().of_database(&pool, db, 16).await.unwrap();
+        for candidate in [armed.clone(), timer(b"range/absent", "owner", 7)] {
+            let placed = RowDeadlineTimer { target: crate::due::DueTarget::Shard(2), ..candidate };
+            let marker = DueMarker::of_row_deadline(pool.clone(), db, &placed);
+            registers.timers().clear(&marker).await.unwrap();
+            arm(&registers, &pool, db, &placed, "test").await.unwrap();
+            assert_eq!(fire(&registers, &logs, &marker).await.unwrap_err().code, crate::errors::EXTENSION_UNSUPPORTED);
+            assert_eq!(registers.timers().invitation(&marker).await.unwrap(), crate::due_queue::Invitation::Armed { claim: None });
+            assert_eq!(log.head().await.unwrap(), before);
+            registers.timers().clear(&marker).await.unwrap();
+        }
+        assert_eq!(registers.fired_dues().of_database(&pool, db, 16).await.unwrap(), indexed_before);
+        arm(&registers, &pool, db, &armed, "test").await.unwrap();
+        let retired = FiredDue { db, timer: RowDeadlineTimer {
+            target: crate::due::DueTarget::Shard(2), ..timer(b"range/absent", "owner", 7)
+        }};
+        registers.fired_dues().record(&pool, &retired).await.unwrap();
+        assert_eq!(heads.fired_row_deadlines_of(pool.as_str(), db, 16).await.unwrap_err().code, crate::errors::EXTENSION_UNSUPPORTED);
+        assert!(registers.fired_dues().of_database(&pool, db, 16).await.unwrap().contains(&retired));
+        registers.fired_dues().forget(&pool, &retired).await.unwrap();
 
         struct AdmitAll;
         #[async_trait::async_trait]

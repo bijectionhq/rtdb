@@ -834,6 +834,13 @@ impl DueRegisters<'_> {
         Ok(self.entry(marker).await?.and_then(|entry| entry.body.name))
     }
 
+    /// Reads the body of this exact generation before any queue mutation.
+    pub(crate) async fn current_marker_name(&self, work: &DueWork) -> Result<Option<String>> {
+        Ok(self.entry(&work.marker).await?
+            .filter(|entry| entry.generation == work.generation)
+            .and_then(|entry| entry.body.name))
+    }
+
     pub async fn marker_segment(&self, marker: &DueMarker) -> Result<Option<SegmentSubject>> {
         Ok(self.entry(marker).await?.and_then(|entry| entry.body.segment))
     }
