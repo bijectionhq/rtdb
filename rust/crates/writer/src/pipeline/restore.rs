@@ -1232,9 +1232,8 @@ impl ForkHistory<'_> {
         }
         use rtdb_unit_store::seal_archive::Archive;
         let options = &self.database.options;
-        if let Some((frame, witness)) = Archive::new(self.database.store.as_ref(), &options.domain, options.database).birth().await? {
-            let birth = SealedBirth { witness, frame };
-            birth.verify()?;
+        let archive = Archive::new(self.database.store.as_ref(), &options.domain, options.database);
+        if let Some(birth) = rtdb_fold_persisted::history::evidence::archived_birth(&archive, |_| true).await? {
             return Ok(birth);
         }
         // The first child frame follows the predecessor root's physical position.

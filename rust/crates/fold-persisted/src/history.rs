@@ -13,6 +13,7 @@ pub mod custody_edep;
 use custody_edep::{CustodyEdep, CustodyEdepHistory};
 mod edits;
 mod erasure;
+pub mod evidence;
 mod expiry_carries;
 mod fence_edits;
 mod fence_floors;

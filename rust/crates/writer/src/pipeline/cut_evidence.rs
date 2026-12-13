@@ -4,7 +4,8 @@ use rtdb_unit_store::seal_archive::{Archive, SegmentRange};
 use rtdb_log::seal_pack::{self, malformed as invalid_evidence};
 use rtdb_log::{DatabaseLog, log_error, restorable_floor::RestorableFloor, segment_log::{commitment::StoredFrame, next}};
 use rtdb_log::sealed_frame::SealedFrame;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_fold_persisted::history::evidence::{archived_frame, segment_frame};
+use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
 use super::writer::WriteView;
@@ -25,13 +26,6 @@ pub(super) const PACK_RECORDS: u64 = 256;
 fn below_archive_floor(head: &Versioned<Head>, end: Lsn) -> Result<bool> {
     let floor = RestorableFloor::recorded_lsn(head).map_err(log_error)?;
     Ok(floor.is_some_and(|floor| end < floor))
-}
-
-/// Reads an Exact cut's frame and original seal from its segment pack.
-pub async fn read_kept_cut(
-    store: &UnitStore, domain: &str, database: Uuid, at: Lsn,
-) -> Result<Option<SealedFrame>> {
-    Archive::new(store, domain, database).cut(at).await
 }
 
 impl WriteView<'_> {
@@ -67,12 +61,10 @@ impl WriteView<'_> {
             (None, Some(log)) => log.segment_holding(at).await.map_err(log_error)?.map(|segment| (log, segment)),
             (holding, _) => holding,
         };
-        if let Some((log, segment)) = holding.filter(|(log, segment)| segment.genesis.db.same_database(&log.db)) {
-            match log.frame_batch(&segment, at).await {
-                Ok(batch) => return batch.take(at).map(Some),
-                Err(error) if matches!(error.category(), AnomalyCategory::NotFound | AnomalyCategory::Unavailable) => {}
-                Err(error) => return Err(error),
-            }
+        if let Some((log, segment)) = holding.filter(|(log, segment)| segment.genesis.db.same_database(&log.db))
+            && let Some(frame) = segment_frame(log, &segment, at).await?
+        {
+            return Ok(Some(frame));
         }
         // A drop can publish the pack while a read of its segment is in flight.
         if let Some(kept) = self.kept_cut(at).await? {
@@ -86,7 +78,7 @@ impl WriteView<'_> {
 
     pub(super) async fn kept_cut(&self, at: Lsn) -> Result<Option<SealedFrame>> {
         let options = &self.database.options;
-        read_kept_cut(self.database.store.as_ref(), &options.domain, options.database, at).await
+        archived_frame(self.database.store.as_ref(), &options.domain, options.database, at).await
     }
 
     async fn cut_segment(&self, at: Lsn) -> Result<Option<(&DatabaseLog, SegmentRef)>> {
@@ -345,18 +337,16 @@ pub struct ArchiveSource {
 impl ArchiveSource {
     /// Reads the original seal from the log or its archive when the covering segment has been trimmed.
     pub async fn frame(&self, log: &DatabaseLog, at: Lsn) -> Result<Option<SealedFrame>> {
-        if let Some(segment) = log.segment_holding(at).await.map_err(log_error)? {
-            match log.frame_batch(&segment, at).await {
-                Ok(batch) => return Ok(Some(batch.take(at)?)),
-                Err(error) if matches!(error.category(), AnomalyCategory::NotFound | AnomalyCategory::Unavailable) => {}
-                Err(error) => return Err(error),
-            }
+        if let Some(segment) = log.segment_holding(at).await.map_err(log_error)?
+            && let Some(frame) = segment_frame(log, &segment, at).await?
+        {
+            return Ok(Some(frame));
         }
-        read_kept_cut(self.store.as_ref(), &self.domain, log.database(), at).await
+        archived_frame(self.store.as_ref(), &self.domain, log.database(), at).await
     }
 
     pub async fn archived_frame(&self, database: Uuid, at: Lsn) -> Result<Option<SealedFrame>> {
-        read_kept_cut(self.store.as_ref(), &self.domain, database, at).await
+        archived_frame(self.store.as_ref(), &self.domain, database, at).await
     }
 
     /// The feed of `database`'s archive, its packs sealed under publications tagged with the writer epoch `epoch`, as a writer's

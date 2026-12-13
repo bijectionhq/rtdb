@@ -39,7 +39,7 @@ fn dropped<T>(read: std::result::Result<T, Refusal>) -> bool {
 /// Reads an archived cut through the cell's unsealing unit store, matching how nodes read `KeyFamily::AdapterEvidence`.
 async fn read_kept_cut(cell: &Cell, at: Lsn) -> rtdb_value::error::Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
     let units = cell.units();
-    crate::read_kept_cut(units.as_ref(), "test", DATABASE, at).await
+    rtdb_fold_persisted::history::evidence::archived_frame(units.as_ref(), "test", DATABASE, at).await
 }
 
 /// Asserts that `archived` and `earlier` seal the same batch in the same segment: both verify under the segment's
@@ -275,6 +275,9 @@ async fn cold_park_archives_exact_evidence_before_the_head_is_sealed() {
     let position = receipt.basis.position();
     let live = writer.write_view().adapter_cut_evidence(position).await.unwrap().unwrap();
     let at = live.position().unwrap();
+    let observed = handle.observe_head().await.unwrap();
+    let opened = rtdb_fold_persisted::history::evidence::live_frame(&handle, &observed, at).await.unwrap();
+    assert_eq!(opened.as_ref(), Some(&live));
     assert!(read_kept_cut(&cell, at).await.unwrap().is_none());
 
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();

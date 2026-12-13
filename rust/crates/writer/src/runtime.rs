@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use logkeeper_contract::{Head, Lsn};
 use rtdb_fold_persisted::{
     durable_roots::{ColdImage, ColdRoot, retained::RegisteredForkBirth},
-    history::DbHead,
+    history::{DbHead, evidence::live_frame},
     persisted::history::ForkFrom,
 };
 use rtdb_history::{
@@ -511,20 +511,6 @@ async fn search_floor_frame(
             .filter(|frame| frame.witness.genesis.db.same_database(&log.db))),
         None => Ok(None),
     }
-}
-
-/// Read the seal at its physical position without deciding its version-line role.
-pub async fn live_frame(
-    log: &DatabaseLog, head: &HeadObservation, at: Lsn,
-) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
-    if let Some(segment) = log.segment_holding_from(&head.head.value, at).await.map_err(log_error)? {
-        match log.frame_batch(&segment, at).await {
-            Ok(batch) => return batch.take(at).map(Some),
-            Err(error) if matches!(error.category(), rtdb_value::error::AnomalyCategory::NotFound | rtdb_value::error::AnomalyCategory::Unavailable) => {}
-            Err(error) => return Err(error),
-        }
-    }
-    Ok(None)
 }
 
 #[cfg(test)]

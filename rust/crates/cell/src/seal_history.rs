@@ -6,6 +6,7 @@ use rtdb_unit_store::seal_archive::Archive;
 use rtdb_log::{DatabaseLog, log_error, segment_continuity::SegmentContinuation};
 use rtdb_value::coord::Version;
 use rtdb_history::writer_evidence::VerifiedSeal;
+use rtdb_fold_persisted::history::evidence::{archived_birth, archived_frame, live_frame};
 use {rtdb_value::error::Anomaly, rtdb_log::{sealed_frame::{SealedBirth, SealedFrame, SealedFrames, SealedRestore}, writer_seal::WriterSeal}};
 
 pub struct SealHistory {
@@ -63,8 +64,8 @@ impl SealHistory {
     pub(crate) fn store(&self) -> &UnitStore { &self.store }
 
     pub(crate) async fn kept_frame(&self, log: &DatabaseLog, at: Lsn) -> rtdb_value::error::Result<Option<SealedFrame>> {
-        let archive = Archive::new(self.store.as_ref(), &self.domain, log.database());
-        Ok(archive.cut(at).await?.filter(|frame| frame.witness.genesis.db.same_database(&log.db)))
+        Ok(archived_frame(self.store.as_ref(), &self.domain, log.database(), at).await?
+            .filter(|frame| frame.witness.genesis.db.same_database(&log.db)))
     }
 
     pub(crate) fn archive(&self, log: &DatabaseLog) -> Archive<'_> {
@@ -76,12 +77,7 @@ impl SealHistory {
     }
 
     pub(crate) async fn kept_any_birth(&self, log: &DatabaseLog) -> rtdb_value::error::Result<Option<SealedBirth>> {
-        let archive = Archive::new(self.store.as_ref(), &self.domain, log.database());
-        archive.birth().await?.filter(|(_, witness)| witness.genesis.db.same_database(&log.db)).map(|(frame, witness)| {
-            let birth = SealedBirth { witness, frame };
-            birth.verify()?;
-            Ok(birth)
-        }).transpose()
+        archived_birth(&self.archive(log), |db| db.same_database(&log.db)).await
     }
 
     pub async fn page(
@@ -307,7 +303,7 @@ impl SealHistory {
         }
         let start = (!begins_at_genesis && at != through).then_some(at);
         for boundary in start.into_iter().chain(std::iter::once(through)).filter(|&boundary| boundary != Lsn(0)) {
-            let frame = match rtdb_writer::runtime::live_frame(log, &observed, boundary).await? {
+            let frame = match live_frame(log, &observed, boundary).await? {
                 Some(frame) => frame,
                 None => self.kept_frame(log, boundary).await?.ok_or(HistoryError::Unsealable)?,
             };

@@ -6543,3 +6543,8 @@ Implementation only under owner items 31 and 33. The following commands and reca
   Its recovery looks up the same anchor.
 - D2 retains TxBatch `Effect.binding_premise=15`.
   The aligned candidate emits it for binding admission and the aligned fold reads it.
+
+## pc-d1 Home evidence extraction
+
+- Written and unrun: `cargo test --locked -p rtdb-writer --lib cold_park_archives_exact_evidence_before_the_head_is_sealed`.
+  The test compares the checked live lookup with writer evidence and the archived copy of the original frame and seal.

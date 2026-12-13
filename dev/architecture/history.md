@@ -66,6 +66,9 @@ The fence admission token binds the database identity and the latest logical res
 The checkpoint carries the highest issued generation and lineage per namespace, plus the latest complete lineage stamp.
 These records survive confirmation reset and supply authority evidence to a cell rebuild.
 
+Fold-Persisted shares the passive reads of original Home frames and archived birth evidence across Writer and Cell.
+The observed segment chain or retained archive locates the original proof.
+
 SealsAfter receives a typed database, upper cut and genesis or seal anchor.
 The history route binds a seal anchor to the authorized log and its feed key.
 SealsAfter compares its physical start with the authenticated floor LSN and checks undone intervals against the signed versions of its endpoints.
