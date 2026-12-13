@@ -228,7 +228,7 @@ impl WriterCore {
     }
 
     /// Stage one cell-keyed body against the caller's admitted staging stock.
-    pub(super) async fn stage_publication_part(
+    pub(in crate::pipeline) async fn stage_publication_part(
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
         key: rtdb_tx::publication::PartKey, expected: Option<[u8; 32]>, part: rtdb_tx::publication::Part,
         staging_limit: u64,
