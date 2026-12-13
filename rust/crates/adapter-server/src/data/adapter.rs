@@ -2074,7 +2074,8 @@ mod tests {
                 rtdb_database::serving::AdapterReadAuthority { scope: &ReaderScope::Unrestricted, mark_principal: None },
                 &CancellationToken::new(), false,
             ).await.unwrap();
-            let certificate = certified.certificate.unwrap();
+            let evidence = certified.certificate.unwrap();
+            let certificate = rtdb_history::certificate::Certificate::open(&evidence).unwrap();
             let bindings = &certified.read_bindings;
             assert_eq!(bindings[0].tables[&table], head.snapshot().table_entry(&table.table_ref()).unwrap().oid);
             let (_, windows) = rtdb_typed::read::ReadBinding::coverage(bindings);
