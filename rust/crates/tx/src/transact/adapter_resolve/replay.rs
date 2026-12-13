@@ -10,6 +10,11 @@ impl TransactionRecord {
         if let Some(opening) = &tx.escrow_issuer {
             check_issuer_scope(opening.authority(), log)?;
         }
+        if let Some((cell, _)) = log
+            && tx.metadata.trust_revocations().is_some_and(|edit| edit.rows()[0].cell() != cell)
+        {
+            return Err(invalid_record());
+        }
         Ok(())
     }
 }
@@ -45,7 +50,7 @@ fn recorded_issuer_opening_requires_the_log_cell_and_writer_epoch() {
 pub(in crate::transact) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_persisted::head::HeadState, head: Cut) -> Result<()> {
     let meta = &view.meta;
     let Some(frame_bytes) = &tx.adapter_frame else {
-        return if tx.receipt.adapter.is_some() || tx.escrow_issuer.is_some() || tx.metadata.staging().is_some() || tx.metadata.generation_floors().is_some()
+        return if tx.receipt.adapter.is_some() || tx.escrow_issuer.is_some() || tx.metadata.trust_revocations().is_some() || tx.metadata.operator_revocations().is_some() || tx.metadata.staging().is_some() || tx.metadata.generation_floors().is_some()
             || tx.metadata.fence_edits().is_some() || tx.metadata.sets_globals() || tx.metadata.owner_counter_edit().is_some()
             || tx.effects.iter().any(|effect| matches!(effect, Effect::LineageAttach(_)))
         { Err(invalid_record()) } else { Ok(()) };
@@ -53,6 +58,22 @@ pub(in crate::transact) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_
     let request = tx.request.as_ref().ok_or_else(invalid_record)?.decode().map_err(|_| invalid_record())?;
     let (principal, submit) = request.adapter_submit().ok_or_else(invalid_record)?;
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
+    let trust = tx.metadata.trust_revocations();
+    if trust.is_some() && !submit.needs_fresh_revocations() {
+        return Err(invalid_record());
+    }
+    let effective = trust.map(|rows| meta.with_trust_revocations(rows, tx.receipt.basis.version())).transpose()?;
+    let revocations = effective.as_ref().map_or_else(|| meta.principal_revocations(), |head| head.principal_revocations());
+    if tx.metadata.operator_revocations().is_some_and(|evidence| {
+        !submit.needs_fresh_revocations() || evidence.rows().iter().any(|row| revocations.get(&row.principal()) != Some(row))
+    }) {
+        return Err(invalid_record());
+    }
+    if matches!(tx.receipt.outcome, Outcome::Then)
+        && super::judgment::revoked_action(revocations, principal, submit, &adapter.fences)
+    {
+        return Err(invalid_record());
+    }
     let manifest = adapter.publication_manifest;
     let frame = SubmitFrame::decode(frame_bytes)?;
     let receipt = &tx.receipt;

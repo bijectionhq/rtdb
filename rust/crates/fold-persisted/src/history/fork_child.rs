@@ -148,6 +148,7 @@ impl DbHead {
             global_generations, // (1): the definitions of named globals at the selected cut
             custody_edep, // (1): the owner custody dependency history at the selected cut
             generation_floors, // (1): an older data cut cannot lower the parent's admission floor
+            revocations, // The parent carries its terminal Control facts at the authenticated head.
             fence_floors, // (1): the parent's fence floors at its head, with fresh admission at birth
             purge_frontiers: _, // (2): the child's owners log the K11 completions of its own database
             versioned_carries: _, // (2): the child's kept counts are the parent's partial as of the cut, its carries folded in
@@ -234,6 +235,12 @@ impl DbHead {
         meta.advance(Cut { basis: Basis::new(child, at.0), system_time: root.time })
             .map(|child| child.with_generation_floors(&generation_floors.0))
             .and_then(|child| child.with_inherited_fence_floors([&fence_floors.0]))
+            .and_then(|mut child| {
+                let first = Lsn(at.0.checked_add(1).ok_or_else(fork_depth_overflow)?);
+                let opening = child.fork_line_start(first).unwrap_or(Version(first.0));
+                child.index_mut().revocations = revocations.inherited(opening);
+                Ok(child)
+            })
     }
 }
 

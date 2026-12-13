@@ -5550,7 +5550,7 @@ Each row names a commit whose `Verify:` trailer cites removed crates or tests; t
 ## Control terminal principal revocation source
 
 The Control receipt identifies an immutable cell register row.
-The joint P9/P11 activation owes per-database ordered ingestion and database admission-cut receipts.
+P9 R1 records per-database ordered ingestion and retains its local positions in the checkpoint.
 A single Control action deadline now covers both snapshot scans and every row read.
 The revocation test module includes deterministic provider delays across both scans and row verification, and a create racing the second scan.
 
@@ -5708,3 +5708,9 @@ Runtime, placement, admission, loss and replay regressions listed in the design 
 - Run `cargo test --locked -p rtdb-tx --lib external_escrow_movement_requires_the_current_issuer_or_the_exact_holder` for deferred abandonment.
 - Run `cargo test --locked -p rtdb-fold-persisted --lib operator_range_seal_is_refused_before_terminal_revocation_ingestion`.
 - Run the Cargo-backed vocabulary lint in a verification pass.
+## P9 terminal revocation ingestion
+
+- Owed `cargo test --locked -p rtdb-writer pipelined_redeems_use_the_first_durable_revocation_position`.
+- Owed `cargo test --locked -p rtdb-fold-persisted revocation_checkpoint_keeps_the_first_local_position`.
+- These Rust regressions were written and left unrun under resume item 31.
+- The coordinated placed and declared-loss replay coverage remains with the SHARD R/H integration.

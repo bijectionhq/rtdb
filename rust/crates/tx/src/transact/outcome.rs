@@ -25,6 +25,8 @@ impl TransactionRecord {
         let Some(request) = &tx.request else {
             return Err(Anomaly::from_code(crate::errors::RECORD_ENCODING, "An admitted transaction needs its canonical request"));
         };
+        let rows = tx.metadata.trust_revocations();
+        let operator = tx.metadata.operator_revocations();
         let message = proto::TransactionRecord {
             fingerprint: Some(tx.fingerprint.to_vec()),
             receipt: Some(receipt(&Receipt { adapter: None, ..tx.receipt.clone() })?),
@@ -37,10 +39,10 @@ impl TransactionRecord {
             adapter_frame: tx.adapter_frame.clone(),
             text_erase: tx.text_erase().map(super::entry::owner_section).transpose()?,
             row_addresses: tx.row_addresses().map(super::entry::owner_section).transpose()?,
-            escrow_authority: tx.escrow_issuer.as_ref().map(|opening| proto::EscrowAuthority {
-                issuer_opening: Some(opening.message()),
-                terminal_revocations: Vec::new(),
-                trust_revocations: None,
+            escrow_authority: (tx.escrow_issuer.is_some() || rows.is_some() || operator.is_some()).then(|| proto::EscrowAuthority {
+                issuer_opening: tx.escrow_issuer.as_ref().map(|opening| opening.message()),
+                terminal_revocations: operator.map_or_else(Vec::new, |rows| trust_message(rows).rows),
+                trust_revocations: rows.map(trust_message),
             }),
         };
         Ok(Bytes::from(with_xact_opening(&tx.receipt, message.encode_to_vec())?))
@@ -51,12 +53,22 @@ impl TransactionRecord {
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let (opening, bytes) = split_xact_opening(bytes)?;
         let message: proto::TransactionRecord = family::decode(bytes)?;
-        let escrow_issuer = message.escrow_authority.map(|authority| {
-            if !authority.terminal_revocations.is_empty() || authority.trust_revocations.is_some() {
-                return Err(invalid_record());
+        let (escrow_issuer, trust_revocations, operator_revocations) = match message.escrow_authority {
+            Some(authority) => {
+                if authority.terminal_revocations.is_empty()
+                    && authority.issuer_opening.is_none() && authority.trust_revocations.is_none()
+                {
+                    return Err(invalid_record());
+                }
+                (authority.issuer_opening.map(crate::founder_authority::FounderOpening::of_message).transpose()?,
+                    authority.trust_revocations.map(trust_of).transpose()?,
+                    revocation_rows_of(authority.terminal_revocations)?)
             }
-            crate::founder_authority::FounderOpening::of_message(authority.issuer_opening.ok_or_else(invalid_record)?)
-        }).transpose()?;
+            None => (None, None, None),
+        };
+        let mut metadata = message.metadata.map(Metadata::of_message).transpose()?.unwrap_or_default();
+        metadata.set_trust_revocations(trust_revocations);
+        metadata.set_operator_revocations(operator_revocations);
         let mut receipt = receipt_of(message.receipt)?;
         install_xact_opening(&mut receipt, opening)?;
         if receipt.adapter.is_some() {
@@ -69,7 +81,7 @@ impl TransactionRecord {
         let tx = ResolvedTransact {
             fingerprint: array(required(message.fingerprint, "a record's fingerprint")?, "fingerprint")?,
             receipt,
-            metadata: message.metadata.map(Metadata::of_message).transpose()?.unwrap_or_default(),
+            metadata,
             effects: message.effects.into_iter().map(effect_of).collect::<Result<_>>()?,
             receipt_namespace: message.receipt_namespace.map(|namespace| array(namespace, "receipt namespace")).transpose()?,
             admitted_at: timestamp_of(message.admitted_at, "a record's admission time")?,
@@ -83,6 +95,27 @@ impl TransactionRecord {
         tx.validate_admission()?;
         Ok(Self::Tx(tx))
     }
+}
+
+pub(super) fn trust_message(edit: &rtdb_fold_persisted::history::TrustRevocations) -> proto::TrustRevocations {
+    proto::TrustRevocations { rows: edit.rows().iter().map(|row| proto::TerminalPrincipalRevocation {
+        cell: row.cell().to_owned(),
+        principal: row.principal().to_vec(),
+        revocation_id: row.revocation_id().as_bytes().to_vec(),
+    }).collect() }
+}
+
+pub(super) fn trust_of(message: proto::TrustRevocations) -> Result<rtdb_fold_persisted::history::TrustRevocations> {
+    revocation_rows_of(message.rows)?.ok_or_else(invalid_record)
+}
+
+fn revocation_rows_of(rows: Vec<proto::TerminalPrincipalRevocation>) -> Result<Option<rtdb_fold_persisted::history::TrustRevocations>> {
+    let rows = rows.into_iter().map(|row| {
+        let principal = array(row.principal, "revoked principal")?;
+        let id = uuid::Uuid::from_slice(&row.revocation_id).map_err(|_| invalid_record())?;
+        rtdb_value::principal_revocation::TerminalPrincipalRevocation::new(row.cell, principal, id)
+    }).collect::<Result<_>>()?;
+    rtdb_fold_persisted::history::TrustRevocations::new(rows)
 }
 
 impl ResolvedTransact {

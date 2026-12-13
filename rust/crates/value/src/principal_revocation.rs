@@ -43,6 +43,8 @@ impl PrincipalRevocations {
         Self { cell, rows: BTreeMap::new() }
     }
 
+    pub fn cell(&self) -> &str { &self.cell }
+
     pub fn is_empty(&self) -> bool { self.rows.is_empty() }
 
     pub fn get(&self, principal: &Digest) -> Option<&TerminalPrincipalRevocation> {

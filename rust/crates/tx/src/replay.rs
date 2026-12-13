@@ -1355,10 +1355,23 @@ impl Committed {
                 // A transaction: its batch with its metadata sections spliced back ahead of the batch's effects, which
                 // staging it again must build alike.
                 <rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME => {
-                    let record = TransactionRecord::from_entry(&entry.sections)?.ok_or_else(|| invalid("A transaction batch decodes to no transaction"))?;
-                    if !self.rooted(frame_version) {
-                        record.check_escrow_replay_scope(cell.map(|cell| (cell, entry.epoch)))?;
-                        receipt = self.transactions.apply(frame_version.0, record)?;
+                    if let Some(record) = TransactionRecord::from_entry(&entry.sections)? {
+                        if !self.rooted(frame_version) {
+                            record.check_escrow_replay_scope(cell.map(|cell| (cell, entry.epoch)))?;
+                            receipt = self.transactions.apply(frame_version.0, record)?;
+                        }
+                    } else {
+                        let edit = crate::transact::read_trust_only(&entry.sections)?
+                            .ok_or_else(|| invalid("A transaction batch requires a transaction or trust observation"))?;
+                        if !matches!(entry.record, Record::Beacon) {
+                            return Err(invalid("A trust-only batch requires the database's ordered log"));
+                        }
+                        if cell.is_some_and(|cell| edit.rows()[0].cell() != cell) {
+                            return Err(invalid("A trust-only batch names another cell"));
+                        }
+                        if !self.rooted(frame_version) {
+                            self.transactions.fold_control(|head| head.with_trust_revocations(&edit, frame_version))?;
+                        }
                     }
                 }
                 // A transaction's definitions and scoped hold, which fold with its batch.

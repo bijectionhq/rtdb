@@ -145,9 +145,18 @@ impl Authority {
             return Err(AttemptError::Local(Anomaly::from_code(crate::errors::SHARD_LATE, "The batch missed its admission deadline")));
         }
         let charges: Vec<_> = records.iter().map(|(_, record)| retained_charge(record.bytes.len())).collect();
-        let append = if writes.iter().any(|write| {
-            write.entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_some()
-        }) {
+        use rtdb_fold_persisted::sections::TxBatch;
+        use rtdb_value::schema::Schema;
+
+        let mut application_batch = false;
+        for write in &writes {
+            if write.entry.sections.section(TxBatch::NAME).is_some()
+                && rtdb_tx::transact::read_trust_only(&write.entry.sections).map_err(AttemptError::Local)?.is_none()
+            {
+                application_batch = true;
+            }
+        }
+        let append = if application_batch {
             LogAppend::Transaction
         } else {
             let sections = &writes[0].entry.sections;
@@ -182,10 +191,7 @@ impl Authority {
                 }
             }
         }
-        use rtdb_fold_persisted::sections::TxBatch;
-        use rtdb_value::schema::Schema;
-
-        if writes.iter().any(|write| write.entry.sections.section(TxBatch::NAME).is_some()) {
+        if application_batch {
             self.open_owner_reactions().await.map_err(AttemptError::BeforeAppend)?;
         }
         let row_deadlines = row_deadlines::DeadlineBatch::from_writes(

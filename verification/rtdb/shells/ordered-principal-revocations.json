@@ -1,0 +1,34 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/writer/src/pipeline/writer/submission.rs"],
+      "require": {
+        "ready trust observations stop later pipeline decisions": "revocations\\.next\\(database\\), if pending\\.is_none\\(\\) && barrier\\.is_none\\(\\) => \\{\\s*\\*barrier = Some\\(Submission::RevocationPoll"
+      }
+    },
+    {
+      "paths": ["rust/crates/writer/src/pipeline/writer/decisions.rs"],
+      "require": {
+        "an unrecorded rare outcome commits the new rows before replying": "let write = match planned \\{\\s*Planned::Answer\\(receipt\\) => \\{\\s*if !receipt\\.replayed && let Some\\(observed\\) = request\\.observed_revocations\\(\\) \\{[\\s\\S]+?principal_revocations\\(\\)\\.delta\\(observed\\)\\?;\\s*if let Some\\(edit\\) = edit \\{\\s*self\\.writes\\(\\)\\.append_trust_only\\(epoch, &edit\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve/judgment.rs"],
+      "require": {
+        "fresh actions use their ordered predecessor and their own trust rows": "let trust_edit = if stored\\.is_none\\(\\) \\{[\\s\\S]+?view\\.meta\\(\\)\\.principal_revocations\\(\\)\\.delta\\(observed\\)[\\s\\S]+?view\\.meta\\(\\)\\.with_trust_revocations\\(edit, Version\\(position\\)\\)[\\s\\S]+?stored\\.is_none\\(\\) && revoked_action\\(revocations, principal, submit, &adapter\\.fences\\)[\\s\\S]+?metadata\\.set_trust_revocations\\(trust_edit\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/replay.rs"],
+      "require": {
+        "replay installs an untimed trust-only batch at its own position": "let edit = crate::transact::read_trust_only\\(&entry\\.sections\\)\\?[\\s\\S]+?if !self\\.rooted\\(frame_version\\) \\{\\s*self\\.transactions\\.fold_control\\(\\|head\\| head\\.with_trust_revocations\\(&edit, frame_version\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/history/principal_revocations.rs"],
+      "require": {
+        "an identical row keeps its original local position": "Entry::Vacant\\(slot\\) => \\{ slot\\.insert\\(\\(row, at\\)\\); \\}\\s*Entry::Occupied\\(slot\\) if slot\\.get\\(\\)\\.0 == row => \\{\\}\\s*Entry::Occupied\\(_\\) => return Err\\(invalid\\(\\)\\),"
+      }
+    }
+  ]
+}

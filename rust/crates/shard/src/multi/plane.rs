@@ -201,6 +201,20 @@ impl Plane for ShardPlane {
         core.sharded().ok_or_else(no_runtime)?.home().resume_fence_lineage(namespace, rebuild)
     }
 
+    async fn ingest_principal_revocations(
+        &self, core: &mut WriterCore, observed: &rtdb_value::principal_revocation::PrincipalRevocations,
+    ) -> Result<()> {
+        let placed = core.sharded_or_refuse()?;
+        placed.rest().await?;
+        let head = placed.home_head().ok_or_else(no_runtime)?;
+        if let Some(edit) = head.meta.principal_revocations().delta(observed)? {
+            let sections = rtdb_tx::transact::trust_only_entry(&edit)?;
+            placed.home().begin_global_after_slot(sections).await?.commit().await?;
+            placed.rest().await?;
+        }
+        Ok(())
+    }
+
     fn pinned_floor_time(&self, core: &WriterCore) -> Option<Timestamp> {
         core.sharded().and_then(|sharded| sharded.pinned_floor_time(ShardId::HOME))
     }

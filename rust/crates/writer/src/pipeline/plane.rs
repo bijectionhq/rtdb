@@ -201,6 +201,11 @@ pub trait Plane: Send + Sync + 'static {
         &self, _: &mut WriterCore, _: rtdb_typed::fence::FenceNamespace, _: uuid::Uuid,
     ) -> Result<()> { Err(unsupported()) }
 
+    /// Installs an observed revocation delta through Home's existing ordered global path.
+    async fn ingest_principal_revocations(
+        &self, _: &mut WriterCore, _: &rtdb_value::principal_revocation::PrincipalRevocations,
+    ) -> Result<()> { Err(unsupported()) }
+
     /// The lowest system time a reader pinned on a shard holds (home's pins; each other shard's own database keeps its own).
     fn pinned_floor_time(&self, core: &WriterCore) -> Option<Timestamp>;
 

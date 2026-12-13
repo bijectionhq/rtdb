@@ -1810,6 +1810,195 @@ async fn a_later_typed_submit_in_a_group_is_judged_after_the_earlier_one_it_conf
 }
 
 #[tokio::test]
+async fn pipelined_redeems_use_the_first_durable_revocation_position() {
+    use std::{collections::BTreeSet, num::NonZeroU64};
+    use rtdb_typed::{
+        escrow::{AccountId, Action, Movement, Receipt as EscrowReceipt, Request},
+        fence::{FenceClaim, FenceId, FenceIssuer, FenceKey, FenceLineage, FenceNamespace, FenceValue, FenceWrite, LineageStamp},
+        model::{IndexDef, IndexKind, TotalBound},
+    };
+    use rtdb_tx::founder_authority::{FounderAuthority, FounderOpening};
+    use rtdb_value::{
+        coord::{DatabaseId, Version},
+        error::Result,
+        labels::BoundAuthority,
+        principal_revocation::{PrincipalRevocations, TerminalPrincipalRevocation},
+    };
+
+    struct Control(FounderOpening, LineageStamp);
+
+    #[async_trait::async_trait]
+    impl crate::FounderAuthorityReader for Control {
+        async fn read_founder_authority(&self, _: &rtdb_store::register::Cell, _: rtdb_store::register::Db) -> Result<FounderOpening> {
+            Ok(self.0.clone())
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl crate::FenceRegisters for Control {
+        async fn enroll(
+            &self, _: &rtdb_store::register::Cell, _: FenceNamespace, _: DatabaseId, _: DatabaseId,
+        ) -> Result<()> { Ok(()) }
+
+        async fn current_lineage(&self, _: &rtdb_store::register::Cell, _: FenceNamespace) -> Result<LineageStamp> {
+            Ok(self.1.clone())
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl crate::PrincipalRevocationReader for Control {
+        async fn read_principal_revocations(&self, _: &rtdb_store::register::Cell) -> Result<PrincipalRevocations> {
+            panic!("holder decisions do not read Control revocations")
+        }
+    }
+
+    let hex = |encoded: &str| encoded.as_bytes().chunks_exact(2)
+        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap()).collect::<Vec<_>>();
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    let authority = writer.authority().unwrap();
+    let founder = FounderAuthority::birth("cell".to_owned().try_into().unwrap(), writer.database_id(), Some(PRINCIPAL)).unwrap();
+    let opening = FounderOpening::verify(&founder.canonical_body(), hex(FOUNDER_SIGNATURE_DER), vec![hex(FOUNDER_CERTIFICATE_DER)]).unwrap();
+    let lineage = FenceLineage::first(DatabaseId::from_uuid(DATABASE));
+    let issuer = FenceIssuer { store_epoch: 0, generation: NonZeroU64::MIN, lineage };
+    let control = Arc::new(Control(opening, LineageStamp::new(issuer, BTreeSet::new(), lineage).unwrap()));
+    writer.options.founder_authority = Some(control.clone());
+    writer.options.fence_registers = Some(control.clone());
+    writer.options.principal_revocations = Some(control);
+    writer.writes().admit_revocation_schemas(authority).await.unwrap();
+
+    let mut definition = adapter_definition();
+    definition.indexes.push(IndexDef { name: "cap".into(), kind: IndexKind::Total {
+        group_by: Vec::new(), sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(),
+        bound: Some(TotalBound::new(String::new(), 8, Vec::new())),
+    } });
+    let declared = submission(&cell, &writer, 1, vec![], vec![adapter::Mutation::Define(definition)]);
+    assert!(matches!(submit(&mut writer, epoch, declared).await.adapter, Some(Evidence::Applied { .. })));
+
+    let key = FenceKey { lineage, slot: 1 };
+    let fence = FenceId { namespace: FenceNamespace::of_principal(PRINCIPAL), key };
+    let raised = submission(&cell, &writer, 2, vec![], vec![adapter::Mutation::Fence(FenceWrite::Raise {
+        key, value: FenceValue::at(1).unwrap(), issued_under: Some(issuer),
+    })]);
+    assert!(matches!(submit(&mut writer, epoch, raised).await.adapter, Some(Evidence::Applied { .. })));
+    let confirmed = submission(&cell, &writer, 3, vec![], vec![adapter::Mutation::Fence(FenceWrite::Confirm {
+        lineage, issued_under: issuer,
+    })]);
+    assert!(matches!(submit(&mut writer, epoch, confirmed).await.adapter, Some(Evidence::Applied { .. })));
+
+    let holder = [7; 32];
+    let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+    let premises = rtdb_tx::transact::FencePremises {
+        claims: vec![FenceClaim { fence, value: NonZeroU64::MIN }],
+        expected_incarnation: Some(writer.head().meta.fence_incarnation()),
+    };
+    let escrow = |writer: &WriterCore, identity, retry, bound_authority, action| {
+        let movement = Movement {
+            bound: adapter::BoundGroup { table: adapter_table(), index: "cap".into(), scope: Vec::new() },
+            request: Request { account: AccountId { issuer: PRINCIPAL, account: [6; 32] }, declaration_generation: NonZeroU64::MIN, action },
+        };
+        GuardedWrite::adapter_admitted(identity, submission(&cell, writer, retry, vec![], vec![adapter::Mutation::ExternalEscrow(movement)]),
+            DecisionVisibility::unrestricted().with_bound_authority(bound_authority)).with_fence_premises(premises.clone()).unwrap()
+    };
+    let unrelated = TerminalPrincipalRevocation::new("cell".into(), [8; 32], Uuid::from_u128(41)).unwrap();
+    let mut at_issue = PrincipalRevocations::empty("cell".into());
+    at_issue.observe(unrelated.clone()).unwrap();
+    let settled_request = escrow(&writer, PRINCIPAL, 4, BoundAuthority::Write, Action::SettleCapacity { units: 1 })
+        .with_observed_revocations(Arc::new(at_issue)).unwrap();
+    let settled = writer.apply_transaction(&settled_request).await.unwrap();
+    assert!(matches!(settled.adapter, Some(Evidence::Applied { escrow: Some(EscrowReceipt::CapacitySettled { fits: true }), .. })));
+    assert_eq!(writer.head().meta.principal_revocations().receipt(&unrelated.principal()),
+        Some((&unrelated, settled.basis.version())));
+
+    // Seed a retained block while fresh Issue is disabled by the P9 activation gate.
+    let bound = adapter::BoundGroup { table: adapter_table(), index: "cap".into(), scope: Vec::new() };
+    let movement = Movement {
+        bound: bound.clone(),
+        request: Request { account: AccountId { issuer: PRINCIPAL, account: [6; 32] }, declaration_generation: NonZeroU64::MIN,
+            action: Action::Redeem { reservation: [5; 32], units: 2, fence } },
+    };
+    let owner = movement.selected_owner(&premises.claims, premises.expected_incarnation).unwrap();
+    let mut parent = rtdb_budget::escrow::bound::BoundRow::new(8);
+    assert_eq!(parent.issue_external(movement.key_for_owner(owner), holder, 7).unwrap(), EscrowReceipt::Issued { units: 7 });
+    let parent = rtdb_typed::bound::parent_row(&bound.bound_key(), &parent);
+    let row = Row {
+        id: EntityId::Binary(parent.key()),
+        valid: None,
+        cells: StructFields::from_iter(rtdb_tx::typed::cells::cells(&parent).unwrap().into_iter()
+            .map(|(name, value)| (name, TxCell::Value(value)))),
+    };
+    let seed = super::request(9, RowEffect::Put {
+        table: rtdb_typed::bound::bounds_table().table.table_ref(), rows: vec![row], if_absent: false,
+    });
+    assert_eq!(writer.apply_transaction(&seed).await.unwrap().outcome, Outcome::Then);
+
+    let mut queued = Vec::new();
+    for retry in 5..=7 {
+        let request = escrow(&writer, holder, retry, BoundAuthority::EscrowHold,
+            Action::Redeem { reservation: [retry; 32], units: 2, fence });
+        let reads = writer.writes().prefetch_at_snapshot(&request, &claims).await.unwrap();
+        queued.push((request, reads));
+    }
+
+    let (first, reads) = queued.remove(0);
+    let crate::pipeline::writer::Planned::Append(write) = writer.writes().decide_one(&first, None, None, &claims, Some(reads), None).await.unwrap()
+        else { panic!("the Redeem before the revocation must append") };
+    let (_, committed) = writer.writes().commit_one(authority, write).await.unwrap();
+    let [accepted] = committed.as_slice() else { panic!("one Redeem receipt") };
+    assert!(matches!(accepted.adapter, Some(Evidence::Applied { escrow: Some(EscrowReceipt::Redeemed { units: 2, .. }), .. })));
+
+    let row = TerminalPrincipalRevocation::new("cell".into(), holder, Uuid::from_u128(42)).unwrap();
+    let mut observed = PrincipalRevocations::empty("cell".into());
+    observed.observe(row.clone()).unwrap();
+    writer.ingest_principal_revocations(authority, &observed).await.unwrap();
+    let at = Version(accepted.basis.position() + 1);
+    assert_eq!(writer.head().meta.principal_revocations().receipt(&holder), Some((&row, at)));
+
+    for (request, old_reads) in queued {
+        let crate::pipeline::writer::Planned::Answer(refused) =
+            writer.writes().decide_one(&request, None, None, &claims, Some(old_reads), None).await.unwrap()
+            else { panic!("a later Redeem spent the revoked holder's stock") };
+        assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::ExternalEscrow(rtdb_typed::escrow::Refusal::Unauthorized))));
+    }
+    let retry = writer.apply_transaction(&first).await.unwrap();
+    assert!(retry.replayed);
+    assert_eq!(retry.basis, accepted.basis);
+    assert_eq!(writer.state().head.0, at.0);
+
+    let another = TerminalPrincipalRevocation::new("cell".into(), PRINCIPAL, Uuid::from_u128(43)).unwrap();
+    observed.observe(another.clone()).unwrap();
+    let refused_settlement = escrow(&writer, PRINCIPAL, 8, BoundAuthority::Write, Action::SettleCapacity { units: 1 })
+        .with_observed_revocations(Arc::new(observed)).unwrap();
+    let refused = writer.apply_transaction(&refused_settlement).await.unwrap();
+    assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::ExternalEscrow(rtdb_typed::escrow::Refusal::Unauthorized))));
+    let refused_at = Version(at.0 + 1);
+    assert_eq!(writer.head().meta.principal_revocations().receipt(&another.principal()), Some((&another, refused_at)));
+
+    writer.flush_writer().park().await.unwrap();
+    let reopened = cell.reader(DATABASE).await;
+    assert_eq!(reopened.head().meta.principal_revocations().receipt(&holder), Some((&row, at)));
+    assert_eq!(reopened.head().meta.principal_revocations().receipt(&another.principal()), Some((&another, refused_at)));
+}
+
+const FOUNDER_CERTIFICATE_DER: &str = concat!(
+    "3082018030820126a00302010202146a5397c8545793dc5adc28ec298035abad219c4e300a06082a8648ce3d04030230",
+    "263124302206035504030c1b52544442207265766f636174696f6e207465737420697373756572301e170d3236313231",
+    "333134303630375a170d3236313231343134303630375a30263124302206035504030c1b52544442207265766f636174",
+    "696f6e2074657374206973737565723059301306072a8648ce3d020106082a8648ce3d03010703420004318cef570753",
+    "4d3ed0897860a49780c369be165a3732fbe6d89d7c41a55ad715e027119f8444cb4850805bef16cfa53ab0175c39ac3d",
+    "3238fb4a9cbbac0e129fa3323030301d0603551d0e041604140755cc60bc83d2697f6703738083d3d21e88468c300f06",
+    "03551d130101ff040530030101ff300a06082a8648ce3d0403020348003045022074fa815235c6bb00b009574968229a",
+    "437069392dc60b0d7a4ddd925ba8e737fe022100b14c2f4411943c0cf1436a1d941eb68505b6e3572b7d398d56151e5b",
+    "d92b7f81",
+);
+const FOUNDER_SIGNATURE_DER: &str = concat!(
+    "3045022001cd5c6c0df8e3196364cbe975e69f44f144f0a6a20ac6dc46366b54d640e098022100e7e507a2d2ee35aabe",
+    "498784d309901d8549a852b5fcd0e5666fe479c3a071eb",
+);
+
+#[tokio::test]
 async fn a_bound_denial_commits_only_its_receipt_and_replays_under_the_admitted_scope() {
     use rtdb_typed::model::{IndexDef, IndexKind, TotalBound};
 

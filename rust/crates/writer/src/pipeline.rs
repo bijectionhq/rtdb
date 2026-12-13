@@ -140,6 +140,7 @@ pub struct WriterOptions {
     pub row_deadline_store: Option<rtdb_store::register::RegisterStore>,
     pub fence_registers: Option<Arc<dyn fences::FenceRegisters>>,
     pub founder_authority: Option<Arc<dyn fences::FounderAuthorityReader>>,
+    pub principal_revocations: Option<Arc<dyn fences::PrincipalRevocationReader>>,
     /// The hosted resolver used to construct the owner database runtime.
     pub owner_pools: Option<Arc<dyn crate::OwnerPoolResolver>>,
     /// The node's reclaim incident counters.
@@ -577,6 +578,7 @@ impl WriterCore {
                 self.flush_read().collect_or_warn().await;
             }
             self.writes().admit_schemas(writer_epoch).await?;
+            self.writes().admit_revocation_schemas(writer_epoch).await?;
             self.retire_staged_payload_keys().await?;
             // H.19 G4: a stopped writer's hold is first made the publication its committed erase owes, or removed; only then
             // does the owed entry publish, through that one instance.

@@ -44,6 +44,22 @@ pub(in crate::transact) struct AdapterResolve<'a> {
 pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Result<Decision> {
     let AdapterResolve { request, principal, submit, stored, position, time, commit_ts, witnessed_lower, now, canonical_request, receipt_retention, typed_places, single_shard, binding_xact, counter_epoch, answer_replays, committed_fence_head, scoped_attempt } = input;
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
+    let trust_edit = if stored.is_none() {
+        adapter.observed_revocations.as_deref()
+            .map(|observed| view.meta().principal_revocations().delta(observed))
+            .transpose()?.flatten()
+    } else {
+        None
+    };
+    let effective = trust_edit.as_ref()
+        .map(|edit| view.meta().with_trust_revocations(edit, Version(position)))
+        .transpose()?;
+    let revocations = effective.as_ref().unwrap_or_else(|| view.meta()).principal_revocations();
+    if stored.is_none() && revoked_action(revocations, principal, submit, &adapter.fences) {
+        return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(
+            Refusal::ExternalEscrow(rtdb_typed::escrow::Refusal::Unauthorized),
+        ))));
+    }
     if stored.is_none() {
         request.admit_fresh_escrow_issue()?;
     }
@@ -137,6 +153,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
     let assigned = assign(head(view).time.map(|time| time.0)).ok();
     let mut predecessor = ViewPredecessor::read(view, request.key.clone(), adapter, stored, receipt_retention, assigned, typed_places, answer_replays)?;
     predecessor.escrow_issuer = escrow_issuer;
+    predecessor.revocations = revocations.clone();
     let binding_commit = commit_ts.unwrap_or_else(|| {
         assigned.unwrap_or(view.cut.system_time).max(view.meta().census_fold().moment_time())
     });
@@ -271,7 +288,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
     // The tables the head places by their keys' places; a table this batch defines placed is placed from its define on.
     let placed = |table: &TableRef| view.head.snapshot().placement(table).placed_by_key_place();
     let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), position), system_time: batch.time() };
-    let (outcome, Decided { metadata, effects }) = match batch.outcome() {
+    let (outcome, Decided { mut metadata, effects }) = match batch.outcome() {
         BatchOutcome::Writes { branch, writes, bindings, .. } => {
             let mut then = Candidate::new(view, cut, None)?;
             then.use_binding_verdicts(bindings);
@@ -329,6 +346,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
             (Outcome::Refused { error: recorded_refusal(cause) }, Decided { effects, ..Decided::default() })
         }
     };
+    metadata.set_trust_revocations(trust_edit);
     // A movement whose escrow rows span owners is replanned as an Xact.
     // Definitions already fold globally and delete each owner's ended blocks there.
     if let Some(own) = single_shard {
@@ -361,6 +379,19 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
         },
         cut,
     })
+}
+
+/// All principal-bearing arms use the same effective trust fold.
+pub(super) fn revoked_action(
+    revocations: &rtdb_fold_persisted::history::PrincipalRevocationCheckpoint,
+    principal: &[u8; 32], submit: &adapter::Submit, fences: &super::super::FencePremises,
+) -> bool {
+    use rtdb_typed::escrow::Action;
+    let escrow_actor = submit.external_escrow().is_some() && *principal != adapter::SWEEP_PRINCIPAL;
+    let namespace_actor = submit.has_fence_writes() || !fences.claims.is_empty();
+    (escrow_actor || namespace_actor) && revocations.get(principal).is_some()
+        || submit.all_ops().any(|op| matches!(op, adapter::Mutation::ExternalEscrow(movement)
+            if matches!(movement.request.action, Action::Issue { holder, .. } if revocations.get(&holder).is_some())))
 }
 
 pub(super) fn counter_decision(

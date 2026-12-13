@@ -38,7 +38,7 @@ mod unique_claims;
 pub use unique_claims::{UniqueClaim, UniqueClaims};
 pub(crate) mod decide;
 mod entry;
-pub use entry::{Metadata, MetadataSections};
+pub use entry::{Metadata, MetadataSections, read_trust_only, trust_only_entry};
 pub mod db_writer;
 pub use db_writer::{Effect, HeadState};
 
@@ -138,6 +138,7 @@ pub struct AdapterSubmission {
     pub(crate) fence_admission: Option<FenceAdmission>,
     pub(crate) fence_read_count: Option<u64>,
     pub(crate) escrow_issuer: Option<crate::founder_authority::FounderOpening>,
+    pub(crate) observed_revocations: Option<std::sync::Arc<rtdb_value::principal_revocation::PrincipalRevocations>>,
     pub(crate) work: Option<rtdb_typed::submit::SubmitWork>,
     /// The exact ordered parts of a publication, when it is this submission's source.
     pub(crate) publication_manifest: Option<[u8; 32]>,
@@ -516,6 +517,20 @@ impl GuardedWrite {
         })
     }
 
+    pub fn needs_fresh_revocations(&self) -> bool {
+        self.adapter_submit().is_some_and(|(_, submit)| submit.needs_fresh_revocations())
+    }
+
+    pub fn with_observed_revocations(mut self, observed: std::sync::Arc<rtdb_value::principal_revocation::PrincipalRevocations>) -> Result<Self> {
+        if !self.needs_fresh_revocations() { return Err(invalid_record()); }
+        self.adapter.as_mut().ok_or_else(invalid_record)?.observed_revocations = Some(observed);
+        Ok(self)
+    }
+
+    pub fn observed_revocations(&self) -> Option<&rtdb_value::principal_revocation::PrincipalRevocations> {
+        self.adapter.as_ref()?.observed_revocations.as_deref()
+    }
+
     pub fn opens_escrow_issuer(&self) -> bool {
         self.requires_escrow_issuer() || self.allows_escrow_holder_release()
     }
@@ -669,7 +684,7 @@ impl GuardedWrite {
             requires: Vec::new(),
             adapter: Some(AdapterSubmission {
                 principal, span: None, submit, custody_edep: None, work: None, publication_manifest, publication_intent, publication_settlement: None,
-                fences: FencePremises::default(), fence_gate: None, fence_admission: None, fence_read_count: None, escrow_issuer: None,
+                fences: FencePremises::default(), fence_gate: None, fence_admission: None, fence_read_count: None, escrow_issuer: None, observed_revocations: None,
                 publication_live_until: None, owner_settlements: None,
                 staged_unchanged: Default::default(), staged_absent: Default::default(), visibility,
                 guard_opening: None, witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_indexed_guards: Default::default(), owner_kept: None,

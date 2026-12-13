@@ -518,3 +518,11 @@ invariant ScopedCredentialEnforcesScope {
 -- R79 §3.6: SPAN occupies bit 5 of the rights set.
 -- A configured grant or capability leaf must explicitly grant it to a background-turn principal.
 -- Write, Read and ReadProtected do not imply SPAN.
+
+
+-- Terminal principal revocation has one immutable Control row per cell and authenticated principal.
+-- A database makes that row effective at its first durable ingestion position in the database log.
+-- Re-observing the same row preserves the first position and conflicting identities refuse.
+-- A checkpoint retains the authenticated row and ingestion position.
+-- Rewind preserves the pre-rewind head fold and a fork carries the authenticated source fold into its opening.
+-- Historical decisions replay against their original predecessor fold.

@@ -35,6 +35,12 @@ pub trait FounderAuthorityReader: Send + Sync {
     async fn read_founder_authority(&self, cell: &Cell, founder: Db) -> Result<FounderOpening>;
 }
 
+/// The authenticated, complete Cell Control view used by the ordering task.
+#[async_trait::async_trait]
+pub trait PrincipalRevocationReader: Send + Sync {
+    async fn read_principal_revocations(&self, cell: &Cell) -> Result<rtdb_value::principal_revocation::PrincipalRevocations>;
+}
+
 type EnrollmentMap = BTreeMap<(FenceNamespace, DatabaseId), FenceIssuer>;
 
 #[derive(Default)]

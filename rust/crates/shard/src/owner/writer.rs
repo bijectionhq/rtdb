@@ -875,10 +875,13 @@ impl ShardWriter {
         for section in crate::multi::floors::named_floor::owner_control_sections(sections, self.shard) {
             self.pipeline.fold_control(|meta| meta.fold_control(section, version.0))?;
         }
-        if self.shard == ShardId::HOME
-            && let Some(section) = sections.section(<rtdb_fold_persisted::history::FencesEnrolled as Schema>::NAME)
-        {
-            self.pipeline.fold_control(|meta| meta.fold_control(section, version.0))?;
+        if self.shard == ShardId::HOME {
+            if let Some(section) = sections.section(<rtdb_fold_persisted::history::FencesEnrolled as Schema>::NAME) {
+                self.pipeline.fold_control(|meta| meta.fold_control(section, version.0))?;
+            }
+            if let Some(edit) = rtdb_tx::transact::read_trust_only(sections)? {
+                self.pipeline.fold_control(|head| head.with_trust_revocations(&edit, version))?;
+            }
         }
         Ok(())
     }
@@ -1601,6 +1604,9 @@ impl ShardWriter {
             if self.shard != ShardId::HOME {
                 self.note_dropped(tx.row_removals().tables);
             }
+        }
+        if let Some(edit) = rtdb_tx::transact::read_trust_only(&global.sections)? {
+            self.pipeline.fold_control(|head| head.with_trust_revocations(&edit, global.version))?;
         }
         self.globals_through = global.version;
         Ok(())

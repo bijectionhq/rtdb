@@ -936,6 +936,13 @@ impl Submit {
         self.all_ops().any(|op| matches!(op, Mutation::SetGlobal { .. }))
     }
 
+    pub fn needs_fresh_revocations(&self) -> bool {
+        use crate::escrow::Action;
+        self.all_ops().any(|op| matches!(op, Mutation::ExternalEscrow(movement) if matches!(
+            movement.request.action, Action::Issue { .. } | Action::SettleCapacity { .. } | Action::AbandonCharge(_)
+        )))
+    }
+
     pub fn has_fence_writes(&self) -> bool {
         self.all_ops().any(|op| matches!(op, Mutation::Fence(_)))
     }
@@ -1497,6 +1504,10 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     fn head(&self) -> Head;
     fn escrow_claim(&self) -> Option<crate::escrow::FenceOwner> { None }
     fn escrow_issuer(&self) -> Option<Digest> { None }
+
+    fn terminal_revocation(&self, _principal: &Digest) -> Option<&rtdb_value::principal_revocation::TerminalPrincipalRevocation> {
+        None
+    }
     /// Runtime escrow deadlines are available only after the database has entered placed state.
     fn admits_escrow_due(&self) -> bool { false }
     fn global_generation(&self, _record: &GlobalRef) -> Option<Version> { None }

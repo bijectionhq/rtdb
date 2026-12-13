@@ -303,6 +303,12 @@ rule CommitTransaction {
 -- Replay of a recorded issuer opening requires the original log cell and writer epoch as well as the founder, database and Submit principal.
 -- A fresh Issue names one authenticated holder and requires an exact live claim in the issuer's namespace and the current Store incarnation.
 -- A fresh Redeem always uses a signed assignment EscrowHold grant for the exact database and birth key.
+-- After exact authenticated receipt lookup, fresh Redeem, Principal Release and R84 namespace acts check the acting principal against the deciding predecessor's terminal revocations.
+-- Holder decisions read no Control revocation state and keep using the installed fold while Control is unavailable.
+-- A fresh Issue, SettleCapacity, OperatorSealFenceRange or AbandonCharge takes one complete authenticated Control observation per deciding attempt.
+-- The writer folds the new rows in that decision ahead of its authority checks, including the proposed holder of an Issue and the operator's required terminal principals.
+-- An unrecorded refusal or capacity answer commits any new trust rows with zero application effects before returning.
+-- A repeated exact result uses the original authenticated request and disclosure rules with no new movement.
 -- The Redeem decision checks the exact block's HoldGrant, live fence claim, incarnation and remaining capacity, and transfers the requested units to a Held charge.
 -- Issue, Redeem and Release use the same authenticated principal mapping as ordinary Submit and R84 fence operations.
 -- A new Issue or Redeem at a placed predecessor is refused.

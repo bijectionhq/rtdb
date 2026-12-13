@@ -684,7 +684,7 @@ impl TransactState {
             || (head.basis.position() > 0 && receipt.system_time < head.system_time)
             || receipt.replayed || validate_key(&receipt.key).is_err()
             || (matches!(&receipt.outcome, Outcome::Refused { .. })
-                && (!tx.effects.is_empty() || !tx.metadata.is_empty()))
+                && (!tx.effects.is_empty() || !tx.metadata.is_empty_except_trust_revocations()))
             || !erasure_stated
         {
             return Err(invalid_record());

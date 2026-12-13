@@ -2,10 +2,13 @@ mod decisions;
 mod ports;
 mod publication;
 mod recovery;
+mod revocations;
 mod submission;
 
 pub use decisions::{resolve_prefetched, resolve_rounds};
 use submission::burst;
+use futures::StreamExt;
+use revocations::{Observation, RevocationPoll};
 #[cfg(test)]
 use submission::{JoinedRetries, Staged, stage_batch};
 pub mod row_deadlines;
@@ -74,7 +77,13 @@ pub const FEATURES: &[&str] = &[LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES,
 pub(super) const SCOPED_FEATURES: &[&str] = &[LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES, PHYSICAL_ERASURE, "row-visibility"];
 pub type Reply<T> = oneshot::Sender<Result<T>>;
 
+type RareRevocations = futures::stream::FuturesUnordered<
+    futures::future::BoxFuture<'static, (Work, AppendAuthority, Observation)>
+>;
+
 enum Submission {
+    RevocationPoll(AppendAuthority, Observation),
+    RareRevocations(Work, AppendAuthority, Observation),
     Write(Work),
     Control(Box<ports::WriterControl>),
     AfterCut(Box<ports::AfterCutControl>),
@@ -277,7 +286,7 @@ impl Work {
 
     fn batchable(&self) -> bool {
         !self.request.uses_erasure() && !self.request.validates_only() && self.request.turn().is_none()
-            && !self.request.opens_escrow_issuer()
+            && !self.request.opens_escrow_issuer() && !self.request.needs_fresh_revocations()
             && !self.request.adapter_submit().is_some_and(|(_, submit)| submit.has_reaction_edits()
                 || submit.has_issued_fence_writes())
     }
@@ -1049,6 +1058,8 @@ impl Writer {
         let Self { mut database, status, mut input, mut controls } = self;
         let mut barrier = None;
         let mut pending = None;
+        let mut revocations = RevocationPoll::new(database.monotonic().now());
+        let mut rare_revocations = RareRevocations::new();
         // The Exact seals of a database of shards: a typed submit's task sends its receipt here once its answer, which
         // follows durability, arrived, and the actor seals it between submissions (SHARD-v2 GroupCommitQueuedWrites).
         let (seal_jobs, mut seals) = mpsc::unbounded_channel::<SealJob>();
@@ -1063,6 +1074,7 @@ impl Writer {
             waiting.held = Arc::clone(&database.write_state.waiting_held);
         }
         loop {
+            revocations.bind(&database);
             // A database of shards starts every writer an operation left at rest again, over the queues it kept, and lets a
             // lane ask a flush; at N = 1 no runtime is running.
             let hold_gate = database.write_state.writer.as_ref().and_then(|writer| writer.hold_gate.clone());
@@ -1113,6 +1125,9 @@ impl Writer {
                 submission
             } else {
                 tokio::select! {
+                    (epoch, observation) = revocations.next(&database) => Submission::RevocationPoll(epoch, observation),
+                    Some((work, epoch, observation)) = rare_revocations.next(), if !rare_revocations.is_empty() =>
+                        Submission::RareRevocations(work, epoch, observation),
                     submission = input.recv() => match submission {
                         Some(submission) => submission,
                         None => return,
@@ -1194,6 +1209,73 @@ impl Writer {
                     }
                 }
             };
+            let submission = match submission {
+                Submission::RevocationPoll(epoch, observation) => {
+                    if let Ok(observed) = observation {
+                        if let Err(error) = Box::pin(database.ingest_principal_revocations(epoch, &observed)).await {
+                            tracing::warn!(code = %error.code, "The database will retry terminal revocation ingestion");
+                            Box::pin(database.writes().recover_after_failure()).await;
+                        }
+                        status.publish(&database);
+                    }
+                    continue;
+                }
+                Submission::RareRevocations(mut work, epoch, observation) => {
+                    let result = async {
+                        if database.authority()?.epoch != epoch.epoch { return Err(no_writer()); }
+                        let scope = work.origin.transaction().scope();
+                        if database.write_view().retry_receipt(&work.request, scope).await?.is_some() {
+                            return Ok(work.request.clone());
+                        }
+                        work.request.clone().with_observed_revocations(observation?)
+                    }.await;
+                    match result {
+                        Ok(request) => {
+                            work.request = request;
+                            Submission::Write(work)
+                        }
+                        Err(error) => {
+                            work.origin.refuse(error);
+                            continue;
+                        }
+                    }
+                }
+                Submission::Write(work) if work.request.needs_fresh_revocations() => {
+                    let order = work.origin.transaction();
+                    let preflight = async {
+                        database.require_speculative_basis(work.origin.basis_generation())?;
+                        database.require_transaction_order(&work.request, order).await?;
+                        let retained = database.write_view().retry_receipt(&work.request, order.scope()).await?;
+                        if retained.is_none() {
+                            work.request.admit_fresh_escrow_issue()?;
+                        }
+                        Ok(retained)
+                    }.await;
+                    match preflight {
+                        Ok(Some(_)) => Submission::Write(work),
+                        Ok(None) if rare_revocations.len() >= SUBMISSION_QUEUE_CAPACITY => {
+                            work.origin.refuse(Anomaly::from_code(Kind::Busy(BusyKind::Busy).code(),
+                                "The writer's pending terminal revocation reads are full"));
+                            continue;
+                        }
+                        Ok(None) => {
+                            match database.authority() {
+                                Ok(epoch) => {
+                                    let read = database.observe_principal_revocations();
+                                    rare_revocations.push(Box::pin(async move { (work, epoch, read.await) }));
+                                }
+                                Err(error) => work.origin.refuse(error),
+                            }
+                            continue;
+                        }
+                        Err(error) => {
+                            work.origin.refuse(error);
+                            continue;
+                        }
+                    }
+                }
+                submission => submission,
+            };
             match &submission {
                 Submission::Shutdown(_) | Submission::FenceForMove(_) => {
                     // The `FlushCut` stays in the log, and the next writer resumes the cut.
@@ -1237,8 +1319,10 @@ impl Writer {
                 submission
             };
             match submission {
+                Submission::RevocationPoll(..) | Submission::RareRevocations(..) => unreachable!("readiness handled before dispatch"),
                 Submission::Write(work) if work.batchable() => {
-                    Box::pin(burst(&mut database, &status, &mut input, &mut barrier, &mut controls, &mut pending, work)).await;
+                    Box::pin(burst(&mut database, &status, &mut input, &mut barrier, &mut controls, &mut pending,
+                        &mut revocations, &mut rare_revocations, work)).await;
                     if upload.is_none() {
                         upload = start_cut(&mut database).await;
                         status.publish(&database);
@@ -1601,7 +1685,7 @@ impl WriteView<'_> {
 
     async fn retry_receipt(&self, request: &GuardedWrite, scope: Option<ScopedTransact<'_>>) -> Result<Option<Receipt>> {
         self.database.require_locally_clear()?;
-        if request.adapter_submit().is_some() && !request.opens_escrow_issuer() {
+        if request.adapter_submit().is_some() && !request.opens_escrow_issuer() && !request.needs_fresh_revocations() {
             return Ok(None);
         }
         if self.database.seat.health.prefix().is_none() {
@@ -2093,6 +2177,20 @@ impl Writes<'_> {
         self.append_sections(writer_epoch, sections).await
     }
 
+    pub(super) async fn admit_revocation_schemas(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
+        use rtdb_fold_persisted::history::PrincipalRevocationCheckpoint;
+        use rtdb_value::schema::Schema;
+
+        if self.database.options.principal_revocations.is_none() { return Ok(()); }
+        let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
+        let admission = self.database.state().transactions.head().meta.admitted_schemas()
+            .lazy_admissions_for(&inventory, |family| family == PrincipalRevocationCheckpoint::NAME)?;
+        if let Some(admission) = admission {
+            self.append_sections(writer_epoch, rtdb_history::Entry::single(&admission)?).await?;
+        }
+        Ok(())
+    }
+
     pub(super) async fn append_control(&mut self, writer_epoch: AppendAuthority, record: Record) -> Result<()> {
         Box::pin(async move {
         let write = self.reserve_control(writer_epoch, record)?;
@@ -2303,6 +2401,7 @@ fn reload_writer_fold(sections: &rtdb_history::Entry) -> bool {
         || sections.section(<rtdb_history::admission::SchemaAdmitted as rtdb_value::schema::Schema>::NAME).is_some()
         || sections.section(<rtdb_fold_persisted::sections::CensusRegisterEdit as rtdb_value::schema::Schema>::NAME).is_some()
         || sections.section(<rtdb_fold_persisted::sections::LineageMask as rtdb_value::schema::Schema>::NAME).is_some()
+        || rtdb_tx::transact::read_trust_only(sections).is_ok_and(|edit| edit.is_some())
 }
 
 pub fn receipt_for(receipts: Vec<Receipt>, position: u64, key: &[u8]) -> Result<Receipt> {

@@ -345,6 +345,7 @@ impl DbHead {
         next.index_mut().lineage.record_restore(Restore {
             position: cut, cap, at: first, through, root, kept: None, scope_change: None, previous_marker: None,
         });
+        next.index_mut().revocations = self.principal_revocations().inherited(rtdb_value::coord::Version(first));
         next.with_inherited_fence_floors([])
     }
 

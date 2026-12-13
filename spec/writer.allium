@@ -189,6 +189,15 @@ use "./read.allium" as read
 -- At N > 1 Home charges every fresh grant of its book against the same database limits, after the replay lookup and under the lock that issues the sequence, against every turn its book holds live including records still in flight.
 -- A Home that takes over charges each restored turn the full lease its Redeemed record carries, and a settled or lapsed turn releases its charge once.
 
+-- The database's seated ordering task polls the cell's authenticated terminal revocation prefix at mount and periodically while it owns the writer epoch.
+-- A completed observation reserves the next unassigned position when it exposes new rows.
+-- A ready rare decision can carry its own verified rows at that position, and otherwise the writer appends a trust-only TxBatch.
+-- Holder work can order while a passive Control read is pending.
+-- Each decision uses the trust fold at its exact ordered predecessor, including preceding sealed positions of a submitted pipeline.
+-- An append lost with its predecessor or epoch is judged again under a fresh attempt.
+-- A failed background observation is retried while the writer owns the seat.
+-- The next writer resumes polling on reopen or takeover, including a database with escrow disabled.
+
 value RetryKey {
     namespace: String
     key: String

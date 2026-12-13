@@ -34,6 +34,8 @@ pub(super) async fn burst(
     barrier: &mut Option<Submission>,
     controls: &mut mpsc::Receiver<Control>,
     pending: &mut Option<Control>,
+    revocations: &mut RevocationPoll,
+    rare_revocations: &mut RareRevocations,
     first: Work,
 ) {
     let capacity = database.write_view().burst_capacity();
@@ -149,6 +151,15 @@ pub(super) async fn burst(
         let waiting = clock.now();
         let landed = tokio::select! {
             landed = &mut front.sent => landed,
+            (epoch, observation) = revocations.next(database), if pending.is_none() && barrier.is_none() => {
+                *barrier = Some(Submission::RevocationPoll(epoch, observation));
+                continue;
+            }
+            Some((work, epoch, observation)) = rare_revocations.next(), if !rare_revocations.is_empty()
+                && pending.is_none() && barrier.is_none() => {
+                *barrier = Some(Submission::RareRevocations(work, epoch, observation));
+                continue;
+            }
             control = controls.recv(), if controls_open && pending.is_none() => {
                 controls_open = control.is_some();
                 *pending = control;

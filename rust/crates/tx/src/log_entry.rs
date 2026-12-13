@@ -786,8 +786,11 @@ pub fn gates_shard_grants(entry: &Entry<Record>) -> Result<bool> {
     if entry.sections.section(<rtdb_fold_persisted::history::FencesEnrolled as Schema>::NAME).is_some() {
         return Ok(true);
     }
+    if crate::transact::read_trust_only(&entry.sections)?.is_some() {
+        return Ok(true);
+    }
     if let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&entry.sections)?
-        && (!tx.metadata().defines().is_empty() || tx.metadata().sets_globals()
+        && (tx.metadata().trust_revocations().is_some() || !tx.metadata().defines().is_empty() || tx.metadata().sets_globals()
             || tx.effects().iter().any(|effect| effect_masks(effect) || matches!(effect, Effect::Place { .. }))
             || !crate::erased_units::closed_by(tx.effects()).is_empty())
     {

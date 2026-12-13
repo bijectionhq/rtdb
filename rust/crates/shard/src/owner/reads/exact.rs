@@ -219,7 +219,12 @@ mod passive {
     /// the transaction took, and the placement classes it declares into the table catalog. An entry without a transaction
     /// folds nothing here.
     pub(super) fn fold_table_free_meta(state: &mut TransactState, version: Version, sections: &rtdb_history::Entry) -> Result<()> {
-        let Some(TransactionRecord::Tx(tx)) = rtdb_tx::transact::TransactionRecord::from_entry(sections)? else { return Ok(()) };
+        let Some(TransactionRecord::Tx(tx)) = rtdb_tx::transact::TransactionRecord::from_entry(sections)? else {
+            if let Some(edit) = rtdb_tx::transact::read_trust_only(sections)? {
+                state.fold_control(|head| head.with_trust_revocations(&edit, version))?;
+            }
+            return Ok(());
+        };
         state.fold_global(tx.metadata(), version.0, tx.receipt().system_time)?;
         state.fold_declared_placements(&tx)?;
         state.fold_erased_units(&tx, version.0)?;

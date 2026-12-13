@@ -139,6 +139,7 @@ pub struct PoolPorts {
     /// The cell authority used by rare, home-ordered tenure fence writes.
     pub fence_registers: Option<Arc<dyn crate::FenceRegisters>>,
     pub founder_authority: Option<Arc<dyn crate::FounderAuthorityReader>>,
+    pub principal_revocations: Option<Arc<dyn crate::PrincipalRevocationReader>>,
     /// Where hosted owner databases live after a pool move.
     pub owner_pools: Option<Arc<dyn OwnerPoolResolver>>,
     /// The shard runtime the opener's writers start when a database runs more than one shard (SHARD-v2 §2): the node's, which
@@ -369,6 +370,7 @@ impl DatabaseOpener {
             row_deadline_store: self.ports.row_deadline_store.clone(),
             fence_registers: self.ports.fence_registers.clone(),
             founder_authority: self.ports.founder_authority.clone(),
+            principal_revocations: self.ports.principal_revocations.clone(),
             owner_pools: self.ports.owner_pools.clone(),
             incidents: Arc::clone(&self.incidents),
             parent_roots: Arc::clone(&self.parent_roots),

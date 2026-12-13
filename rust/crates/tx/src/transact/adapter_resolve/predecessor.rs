@@ -142,6 +142,7 @@ pub(super) struct ViewPredecessor<'view, 'reads> {
     receipt: Option<RetainedReceipt>,
     escrow_claim: Option<rtdb_typed::escrow::FenceOwner>,
     pub(super) escrow_issuer: Option<[u8; 32]>,
+    pub(super) revocations: rtdb_fold_persisted::history::PrincipalRevocationCheckpoint,
     definitions: BTreeMap<TableName, Defined>,
     reaction_keys: BTreeMap<TableName, Vec<rtdb_typed::changes::DeclaredReactionKey>>,
     label_columns: BTreeMap<TableName, String>,
@@ -196,6 +197,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             escrow_claim: submit.external_escrow().and_then(|order| order.movement()
                 .selected_owner(&request.fences.claims, request.fences.expected_incarnation)),
             escrow_issuer: None,
+            revocations: view.meta().principal_revocations().clone(),
             definitions: BTreeMap::new(), reaction_keys: BTreeMap::new(), label_columns: BTreeMap::new(), rows: BTreeMap::new(), expiry_versions: BTreeMap::new(),
             bindings: BTreeMap::new(),
             binding_time: Default::default(),
@@ -620,6 +622,10 @@ impl Predecessor for ViewPredecessor<'_, '_> {
 
     fn escrow_claim(&self) -> Option<rtdb_typed::escrow::FenceOwner> { self.escrow_claim }
     fn escrow_issuer(&self) -> Option<[u8; 32]> { self.escrow_issuer }
+
+    fn terminal_revocation(&self, principal: &[u8; 32]) -> Option<&rtdb_value::principal_revocation::TerminalPrincipalRevocation> {
+        self.revocations.get(principal)
+    }
 
     fn admits_escrow_due(&self) -> bool { !self.view.meta().shard_placement().is_absent() }
 

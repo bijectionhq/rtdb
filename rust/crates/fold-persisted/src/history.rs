@@ -25,6 +25,8 @@ mod kept_versions;
 mod lineage;
 mod missing_key;
 mod pins;
+mod principal_revocations;
+pub use principal_revocations::{PrincipalRevocationCheckpoint, TrustRevocations};
 mod purge;
 mod reservation;
 mod restore;
@@ -140,6 +142,7 @@ pub struct IndexHead {
     pub(crate) global_generations: GlobalGenerations,
     owner_counters: OwnerCounterSnapshot,
     custody_edep: CustodyEdepHistory,
+    pub(crate) revocations: PrincipalRevocationCheckpoint,
     pub(crate) fence_floors: FenceFloors,
     /// The versioning of this owner's kept-count carries (SHARD-v2 R60 P1 K2); empty at N = 1.
     pub(crate) versioned_carries: VersionedCarries,
@@ -297,6 +300,7 @@ impl IndexHead {
         GenerationFloorSection::NAME,
         VersionedCarries::NAME,
         FenceFloors::NAME,
+        PrincipalRevocationCheckpoint::NAME,
         GlobalGenerations::NAME,
         OwnerCounterSnapshot::NAME,
         CustodyEdepHistory::NAME,
@@ -332,6 +336,7 @@ impl IndexHead {
             owner_counters: OwnerCounterSnapshot::default(),
             custody_edep: CustodyEdepHistory::default(),
             fence_floors: FenceFloors::default(),
+            revocations: PrincipalRevocationCheckpoint::default(),
             versioned_carries: VersionedCarries::default(),
             live: LiveRows::default(),
             limits: crate::meta::HeadLimits::default(),
@@ -692,6 +697,9 @@ impl IndexHead {
         if !self.generation_floors.0.is_empty() {
             sections.push(Framed::encode(&self.generation_floors)?.into_untyped());
         }
+        if !self.revocations.is_empty() {
+            sections.push(Framed::encode(&self.revocations)?.into_untyped());
+        }
         if !self.fence_floors.0.is_empty() {
             sections.push(Framed::encode(&self.fence_floors)?.into_untyped());
         }
@@ -790,6 +798,7 @@ impl IndexHead {
             owner_counters,
             custody_edep,
             fence_floors: snapshots.decode_section()?.unwrap_or_default(),
+            revocations: snapshots.decode_section()?.unwrap_or_default(),
             versioned_carries,
             live: snapshot(snapshots)?,
             limits: crate::meta::HeadLimits::default(),

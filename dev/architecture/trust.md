@@ -18,6 +18,11 @@ The pool reuses a connection within its admitted grant, origin and TLS settings 
 `rtdb-trust` owns `Right`/`RightSet`, capability proofs, root observations, and signing custody ports.
 `rtdb-value::principal_revocation` owns the passive cell-scoped terminal principal fold shared by Control observations and ordered admission.
 The fold identifies new rows at the deciding predecessor in principal order and refuses conflicting row identities.
+The database ordering task owns discovery and append order, including for databases without an escrow issuer.
+A passive Control read runs as a readiness input to the writer, which uses the next unassigned position for newly observed rows.
+The authenticated TxBatch either carries an application decision with its trust rows or carries trust rows alone.
+The database checkpoint preserves each row and its first local position across compaction, and rewind preserves the pre-rewind fold.
+Holder work uses that ordered fold and can continue while discovery is pending.
 `rtdb-auth` owns `Principal`, native credentials, OIDC authentication and rights-based capability admission against `rtdb-trust`.
 `read_footprint` grants metering only.
 `assert-reader-scope` is an explicit right to assert an opaque submit scope token on an admitted database write.

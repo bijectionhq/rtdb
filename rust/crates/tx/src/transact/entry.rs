@@ -10,9 +10,10 @@
 //! sections ([`TransactionRecord::from_entry`]); a replay stages the record again and refuses an entry whose sections
 //! differ from the ones its staging builds.
 
+use prost::Message;
 use rtdb_value::schema::{Framed, Schema, SchemaId};
 use rtdb_fold_persisted::{
-    history::{Addresses, AnchorAttempt, AnchorAttempts, AnchorChange, DbHead, FenceEdits, GenerationFloorSection, ScopedHoldEdit, OwnerCounterEdit, SetGlobals, StagingRootEdit, TableDefinitions},
+    history::{Addresses, AnchorAttempt, AnchorAttempts, AnchorChange, DbHead, FenceEdits, GenerationFloorSection, ScopedHoldEdit, OwnerCounterEdit, SetGlobals, StagingRootEdit, TableDefinitions, TrustRevocations},
     history::custody_edep::{CustodyEdep, EdepHeadRestore},
     scoped_hold::{HoldRequest, PublicationRow, ScopedHoldCommand},
     sections::{RowAddresses, TextEraseCorrections, TextWriteUpdates, TxBatch},
@@ -20,7 +21,7 @@ use rtdb_fold_persisted::{
 use rtdb_history::{Entry, Section};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_typed::generation_floor::GenerationFloors;
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 
 use super::{BranchTable, Effect, ResolvedTransact, TransactionRecord, invalid_record};
 use crate::family::{self, array, cut, cut_of, entity_id, entity_id_of, proto, required, table_of, table_ref, timestamp_of};
@@ -38,6 +39,8 @@ pub struct Metadata {
     set_globals: Option<SetGlobals>,
     owner_counter_edit: Option<OwnerCounterEdit>,
     custody_edep: Option<CustodyEdep>,
+    trust_revocations: Option<TrustRevocations>,
+    operator_revocations: Option<TrustRevocations>,
 }
 
 /// The scoped hold a transaction takes or releases: `floor` is the history floor when it was decided, which bounds
@@ -53,7 +56,17 @@ impl Metadata {
     /// The definitions it sets, in the order it set them.
     pub fn defines(&self) -> &[(TableRef, BranchTable)] { &self.defines }
 
-    pub fn is_empty(&self) -> bool { self.is_empty_except_generation_floors() && self.generation_floors.is_none() }
+    pub fn is_empty(&self) -> bool {
+        self.is_empty_except_trust_revocations() && self.trust_revocations.is_none()
+    }
+
+    pub(super) fn is_empty_except_trust_revocations(&self) -> bool {
+        self.owner_sections_empty() && self.operator_revocations.is_none()
+    }
+
+    fn owner_sections_empty(&self) -> bool {
+        self.is_empty_except_generation_floors() && self.generation_floors.is_none()
+    }
 
     pub(crate) fn is_empty_except_generation_floors(&self) -> bool {
         self.has_no_metadata_edits() && self.custody_edep.is_none()
@@ -66,6 +79,18 @@ impl Metadata {
 
     pub(super) fn is_empty_except_custody_edep(&self) -> bool {
         self.has_no_metadata_edits() && self.generation_floors.is_none()
+    }
+
+    pub fn trust_revocations(&self) -> Option<&TrustRevocations> { self.trust_revocations.as_ref() }
+
+    pub(super) fn set_trust_revocations(&mut self, edit: Option<TrustRevocations>) {
+        self.trust_revocations = edit;
+    }
+
+    pub fn operator_revocations(&self) -> Option<&TrustRevocations> { self.operator_revocations.as_ref() }
+
+    pub fn set_operator_revocations(&mut self, evidence: Option<TrustRevocations>) {
+        self.operator_revocations = evidence;
     }
 
     pub(super) fn set_custody_edep(&mut self, cover: Option<u64>, effects: &[Effect]) {
@@ -129,7 +154,7 @@ impl Metadata {
     /// Whether a shard other than home folds any of it as home's global record (SHARD-v1 V6): a definition, a released
     /// hold, raised generation floors, fence edits or global generations.
     pub fn folds_globally(&self) -> bool {
-        !self.defines.is_empty() || self.generation_floors.is_some() || self.fence_edits.is_some()
+        !self.defines.is_empty() || self.generation_floors.is_some() || self.fence_edits.is_some() || self.trust_revocations.is_some()
             || self.set_globals.is_some()
             || self.hold.as_ref().is_some_and(|hold| matches!(hold.command, ScopedHoldCommand::Release { .. }))
     }
@@ -143,6 +168,9 @@ impl Metadata {
     /// over `addresses`, the catalog of the write that carries it.
     pub(crate) fn fold(&self, head: &DbHead, floor: Timestamp, addresses: &Addresses<'_>, owner: ShardId) -> Result<DbHead> {
         let mut head = head.with_table_definitions(&self.defines, floor)?;
+        if let Some(edit) = &self.trust_revocations {
+            head = head.with_trust_revocations(edit, head.head().basis.version())?;
+        }
         if let Some(HoldStep { command, observed_at, floor }) = &self.hold {
             head = head.hold(command.clone(), *observed_at, *floor, Some(addresses))?;
         }
@@ -173,6 +201,9 @@ impl Metadata {
     pub fn fold_global(&self, head: &DbHead, version: u64, time: Timestamp) -> Result<DbHead> {
         head.apply_global(version, time, |stamped| {
             let mut head = stamped.with_table_definitions(&self.defines, Timestamp::MIN)?;
+            if let Some(edit) = &self.trust_revocations {
+                head = head.with_trust_revocations(edit, Version(version))?;
+            }
             if let Some(HoldStep { command: command @ ScopedHoldCommand::Release { .. }, observed_at, floor }) = &self.hold {
                 head = head.hold(command.clone(), *observed_at, *floor, None)?;
             }
@@ -220,7 +251,7 @@ impl Metadata {
         if self.custody_edep.is_some() {
             return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "Owner metadata requires its transaction entry or owner share"));
         }
-        if self.is_empty() {
+        if self.owner_sections_empty() {
             return Ok(None);
         }
         Ok(Some(proto::TransactionMetadata {
@@ -258,6 +289,8 @@ impl Metadata {
             set_globals: message.set_globals.map(owner_section_of).transpose()?,
             owner_counter_edit: message.owner_counter_edit.map(owner_section_of).transpose()?,
             custody_edep: None,
+            trust_revocations: None,
+            operator_revocations: None,
         };
         if metadata.is_empty() {
             return Err(family::invalid("A record's metadata message changes nothing"));
@@ -372,6 +405,8 @@ impl MetadataSections {
             set_globals: self.set_globals.clone(),
             owner_counter_edit: self.owner_counter_edit.clone(),
             custody_edep: self.custody_edep.clone(),
+            trust_revocations: None,
+            operator_revocations: None,
         })
     }
 
@@ -539,10 +574,16 @@ impl TransactionRecord {
     /// record's metadata.
     pub fn entry(&self, sections: &MetadataSections) -> Result<Entry> {
         let Self::Tx(tx) = self;
-        if sections.metadata()? != tx.metadata {
+        let mut batch_metadata = Metadata::default();
+        batch_metadata.set_trust_revocations(tx.metadata.trust_revocations().cloned());
+        batch_metadata.set_operator_revocations(tx.metadata.operator_revocations().cloned());
+        let mut owner_metadata = tx.metadata.clone();
+        owner_metadata.set_trust_revocations(None);
+        owner_metadata.set_operator_revocations(None);
+        if sections.metadata()? != owner_metadata {
             return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "An entry's metadata sections must carry its record's metadata"));
         }
-        let batch = ResolvedTransact { metadata: Metadata::default(), appended: None, ..tx.clone() };
+        let batch = ResolvedTransact { metadata: batch_metadata, appended: None, ..tx.clone() };
         let mut entry = sections.encode()?;
         entry.extend(tx.anchor_attempts_section()?);
         let batch = TxBatch { payload: Self::Tx(batch).encode()?.to_vec(), objects: Vec::new() };
@@ -564,7 +605,12 @@ impl TransactionRecord {
             }
             return Ok(None);
         };
+        if trust_only_batch(entry, &batch)?.is_some() {
+            return Ok(None);
+        }
         let Self::Tx(mut tx) = Self::decode(&batch.payload)?;
+        let trust = tx.metadata.trust_revocations.take();
+        let operator = tx.metadata.operator_revocations.take();
         if !tx.metadata.is_empty() {
             return Err(invalid_record());
         }
@@ -573,9 +619,44 @@ impl TransactionRecord {
         }
         let sections = MetadataSections::from_entry(entry)?;
         tx.metadata = sections.metadata()?;
+        tx.metadata.set_trust_revocations(trust);
+        tx.metadata.set_operator_revocations(operator);
         tx.check_custody_edep()?;
         tx.check_custody_edep_binding()?;
         tx.appended = Some(sections);
         Ok(Some(Self::Tx(tx)))
     }
+}
+
+/// A trust-only batch has no request, receipt, application effects or referenced objects.
+pub fn trust_only_entry(edit: &TrustRevocations) -> Result<Entry> {
+    let payload = proto::TransactionRecord {
+        escrow_authority: Some(proto::EscrowAuthority {
+            issuer_opening: None, terminal_revocations: Vec::new(), trust_revocations: Some(super::outcome::trust_message(edit)),
+        }),
+        ..Default::default()
+    }.encode_to_vec();
+    Entry::single(&TxBatch { payload, objects: Vec::new() })
+}
+
+pub fn read_trust_only(entry: &Entry) -> Result<Option<TrustRevocations>> {
+    match entry.decode_section::<TxBatch>()? {
+        Some(batch) => trust_only_batch(entry, &batch),
+        None => Ok(None),
+    }
+}
+
+fn trust_only_batch(entry: &Entry, batch: &TxBatch) -> Result<Option<TrustRevocations>> {
+    // All application transactions begin with an admitted fingerprint (field 1).
+    // Only the trust-only carrier starts with its sole field, EscrowAuthority (field 12).
+    if batch.payload.first() != Some(&0x62) {
+        return Ok(None);
+    }
+    let wire: proto::TransactionRecord = family::decode(&batch.payload)?;
+    let rows = wire.escrow_authority.and_then(|authority| authority.trust_revocations).ok_or_else(invalid_record)?;
+    let edit = super::outcome::trust_of(rows)?;
+    if &trust_only_entry(&edit)? != entry {
+        return Err(invalid_record());
+    }
+    Ok(Some(edit))
 }

@@ -91,6 +91,13 @@ async fn read_revocation(
     Ok(row)
 }
 
+#[async_trait::async_trait]
+impl rtdb_writer::PrincipalRevocationReader for ControlRecords {
+    async fn read_principal_revocations(&self, cell: &Cell) -> Result<PrincipalRevocations> {
+        self.terminal_principal_revocations(cell).await
+    }
+}
+
 fn revocation_key(cell: &Cell, principal: Digest) -> Result<RegisterKey> {
     ControlFamily::TerminalPrincipalRevocation.key(cell.as_str(), &[&hex_bytes(&principal)])
 }
