@@ -181,7 +181,7 @@ async fn recovery_slots_retire_only_for_the_acknowledged_segment_and_database() 
     assert!(other.reconcile_segment_drop(segment).await.is_none());
     let acknowledgement = log.reconcile_segment_drop(segment).await.unwrap();
     let refusal = other.retire_segment_recovery(acknowledgement, base, end).await.unwrap_err();
-    assert_eq!(refusal.code(), crate::log_error(Refusal::InvalidBasis).code());
+    assert_eq!(refusal.code, crate::log_error(Refusal::InvalidBasis).code);
     assert!(archive.get(unrelated.as_str()).await.unwrap().is_none());
     assert!(!archive.get(manifest.as_str()).await.unwrap().unwrap().0.is_empty());
 
