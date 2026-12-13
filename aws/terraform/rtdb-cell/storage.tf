@@ -73,7 +73,7 @@ resource "aws_kms_replica_key" "domain" {
   description             = "${var.name} domainStorage key replica"
   primary_key_arn         = aws_kms_key.domain.arn
   deletion_window_in_days = 30
-  policy                  = local.key_policy
+  policy                  = local.replica_key_policy
   lifecycle {
     precondition {
       condition     = data.aws_region.replica.region == var.recovery_region && var.recovery_region != data.aws_region.current.region
@@ -135,7 +135,8 @@ locals {
     "s3:*Object*", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts", "s3:ListBucket*", "s3:Replicate*",
   ]
   # Use an explicit deny so that broad IAM permissions in the home account cannot grant access.
-  # Member node roles must also meet the same account, pool tag and OU predicates as their grant.
+  # Member node roles must also meet the account, pool tag and OU predicates.
+  # The operation reader has an explicit access boundary of its own.
   history_access_boundary = concat([
     {
       Sid       = "DenyRemovingHistoryNames"
@@ -159,7 +160,7 @@ locals {
       Action    = local.history_io_actions
       Resource  = [aws_s3_bucket.recovery_history.arn, "${aws_s3_bucket.recovery_history.arn}/*"]
       Condition = {
-        ArnNotLike = { "aws:PrincipalArn" = compact([local.home_history_role, local.member_history_role]) }
+        ArnNotLike = { "aws:PrincipalArn" = concat(compact([local.home_history_role, local.member_history_role]), local.history_reader_roles) }
       }
     },
   ], [
@@ -174,7 +175,7 @@ locals {
       Action    = local.history_io_actions
       Resource  = [aws_s3_bucket.recovery_history.arn, "${aws_s3_bucket.recovery_history.arn}/*"]
       Condition = merge(boundary, {
-        ArnNotLike = { "aws:PrincipalArn" = local.home_history_role }
+        ArnNotLike = { "aws:PrincipalArn" = concat([local.home_history_role], local.history_reader_roles) }
       })
     } if var.cell_accounts != null
   ])
@@ -442,6 +443,7 @@ resource "aws_s3_bucket_policy" "replica" {
       jsondecode(data.aws_iam_policy_document.bucket["replica_${each.key}"].json).Statement,
       local.member_storage_policy["replica_${each.key}"],
       [for statement in local.history_access_boundary : statement if each.key == "history"],
+      [for statement in local.history_reader_policy : statement if each.key == "history"],
     )
   })
   depends_on = [aws_s3_bucket_public_access_block.replica, aws_s3_bucket_server_side_encryption_configuration.replica]

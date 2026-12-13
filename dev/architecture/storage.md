@@ -88,7 +88,11 @@ A Bijection assignment, receipt or archive key stays in its own region: verifyin
 ### Recovery history storage
 
 The cell provisions a dedicated unversioned history bucket in the recovery region, encrypted with the cell domain key's replica.
-The bucket policy explicitly denies data access by principals outside the cell's node roles, including a member node role outside the admitted organization and OU or without an account-scoped pool tag.
+The bucket policy admits ordinary data access for the cell's node roles, including member nodes that meet the organization, OU and pool-tag predicates.
+An admitted regional loss can declare one dedicated reader role and a literal covered prefix in the lost cell's history bucket.
+The reader can get objects under that prefix until the grant expires.
+The bucket denies listing, writes, reads outside the prefix and reads after expiry for that reader.
+The replica domain key permits it to decrypt only through S3 for this bucket.
 The key and history buckets deny enabling versioning and Object Lock.
 Every storage bucket denies S3 replication because a permanent version delete would leave the replica readable.
 
@@ -120,5 +124,7 @@ A generation `BucketKeyService` destroyed only in the serving region reads `Dest
 A region loss is a Control-declared event; RTDB decides nothing about it.
 A cell rebuilt in the recovery region is a new RTDB cell: it gets fresh registers, a fresh deployment and identity, fresh pool signers and fresh grant roots, and its callers mint fresh roots of their own.
 It receives history, never keys (RG-673(2)): whatever Control restores into it arrives as history, which the new cell seals under its own keys.
-A regional rebuild requires a durable prefix in the recovery history bucket or another surviving source of history.
+A regional rebuild requires a certified durable prefix in the recovery history bucket or another surviving source of history.
+The loss operation must bind the covered prefix, its reader and the rebuilt cell.
+Recovery stays unavailable until E2 can authenticate the certificate, check the exact coverage and import under the new authority.
 The lost cell's recovery key bucket and domain-key replica are not adopted by the new cell; they keep the lost cell's erasures exact (every purge and destruction reaches them) until the lost cell is retired.

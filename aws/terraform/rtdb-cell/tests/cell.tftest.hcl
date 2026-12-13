@@ -718,6 +718,40 @@ run "the_recovery_history_bucket_refuses_other_principals" {
   }
 }
 
+run "declared_loss_reads_only_the_certified_recovery_prefix" {
+  command = apply
+  variables {
+    declared_loss_reader = {
+      role_arn       = "arn:aws:iam::111122223333:role/rtdb-loss/replace-cell"
+      covered_prefix = "log/00112233445566778899001122334455/segments/aabbccddeeff00112233445566778899/"
+      expires_at     = "2030-01-02T03:04:05Z"
+    }
+  }
+
+  assert {
+    condition = one([
+      for statement in jsondecode(aws_s3_bucket_policy.replica["history"].policy).Statement : statement
+      if statement.Sid == "DeclaredLossRead"
+    ]) == {
+      Sid       = "DeclaredLossRead"
+      Effect    = "Allow"
+      Principal = { AWS = var.declared_loss_reader.role_arn }
+      Action    = ["s3:GetObject"]
+      Resource  = ["${aws_s3_bucket.recovery_history.arn}/${var.declared_loss_reader.covered_prefix}*"]
+      Condition = { DateLessThan = { "aws:CurrentTime" = var.declared_loss_reader.expires_at } }
+    }
+    error_message = "The only allow for the recovery role is a time-bound GetObject on the exact prefix."
+  }
+
+  assert {
+    condition = toset([
+      for statement in jsondecode(aws_s3_bucket_policy.replica["history"].policy).Statement : statement.Sid
+      if try(statement.Effect == "Deny" && statement.Condition.ArnEquals["aws:PrincipalArn"] == var.declared_loss_reader.role_arn, false)
+    ]) == toset(["DenyDeclaredLossReadOutsideCover", "DenyDeclaredLossOtherAccess", "DenyExpiredDeclaredLossRead"])
+    error_message = "Other prefixes, other operations and expired reads are denied even if the role has broader identity grants."
+  }
+}
+
 run "the_cell_rejects_a_replica_in_the_primary_region" {
   command = plan
   providers = {

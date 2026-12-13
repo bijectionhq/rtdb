@@ -106,7 +106,10 @@ entity PublicationReceipt {
 -- A member withdrawal can use an independent tagged miss only when its provider can certify that absence.
 
 -- The recovery history bucket uses the cell's recovery region and domain KMS replica.
--- Its object access is explicitly denied to principals other than the cell's node roles, subject to the member OU and pool-tag gates.
+-- Ordinary object access belongs to the cell's node roles, subject to the member OU and pool-tag gates.
+-- A declared regional loss may bind one dedicated, expiring reader to the exact certified recovery prefix.
+-- The reader can open only object names under that prefix and holds no list, write, or key-home authority.
+-- A new cell can import only on verified coverage for its declared loss and seals imported history under its fresh authority.
 -- Replication is disabled on every storage bucket; versioning and Object Lock are disabled on recovery history and key buckets.
 
 -- A registered checkpoint reaches the recovery bucket only after its verified catalog closure has been copied.
