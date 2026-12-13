@@ -315,7 +315,7 @@ pub struct WriterCore {
     on_progress: Arc<std::sync::Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>,
     /// The shard runtime's state ([`plane::Plane`]), while the seated writer runs more than one shard (SHARD-v1 §0); `None` at N = 1.
     plane_state: Option<Box<dyn std::any::Any + Send + Sync>>,
-    seated_reads: runtime::SeatedReads,
+    seated_access: runtime::SeatedAccess,
     requested_shards: std::num::NonZeroU32,
     /// The reads pinned on this database's retention at N = 1 (SHARD-v2 ix-interface 2); at N > 1 each shard holds its own.
     read_pins: Arc<read_pins::ReadPins>,
@@ -356,8 +356,10 @@ impl WriterCore {
         }
     }
 
-    pub fn bind_seated_reads(&self, reader: Arc<dyn runtime::SeatedRead>) -> Arc<runtime::SeatedReadBinding> {
-        self.seated_reads.bind(reader)
+    pub fn bind_seated_runtime(
+        &self, reader: Arc<dyn runtime::SeatedRead>, turns: Arc<dyn turns::TurnAuthority>,
+    ) -> Arc<runtime::SeatedBinding> {
+        self.seated_access.bind(reader, turns)
     }
 
     pub fn seated_authority(&self) -> Option<AppendAuthority> { self.seat.epoch }
@@ -420,7 +422,7 @@ impl WriterCore {
             restorable_floor: tokio::sync::watch::channel(0).0,
             on_progress: Arc::new(std::sync::Mutex::new(None)),
             plane_state: None,
-            seated_reads: runtime::SeatedReads::default(),
+            seated_access: runtime::SeatedAccess::default(),
             requested_shards: std::num::NonZeroU32::MIN,
             read_pins: Arc::default(),
             turns,

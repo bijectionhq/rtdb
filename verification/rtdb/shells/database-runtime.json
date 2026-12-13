@@ -64,7 +64,7 @@
       ],
       "note": "SHARD revision R decision 9.",
       "require": {
-        "a selected one-stream database uses the base writer and preserves the base lifecycle effects": "let mut bundle = base\\.open\\(\\);\\s*bundle\\.lifecycle = Arc::new\\(ShardLifecycle \\{ base: bundle\\.lifecycle, read: bundle\\.read\\.clone\\(\\), database, seated \\}\\);[\\s\\S]*?Ok\\(bundle\\)[\\s\\S]*?self\\.base\\.flush\\(\\)\\.await[\\s\\S]*?self\\.base\\.park\\(\\)\\.await[\\s\\S]*?self\\.base\\.raise_floor\\(requested\\)\\.await[\\s\\S]*?self\\.base\\.restore\\(time, keep_undone\\)\\.await[\\s\\S]*?self\\.base\\.fork_image\\(request\\)\\.await"
+        "a selected one-stream database uses the base writer and preserves the base lifecycle effects": "let mut bundle = base\\.open\\(\\);\\s*bundle\\.write = Arc::new\\(ShardWrite \\{ base: bundle\\.write, seated: seated\\.clone\\(\\) \\}\\);\\s*bundle\\.lifecycle = Arc::new\\(ShardLifecycle \\{ base: bundle\\.lifecycle, read: bundle\\.read\\.clone\\(\\), database, seated \\}\\);[\\s\\S]*?Ok\\(bundle\\)[\\s\\S]*?self\\.base\\.flush\\(\\)\\.await[\\s\\S]*?self\\.base\\.park\\(\\)\\.await[\\s\\S]*?self\\.base\\.raise_floor\\(requested\\)\\.await[\\s\\S]*?self\\.base\\.restore\\(time, keep_undone\\)\\.await[\\s\\S]*?self\\.base\\.fork_image\\(request\\)\\.await"
       }
     },
     {
@@ -153,6 +153,22 @@
       ],
       "require": {
         "a seat orders authenticated openings through its one runtime slot": "runtime: Mutex<RuntimeSlot>,[\\s\\S]*?let mut runtime = self\\.runtime\\.lock\\(\\)\\.await;\\s*let base = BaseCapabilities::authenticated\\(self\\.writes\\.clone\\(\\)\\)\\.await\\?;\\s*runtime\\.open\\(opener\\.database_runtimes\\(\\), base\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/database_runtime.rs"
+      ],
+      "require": {
+        "the selected writer takes the current Home turn authority or delegates to the aligned turn authority": "if let Some\\(home\\) = self\\.seated\\.turns\\(\\) \\{\\s*return Ok\\(home\\);\\s*\\}\\s*let aligned = self\\.base\\.turns\\(\\)\\.await\\?;\\s*Ok\\(self\\.seated\\.turns\\(\\)\\.unwrap_or\\(aligned\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/runtime.rs"
+      ],
+      "require": {
+        "the aligned bundle invokes aligned turn admission directly": "async fn turns\\(&self\\) -> Result<Arc<dyn TurnAuthority>> \\{ self\\.0\\.base_turns\\(\\)\\.await \\}"
       }
     }
   ]

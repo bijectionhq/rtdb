@@ -53,6 +53,7 @@ pub(super) enum WriterControl {
     Plane { request: super::super::plane::PlaneRequest, reply: Reply<super::super::plane::PlaneAnswer> },
     RequireDedicatedTurn { epoch: u64, reply: Reply<()> },
     Turns(Reply<Arc<dyn super::super::turns::TurnAuthority>>),
+    BaseTurns(Reply<Arc<dyn super::super::turns::TurnAuthority>>),
     StartShards { shards: std::num::NonZeroU32, reply: Reply<()> },
     ConfirmRead { cut: rtdb_log::FreshCut, reply: Reply<()> },
     CertifyReadIndex { cut: rtdb_log::FreshCut, scope: Option<rtdb_typed::read::ReadIndexScope>, reply: Reply<super::super::ReadIndex> },
@@ -249,6 +250,7 @@ impl WriterControl {
                 let result = plane.turns(db).await;
                 finish(db, status, reply, result);
             }
+            Self::BaseTurns(reply) => finish(db, status, reply, Ok(db.local_turns())),
             Self::RequireDedicatedTurn { epoch, reply } => {
                 let result = db.write_view().require_adapter_epoch(epoch).and_then(|()| db.require_dedicated_turn());
                 finish(db, status, reply, result);
@@ -841,6 +843,10 @@ impl WriterHandle {
     /// Fetches the plane's reservation authority between two writer requests.
     pub async fn turns(&self) -> Result<Arc<dyn super::super::turns::TurnAuthority>> {
         self.call_control(WriterControl::Turns).await
+    }
+
+    pub(crate) async fn base_turns(&self) -> Result<Arc<dyn super::super::turns::TurnAuthority>> {
+        self.call_control(WriterControl::BaseTurns).await
     }
 
     pub async fn require_dedicated_turn(&self, epoch: u64) -> Result<()> {

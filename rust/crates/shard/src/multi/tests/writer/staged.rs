@@ -193,7 +193,9 @@ async fn a_staged_publish_takes_its_turn_and_settles_it_with_its_receipt() {
     writer.stage_publication_part(admission, id.clone(), PartKey { cell: outside(), name: vec![1] }, None, empty()).await.unwrap();
     let staged = writer.stage_publication_part(admission, id.clone(), PartKey { cell: inside(), name: vec![2] }, None, empty()).await.unwrap();
 
-    let turns = writer.turns().await.unwrap();
+    let writer = Arc::new(writer);
+    let runtime = cell.storage.runtime(writer.clone()).await.unwrap();
+    let turns = runtime.write.turns().await.unwrap();
     turns.set_limits(Limits { outstanding: NonZeroU32::new(8).unwrap(), attempt_lease_micros: NonZeroU64::new(60_000_000).unwrap() });
     let predicate = Predicate {
         table: TableName::new("app", "items").unwrap(), places: [b"a".to_vec()].into(), families: Default::default(),

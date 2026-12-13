@@ -9,10 +9,11 @@ use rtdb_log::{log_error, restorable_floor::RestorableFloor};
 use rtdb_value::{coord::{DatabaseId, Version}, error::Result};
 use rtdb_writer::{
     Parked, Restored,
+    turns::TurnAuthority,
     runtime::{
-        BaseCapabilities, FloorFrameRead, ForkComposition, ForkDeadlineRequest, ForkImageRequest, ForkRequest, LifecyclePipeline,
+        AdmittedWrite, AppliedWrite, BaseCapabilities, FloorFrameRead, ForkComposition, ForkDeadlineRequest, ForkImageRequest, ForkRequest, LifecyclePipeline,
         LiveForkCertificate, OwnerFeed, OwnerFeedLease, ReadPipeline, RegisteredForkFloor, RetainedForkCertificate, RuntimeBundle,
-        RuntimeFactory, SeatedReads,
+        RuntimeFactory, SeatedAccess, WritePipeline,
     },
 };
 use rtdb_tx::floor::FloorRaise;
@@ -48,8 +49,9 @@ impl RuntimeFactory for ShardRuntimeFactory {
 
     fn open(&self, base: BaseCapabilities) -> Result<RuntimeBundle> {
         let database = DatabaseId(base.opening().database());
-        let seated = base.seated_reads();
+        let seated = base.seated_access();
         let mut bundle = base.open();
+        bundle.write = Arc::new(ShardWrite { base: bundle.write, seated: seated.clone() });
         bundle.lifecycle = Arc::new(ShardLifecycle { base: bundle.lifecycle, read: bundle.read.clone(), database, seated });
         if let Some(ports) = self.owner_feeds.as_ref() {
             bundle.read = Arc::new(PlacedRead {
@@ -59,6 +61,28 @@ impl RuntimeFactory for ShardRuntimeFactory {
             });
         }
         Ok(bundle)
+    }
+}
+
+struct ShardWrite {
+    base: Arc<dyn WritePipeline>,
+    seated: SeatedAccess,
+}
+
+#[async_trait]
+impl WritePipeline for ShardWrite {
+    async fn submit(&self, write: AdmittedWrite) -> Result<AppliedWrite> { self.base.submit(write).await }
+
+    async fn receipt(&self, key: &[u8]) -> Result<Option<rtdb_tx::transact::Receipt>> { self.base.receipt(key).await }
+
+    fn progress(&self) -> rtdb_log::AppliedWatch { self.base.progress() }
+
+    async fn turns(&self) -> Result<Arc<dyn TurnAuthority>> {
+        if let Some(home) = self.seated.turns() {
+            return Ok(home);
+        }
+        let aligned = self.base.turns().await?;
+        Ok(self.seated.turns().unwrap_or(aligned))
     }
 }
 
@@ -121,7 +145,7 @@ struct ShardLifecycle {
     base: Arc<dyn LifecyclePipeline>,
     read: Arc<dyn ReadPipeline>,
     database: DatabaseId,
-    seated: SeatedReads,
+    seated: SeatedAccess,
 }
 
 #[async_trait]

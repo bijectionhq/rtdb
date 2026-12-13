@@ -21451,6 +21451,12 @@ class ShellTests(unittest.TestCase):
              "let mut bundle = base.open();", ("let mut bundle = self.open_placed_write(base);",)),
             ("a selected one-stream database uses the base writer and preserves the base lifecycle effects",
              "self.base.restore(time, keep_undone).await", ("self.restore_shards(time, keep_undone).await",)),
+            ("the selected writer takes the current Home turn authority or delegates to the aligned turn authority",
+             "let aligned = self.base.turns().await?;", ("let aligned = legacy.turns().await?;",)),
+            ("the selected writer takes the current Home turn authority or delegates to the aligned turn authority",
+             "Ok(self.seated.turns().unwrap_or(aligned))", ("Ok(aligned)",)),
+            ("the aligned bundle invokes aligned turn admission directly",
+             "self.0.base_turns().await", ("self.0.turns().await",)),
             ("a seated or certified fork image goes through the selected lifecycle",
              "runtime.lifecycle.fork_image(ForkImageRequest::Certified {", ("writer.certified_fork_image(ForkImageRequest::Certified {",)),
         ):

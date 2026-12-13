@@ -6112,3 +6112,7 @@ Implementation only under owner items 31 and 33. The following commands and reca
 ## S2 carried fork evidence
 
 - Run `cargo test --locked -p rtdb-writer uninstalled_certificate_evidence_refuses_typed` and the hosted fork, prior birth, and declared-loss receipt regressions.
+
+## S2 selected turns
+
+- Run `cargo test --locked -p rtdb-writer the_bundle_reads_the_reservation_authority_of_the_current_owner`, `cargo test --locked -p rtdb-shard --lib a_staged_publish_takes_its_turn_and_settles_it_with_its_receipt`, and the hosted aligned and placed reservation regressions.
