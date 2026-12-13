@@ -6069,3 +6069,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: restoring a carried row address or custody dependency uses the epoch of the placed fold at the open cut, and a durable floor raise prunes the Mark and hold trails together.
 - maps-to: SHARD-v2 A13, HT, R61, R79 §3.1 CR6 and seam decision 17 G3 and G8
 - mutation-controls: skip pruning after scalar floor fold and validate carried addresses at an aligned epoch
+
+## Record-family interpretation boundary and binding replay
+
+- status: todo
+- files: `format/src/log_record.rs`, `shard-proof/src/record.rs`, `shard/src/write/placement.rs`, `shard/src/write/receipt.rs`, `tx/src/log_entry.rs`, `tx/src/transact/state.rs`.
+- obligation: Preserve the authenticated operation bytes through base custody, and move only the typed projection and dispatch to the installed runtime.
+  The interpreted transaction payload, physical Control position, and predecessor checks remain those of the original committed frame.
+- maps-to: SHARD-v2 §4, R63, R79 §3.1, and record-family decisions 16 and 16.1.
+- mutation-controls: Give the base a typed operation, ignore a critical extension, re-encode a different copied entry, replace the coordinator's transaction with a participant's, or skip the copied binding check.

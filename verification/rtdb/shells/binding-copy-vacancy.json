@@ -14,7 +14,15 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "UB5 a binding create copy checks its own predecessor before staging": "(?s)if receipt\\.extension\\.is_some\\(\\) \\{[^}]*let reads = Reads::new\\(&reads, &self\\.head\\);.*?check_binding_copy\\(&view, &effects, receipt\\.system_time\\)\\?;\\s*\\}\\s*let Staged"
+        "UB5 a binding create copy checks its own predecessor before staging": "(?s)if self\\.receipt_replay\\.rechecks_binding_predecessor\\(&receipt\\)\\? \\{[^}]*let reads = Reads::new\\(&reads, &self\\.head\\);.*?check_binding_copy\\(&view, &effects, receipt\\.system_time\\)\\?;\\s*\\}\\s*let Staged"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/write/receipt.rs"
+      ],
+      "require": {
+        "UB5 the installed receipt interpreter checks the opening before selecting the binding predecessor check": "fn rechecks_binding_predecessor\\(&self, receipt: &Receipt\\) -> Result<bool> \\{\\s*Ok\\(open_xact_receipt\\(receipt\\)\\?\\.is_some\\(\\)\\)\\s*\\}"
       }
     }
   ]

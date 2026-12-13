@@ -5896,3 +5896,7 @@ Rust regressions are written and remain unrun under resume item 31.
 ## Head register H7 birth
 
 - Run `cargo test --locked -p rtdb-shard --lib an_attempt_bearing_birth_root_repeats_its_admission`, `cargo test --locked -p rtdb-tx --lib fork`, and the history and anchor birth shell mutants.
+
+## Record-family binding predecessor admission
+
+- Run `cargo test --locked -p rtdb-shard --lib an_opening_free_placed_receipt_routes_to_its_anchor_owner`, `cargo test --locked -p rtdb-tx --lib binding_copy`, and the hosted placed binding resend and retained receipt regressions.

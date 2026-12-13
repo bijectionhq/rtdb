@@ -72,6 +72,8 @@ pub struct ReceiptRoute {
 
 pub trait ReceiptReplay: Send + Sync {
     fn route(&self, head: &HeadState, receipt: &Receipt, anchor: Place) -> Result<ReceiptRoute>;
+    /// Whether this receipt carries a copied decision that must recheck the binding predecessor.
+    fn rechecks_binding_predecessor(&self, receipt: &Receipt) -> Result<bool>;
     fn owner(&self, head: &HeadState, cell: rtdb_value::cell::Cell) -> ShardId;
     fn block_holder(&self, head: &HeadState, holder: ShardId) -> ShardId;
     fn prepared(&self, head: &HeadState) -> bool;
@@ -85,6 +87,13 @@ impl ReceiptReplay for AlignedReceiptReplay {
             return Err(rtdb_format::log_record::extension_unsupported());
         }
         Ok(ReceiptRoute { anchor_owner: ShardId::HOME, coordinator: None })
+    }
+
+    fn rechecks_binding_predecessor(&self, receipt: &Receipt) -> Result<bool> {
+        if receipt.extension.is_some() {
+            return Err(rtdb_format::log_record::extension_unsupported());
+        }
+        Ok(false)
     }
 
     fn owner(&self, _: &HeadState, _: rtdb_value::cell::Cell) -> ShardId { ShardId::HOME }
@@ -764,7 +773,7 @@ impl TransactState {
         };
         let head_at = self.head.cut();
         let reads = self.index_reads.take().filter(|reads| reads.cut() == head_at).unwrap_or_else(|| ReadSet::empty(head_at));
-        if receipt.extension.is_some() {
+        if self.receipt_replay.rechecks_binding_predecessor(&receipt)? {
             let reads = Reads::new(&reads, &self.head);
             let view = View { head: &self.head, cut: head_at, reads: &reads };
             super::adapter_resolve::check_binding_copy(&view, &effects, receipt.system_time)?;

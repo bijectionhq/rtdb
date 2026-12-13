@@ -1094,6 +1094,11 @@ class ShellTests(unittest.TestCase):
                 "super::adapter_resolve::check_binding_copy(&view, &effects, receipt.system_time)?;",
                 ("let _ = (&view, &effects);",),
             ),
+            (
+                "UB5 the installed receipt interpreter checks the opening before selecting the binding predecessor check",
+                "Ok(open_xact_receipt(receipt)?.is_some())",
+                ("Ok(receipt.extension.is_some())", "Ok(false)"),
+            ),
         ):
             self.check_rejected_replacements("binding-copy-vacancy", law, original, mutants)
 

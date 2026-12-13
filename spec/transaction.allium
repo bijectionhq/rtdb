@@ -35,6 +35,7 @@
 -- The placed verifier admits the opening against the certified version and signed coordinator frame.
 -- Retained receipts preserve their extension bytes and the installed runtime checks the opening against the receipt basis.
 -- A database's selected runtime judges receipt ownership and the base route belongs to the single local owner.
+-- A copied decision rechecks the owner’s binding predecessor before staging, as classified by the installed receipt interpreter.
 -- Covering acknowledgements carry neither the frame nor the Xact opening.
 -- A Submit's claims and expected database incarnation enter its retry fingerprint.
 -- R123 binds an optional custody dependency to the same decision fingerprint.

@@ -1,6 +1,5 @@
 //! The receipt extension and adapter replay route of a placed database.
 
-use crate::write::placement::HeadFold;
 use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryBudget;
@@ -20,6 +19,10 @@ impl ReceiptReplay for PlacedReceiptReplay {
         let coordinator = open_xact_receipt(receipt)?.map(|opening| ShardId(opening.coordinator));
         let anchor_owner = self.owner(head, anchor.anchor_cell());
         Ok(ReceiptRoute { anchor_owner, coordinator })
+    }
+
+    fn rechecks_binding_predecessor(&self, receipt: &Receipt) -> Result<bool> {
+        Ok(open_xact_receipt(receipt)?.is_some())
     }
 
     fn owner(&self, head: &HeadState, cell: rtdb_value::cell::Cell) -> ShardId {
@@ -51,6 +54,7 @@ pub(crate) fn open_xact_receipt(receipt: &Receipt) -> Result<Option<XactOpening>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::write::placement::HeadFold;
     use rtdb_format::log_record::shard::PlaceRange;
     use rtdb_shard_proof::record::ShardRecord;
     use rtdb_tx::transaction_api::settlement::Outcome;
@@ -79,6 +83,7 @@ mod tests {
         let route = PlacedReceiptReplay.route(&head, &receipt, anchor).unwrap();
         assert_eq!(route.anchor_owner, ShardId(1));
         assert_eq!(route.coordinator, None);
+        assert!(!PlacedReceiptReplay.rechecks_binding_predecessor(&receipt).unwrap());
         let mut receipt = receipt;
         let bad = XactOpening { version: 8, coordinator: 1, participants: vec![0, 1] };
         assert!(install_xact_opening(&mut receipt, bad).is_err());
@@ -86,5 +91,10 @@ mod tests {
         let good = XactOpening { version: 7, coordinator: 1, participants: vec![0, 1] };
         install_xact_opening(&mut receipt, good).unwrap();
         assert_eq!(PlacedReceiptReplay.route(&head, &receipt, anchor).unwrap().coordinator, Some(ShardId(1)));
+        assert!(PlacedReceiptReplay.rechecks_binding_predecessor(&receipt).unwrap());
+        assert_eq!(AlignedReceiptReplay.rechecks_binding_predecessor(&receipt).unwrap_err().code,
+            rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED);
+        receipt.basis = Cut::new(database.into_bytes(), 8);
+        assert!(PlacedReceiptReplay.rechecks_binding_predecessor(&receipt).is_err());
     }
 }
