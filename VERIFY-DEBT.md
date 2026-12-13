@@ -5740,6 +5740,7 @@ The Rust regressions below are written and remain unrun under resume item 31.
 - `cargo test --locked -p rtdb-writer a_restored_ticket_replays_its_surviving_receipt_without_spending_a_turn`
 - `cargo test --locked -p rtdb-writer a_missing_receipt_with_a_predecessor_ticket_leaves_prior_use_unknown`
 - `cargo test --locked -p rtdb-host --test flight all_label_native_receipts_are_private_to_the_authenticated_principal`
+- `cargo test --locked -p rtdb-host --test flight a_labelled_principals_tx_status_finds_its_own_write`
 - `cargo test --locked -p rtdb-cell the_seated_status_read_opens_only_the_forwarded_principals_anchor`
 - `cargo test --locked -p rtdb-cell an_anchored_peer_receipt_call_returns_moved_before_reaching_a_writer`
 - `cargo test --locked -p rtdb-adapter-server stale_keyed_order_is_indeterminate_in_hosted_submit_and_status`

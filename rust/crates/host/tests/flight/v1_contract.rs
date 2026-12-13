@@ -2243,6 +2243,80 @@ async fn all_label_native_receipts_are_private_to_the_authenticated_principal() 
 }
 
 #[tokio::test]
+async fn a_labelled_principals_tx_status_finds_its_own_write() {
+    use rtdb_auth::{LabelCoverage, Method, MethodRule, PasswordHash, PolicyGrant};
+    use rtdb_tx::transact::ReceiptMatch;
+    use rtdb_value::{error::{ConflictKind, Kind}, id::Place, labels::{LabelScope, ReaderScope}};
+
+    let labels = LabelScope { read: [b"team".to_vec()].into(), write: [b"team".to_vec()].into() };
+    let password = PasswordHash::bcrypt("secret").unwrap();
+    let authentication = AuthConfig::UserList {
+        users: [("owner".into(), password.clone()), ("writer".into(), password)].into(),
+        rules: vec![MethodRule::any(Method::Password)],
+        grants: [
+            ("owner".into(), [(DEFAULT_DATABASE.into(), PolicyGrant::rights(RightSet::ALL))].into()),
+            ("writer".into(), [(DEFAULT_DATABASE.into(), PolicyGrant::scoped(
+                RightSet::only(Right::Read).with(Right::Write), labels.clone(),
+            ))].into()),
+        ].into(),
+    };
+    let grpc = support::Grpc { native: Some(support::Native::default()), auth: Some(authentication.clone()), ..Default::default() };
+    let running = Running::start_with_grpc(None, FlightTransport::default(), FlightPorts::default(), grpc, &[]).await;
+    let mut owner = V1::connect(&running.server, Some("owner:secret")).await;
+    let mut writer = V1::connect(&running.server, Some("writer:secret")).await;
+    let table = "public.labelled_receipts";
+    owner.transact(v1::TransactRequest {
+        key: vec![1; 16],
+        ops: vec![v1::Op { op: Some(v1::op::Op::Declare(v1::Declare {
+            table: table.into(), change: Some(v1::declare::Change::Visibility(v1::Visibility { column: "label".into() })),
+        })) }],
+        ..Default::default()
+    }).await.unwrap();
+
+    let key = vec![2; 16];
+    let write = v1::TransactRequest {
+        key: key.clone(),
+        ops: vec![v1::Op { op: Some(v1::op::Op::Put(v1::Put {
+            table: table.into(), if_absent: false,
+            rows: vec![v1::Row { cells: [
+                ("_id".into(), integer_cell(1)),
+                ("_valid_from".into(), integer_cell(0)),
+                ("label".into(), scalar_cell(Arc::new(arrow_array::BinaryArray::from_vec(vec![b"team".as_slice()])))),
+            ].into() }],
+        })) }],
+        ..Default::default()
+    };
+    let applied = writer.transact(write.clone()).await.unwrap();
+    assert!(matches!(applied.outcome, Some(v1::receipt::Outcome::Then(_))));
+    assert!(!applied.replayed);
+    let status = writer.tx_status(v1::TxStatusRequest { key: key.clone(), ..Default::default() }).await.unwrap();
+    assert_eq!(status, v1::Receipt { replayed: true, ..applied });
+    assert_eq!(writer.transact(write).await.unwrap(), status);
+
+    let guard_only = v1::TransactRequest {
+        key: key.clone(),
+        guards: vec![v1::Guard { guard: Some(v1::guard::Guard::Version(v1::Version {
+            table: table.into(), id: Some(integer_cell(2)), valid_at_micros: None,
+            expect: Some(v1::version::Expect::Absent(())),
+        })) }],
+        ..Default::default()
+    };
+    error(writer.transact(guard_only).await.unwrap_err(), Kind::Conflict(ConflictKind::KeyConflict));
+
+    let auth = Authenticator::open(authentication, Arc::clone(running.node.memory()), Arc::clone(running.node.clock()), None).await.unwrap();
+    let principal = auth.verify_password("writer", "secret").await.unwrap();
+    assert_eq!(principal.reader_scope(DEFAULT_DATABASE), ReaderScope::PublicOnly);
+    let serving = running.serving(DEFAULT_DATABASE);
+    let namespace = principal.receipt_namespace_for(
+        running.database_id(DEFAULT_DATABASE), serving.placed().feed_key().unwrap(), &LabelCoverage::Only(labels),
+    ).into_bytes();
+    let seat = running.seat(DEFAULT_DATABASE);
+    let raw = seat.maintenance().anchored_receipt(&key, Some(namespace), Place::Home, ReceiptMatch::Key).await.unwrap();
+    assert_eq!(raw.system_time.0, status.system_time_micros);
+    running.stop().await;
+}
+
+#[tokio::test]
 async fn change_feed_revoked_capability_between_snapshot_and_delivery_delivers_nothing() {
     use std::collections::BTreeSet;
     use std::sync::Mutex;
