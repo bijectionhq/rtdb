@@ -194,9 +194,9 @@ fn a_pending_merge_reads_its_receipt_from_the_giver_until_composition() {
     use rtdb_fold_persisted::history::PlacedRange;
     use rtdb_value::cell::CellMask;
 
-    let start = 5u32.to_be_bytes();
-    let anchor = Place::At(start);
-    let range = [PlacedRange::Prefixes { start, end: Some(6u32.to_be_bytes()) }];
+    let start = 5u32;
+    let anchor = Place::At(start.to_be_bytes());
+    let range = [PlacedRange::Prefixes { start, end: Some(6) }];
     let giver = ShardId(1);
     let mut placement = ShardPlacement::default();
     placement.stream(giver, [7; 16], 5).unwrap();
