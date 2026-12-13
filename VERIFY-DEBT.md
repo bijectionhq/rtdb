@@ -6228,3 +6228,11 @@ Implementation only under owner items 31 and 33. The following commands and reca
 - head-rec judgement. Decision 17 requires installed facts for head interpretation.
   Runtime lanes still own the existing serving and fixture crossings in `dev/head-register-runtime-imports.allow`; the gate pins each existing path and source line without allowing new crossings.
   Remove those entries as the installed runtime ports replace them.
+
+## Head and record post-review checkpoint golden
+
+- HR-6 (OWED in final qualification). Capture the reservation-only, never-placed checkpoint at H4's parent `5d39356e71` using its pinned Logkeeper revision.
+  Pin the `Entry` bytes for `rtdb.fold.DedicatedTurnSnapshot`, the catalog `top_digest`, and the `fold_digest` as literals or checked-in golden fixtures.
+  In the catalog pages regression, require the same captured bytes and digests from both `BaseHead` and `PlacedHead` for the same input.
+  Run `cargo test --locked -p rtdb-fold-persisted --lib a_never_placed_dedicated_turn_checkpoint_reopens_and_refuses_the_retired_format` and `cargo test --locked -p rtdb-shard --lib a_never_placed_database_with_reservations_stays_base` with the added pins.
+  Capture from the H4 parent at qualification, when the owner builds and verifies the coordinated RTDB and Logkeeper versions.
