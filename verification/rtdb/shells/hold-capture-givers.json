@@ -17,7 +17,7 @@
         "rust/crates/writer/src/pipeline/erasure/hold.rs"
       ],
       "require": {
-        "H.2.4 a placed issuer's givers are captured with the descendants, before the allocation (\u00a72.10-H.2.4, H.14, H.15.0)": "if\\s*!capture_issuer\\s*\\&\\&\\s*!head\\.meta\\.placed_decide\\(\\)\\.held_by_home\\(\\)\\s*\\{\\s*for\\s*giver\\s*in\\s*self\\.plane\\.family_hold_giver_heads\\(self,\\s*\\&self\\.home_log,\\s*\\&head\\)\\.await\\?\\s*\\{"
+        "H.2.4 a placed issuer's givers are captured with the descendants, before the allocation (\u00a72.10-H.2.4, H.14, H.15.0)": "if\\s*!capture_issuer\\s*\\&\\&\\s*!head\\.meta\\.placed_decide\\(\\)\\.held_by_home\\(\\)\\s*\\{\\s*for\\s*giver\\s*in\\s*self\\.runtimes\\.family_hold\\(&head\\.meta\\)\\?\\.family_hold_giver_heads\\(self,\\s*\\&self\\.home_log,\\s*\\&head\\)\\.await\\?\\s*\\{"
       }
     },
     {

@@ -1,5 +1,7 @@
 //! Schedule replay under the writer's I/O class and install or withdraw the applied prefix.
 
+use std::sync::Arc;
+
 use logkeeper_contract::{Head, Lsn};
 use rtdb_unit_store::{IoClass, ReadContext};
 use rtdb_tx::replay::{Committed, ReplayError};
@@ -106,7 +108,7 @@ impl WriterCore {
         };
         let mut catalogs = self.catalogs.clone();
         catalogs.store = std::sync::Arc::new(catalogs.store.with_read_context(&ReadContext::new(class)));
-        let placed_replay = self.options.database_runtimes.placed_replay();
+        let placed_replay = Some(Arc::new(self.options.database_runtimes.clone()) as Arc<dyn rtdb_tx::replay::SelectPlacedReplay>);
         let result = match end {
             Some(end) => Committed::read_through(&self.db_log, &catalogs, self.options.adapter_receipt_retention, end, previous, placed_replay).await,
             None => Committed::read_head(&self.db_log, &catalogs, self.options.adapter_receipt_retention, previous, placed_replay).await,
@@ -164,8 +166,8 @@ pub(super) struct FollowerReplay {
 
 #[async_trait::async_trait]
 impl rtdb_tx::follower::ReplayHandover for FollowerReplay {
-    fn placed_replay(&self) -> Option<&'static dyn rtdb_tx::replay::PlacedReplay> {
-        self.runtimes.placed_replay()
+    fn replay_selector(&self) -> Option<Arc<dyn rtdb_tx::replay::SelectPlacedReplay>> {
+        Some(Arc::new(self.runtimes.clone()))
     }
 
     async fn resume(

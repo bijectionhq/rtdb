@@ -51,6 +51,10 @@ impl RuntimeFactory for ShardRuntimeFactory {
         Some(&crate::multi::ShardRuntimeCodecs)
     }
 
+    fn family_hold(&self) -> Option<&'static dyn rtdb_writer::runtime::FamilyHold> {
+        Some(&crate::multi::family_hold::PlacedFamilyHold)
+    }
+
     fn open(&self, base: BaseCapabilities) -> Result<RuntimeBundle> {
         base.require_placed_opening()?;
         let database = DatabaseId(base.opening().database());

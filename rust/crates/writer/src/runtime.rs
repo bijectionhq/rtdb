@@ -32,6 +32,9 @@ use uuid::Uuid;
 
 use crate::{Parked, Restored, WriterHandle, adapter_submit::SpeculativeSubmit, turns::TurnAuthority};
 
+mod hold;
+pub use hold::FamilyHold;
+
 mod codecs;
 pub use codecs::{ContinuingAppender, RuntimeCodecs};
 
@@ -107,6 +110,7 @@ impl DatabaseRuntimes {
 pub trait RuntimeFactory: Send + Sync {
     fn open(&self, base: BaseCapabilities) -> Result<RuntimeBundle>;
     fn codecs(&self) -> Option<&'static dyn RuntimeCodecs> { None }
+    fn family_hold(&self) -> Option<&'static dyn FamilyHold> { None }
 }
 
 /// Identity of one installation. Captures retain it while they use any of the three pipelines.

@@ -430,3 +430,35 @@ mod tests {
         assert!(!held_by_receiver(&placement, &tenures, &live, &BTreeSet::new(), giver, Version(40), 0), "the chain is bounded");
     }
 }
+
+pub(crate) struct PlacedFamilyHold;
+
+#[async_trait::async_trait]
+impl rtdb_writer::runtime::FamilyHold for PlacedFamilyHold {
+    async fn family_hold_owner_heads(
+        &self, capture: &rtdb_writer::erasure::FamilyCapture, log: &rtdb_log::segment_log::SegmentLog, home: &HeadState, end: Lsn,
+        instance: &rtdb_unit_store::crypt::lineage::hold_fence::FenceInstance,
+    ) -> Result<Vec<HeadState>> {
+        crate::multi::family_hold::placed_capture_heads(capture, log, home, end, instance).await
+    }
+
+    async fn family_hold_undone_owner_heads(
+        &self, capture: &rtdb_writer::erasure::FamilyCapture, log: &rtdb_log::segment_log::SegmentLog, before: &HeadState,
+        through: Lsn, restore_at: Version,
+    ) -> Result<Vec<HeadState>> {
+        crate::multi::family_hold::undone_owner_heads(capture, log, before, through, restore_at).await
+    }
+
+    async fn family_hold_giver_heads(
+        &self, capture: &rtdb_writer::erasure::FamilyCapture, log: &rtdb_log::segment_log::SegmentLog, home: &HeadState,
+    ) -> Result<Vec<HeadState>> {
+        crate::multi::family_hold::issuer_giver_heads(capture, log, home).await
+    }
+
+    async fn family_hold_settle_owners(
+        &self, capture: &rtdb_writer::erasure::FamilyCapture, log: &rtdb_log::segment_log::SegmentLog, home: &HeadState,
+        instance: &rtdb_unit_store::crypt::lineage::hold_fence::FenceInstance,
+    ) -> Result<()> {
+        crate::multi::family_hold::settle_owner_streams(capture, log, home, instance).await
+    }
+}

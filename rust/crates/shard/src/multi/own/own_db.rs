@@ -101,25 +101,7 @@ pub struct LogShardDatabases {
     protection: Arc<dyn RecordProtection>,
     /// The runtime clock a seat's segment lifetime is measured on.
     runtime_now: Arc<dyn Fn() -> std::time::Instant + Send + Sync>,
-    /// Where the row deadlines a shard database's frames edit settle (SHARD-v2 R12).
-    deadlines: Option<crate::DeadlineSink>,
-    census_fence_reader: Option<Arc<dyn rtdb_writer::CensusFenceReader>>,
-    /// The database's unpublished-bytes bound U, which each shard database's Logkeeper quota backstops (SHARD-v2 R59).
-    unpublished: u64,
-    erase_ledger_bytes: u64,
-    hold_lease: std::time::Duration,
-    hold_marks: Option<rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks>,
-    /// The member's strict ancestors from its birth record, whose fence instances gate its streams (§2.10-H.19 G2).
-    hold_ancestors: Vec<Uuid>,
-    hold_fold: Option<(Arc<rtdb_unit_store::cache::BufferPool>, Arc<rtdb_budget::memory::MemoryBudget>)>,
-    /// The newest writer's seat on each shard database, which a trim drops that database's segments through.
-    seats: Mutex<BTreeMap<Uuid, SegmentLog>>,
-    /// Where the shard databases' seal archives lie (R79 §3.2): every owner seat feeds its own database's.
-    archive: rtdb_writer::cut_evidence::ArchiveSource,
-    /// Whether each seat is an owner's that registers its segments with home before appending there (R79 §3.2, CR9). A lost
-    /// home's successor seats its owners transiently, with no home to register with ([`Self::over_reader`]): D′ is born
-    /// never placed (R79 §6), and the owners it composes are retired, so their frames are never a placed reply's evidence.
-    registering: bool,
+
 }
 
 impl LogShardDatabases {
@@ -916,7 +898,6 @@ pub trait OwnDbCore: Send + Sync {
     fn shard_databases(&self) -> Result<Arc<LogShardDatabases>>;
     /// Where the row deadlines a shard's frames edit settle: the pool's deadline-index store, the writer's memory and the
     /// pool's timer sink (SHARD-v2 R12). `None` where the pool has no row-deadline store.
-    fn shard_deadlines(&self) -> Option<crate::DeadlineSink>;
 }
 
 #[async_trait::async_trait]
@@ -930,7 +911,7 @@ impl OwnDbCore for rtdb_writer::WriterCore {
         Ok(Arc::new(LogShardDatabases::new(
             seat.log.clone(), owners, Arc::clone(self.unit_store()), protection, Arc::new(move || monotonic.now().into_std()),
             self.options().limits.unpublished_bytes, archive_source(self), self.options().erase_ledger_bytes,
-        ).with_deadlines(self.shard_deadlines())
+        ).with_deadlines(crate::DeadlineSink::seated(self))
             .with_hold_lease(self.options().hold_lease, self.options().masking_marks.clone(), self.family_ancestors())
             .with_census_fence_reader(self.options().census_fence_reader.clone())))
     }

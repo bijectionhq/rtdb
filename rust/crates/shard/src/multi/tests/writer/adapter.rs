@@ -687,7 +687,7 @@ async fn a_replay_of_an_adopted_tail_holding_a_typed_indexed_write_derives_the_e
     assert!(held > 0, "the writer's head holds the entries it derived");
 
     let retention = writer.options().adapter_receipt_retention;
-    let Ok(reopened) = Committed::read_head(&writer.segment_log(), writer.catalogs(), retention, None, Some(&crate::multi::replay::HomeReplay)).await else {
+    let Ok(reopened) = Committed::read_head(&writer.segment_log(), writer.catalogs(), retention, None, Some(Arc::new(crate::multi::replay::HomeReplay))).await else {
         panic!("home's log replays from scratch");
     };
     assert_eq!(entries(reopened.transactions.head()), held, "the replay prefetched each adopted frame's index reads and derived the same entries");

@@ -6,7 +6,7 @@
       ],
       "require": {
         "a replay folds a frame's witness into its fold metadata": "for folded in &entry\\.witnessed \\{\\s*let witness = folded\\.interval\\(\\);[\\s\\S]*?let lo = self\\.witnessed\\.as_ref\\(\\)\\.map_or\\(witness\\.lo, \\|folded\\| folded\\.lo\\.max\\(witness\\.lo\\)\\);\\s*self\\.witnessed = Some\\(logkeeper_contract::TimeWitness \\{ lo, \\.\\.witness \\}\\);[\\s\\S]*?self\\.transactions\\.fold_control\\(\\|meta\\| Ok\\(meta\\.witnessed\\(Timestamp\\(witness\\.lo\\)\\)\\)\\)\\?;",
-        "an opened replay retaining a multiplexing frame turns multiplexed": "if state\\.head_extension\\.reads_multiplexed_home\\(state\\.transactions\\.head\\(\\)\\) \\{\\s*state\\.read_sharded\\(\\);\\s*\\}\\s*if state\\.transactions\\.head\\(\\)\\.meta\\.placed\\(\\)\\s*&& let Some\\(replay\\) = placed_replay\\s*&& !state\\.sharded\\s*&& decoded\\.iter\\(\\)\\.any\\(\\|decoded\\| replay\\.only_placed\\(&decoded\\.entry\\.0\\)\\)\\s*\\{\\s*state\\.read_sharded\\(\\);\\s*\\}"
+        "an opened replay retaining a multiplexing frame turns multiplexed": "if state\\.head_extension\\.reads_multiplexed_home\\(state\\.transactions\\.head\\(\\)\\) \\{\\s*state\\.read_sharded\\(\\);\\s*\\}\\s*if let Some\\(replay\\) = state\\.admitted_placed_replay\\(\\)\\s*&& !state\\.sharded\\s*&& decoded\\.iter\\(\\)\\.any\\(\\|decoded\\| replay\\.only_placed\\(&decoded\\.entry\\.0\\)\\)\\s*\\{\\s*state\\.read_sharded\\(\\);\\s*\\}"
       }
     },
     {

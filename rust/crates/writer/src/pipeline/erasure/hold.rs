@@ -64,8 +64,8 @@ pub struct FamilyCapture {
     /// The issuer's ledgers, whose closures its own undone intervals are read under.
     erasure_reader: Arc<ErasureReader>,
     hold_lease: Duration,
-    /// The shard runtime's readers of a placed member's owners (§2.10-H.3).
-    plane: Arc<dyn crate::pipeline::plane::Plane>,
+    /// Selects the readers of a placed member's owners (§2.10-H.3).
+    runtimes: crate::runtime::DatabaseRuntimes,
     owner_pools: Option<Arc<dyn crate::OwnerPoolResolver>>,
     unpublished_bytes: u64,
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
@@ -93,7 +93,7 @@ impl WriterCore {
             home_log: self.db_log.clone(),
             erasure_reader: Arc::clone(&self.erasure_reader),
             hold_lease: self.options.hold_lease,
-            plane: Arc::clone(&self.options.plane),
+            runtimes: self.options.database_runtimes.clone(),
             owner_pools: self.owner_pool_resolver().cloned(),
             unpublished_bytes: self.options.limits.unpublished_bytes,
             memory: Arc::clone(&self.options.memory),
@@ -417,7 +417,7 @@ impl FamilyCapture {
                 // §2.10-H.2.4, H.14, H.15.0: a placed issuer's givers, immutable below their `Place`, are captured with the
                 // descendants before the allocation; its live owners are read at the grant, under the `Xact`'s X1 holds.
                 if !capture_issuer && !head.meta.placed_decide().held_by_home() {
-                    for giver in self.plane.family_hold_giver_heads(self, &self.home_log, &head).await? {
+                    for giver in self.runtimes.family_hold(&head.meta)?.family_hold_giver_heads(self, &self.home_log, &head).await? {
                         self.capture_hold_head(&with_capture_masks(&giver, &self.erasure_reader.current()), units, admission, &mut captured)
                             .await?;
                     }
@@ -466,7 +466,7 @@ impl FamilyCapture {
             if !head.meta.placed_decide().held_by_home() {
                 let reader_log = reader_log.as_ref().ok_or_else(hold_fence::fenced)?;
                 let owners = self
-                    .plane
+                    .runtimes.family_hold(&head.meta)?
                     .family_hold_owner_heads(self, reader_log, &head, state.head, instance)
                     .await?;
                 for owner in owners {
@@ -545,7 +545,7 @@ impl FamilyCapture {
             // its restore (§2.10-H.3), never from the owner roots its root lists.
             if !before.meta.placed_decide().held_by_home() {
                 let placed = placed.ok_or_else(hold_fence::fenced)?;
-                let owners = self.plane
+                let owners = self.runtimes.family_hold(&before.meta)?
                     .family_hold_undone_owner_heads(self, placed, &before, Lsn(restore.through), Version(restore.at))
                     .await?;
                 for owner in owners {
@@ -631,7 +631,7 @@ impl FamilyCapture {
             let head = state.transactions.head();
             if !head.meta.placed_decide().held_by_home() {
                 let reader_log = reader_log.as_ref().ok_or_else(hold_fence::fenced)?;
-                self.plane.family_hold_settle_owners(self, reader_log, head, instance).await?;
+                self.runtimes.family_hold(&head.meta)?.family_hold_settle_owners(self, reader_log, head, instance).await?;
             }
         }
         Ok(())
@@ -675,18 +675,15 @@ impl FamilyCapture {
         .await?;
         if let Some(log) = reader.as_mut() {
             let protection = self.record_keys.protection(member, family);
-            if let Some(agreement) = self.plane.frame_agreement(&state.transactions.head().meta) {
+            if let Some(agreement) = self.runtimes.agreement(&state.transactions.head().meta) {
                 *log = log.clone().with_record_protection(Arc::new(protection.with_agreement(agreement)));
             }
-            state = match Committed::read_through(log, &self.catalogs, self.adapter_receipt_retention, through, Some(state), self.plane.placed_replay()).await {
-                Err(ReplayError::Extension { at, through, kind, resume }) => {
-                    let agreement = self.plane.frame_agreement(&resume.transactions.head().meta)
-                        .ok_or_else(|| kind.anomaly())?;
-                    *log = log.clone().with_record_protection(Arc::new(protection.with_agreement(agreement)));
-                    self.plane.continue_replay(log, &self.catalogs, self.adapter_receipt_retention, at, through, kind, *resume).await
-                }
-                result => result,
-            }.map_err(ReplayError::into_anomaly)?;
+            let replayed = Committed::read_through(
+                log, &self.catalogs, self.adapter_receipt_retention, through, Some(state),
+                Some(Arc::new(self.runtimes.clone())),
+            ).await;
+            state = self.runtimes.resume_extension(log, &protection, &self.catalogs, self.adapter_receipt_retention, replayed)
+                .await.map_err(ReplayError::into_anomaly)?;
         }
         if state.head != through {
             return Err(hold_fence::fenced());

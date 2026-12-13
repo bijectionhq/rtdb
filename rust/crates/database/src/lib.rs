@@ -147,7 +147,7 @@ impl DatabaseHandle {
         writes: Arc<WriterHandle>, scope: Arc<dyn ReaderScope>, runtimes: DatabaseRuntimes,
     ) -> Result<Self> {
         let followed = Self::followed(writes, Some(scope), runtimes).await?;
-        drop(followed.follower_runtime()?);
+        followed.ensure_follower_runtime()?;
         Ok(followed)
     }
 
@@ -160,6 +160,9 @@ impl DatabaseHandle {
         let follower = Followed { owner, replica, runtimes, runtime: Mutex::default(), home: std::sync::OnceLock::new() };
         Ok(Self::assembled(writes, reader, Some(follower)))
     }
+
+    /// Opens the runtime for the replica prefix now, before admitting the attachment.
+    pub fn ensure_follower_runtime(&self) -> Result<()> { self.follower_runtime().map(|_| ()) }
 
     /// The reader bundle of the existing follower. Catalog admission replaces the bundle as a unit.
     pub fn follower_runtime(&self) -> Result<Option<RuntimeBundle>> {

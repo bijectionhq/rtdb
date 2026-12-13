@@ -170,12 +170,17 @@ fn replay_scan_failure(error: ScanError, resume: Option<Committed>) -> ReplayErr
 /// The buffers those reads go through.
 const INDEX_READ_BUFFER_BYTES: usize = 4 << 20;
 
+/// Selects the replay interpreter from the checked catalog at the point it is needed.
+pub trait SelectPlacedReplay: Send + Sync {
+    fn placed_replay(&self, head: &DbHead) -> Option<&'static dyn PlacedReplay>;
+}
+
 /// The folded writer state through `head`: the transaction state over the head (live index, bounded catalog, fold metadata) and the control state of the retained log.
 /// Its memory is bounded by the unpublished budget: the live index holds only rows above the newest absorb, and `records` only the log above the trim floor, which trails the newest `RootPublish` by at most one flush cut.
 pub struct Committed {
     pub transactions: TransactState,
     frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
-    placed_replay: Option<&'static dyn PlacedReplay>,
+    placed_replay: Option<Arc<dyn SelectPlacedReplay>>,
     head_extension: &'static dyn rtdb_fold_persisted::HeadExtension,
     readable_schemas: SchemaInventory,
     prepared_census: Option<(Version, rtdb_fold_persisted::census::CensusFold)>,
@@ -253,13 +258,17 @@ fn root_reader_pin(
 }
 
 impl Committed {
-    pub fn with_placed_replay(mut self, replay: Option<&'static dyn PlacedReplay>) -> Self {
+    pub fn with_placed_replay(mut self, replay: Option<Arc<dyn SelectPlacedReplay>>) -> Self {
         self.set_placed_replay(replay);
         self
     }
 
-    fn set_placed_replay(&mut self, replay: Option<&'static dyn PlacedReplay>) {
+    fn set_placed_replay(&mut self, replay: Option<Arc<dyn SelectPlacedReplay>>) {
         self.placed_replay = replay;
+        self.install_receipt_replay();
+    }
+
+    fn install_receipt_replay(&mut self) {
         let receipt_replay = self.admitted_placed_replay().map_or(
             &crate::transact::AlignedReceiptReplay, PlacedReplay::receipt_replay,
         );
@@ -267,7 +276,7 @@ impl Committed {
     }
 
     fn admitted_placed_replay(&self) -> Option<&'static dyn PlacedReplay> {
-        self.placed_replay.filter(|_| self.transactions.head().meta.placed())
+        self.placed_replay.as_ref()?.placed_replay(&self.transactions.head().meta)
     }
 
     fn placed_replay_for(&self, entry: &Entry<Record>) -> Result<Option<&'static dyn PlacedReplay>> {
@@ -455,14 +464,14 @@ impl Committed {
         catalogs: &Catalogs, receipt_retention: std::time::Duration,
         end: Lsn,
         previous: Option<Self>,
-        placed_replay: Option<&'static dyn PlacedReplay>,
+        placed_replay: Option<Arc<dyn SelectPlacedReplay>>,
     ) -> std::result::Result<Self, ReplayError> {
         Self::read_prefix(db_log, catalogs, receipt_retention, end, previous, placed_replay).await
     }
 
     pub async fn read_head(
         db_log: &SegmentLog, catalogs: &Catalogs, receipt_retention: std::time::Duration, previous: Option<Self>,
-        placed_replay: Option<&'static dyn PlacedReplay>,
+        placed_replay: Option<Arc<dyn SelectPlacedReplay>>,
     ) -> std::result::Result<Self, ReplayError> {
         let end = match db_log.head().await {
             Ok(end) => end,
@@ -477,7 +486,7 @@ impl Committed {
         catalogs: &Catalogs, receipt_retention: std::time::Duration,
         end: Lsn,
         mut previous: Option<Self>,
-        placed_replay: Option<&'static dyn PlacedReplay>,
+        placed_replay: Option<Arc<dyn SelectPlacedReplay>>,
     ) -> std::result::Result<Self, ReplayError> {
         if let Some(state) = previous.as_ref().filter(|state| state.head > end) {
             return Err(ReplayError::Regressed(log_head_regressed(end, state.head)));
@@ -486,7 +495,7 @@ impl Committed {
             return Self::open(db_log, catalogs, receipt_retention, end, placed_replay).await;
         };
         state.frame_facts = db_log.facts();
-        state.set_placed_replay(placed_replay);
+        state.set_placed_replay(placed_replay.clone());
         let mut verify = (!state.records.is_empty()).then_some(state.head);
         let mut from = match verify {
             Some(head) => head,
@@ -561,7 +570,7 @@ impl Committed {
     /// The retained suffix is at most one flush cut plus the unpublished budget, so reading all of it before choosing the root is bounded by configuration.
     async fn open(
         db_log: &SegmentLog, catalogs: &Catalogs, receipt_retention: std::time::Duration, end: Lsn,
-        placed_replay: Option<&'static dyn PlacedReplay>,
+        placed_replay: Option<Arc<dyn SelectPlacedReplay>>,
     ) -> std::result::Result<Self, ReplayError> {
         let (floor, decoded, retained_end) = db_log.read_retained_prefix(end, |lsn, bytes| {
             let (entry, charge) = db_log.decode_charged(lsn, bytes)?;
@@ -618,8 +627,7 @@ impl Committed {
         if state.head_extension.reads_multiplexed_home(state.transactions.head()) {
             state.read_sharded();
         }
-        if state.transactions.head().meta.placed()
-            && let Some(replay) = placed_replay
+        if let Some(replay) = state.admitted_placed_replay()
             && !state.sharded
             && decoded.iter().any(|decoded| replay.only_placed(&decoded.entry.0))
         {
@@ -1111,7 +1119,7 @@ impl Committed {
                     let mut head = self.transactions.head().clone();
                     head.meta = Arc::new(head.meta.admit_schemas(admission, &self.readable_schemas)?);
                     self.transactions.rebase(head)?;
-                    self.set_placed_replay(self.placed_replay);
+                    self.install_receipt_replay();
                 }
                 // The control sections: fork pins, their release and materialization, history pins and their release,
                 // and the history window, folded at the head's cut through the index's own routing.

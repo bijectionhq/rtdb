@@ -363,7 +363,7 @@ impl SeatLifecycle<'_> {
         use rtdb_tx::replay::ReplayError;
         let retention = database.options.adapter_receipt_retention;
         let runtimes = &database.options.database_runtimes;
-        let result = Committed::read_through(&reader, &database.catalogs, retention, through, Some(state), runtimes.placed_replay()).await;
+        let result = Committed::read_through(&reader, &database.catalogs, retention, through, Some(state), Some(Arc::new(runtimes.clone()))).await;
         let state = runtimes.resume_extension(&mut reader, &database.base_protection, &database.catalogs, retention, result)
             .await.map_err(ReplayError::into_anomaly)?;
         if state.head != through { return Err(incomplete()); }

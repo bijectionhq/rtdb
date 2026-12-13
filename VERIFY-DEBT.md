@@ -6211,3 +6211,6 @@ Implementation only under owner items 31 and 33. The following commands and reca
   Verify with `cargo test --locked -p rtdb-shard --lib fork` and `cargo test --locked -p rtdb-writer --lib a_never_placed_parent_with_an_unavailable_seat_still_uses_retained_fork_evidence`.
   The empty applied view used by a never-loaded seat supplies no catalog admission.
   Placed opens check readiness and local clearance, including reuse of a seated bundle.
+
+- S2 review R6. Run `cargo test --locked -p rtdb-shard --lib multi::replay`, `cargo test --locked -p rtdb-shard --lib hold`, and `cargo test --locked -p rtdb-host --features shard --test sharded a_follower_handle_opened_at_one_shard_gains_its_port_after_a_split_exactly_once`.
+  Check inherited admission at genesis, receipt lookup after in-stream admission, and hold recovery through placed and undone owner streams.

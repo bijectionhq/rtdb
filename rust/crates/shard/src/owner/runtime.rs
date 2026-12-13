@@ -99,17 +99,29 @@ pub trait RuntimeCore: Send + Sync {
     /// A log replayed with home's versions already (the wake of a database that ran shards) resumes the sequencer above
     /// the greatest version replay found on Home and Control. The Home stream resumes from its own head.
     async fn shard_runtime(&mut self) -> Result<ShardRuntime>;
+
+    async fn shard_runtime_with_deadlines(&mut self, deadlines: Option<crate::DeadlineSink>) -> Result<ShardRuntime>;
 }
 
 #[async_trait::async_trait]
 impl RuntimeCore for WriterCore {
     async fn shard_runtime(&mut self) -> Result<ShardRuntime> {
+        let deadlines = crate::DeadlineSink::seated(self);
+        self.shard_runtime_with_deadlines(deadlines).await
+    }
+
+    async fn shard_runtime_with_deadlines(&mut self, deadlines: Option<crate::DeadlineSink>) -> Result<ShardRuntime> {
         let shards = self.options().shards;
         if shards.get() == 1 {
             return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "A database of one shard runs today's writer and no shard runtime"));
         }
         let stream = self.seated_stream(&crate::write::agreement::PlacedAgreement)?;
-        let runtime = crate::ShardRuntimeFactory::seated_home(stream, shards).await?;
+        let state = self.state();
+        let resume = PlacedResume {
+            home_version: state.sharded().then(|| state.home.last().map(|(_, version)| version)).flatten(),
+            control_tail: state.control_tail(),
+        };
+        let runtime = crate::ShardRuntimeFactory::seated_home(stream, shards, resume, deadlines).await?;
         // Home now owns appends. The base seat continues reading the sealed stream.
         self.bind_stream_agreement(&crate::write::agreement::PlacedAgreement);
         self.start_sharded_reads();
@@ -117,9 +129,28 @@ impl RuntimeCore for WriterCore {
     }
 }
 
+impl crate::DeadlineSink {
+    pub(crate) fn seated(core: &WriterCore) -> Option<Self> {
+        let options = core.options();
+        let objects = options.row_deadline_store.clone()?;
+        // Home's database is the one the pool knows the deadlines of every shard under (SHARD-v2 R4).
+        Some(Self::new(
+            objects, Arc::clone(&options.memory), options.due_reporter.clone(), rtdb_store::register::Db(core.segment_log().database),
+            core.durable_transactions().head().snapshot().lineage_keys().clone(),
+        ))
+    }
+}
+
+struct PlacedResume {
+    home_version: Option<Version>,
+    control_tail: Option<(Version, u32)>,
+}
+
 impl crate::ShardRuntimeFactory {
-    async fn seated_home(base: SeatedStream, shards: NonZeroU32) -> Result<ShardRuntime> {
-        let SeatedPrefix { through, coordinates, last_version, home_version, control_tail, durable } = base.prefix;
+    async fn seated_home(
+        base: SeatedStream, shards: NonZeroU32, placed: PlacedResume, deadlines: Option<crate::DeadlineSink>,
+    ) -> Result<ShardRuntime> {
+        let SeatedPrefix { through, coordinates, last_version, durable } = base.prefix;
         let durable = durable.with_legal_erasure_bound(base.legal_erasure_bound);
         let database = base.log.database;
         let epoch = base.epoch;
@@ -136,7 +167,7 @@ impl crate::ShardRuntimeFactory {
         let erased_through = base.erasure_reader.read_mark()
             .map(|mark| Version(mark.newest(*database.as_bytes()).unwrap_or(0)));
         let resume = HomeResume {
-            stream: home_version, control_tail, erased_through,
+            stream: placed.home_version, control_tail: placed.control_tail, erased_through,
             home_epoch: meta.shard_placement().mark_fold_state().tenures().last().map_or(0, |row| row.home_epoch),
             ..HomeResume::after(last_version, Some(durable.head().cut().system_time))
         };
@@ -147,11 +178,7 @@ impl crate::ShardRuntimeFactory {
         if let Some(seat) = seat {
             segment = segment.with_census_fence_reader(&seat.log, base.census_fence_reader);
         }
-        if let Some(objects) = base.deadline_store {
-            let deadlines = crate::DeadlineSink::new(
-                objects, base.memory, base.due_reporter, rtdb_store::register::Db(database),
-                durable.head().snapshot().lineage_keys().clone(),
-            );
+        if let Some(deadlines) = deadlines {
             segment = segment.with_deadlines(deadlines);
         }
         let log = Arc::new(segment);

@@ -8,12 +8,11 @@ use rtdb_fold_persisted::{catalog::UnpublishedBudget, ledger::erase_ledger::Eras
 use rtdb_history::frame_header::FrameCoordinates;
 use rtdb_keys::tokens::TokenKeyRing;
 use rtdb_log::segment_log::SegmentLog;
-use rtdb_store::register::RegisterStore;
 use rtdb_tx::transact::TransactState;
 use rtdb_unit_store::{cache::BufferPool, crypt::lineage::hold_fence::HoldGate, unit_store::UnitStore};
 use rtdb_value::coord::{Version, WriterEpoch};
 
-use crate::{CensusFenceReader, cut_evidence::ArchiveSource, due::DueReporter};
+use crate::{CensusFenceReader, cut_evidence::ArchiveSource};
 
 /// A checked prefix and the services a runtime uses when it takes over the seated log.
 /// The seat's existing serialized owner commits the transfer after construction succeeds.
@@ -24,8 +23,6 @@ pub struct SeatedStream {
     pub archive: ArchiveSource,
     pub hold_gate: Option<Arc<HoldGate>>,
     pub census_fence_reader: Option<Arc<dyn CensusFenceReader>>,
-    pub deadline_store: Option<RegisterStore>,
-    pub due_reporter: Option<Arc<dyn DueReporter>>,
     pub memory: Arc<MemoryBudget>,
     pub tokens: Arc<dyn TokenKeyRing>,
     pub buffers: Arc<BufferPool>,
@@ -41,7 +38,5 @@ pub struct SeatedPrefix {
     pub through: Lsn,
     pub coordinates: FrameCoordinates,
     pub last_version: Version,
-    pub home_version: Option<Version>,
-    pub control_tail: Option<(Version, u32)>,
     pub durable: TransactState,
 }

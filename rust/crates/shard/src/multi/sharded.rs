@@ -1852,7 +1852,7 @@ impl ShardedCore for WriterCore {
         let databases: Arc<dyn ShardDatabases> = self.shard_databases()?;
         let publications: Publications = self.flush_read().publications()?;
         let chain = self.flush_read().chain_from();
-        let runtime = self.shard_runtime().await?;
+        let runtime = self.shard_runtime_with_deadlines(databases.reaction_deadlines().cloned()).await?;
         let (home, log, mut home_writer, factory) = runtime.into_parts();
         let scope_dues = self.options().due_reporter.clone().map(|reporter| crate::ScopeDues::new(reporter, self.options().database));
         home_writer = home_writer.with_scope_dues(scope_dues.clone());

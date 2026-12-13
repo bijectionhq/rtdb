@@ -647,7 +647,7 @@ async fn shards_flush_into_their_own_catalogs_and_home_publishes_the_root_of_roo
 
     // A replay from scratch reads home's log, finds the root of roots, and opens shard 1 from its root and its own database.
     let retention = writer.options().adapter_receipt_retention;
-    let Ok(reopened) = Committed::read_head(&writer.segment_log(), writer.catalogs(), retention, None, Some(&crate::multi::replay::HomeReplay)).await else {
+    let Ok(reopened) = Committed::read_head(&writer.segment_log(), writer.catalogs(), retention, None, Some(Arc::new(crate::multi::replay::HomeReplay))).await else {
         panic!("home's log replays from scratch");
     };
     assert!(reopened.sharded());
@@ -719,7 +719,7 @@ async fn a_shard_flush_root_records_the_restorable_floor_in_force_on_its_databas
 
     flush.publish_roots(&mut runtime.home_writer, vec![root]).await.unwrap();
     let retention = writer.options().adapter_receipt_retention;
-    let Ok(reopened) = Committed::read_head(&writer.segment_log(), writer.catalogs(), retention, None, Some(&crate::multi::replay::HomeReplay)).await else {
+    let Ok(reopened) = Committed::read_head(&writer.segment_log(), writer.catalogs(), retention, None, Some(Arc::new(crate::multi::replay::HomeReplay))).await else {
         panic!("home's log replays from scratch");
     };
     let (_, newest) = reopened.root_publishes.as_ref().unwrap();
@@ -1100,7 +1100,7 @@ async fn a_database_of_two_shards_routes_writes_flushes_parks_and_wakes_at_one_s
     let roots = writer.sharded().unwrap().roots();
     assert_eq!(roots.iter().map(|root| root.shard).collect::<Vec<_>>(), vec![ShardId(1)]);
     assert_eq!(roots[0].frontier, one, "shard 1's root covers its last write");
-    let replayed = Committed::read_head(&writer.segment_log(), writer.catalogs(), writer.options().adapter_receipt_retention, None, Some(&crate::multi::replay::HomeReplay))
+    let replayed = Committed::read_head(&writer.segment_log(), writer.catalogs(), writer.options().adapter_receipt_retention, None, Some(Arc::new(crate::multi::replay::HomeReplay)))
         .await.unwrap_or_else(|_| panic!("home's recorded census prefix replays"));
     writer.fixture_install_committed(replayed);
     let totals = writer.recorded_census(None).await.unwrap().ungrouped();
@@ -1181,7 +1181,7 @@ async fn replayed_docs(writer: &mut WriterCore) -> u64 {
     use rtdb_tx::replay::Committed;
 
     let retention = writer.options().adapter_receipt_retention;
-    let replayed = Committed::read_head(&writer.segment_log(), writer.catalogs(), retention, None, Some(&crate::multi::replay::HomeReplay))
+    let replayed = Committed::read_head(&writer.segment_log(), writer.catalogs(), retention, None, Some(Arc::new(crate::multi::replay::HomeReplay)))
         .await.unwrap_or_else(|_| panic!("home's log replays through the merge's Adopted"));
     writer.fixture_install_committed(replayed);
     super::visible_docs(writer).await
@@ -1566,14 +1566,14 @@ async fn today_s_writer_resumes_after_a_park_as_stream_zero_at_the_last_frame_s_
         writer.shard_transact(&placed_put(10 + key, i64::from(10 + key), "at home", Place::Home)).await.unwrap();
     }
     let retention = writer.options().adapter_receipt_retention;
-    let Ok(sharded) = Committed::read_head(&writer.segment_log(), writer.catalogs(), retention, None, Some(&crate::multi::replay::HomeReplay)).await else {
+    let Ok(sharded) = Committed::read_head(&writer.segment_log(), writer.catalogs(), retention, None, Some(Arc::new(crate::multi::replay::HomeReplay))).await else {
         panic!("home's log replays");
     };
     let top = sharded.home.last().unwrap().1;
 
     writer.flush_writer().park().await.unwrap();
     writer.set_shards(std::num::NonZeroU32::new(1).unwrap());
-    let Ok(parked) = Committed::read_head(&writer.segment_log(), writer.catalogs(), retention, None, Some(&crate::multi::replay::HomeReplay)).await else {
+    let Ok(parked) = Committed::read_head(&writer.segment_log(), writer.catalogs(), retention, None, Some(Arc::new(crate::multi::replay::HomeReplay))).await else {
         panic!("the parked log replays");
     };
     let (lsn, version) = parked.home.last().unwrap();
@@ -1582,7 +1582,7 @@ async fn today_s_writer_resumes_after_a_park_as_stream_zero_at_the_last_frame_s_
 
     let receipt = writer.apply_transaction(&put(30, 30, "after the park")).await.unwrap();
     assert_eq!(receipt.basis.position(), version.0 + 1, "today's writer takes the version after the last frame's");
-    let Ok(after) = Committed::read_head(&writer.segment_log(), writer.catalogs(), retention, None, Some(&crate::multi::replay::HomeReplay)).await else {
+    let Ok(after) = Committed::read_head(&writer.segment_log(), writer.catalogs(), retention, None, Some(Arc::new(crate::multi::replay::HomeReplay))).await else {
         panic!("the log replays after the hand-back");
     };
     let (next_lsn, next_version) = after.home.last().unwrap();
@@ -2076,7 +2076,7 @@ async fn a_participant_on_another_machine_is_read_over_a_flushed_root_and_the_fr
 
     let end = writer.segment_log().head().await.unwrap();
     let retention = writer.options().adapter_receipt_retention;
-    let Ok(reopened) = Committed::read_head(&writer.segment_log(), writer.catalogs(), retention, None, Some(&crate::multi::replay::HomeReplay)).await else {
+    let Ok(reopened) = Committed::read_head(&writer.segment_log(), writer.catalogs(), retention, None, Some(Arc::new(crate::multi::replay::HomeReplay))).await else {
         panic!("home's log replays from scratch");
     };
     let tail = Arc::new(SegmentHomeLog::new(writer.segment_log().clone(), cell.units(), rtdb_value::coord::WriterEpoch(0), end).unwrap()) as Arc<dyn StreamTail>;

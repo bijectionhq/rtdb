@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::{catalog::roots::Catalogs, history::DbHead};
 use rtdb_log::segment_log::{ExtensionKind, SegmentLog};
-use rtdb_tx::replay::{Committed, PlacedReplay, ReplayError};
+use rtdb_tx::replay::{Committed, PlacedReplay, ReplayError, SelectPlacedReplay};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 use rtdb_history::evidence::PlacedEvidence;
 
@@ -63,11 +63,6 @@ impl DatabaseRuntimes {
         self.codecs_for(head)?.placed_from(head)
     }
 
-    /// Replay checks the catalog admission at each prefix before it invokes this interpreter.
-    pub(crate) fn placed_replay(&self) -> Option<&'static dyn PlacedReplay> {
-        self.placed.as_ref()?.codecs().map(RuntimeCodecs::replay)
-    }
-
     pub(crate) async fn resume_extension(
         &self, log: &mut SegmentLog, protection: &LogRecordProtection, catalogs: &Catalogs, retention: Duration,
         stopped: std::result::Result<Committed, ReplayError>,
@@ -81,6 +76,12 @@ impl DatabaseRuntimes {
         };
         *log = log.clone().with_record_protection(Arc::new(protection.with_agreement(codecs.agreement())));
         codecs.resume(log, catalogs, retention, at, through, kind, *resume).await
+    }
+}
+
+impl SelectPlacedReplay for DatabaseRuntimes {
+    fn placed_replay(&self, head: &DbHead) -> Option<&'static dyn PlacedReplay> {
+        self.codecs_for(head).map(RuntimeCodecs::replay)
     }
 }
 

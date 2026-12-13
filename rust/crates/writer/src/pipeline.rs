@@ -823,11 +823,6 @@ impl WriterCore {
             Some(last) => last,
             None => stream.version(head)?,
         };
-        let home_version = if state.sharded() {
-            state.home.last().map(|(_, version)| version)
-        } else {
-            None
-        };
         Ok(SeatedStream {
             log: self.db_log.clone().with_record_protection(self.stream_protection(agreement)),
             epoch,
@@ -835,8 +830,6 @@ impl WriterCore {
                 through: head,
                 coordinates: stream,
                 last_version: last,
-                home_version,
-                control_tail: state.control_tail(),
                 durable: self.durable_transactions().clone(),
             },
             archive: crate::cut_evidence::ArchiveSource {
@@ -844,8 +837,6 @@ impl WriterCore {
             },
             hold_gate: self.seated_hold_gate(),
             census_fence_reader: self.options.census_fence_reader.clone(),
-            deadline_store: self.options.row_deadline_store.clone(),
-            due_reporter: self.options.due_reporter.clone(),
             memory: self.options.memory.clone(),
             tokens: self.token_keys(),
             buffers: self.buffers(),
@@ -864,7 +855,7 @@ impl WriterCore {
 
     fn install_committed(&mut self, state: Committed) {
         self.configure_frame_runtime(&state.transactions.head().meta);
-        let state = state.with_frame_facts(self.db_log.facts()).with_placed_replay(self.options.database_runtimes.placed_replay());
+        let state = state.with_frame_facts(self.db_log.facts()).with_placed_replay(Some(Arc::new(self.options.database_runtimes.clone())));
         let head = state.head;
         let advanced = self.applied.send_if_modified(|applied| std::mem::replace(applied, head) != head);
         self.write_state.unpublished.set_live(state.transactions.head().live().live_batch_bytes());

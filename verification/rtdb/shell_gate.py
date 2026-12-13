@@ -1763,7 +1763,7 @@ class ShellTests(unittest.TestCase):
              '            Ok(EraseCross::Replan(owners)) => {\n                extra.extend(owners);',
              ('            Ok(EraseCross::Replan(owners)) => {\n                return Err(rtdb_unit_store::crypt::lineage::hold_fence::fenced());',)),
             ('hold-capture-givers', "H.2.4 a placed issuer's givers are captured with the descendants, before the allocation (§2.10-H.2.4, H.14, H.15.0)",
-             'for giver in self.plane.family_hold_giver_heads(self, &self.home_log, &head).await? {',
+             'for giver in self.runtimes.family_hold(&head.meta)?.family_hold_giver_heads(self, &self.home_log, &head).await? {',
              ('for giver in Vec::<rtdb_tx::transact::HeadState>::new() {',)),
             ('hold-capture-givers', "H.2.4 the issuer's givers are read certified at the end of each tenure or through their receiver, HT first (§2.10-H.2.4, H.14)",
              '    historical_heads(&dbs, home, &live, floor, at).await\n}',
@@ -21421,9 +21421,9 @@ class ShellTests(unittest.TestCase):
     def test_home_construction_precedes_release_of_base_append_authority(self):
         self.check_rejected_replacements(
             "database-runtime", "the shard factory constructs Home from the base stream before releasing aligned append authority",
-            "let runtime = crate::ShardRuntimeFactory::seated_home(stream, shards).await?;",
-            ("self.start_sharded_reads();\n        let runtime = crate::ShardRuntimeFactory::seated_home(stream, shards).await?;",
-             "let runtime = crate::ShardRuntimeFactory::seated_home(stream, shards).await;"),
+            "let runtime = crate::ShardRuntimeFactory::seated_home(stream, shards, resume, deadlines).await?;",
+            ("self.start_sharded_reads();\n        let runtime = crate::ShardRuntimeFactory::seated_home(stream, shards, resume, deadlines).await?;",
+             "let runtime = crate::ShardRuntimeFactory::seated_home(stream, shards, resume, deadlines).await;"),
         )
 
     def test_first_split_admits_the_catalog_on_the_aligned_stream(self):
@@ -21585,6 +21585,15 @@ class ShellTests(unittest.TestCase):
              "runtime.lifecycle.fork_image(ForkImageRequest::Cold {", "base.lifecycle.fork_image(ForkImageRequest::Cold {"),
             ("the shard lifecycle refuses a missing loss composition",
              "rtdb_writer::errors::LOSS_DURABLE_PENDING,", "rtdb_writer::errors::SHARD_UNSUPPORTED,"),
+        ):
+            self.check_rejected_replacements("database-runtime", law, original, (mutant,))
+        for law, original, mutant in (
+            ("replay resolves the interpreter through the catalog selector",
+             "self.codecs_for(head).map(RuntimeCodecs::replay)", "self.placed.as_ref()?.codecs().map(RuntimeCodecs::replay)"),
+            ("family hold recovery uses the same replay handoff",
+             "state = self.runtimes.resume_extension(", "state = self.legacy.resume_extension("),
+            ("the seated Home and its owner logs share their deadline sink",
+             "self.shard_runtime_with_deadlines(databases.reaction_deadlines().cloned())", "self.shard_runtime_with_deadlines(None)"),
         ):
             self.check_rejected_replacements("database-runtime", law, original, (mutant,))
         self.check_forbidden_replacements(

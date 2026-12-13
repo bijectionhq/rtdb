@@ -23,7 +23,7 @@ use crate::replay::{Committed, ReplayError};
 
 #[async_trait::async_trait]
 pub trait ReplayHandover: Send + Sync {
-    fn placed_replay(&self) -> Option<&'static dyn crate::replay::PlacedReplay>;
+    fn replay_selector(&self) -> Option<std::sync::Arc<dyn crate::replay::SelectPlacedReplay>>;
 
     async fn resume(
         &self, log: &mut SegmentLog, catalogs: &Catalogs, retention: Duration, at: Lsn, through: Lsn, kind: rtdb_log::segment_log::ExtensionKind, prefix: Committed,
@@ -88,8 +88,8 @@ impl Follower {
         self
     }
 
-    fn placed_replay(&self) -> Option<&'static dyn crate::replay::PlacedReplay> {
-        self.handover.as_deref().and_then(ReplayHandover::placed_replay)
+    fn replay_selector(&self) -> Option<std::sync::Arc<dyn crate::replay::SelectPlacedReplay>> {
+        self.handover.as_deref().and_then(ReplayHandover::replay_selector)
     }
 
     async fn resume_extension(
@@ -112,7 +112,7 @@ impl Follower {
             return Ok(self.committed.as_ref().expect("checked above"));
         }
         let previous = self.committed.take();
-        let result = Committed::read_head(&self.db_log, &self.catalogs, self.receipt_retention, previous, self.placed_replay()).await;
+        let result = Committed::read_head(&self.db_log, &self.catalogs, self.receipt_retention, previous, self.replay_selector()).await;
         let result = self.resume_extension(result).await;
         self.finish_step(result)
     }
@@ -121,7 +121,7 @@ impl Follower {
     pub async fn catch_up_to(&mut self, end: Lsn) -> Result<&Committed> {
         self.require_clear()?;
         let previous = self.committed.take();
-        let result = Committed::read_through(&self.db_log, &self.catalogs, self.receipt_retention, end, previous, self.placed_replay()).await;
+        let result = Committed::read_through(&self.db_log, &self.catalogs, self.receipt_retention, end, previous, self.replay_selector()).await;
         let result = self.resume_extension(result).await;
         self.finish_step(result)
     }

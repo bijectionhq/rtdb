@@ -57,7 +57,7 @@
         "rust/crates/shard/src/owner/runtime.rs"
       ],
       "require": {
-        "the shard factory constructs Home from the base stream before releasing aligned append authority": "let stream = self\\.seated_stream\\(&crate::write::agreement::PlacedAgreement\\)\\?;\\s*let runtime = crate::ShardRuntimeFactory::seated_home\\(stream, shards\\)\\.await\\?;\\s*(?://[^\\n]*\\n\\s*)?self\\.bind_stream_agreement\\(&crate::write::agreement::PlacedAgreement\\);\\s*self\\.start_sharded_reads\\(\\);\\s*Ok\\(runtime\\)"
+        "the shard factory constructs Home from the base stream before releasing aligned append authority": "let stream = self\\.seated_stream\\(&crate::write::agreement::PlacedAgreement\\)\\?;[\\s\\S]*?let runtime = crate::ShardRuntimeFactory::seated_home\\(stream, shards, resume, deadlines\\)\\.await\\?;\\s*(?://[^\\n]*\\n\\s*)?self\\.bind_stream_agreement\\(&crate::write::agreement::PlacedAgreement\\);\\s*self\\.start_sharded_reads\\(\\);\\s*Ok\\(runtime\\)"
       }
     },
     {
@@ -128,7 +128,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "the receipt interpreter changes only after the catalog admission folds": "fn set_placed_replay\\([^\\n]*\\{\\s*self\\.placed_replay = replay;\\s*let receipt_replay = self\\.admitted_placed_replay\\(\\)\\.map_or\\([\\s\\S]*?set_receipt_replay\\(receipt_replay\\);\\s*\\}\\s*fn admitted_placed_replay\\([^\\n]*\\{\\s*self\\.placed_replay\\.filter\\(\\|_\\| self\\.transactions\\.head\\(\\)\\.meta\\.placed\\(\\)\\)\\s*\\}[\\s\\S]*?head\\.meta = Arc::new\\(head\\.meta\\.admit_schemas\\(admission, &self\\.readable_schemas\\)\\?\\);\\s*self\\.transactions\\.rebase\\(head\\)\\?;\\s*self\\.set_placed_replay\\(self\\.placed_replay\\);"
+        "the receipt interpreter changes only after the catalog admission folds": "fn install_receipt_replay\\(&mut self\\) \\{\\s*let receipt_replay = self\\.admitted_placed_replay\\(\\)\\.map_or\\([\\s\\S]*?set_receipt_replay\\(receipt_replay\\);\\s*\\}\\s*fn admitted_placed_replay\\([^\\n]*\\{\\s*self\\.placed_replay\\.as_ref\\(\\)\\?\\.placed_replay\\(&self\\.transactions\\.head\\(\\)\\.meta\\)[\\s\\S]*?head\\.meta = Arc::new\\(head\\.meta\\.admit_schemas\\(admission, &self\\.readable_schemas\\)\\?\\);\\s*self\\.transactions\\.rebase\\(head\\)\\?;\\s*self\\.install_receipt_replay\\(\\);"
       }
     },
     {
@@ -260,6 +260,41 @@
       ],
       "require": {
         "the shard lifecycle refuses a missing loss composition": "let sources = successor\\.ok_or_else\\(\\|\\| rtdb_value::error::Anomaly::from_code\\(\\s*rtdb_writer::errors::LOSS_DURABLE_PENDING,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/runtime/codecs.rs"
+      ],
+      "require": {
+        "replay resolves the interpreter through the catalog selector": "impl SelectPlacedReplay for DatabaseRuntimes \\{\\s*fn placed_replay\\([^\\n]*\\{\\s*self\\.codecs_for\\(head\\)\\.map\\(RuntimeCodecs::replay\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/erasure/hold.rs"
+      ],
+      "require": {
+        "family hold recovery uses the same replay handoff": "let replayed = Committed::read_through\\([\\s\\S]*?Some\\(Arc::new\\(self\\.runtimes\\.clone\\(\\)\\)\\),\\s*\\)\\.await;\\s*state = self\\.runtimes\\.resume_extension\\("
+      },
+      "forbid": {
+        "family hold recovery has no legacy dispatch": "\\b[Pp]lane\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/runtime/stream.rs"
+      ],
+      "forbid": {
+        "the seated base prefix carries no placed counters": "\\b(?:home_version|control_tail)\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded.rs"
+      ],
+      "require": {
+        "the seated Home and its owner logs share their deadline sink": "let runtime = self\\.shard_runtime_with_deadlines\\(databases\\.reaction_deadlines\\(\\)\\.cloned\\(\\)\\)\\.await\\?;"
       }
     }
   ]

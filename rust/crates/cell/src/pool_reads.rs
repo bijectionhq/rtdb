@@ -90,7 +90,7 @@ impl PoolReads {
         let handle = self.followers.follow(db_id, || {
             open_adapter_reader(&self.pool, &self.log, &self.opener, db_id, self.home.get())
         }).await?;
-        drop(handle.follower_runtime()?);
+        handle.ensure_follower_runtime()?;
         // A handle opened before the database was sharded gains its port here, without being reopened.
         ensure_home_port(&handle, db_id, self.home.get());
         Ok(handle)

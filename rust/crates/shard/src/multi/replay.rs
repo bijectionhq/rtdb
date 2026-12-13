@@ -28,7 +28,7 @@ pub(super) async fn resume_home(
     if at > through || at != prefix.head && prefix.head.0.checked_add(1) != Some(at.0) {
         return Err(ReplayError::Regressed(log_record_regressed(at)));
     }
-    Committed::read_through(log, catalogs, retention, through, Some(prefix), Some(&HomeReplay)).await
+    Committed::read_through(log, catalogs, retention, through, Some(prefix), Some(Arc::new(HomeReplay))).await
 }
 
 pub(crate) struct ShardRuntimeCodecs;
@@ -60,6 +60,12 @@ impl rtdb_writer::runtime::RuntimeCodecs for ShardRuntimeCodecs {
 }
 
 pub(crate) struct HomeReplay;
+
+impl rtdb_tx::replay::SelectPlacedReplay for HomeReplay {
+    fn placed_replay(&self, head: &rtdb_fold_persisted::history::DbHead) -> Option<&'static dyn PlacedReplay> {
+        head.placed().then_some(&HomeReplay)
+    }
+}
 
 #[async_trait::async_trait]
 impl PlacedReplay for HomeReplay {
@@ -410,7 +416,7 @@ mod tests {
             t_through: Timestamp::MIN, reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
         };
         let mut state = Committed::over(head, &catalogs, Duration::from_secs(60), Lsn(1), None).await?
-            .with_placed_replay(Some(&HomeReplay));
+            .with_placed_replay(Some(Arc::new(HomeReplay)));
         state.read_sharded();
 
         HomeReplay.install_root_listing(&mut state, &publish).await?;
@@ -427,7 +433,7 @@ mod tests {
         let database = Uuid::from_u128(42);
         let catalogs = test_catalogs();
         let head = placed_head(database, &catalogs);
-        let mut state = Committed::over(head, &catalogs, std::time::Duration::from_secs(60), Lsn(1), None).await.unwrap().with_placed_replay(Some(&HomeReplay));
+        let mut state = Committed::over(head, &catalogs, std::time::Duration::from_secs(60), Lsn(1), None).await.unwrap().with_placed_replay(Some(Arc::new(HomeReplay)));
         let frame = |at: u64, version: u64, ordinal, stream, record| Entry {
             record: Record::Shard(record).encode_opaque().unwrap(), epoch: WriterEpoch(1), fork: None, sections: Default::default(), witnessed: Vec::new(),
             coordinates: FrameCoordinates { stream, offset: version as i64 - at as i64, ordinal },
@@ -464,7 +470,7 @@ mod tests {
         let catalogs = test_catalogs();
         let base = rtdb_fold_persisted::catalog::roots::empty(database, &catalogs);
         let mut state = Committed::over(base, &catalogs, Duration::from_secs(60), Lsn(1), None)
-            .await.unwrap().with_placed_replay(Some(&HomeReplay));
+            .await.unwrap().with_placed_replay(Some(Arc::new(HomeReplay)));
         let refusal = state.transactions.record_facts().require_extension().unwrap_err();
         assert_eq!(refusal.code, rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED);
 
@@ -483,7 +489,7 @@ mod tests {
         let catalogs = test_catalogs();
         let head = placed_head(database, &catalogs);
         let mut state = Committed::over(head, &catalogs, std::time::Duration::from_secs(60), Lsn(3), None)
-            .await.unwrap().with_placed_replay(Some(&HomeReplay));
+            .await.unwrap().with_placed_replay(Some(Arc::new(HomeReplay)));
         let lease = Entry {
             record: Record::Shard(ShardRecord::Lease {
                 lease_v: 12, lease_t: 90, lease_r: 10, issued: vec![], home_epoch: 7, tenure_from: Some(3),
@@ -507,7 +513,7 @@ mod tests {
         let prepared = head.meta.fold_shard_record(&prepare, 2).unwrap();
         let placement = prepared.shard_placement().clone();
         let head = head.with_meta(Arc::new(prepared));
-        let mut state = Committed::over(head, &catalogs, std::time::Duration::from_secs(60), Lsn(3), None).await.unwrap().with_placed_replay(Some(&HomeReplay));
+        let mut state = Committed::over(head, &catalogs, std::time::Duration::from_secs(60), Lsn(3), None).await.unwrap().with_placed_replay(Some(Arc::new(HomeReplay)));
         assert!(!state.sharded());
         let held = |v| Entry {
             record: Record::Shard(ShardRecord::Held { hold: None,
@@ -532,7 +538,7 @@ mod tests {
         let prepare = ShardRecord::Prepare { shard: ShardId(1), database: Uuid::from_u128(2), capacity: 16 };
         let prepared = head.meta.fold_shard_record(&prepare, 2).unwrap();
         let head = head.with_meta(Arc::new(prepared));
-        let mut state = Committed::over(head, &catalogs, std::time::Duration::from_secs(60), Lsn(3), None).await.unwrap().with_placed_replay(Some(&HomeReplay));
+        let mut state = Committed::over(head, &catalogs, std::time::Duration::from_secs(60), Lsn(3), None).await.unwrap().with_placed_replay(Some(Arc::new(HomeReplay)));
         let lease = Entry {
             record: Record::Shard(ShardRecord::Lease {
                 lease_v: 12, lease_t: 90, lease_r: 10, issued: vec![], home_epoch: 7, tenure_from: Some(3),
