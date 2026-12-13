@@ -1,12 +1,18 @@
 //! Lifecycle decisions over authenticated shard history.
 
 use logkeeper_contract::{Head, Lsn, Refusal, SegmentRef};
+use rtdb_fold_persisted::head::HeadState;
 use rtdb_log::{
     DatabaseLog, scoped_head::HeadObservation, sealed_frame::{SealedFrame, find_line_frame},
 };
 use rtdb_shard_proof::PlacedFrameFacts;
 use rtdb_unit_store::seal_archive::Archive;
 use rtdb_value::{coord::Version, error::{Anomaly, AnomalyCategory, Result}};
+
+/// Whether Home alone holds the complete history that a park or terminal read serves.
+pub fn home_holds_history(head: &HeadState) -> bool {
+    head.meta.shard_placement().held_by_home() && head.catalog().shard_roots().is_empty()
+}
 
 /// Resolves a pre-Place fork at the Home anchor of its certified cut.
 pub async fn placed_fork_cut_lsn(

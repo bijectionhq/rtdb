@@ -35,7 +35,7 @@ mod claims;
 mod kept_owner;
 mod errors;
 mod lifecycle;
-pub use lifecycle::placed_fork_cut_lsn;
+pub use lifecycle::{home_holds_history, placed_fork_cut_lsn};
 pub use errors::{CERTIFICATE_REQUIRED, SHARD_STALE, SPAN_BUSY};
 pub use rtdb_writer::errors::SHARD_UNSUPPORTED;
 mod multi;

@@ -4414,7 +4414,7 @@ class ShellTests(unittest.TestCase):
              "self.plane().merge_for_park(self).await?;",
              ("self.refresh().await?;",)),
             ("park preparation merges a running plane and refuses a head home does not hold",
-             "if !head.meta.shard_placement().held_by_home() || !head.catalog().shard_roots().is_empty() {",
+             "if !self.plane().home_holds_history(head) {",
              ("if false {",)),
             ("the writer park uses the same merge and home-history certification as the Cold park",
              "let writer_epoch = self.database.prepare_park().await?;",
@@ -25007,8 +25007,8 @@ class ShellTests(unittest.TestCase):
              "if head.version.0 != version || !matches!(&head.value, Head::Cold(_)) {",
              ("if head.version.0 != version {", "if !matches!(&head.value, Head::Cold(_)) {")),
             ("terminal certification checks the exact Cold head and refuses any outside history",
-             "if !folded.meta.shard_placement().held_by_home() || !folded.catalog().shard_roots().is_empty() {",
-             ("if !folded.meta.shard_placement().held_by_home() {", "if !folded.catalog().shard_roots().is_empty() {")),
+             "if !rtdb_shard::home_holds_history(&folded) {",
+             ("if false {",)),
         ):
             self.check_rejected_replacements("sealed-changes", law, original, mutants)
 
@@ -25019,10 +25019,13 @@ class ShellTests(unittest.TestCase):
         held = "home holds a database's history only when no shard owns a range and no shard's stream lies in its own database"
         for law, original, replacement in (
             (certified, "    certify_home_history(head)?;\n    let through = match", "    let through = match"),
-            (certified, "if !head.shard_placement().held_by_home() || !head.shard_roots().is_empty() {",
-             "if !head.shard_placement().held_by_home() {"),
-            (certified, "if !head.shard_placement().held_by_home() || !head.shard_roots().is_empty() {",
-             "if head.shard_placement().has_placed_owners() || !head.shard_roots().is_empty() {"),
+            (certified, "if !rtdb_shard::home_holds_history(head.state()) {", "if false {"),
+            ("the shard runtime certifies Home history only when the placement is held and the root lists no other owner",
+             "head.meta.shard_placement().held_by_home() && head.catalog().shard_roots().is_empty()",
+             "head.meta.shard_placement().held_by_home()"),
+            ("the shard runtime certifies Home history only when the placement is held and the root lists no other owner",
+             "head.meta.shard_placement().held_by_home() && head.catalog().shard_roots().is_empty()",
+             "head.catalog().shard_roots().is_empty()"),
             (capture, "    super::adapter_changes::certify_home_history(head)?;\n", ""),
             (held, "self.independent_streams().next().is_none() && ", ""),
         ):

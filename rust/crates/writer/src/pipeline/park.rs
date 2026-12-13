@@ -41,7 +41,7 @@ impl WriterCore {
         }
         let writer_epoch = self.authority()?;
         let head = self.state().transactions.head();
-        if !head.meta.shard_placement().held_by_home() || !head.catalog().shard_roots().is_empty() {
+        if !self.plane().home_holds_history(head) {
             return Err(Anomaly::from_code(crate::errors::PARK_UNSETTLED,
                 "Parking waits until home holds every shard's history"));
         }

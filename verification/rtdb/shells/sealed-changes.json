@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/shard/src/lifecycle.rs"],
+      "require": {
+        "the shard runtime certifies Home history only when the placement is held and the root lists no other owner": "fn home_holds_history\\(head: &HeadState\\) -> bool \\{\\s*head\\.meta\\.shard_placement\\(\\)\\.held_by_home\\(\\) && head\\.catalog\\(\\)\\.shard_roots\\(\\)\\.is_empty\\(\\)\\s*\\}"
+      }
+    },
+    {
       "paths": [
         "rust/crates/cell/src/lifecycle/node_heads.rs"
       ],
@@ -13,7 +19,7 @@
         "rust/crates/cell/src/lifecycle/seats/terminal.rs"
       ],
       "require": {
-        "terminal certification checks the exact Cold head and refuses any outside history": "if head\\.version\\.0 != version \\|\\| !matches!\\(&head\\.value, Head::Cold\\(_\\)\\) \\{\\s*return Err\\(head_moved\\(db, [^\\n]+\\)\\);\\s*\\}\\s*let reader = self\\.databases\\.opener\\(\\)\\.recorded_reader_at_head\\(log, head\\)\\.await\\?;\\s*let folded = reader\\.applied_head\\(\\)\\.await\\?;\\s*if !folded\\.meta\\.shard_placement\\(\\)\\.held_by_home\\(\\) \\|\\| !folded\\.catalog\\(\\)\\.shard_roots\\(\\)\\.is_empty\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_database::errors::BASIS_UNRETAINED,"
+        "terminal certification checks the exact Cold head and refuses any outside history": "if head\\.version\\.0 != version \\|\\| !matches!\\(&head\\.value, Head::Cold\\(_\\)\\) \\{\\s*return Err\\(head_moved\\(db, [^\\n]+\\)\\);\\s*\\}\\s*let reader = self\\.databases\\.opener\\(\\)\\.recorded_reader_at_head\\(log, head\\)\\.await\\?;\\s*let folded = reader\\.applied_head\\(\\)\\.await\\?;\\s*if !rtdb_shard::home_holds_history\\(&folded\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_database::errors::BASIS_UNRETAINED,"
       }
     },
     {
@@ -97,7 +103,7 @@
         "rust/crates/database/src/feeds/adapter_changes.rs"
       ],
       "require": {
-        "placed indexed sealed changes read home alone only after certifying that home holds every owner's cells, streams and roots (SHARD-v2 §2, R46, R60 P1 §4)": "(?s)pub async fn read_sealed_registry_window\\(.*?\\{\\s*certify_home_history\\(head\\)\\?;\\s*let through = match change_window.*?pub\\(crate\\) fn certify_home_history\\(head: &CapturedHead\\) -> Result<\\(\\)> \\{\\s*if !head\\.shard_placement\\(\\)\\.held_by_home\\(\\) \\|\\| !head\\.shard_roots\\(\\)\\.is_empty\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::BASIS_UNRETAINED,"
+        "placed indexed sealed changes read home alone only after certifying that home holds every owner's cells, streams and roots (SHARD-v2 §2, R46, R60 P1 §4)": "(?s)pub async fn read_sealed_registry_window\\(.*?\\{\\s*certify_home_history\\(head\\)\\?;\\s*let through = match change_window.*?pub\\(crate\\) fn certify_home_history\\(head: &CapturedHead\\) -> Result<\\(\\)> \\{\\s*if !rtdb_shard::home_holds_history\\(head\\.state\\(\\)\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::BASIS_UNRETAINED,"
       }
     },
     {

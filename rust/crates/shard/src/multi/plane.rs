@@ -487,6 +487,10 @@ impl Plane for ShardPlane {
         core.restore_shards(time, keep_undone).await
     }
 
+    fn home_holds_history(&self, head: &HeadState) -> bool {
+        crate::home_holds_history(head)
+    }
+
     fn fork_places_owners(&self, head: &HeadState) -> Result<bool> {
         let placement = head.meta.shard_placement();
         Ok(placement.shards().any(|shard| shard != ShardId::HOME && !placement.ranges_of(shard).is_empty())

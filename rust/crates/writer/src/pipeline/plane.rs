@@ -382,6 +382,9 @@ pub trait Plane: Send + Sync + 'static {
     /// are in files. Never called at N = 1, where the writer restores its own log.
     async fn restore(&self, core: &mut WriterCore, time: Timestamp, keep_undone: Option<String>) -> Result<super::restore::Restored>;
 
+    /// Whether Home holds the complete history needed to publish a parked root.
+    fn home_holds_history(&self, head: &HeadState) -> bool;
+
     /// Whether a cold root needs composition over placed owners for a fork or a restore.
     fn fork_places_owners(&self, head: &HeadState) -> Result<bool>;
 
@@ -547,6 +550,10 @@ impl Plane for NoPlane {
         _: Timestamp,
     ) -> Result<rtdb_fold_persisted::catalog::Decision> { Err(unsupported()) }
     async fn restore(&self, _: &mut WriterCore, _: Timestamp, _: Option<String>) -> Result<super::restore::Restored> { Err(unsupported()) }
+    fn home_holds_history(&self, head: &HeadState) -> bool {
+        !head.meta.placed() && head.catalog().shard_roots().is_empty()
+    }
+
     fn fork_places_owners(&self, head: &HeadState) -> Result<bool> {
         if head.meta.placed() {
             return Err(unsupported());

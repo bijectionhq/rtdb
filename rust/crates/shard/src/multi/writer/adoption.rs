@@ -344,7 +344,9 @@ impl ShardWriter {
             return Ok(false);
         }
         let head = self.head().clone();
-        let carried = head.meta.with_split_custody_edep(giver.meta.index(), place)?;
+        let epoch = head.meta.shard_placement().version();
+        let placement_epoch = (epoch != 0).then_some(epoch);
+        let carried = head.meta.with_split_custody_edep(giver.meta.index(), place, placement_epoch)?;
         self.rebase(head.with_meta(Arc::new(carried)))?;
         Ok(true)
     }

@@ -73,7 +73,7 @@
       ],
       "require": {
         "a Cold park merges and certifies home history before cutting or fencing": "pub async fn park_cold\\(&mut self\\) -> Result<ColdParked> \\{\\s*let merged_owners = self\\.database\\.is_sharded\\(\\);\\s*let writer_epoch = match self\\.database\\.prepare_park\\(\\)\\.await \\{\\s*Ok\\(writer_epoch\\) => writer_epoch,\\s*Err\\(error\\) => return Err\\(self\\.tail_moving_or\\(error\\)\\.await\\),\\s*\\};\\s*let seat =",
-        "park preparation merges a running plane and refuses a head home does not hold": "pub\\(super\\) async fn prepare_park\\(&mut self\\) -> Result<AppendAuthority> \\{\\s*if self\\.is_sharded\\(\\) \\{\\s*self\\.plane\\(\\)\\.merge_for_park\\(self\\)\\.await\\?;\\s*\\} else \\{\\s*self\\.refresh\\(\\)\\.await\\?;\\s*\\}\\s*let writer_epoch = self\\.authority\\(\\)\\?;\\s*let head = self\\.state\\(\\)\\.transactions\\.head\\(\\);\\s*if !head\\.meta\\.shard_placement\\(\\)\\.held_by_home\\(\\) \\|\\| !head\\.catalog\\(\\)\\.shard_roots\\(\\)\\.is_empty\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::PARK_UNSETTLED,"
+        "park preparation merges a running plane and refuses a head home does not hold": "pub\\(super\\) async fn prepare_park\\(&mut self\\) -> Result<AppendAuthority> \\{\\s*if self\\.is_sharded\\(\\) \\{\\s*self\\.plane\\(\\)\\.merge_for_park\\(self\\)\\.await\\?;\\s*\\} else \\{\\s*self\\.refresh\\(\\)\\.await\\?;\\s*\\}\\s*let writer_epoch = self\\.authority\\(\\)\\?;\\s*let head = self\\.state\\(\\)\\.transactions\\.head\\(\\);\\s*if !self\\.plane\\(\\)\\.home_holds_history\\(head\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::PARK_UNSETTLED,"
       }
     },
     {
