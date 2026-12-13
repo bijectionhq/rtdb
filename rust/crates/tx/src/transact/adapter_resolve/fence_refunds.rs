@@ -386,7 +386,7 @@ mod tests {
         };
         let parent = rtdb_budget::escrow::bound::BoundRow::new(10);
         let put = adapter::Write::Put { table: bound::bounds_table().table, row: bound::parent_row(&bound, &parent) };
-        let remove = |block| adapter::Write::Delete {
+        let remove = |block: &escrow::BlockKey| adapter::Write::Delete {
             table: bound::fence_blocks_table().table, key: bound::fence_block_key(block), valid: adapter::DeleteValidTime::FromCommit,
         };
         assert!(check_writes(&before, &after, &edits, &[put.clone(), remove(&block)], true).is_ok());
