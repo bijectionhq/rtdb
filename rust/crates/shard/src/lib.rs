@@ -73,7 +73,7 @@ pub use multi::remote::seat_intents::{SeatIntents, Seating};
 pub use multi::remote::serving::ShardServing;
 pub use multi::topology::handoff::{DeadlineSlots, HandedExpiries, MovedPlaces};
 pub use multi::passive::row_restore::RowRestore;
-pub use owner::home::log::{DeadlineSink, FrameStamp, HomeAppended, HomeLog, LoggedFrame, MemoryHomeLog, SegmentHomeLog};
+pub use owner::home::log::{DeadlineSink, FrameStamp, HomeAppended, HomeLog, LoggedFrame, MemoryHomeLog, OwnerSegmentRegistrar, SegmentHomeLog};
 pub use owner::named_floors::NamedFloors;
 pub use owner::port::{
     HoldCapturePort, HoldSlot, OwnerPort,

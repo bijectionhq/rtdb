@@ -541,13 +541,12 @@ impl LogShardDatabases {
         let now = Arc::clone(&self.runtime_now);
         // The shard's appends feed the node's one capacity estimator, as home's seat does (the pool's pipeline depth).
         let append_capacity = log.append_capacity().cloned();
+        let writer = Seat::new(writer, tail, move || now()).with_append_capacity(append_capacity);
+        // R79 §3.2 (S2, CR9): Home must acknowledge each segment on an owner writer before appends through it.
+        let writer = if self.registering { writer.with_segment_registration() } else { writer };
         let seat = SeatedLog {
-            writer: Arc::new(Seat::new(writer, tail, move || now()).with_append_capacity(append_capacity)
-                // R79 §3.2 (S2, CR9): an owner's seat appends nothing to a segment before home registered it, after the head
-                // CAS this seal won; a roll in place registers its fresh segment before the seat appends there.
-                .with_owner(self.registering)
-                // The shard's physical appends are demand on the logical database placement ranks (SHARD-v2 R46).
-                .attributed_to(Some(self.home.database()))),
+            // The shard's physical appends are demand on the logical database placement ranks (SHARD-v2 R46).
+            writer: Arc::new(writer.attributed_to(Some(self.home.database()))),
             log, epoch: WriterEpoch(version.0), witnessed: self.witnessed(),
         };
         let (db_log, log) = self.segment_home_log(database, seat, head, true)?;

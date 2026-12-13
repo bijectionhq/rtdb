@@ -13,7 +13,8 @@ use rtdb_unit_store::crypt::lineage::hold_fence::{GateCheck, HoldGate};
 use rtdb_unit_store::{crypt::lineage, unit_store::UnitStore};
 use rtdb_log::deadline::RowDeadlineHead;
 use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
-use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
+use rtdb_history::{frame_header::{FrameCoordinates, FrameStream}, mark_fold::SegmentEntry};
+use rtdb_log::seat::{SegmentOpening, SegmentRegistrar};
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{AppendFailure, Claim, Entry, Retained, SegmentLog, log_error, next, segment_log_error}};
 use rtdb_shard_proof::certificate_in_stream;
 use rtdb_tx::log_entry::RecordLog;
@@ -143,6 +144,39 @@ pub struct RecoveredAppend {
     pub appended: Option<HomeAppended>,
 }
 
+/// The passive R79 §3.2 registrar bound to one owner and epoch.
+/// The submitter carries the seat that Home recorded and waits for Home's durable reply.
+pub struct OwnerSegmentRegistrar {
+    owner: ShardId,
+    epoch: u64,
+    submit: Box<dyn Fn(SegmentEntry) -> futures::future::BoxFuture<'static, Result<()>> + Send + Sync>,
+}
+
+impl OwnerSegmentRegistrar {
+    pub fn new(
+        owner: ShardId, epoch: u64,
+        submit: impl Fn(SegmentEntry) -> futures::future::BoxFuture<'static, Result<()>> + Send + Sync + 'static,
+    ) -> Self {
+        Self { owner, epoch, submit: Box::new(submit) }
+    }
+
+    pub(crate) fn owner_epoch(&self) -> (ShardId, u64) { (self.owner, self.epoch) }
+}
+
+impl SegmentRegistrar for OwnerSegmentRegistrar {
+    fn binding(&self) -> u128 { (u128::from(self.owner.0) << 64) | u128::from(self.epoch) }
+
+    fn register(&self, opening: SegmentOpening) -> futures::future::BoxFuture<'static, Result<()>> {
+        (self.submit)(SegmentEntry {
+            shard: self.owner.0,
+            epoch: self.epoch,
+            base_lsn: opening.base.0,
+            segment: opening.segment.0.to_be_bytes(),
+            genesis_digest: opening.genesis_digest,
+        })
+    }
+}
+
 /// The append side of home's log: today's `Writer::append`, which only home holds.
 #[async_trait::async_trait]
 pub trait HomeLog: Send + Sync {
@@ -176,11 +210,9 @@ pub trait HomeLog: Send + Sync {
         Ok(self.stream_end(shard, after).await?.into_iter().filter(|frame| frame.lsn <= end).collect())
     }
 
-    /// R79 §3.2 (S2, CR9): registers the segment this owner's log appends to with home through `registrar`, under `shard`'s
-    /// epoch `epoch`, before the first append there: once per segment and epoch, and again by every roll in place. A log
-    /// that is no owner's seat on a Logkeeper segment (home's, a memory log) registers nothing.
-    async fn register_owner(&self, registrar: Arc<dyn rtdb_log::seat::SegmentRegistrar>, shard: ShardId, epoch: u64) -> Result<()> {
-        let _ = (registrar, shard, epoch);
+    /// R79 §3.2 (S2, CR9): registers this owner's segment with Home before its first append and after each roll.
+    /// Logs without an owner seat have no segment to register.
+    async fn register_owner(&self, _registrar: Arc<OwnerSegmentRegistrar>) -> Result<()> {
         Ok(())
     }
 
@@ -542,9 +574,9 @@ impl HomeLog for SegmentHomeLog {
 
     fn next(&self) -> Lsn { *self.next.lock().unwrap_or_else(|error| error.into_inner()) }
 
-    async fn register_owner(&self, registrar: Arc<dyn rtdb_log::seat::SegmentRegistrar>, shard: ShardId, epoch: u64) -> Result<()> {
+    async fn register_owner(&self, registrar: Arc<OwnerSegmentRegistrar>) -> Result<()> {
         let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
-        seat.writer.register_owner(registrar, shard.0, epoch).await
+        seat.writer.register_segment(registrar).await
     }
 
     async fn restorable_version(&self) -> Result<Version> {

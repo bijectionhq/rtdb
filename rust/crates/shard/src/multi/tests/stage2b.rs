@@ -9,7 +9,7 @@ use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU32, sync::Mutex};
 use logkeeper_contract::Lsn;
 use rtdb_format::log_record::shard::{AdoptedTail, CopyKind, Share, ShareKind, XactOutcome};
 use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
-use crate::owner::home::log::RecoveredAppend;
+use crate::owner::home::log::{OwnerSegmentRegistrar, RecoveredAppend};
 use rtdb_value::coord::SpaceId;
 use uuid::Uuid;
 
@@ -221,8 +221,8 @@ impl HomeLog for LosingSeat {
 
     fn next(&self) -> logkeeper_contract::Lsn { self.seat.next() }
 
-    async fn register_owner(&self, registrar: Arc<dyn rtdb_log::seat::SegmentRegistrar>, shard: ShardId, epoch: u64) -> Result<()> {
-        self.seat.register_owner(registrar, shard, epoch).await
+    async fn register_owner(&self, registrar: Arc<OwnerSegmentRegistrar>) -> Result<()> {
+        self.seat.register_owner(registrar).await
     }
 
     async fn version_ceiling(&self) -> Result<Option<Version>> { self.seat.version_ceiling().await }

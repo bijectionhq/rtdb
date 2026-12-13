@@ -21,11 +21,9 @@ use logkeeper_contract::{BatchSeal, Lsn, PlainCommitmentPath, SegmentGenesis, Se
 use rtdb_value::{cell::CellRange, coord::{Lsn as HomeLsn, Version}, error::Anomaly, timestamp::Timestamp};
 
 use crate::frame_header::{FrameHeader, FrameOpening};
-use crate::mark_fold::{
-    PlacementLeaf, TrailKind, UndoneLeaf, segment_genesis_digest,
-};
+use crate::mark_fold::{PlacementLeaf, TrailKind, UndoneLeaf};
 use crate::evidence::PlacedEvidence;
-use crate::writer_evidence::authenticate_frame;
+use crate::writer_evidence::{authenticate_frame, segment_genesis_digest};
 
 /// The step a certificate or single-log evidence failed. The extension refusal identifies a frame that needs its installed interpreter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -173,7 +173,7 @@ fn admitted(
         at: opened.at().0, version: version.0, time, placed_header,
         database: genesis.db.db.0.to_be_bytes(),
         segment: genesis.id().0.to_be_bytes(),
-        genesis_digest: rtdb_history::mark_fold::segment_genesis_digest(&genesis.bytes()),
+        genesis_digest: rtdb_history::writer_evidence::segment_genesis_digest(&genesis.bytes()),
     })
 }
 

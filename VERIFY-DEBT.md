@@ -5516,3 +5516,13 @@ Each row names a commit whose `Verify:` trailer cites removed crates or tests; t
 - `cargo test --locked -p rtdb-host --features shard --lib takeover_after_prepare_before_place_recovers_the_last_data_batch_time`
 - Compile the updated exhaustive port mappings in `rtdb-deploy`, `rtdb-s3` and `rtdb-keys`, and verify the benchmark lockfile against the workspace path dependencies.
 - `dev/lint-vocabulary.sh` (invokes Cargo).
+## Revision R B1 seat registrar (seam-b1)
+
+- `cargo test --locked -p rtdb-log --lib seat::tests`
+- `cargo test --locked -p rtdb-history --lib a_segment_leaf_keeps_its_order_key_bytes_and_hash`
+- `cargo test --locked -p rtdb-shard --lib owner_segments`
+- `cargo test --locked -p rtdb-shard --lib a_takeover_fences_every_earlier_seat_of_an_own_database`
+- `cargo test --locked -p rtdb-shard --lib stage2b`
+- `cargo test --locked -p rtdb-shard-proof --lib certificate::tests`
+- `cargo test --locked -p rtdb-writer --lib n1_frames_keyring_names_and_units_equal_the_pre_shard_build`
+- The `owner-segments` mutation controls and `dev/lint-vocabulary.sh` remain owed under the implementation-only rules.

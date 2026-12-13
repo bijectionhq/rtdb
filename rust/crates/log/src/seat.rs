@@ -14,34 +14,43 @@ use logkeeper_contract::{
     Appended, BatchSeal, Checkpoint, D_SEG, Digest32, DurablePoint, EndCause, Head, HeadVersion, Lsn, Next, Pending,
     ReadResult, Record, Refusal, RootBasis, Sealed, SegmentId, SegmentReads, SegmentRef, Unknown, UnknownCause, WriteError, WriteResult, Writer,
 };
-use rtdb_history::mark_fold::SegmentEntry;
+use rtdb_history::writer_evidence::segment_genesis_digest;
 use rtdb_value::{coord::DatabaseId, error::Anomaly};
 use tokio::{sync::{OwnedRwLockReadGuard, RwLock}, time::Instant};
 
 use crate::{DatabaseLog, append_capacity::{AppendCapacity, AppendKind, PipelineOccupancy}, roll_lead};
 
-/// R79 §3.2: what an owner's writer tells home of `segment`, which it holds after the head CAS that installed it and
-/// before its first append there (S2): the index entry of `shard`'s frames under `epoch` from the segment's base.
-pub fn owner_segment(segment: &SegmentRef, shard: u32, epoch: u64) -> SegmentEntry {
-    SegmentEntry {
-        shard, epoch, base_lsn: segment.genesis.base.0, segment: segment.id.0.to_be_bytes(),
-        genesis_digest: rtdb_history::mark_fold::segment_genesis_digest(&segment.genesis.bytes()),
+/// The physical segment installed by the seal, as opened to the seat's registrar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SegmentOpening {
+    pub segment: SegmentId,
+    pub base: Lsn,
+    pub genesis_digest: Digest32,
+}
+
+impl From<&SegmentRef> for SegmentOpening {
+    fn from(segment: &SegmentRef) -> Self {
+        Self {
+            segment: segment.id,
+            base: segment.genesis.base,
+            genesis_digest: segment_genesis_digest(&segment.genesis.bytes()),
+        }
     }
 }
 
-/// R79 §3.2 (CR9): the port an owner's seat registers each segment through, home's `OwnerSegment`, durable before it
-/// answers. A registration home refuses (a stale epoch, a zombie seat) or that cannot be made durable fails the call.
+/// Registers each segment of a seat, returning success only once the registration is durable.
 pub trait SegmentRegistrar: Send + Sync {
-    fn register(&self, registration: SegmentEntry) -> futures::future::BoxFuture<'static, rtdb_value::error::Result<()>>;
+    /// An opaque key for the registration binding on this seat.
+    /// A replacement registrar with the same key can reuse a durable acknowledgement for the same segment.
+    fn binding(&self) -> u128;
+
+    fn register(&self, opening: SegmentOpening) -> futures::future::BoxFuture<'static, rtdb_value::error::Result<()>>;
 }
 
-/// An owner seat's registration state (R79 §3.2): the registrar its last registration went through and the shard and
-/// epoch it registered under, which a roll in place registers its fresh segment under before the seat appends there.
 #[derive(Default)]
-struct OwnerRegistration {
-    last: Option<(Arc<dyn SegmentRegistrar>, u32, u64)>,
-    /// The segment home registered last, and the epoch it registered it under.
-    registered: Option<(SegmentId, u64)>,
+struct SegmentRegistration {
+    registrar: Option<Arc<dyn SegmentRegistrar>>,
+    acknowledged: Option<(SegmentId, u128)>,
 }
 
 fn loss_undeclared(db: uuid::Uuid) -> Anomaly {
@@ -78,9 +87,8 @@ pub struct Seat {
     attributed_to: Option<uuid::Uuid>,
     pipeline_occupancy: Arc<PipelineOccupancy>,
     runtime_now: Box<dyn Fn() -> std::time::Instant + Send + Sync>,
-    /// R79 §3.2 (CR9): `Some` for the seat of an owner other than home, which appends nothing to a segment before home's
-    /// `OwnerSegment` for it is durable. `None` for home's seat and every database never placed, whose appends are today's.
-    registration: Option<Mutex<OwnerRegistration>>,
+    /// A seat with this gate sends only after its current segment's registration is acknowledged.
+    registration: Option<Mutex<SegmentRegistration>>,
 }
 
 /// Where a seat's capability writes and the segments below it that its reads reach: one value, which a roll replaces
@@ -195,44 +203,37 @@ impl Seat {
         }
     }
 
-    /// This seat as an owner's where `owner` (R79 §3.2, CR9): it appends nothing to a segment until [`Self::register_owner`]
-    /// made home's `OwnerSegment` for it durable, and a roll in place registers its fresh segment before the seat appends
-    /// there. `false` keeps today's seat, home's and every database never placed.
-    pub fn with_owner(mut self, owner: bool) -> Self {
-        self.registration = owner.then(|| Mutex::new(OwnerRegistration::default()));
+    /// Enables the registration gate before the seat is shared.
+    pub fn with_segment_registration(mut self) -> Self {
+        self.registration = Some(Mutex::new(SegmentRegistration::default()));
         self
     }
 
-    /// Registers the segment this owner's seat appends to with home, under `shard` and `epoch`, through `registrar`, once
-    /// no call is in flight on the capability (R79 §3.2, S2: after the head CAS that installed the segment, before its first
-    /// append there). Nothing to do where the segment is registered under `epoch` already, and for a seat that is no
-    /// owner's. The registrar is kept, so a roll in place registers its fresh segment through it under the same epoch.
-    pub async fn register_owner(&self, registrar: Arc<dyn SegmentRegistrar>, shard: u32, epoch: u64) -> rtdb_value::error::Result<()> {
+    /// Installs the registrar for this seat and obtains a durable acknowledgement for its current segment.
+    /// A roll uses the installed registrar before releasing its fresh capability for appends.
+    pub async fn register_segment(&self, registrar: Arc<dyn SegmentRegistrar>) -> rtdb_value::error::Result<()> {
         let Some(registration) = &self.registration else { return Ok(()) };
-        lock(registration).last = Some((Arc::clone(&registrar), shard, epoch));
-        if self.registered_epoch() == Some(epoch) {
+        let binding = registrar.binding();
+        lock(registration).registrar = Some(Arc::clone(&registrar));
+        if self.acknowledged_registration() == Some(binding) {
             return Ok(());
         }
         let held = self.held.write().await;
-        if held.is_none() {
-            return Err(crate::no_writer());
-        }
-        let stand = self.stand();
-        if self.registered_epoch() == Some(epoch) {
+        let writer = held.as_ref().ok_or_else(crate::no_writer)?;
+        let segment = writer.segment();
+        if lock(registration).acknowledged == Some((segment.id, binding)) {
             return Ok(());
         }
-        registrar.register(owner_segment(&stand.segment, shard, epoch)).await?;
-        lock(registration).registered = Some((stand.segment.id, epoch));
-        drop(held);
+        registrar.register(SegmentOpening::from(segment)).await?;
+        lock(registration).acknowledged = Some((segment.id, binding));
         Ok(())
     }
 
-    /// R79 §3.2: the shard epoch home registered the segment this owner's seat appends to under, if it registered it.
-    pub fn registered_epoch(&self) -> Option<u64> {
+    fn acknowledged_registration(&self) -> Option<u128> {
         let segment = self.stand().segment.id;
         self.registration.as_ref()
-            .and_then(|registration| lock(registration).registered.filter(|(registered, _)| *registered == segment))
-            .map(|(_, epoch)| epoch)
+            .and_then(|registration| lock(registration).acknowledged.filter(|(registered, _)| *registered == segment))
+            .map(|(_, binding)| binding)
     }
 
     pub fn with_scoped_heads(mut self, scoped_heads: Option<Arc<crate::scoped_head::ScopedHeadRegisters>>) -> Self {
@@ -405,9 +406,7 @@ impl Seat {
         }) {
             return Err(WriteError::Definite(Refusal::Expired));
         }
-        // R79 §3.2 (CR9): an owner's seat sends nothing to a segment home has not registered. Refused before anything is sent,
-        // without marking the segment fenced: no frame of it was sent.
-        if self.registration.is_some() && !records.is_empty() && self.registered_epoch().is_none() {
+        if self.registration.is_some() && !records.is_empty() && self.acknowledged_registration().is_none() {
             return Err(WriteError::Definite(Refusal::Fenced));
         }
         let submits = match kind {
@@ -635,15 +634,15 @@ impl Seat {
         &self, held: &mut Option<Box<dyn Writer>>, stand: &Stand, fresh: Box<dyn Writer>, intervening: Vec<SegmentRef>,
     ) -> WriteResult<Lsn> {
         let segment = fresh.segment().clone();
-        // S2: the CAS installs the fresh segment before its owner registers it with home and can append there.
+        // The reseal CAS installs the segment before registration and before the seat can append there.
         if let Some(registration) = &self.registration {
-            let owner = lock(registration).last.clone();
-            if let Some((registrar, shard, epoch)) = owner {
-                if registrar.register(owner_segment(&segment, shard, epoch)).await.is_err() {
+            let registrar = lock(registration).registrar.clone();
+            if let Some(registrar) = registrar {
+                if registrar.register(SegmentOpening::from(&segment)).await.is_err() {
                     stand.mark_fenced();
                     return Err(Refusal::Fenced.into());
                 }
-                lock(registration).registered = Some((segment.id, epoch));
+                lock(registration).acknowledged = Some((segment.id, registrar.binding()));
             }
         }
         let end = intervening.first().map_or(segment.genesis.base, |first| first.genesis.base);
@@ -1193,20 +1192,25 @@ mod tests {
     /// R79 §3.2: what an owner's seat registered with home, and whether home refuses the next registration.
     #[derive(Default)]
     struct Registrations {
-        entries: std::sync::Mutex<Vec<SegmentEntry>>,
+        openings: std::sync::Mutex<Vec<SegmentOpening>>,
         refuse: AtomicBool,
     }
 
-    struct Registrar(Arc<Registrations>);
+    struct Registrar {
+        binding: u128,
+        registrations: Arc<Registrations>,
+    }
 
     impl SegmentRegistrar for Registrar {
-        fn register(&self, registration: SegmentEntry) -> futures::future::BoxFuture<'static, rtdb_value::error::Result<()>> {
-            let registrations = Arc::clone(&self.0);
+        fn binding(&self) -> u128 { self.binding }
+
+        fn register(&self, opening: SegmentOpening) -> futures::future::BoxFuture<'static, rtdb_value::error::Result<()>> {
+            let registrations = Arc::clone(&self.registrations);
             Box::pin(async move {
                 if registrations.refuse.load(Ordering::Acquire) {
                     return Err(Anomaly::from_code(crate::errors::LOG_UNAVAILABLE, "home refused the registration"));
                 }
-                registrations.entries.lock().unwrap().push(registration);
+                registrations.openings.lock().unwrap().push(opening);
                 Ok(())
             })
         }
@@ -1218,19 +1222,24 @@ mod tests {
     #[tokio::test]
     async fn an_owner_seat_appends_only_to_a_segment_home_registered() {
         let (_world, _log, writer) = hot_writer().await;
-        let seat = Seat::new(writer, Vec::new(), std::time::Instant::now).with_owner(true);
+        let seat = Seat::new(writer, Vec::new(), std::time::Instant::now).with_segment_registration();
         let segment = seat.segment();
         assert_eq!(seat.append(segment.genesis.base, record(), AppendKind::Other).await.err(), Some(WriteError::Definite(Refusal::Fenced)),
             "no frame before the registration");
         assert!(!seat.stand().fence_seen(), "nothing was sent, so nothing is fenced");
         let registrations = Arc::new(Registrations::default());
-        seat.register_owner(Arc::new(Registrar(Arc::clone(&registrations))), 3, 7).await.unwrap();
-        seat.register_owner(Arc::new(Registrar(Arc::clone(&registrations))), 3, 7).await.unwrap();
-        let entries = registrations.entries.lock().unwrap().clone();
-        assert_eq!(entries, vec![owner_segment(&segment, 3, 7)], "one registration per segment and epoch");
-        assert_eq!(entries[0].segment, segment.id.0.to_be_bytes());
-        assert_eq!(entries[0].genesis_digest, rtdb_history::mark_fold::segment_genesis_digest(&segment.genesis.bytes()));
-        assert_eq!(entries[0].base_lsn, segment.genesis.base.0);
+        let registrar = || Arc::new(Registrar { binding: 7, registrations: Arc::clone(&registrations) });
+        registrations.refuse.store(true, Ordering::Release);
+        assert!(seat.register_segment(registrar()).await.is_err());
+        assert_eq!(seat.append(segment.genesis.base, record(), AppendKind::Other).await.err(), Some(WriteError::Definite(Refusal::Fenced)));
+        registrations.refuse.store(false, Ordering::Release);
+        seat.register_segment(registrar()).await.unwrap();
+        seat.register_segment(registrar()).await.unwrap();
+        assert_eq!(*registrations.openings.lock().unwrap(), vec![SegmentOpening {
+            segment: segment.id,
+            base: segment.genesis.base,
+            genesis_digest: segment_genesis_digest(&segment.genesis.bytes()),
+        }]);
         assert!(seat.append(segment.genesis.base, record(), AppendKind::Other).await.is_ok());
     }
 
@@ -1239,15 +1248,19 @@ mod tests {
     #[tokio::test]
     async fn a_roll_in_place_registers_the_fresh_segment_before_the_seat_appends_there() {
         let (_world, _log, writer) = hot_writer().await;
-        let seat = Seat::new(writer, Vec::new(), std::time::Instant::now).with_owner(true);
+        let seat = Seat::new(writer, Vec::new(), std::time::Instant::now).with_segment_registration();
         let registrations = Arc::new(Registrations::default());
-        seat.register_owner(Arc::new(Registrar(Arc::clone(&registrations))), 3, 7).await.unwrap();
+        seat.register_segment(Arc::new(Registrar { binding: 7, registrations: Arc::clone(&registrations) })).await.unwrap();
         let old = seat.segment();
         let first = seat.append(old.genesis.base, record(), AppendKind::Other).await.unwrap().end;
+        let replacement = Arc::new(Registrations::default());
+        seat.register_segment(Arc::new(Registrar { binding: 7, registrations: Arc::clone(&replacement) })).await.unwrap();
+        assert!(replacement.openings.lock().unwrap().is_empty());
         seat.roll(old.id, None).await.unwrap();
         let fresh = seat.segment();
-        assert_eq!(registrations.entries.lock().unwrap().last(), Some(&owner_segment(&fresh, 3, 7)), "the fresh segment is registered under the same epoch");
-        assert_eq!(seat.registered_epoch(), Some(7));
+        assert_eq!(*registrations.openings.lock().unwrap(), vec![SegmentOpening::from(&old)]);
+        assert_eq!(*replacement.openings.lock().unwrap(), vec![SegmentOpening::from(&fresh)]);
+        assert_eq!(seat.acknowledged_registration(), Some(7));
         assert!(seat.append(Lsn(first.0 + 1), record(), AppendKind::Other).await.is_ok());
 
         let (_world, _log, writer) = hot_writer().await;
@@ -1260,14 +1273,14 @@ mod tests {
     #[tokio::test]
     async fn a_roll_whose_registration_is_refused_withdraws_the_seat() {
         let (_world, _log, writer) = hot_writer().await;
-        let seat = Seat::new(writer, Vec::new(), std::time::Instant::now).with_owner(true);
+        let seat = Seat::new(writer, Vec::new(), std::time::Instant::now).with_segment_registration();
         let registrations = Arc::new(Registrations::default());
-        seat.register_owner(Arc::new(Registrar(Arc::clone(&registrations))), 3, 7).await.unwrap();
+        seat.register_segment(Arc::new(Registrar { binding: 7, registrations: Arc::clone(&registrations) })).await.unwrap();
         let old = seat.segment();
         registrations.refuse.store(true, Ordering::Release);
         assert_eq!(seat.roll(old.id, None).await.err(), Some(WriteError::Definite(Refusal::Fenced)));
         assert!(!seat.holds().await, "the seat holds no capability");
-        assert_eq!(registrations.entries.lock().unwrap().len(), 1, "only the first segment was registered");
+        assert_eq!(registrations.openings.lock().unwrap().len(), 1, "only the first segment was registered");
     }
 
     #[tokio::test]

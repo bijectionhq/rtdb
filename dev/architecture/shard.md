@@ -80,6 +80,8 @@ The shard seam clips the keyed windows to those owners and supplies each with an
 MR supplies the receiving-side checks and reads each window under its own delegation admission.
 The R58 field numbers and names are reserved, and a certificate carrying only that evidence refuses as certificate-invalid.
 Home serializes Lease, ScopedGrant, OwnerSegment and Mark in one Control slot without taking sequencer versions.
+A passive owner registrar binds the seat's segment identity, base and genesis digest to its owner epoch and recorded seat.
+The owner's seat gates appends on Home's durable acknowledgement, including after an in-place roll.
 The slot skips a Mark while a begun or lost global blocks its fold.
 A durable Lease supplies version, time, reservation and issued bounds independently of Marks.
 The first Lease or Mark of an epoch specifies the tenure's first grant.

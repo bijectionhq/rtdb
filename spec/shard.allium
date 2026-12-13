@@ -185,6 +185,9 @@ entity ControlPrefix {
 -- The recorded batch-time index excludes Control, and physical interleaving imposes no time order across the two streams.
 -- A failed composition refuses only its own entry.
 -- A ScopedGrant is durable before its coordinator or participants receive its grant or holds.
+-- The owner registrar binds the seat's segment opening to the submitting owner, its epoch and its recorded seat.
+-- Home acknowledges only a durable OwnerSegment that it accepted for the current owner epoch and seat.
+-- The owner's first append to each segment follows that acknowledgement.
 -- A Lease covers the grant line, reservation sequence and requested issued bounds before any grant uses them.
 -- Renewal starts with a margin for two Control appends and reseal, estimated from observed rounds.
 -- V1-H: a versioned Home frame appends only after lower Home versions are durable or released.

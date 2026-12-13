@@ -714,7 +714,8 @@ mod tests {
     use rtdb_history::{
         certificate::SealedFrame,
         frame_header::{ControlCommitment, ControlKind, FrameCoordinates, FrameHeader, FrameOpening, FrameStream},
-        mark_fold::{FoldLeaf, PlacementLeaf, SegmentEntry, segment_genesis_digest},
+        mark_fold::{FoldLeaf, PlacementLeaf, SegmentEntry},
+        writer_evidence::segment_genesis_digest,
     };
 
     use rtdb_shard_proof::{PlacedCommitment, PlacedFrameHeader, PlacedTime};

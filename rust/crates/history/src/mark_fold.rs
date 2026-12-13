@@ -336,16 +336,6 @@ impl SegmentEntry {
     pub fn key(&self) -> (u32, u64, u64) { (self.shard, self.epoch, self.base_lsn) }
 }
 
-/// The `genesis_digest` a [`SegmentEntry`] and an `OwnerSegment` record carry (R79 §3.2): `SHA-256` of the segment
-/// genesis's canonical bytes (`SegmentGenesis::bytes`) under its own domain. A certificate inlines the genesis, and the
-/// verifier recomputes this digest from it.
-pub fn segment_genesis_digest(genesis: &[u8]) -> [u8; 32] {
-    use sha2::{Digest as _, Sha256};
-    let mut hash = Sha256::new_with_prefix(b"rtdb/owner-genesis/v1\0");
-    hash.update(genesis);
-    hash.finalize().into()
-}
-
 impl FoldLeaf for SegmentEntry {
     const DOMAIN: &'static [u8] = b"rtdb/mark-fold/segment/v1\0";
 
@@ -555,11 +545,32 @@ mod tests {
     }
 
     #[test]
+    fn a_segment_leaf_keeps_its_order_key_bytes_and_hash() {
+        let entry = SegmentEntry { shard: 2, epoch: 3, base_lsn: 1, segment: [5; 16], genesis_digest: [6; 32] };
+        let bytes = [
+            &[0, 0, 0, 2][..],
+            &[0, 0, 0, 0, 0, 0, 0, 3],
+            &[0, 0, 0, 0, 0, 0, 0, 1],
+            &[5; 16],
+            &[6; 32],
+        ].concat();
+        assert_eq!(entry.key(), (2, 3, 1));
+        assert_eq!(entry.encode(), bytes);
+        assert_eq!(SegmentEntry::decode(&bytes), Some(entry));
+        assert_eq!(SegmentEntry::decode(&bytes[..67]), None);
+        let mut trailing = bytes;
+        trailing.push(0);
+        assert_eq!(SegmentEntry::decode(&trailing), None);
+        assert_eq!(entry.leaf(), [
+            0x30, 0x30, 0xae, 0xf2, 0x30, 0x90, 0x98, 0x38, 0xfb, 0xd8, 0x9e, 0xb0, 0x38, 0xd6, 0x84, 0x80,
+            0x91, 0xdd, 0x41, 0x91, 0xae, 0x9f, 0x12, 0x45, 0xae, 0xc8, 0x0d, 0x6f, 0xe9, 0x1a, 0x44, 0xb7,
+        ]);
+    }
+
+    #[test]
     fn each_leaf_round_trips_and_opens_only_in_its_own_tree() {
         let row = OwnerRow { shard: 2, database: [2; 16], epoch: 3, epoch_from: 40, fenced_through: 39, last_grant: 57 };
         assert_eq!(OwnerRow::decode(&row.encode()), Some(row));
-        let entry = SegmentEntry { shard: 2, epoch: 3, base_lsn: 1, segment: [5; 16], genesis_digest: [6; 32] };
-        assert_eq!(SegmentEntry::decode(&entry.encode()), Some(entry));
         let leaf = PlacementLeaf { start: 4, end: None, shard: 1 };
         assert_eq!(PlacementLeaf::decode(&leaf.encode()), Some(leaf));
         assert_eq!(PlacementLeaf::decode(&PlacementLeaf { start: 4, end: Some(4), shard: 1 }.encode()), None, "an empty range");

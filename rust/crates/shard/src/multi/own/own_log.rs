@@ -16,15 +16,17 @@
 use rtdb_fold_persisted::row_deadlines::HandedReactionLanes;
 use std::{collections::{BTreeMap, BTreeSet, VecDeque}, sync::{Arc, Mutex, atomic::{AtomicU64, Ordering}}};
 
-use logkeeper_contract::Lsn;
+use logkeeper_contract::{Lsn, SegmentId};
 use rtdb_fold_persisted::{catalog::ShardRoot, head::HeadState};
 use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
+use rtdb_history::writer_evidence::segment_genesis_digest;
+use rtdb_log::seat::{SegmentOpening, SegmentRegistrar};
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLogError, segment_log_error}};
 use rtdb_value::{error::{Anomaly, Kind, Result, UnavailableKind}, coord::Version, timestamp::Timestamp};
 use uuid::Uuid;
 
 use crate::multi::home::{admit_terms, coordinates};
-use crate::owner::home::log::{HomeAppended, HomeLog, LoggedFrame, MemoryHomeLog};
+use crate::owner::home::log::{HomeAppended, HomeLog, LoggedFrame, MemoryHomeLog, OwnerSegmentRegistrar};
 use crate::multi::remote::home_side::{BatchGranted, CallKey, HomeSide, LocalHome, Report, SubmitAnswer, is_peer_lost};
 use crate::{Bound, CommittedFrame, FrameBatch, Forwarded, GrantAsk, Granted, Registration, Reopened, ShardPort, StreamRound, XactAsk};
 use crate::multi::xacts::XactEnd;
@@ -171,21 +173,6 @@ pub struct OwnLogPort {
 struct FollowingHome {
     endpoint: Arc<dyn HomeSide>,
     received_through: Version,
-}
-
-/// R79 §3.2: an owner's segment registrations go to the home its port follows when it registers, as home's `OwnerSegment`
-/// for the port's seat.
-struct HomeRegistrar {
-    home: Arc<dyn HomeSide>,
-    seat: Option<String>,
-}
-
-impl rtdb_log::seat::SegmentRegistrar for HomeRegistrar {
-    fn register(&self, registration: rtdb_history::mark_fold::SegmentEntry) -> futures::future::BoxFuture<'static, Result<()>> {
-        let home = Arc::clone(&self.home);
-        let seat = self.seat.clone();
-        Box::pin(async move { home.register_segment(registration, seat).await })
-    }
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> { mutex.lock().unwrap_or_else(|error| error.into_inner()) }
@@ -512,8 +499,14 @@ impl OwnLogPort {
         }).collect::<Result<Vec<_>>>()?;
         // R79 §3.2 (S2, CR9): the segment the log appends to is registered with home under the batch's epoch before any frame
         // lands there; the registration is a no-op once it stands, and a roll in place registers its fresh segment itself.
-        let registrar = Arc::new(HomeRegistrar { home: self.home(), seat: self.seat.clone() });
-        log.register_owner(registrar, batch.shard, batch.epoch).await?;
+        let home = self.home();
+        let seat = self.seat.clone();
+        let registrar = Arc::new(OwnerSegmentRegistrar::new(batch.shard, batch.epoch, move |entry| {
+            let home = Arc::clone(&home);
+            let seat = seat.clone();
+            Box::pin(async move { home.register_segment(entry, seat).await })
+        }));
+        log.register_owner(registrar).await?;
         let appended = if logged.iter().any(|frame| matches!(
             frame.record, Record::Shard(ShardRecord::Copy { .. } | ShardRecord::Held { .. })
         )) {
@@ -1456,7 +1449,8 @@ impl HomeLog for MemorySeat {
 
     /// A memory seat is one segment, named by its database and seat number, based where its first append lands; a fenced seat
     /// registers nothing (its "CAS" lost).
-    async fn register_owner(&self, registrar: Arc<dyn rtdb_log::seat::SegmentRegistrar>, shard: ShardId, epoch: u64) -> Result<()> {
+    async fn register_owner(&self, registrar: Arc<OwnerSegmentRegistrar>) -> Result<()> {
+        let (shard, epoch) = registrar.owner_epoch();
         let mut registered = self.registered.lock().await;
         if *self.database.seat.lock().await != self.seat {
             return Err(segment_log_error(SegmentLogError::Fenced));
@@ -1464,13 +1458,13 @@ impl HomeLog for MemorySeat {
         if *registered == Some((shard, epoch)) {
             return Ok(());
         }
-        let mut segment = [0; 16];
-        segment[8..].copy_from_slice(&self.seat.to_be_bytes());
-        let entry = rtdb_history::mark_fold::SegmentEntry {
-            shard: shard.0, epoch, base_lsn: self.base.0, segment,
-            genesis_digest: rtdb_history::mark_fold::segment_genesis_digest(&segment),
+        let segment = SegmentId(u128::from(self.seat));
+        let opening = SegmentOpening {
+            segment,
+            base: self.base,
+            genesis_digest: segment_genesis_digest(&segment.0.to_be_bytes()),
         };
-        registrar.register(entry).await?;
+        registrar.register(opening).await?;
         let current = self.database.seat.lock().await;
         if *current != self.seat {
             return Err(segment_log_error(SegmentLogError::Fenced));

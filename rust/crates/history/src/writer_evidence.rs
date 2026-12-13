@@ -7,8 +7,15 @@ use logkeeper_contract::{
 use crate::{
     certificate::{Invalid, OpenedFrame},
     frame_header::{FrameHeader, FrameOpening},
-    mark_fold::segment_genesis_digest,
 };
+
+/// R79 §3.2: the domain-separated SHA-256 of a segment's canonical genesis bytes.
+pub fn segment_genesis_digest(genesis: &[u8]) -> Digest32 {
+    use sha2::{Digest as _, Sha256};
+    let mut hash = Sha256::new_with_prefix(b"rtdb/owner-genesis/v1\0");
+    hash.update(genesis);
+    hash.finalize().into()
+}
 
 /// Authenticates the frame opening at its physical position without interpreting the header.
 pub(crate) fn authenticate_frame(
