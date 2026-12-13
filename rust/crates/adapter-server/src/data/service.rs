@@ -50,10 +50,7 @@ use rtdb_auth::chain::ChainAdmission;
 use rtdb_grpc::admission::{Admitted, AdmittedRoutes, Route};
 use rtdb_grpc::origin::GATEWAY_ANSWER_DEADLINE_HEADER;
 use rtdb_database::feeds::{AdapterReadDelivery, AdapterReadGrant};
-use rtdb_database::{
-    attached::LocalCatalog,
-    serving::{ServingAttachment, ServingCatalog, check_attachment},
-};
+use rtdb_database::serving::{ServingAttachment, ServingCatalog, check_attachment};
 use rtdb_effects::{Monotonic, WallClock};
 use rtdb_typed::read::ReadReport;
 use rtdb_value::{cell::Cell, coord::{Cut, DatabaseId}, error::Anomaly, labels::DecisionVisibility};
@@ -121,8 +118,8 @@ pub struct DataService(Arc<Inner>);
 
 impl DataService {
     /// `chains` is the listener admission's ([`rtdb_grpc::admission::AdmissionLayer::chains`]).
-    pub fn new<A: ServingAttachment>(
-        catalog: Arc<LocalCatalog<A>>,
+    pub fn new(
+        catalog: Arc<dyn ServingCatalog>,
         monotonic: Arc<dyn Monotonic>,
         wall: Arc<dyn WallClock>,
         routes: DataRoutes,

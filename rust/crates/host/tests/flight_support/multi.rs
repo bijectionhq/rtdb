@@ -182,7 +182,7 @@ impl Running {
                 auth, grpc.trust_roots, node.memory(), Arc::clone(node.clock()),
                 node.cancellation().child_token(), maximum_concurrent_calls,
             );
-            let data = grpc.data.map(|routes| admission.admit(DataService::new(Arc::clone(node.catalog()), node.monotonic(), Arc::clone(node.clock()), routes, admission.chains().cloned())));
+            let data = grpc.data.map(|routes| admission.admit(DataService::new(node.serving_catalog(), node.monotonic(), Arc::clone(node.clock()), routes, admission.chains().cloned())));
             let cell = grpc.cell.map(|routes| {
                 admission.admit(CellService::new(routes, admission.chains().cloned(), Arc::clone(node.clock())))
             });

@@ -140,6 +140,10 @@ impl Node {
         Ok((node.clone(), NodeDriver { node, catalog: catalog_driver }))
     }
     pub fn catalog(&self) -> &Arc<LocalCatalog<Database>> { self.placement.catalog() }
+
+    /// The attachment lookup port for the node's serving protocols.
+    pub fn serving_catalog(&self) -> Arc<dyn rtdb_database::serving::ServingCatalog> { self.catalog().clone() }
+
     pub fn memory(&self) -> &Arc<MemoryBudget> { &self.factory.memory }
 
     pub fn with_anchor_router(mut self, router: Arc<dyn rtdb_database::transaction::AnchorRouter>) -> Self {

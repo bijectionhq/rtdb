@@ -2960,7 +2960,7 @@ async fn every_data_rpc_refuses_a_request_without_an_egress_fence() {
     use tower::Service;
 
     let running = Running::start(None, FlightTransport::default()).await;
-    let mut service = DataService::new(Arc::clone(running.node.catalog()), running.node.monotonic(), Arc::clone(running.node.clock()), DataRoutes::Catalog, None);
+    let mut service = DataService::new(running.node.serving_catalog(), running.node.monotonic(), Arc::clone(running.node.clock()), DataRoutes::Catalog, None);
     let contract = include_str!("../../../../proto/rtdb.data.v1.proto");
     let methods: Vec<_> = contract.lines()
         .filter_map(|line| line.trim_start().strip_prefix("rpc "))
