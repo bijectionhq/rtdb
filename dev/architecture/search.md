@@ -15,7 +15,7 @@ SQL expression evaluation and ordered claims both use that statement's BM25 scor
 Document sections also nominate rows whose score is zero or null so that the ordinary SQL sort retains them.
 SQL and typed ranking establish corpus statistics before residual predicates and use only versions admitted by the read scope.
 A current committed SQL read uses the sum of its admitted label epochs under one 64-partition budget across the selected owners, as typed reads do.
-Historical and valid-time selections, inspected reads, overlays, unavailable epochs and patterns on placed tables use exact signed corpus statistics from the same pinned owners.
+Historical and valid-time selections, inspected reads, overlays and unavailable epochs use exact signed corpus statistics from the same retained capture.
 Apply and replay publish text epochs from signed changes under the locality and label of each source version, for staged and active SQL projections.
 SQL publishes a partition's future valid-time boundaries in its authenticated deadline timeline.
 New SQL checkpoints preserve the numeric contribution of each exact source version under its own label and locality.
@@ -25,13 +25,12 @@ Replay consumes the recorded transitions at their named projections and places e
 Whole-place adoption routes those edits by the SQL table's canonical placement.
 When the statement clock reaches an admitted boundary, exact statistics serve that read until the next table write rebuilds the affected partition.
 A source-backed SQL erase subtracts its exact contributions from the retained samples and the live image at the ordered cut.
-Home and `_id`-placed tables resolve the affected statistics from the declared locality.
+Home and tables declaring logical placement over `_id` resolve the affected statistics from that declaration.
 Other placements resolve them by the exact row identity in the numeric source directory.
 Replay with complete numeric checkpoints skips history reads used only to locate aggregate-only checkpoints.
 Aggregate-only checkpoints still fall back to the masked signed corpus.
 An unsharded lineage-mask entry carries its exact source corrections beside the reflected ancestor positions and census.
 Replay applies those corrections to the current row cut and its retained samples independently of later payload masks.
-A placed lineage-mask record identifies the issuer of each subject via its reflected prefix list.
 Both preparation and replay match an inherited exact mark only within the issuer's common prefix, and compare divergent tied whole-subject marks at the applying version.
 Only checkpoints without complete source histories are retired by a mask carrying corrections.
 The cursor's text statistics footprint records whether all corpus statistics were exact and whether the partition limit caused the fallback.

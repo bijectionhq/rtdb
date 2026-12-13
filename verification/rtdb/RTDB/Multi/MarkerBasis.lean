@@ -12,7 +12,7 @@ version.
 (`a_bare_beacon_is_real`, `a_beacon_without_the_section_is_real`). Only the A7 idle path (`mark_idle`, `close_holes`),
 `recover_lost` and home's reopen write the section (`only_the_allowed_producers_write_the_section`), and an admitted
 frame that holds it is the section alone on a `Beacon`, so it carries no data (`an_admitted_marker_is_the_section_alone`).
-(b) V5 itself is `RTDB.Multi.IdleCover`'s, and home's reopen `RTDB.Multi.LostResolution`'s; this module adds what a
+(b) V5 itself is `RTDB.Multi.IdleCover`'s, and this module adds what a
 client sees.
 (c) No client-visible version is a marker's. The writer's `real` is published at or below its `applied` and is a
 non-marker (`publishing_keeps_the_real_version_real`); a one-shard fresh read answers at it, or at a basis that is no
@@ -35,9 +35,9 @@ touched shard complete through it (`the_reported_version_is_provable_on_every_to
 (e) N = 1 writes no `IdleMarker` section: its producers are the shard runtime's alone; this is test-bound
 (`n1_writes_nothing_of_the_multi_shard_protocol`) and not modelled.
 
-This historical SHARD-v1 model records the retired idle-marker protocol.
-Current coverage is SHARD-v2 V5′, implemented by `Marks::at`, `Marks::complete_through`, and `Marks::frontier` in
-`rust/crates/shard/src/multi/marks.rs` and bound by `shells/home-mark.json`.
+This model retains the prefix and idle-marker lemmas used for the base correspondence.
+The hosted implementation requests a Home Beacon only when an owner-page read needs its time bound.
+`shells/n1-idle-floor.json` and `shells/owner-single-log.json` bind the live admission and Beacon evidence.
 -/
 
 namespace RTDB.Multi.MarkerBasis

@@ -96,7 +96,7 @@ It nets that read's transaction-local events with the retained sections and appl
   The typed store derives them in `rtdb-tx::typed::derive` from the versions the write starts from, read from each written row's history at the write's basis (`RowHistories`): the leader reads them in its decision's read set (a history it did not read is a miss, prefetched before it decides again), and a follower or replay prefetches them at its head before the synchronous apply (`TransactState::index_reads`, `Committed::make_resident`).
 - A SQL table's ordered declaration derives signed, bitemporal entries, using the SQL scalar key codec and the version's IID.
   SQL apply, replay, repair and backfill take the signed prefix from the same locality value used to key that row's IID.
-  The logical prefix is the typed handle of that value for a placed table and the empty byte string at Home.
+  The logical prefix is the typed handle of that value for a table declared with a logical place and the empty byte string at Home.
   Each path uses the table generation in force at its cut.
 - A SQL search declaration maintains one text projection per indexed column under its analyzer.
   The section identity binds the SQL row IID encoding, so a typed declaration with the same analyzer and column cannot claim that section.
@@ -119,14 +119,10 @@ It nets that read's transaction-local events with the retained sections and appl
   A SQL release that adds a projection checks a signed-section coverage read at its decision basis.
   When backfill is needed, the first attempt commits only hidden stages and reports `rtdb.sql/index-building`.
   The stage receipt has a separate namespace, so the same retry key can activate the index and commit the rest of the selected branch after coverage completes.
-  A placed table's stage is global metadata that every owner folds on the pinned decision basis.
-  A placed table's SQL scan reads every owner under the one pinned capture its read was admitted with (`CapturePins`), and refuses `rtdb.shard/pin-missing` where an owner has none and the pin's lease error where it lapsed.
   Lowering the SQL system-time cap retains those owner pins.
-  A placed scan takes its declarations, signed sections, label epochs and committed routers from the pinned owners at the admitted cut.
   Each owner contributes only the places it held at the cut, and ordered SQL scans merge the owners' heads in index order.
   The scorer admits published epochs across the selected places under one `PartitionBudget`.
-  Patterns on placed tables, historical windows, inspected reads, overlays, missing checkpoints and an exhausted epoch budget use the exact corpus from the same captured signed sections.
-  A release activates a placed declaration once signed-section coverage is complete across its owners.
+  Historical windows, inspected reads, overlays, missing checkpoints and an exhausted epoch budget use exact corpus statistics from the captured signed sections.
 - Applying a write adds its entries to the active live segment's `HeadSection`; freezing a segment freezes its head sections with its rows, and erase masking applies to both.
 - A declared total (wave 46 I6, round-27 E7) is an ordered projection keyed by place and group values, with one count and the declared Int64 or Decimal sums.
   A bounded total with column-based clearance maintains an owner-local group summary keyed by its escrow scope tuple.
@@ -185,8 +181,7 @@ It nets that read's transaction-local events with the retained sections and appl
   Whole-row unit coverage permits an ungrouped count per logical place.
   A fresh typed definition can declare which application fields are outside unit coverage for grouped carries via `TableDef.uncovered_fields`.
   The ordered judge fixes that set for the table generation and preserves it across stages and evolving definitions.
-  Expiry folding and live `keeps_erased` can group and sum these fields on Home and placed tables without an escrowed bound.
-  On a placed table each owner keeps the grouped residue of its cells' places; a handoff carries it with the place and the settle-once ledger, an inherited mask carries each row's payload-free group in its record for the cell owner to settle, and reads and answer guards combine every owner's partial at one pinned cut before overflow.
+  Expiry folding and live `keeps_erased` can group and sum these fields without an escrowed bound.
   The writer authenticates the exact ended row version, elapsed deadline and admitted group transfer before sealing its effect.
   The reader combines the retained prefix and signed row partials at the captured cut before applying overflow.
   The live matcher nets a grouped transfer only with the retraction of its settled source at that same cut.
@@ -198,9 +193,7 @@ It nets that read's transaction-local events with the retained sections and appl
   A named total includes the payload-free counts whose place and carry interval it selects.
   A governed table admits a residue to label-scoped readers only when the label is the structural place.
   The purge receipt includes the owning database's projection identities from its sealed erase record and collects each settled owner's confirmations.
-  Under shards, a carry is counted in the signed partial of the shard that owns the erased row's cell at the erase (SHARD-v2 R57 §3.1).
   A partial stays with its owner through a split and moves only with its owner's last cell of the place, absorbed under (giver shard, `Place` version).
-  Each shard database named by the erase's ledger entry is a member: a shard that runs on the issuer's node confirms through `Sharded::confirm_kept_totals`, and a shard seated on another node confirms from its own node on delivery of its claimed after-erase due, each under its own database.
   The purge receipt lists every shard's totals and settles only once every shard database confirmed each total the erase kept (SHARD-v2 ix-guard, R28).
 - A flush writes each frozen head section beside the file it publishes for the table (`publication.File.sections`, `PAGE_FORMAT` 26), sealed, referenced and retired with the file.
   A filtered fork's birth file carries the sections derived from its rows alone (`derive_rows`).
@@ -222,12 +215,10 @@ It nets that read's transaction-local events with the retained sections and appl
   `maintained_keys` names declared indexes and live stages, so the writer derives their sections as writes apply and maintenance backfills earlier files while a stage is live.
   A live segment can publish a section only if it derived that index for every write of the table's generation in the segment.
   An incomplete live segment counts as missing until a writer flushes its rows and backfill attaches their sidecar.
-  A placed table's coverage conjoins the participating owners' counts.
   A split inherits the giver's flushed descriptors by reference and a merge readmits those descriptors, including their sidecars.
   Prefetch makes the table's catalog resident at that basis and checks its retained files, durable live segments and speculative writes as one observation.
   Missing coverage returns an unrecorded, retryable `IndexBuilding` refusal.
-  The coverage read goes to home for a home table and to every owner for a placed table.
-  A placed-table decision with an absent owner answer refuses with the retryable shard incomplete kind.
+  The writer reads coverage from the same admitted predecessor as the sections.
   Once every segment is covered, the define commits with its batch and clears the index from the staged set.
   The interim `IncompatibleDefinition` refusal of an added or changed index is gone.
 - Maintenance materializes missing sections (`JobKind::Sections`): the domain asks the owner of the projections (`Projections`, carried by `DerivedKinds::sections`; the typed store's `TypedProjections` reads the definition registry at the job's root) which index keys the database maintains, offers one job per table a live file of which lacks one (`unsectioned`), and the job derives each section (`derive_section`) and replaces the file with a copy carrying it (`rewrite`, same trie and lifetime).
@@ -331,7 +322,6 @@ Flat vector entries use the same section and head purge surfaces as text.
 A learned generation requires a place-owner log write, coverage and activation at one cut, and a retraining and retirement obligation on erasure.
 
 SQL index claims read the same signed section model and mask erased versions until the erasure rewrite replaces their section objects.
-Placed SQL claims require the pinned owner section capture.
 Ranked SQL uses the pinned owners' declarations, statistics and routers and refuses an owner whose pin is absent or expired.
 
 The `VectorUncalibrated` refusal window is one logical cut, the generation's activation cut while it is still the reader's applied head, for approximate reads above the small-population bound.
@@ -373,7 +363,6 @@ For a source-backed checkpoint the owner resolves numeric corrections from the e
 Each history image contributes only to samples from that image's cut through the cut before its next image.
 The durable evidence binds source retirement and numeric subtraction together, and apply checks both against the predecessor before installing the corrected checkpoint.
 An ordered single-owner typed erase resolves its whole-row or exact-version subjects through the retained checkpoints indexed by the named locality.
-For a placed database, the transaction authoring port stages the routed share at the writing owner's pinned predecessor and returns corrections for places that owner holds in full at the granted cut.
 The shard decision binds these corrections to the writing owner's share, and the replay port attaches the authenticated section before apply.
 For a shared text place, the correction carries only the cell owner's source transition and an empty map of place label partitions (SHARD-v2 R57 §3.1, R51).
 The fold applies it to that owner's own partial and records the signed sample correction owed to the anchor.

@@ -26,7 +26,7 @@ Legacy AZ-name rosters cannot be opened as hosted segments or validated from arc
 An ambiguous scoped head write is accepted on exact readback of its stored bytes, including RTDB's annex and operation metadata.
 The fenced-cut judge reports a definite validation failure as `RegisterError::Refused` before publishing the replacement.
 Logkeeper returns `WriteError::Definite(Refusal::JudgeRefused)` with its code and detail after the first refused put.
-A verified placed frame requiring an uninstalled interpreter returns `FRAME_EXTENSION_UNSUPPORTED`, mapped to RTDB's existing `rtdb/frame-extension-unsupported` anomaly.
+An authenticated frame with a retired critical opening returns `FRAME_EXTENSION_UNSUPPORTED`, mapped to the existing `rtdb/frame-extension-unsupported` anomaly.
 Append recovery without a writer capability returns the typed refusal and closes the roll attempt.
 RTDB's in-process keeper set models each placement zone as an AWS Availability Zone ID and carries it into the segment's genesis members.
 Genesis, append, beacon and prefix trim require the authenticated owning pool.

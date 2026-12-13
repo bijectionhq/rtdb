@@ -16,4 +16,3 @@ The bound allows for rounding into the float32 router domain.
 Other reads use the flat signed section, including recall one, historical ranges, filters, probes outside the declared vector width, and populations with null or residual versions.
 Signed section repair uses the pinned retained history.
 An admission or repair failure is reported by the signed read.
-Placed SQL declarations require the placed publication and section capture path.

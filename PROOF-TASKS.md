@@ -1,11 +1,12 @@
 # Proof tasks
 
 Design sources for holistic-RTDB proof tasks live outside this repository at `/Users/sachaichbiah/code/tension-redesign/holistic-rtdb/passes/` (each pass's `RECONCILED.md` and cross-pass amendments) and `/Users/sachaichbiah/code/tension-redesign/holistic-rtdb/implementation/DEVIATIONS.md`.
-Target proof format (Pass P): Lean models under `RTDB.<Subsystem>` (`Spec` generated from `spec/<subsystem>.allium` by pinned `spec-lean`, hand-written `Laws` and guard-ablated negative-control theorems), Verus contracts inline on compiled product functions with ghost-only laws modules in the owning crate, and no TLA+/mCRL2/HyperLTL/Apalache/SMT (SHARD-v1's `verification/future/ShardedOrder*.tla` and all SHARD tasks stay per the 2026-12-07 21:12 owner ruling; `verification/rtdb/shell_gate.py` and every proof shell stay per DEVIATIONS item 12).
+Target proof format (Pass P): Lean models under `RTDB.<Subsystem>` (`Spec` generated from `spec/<subsystem>.allium` by pinned `spec-lean`, hand-written `Laws` and guard-ablated negative-control theorems), Verus contracts inline on compiled product functions with ghost-only laws modules in the owning crate, and no TLA+/mCRL2/HyperLTL/Apalache/SMT.
 Codex agents implement the proofs; Claude lanes write source, specs and tests only (owner, 2026-12-04, PROOFS-v1).
 A source lane that changes code a proof mounts appends a task here instead of editing Verus, Lean or TLA, and keeps only the mechanical `area.json` path re-points the pre-push binding check needs.
 No prover runs until the final pass: a written task names its checker command in the commit's `Verify:` trailer and in `VERIFY-DEBT.md`.
-`status:` is `todo`, `claimed`, or `written <sha>`.
+`status:` is `todo`, `claimed`, `written <sha>`, or `retired`.
+S3E retired obligations for removed mechanisms. Their original statements remain in this ledger for historical reference.
 
 ## Source citation for anchored receipt IIDs
 
@@ -1314,7 +1315,8 @@ The earlier move is preserved at [RTDB revision 036559588a](https://github.com/b
 - ruling: retired. Covered by 017ce9d628 (anchored-receipts binds canonical_request's ANCHOR_CANONICAL ‖ place ‖ encoding); the old Transact::adapter_anchored path is gone.
 ## SHARD-v1 V9: stage-1 epoch fencing at home's append
 
-- status: written c8236ceb40 (path re-pointed in b021ebeb00; obligation (c) superseded by the V1 task, proved there)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written c8236ceb40 (path re-pointed in b021ebeb00; obligation (c) superseded by the V1 task, proved there)
 - files: `rust/crates/shard/src/multi/home.rs` (`Home::current`, `Home::admit_batch`, `Home::append_group`, `Home::fence`, `ShardPort::grant` for `Home`), `rust/crates/shard/src/owner/writer.rs` (`ShardWriter::transact_batch`, `ShardWriter::fenced`), `rust/crates/fold-persisted/src/history/shard_placement.rs` (`ShardPlacement::place`, `epoch`), and the TLA+ module `rtdb/verification/future/ShardedOrder.tla`.
 - obligation: (a) home appends a frame only if its `(shard, epoch)` is the placement map's current one (home's own: the writer epoch) and its home epoch is home's, and every refusal is the definite `rtdb.shard/stale` that appended nothing of the batch; (b) once the unilateral `Place{places -> (shard, epoch + 1)}` of `Home::fence` commits, no frame and no grant of epoch `epoch` is accepted again, so every unwritten version of the old epoch is a hole that needs no record (V5 completeness then holds through the fence's version); (c) home appends frames in version order, so a frame at or below a version home's log holds is refused stale, every stream's versions increase through the log (V1), and every frame's `version - lsn` stays at or above the stream offset (the F2 header's unsigned offset); (d) a shard writer whose catch-up shows its epoch fenced fails its batch for good, and one that is only behind re-admits it; (e) at N = 1 the runtime is not built: no grant, frame or `Place` passes through it.
 - maps-to: SHARD-v1 V1, V5, V9, §3 step 5 and §9 (a shard writer dies, stage 1).
@@ -1322,7 +1324,8 @@ The earlier move is preserved at [RTDB revision 036559588a](https://github.com/b
 
 ## SHARD-v1 V6: the global-record gate holds for shards other than home and never for home
 
-- status: written 939f6eb614
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written 939f6eb614
 - files: `rust/crates/writer/src/multi/sequencer.rs` (`GlobalGate::{Owner, Shard}`, `GlobalGate::ceiling`, `Sequencer::grant_to`), `rust/crates/shard/src/multi/home.rs` (`Home::begin_global`, `PendingGlobal::{commit, drop}`, `HomeState::armed`, `ShardPort::grant` for `Home`, `Home::append_group`, `Home::release`), `rust/crates/shard/src/owner/writer.rs` (`may_gate`, `ShardWriter::apply_global`, `ShardWriter::decide_granted`), `rust/crates/tx/src/log_entry.rs` (`gates_shard_grants`).
 - obligation: (a) while any home version that holds, or may hold, a global record of the visible class (`gates_shard_grants`) is uncommitted and unreleased, no grant to a shard other than home takes a version above it; (b) a grant to home never waits on one (home speculates past its own global records); (c) every committed global record of the visible class is shipped with the next grant to every shard whose `globals_through` is below it, and the shard applies it before deciding any version above it; (d) a global record is dropped from home's list only once every placed shard has applied it; (e) a home version armed and then left unwritten is released (the gate opens) whether its decision answered, failed or its attempt failed before submission; (f) at N = 1 no grant passes through `Home`, and `Writer::grant` uses `GlobalGate::Owner`, so no grant ever waits.
 - maps-to: SHARD-v1 V6, §4 ("Writes never stall on another shard") and §10 ("One participant ⇒ one record").
@@ -1330,7 +1333,8 @@ The earlier move is preserved at [RTDB revision 036559588a](https://github.com/b
 
 ## SHARD-v1 V1 at home's append: arrival order across streams, version order along each
 
-- status: written 2103f70375
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written 2103f70375
 - supersedes: obligation (c) and the "append a group unsorted" and "skip the high-water check" mutation controls of "SHARD-v1 V9: stage-1 epoch fencing at home's append", which stated the version-order rule this replaces.
 - files: `rust/crates/shard/src/multi/home.rs` (`Home::admit_batch`, `Home::append_group`, `HomeState::{streams, begun, deferred, settle_home, requeue_deferred}`, `Home::release`, `coordinates`), `rust/crates/log/src/frame_header.rs` (`FrameCoordinates::{offset, version, require_aligned}`, `FrameHeader::{encode, decode}`, `signed`), `rust/crates/tx/src/replay.rs` (`StreamIndex`, `StreamIndexes`), and the TLA+ module `rtdb/verification/future/ShardedOrder.tla`.
 - obligation: (a) home appends a frame iff its `(shard, epoch)` and home epoch are current under the placement map as the frames before it in the log leave it (V9) and its version is above the last version appended for its own stream; arrival order across streams is free, so no frame is refused for another stream's version and a single-shard transaction never aborts (§3); (b) every stream's versions strictly increase through the log (V1), including home's own stream, whose writer's batch above a begun and unappended global record waits until that record is appended or released; (c) within one group the frames are appended in version order, so a fencing `Place` lands after every frame of the epoch it fences that the group holds, and a frame of the fenced epoch queued after the fence in the same group is refused; (d) the header's offset is `version - lsn` as a signed value: a nonnegative offset encodes exactly as before (N = 1 bytes unchanged), a negative one sets the sign flag over its nonzero magnitude, and every header has one encoding; (e) a `StreamIndex` maps a stream's versions and log positions both ways and refuses a frame not above its stream's last in both coordinates; (f) at N = 1 nothing here runs: the writer uses home coordinates and `require_aligned` refuses a negative offset.
@@ -1339,7 +1343,8 @@ The earlier move is preserved at [RTDB revision 036559588a](https://github.com/b
 
 ## SHARD-v1 V8: a split's handoff gives the receiver the giver's state for the moved places
 
-- status: written 992a2e84e4
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written 992a2e84e4
 - files: `rust/crates/shard/src/multi/topology.rs` (`split`, `adopt`, `give_back`, `take_back`, `retire`, `merge_into_home`, `global_records`, `reference`, `owns`), `rust/crates/shard/src/multi/topology/park.rs` (`merge_for_park`), `rust/crates/log/src/frame_header.rs` (`FrameCoordinates::require_aligned`), `rust/crates/fold-persisted/src/head.rs` (`HeadState::readmitted`), `rust/crates/shard/src/multi/writer/adoption.rs` (`ShardWriter::{apply_tail, append_adopted, adopted}`), `rust/crates/shard/src/owner/writer.rs` (`ShardWriter::{catch_up, route, apply_global}`), `rust/crates/shard/src/multi/home.rs` (`Home::{place, complete_through, fence}`), `rust/crates/tx/src/log_entry.rs` (`masking`, `commits_beyond_erasure`, `gates_shard_grants` for `Adopted`), `rust/crates/tx/src/replay.rs` (`Committed::apply`, the `Adopted` arm), and the TLA+ module `rtdb/verification/future/ShardedOrder.tla`.
 - obligation: for a `Place{R -> (B, epoch)}` at version `v` that moves places `R` from giver `H` to receiver `B`: (a) `H` decides no transaction anchored in `R` at a version above `v` (it applies the `Place` before deciding above `v`, V6, and answers `rtdb.shard/moved`), so every such version is a hole; (b) `B` appends `Adopted{place = v}` only once `H` is complete through `v` (V5: no version at or below `v` granted to `H` is unwritten and unreleased; a fence's `Place` voids the old epoch's); (c) `B`'s state after `adopt` equals `H`'s state at its root plus `H`'s frames in `(frontier, v]` and home's global records in the same range, applied in version order, so restricted to `R` it equals `H`'s state at `v` (V8); (d) `Adopted` is idempotent: a second `adopt` for the same `v` appends nothing; (e) the `Adopted` reference `[first, last]` contains the `Place` and every frame of `H` with version in `(frontier, v]`, which home's arrival-order log may hold after the `Place`; (f) `Adopted` is unmasking, commits beyond an erasure and gates no grant; (g) at N = 1 no `Place` or `Adopted` is written, and every other reserved kind stays refused; (h) a merge `Place{R_B -> H}` at `v` hands over the same way: `H` adopts `B`'s tail only if every tail transaction lies above `H`'s head (otherwise nothing is applied and `B` flushes first), re-admits `B`'s live files at the `Adopted`'s version, and `B` ends owning no place and leaves the root of roots, so after a park the placement map owns no range outside home and home's last frame has a nonnegative offset `d` that the wake reads.
 - maps-to: SHARD-v1 V5, V6, V8, §8 (merging B into H, park, wake), §9 (split, steps 2-5) and CONVERGENCE R2.1 ("Split under crashes").
@@ -1359,7 +1364,8 @@ The earlier move is preserved at [RTDB revision 036559588a](https://github.com/b
 
 ## SHARD-v1 §8: the stage-1 trim keeps every shard's replay and bounds home's log above it by 2U
 
-- status: written ab089de9d6 (proved in `RTDB.Multi.StageOneTrim`, bound in `shells/stage-one-trim.json`; (d) is proved for a ledger trimmed after its flush round, see the question)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written ab089de9d6 (proved in `RTDB.Multi.StageOneTrim`, bound in `shells/stage-one-trim.json`; (d) is proved for a ledger trimmed after its flush round, see the question)
 - question: nothing calls `TrimGate::trim` (or trims home's shared log below `trim_point`) on home's stage-1 gate; only the stage-2 own-log gates are trimmed (`Sharded::trim_own`). Untrimmed, (d) fails at the instant an idle shard with an old root appends: its replay start, and so the trim point, drops to that root, and the ledger (and the log) above it then holds every frame since, until the laggard's flush. Proved under the premise that the log is trimmed below the trim point after each flush round, as `the_log_above_the_trim_point_stays_within_two_u_and_one_frame` does. Should the runtime trim home's log (and the ledger) after `enforce_trim`?
 - ruling (coordinator 2026-12-08): defect. The runtime must trim home's shared log below `trim_point` after each flush round; routed to SHARD. The proof of (d) under the "trimmed each round" premise stands.
 - sub-status: `stage1-trim-runtime: written b5cb0ef623` (source c9fb64f44a, with d0b79387e0 and 6d8fe3b63b: `Sharded::trim_home_log` trims home's shared log below the trim point after each flush round and commits the ledger's trim point only after the drop; `RTDB.Multi.TrimBound`'s second part takes the trim as that begin/commit, and the premise of (d) above, "trimmed after each flush round", is the `shells/home-trim.json` rule `home's shared log is trimmed below the stage-1 trim point after each flush round`).
@@ -1380,7 +1386,8 @@ The earlier move is preserved at [RTDB revision 036559588a](https://github.com/b
 
 ## SHARD-v1 V5: completeness of a shard through a version
 
-- status: written a4d2f2a43c (proved in `RTDB.Multi.Completeness`, bound in `shells/shard-completeness.json`; the slot and stage-2 lost-append conjuncts only make completeness answer false more often and are not modelled; the model takes the sequencer's `last` as never moving back at home, which holds since home's `Sequencer` is only advanced by `took`)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written a4d2f2a43c (proved in `RTDB.Multi.Completeness`, bound in `shells/shard-completeness.json`; the slot and stage-2 lost-append conjuncts only make completeness answer false more often and are not modelled; the model takes the sequencer's `last` as never moving back at home, which holds since home's `Sequencer` is only advanced by `took`)
 - files: `rust/crates/shard/src/multi/home.rs` (`Home::completeness`, `Home::complete_through`, `Home::fence`, the `outstanding` and `streams` maps in `take`, `release` and `append_group`), `rust/crates/writer/src/multi/sequencer.rs` (`Sequencer::{last, took}`), `rust/crates/shard/src/owner/reads/fresh.rs` (`ShardReader::{complete, await_complete}`), and the TLA+ module `rtdb/verification/future/ShardedOrder.tla`.
 - obligation: if `completeness(s, v)` answers true at some instant, then no frame of shard `s` with version at or below `v` is appended to home's log after that instant: either (a) `s`'s stream already holds a frame at or above `v`, and home appends a stream's frame only above its last (V1), or (b) `v` is at or below the sequencer's highest taken version, so every later grant lies above `v`, and every version at or below `v` granted to `s` is appended, released, or older than an epoch fence of `s` (V9), which home refuses from then on. `ShardReader::complete` answering true from the writer's own head (`applied >= v`) implies (a). At N = 1 nothing calls it.
 - maps-to: SHARD-v1 V5, V9, §4, CONVERGENCE R2.2 O-B1.
@@ -1388,7 +1395,8 @@ The earlier move is preserved at [RTDB revision 036559588a](https://github.com/b
 
 ## SHARD-v1 §4: the fresh-read rule on one shard and across shards
 
-- status: written a69142cf52 (proved in `RTDB.Multi.FreshRead` over request/grant/settle/acknowledge instants, bound in `shells/fresh-read.json`; (c)'s "R equals the serial fold through `v_r` restricted to the touched places" is proved as its V5 half, every touched shard complete through `v_r` and no frame at or below it landing later, with the fold equality resting on each writer applying its stream in version order; the "count the requests before the round" control is a shell mutant only: the read also waits for the writer's head through the round's, so in the model that mutant breaks no stated obligation)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written a69142cf52 (proved in `RTDB.Multi.FreshRead` over request/grant/settle/acknowledge instants, bound in `shells/fresh-read.json`; (c)'s "R equals the serial fold through `v_r` restricted to the touched places" is proved as its V5 half, every touched shard complete through `v_r` and no frame at or below it landing later, with the fold equality resting on each writer applying its stream in version order; the "count the requests before the round" control is a shell mutant only: the read also waits for the writer's head through the round's, so in the model that mutant breaks no stated obligation)
 - accepted (coordinator ruling 2026-12-08): (c)'s serial-fold equality is out of scope; the V5 half proved suffices.
 - files: `rust/crates/shard/src/owner/reads/fresh.rs` (`ShardProgress::{request, settled, applied_through}`, `GrantRequested`, `ShardReader::fresh`, `fresh_across`), `rust/crates/shard/src/owner/writer.rs` (`ShardWriter::{attempt, settle_live, reader}`: the request guard is taken before `port.grant` and dropped after `acknowledge`), `rust/crates/shard/src/multi/writer/adoption.rs` (`append_adopted`), `rust/crates/shard/src/multi/home.rs` (`Home::stream_round`).
 - obligation: strict serializability of fresh reads at N > 1. (a) If a transaction T was acknowledged at version `w` before a fresh read R on shard `s` began, R's answer includes every frame of `s` with version below `w`: each was granted before T's grant (versions are taken in order), so its grant request was issued before R began (V2), and R waits for every request issued before its round to settle, after which the writer's head covers each committed frame (O-M1). (b) A grant on the wire when R begins (requested, granted at home, not yet seen by the shard) is waited for (O-B1). (c) Across shards, `v_r` is the maximum of the touched shards' heads after (a); R reads each shard at `v_r` only once it is complete through `v_r` (V5), and every frame at or below `v_r` is then applied by its writer, so R equals the serial fold of the history through `v_r` restricted to the touched places (E-FD1). (d) Only a writer whose `(shard, epoch)` and home epoch are current at the round answers (V9). (e) At N = 1 a read touches one shard, `fresh_across` is `fresh`, and with no request in flight nothing waits.
@@ -1408,7 +1416,8 @@ Mutation controls: Broadcast to live keepers, drop the issuing owner during fail
 
 ## SHARD-v1 §9 step 2, V8: a replay follows an `Adopted` reference, restricted to the moved places
 
-- status: written 2640d89026 (proved in `RTDB.Multi.AdoptedReplay`, bound in `shells/adopted-replay.json`; the replay-equals-writer law takes the replay opened from the root the writer adopted over (`shard_root_head` puts the cut at that frontier); home's global records, `CensusIndex`'s per-row filter and cross-shard shares at their slot's version are shell-bound, not modelled)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written 2640d89026 (proved in `RTDB.Multi.AdoptedReplay`, bound in `shells/adopted-replay.json`; the replay-equals-writer law takes the replay opened from the root the writer adopted over (`shard_root_head` puts the cut at that frontier); home's global records, `CensusIndex`'s per-row filter and cross-shard shares at their slot's version are shell-bound, not modelled)
 - files: `rust/crates/tx/src/replay.rs` (`Committed::{open, open_shard, make_resident, fold_adopted, read_stream, rooted_through}`, the `Adopted` arm of `Committed::apply`), `rust/crates/tx/src/transact.rs` (`ResolvedTransact::retaining_places`, `row_place`), `rust/crates/shard/src/multi/writer/adoption.rs` (`ShardWriter::apply_tail`), `rust/crates/fold-persisted/src/head.rs` (`HeadState::shard_root_head`), and the TLA+ module `rtdb/verification/future/ShardedOrder.tla`.
 - obligation: (a) for an `Adopted{place = v, from = g, tail = Reference{first, last}}` of the scope's own stream at version `a > v`, the replay applies exactly g's `Tx` frames at log positions in `[first, last]` whose versions lie in `(max(frontier, applied), v]`, in version order, each restricted by `retaining_places` to the places the scope owns once the `Place` at `v` folded; the writer's `apply_tail` applies the same frames with the same restriction (moved places and those the receiver already owned), so replay and writer states are equal (V8); (b) `retaining_places` keeps a row effect iff its row's place (iid prefix for a placed table, `Home` otherwise, the class from the head or the transaction's own `Place` effect) is owned, keeps definitions and placement classes, and keeps Store and erase-scope effects iff `Home` is owned; with every place owned it is the identity; (c) a merge's `Adopted` naming the giver's root re-admits exactly the giver's live files of the root the root of roots lists under that digest, at `a`, and drops the giver's entry; (d) a `FoldScope::Shard` replay opened from a shard root folds no frame at or below the root's frontier, and the epoch check skips only frames the opened root covers; (e) at N = 1 no frame is a shard frame and no root lists shards, so `open` does not read multiplexed and every path above is unreachable.
 - maps-to: SHARD-v1 V8, §8 (merge steps 2 and 3, root of roots), §9 step 2 and 5.
@@ -1416,7 +1425,8 @@ Mutation controls: Broadcast to live keepers, drop the issuing owner during fail
 
 ## SHARD-v1 §8: a Restored takes every shard's global replica back to the cap
 
-- status: written 4f668fa6e6 (proved in `RTDB.Multi.ReplicaRestore`, bound in `shells/replica-restore.json`; histories taken below their limit, so neither eviction is modelled)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written 4f668fa6e6 (proved in `RTDB.Multi.ReplicaRestore`, bound in `shells/replica-restore.json`; histories taken below their limit, so neither eviction is modelled)
 - retired: the custody clauses of (b) and the control "restore custody by the shard's head", retired with f2baec448d (X13 custody exit), which removed custody groups from fold metadata; only definitions and the lineage's restore mark (`RTDB.Multi.ShardRestore`) make up the replica.
 - premise: definition histories are taken below their limit, so a full history's eviction (home evicts above its image's floor, a shard at `MIN`) is not modelled.
 - files: `rust/crates/fold-persisted/src/meta/fold_meta.rs` (`FoldMeta::{apply_global, apply_effect}`), `rust/crates/fold-persisted/src/history/restore.rs` (`FoldMeta::{restored, restored_global_replica}`, `definitions_set_by`, `custody_restored_at`), `rust/crates/fold-persisted/src/head.rs` (`HeadState::restored_shard`), `rust/crates/tx/src/transact/state.rs` and `rust/crates/writer/src/speculation.rs` (`fold_global`), `rust/crates/shard/src/owner/writer.rs` (`ShardWriter::apply_global`), `rust/crates/shard/src/multi/writer/adoption.rs` (`ShardWriter::apply_restored`), `rust/crates/tx/src/replay.rs` (`Committed::fold_global`).
@@ -1426,7 +1436,8 @@ Mutation controls: Broadcast to live keepers, drop the issuing owner during fail
 
 ## SHARD-v1 §8: each shard flushes into its own catalog, and home publishes the root of roots on its own stream
 
-- status: written 5863a79379 (proved in `RTDB.Multi.ShardCatalogs`, bound in `shells/shard-catalogs.json`; the catalog-id hash is taken collision-free; (c)'s image equality with a replay's catalog is shell-bound, both folding the `Publish` records at the group's versions, and its chain is `RTDB.Multi.RootChain`'s)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written 5863a79379 (proved in `RTDB.Multi.ShardCatalogs`, bound in `shells/shard-catalogs.json`; the catalog-id hash is taken collision-free; (c)'s image equality with a replay's catalog is shell-bound, both folding the `Publish` records at the group's versions, and its chain is `RTDB.Multi.RootChain`'s)
 - files: `rust/crates/shard/src/catalog_flush.rs` (`CatalogFlush::{flush_shard, flush_home, publish_roots}`), `rust/crates/shard/src/multi/home.rs` (`Home::append_exclusive`, the `idle` notification in `Home::lead`), `rust/crates/shard/src/owner/writer.rs` (`ShardWriter::{note_frame, last_frame}`), `rust/crates/tx/src/replay.rs` (`Committed::make_resident`, the root-of-roots read for a multiplexed `RootPublish`).
 - obligation: (a) a shard root returned for shard `s` names a top page under `shard_catalog_id(database, s)` at `through`, the log position of `s`'s last frame it covers, and records `s`'s places and `frontier`, the newest version `s` applied, so `s`'s replay from it (`open_shard`) folds exactly `s`'s frames above `frontier`; (b) `append_exclusive` appends its `count` records at consecutive log positions with no other stream's frame between them, at fresh versions of home's stream above every version home appended for it, and nothing else appends meanwhile; a failed build appends nothing and releases its versions; (c) home's `RootPublish` names the `Beacon` right before it (`through = lsn − 1`, `frontier` its version), and the image its digest names equals the catalog a replay of home's multiplexed log holds there, with the shard roots read from the published top page: home's writer folds its `Publish` records at the same versions as the replay; (d) the root-of-roots read changes only the catalog's shard-root list, which no record of home's stream folds; (e) at N = 1 nothing here runs.
 - maps-to: SHARD-v1 §8 ("Flush", "Root of roots", "Trim, stage 1"), §11 F6 and F7.
@@ -1461,7 +1472,8 @@ Mutation controls: Broadcast to live keepers, drop the issuing owner during fail
 
 ## SHARD-v1 §3/§8/§9: the stage-1 runtime routes each write to its shard's writer, and splits, merges and parks through roots
 
-- status: written cc6ad99410 (proved in `RTDB.Multi.ShardRuntime`, bound in `shells/shard-runtime.json`; (b)-(d)'s state equalities compose `RTDB.Multi.{SplitHandoff, AdoptedReplay, ShardCatalogs, ParkHandBack, HomeResume}`; the receiver's base taken before the `Place` is a shell rule, not modelled)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written cc6ad99410 (proved in `RTDB.Multi.ShardRuntime`, bound in `shells/shard-runtime.json`; (b)-(d)'s state equalities compose `RTDB.Multi.{SplitHandoff, AdoptedReplay, ShardCatalogs, ParkHandBack, HomeResume}`; the receiver's base taken before the `Place` is a shell rule, not modelled)
 - files: `rust/crates/shard/src/multi/sharded.rs` (`Sharded::{transact, split, merge, merge_for_park, fail_over, flush_all, enforce_trim}`, `ShardedCore::{start_shards, merge_shards_for_park}`), `rust/crates/shard/src/owner/runtime.rs` (`MultiDatabase::shard_runtime`, resuming streams), `rust/crates/writer/src/multi/writer.rs` (`run`, the N > 1 routing).
 - obligation: (a) a transaction is applied only by the writer the placement map names for its anchor place at the version it is granted, home's for `HOME` and every home-only operation; a `Moved` answer is retried at most `REROUTES` times and is never applied twice; (b) a split's receiver starts from the giver's root at `frontier`, applies exactly the giver's frames in `(frontier, Place]` restricted to the moved places, and its state for the moved places equals the giver's at the `Place` (V8); the root of roots published after it lists the receiver's root and the giver's root naming only the places it kept; (c) after `start_shards` on a log whose home root lists shard roots, each listed shard's writer state equals the state it had at its last frame before the restart, and home resumes every stream above the last version replay found on it; (d) after `merge_for_park` no shard other than home owns a place or is listed, and today's writer reinstalled over the merged head appends above every version of every stream; (e) at N = 1 `run` takes today's path for every command and `start_shards` is never called.
 - maps-to: SHARD-v1 §3 (routing), §8 ("Flush", "Park", "Root of roots"), §9 (split, failover), V8, V9.
@@ -1469,7 +1481,8 @@ Mutation controls: Broadcast to live keepers, drop the issuing owner during fail
 
 ## SHARD-v1 V5: a refused batch's versions are holes at once, and a lost submission's at the shard's next frame
 
-- status: written 623c6c965f (proved in `RTDB.Multi.RefusedHoles` over `RTDB.Multi.Completeness`'s home rather than the `ShardedOrder.tla` extension the task names, since that parked study models no outstanding sets, as for the idle-cover task; bound in `shells/refused-holes.json`; (d)'s "the writer folded a prefix of home's stream, which rises and holds no version 0" is a premise)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written 623c6c965f (proved in `RTDB.Multi.RefusedHoles` over `RTDB.Multi.Completeness`'s home rather than the `ShardedOrder.tla` extension the task names, since that parked study models no outstanding sets, as for the idle-cover task; bound in `shells/refused-holes.json`; (d)'s "the writer folded a prefix of home's stream, which rises and holds no version 0" is a premise)
 - restated (RT-A, 67f2e3c84e and 9d2d9492d5): the mutation control "clear outstanding versions above the appended frame (a timed write's terminal is then refused)" now reads "(the shard's next granted frame is then refused stale)"; the TLA `Refuse` action names a refused batch, not the deleted terminal record. Applied to the task text by RT-B 2026-12-08.
 - files: `rust/crates/shard/src/multi/home.rs` (`HomeState::passed`, `Home::append_group` refusal and append paths, `Home::append_exclusive`), `rust/crates/shard/src/owner/writer.rs` (`ShardWriter::{transact_batch, attempt, catch_up, close_holes}`, the `uncertain` flag).
 - obligation: (a) a batch home refuses (`Stale`, or `Overloaded` through the trim gate) removes every version it names from the shard's outstanding set in the same step, so completeness through those versions holds once nothing lower is outstanding; (b) when a frame of stream `s` at version `w` is appended, no version `≤ w` of `s` stays outstanding, and every lower version left unwritten is never appended later (V1: a stream's frames land only above its last); (c) a submission whose outcome its shard did not learn keeps its versions outstanding until (b) or a fence, never released by the shard alone; (d) a shard that learned no outcome folds what home appended of its stream before it decides another batch, so its next frame's decision sees the lost batch iff it landed (V3); (e) at N = 1 nothing here runs. Model it in `verification/future/ShardedOrder.tla` as the `Refuse`/`Lose`/`Pass` actions on the outstanding sets.
@@ -1486,7 +1499,8 @@ Mutation controls: Broadcast to live keepers, drop the issuing owner during fail
 
 ## SHARD-v1 §5/§9: a new or reseated home resumes above the log's maximum (v, t), under a later home epoch, with its global records
 
-- status: written 2d925cde4e (proved in `RTDB.Multi.HomeResume`, bound in `shells/home-resume.json`; (a)'s time clause rests on the premise that home's head time, the lease's and the opened shards' last times cover every frame's time; on the production path (`shard_runtime`) (b) rests on the seat's writer epoch exceeding every earlier seat's, since its resume names home epoch 0, and (d) holds because every opened shard replays home's stream through its head and takes that head as `globals_through`, so `resume.globals` is empty there and `Home::restore_globals` has no caller)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written 2d925cde4e (proved in `RTDB.Multi.HomeResume`, bound in `shells/home-resume.json`; (a)'s time clause rests on the premise that home's head time, the lease's and the opened shards' last times cover every frame's time; on the production path (`shard_runtime`) (b) rests on the seat's writer epoch exceeding every earlier seat's, since its resume names home epoch 0, and (d) holds because every opened shard replays home's stream through its head and takes that head as `globals_through`, so `resume.globals` is empty there and `Home::restore_globals` has no caller)
 - question: `start_shards` raises home's time only for placed shards that own a range (`ranges_of(shard)` nonempty). A shard merged back into home before the sleep owns none and is skipped, so (a)'s premise needs home's head time to cover that giver's frames' times through the merge's `Adopted` fold. Does the `Adopted` fold raise home's cut time to the adopted frames' times? If not, a resumed home can grant a time at or below the merged shard's last frame.
 - ruling: (coordinator 2026-12-08) routed for a check and fix: the `Adopted` fold raises home's cut time to the adopted frames' times.
 - sub-status: `home-resume-merged-time: written 751c6adb2d` (source 33fb694bdb: a resumed home grants above a merged shard's last time; `RTDB.Multi.HomeResume`, a copied tail's frames included)
@@ -1505,7 +1519,8 @@ Mutation controls: Broadcast to live keepers, drop the issuing owner during fail
 
 ## SHARD-v1 V6: home's own timed write that may write a global record ships at its one `Record::Tx` at `v`, and the gate holds until that frame lands or `v` is released or passed
 
-- status: written a9590ee4e0 (proved in `RTDB.Multi.TimedGlobal`, bound in `shells/timed-global.json`; an expired write is appended as `Refused(rtdb/window-expired)` with no effects rather than released; (c) is proved for records that ship and for records without a retention effect, see the questions; `Home::restore_globals` has no caller, (d) is `HomeResume::of_frames`)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written a9590ee4e0 (proved in `RTDB.Multi.TimedGlobal`, bound in `shells/timed-global.json`; an expired write is appended as `Refused(rtdb/window-expired)` with no effects rather than released; (c) is proved for records that ship and for records without a retention effect, see the questions; `Home::restore_globals` has no caller, (d) is `HomeResume::of_frames`)
 - question: a lost append of home's group settles its versions (`settle_home([*version])` in `append_group`'s `Err` arm) but never pushes the group's shipping records to `state.globals`. If the frame at `v` did land, the gate opens and every other shard is granted above `v` without receiving the record. Nothing ships it until a resumed home rebuilds `globals` from the log; `recover_lost` reads back only cross-shard endings. Should home read back its own lost frames that may gate (as `recover_lost` does for slots), or keep `v` armed until it learns the outcome?
 - ruling: (coordinator 2026-12-08) defect, routed. A possibly-landed gating home global keeps `v` armed until recovery reads back home's own lost frames.
 - sub-status: `v6-lost-append: written 5bef752b31` (source 1169e281fd)
@@ -1521,7 +1536,8 @@ Mutation controls: Broadcast to live keepers, drop the issuing owner during fail
 
 ## SHARD-v1 §3: shard writers run as their own tasks behind a routing pipeline
 
-- status: written b97f12f4c8 (proved in `RTDB.Multi.ShardLanes`, bound in `shells/shard-lanes.json`; task scheduling is modelled as a wait relation with ranks and as lane iterations, not as an async runtime; reroutes reuse `RTDB.Multi.ShardRuntime`, and (e) is `RTDB.Multi.GroupCommit`'s, unchanged)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written b97f12f4c8 (proved in `RTDB.Multi.ShardLanes`, bound in `shells/shard-lanes.json`; task scheduling is modelled as a wait relation with ranks and as lane iterations, not as an async runtime; reroutes reuse `RTDB.Multi.ShardRuntime`, and (e) is `RTDB.Multi.GroupCommit`'s, unchanged)
 - files: `rust/crates/shard/src/multi/lane.rs` (`Routes::{owner, dispatch, open, close}`, `Lane::{spawn, halt, rest}`, `drive`), `rust/crates/shard/src/multi/sharded.rs` (`Sharded::{dispatch, transact, resume, rest, enforce_trim}` and every topology operation's `rest`), `rust/crates/writer/src/multi/writer.rs` (`run`: the per-turn `resume`, the trim branch, `Command::Transact` dispatch).
 - obligation: (a) every dispatched request is answered exactly once: by its writer, by a `Moved` past `REROUTES`, or by the queue's drop when the runtime is dropped at a park; none is applied twice, and a rerouted request is applied only by the writer home's placement map names after the rerouting writer caught up; (b) a lane stops only between two batches, so a topology operation, a flush or a park sees no batch in flight and every writer's state at an acknowledged head; (c) requests a lane did not take stay in its queue across a rest and are taken by the next lane over it, or routed to the new owner when the shard was merged; (d) no task waits on another task's progress: a grant waits on home only, the router never waits on a lane, and a rest waits only for batches in flight, so the runtime is deadlock-free; (e) per-stream order (V1) and home's epoch checks (V9) are those of `Home::append_group`, unchanged by concurrent submitters; (f) at N = 1 no lane, router or trim branch exists.
 - maps-to: SHARD-v1 §3 (routing, one serial writer per shard), requirement 4 (N shards write N batches at once), V1, V9.
@@ -1556,7 +1572,8 @@ Mutation controls: Broadcast to live keepers, drop the issuing owner during fail
 - mutation-controls: route a table-named read to home alone when one table is placed by a column; read a part at its own head above `v_r`; skip `require_erasures_masked` on parts other than home's; drop the `born` window (a receiver re-emits its adopted tail); dedupe rows within one part (a batch writing an iid twice loses a row).
 ## SHARD-v1 §8: home's RootPublish carries the frame chain at its beacon
 
-- status: written 618b56e6ed (proved in `RTDB.Multi.RootChain`, bound in `shells/root-chain.json`; the control "keep the anchor at the first root" is modelled as an anchor whose chain moves but whose position does not, which relinks the first root's frames; an anchor frozen whole at the seed gives the same chain by composition and is kept as an ablation)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written 618b56e6ed (proved in `RTDB.Multi.RootChain`, bound in `shells/root-chain.json`; the control "keep the anchor at the first root" is modelled as an anchor whose chain moves but whose position does not, which relinks the first root's frames; an anchor frozen whole at the seed gives the same chain by composition and is kept as an ablation)
 - files: `rust/crates/shard/src/multi/home.rs` (`Home::{append_exclusive, append_rooted}`), `rust/crates/shard/src/owner/home/log.rs` (`HomeLog::chain`, `SegmentHomeLog::chain`), `rust/crates/shard/src/catalog_flush.rs` (`CatalogFlush::flush_home`, `chain`), `rust/crates/writer/src/multi/flush.rs` (`FlushRead::chain_from`).
 - obligation: the `RootPublish` home appends at log position `p` with `through = p − 1` carries `chain = fold(chain_link, c0, evidence(f) for f at from..=p−1)`, where `(c0, from)` is the newest root's `(chain, through + 1)` or `(chain_seed(database), log_floor)` at an untrimmed or forked log, exactly the value `FlushRead::chain_at` gives for a root covering `p − 1`; no frame lands between the group's records and the `RootPublish` (the exclusive hold spans both appends); after the flush the anchor moves to `(chain, p)`. A failed chain read leaves the `RootPublish` unappended and its version a hole.
 - maps-to: SHARD-v1 §8 ("Root of roots"), §11 F6/F7; today's flush chain (IDEAL root chain).
@@ -1564,7 +1581,8 @@ Mutation controls: Broadcast to live keepers, drop the issuing owner during fail
 
 ## SHARD-v1 §8: each shard's flush masks its files under the erase ledgers and home logs the chain's punctures
 
-- status: written 1cca6f5256 (proved in `RTDB.Multi.ShardFlushErasure`, bound in `shells/shard-flush-erasure.json` with eleven mutants; (d) is shell-bound; that the erasures handed after `refresh_ledgers_now` cover every entry written before the flush, and `last_masking`'s fold of `Punctured`, are premises)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written 1cca6f5256 (proved in `RTDB.Multi.ShardFlushErasure`, bound in `shells/shard-flush-erasure.json` with eleven mutants; (d) is shell-bound; that the erasures handed after `refresh_ledgers_now` cover every entry written before the flush, and `last_masking`'s fold of `Punctured`, are premises)
 - files: `rust/crates/shard/src/catalog_flush.rs` (`CatalogFlush::{write, erasures, take_unrooted}`), `rust/crates/shard/src/multi/sharded.rs` (`MultiDatabase::{shard_flush, shards_rooted, shard_punctures}`, `Sharded::{erasures, take_unrooted, append_home_control}`, `start_shards`), `rust/crates/writer/src/multi/erasure.rs` (`refresh_ledgers_reading` handing the reading to the shards), `rust/crates/shard/src/owner/writer.rs` (`ShardWriter::{append_control, close_holes}`).
 - obligation: (a) every file a shard flush writes holds no version the lineage erasures last handed to the flush erase (`FrozenLive::masking_erased`), as today's `cut_upload` does; (b) the earliest mark of any files written and not yet rooted is merged into the database's unrooted mark before `cover_unrooted` runs after home's root of roots, so every erase newer than what a rooted file was masked under is run for that root; (c) each puncture `unlogged_punctures` names is appended as `Punctured` on home's stream before `record_logged_puncture` records it, so `last_masking` on home's log passes it; (d) at N = 1 none of this runs and today's flush is unchanged.
 - maps-to: SHARD-v1 §8 ("Flush"), the captured-erasure shell (per shard), today's `cut_upload`/`publish_root_once` erasure rules.
@@ -1572,7 +1590,8 @@ Mutation controls: Broadcast to live keepers, drop the issuing owner during fail
 
 ## SHARD-v1 §3: every write kind runs on its shard writer at N > 1
 
-- status: written 382127b346 (proved in `RTDB.Multi.WriteKinds`, bound in `shells/write-kinds.json`; (e), the serving grant, the no-terminal ask and the cross-shard write's running alone at `v − 1` are shell-bound; see the two questions)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written 382127b346 (proved in `RTDB.Multi.WriteKinds`, bound in `shells/write-kinds.json`; (e), the serving grant, the no-terminal ask and the cross-shard write's running alone at `v − 1` are shell-bound; see the two questions)
 - question: (RT-A 2026-12-08) (b) says a timed write decides as (a) at grant time `t < before`, but its deadline is judged at the decision's time `window_now.max(t)` (`decide_write`'s `now.max(cut.system_time)`, `decide_ops`'s `time >= before`), with `window_now` the admission floor raised to `witnessed_lo` (or `witnessed_lo` itself under a `not_before`). Home grants `t` at or above the floor, so the deadline is judged at `max(witnessed_lo, t)`: a write granted at `t < before` whose grant's `witnessed_lo` is already at or past `before` is refused `rtdb/window-expired`. That is the conservative reading (the keepers witnessed a time past the deadline), and it is what is proved (`a_write_at_or_past_its_deadline_is_refused`, `a_write_before_its_deadline_decides` under `max(witnessed_lo, t) < before`). Is the witness meant to bound the deadline, as it does here, or is `t` alone the ordering time? Not weakened.
 - question: (RT-A 2026-12-08) A request doing anything but row work (`home_only`) whose anchor is a place another shard `s` owns (a client may name the anchor, `cell/src/database_handle/transaction.rs`) is routed to home by `Routes::owner`, refused `Moved` naming `s` by home's `ShardWriter::route` (and by `admit_cross`, its rows lying at `s`), and routed back to home on every reroute, until `REROUTES` answers it `SHARD_MOVED` (Busy, retryable): it is admitted nowhere and never refused definitely (`a_home_only_write_anchored_off_home_is_admitted_nowhere`). Should home refuse it definitely (`SHARD_CROSS_SHARD`, as `admit_cross` words a home-only write across shards), or should the anchor of a home-only write be home? Not weakened: (c) is proved as the obligation states it.
 - answered: (RT-C 2026-12-08) fixed in source by 69d4bd95b5: home refuses it with the definite `SHARD_HOME_ONLY_ANCHOR_ELSEWHERE` before any `Moved`. `a_home_only_write_anchored_off_home_is_admitted_nowhere` is replaced by `a_home_only_write_anchored_off_home_is_refused_definitely_at_home` and `a_home_only_write_anchored_off_home_is_refused_before_any_moved` in `RTDB.Multi.WriteKinds`, the reroute loop kept as the ablation `Controls.admitAtReroute` (see "SHARD-v1 follow-ups after 69d4bd95b5").
@@ -1589,7 +1608,8 @@ Mutation controls: Broadcast to live keepers, drop the issuing owner during fail
 
 ## SHARD-v1 V9: a shard reader reads under the epoch its writer holds now
 
-- status: written 031a556768 (proved in `RTDB.Multi.ReaderEpoch`, bound in `shells/reader-epoch.json`; `settle_owed` is gone, the one fence site is `reopen_lost`)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written 031a556768 (proved in `RTDB.Multi.ReaderEpoch`, bound in `shells/reader-epoch.json`; `settle_owed` is gone, the one fence site is `reopen_lost`)
 - restated (RT-C, 67f2e3c84e and 9d2d9492d5): `ShardWriter::settle_owed` no longer exists (no write owes a terminal); the files read `ShardWriter::{hold_epoch, reader}` and its one fence site `ShardWriter::reopen_lost` (`self.hold_epoch(reopened.epoch)`). The obligation is unchanged.
 - files: `rust/crates/shard/src/owner/reads/fresh.rs` (`ShardProgress::{epoch, hold_epoch}`, `ShardReader::{fresh, epoch}`), `rust/crates/shard/src/owner/writer.rs` (`ShardWriter::{hold_epoch, settle_owed, reader}`).
 - obligation: every `stream_round` a `ShardReader` sends names the epoch its writer holds at that moment; the writer publishes a fence's epoch to its progress in the same step it takes it, so no reader cloned before a self-recovery fence names the fenced epoch afterwards, and a round under a fenced epoch is refused `Stale` by home, so no fresh read is answered under it.
@@ -1598,7 +1618,8 @@ Mutation controls: Broadcast to live keepers, drop the issuing owner during fail
 
 ## SHARD-v1 §3/§5: a shard writer resolves every submission whose outcome it lost
 
-- status: written 6be5ca0ceb (proved in `RTDB.Multi.LostResolution`, bound in `shells/lost-resolution.json` with eleven mutants, for a shard other than home; home's own writer in f0f07eadb9, home-reopen-marker)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written 6be5ca0ceb (proved in `RTDB.Multi.LostResolution`, bound in `shells/lost-resolution.json` with eleven mutants, for a shard other than home; home's own writer in f0f07eadb9, home-reopen-marker)
 - ruling: (coordinator 2026-12-08) home's reopen appends a marker before reading stream_end and releases unlanded versions; routed to SHARD.
 - home-reopen-marker: written f0f07eadb9 (`RTDB.Multi.LostResolution`: `home_s_end_read_after_its_marker_is_final`, `no_granted_home_version_is_outstanding_after_the_marker`; home branch and `home_s_reopen_*` bound in `shells/lost-resolution.json` with seven mutants)
 - restated (RT-A, 67f2e3c84e and 9d2d9492d5): clause (c) is retired (a timed write is one record: a landed one is answered by its receipt like any other, one that did not land by the submission's error), and so is the mutation control "settle a lost original by a stale witness"; the maps-to "a timed transaction's Settle or Refuse" no longer applies. Applied to the task text by RT-B 2026-12-08.
@@ -1609,7 +1630,8 @@ Mutation controls: Broadcast to live keepers, drop the issuing owner during fail
 
 ## SHARD-v1 §5/§8: shard timed writes are admitted as today and home's writer is under the trim gate
 
-- status: written 3c29485c60 ((a), the admission half of (d), and (e) of home's writer, in `RTDB.Multi.TrimAdmission` and `shells/trim-admission.json` with seven mutants; see the question on (d)'s bound)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written 3c29485c60 ((a), the admission half of (d), and (e) of home's writer, in `RTDB.Multi.TrimAdmission` and `shells/trim-admission.json` with seven mutants; see the question on (d)'s bound)
 - note: (RT-B 2026-12-08) (a) as the code has it: the witnessed lower is read once by the group's one appender (the leader holding `appending`) before it takes home's state lock, checks the group and appends it, as today's `Authority::append` reads it before its append; it is not read under the state mutex. A lower bound read earlier is still a lower bound at the append, so a batch it refuses is late; one it admits may land after the bound passed its cutoff, as today.
 - question: (RT-B 2026-12-08) (d) "the bytes above the trim point stay within 2U" holds only as an admission rule: `TrimLedger::admit` refuses a frame of a shard other than home and the laggard once `above() ≥ 2U`, but home's frames and the laggard's are admitted past it, and home's control frames (the root group through `Home::append_exclusive`, global records through `begin_record`, the `recover_lost` marker, endings appended on a participant's behalf) are appended by `Home` itself, not through the `TrimGate`, so `appended_batch` never enters their bytes (nor moves the ledger's `tail`). Is the bound meant as the admission rule proved here, or should the ledger count home's control frames and the bound be `2U` plus home's and the laggard's frames? (e) holds of home's `ShardWriter` (`submit_through` the gate), not of those control frames. Not weakened.
 - ruling: (coordinator 2026-12-08) the ledger must count every frame on home's shared log (control frames admitted, never refused, but counted). The bound is 2U plus a named per-round control allowance. Source fix routed to SHARD. The admission-rule proof (3c29485c60) stands as the shard-frame half.
@@ -1632,7 +1654,8 @@ Mutation controls: Broadcast to live keepers, drop the issuing owner during fail
 
 ## SHARD-v1 §3/§11 F1: home's bounded group commit and an adapter submission's own append
 
-- status: written 2defb44d2d (proved in `RTDB.Multi.GroupCommit`, bound in `shells/group-commit.json`; (c) is proved at group level, arrival order across groups and `append_group`'s sort by version within one, with "a stream's later batch lies above its earlier one" a premise from one submission in flight per stream)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written 2defb44d2d (proved in `RTDB.Multi.GroupCommit`, bound in `shells/group-commit.json`; (c) is proved at group level, arrival order across groups and `append_group`'s sort by version within one, with "a stream's later batch lies above its earlier one" a premise from one submission in flight per stream)
 - files: `rust/crates/shard/src/multi/home.rs` (`take_group`, `Home::lead`, `Home::append_group`), `rust/crates/shard/src/owner/writer.rs` (`ShardWriter::attempt`), `rust/crates/shard/src/owner/writer/entry.rs` (`ShardRequest::alone`), `rust/crates/tx/src/replay.rs` (`StreamIndexes::lsn`), `rust/crates/writer/src/multi/cut_evidence.rs` (`WriteView::cut_lsn`).
 - obligation: (a) every group home appends is a prefix of its queue in arrival order, nonempty, of at most 64 frames unless its one batch is larger; (b) a batch with `alone` is the only batch of its group, so the append holding an adapter submission's frame ends at it and holds nothing else; (c) since each stream has at most one submission in flight, splitting the queue into groups keeps every stream's versions strictly increasing in log order (V1); (d) on a multiplexed log `cut_lsn(v)` is the log position of the unique frame at version `v`, so the Exact seal is the seal of the append holding that frame.
 - maps-to: SHARD-v1 §3 step 4 (home appends in arrival order), §11 F1 (seals by log position), V1; today's group commit `CAPACITY` and adapter submit as its own append.
@@ -1640,7 +1663,8 @@ Mutation controls: Broadcast to live keepers, drop the issuing owner during fail
 
 ## SHARD-v1 §8: a shard's root drops inherited-erase sketches and is cut again once overtaken
 
-- status: written aa052b2889 (proved in `RTDB.Multi.RootSketches`, bound in `shells/root-sketches.json` with eight mutants; (d) is shell-bound, not modelled)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written aa052b2889 (proved in `RTDB.Multi.RootSketches`, bound in `shells/root-sketches.json` with eight mutants; (d) is shell-bound, not modelled)
 - note: (RT-B 2026-12-08) (c) as the code has it: unlike today's `publish_root`, which reads the ledgers after its root object is written and does not append an overtaken root, the shard runtime has already appended home's `RootPublish` when `cut_overtaken_roots` reads them, so an overtaken root of roots is published and then superseded by a newer one; after `DROP_ATTEMPTS` re-flushes the loop fails `rtdb/root-overtaken` without re-checking the last roots it wrote, which stay published. The obligation allows this ("followed by a newer root ... or the flush fails"); the model proves only that a root the loop returns needs no drop under a read made after it was written.
 - files: `rust/crates/shard/src/catalog_flush.rs` (`CatalogFlush::{flush_shard, flush_home, drops_sketches}`), `rust/crates/shard/src/multi/sharded.rs` (`Sharded::roots_overtaken`, `MultiDatabase::{shard_flush, shard_enforce_trim, cut_overtaken_roots}`).
 - obligation: (a) every root a shard writes names a catalog for which `sketch_drops` under the erasures read before the flush is empty; (b) home's `SketchesDropped` precedes its `Beacon` and `RootPublish` in one exclusive group, so a replay of home's log folds the same catalog the root names; (c) after the roots are written the ledgers are read again, and a root whose catalog must now drop sketches is followed by a newer root that drops them, or the flush fails `rtdb/root-overtaken` after `DROP_ATTEMPTS`; (d) no shard publication is folded after an erase of its table that lands between its plan and its fold (the writer is at rest; the catalog refuses otherwise).
@@ -1649,7 +1673,8 @@ Mutation controls: Broadcast to live keepers, drop the issuing owner during fail
 
 ## SHARD-v1 §6: the fold of the cross-shard records
 
-- status: written 47aad48286 (proved in `RTDB.Multi.CrossFold`, bound in `shells/cross-fold.json` with ten mutants; "once" rests on `RTDB.Multi.LostEnding`'s one ending and V1's no transaction at the slot's version, premises here)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written 47aad48286 (proved in `RTDB.Multi.CrossFold`, bound in `shells/cross-fold.json` with ten mutants; "once" rests on `RTDB.Multi.LostEnding`'s one ending and V1's no transaction at the slot's version, premises here)
 - note: (RT-B 2026-12-08) (c) the share a participant folds is `share_for`'s (its receipt row kept only where the participant owns the anchor), not the bare `share_transaction`; the split is the coordinator's and taken as given. (e) as the code has it: a replay decodes an `Apply`'s share only where its frame is not rooted (`if !self.rooted(frame_version)`), so an invalid share behind a root is refused at `masking`/`commits_beyond_erasure`, which read every appended frame, not at the fold.
 - files: `rust/crates/tx/src/replay.rs` (`Committed::apply`, `Committed::fold_adopted`, `cross_shard`), `rust/crates/tx/src/log_entry.rs` (`masking`, `commits_beyond_erasure`, `share_transaction`), `rust/crates/shard/src/owner/writer.rs` (`stream_record`), `rust/crates/shard/src/owner/reads/exact.rs` (`fold_exact`, `folds_at`).
 - obligation: (a) on a log that is not multiplexed every `Slot`, `Settle`, `Apply` and `Void` is refused before its witness folds, so N = 1 replays exactly as before; (b) on home's multiplexed log a `Slot`, a coordinator's `Settle` and a `Void` fold no row and no metadata; (c) an `Apply{slot, share}` folds exactly its share's resolved transaction at position `slot`, once, unless a root whose frontier reaches the `Apply`'s own frame version holds it; (d) an `Apply`'s masking class and its commit-beyond-erasure class are its share's; (e) a share that is not one resolved transaction is refused.
@@ -1658,7 +1683,8 @@ Mutation controls: Broadcast to live keepers, drop the issuing owner during fail
 
 ## SHARD-v1 V5: an idle shard's marker frame carries `last_grant` to a follower, which proves completeness from the log alone
 
-- status: written 3b15f12f46 (proved in `RTDB.Multi.IdleCover`, a Lean model rather than the `ShardedOrder.tla` extension maps-to suggests, since that parked study models no outstanding sets or markers; bound in `shells/idle-cover.json`; see the note)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written 3b15f12f46 (proved in `RTDB.Multi.IdleCover`, a Lean model rather than the `ShardedOrder.tla` extension maps-to suggests, since that parked study models no outstanding sets or markers; bound in `shells/idle-cover.json`; see the note)
 - note: (RT-B 2026-12-08) (c) as the code has it: a marker is a grant (`append_control_frame` asks `ShardPort::grant`), so a participant held by an open cross-shard slot marks only once its ending lands; the liveness bound is one `IDLE_MARK` period after the hold is released. Every frame a follower reads of the stream (the marker included) bounds its completeness, which `complete_through` takes as the max of the shard's own fold and its stream's last version, both read through the same prefix `end`.
 - restated (RT-A, 67f2e3c84e and 9d2d9492d5): in (b) "appended after any owed terminal settles" is retired (no write owes a terminal); the mutation controls "append a marker while a terminal is owed" and "skip the owed-terminal settle in `mark_idle`" are retired. Applied to the task text by RT-B 2026-12-08.
 - files: `rust/crates/shard/src/multi/home.rs` (`HomeState::content`, `Home::lags`), `rust/crates/shard/src/owner/writer.rs` (`ShardWriter::mark_idle`), `rust/crates/shard/src/multi/lane.rs` (`drive`, `IDLE_MARK`), `rust/crates/writer/src/multi.rs` (`MultiDatabase::follower_shard_heads`), `rust/crates/cell/src/database_handle/sharded_read.rs` (`FollowerPart::complete_through`, `complete_cuts`).
@@ -1679,7 +1705,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1 §6: home's slot ledger, the participant hold and the installed end
 
-- status: written f48ead2cb3 (proved in `RTDB.Multi.SlotLedger`, bound in `shells/slot-ledger.json` with 19 mutants; exactly one ending rests on `RTDB.Multi.LostEnding`, the grant wait on `RTDB.Multi.SlotHold`; see the notes and the question)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written f48ead2cb3 (proved in `RTDB.Multi.SlotLedger`, bound in `shells/slot-ledger.json` with 19 mutants; exactly one ending rests on `RTDB.Multi.LostEnding`, the grant wait on `RTDB.Multi.SlotHold`; see the notes and the question)
 - note: (RT-B 2026-12-08) (c) as the code has it: a participant of a committed slot whose share the `Settle` does not name gets a `Void` (`SlotLedger::record`), which folds nothing, as an empty share would; an `Apply` is written iff the end is committed and names the participant's share.
 - note: (RT-B 2026-12-08) (d) as the code has it: `grant_slot_for` checks the hold of the coordinator only, so a held participant may be named by a later slot, whose `Slot` lands on its stream before its earlier ending. A `Slot` folds nothing and `may_end` keeps the `Apply`s in slot order, so no transaction of the stream folds between a slot and its `Apply`, which is what (d) needs; "granted no version" holds of the participant's own grants (`grant_for`, `grant_slot_for` as coordinator).
 - question: (RT-B 2026-12-08) home's own control frames take versions of home's stream without `SlotLedger::holds(HOME)`: `begin_record` (a `Place`, the census and restore sections through `begin_global_sections` in `sharded.rs` and `fork.rs`) and `append_exclusive` (`recover_lost`'s marker, `catalog_flush`'s `RootPublish`). While home is a participant of an open slot at `v`, such a frame can land on home's stream between home's `Slot` and its `Apply`, which then folds its share at `v` below it. None is a transaction, so (d)'s fold admission holds as proved; but is a `Restored` section (a restore cap) or a `Place` landing above `v` before home's `Apply` at `v` sound for the replay (the restore or placement then applies before a share that serialises earlier)? If not, `begin_record`/`append_exclusive` should wait on `holds(HOME)` as `grant_for` does. Not weakened; not modelled.
@@ -1701,7 +1728,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1 §6: a lost or refused cross-shard ending
 
-- status: written cfad73edba (proved in `RTDB.Multi.LostEnding`, bound in `shells/lost-ending.json`; the read back's finality after the marker is a premise of the `readBack` event, from home being its log's one appender)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written cfad73edba (proved in `RTDB.Multi.LostEnding`, bound in `shells/lost-ending.json`; the read back's finality after the marker is a premise of the `readBack` event, from home being its log's one appender)
 - files: `rust/crates/shard/src/multi/xacts.rs` (`XactLedger::{refused, lost, not_landed, landed}`), `rust/crates/shard/src/multi/home.rs` (`Home::{append_group, recover_lost}`).
 - obligation: (a) each participant still gets exactly one ending of each slot when home loses an ending's append answer, whether it landed or not; (b) a lost ending is re-owed only after a later append of home's committed and the participant's stream, read back above its head before the lost append, holds no ending of that slot; (c) the participant takes no version while its ending is lost; (d) a refused ending is re-owed at a fresh version under the participant's then-current epoch, retried at once at most `IMMEDIATE_RETRIES` times in a row.
 - maps-to: SHARD-v1 §6.3 step 6, §6.6, V1, V5, V9; extends the "home's slot ledger" task above.
@@ -1709,7 +1737,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1 §6: the coordinator, its reads at v − 1 and its shares
 
-- status: written 8a68531318 ((a)-(e) proved in `RTDB.Multi.CrossCoordinator`, bound with (f) in `shells/cross-coordinator.json`; (d)'s "every exit after the grant settles the slot" holds from the decision on, not for three earlier exits, see the question)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written 8a68531318 ((a)-(e) proved in `RTDB.Multi.CrossCoordinator`, bound with (f) in `shells/cross-coordinator.json`; (d)'s "every exit after the grant settles the slot" holds from the decision on, not for three earlier exits, see the question)
 - question: (RT-B 2026-12-08) (d) says every exit of `cross_attempt` after the grant settles the slot. Three exits between `grant_slot` and `decide_cross` append no `Settle`: `self.take_granted(&granted).await?` (an `apply_global` census load or decode error, or a fold error in `stream_record`/`apply`), `self.check_grant(&grant)?` and the `grant.terminal` fault. The slot then stays open until the coordinator's fence or a home reseat voids it (`SlotLedger::installed`/`resumed`); while it is open every participant takes no version (§13 A2), and `transact_cross` re-admits only a `Stale`, so a live, unfenced coordinator after a transient `take_granted` error leaves its participants held. Proved here: from the decision on, every outcome settles (`settle`, the shell rule on `cross_attempt`'s match). Suggest: on those three exits, append a refused `Settle` before returning, as the definite-refusal branch does, or route them through the same settle path. The obligation is not weakened; the gap is a source finding.
 - note: (RT-B 2026-12-08) resolved by d5849e2bc5: the three pre-decision exits now settle the slot refused through `refuse_granted`, bound in `shells/shard-cross-settle.json`; with `shells/cross-coordinator.json` from the decision on, (d) holds on every exit after the grant. `shells/cross-coordinator.json` re-checked against d5849e2bc5 and passes.
 - coordinator ruling (2026-12-08, for the placed cross-shard move's premise): also prove (a) a one-shard write at a moved row's OLD place is serialised against the move by the §6 participant slot hold on the old place's shard (`SlotLedger::holds` in `Home::{grant_for, grant_slot_for}`), so it decides before the move's slot or after its ending folds, never resurrecting the row there; then add a follow-up under "A move of a placed row across shards is one cross-shard transaction" discharging that half of its concurrency premise.
@@ -1721,7 +1750,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1 §6: every exit after a cross-shard grant settles its slot (RT-B)
 
-- status: written 6db15e0a8b (proved in `RTDB.Multi.CrossSettle`; `shells/shard-cross-settle.json` from d5849e2bc5 plus the reporting law, see the note)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written 6db15e0a8b (proved in `RTDB.Multi.CrossSettle`; `shells/shard-cross-settle.json` from d5849e2bc5 plus the reporting law, see the note)
 - note: (RT-B 2026-12-08) (c) as the code has it: a refused `Settle` that does not land is always warned of, and leaves the writer uncertain on an unknown outcome or when home appended nothing; on a definite refusal it does not, since nothing landed and there is nothing to catch up. (a)'s "exactly one" is of `Settle`s that land: the decision's path submits a second, refused, `Settle` only after home refused the committed one definitely, and home admits no `Settle` of a decided slot (`RTDB.Multi.SlotLedger`).
 - files: `rust/crates/shard/src/owner/writer/cross.rs` (`ShardWriter::{cross_attempt, refuse_granted}`), `verification/rtdb/shells/shard-cross-settle.json`.
 - obligation: (a) after `grant_slot` returns a grant, every way out of `cross_attempt` appends exactly one `Settle` of that slot, `Refused` on every exit before a decision (`take_granted` fails, `check_grant` fails, the grant carries no terminal) and the decision's own on every exit after it, so a live coordinator never leaves a participant's `Slot` held until a fence or a reseat; (b) the refused `Settle` is never appended on the success path, so no slot is settled twice; (c) a refused `Settle` that does not land is reported (a warning, and the writer is left uncertain so its next request catches up) and never swallowed, home's installed end (O-M2) staying the backstop; (d) the returned error is the cause, not the settle's; (e) the exits that name no slot (`grant_slot` itself fails, an empty grant list) have nothing to settle. Also on record, outside this fix: `Home appended no Settle`, a failed `reopen_lost` and a failed `slot_end` return after the `Settle` was submitted, so they rest on O-M2 alone: O-M2's obligation explicitly names these three post-Settle exits ("Home appended no Settle", `reopen_lost` failing, `slot_end` failing), covered by the lost/reopen path; no local Settle is added on them, to avoid a double settle.
@@ -1730,7 +1760,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1 V7: the version lease and the beacon
 
-- status: written 3c260a2bc4 ((c) is proved as the code has it: a version at or below the old lease is complete once the stream's head reaches it, or a frame above the lease clears the floor; (b)'s resume reuses `RTDB.Multi.OwnWake`)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written 3c260a2bc4 ((c) is proved as the code has it: a version at or below the old lease is complete once the stream's head reaches it, or a frame above the lease clears the floor; (b)'s resume reuses `RTDB.Multi.OwnWake`)
 - files: `rust/crates/shard/src/multi/home/own.rs` (`Home::{check_lease, renew_lease, beacon, admit_own, landed_own, refused_own, lost_own, reopened_own}`, `next_lease`), `rust/crates/shard/src/multi/home.rs` (`Home::{open, take, begin_record, append_group, queue_due, in_home_log, below_lost_lease, grant_for, grant_slot_for}`, `ShardPort::completeness` for `Home`, `HomeResume::of_frames`), `rust/crates/shard/src/multi/own/own_log.rs` (`OwnLogPort`, `move_to_own`).
 - obligation: (a) no version above, and no time above, the newest `VersionLease` durable in home's log goes to a shard whose stream lives in its own database; (b) a home that resumes over a log holding a lease grants nothing at or below either bound again, so V1 and the monotone `t` hold across the failover; (c) after a takeover, a moved shard counts as complete through a version at or below the old lease only once its stream holds a frame above that bound (the beacon or any later frame), so a version the old home granted and the new one never saw is a hole only then (V5); (d) the frames home owes a moved participant (§6.8) land in its own log at the versions home chose, in version order with the shard's own frames, exactly once each; (e) home's log holds no frame of a moved shard above its `Stream`.
 - maps-to: SHARD-v1 V7, V5, V1, V9, §6.8, §9 "Moving a shard to stage 2"; `ShardedOrder.tla` leases.
@@ -1738,7 +1769,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1 §8 stage 2: the copied adopted tail and the merge back
 
-- status: written ceef1a21ce (the copied body's codec round trip is a premise; no `rtdb-tx` unit test pins it)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written ceef1a21ce (the copied body's codec round trip is a premise; no `rtdb-tx` unit test pins it)
 - status (copied-frame round trip, coordinator 2026-12-08): written 6d74a23f03 (`roundTrip` restated for every frame `copied_frame` accepts, `copiedAccepts`: not a non-`Beacon` record with sections; `an_accepted_frame_keeps_its_shape`; control `a_record_with_sections_loses_its_record`; the b2d94c59f3 unit test bound in `shells/copied-tail.json`)
 - status (copied-frame-refusal): written 29f633af90 (unblocked by 147d398445: `copiedFrameShape`, `a_copied_frame_never_drops_a_record`; the refusal and the extended round-trip test are bound in `shells/copied-tail.json`; `shells/own-wake.json` re-checked after the `copied` call fix)
 - files: `rust/crates/tx/src/replay.rs` (`fold_adopted`, `adopted_frame`), `rust/crates/tx/src/log_entry.rs` (`copied_frame`, `decode_copied`), `rust/crates/shard/src/multi/own/own_log.rs` (`merge_own_into_home`, `tail_across`, `copied`, `fail_over_own`, `dispose_prepared`).
@@ -1748,7 +1780,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1 V5 stage 2: the follower's merge across logs
 
-- status: written e1ff58442d (7d2884fa80 before the land rebase)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written e1ff58442d (7d2884fa80 before the land rebase)
 - files: `rust/crates/shard/src/multi/remote/stream_merge.rs` (`merge_streams`, `fences`, `StreamRead::complete_through`).
 - obligation: (a) the merged frontier is at most the version through which every stream is complete by its own frames or a fence of its epoch (V5, V9); (b) every frame at or below the frontier and above `after` is delivered exactly once, in version order; (c) a stream out of version order, or two streams at one version, is refused, never merged (V1); (d) only a `Place` that raises a shard's epoch counts as its fence.
 - maps-to: SHARD-v1 §4, V1, V5, V7 (the beacon covers the lease's void), V9.
@@ -1756,7 +1789,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1 V5/V9 stage 2: a lost own-log append is resolved definitely
 
-- status: written da7c54bd4d
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written da7c54bd4d
 - files: `rust/crates/shard/src/multi/home/own.rs` (`lost_own`, `lost_mail_own`, `resolve_lost_own`, `OwnStreams::lost_through`), `rust/crates/shard/src/multi/home.rs` (`complete_through`, `completeness`), `rust/crates/shard/src/multi/own/own_log.rs` (`OwnLogPort::recover_lost`, `reopen`, `fail_over_own`, `copied_within`, `adopt_own`).
 - obligation: (a) while an append to a shard's own log whose answer was lost is unresolved, home takes the shard as complete through none of its versions (V5); (b) it is resolved only from a read of the log after a takeover that fenced every earlier seat, or after the shard's epoch fence (V9), so a frame read back landed and a frame not read back never lands; (c) a lost frame home owed that did not land is owed again, and one that landed is forwarded exactly once; (d) a copied adopted tail past `U` is refused before the receiver applies or appends anything.
 - maps-to: SHARD-v1 §3, §8 merge step 2 (stage 2 copies at most U), §9 split step 1, V1, V5, V9.
@@ -1764,7 +1798,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1 §8/V5/V7 stage 2: the wake from own logs and the own-log trim
 
-- status: written 47a3319c04 (the V8 fold of a copied `Adopted` on the wake is bound in the shell, not modelled; the old lease's grants rest on `Home::open`, also bound by the V7 task)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written 47a3319c04 (the V8 fold of a copied `Adopted` on the wake is bound in the shell, not modelled; the old lease's grants rest on `Home::open`, also bound by the V7 task)
 - files: `rust/crates/shard/src/multi/sharded.rs` (`MultiDatabase::{start_shards, wake_own_shards}`, `Sharded::trim_own`), `rust/crates/shard/src/multi/writer/adoption.rs` (`ShardWriter::{replay_stream, fold_copied}`), `rust/crates/shard/src/multi/home/own.rs` (`Home::resumed_own`), `rust/crates/shard/src/multi/own/own_db.rs` (`LogShardDatabases::trim`), `rust/crates/shard/src/owner/flush.rs` (`TrimGate::trim`).
 - obligation: (a) a woken own-log shard's state equals its listed root folded with its stream's frames above the root's frontier, read by version across home's log through `Stream` and its own log above, with home's global records interleaved by version (V1, V6; V8 for a copied `Adopted`); (b) the wake takes each shard database over before reading it, so no append of the old seat lands after the read; (c) the new home grants no own-log shard a version or time at or below the old lease, and takes it as complete through a version at or below the old lease only once its stream holds a frame at or above that version (the replayed head or the beacon) (V5, V7); (d) an own log is trimmed only through a root that a published root of roots lists, that covers a frame of that log (frontier above `Stream`), and below whose `through` the shard's own trim gate keeps no replay start.
 - maps-to: SHARD-v1 §8 "Wake" and "Trim, stage 2", §9 stage 2, V1, V5, V6, V7, V9; `ShardedOrder.tla` leases.
@@ -1783,7 +1818,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## A placed row is deleted at its place
 
-- status: written 65221fd3ea
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written 65221fd3ea
 - shard-runtime-reconcile (RT-B): d3b8d044b9 deleted `shard/src/owner/writer.rs`; the `row_places`, `home_only` and `may_gate` rules went with it, and the `deletePlacedRoute` conjunct of `a_placed_delete_goes_to_the_shard_of_its_put` and its control are retired. `retaining_places`, `effect_masks` and `writes_beyond_erasure` still bind.
 - restore-reconcile (RT-A): reversed. 67f2e3c84e restored `row_places`, `home_only` and `may_gate` and their three rules in `placed-row-keys.json`, so the `deletePlacedRoute` conjunct, its control `a_delete_routed_by_id_reaches_another_shard` and the TRACE row's routing and gate clause are restored verbatim from before 00f72a28d5.
 - note (RT-B): `session_ops` is in `rust/crates/resolve/src/lower.rs`, and the `ordinary_store_selection` and `ordered_effect_composition` Lean bindings are retired (inventory: input deleted at cfe4648e61); the obligation is proved in `RTDB.Writer.PlacedDelete` and bound in `shells/placed-row-keys.json`. The serde tags are positional: `Effect::DeletePlaced` is tag 8 (after `Place`, before `CensusIndex`) and `Op::DeletePlaced` tag 13 (after `ErasePlaced`), as `transact/encoding.rs` `a_placed_delete_takes_the_next_tags_and_round_trips` pins, not the 11 and 28 above; the round-trip is left to that test.
@@ -2016,7 +2052,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1 V6: global records stamped at home's version on every shard
 
-- status: written c2d52a6f01
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written c2d52a6f01
 - files: `rust/crates/fold-persisted/src/meta/fold_meta.rs` (`FoldMeta::apply_global`, `FoldMeta::lookup_basis`, `FoldMeta::table`), `rust/crates/fold-persisted/src/meta/fold_meta/view.rs` (`definition`, `tables`, `custody_placements`), `rust/crates/fold-persisted/src/meta/fold_meta/custody.rs` (`custody_inventory`), `rust/crates/fold-persisted/src/history/restore.rs` (`restored_global_replica`), `rust/crates/fold-persisted/src/head.rs` (`HeadState::restored_shard`), `rust/crates/fold-persisted/src/read.rs`, `rust/crates/tx/src/transact/state.rs` and `rust/crates/writer/src/speculation.rs` (`fold_global`), `rust/crates/tx/src/replay.rs` (`Committed::fold_global`, `fold_global_effects`), `rust/crates/shard/src/owner/reads/exact.rs` (`fold_global`, `fold_table_free_meta`), `rust/crates/shard/src/owner/writer.rs` (`ShardWriter::apply_global`).
 - obligation: On a shard other than home, every effect of home's global record at `vg` (definition, catalog change, custody group creation and revocation, a replica restore's catalog change) carries the basis `(db, vg)` and home's time, never the shard's own head, and the shard's own cut is unchanged by the fold. Every positional metadata lookup at the head reads every folded global record (`lookup_basis(head) = ⊤`); one at any other basis `b` reads exactly the effects stamped at or below `b`. Hence a basis home issued compares with the shard's `defined_at`, `changed_catalog`, `custody_revocations` and `latest_custody_revocation` as with home's. A replica restore takes custody back to home's `(position, cap)`, unclamped by the shard's head. At N = 1 `apply_global(e, head.position, head.time) = apply(e)` byte for byte and `lookup_basis` is the identity on every stamp home holds (all at or below its head).
 - maps-to: SHARD-v1 V6, §8 "Restore", §13 A4; claim-basis v2 review counterexample 1.
@@ -2050,7 +2087,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1 §13 A4: claim_cut validates a claim basis across shards at v - 1 and refuses undone cuts
 
-- status: written 249f5d2f33 (with the cross-move premise half (b))
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written 249f5d2f33 (with the cross-move premise half (b))
 - coordinator ruling (2026-12-08, for the placed cross-shard move's premise): also prove (b) a write deciding on a moved row's NEW place's shard sees the old place only through the cross-shard read at `v - 1`, so `claim_cut`'s clause (c) (with `split_keys` fanning the claim's keys to the old place's shard) covers the old place's share; then add a follow-up under "A move of a placed row across shards is one cross-shard transaction" discharging that half of its concurrency premise.
 - files: `rust/crates/fold-persisted/src/persisted/read_set.rs` (`ReadKey::CutTime`, `ReadSet::{read_across, across, adopt, cut_time}`, `prefetch`), `rust/crates/tx/src/transact/db_writer.rs` (`Reads::{across, cut_time}`), `rust/crates/tx/src/transact/decide.rs` (`claim_unchanged`), `rust/crates/tx/src/transact/state.rs` (`claim_cut`, `exact`), `rust/crates/shard/src/owner/writer/cross.rs` (`split_keys`, `resolve_across`), `verification/rtdb/shells/funded-clock-range.json`, `verification/rtdb/shell_gate.py`.
 - obligation: In `claim_cut(meta, reads, head, basis)`: (a) for any basis of this database id, `meta.check_not_undone(basis.position())` runs first, so any basis inside an in-place restore's undone interval `(position, at)` is refused `CUT_UNDONE` on every shard (home, busy non-home, idle replica-restored non-home) and at N = 1; (b) without cross-shard reads (`reads.across() == None`) or for a foreign database id (`basis.database_id() != head.basis.database_id()`), `claim_cut` delegates to `exact(reads, head, basis)`, preserving N = 1 and refusing any basis above `head` or of another database with `rtdb/unknown-basis`; (c) when a decision at `v` read every shard complete through `below = v - 1` (`reads.across() == Some(below)`), any basis of this database at `basis.position() > below` is refused `rtdb/unknown-basis`, and any basis at `basis.position() <= below` takes the newest batch time at or below `basis.position()` across every shard (`ReadKey::CutTime` fanned out by `split_keys` to every shard and merged by `max` in `ReadSet::adopt`), with `position == 0` mapping to `Timestamp::MIN` and a missing retained time refused `rtdb/unknown-basis`. Together with V6 home-version global stamping (`fdd0923f23`) and idle-shard restore recording (`ea0b28878b`), a claim at home's head validated on another shard fails on any post-basis row write, redeclaration, or catalog change and is refused `CUT_UNDONE` on any undone basis.
@@ -2079,7 +2117,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1 F6: a shard's flush publishes its root only when its image is complete
 
-- status: written 227001e379 (proved in `RTDB.Repr.ShardFlush`, composed with `RTDB.Repr.ShardImage`; the ordering law and four mutants added to `shells/shard-image.json`; see the question)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written 227001e379 (proved in `RTDB.Repr.ShardFlush`, composed with `RTDB.Repr.ShardImage`; the ordering law and four mutants added to `shells/shard-image.json`; see the question)
 - question: (RT-B 2026-12-08) the union theorem takes every listed root complete against its own frontier, home's included, but home's root in the shard runtime is published by `CatalogFlush::flush_home` (through `publish_roots`), which judges no `image_complete` before `write_root`: only `flush_shard` and the single-writer `multi/flush.rs` paths (publish, park; `shells/image-frontier.json`) do. Is home's image complete against its beacon by construction (its flush writes every staged allocation, `self.write(&head, &head.with_staged_allocations()?)`, and the group holds the log to itself), or should `flush_home` judge `image_complete(beacon)` and fail Busy as `flush_shard` does? `RTDB.Repr.ShardFlush.an_exact_read_across_published_roots_sees_every_version_at_or_below_it` states home's completeness as the premise that each listed root was published by a flush that judged it. Not weakened.
 - ruling: defect. flush_home checks image_complete(beacon) and fails Busy as flush_shard does; routed to SHARD.
 - F6-home-flush: unblocked by 2de839ddcb (`flush_home` judges `image_complete(beacon)` and fails Busy inside the group); bound in `shells/root-sketches.json`'s group rule only by its order; written 6bb6f5c58e (RT-B: `flushHome` in `RTDB.Repr.ShardFlush`, the union theorem now discharges home's root too; two mutants added to `shells/shard-image.json`'s home rule; that the entry's frontier `bound.through - 1` is the beacon is read off the code)
@@ -2296,7 +2335,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1 restore: restore Lean production correspondence headers (`d3b8d044b9` restored)
 
-- status: written aa4e078542 (GlobalStamp's find text is indented two spaces in the file; applied as such)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written aa4e078542 (GlobalStamp's find text is indented two spaces in the file; applied as such)
 - files: `verification/rtdb/RTDB/Multi/AlignedSwitch.lean`, `verification/rtdb/RTDB/Multi/GlobalStamp.lean`, `verification/rtdb/RTDB/Multi/LostOwn.lean`, `verification/rtdb/RTDB/Multi/OwnWake.lean`
 - obligation: Revert the doc-comment edits from `d3b8d044b9` now that `rust/crates/shard/src/**` is restored (owner ruling 2026-12-07 21:12, "(a) Keep SHARD-v1", updating `MultiDatabase` to `WriterCore` and dropping the retired `TimedGlobals::step` mention). Exact find/replace edits:
   1. `verification/rtdb/RTDB/Multi/AlignedSwitch.lean`:
@@ -2388,7 +2428,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1 V5 and marker basis: an idle marker is never a client-visible version (marker-basis lane)
 
-- status: written 7f562cbbea (RT-C: `RTDB.Multi.MarkerBasis` (a), (c), (d) with seven controls; (b) is `RTDB.Multi.IdleCover`'s and home's reopen `RTDB.Multi.LostResolution`'s (f0f07eadb9); (e) is test-bound (`n1_writes_nothing_of_the_multi_shard_protocol`); 93d81dd073's lazy admission is format bookkeeping with no law here; the shell rules and mutants are `shells/idle-marker.json`'s; premises listed in the module header)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written 7f562cbbea (RT-C: `RTDB.Multi.MarkerBasis` (a), (c), (d) with seven controls; (b) is `RTDB.Multi.IdleCover`'s and home's reopen `RTDB.Multi.LostResolution`'s (f0f07eadb9); (e) is test-bound (`n1_writes_nothing_of_the_multi_shard_protocol`); 93d81dd073's lazy admission is format bookkeeping with no law here; the shell rules and mutants are `shells/idle-marker.json`'s; premises listed in the module header)
 - finding (RT-C): `fresh_across`'s marker branch waits for every touched shard to be complete through `max(marker, v_r)` and then folds each shard's current `real`, which a write landing meanwhile may have raised above that version: the read then answers at a version another touched shard was never waited complete through (`Findings.a_marker_basis_read_across_shards_can_answer_above_what_it_waited_for`). Answering at no marker still holds; completeness (V5, §4) does not. Capping each `real` at the awaited version, or awaiting completeness through the answer, would close it.
 - marker-basis-clamp: fixed in source by 4f0917ba74; the finding is now the law `a_fresh_read_across_shards_answers_within_the_checked_bound` with the old fold as `Controls.answering_the_post_wait_maximum_passes_the_checked_bound` (see "SHARD-v1 follow-ups after 69d4bd95b5")
 - question (RT-C): `MarkerMap` and home's marker set remember the newest `MARKERS_KEPT` markers only, and a marker no longer remembered maps to itself. A follower's `complete` is the lowest stream end of the touched shards; if that end is a marker evicted by newer markers of other streams (a shard that stopped marking, e.g. fenced, while others keep marking), `complete_cuts` answers at a marker's version. Is the bound meant to be unreachable by construction (each content round re-marks every lagging live stream), or should the map keep every stream's last marker?
@@ -2411,7 +2452,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1 V6: a lost append of home's armed frame keeps its version gating until home reads it back (RT-C, design-partner ruling 2026-12-08)
 
-- status: written 5bef752b31 (in `RTDB.Multi.TimedGlobal`, replacing the question case; the shell rules and mutants are 1169e281fd's in `shells/global-gate.json`; (b)'s fold of a found frame is shell-bound, the model covers the gate and the shipped list's order)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written 5bef752b31 (in `RTDB.Multi.TimedGlobal`, replacing the question case; the shell rules and mutants are 1169e281fd's in `shells/global-gate.json`; (b)'s fold of a found frame is shell-bound, the model covers the gate and the shipped list's order)
 - files: `rust/crates/shard/src/multi/home.rs` (`Home::append_group`'s `Err` arm: `HomeState::{settle_begun, lost_globals}`; `Home::recover_lost`; `HomeState::{recovered_global, fold_home_meta}`).
 - obligation: replaces the question case `a_lost_append_opens_the_gate` of `RTDB.Multi.TimedGlobal` (a lost append no longer opens the gate). (a) a frame of home's stream that is armed (its version may hold a global record of the visible class) and whose append's outcome is lost stays in `armed`, so no grant to a shard other than home takes a version above it, until `recover_lost` has read home's stream back above its head before the lost group, after a later append of home's committed; (b) a frame found there is folded as an appended frame is (placement map, stage-2 records, restore cap), joins `state.globals` in version order when `ships_to_shards`, and its version leaves `armed`; one not found, or a log that reads nothing back, only leaves `armed`; (c) a begun record whose append was lost stops deferring home's own batches at once; (d) a failed read back leaves the version armed, and the next lost append or a reseat retries; (e) home's own grants never wait.
 - maps-to: SHARD-v1 V6, §6.6 (a lost append is read back once a later append committed).
@@ -2419,7 +2461,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1 V6: a retention-only home transaction ships to every shard as a non-gating global (RT-C, design-partner ruling 2026-12-08)
 
-- status: written 426aea1748 (in `RTDB.Multi.TimedGlobal`; the shell rules and mutants are `timed-global.json`'s)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written 426aea1748 (in `RTDB.Multi.TimedGlobal`; the shell rules and mutants are `timed-global.json`'s)
 - note: (RT-B 2026-12-08) the mutation "drop the declared-placement clause" is equivalent at the law level: `declared_placements` lists exactly the `Effect::Place` effects, and `gates_shard_grants` already gates (so ships) every transaction with one (`the_placement_clause_is_subsumed_by_the_gate`); only the shell rule's regex kills that mutant.
 - files: `rust/crates/tx/src/log_entry.rs` (`folds_on_shards`, beside `gates_shard_grants`), `rust/crates/shard/src/multi/home.rs` (`ships_to_shards`), `rust/crates/tx/src/replay.rs` (`Committed::{fold_global, fold_global_effects}`, unchanged), `rust/crates/shard/src/owner/writer.rs` (`ShardWriter::apply_global`, unchanged).
 - obligation: replaces the question case `a_retention_only_record_is_folded_by_a_replay_but_never_shipped` of `RTDB.Multi.TimedGlobal` and restates `an_admitted_record_ships_exactly_when_it_is_of_the_visible_class`: an admitted home record ships to every shard iff it gates shard grants (`gates_shard_grants`) or a shard's replay folds it (`folds_on_shards`: a metadata effect that addresses no table, or a declared placement class). A retention-only record is shipped but never arms its version beyond what `may_gate` already armed, and `gates_shard_grants` stays false for it. A live shard (`apply_global`) and a shard-scope replay (`fold_global`) therefore fold the same records, and a resumed home (`HomeResume::of_frames`) rebuilds the same shipped list. The replay is unchanged: retention applies on shards.
@@ -2428,7 +2471,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1 §5, §8: a resumed home's time covers every adopted frame, a copied tail's included (RT-C)
 
-- status: written 751c6adb2d (proved in `RTDB.Multi.HomeResume` (f), the shell rules and mutants being `home-resume.json`'s and `adopted-replay.json`'s; the one `(v, t)` order over the cut and the adopted frames, and `apply` setting the cut's time to the frame's, are premises; a nested copied `Adopted` is flattened in the model)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written 751c6adb2d (proved in `RTDB.Multi.HomeResume` (f), the shell rules and mutants being `home-resume.json`'s and `adopted-replay.json`'s; the one `(v, t)` order over the cut and the adopted frames, and `apply` setting the cut's time to the frame's, are premises; a nested copied `Adopted` is flattened in the model)
 - files: `rust/crates/tx/src/replay.rs` (`Committed::fold_adopted`: each adopted frame above the cut is applied through `transactions.apply`, which sets the cut's time to the frame's, so a replay's home cut time is at or above every adopted frame's), `rust/crates/shard/src/multi/home.rs` (`HomeResume::observe`: new, reads the frames of a stage-2 `Adopted`'s copied tail), `rust/crates/shard/src/owner/runtime.rs` (`WriterCore::shard_runtime` resumes at the replayed head's cut time).
 - obligation: a home resumed over a log (from the replayed head's cut, or `HomeResume::of_frames`) grants versions and times above those of every frame of a shard merged back into it before the log slept: a stage-1 giver's frames are in the same log and the replay applies them; a stage-2 giver's frames lie copied in the `Adopted` (`AdoptedTail::Copied`), which `HomeResume::of_frames` now reads, as before only the home-stream replay's cut did (the lease bound covered it where a lease was held).
 - maps-to: SHARD-v1 §5 (V1: every later grant's time lies above the log's maximum), §8 step 2, §9.
@@ -2454,7 +2498,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1 follow-ups after 69d4bd95b5, 4f0917ba74, 9218f27e40 and b65f75c04e (RT-C)
 
-- status: written 8a0b7d1baa (RT-C: `RTDB.Multi.MarkerBasis` clamp laws and the unclamped ablation; `RTDB.Multi.ShardedServing` `everyShard`, `Wellplaced.rangedRun` and `homeRuns` replaced by theorems, new (f) with three ablations; `RTDB.Multi.WriteKinds` typed route refusal, the definite refusal before any `Moved` and the reroute ablation; the shell rules and mutants are the source commits'; that `statement_shards`' captured placement and `every_shard`'s are the same map is a premise)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written 8a0b7d1baa (RT-C: `RTDB.Multi.MarkerBasis` clamp laws and the unclamped ablation; `RTDB.Multi.ShardedServing` `everyShard`, `Wellplaced.rangedRun` and `homeRuns` replaced by theorems, new (f) with three ablations; `RTDB.Multi.WriteKinds` typed route refusal, the definite refusal before any `Moved` and the reroute ablation; the shell rules and mutants are the source commits'; that `statement_shards`' captured placement and `every_shard`'s are the same map is a premise)
 - cause: three SHARD source fixes closed findings and questions the proofs had recorded: `fresh_across` answers only among reals at or below its checked bound (4f0917ba74); `ShardReads::every_shard` comes from placement and `provable_through` is 0 over a shard no writer serves (9218f27e40, with the feed's regression b65f75c04e); home refuses a home-only write anchored at another shard's place definitely, before any `Moved` (69d4bd95b5).
 - files: `verification/rtdb/RTDB/Multi/MarkerBasis.lean` (the finding `a_marker_basis_read_across_shards_can_answer_above_what_it_waited_for` becomes a law, the unclamped answer an ablation), `verification/rtdb/RTDB/Multi/ShardedServing.lean` (`Wellplaced.rangedRun` becomes a theorem over the placement-based set; reads and the merged feed refuse a placed owner without a reader; `provable_through` is 0 over an unserved shard), `verification/rtdb/RTDB/Multi/WriteKinds.lean` (`a_home_only_write_anchored_off_home_is_admitted_nowhere` becomes the definite refusal at home, the reroute loop an ablation), `verification/rtdb/TRACE.md`.
 - obligation: (a) `fresh_across` answers at or below `checked = max(marker, v_r)`, at or above `v_r`, at no marker, and every touched shard checked complete through `checked` is complete through the answer; (b) `every_shard` is home plus every shard the placement map gives a range, so every place's owner is in it whatever runs here; a fresh read or the merged feed over it refuses `SHARD_INCOMPLETE` for a placed owner without a reader, and `provable_through` over a set holding a shard no writer serves is 0; (c) home refuses a home-only write anchored at a place another shard owns with the definite `SHARD_HOME_ONLY_ANCHOR_ELSEWHERE` on its first attempt, before any `Moved`, whatever the reroutes left; a non-home shard still moves a home-only write to home.
@@ -2463,7 +2508,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1 §8 trim: the three run premises of the 2U bound closed in code (trim-premises lane)
 
-- status: written b5cb0ef623 (RT-C: `RTDB.Multi.TrimBound` second part (`LGate`), the three premises as theorems, own gates over their own log, eight `LiveControls`; the one-shard premise of the full bound discharged after 54b6c07121)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: written b5cb0ef623 (RT-C: `RTDB.Multi.TrimBound` second part (`LGate`), the three premises as theorems, own gates over their own log, eight `LiveControls`; the one-shard premise of the full bound discharged after 54b6c07121)
 - question: (RT-C 2026-12-08) the exemption was spent per shard, so a round could land one unchecked batch per shard when the laggard changed within it. answered by 54b6c07121 (the exemption is one gate-wide flag, reset only by `end_round`): `RTDB.Multi.TrimBound` proves `a_round_lands_at_most_one_unchecked_batch_whatever_its_shard`, the full bound drops the one-shard premise, and the per-shard key is the ablation `LiveControls.keying_the_exemption_per_shard_lands_a_second_unchecked_batch_in_the_round` (test `a_round_lands_one_unchecked_batch_even_when_the_laggard_changes_mid_round`).
 - cause: RT-B proved the per-step trim bound; the full `above ≤ 2U + control allowance + 2 × max_batch_bytes` rests on run premises the code did not establish. Each commit closes one.
 - files: `rust/crates/shard/src/owner/flush.rs` (`TrimLedger`, `TrimGate`), `rust/crates/shard/src/multi/sharded.rs` (`trim_home_log`, `trim_own`), `rust/crates/shard/src/multi/home.rs` (`is_control_frame`); shells `stage-one-trim`, `trim-bound`, `trim-admission`, `home-trim`, `own-wake`.
@@ -2495,28 +2541,32 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 V11: system time is non-decreasing in version (v2-time)
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `verification/rtdb/RTDB/Core/History/Time.lean` (`cut_is_time` mounts a strictly increasing `batchTime`), `verification/rtdb/RTDB/Multi/HomeResume.lean` (grant time strictly above `previous`; emission, still true), `verification/rtdb/RTDB/Multi/{StreamMerge,StreamOrder,MultiplexedReplay,GroupCommit}.lean` (version order only; check none assumes time order), `verification/verus/system_time/{laws.rs,area.json}` (`advances` and its control `admit_a_tied_timestamp` describe the emission contract, which is unchanged; `SubmitFrame::decode` no longer calls `advances`), `rust/crates/tx/src/adapter/frame.rs` (`SubmitFrame::decode`), `rust/crates/tx/src/transact/state.rs` (`check_record`), `rust/crates/fold-persisted/src/persisted/batch_times.rs` (`batch_at`).
 - obligation: replace the strict `batchTime` premise of `cut_is_time` by a monotone one, so a time names the last cut at or below it (`cut_at_time x = max {v | t v <= x}`) and two cuts with equal times are told apart by version; state the decoder and replay contract as `previous <= time` (a tie is admitted, a fall is refused) beside `assign`'s unchanged strict emission; check that the stream-order, merge and replay lemmas order by version alone.
 - maps-to: SHARD-v2 §6 law V11, `shells/version-time.json`.
 - mutation-controls: a decoder that refuses a tie (`time.0 <= last`), a lookup that answers the first version at the time, a feed that resumes at the first version above the time.
 
 ## SHARD-v2 §2: the §8 trim bound and its shells are deleted (v2-stage2 lane)
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `verification/rtdb/RTDB/Multi/StageOneTrim.lean`, `verification/rtdb/RTDB/Multi/TrimBound.lean`, `verification/rtdb/RTDB/Multi/TrimAdmission.lean` and the `verification/rtdb/TRACE.md` rows naming `TrimLedger`, `TrimGate`, `control.rs` and the shells `stage-one-trim`, `home-trim`, `trim-bound`, `trim-admission`, `trim-root`.
 - obligation: retire the three modules and their TRACE rows. Their code is deleted by SHARD-v2 §2 (TrimLedger, TrimGate, the 2U bound, `MAX_BATCH_BYTES`, `CONTROL_FRAMES_PER_ROUND`, the shared-log trim of home's log, `control.rs`). The five shells are removed with their selftests. Per-shard flush at `U` is now `Unpublished`/`UnpublishedGate` in `shard/src/owner/flush.rs` and needs no bound proof beyond N = 1's.
 - maps-to: SHARD-v2 §2 (deleted: A1, A10, A19, the §8 trim laws), §8 Laws "Removed".
 - mutation-controls: none survive; the shells' mutants mutated only deleted code. `own-wake` is rebound to `Sharded::{trim_own, publish, flush_shard, must_flush}` with mutants for the trimmed-through, own-root and U-flush rules.
 
 ## SHARD-v2 §2: stage-1 topology, multi-stream resume and `plan_exact` are deleted (v2-stage2b lane)
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `verification/rtdb/RTDB/Repr/ShardImage.lean` (the part theorems `a_part_is_its_stream_through_the_read`, `an_exact_read_sees_every_version_at_or_below_it`, `each_version_is_read_from_its_owner` that bound `plan_exact`), `verification/rtdb/RTDB/Multi/HomeResume.lean` (`of_frames` folded several streams), `verification/rtdb/RTDB/Multi/{MultiplexedReplay,StageOneAdopt}.lean` if present, and the `verification/rtdb/TRACE.md` rows naming `plan_exact`, `adopt`, `take_back`, `merge_into_home`, `fail_over`, `tail_across`, `HomeResume.streams`.
 - obligation: rebind the exact read to its v2 form: a shard's state at `v` is its newest root at or below `v` plus its own database's frames through `v` with home's global records over the same versions (`WriterCore::shard_head_through`, `fold_exact`, `own_tail`); `plan_exact`, `exact_suffix` and `ExactShard` are gone, and so is the stage-1 `adopt`/`take_back` pair (the receiver's copied tail is `adopt_own`, the merge's is `merge_own_into_home`). `HomeResume` resumes one stream, `stream: Option<Version>`, and `of_frames` refuses another stream's frame.
 - maps-to: SHARD-v2 §2 (deleted: A1, A10, home as a multi-stream appender), V10, §8 Laws "Removed".
 - mutation-controls: `shells/shard-image.json` lost its two `plan_exact` rules and their mutants; `home-resume`, `version-lease`, `split-handoff`, `shard-runtime`, `copied-tail`, `own-wake`, `idle-cover`, `adopted-replay`, `slot-ledger` were rebound with mutants (a home log that admits another shard's batch; `of_frames` taking another stream; an `own_tail` that reads below `through`; a park that merges one shard only).
 
 ## SHARD-v2 §2: the per-scope multiplexed replay is deleted (v2-stage2b lane)
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `verification/rtdb/RTDB/Multi/MultiplexedReplay.lean` and the TRACE rows naming `FoldScope`, `Folds`, `folds`, `Committed::open_shard`, `fold_global`, `check_epochs`, `shard_frontier`; the shells `multiplexed-replay`, `aligned-switch`, `multi-replay`, `adopted-replay`, `copied-tail`, `cross-fold`, `cross-coordinator`, `receipt-handoff`, `shard-placement`, `shard-records`, `global-stamp`, `replica-restore`, `timed-global`.
 - obligation: a replay of home's log folds home's stream whole (every frame is `Folds::All`); there is no shard scope, no `Global`/`Nothing` fold and no epoch check of another shard's frame, and a frame of another stream is refused. The shard-scope replay laws (a scope folds its own stream whole and home's through its globals; fold_global skips a rooted record; a shard replay opens with its root's frontier) are retired with their code; the exact fold of a shard's own database (`fold_exact`, `shard_head_through`) carries the global-record folding laws (`timed-global` is rebound to `fold_table_free_meta`).
 - maps-to: SHARD-v2 §2 (deleted: A10), V10.
@@ -2524,7 +2574,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 §4: one `Xact` record replaces Slot / Settle / Apply / Void (v2-xact)
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `verification/rtdb/RTDB/Multi/SlotLedger.lean`, `SlotHold.lean`, `LostEnding.lean`, `CrossSettle.lean`, `CrossCoordinator.lean`, `CrossFold.lean`, `GlobalGate.lean`, `TimedGlobal.lean`, `ShardFence.lean`, `VersionLease.lean`, `TrimAdmission.lean`; `RTDB/Erase/Receipts.lean` and `RTDB/System/Assumptions/ErasureSettlement.lean` only where they name the shard records; the TLA+ obligations of §4 and §7.
 - obligation: restate the slot ledger as the `Xact` ledger (`shard/src/multi/xacts.rs`): X1 hold acknowledged before a committed `Xact` is admitted; X2 the coordinator's `Xact` only after every participant answered on a durable prefix (here `completeness(p, v - 1)` plus the acknowledgement); X3 the record always lands with outcome Commit or Refuse; X4 a participant's `Xact` / `Refuse` / `Void` copy keyed by `v` before any later frame (conservatively: no participant version above an open transaction until its copy); X6 the installed end reads the coordinator's stream; X7 the outcome is decided only by durability or the installed end; X8 `SLOT_WINDOW_MAX` drives liveness only; X10 a feed takes each participant's writes from the `Xact` once. Prove atomic outcome (V7') over `Xact` and copies, and A20 restated (a gating global's append waits for every `Xact` below it; a `Place` waits for the open transaction of a participant it involves). The Lean files above cite the shell files `slot-ledger`, `slot-hold`, `lost-ending`, `shard-cross-settle`; those rules now live in `xact-ledger`, `xact-hold`, `lost-copy`, `xact-refuse`, `cross-coordinator` and `cross-fold` (the citations were re-pointed mechanically in the same commit).
 - maps-to: SHARD-v2 §4 (X1 to X10), §1 A20 restated, §6 timed cross-shard admission, §7 frame-validity condition 5; `verification/rtdb/shells/xact-ledger.json`, `xact-hold.json`, `lost-copy.json`, `xact-refuse.json`, `cross-coordinator.json`, `cross-fold.json`, `write-kinds.json`, `stream-merge.json`.
@@ -2533,7 +2584,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 §5: the narrowed V6' gate (v2-gate)
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `verification/rtdb/RTDB/Multi/GlobalGate.lean`, `TimedGlobal.lean` and the TRACE rows naming `GlobalGate`, `armed`, `gates_shard_grants`; `rust/crates/shard/src/multi/gate.rs` (`Armed`, `Reach`), `home.rs` (`reach_of`, `window_may_open`, `Home::await_window`, `ShardPort::grant` for `Home`).
 - obligation: (a) a grant to a shard other than home takes no version above an uncommitted global of the visible class, and none above an uncommitted `Place` or `Stream` that names that shard (the receiving shard and the owners of the ranges moved; the shard named by a `Stream` or `Prepare`); a shard failover (a `Place` over the ranges the shard holds under epoch + 1) and a retention-only global gate nobody; (b) a grant to home never waits on a global; (c) the global asks of one grant batch take consecutive versions; (d) a new gate window opens only when one is already open, no shard other than home holds a grant in flight, or `gate_window_gap` sequencer rounds passed since the last window closed; (e) A20 and A21 are unchanged: a gating global's append waits for every `Xact` below its version, and a possibly-landed home global gates until recovery reads it back.
 - maps-to: SHARD-v2 §5, §1 (A13, A20, A21); `verification/rtdb/shells/global-gate.json`.
@@ -2541,7 +2593,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 §3: the home Mark replaces the idle markers (v2-mark)
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `verification/rtdb/RTDB/Multi/IdleCover.lean`, `MarkerBasis.lean`, `RefusedHoles.lean`, `LostResolution.lean`, `VersionLease.lean`, `MultiplexedReplay.lean`, `AdoptedReplay.lean`, `GroupCommit.lean`, `ShardRestore.lean`, `ShardCatalogs.lean`, `HomeResume.lean`, `ReplicaRestore.lean`, `CrossFold.lean`, `TimedGlobal.lean`, `RTDB/Writer/Sequencer.lean`, `RTDB/System/Execution/ErasureRead.lean` where they name `IdleMarker`, `is_idle_marker`, `mark_idle`, `close_holes`, `VersionLease`, `append_marker`, `MarkerMap` or `StreamIndexes`; the TRACE rows naming them; the TLA+ obligations of §7.
 - obligation: replace the idle-marker cover (A7) and the invisible marker versions (A12) by the Mark: a Mark carries `w`, the lease and `last_grant` (a delta of the shards whose last grant changed, a full vector at every K-th Mark, the first, and in each home root checkpoint through the placement map); `last_grant_s` counts every version at which `s` owes a record, including a predicted participant of an `Xact` at its version `v`; V5': `s` is complete through `v` iff it has a frame at or above `min(last_grant_s, v)` in the earliest durable Mark with `w >= v` (plus the latest full vector at or before it), or is fenced past it, a participant's `Xact`/`Refuse`/`Void` copy counting as its frame at its version, and no "coordinator fenced therefore complete" shortcut; the Mark is written on demand, at lease extension and as a backstop only while a registration is live and a grant is unaccounted for, never while idle and never at N = 1; the lease is durable (the Mark landed) before any grant above it; a reseated home reads its open transactions from its Marks and decides each by its coordinator's stream through its installed end (X7), never by voiding it.
 - maps-to: SHARD-v2 §3, V5', V7, §7 (frame-validity conditions 3 and 5), §8 (A7 and A12 removed); `verification/rtdb/shells/home-mark.json`, `version-lease.json`, `xact-ledger.json`, `stream-merge.json`, `fresh-read.json`, `lost-resolution.json`, `refused-holes.json`.
@@ -2549,7 +2602,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 §7: home failover V9' and the zombie (v2-failover)
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - owner: Codex
 - files: a new TLA+ model `verification/rtdb/tla/HomeFailover.tla` with its `.cfg` (to be created), `verification/rtdb/RTDB/Multi/VersionLease.lean` and `HomeResume.lean` where they name the lease or the resume; `rust/crates/shard/src/multi/home/failover.rs` (`Registry`, `Takeover`, `Home::await_registration`, `Home::successor_registered`), `home.rs` (`admit_batch`, `Home::resuming`, the registry hold in `grant_for` and `grant_xact_for`), `home/own.rs` (`Home::beacon`, `owe_beacon`), `own_log.rs` (`OwnLogPort::follow`, `fail_over_own`, `submit`), `writer.rs` (`ShardWriter::register_home`, `check_grant`).
 - obligation: a TLA+ model of home failover that includes the zombie, with a deposed home that keeps granting from the unused versions inside its lease. State: the old and new home epochs, the lease `(lease_v, lease_t)` of the last durable Mark, each shard's registered home epoch and Logkeeper epoch, the grants each home made, the frames each shard appended, the `Xact` ledger and the gating globals. Actions: the old home grants within its lease, the new home resumes above the lease and beacons every shard, a shard registers the new epoch, a shard is failed over after one detection interval and its successor registers, the new home grants and acknowledges, the zombie grants, a shard accepts or refuses a grant, a shard admits or voids a frame granted before it registered. Check (a) no frame granted under an old home epoch lands above the successor's first beacon version; (b) the new home acknowledges nothing until every shard has registered the new epoch or been failed over, and a shard that registered refuses a new grant of an older home epoch; (c) the five frame-validity conditions of §7 (version and time at or below the lease, the shard's Logkeeper epoch current, no grant above the lease, no grant to a shard other than home above an uncommitted gating global, every home-coordinated `Xact` the frame depends on at or below home's installed end) decide validity, and a frame that fails one is void and re-admitted; (d) strict serializability across the failover: the order of acknowledgements agrees with version order, and with per-shard registration instead of the every-shard rule the model has a counterexample (the zombie's `T2` at `v' <= lease_v` acknowledged after the new home's `T1` at `v > lease_v`); (e) N = 1 has no registry, Mark or lease, and fails over as today.
@@ -2566,7 +2620,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 §4: the cross-shard `Xact` protocol in TLA+ (v2-model-laws)
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - owner: Codex
 - files: a new TLA+ model `verification/rtdb/tla/XactAtomic.tla` with its `.cfg` (to be created); `rust/crates/shard/src/multi/xacts.rs` (`XactLedger`), `home.rs` (`Home::ack_holds`, `grant_xact_for`, `decided_below`), `writer.rs` and `own_log.rs` (the participant's copy, `fail_over_own`), and the randomized model it mirrors, `rust/crates/shard/src/multi/tests/model/protocol.rs` with the checkers `laws::v7_xact_atomic` and `laws::v5_owed_completeness`.
 - obligation: a TLA+ model of one coordinator C and participants over the version line, with one durable stream per shard. State: the sequencer's grant `(v, v + 1)` and its holds, each participant's acknowledgement, durable prefix and copies, C's stream and installed end, and the messages in flight. Actions: the grant, `Hold` and its acknowledgement, a participant's `Ready` once every grant below `v` is durable (X2), C's `Xact` append with outcome `Commit` or `Refuse` (X3), C's decision messages, a participant's copy (X4), a lost message of each kind, a coordinator crash before the append and between the append and the decision, a participant that times out and fails C over (X6, X8), and the successor's re-sent decisions. Check (a) V7': every participant has exactly one copy at `v`, `Xact` where C's `Xact` is durable with `Commit`, `Refuse` where it is durable with `Refuse`, `Void` where it is not durable at C's installed end, so the transaction commits everywhere or nowhere (X7); (b) X4: a participant appends no frame above `v` before its copy; (c) X1: the sequencer grants a participant nothing above `v` until it acknowledged the hold; (d) V5' for owed copies: a reader's completeness through `v` from the earliest Mark with `w >= v` never passes a participant whose copy at or below `v` is not yet durable; (e) A20: a gating global's append waits for every `Xact` below it. The §7 failover model (`v2-failover`) composes this one.
@@ -2575,7 +2630,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 R4: the remote shard port's lost-reply semantics
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/remote/home_side.rs` (`HomeEndpoint`, `Resending`), `rust/crates/shard/src/multi/own/own_log.rs` (`OwnLogPort::{keyed, report, flush, deliver_held}`), `verification/rtdb/RTDB/Multi/LostOwn.lean`, `OwnWake.lean` where they name the port's calls.
 - obligation: a call of an own-log port over a network that may lose any reply and repeat any request is equivalent to the same call over a lossless link: (a) a grant keyed `(shard, id)` is made once, whatever number of times its request arrives, and a repeated key answers the grant first made; (b) a mail batch is handed again until a report settles it, and a report settles it once, so a copy lands in the participant's log at most once per version (X4) and a landed copy is reported before the port asks for more mail; (c) a registration whose reply was lost expires and is never renewed; (d) no decision reads how long a repeat took. Extend the TLA+ model of §4 (X1 hold-ack, X3/X6 decision delivery) with a lossy channel between the participant and home, and check that V5' completeness and X7 atomicity still hold.
 - maps-to: SHARD-v2 §0 R4, §3, §4 (X1, X4, X6), §7; `verification/rtdb/shells/remote-port.json`, `lost-own.json`, `home-failover.json`.
@@ -2592,7 +2648,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 R12: a handoff carries the deadline slots of its places (v2-slots-move)
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - cause: `ShardWriter::carry_slots` now runs before the receiver's `Adopted` in `adopt_tail`, `finish_merge_own` and `merge_remote`, and `ShardPort::adopt_slots` / `HomeLog::{moved_slots, adopt_slots}` move the row-deadline slots of the moved places into the receiver's database head (SHARD-v1 V8: the receiver's state for the moved places equals the giver's, deadline slots included).
 - files: `rust/crates/shard/src/multi/writer/adoption.rs` (`ShardWriter::carry_slots`), `rust/crates/shard/src/multi/own/own_log.rs` (`adopt_tail`, `finish_merge_own`), `rust/crates/shard/src/multi/remote/topology.rs` (`merge_remote`), `rust/crates/shard/src/owner/home/log.rs` (`HomeLog::{moved_slots, adopt_slots}`), `rust/crates/fold-persisted/src/row_deadlines.rs` (`RowDeadlineIndex::{moved_slots, stage_handed}`).
 - obligation: extend the V8 handoff statement (`ShardedOrder.tla`, the adopted-replay laws) so the receiver's deadline-slot map restricted to the moved places equals the giver's at the `Place`, and a repeat of the handoff changes nothing (keyed by the `Place` version). No law of the ordering model changes; the slot map is a state component beside the folded rows.
@@ -2601,7 +2658,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 R1: a shard's collected prefix is evidence for the history floor receipt (v2-floor-evidence)
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - cause: `ShardPlacement` keeps the databases a shard's stream left (`retired`, snapshot field 12), `Sharded::collection_evidence` joins each shard's certified collection onto home's line, and `FlushRead::collect` hands it to `collect_confirmed_with_shard_evidence`.
 - files: `rust/crates/fold-persisted/src/history/shard_placement.rs` (`stream`, `retired_of`), `rust/crates/shard/src/multi/collection_evidence.rs` (`home_line`), `rust/crates/shard/src/multi/sharded.rs` (`collection_evidence`, `storage_view`, `collect_own_databases`), `rust/crates/writer/src/multi/flush.rs` (`collect`).
 - obligation: a floor receipt (`collected_before` reaching the raise) implies every shard's every storage incarnation through the placement epoch has collected below the raise: the minimum over the current database's mapped position and the retired databases, each gone, is at or above the raise.
@@ -2610,7 +2668,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 R1: a retired shard database is driven to its disposal receipt, and every shard segment drop is journalled (v2-disposal)
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - cause: a merge left a retired shard database undisposed beyond the log's end, and a shard's trim dropped segments without a drop intent, so the settled extents never tiled the log and the floor receipt stayed pending.
 - files: `rust/crates/writer/src/multi/cut_evidence.rs` (`drop_journalled_segment`), `rust/crates/shard/src/multi/own/own_db.rs` (`trim`, `drive_disposal`), `rust/crates/shard/src/multi/sharded.rs` (`collect_own_databases`), `rust/crates/writer/src/reclaim.rs` (`dispose_ended`).
 - obligation: a floor receipt at N > 1 implies every retired shard database's disposal receipt is published, whose settled segment extents tile its whole log; every segment of a shard database that leaves the log leaves through a recorded drop intent.
@@ -2619,7 +2678,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 §2: a receiver database holds nothing before its Place (v2-prepared)
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/writer/adoption.rs` (`require_placed`), `rust/crates/shard/src/multi/sharded.rs` (`collect_own_databases`, `split`), `rust/crates/fold-persisted/src/history/shard_placement.rs` (`prepare`, `stream`, `unplaced`)
 - obligation: no write into a receiver database (deadline slots, Adopted, re-admitted files) precedes the Place that names its shard; a database prepared for a shard no Place names is retired or unplaced and holds no frame.
 - maps-to: SHARD-v2 §2, R1; `verification/rtdb/shells/receiver-placed.json`.
@@ -2627,7 +2687,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 R28: a handoff carries the kept-total counts of its places (v2-carry-trim)
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - cause: `ShardWriter::carry_kept_totals` runs before the receiver's `Adopted` in `adopt_tail`, `finish_merge_own` and `merge_remote`, reading the giver's head (`DbHead::moved_carries`) and making the receiver's kept counts at the moved places exactly the giver's (`DbHead::with_handed_carries`), so an erase the giver's log was trimmed past still reaches the receiver.
 - files: `rust/crates/shard/src/multi/writer/adoption.rs` (`carry_kept_totals`), `rust/crates/shard/src/multi/own/own_log.rs`, `rust/crates/shard/src/multi/remote/topology.rs`, `rust/crates/fold-persisted/src/history/erasure.rs` (`moved_carries`, `with_handed_carries`).
 - obligation: extend the V8 handoff statement (`ShardedOrder.tla`, the adopted-replay laws) so the receiver's kept-count map restricted to the moved places equals the giver's at the `Place`, whether the giver's counts come from its root or its tail, and a repeat of the handoff changes nothing (keyed by the `Place` version).
@@ -2636,7 +2697,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 R28: a handed carry is durable before the receiver's Adopted (v2-carry-durable)
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - cause: a split's receiver root, listed in the root of roots, and a merge's home root hold the folded kept-total counts before `Adopted` is appended (`ShardWriter::publish_carries`, `Sharded::split`, `finish_merge_own`, `merge_remote`), and the giver's database is disposed of only after.
 - files: `rust/crates/shard/src/multi/sharded.rs` (`split`), `rust/crates/shard/src/multi/own/own_log.rs` (`stage_adoption`, `finish_merge_own`), `rust/crates/shard/src/multi/remote/topology.rs` (`merge_remote`), `rust/crates/shard/src/multi/writer/adoption.rs` (`publish_carries`).
 - obligation: in the V8 handoff statement, an `Adopted` in a receiver's log implies the receiver's newest listed root holds the kept counts of the moved places equal to the giver's at the `Place`, and a disposal of the giver implies the same.
@@ -2673,7 +2735,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 R56: a read-only participant owes no copy and takes no hold
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - cause: `XactLedger::decide` releases a participant of a committed `Xact` whose share is empty with no copy, so `holds`, `open_through`, `owed_entries` and the X9 floor stop counting it at the decision; a shard the transaction only reads is never a participant. The model (`model/protocol.rs`, `model/laws.rs`) still owes every participant of a commit its copy (`CopyOf::Xact`), and `XactAtomic.tla` and the V5' statement count every participant.
 - files: `rust/crates/shard/src/multi/xacts.rs` (`decide`), `rust/crates/shard/src/owner/writer/cross.rs` (`cross_participants`), `rust/crates/shard/src/owner/reads/peers.rs` (`PeerContext::state_at`), `rust/crates/shard/src/multi/tests/model/protocol.rs`, `rust/crates/shard/src/multi/tests/model/laws.rs`.
 - obligation: restate V7' and V5' so a participant with an empty share of a committed transaction owes no copy and is complete through `v` once the decision is durable (its stream has no frame at `v`), and X4/X5 bind only participants with a non-empty share; a `Refuse` and a `Void` stay copied by every participant. Add the read-only case to the model's commit step and to `XactAtomic.tla` (a reader's later writes take versions above `v`; atomicity is unchanged because the reader's rows are untouched).
@@ -2682,7 +2745,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 R56: a cross-shard transaction shares its grant and append with the writes queued ahead
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - cause: `Home::grant_xact_for` grants `joined` single-shard writes and the framed `(v, v + 1)` in one sequencer round, so the writes' versions are contiguous with `v`; the coordinator appends their frames and its `Xact` as one `FrameBatch`. The waits-for argument that keeps X2/X4 deadlock free (every wait goes to a strictly lower version) relies on that contiguity: a separate grant for the writes would let another coordinator's transaction take a version between theirs and `v`.
 - files: `rust/crates/shard/src/multi/home.rs` (`grant_xact_for`), `rust/crates/shard/src/owner/writer/cross.rs` (`transact_cross_after`, `cross_attempt`), `rust/crates/writer/src/speculation.rs` (`withdraw_from`), `rust/crates/shard/src/multi/tests/model/protocol.rs`.
 - obligation: extend V7' and the TLA+ model `XactAtomic.tla` with a coordinator whose one append holds its single-shard frames below `v` and the `Xact` at `v + 1`: the atomicity of the `Xact` is unchanged (the writes below `v` are independent of its outcome, and land on a `Refuse` too), X4 holds (no frame above `v` before the `Xact`), and the waits-for relation over versions stays acyclic. Add the grouped step to the model's coordinator and a mutation control that grants the writes in a separate round.
@@ -2691,7 +2755,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 R58: V5' over the owners of a read's places
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - cause: a feed or a typed read over explicit places is now bounded by the complete-through of those places' owners alone (`owners_between`, `ShardReads::owners_of_places`, `merge_streams_over`), not every shard's, and a read across owners now carries a cut certificate (home's Mark at or above the cut plus each touched owner's seal, `CutCertificate::verify`). The model and the TLA+ Mark model state V5' only over every shard.
 - files: `rust/crates/shard/src/multi/remote/stream_merge.rs` (`merge_streams_over`), `rust/crates/shard/src/multi/marks.rs` (`Marks::frontier` over a subset), `rust/crates/shard/src/owner/reads/fresh.rs` (`owners_of_places`), `rust/crates/shard/src/owner/reads/evidence.rs` (`CutCertificate::verify_with`), `rust/crates/fold-persisted/src/history/shard_placement.rs` (`owners_between`).
 - obligation: restate V5' for a subset S of shards: S is complete through v iff each s in S has a frame at or above min(last_grant_s, v) or is fenced past it, whatever the other shards hold; a feed over the places of S passes no version above that, and a place that moves inside the window contributes its giver and its receiver (`owners_between`). State the certificate's soundness: a certificate that verifies proves each touched owner complete through v from a Mark with w >= v. Add the subset reader and a stalled unselected shard to the model's V5' law, with a mutation control that reads a subset's frontier from a shard outside it.
@@ -2700,7 +2765,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 R57: ownership by cell, a cell is never owned by two shards at one cut
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - cause: the placement map is an interval map over the 64-bit cell space (`iid[0..8]`), not over four-byte prefixes; `owner(Place)` and `owner_at(Place, ..)` are deleted for `owner_at(Cell, ..)`, `owners_at` and `sole_owner_at`; a `Place` range may begin or end inside a place (`PlaceRange::Cells`), and the trail is validated in canonical form (no cap on slices; adjacent ranges of one owner join).
 - files: `rust/crates/fold-persisted/src/history/shard_placement.rs`, `rust/crates/fold-persisted/src/read/partition_share.rs`, `rust/crates/shard/src/placement/tiling.rs`, `rust/crates/tx/src/transact.rs` (`retaining_places`), `rust/crates/shard/src/owner/writer.rs` (`route`, `row_cells`), `rust/crates/shard/src/multi/topology/handoff.rs`; Lean mounts `RTDB/Multi/{ShardPlacement,ShardShares,SplitHandoff,AdoptedReplay,ReceiptHandoff,WriteKinds,CrossCoordinator,CopiedTail,ShardFence}.lean`.
 - obligation: restate the placement map over cells: the carved map gives each cell exactly one owner at every cut (so `owners_at` tiles a place's `2^32` cells and the whole `2^64` cells with no gap and no overlap), a Prefixes range is the cells `[s << 32, e << 32)`, a failover over the same cells (compared as joined ranges) gates nobody, and the tiling check (each owner names its cells at the pinned cut; the union tiles the window) refuses a gap or an overlap; the slice bound holds of every folded map.
@@ -2715,7 +2781,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 R57 §5 to §7: range-filtered handoff, guards at every owner, holds at the source cell
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - cause: a handoff may move a cell range inside a place; a claim over a placed table commits as an Xact over every owner of a split place (`claims::split_owners`, `cross_participants`); a held copy is kept and decided by the owner of its source row's cell (`hold_source`); the placement trail is canonical form without a slice cap and shares structure (`imbl::OrdMap`).
 - files: `rust/crates/shard/src/multi/topology/handoff.rs`, `rust/crates/shard/src/placement/footprint.rs`, `rust/crates/shard/src/writer/{adoption,cross}.rs`, `rust/crates/tx/src/typed/hold_places.rs`, `rust/crates/tx/src/transact.rs`, `rust/crates/fold-persisted/src/history/shard_placement.rs`
 - obligation: a row, slot and index entry move to exactly one of giver and receiver by the cell of the base row, and no place aggregate moves with a slice; adopting twice or crashing between steps leaves one owner per cell; `join` keeps the map canonical and `owners_at` still tiles each place.
@@ -2724,7 +2791,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 R41/R43/R49/R62 read-side needs: one cut for a witness's owners, the certified cut, cursor holds
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - cause: a witness over places and a membership group on several owners is judged on one pinned cut by one merge of every owner's part (live and ordered), a database of shards certifies a cut under home's tenure (one Mark covering the newest grant), and a change-feed cursor hold clamps every owner's floor and `collected_before` until its fixed deadline.
 - files: `rust/crates/shard/src/owner/reads/witness.rs`, `rust/crates/shard/src/owner/reads/pinned.rs`, `rust/crates/shard/src/owner/writer/cross.rs`, `rust/crates/shard/src/multi/reads/certified.rs`, `rust/crates/shard/src/multi/home.rs`, `rust/crates/shard/src/multi/home/cursor_holds.rs`, `rust/crates/shard/src/owner/reads/change_scan.rs`, `rust/crates/shard/src/placement/custody.rs`, `rust/crates/tx/src/transact.rs` (`OwnerJudgment`).
 - obligation: (1) a witnessed guard's verdict at version v equals the merge of every owner's parts at v-1 (membership owner included, even with no data and no share) judged once, and equals the unsharded verdict at N = 1; (2) a certified version is at or above every decision acknowledged before the call, and only the current home tenure can answer it; (3) the cursor floor is the minimum of live holds, monotone under acknowledgement, never renewed, and `collected_before` never exceeds it; (4) a merged change page never contains an event above the position an unfinished owner reached.
@@ -2733,7 +2801,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 R63: the placement map carries the durable adoption evidence
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - cause: a deadline holder of a moved cell is judged by the placement map alone (`ShardPlacement::custody_at`): home folds each receiver's `Adopted` as an `Adoption` control record (log tag 58), so the cell's hot-home replay, a follower and a recovered home give the verdict the shard's own readers give.
 - files: `rust/crates/fold-persisted/src/history/shard_placement.rs`, `rust/crates/shard/src/owner/reads/fresh.rs`, `rust/crates/shard/src/multi/home/adoption.rs`, `rust/crates/shard/src/multi/home.rs`, `rust/crates/tx/src/replay.rs`
 - obligation: a cell moved by a `Place` is answered by its owner only at cuts at or above the version of an `Adoption` of that `Place` by the owner, or once a listed root of the owner lies above the `Place`; an `Adoption` is recorded only for a placed shard and a `Place` the map folded below it, and a repeat changes nothing; every `Adopted` that lands is eventually recorded (the landing hook, or the repair on attach), and a restart from a root loses none.
@@ -2742,7 +2811,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 R61/R62 durable row addresses and cursor re-enrollment
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - cause: a database of shards appends the payload-free address of each row event with its commit, which a scan admits by cell at the cut and by label; and a consumer near the lapse of its cursor hold enrolls a fresh one that supersedes the old.
 - files: `rust/crates/tx/src/transact/db_writer.rs`, `rust/crates/fold-persisted/src/sections/addresses.rs`, `rust/crates/shard/src/owner/reads/change_scan.rs`, `rust/crates/shard/src/placement/custody.rs`, `rust/crates/history/src/history_pin.rs`, `rust/crates/shard/src/multi/home/cursor_holds.rs`, `rust/crates/writer/src/multi/backup.rs`.
 - obligation: (1) an address names exactly the row events of its commit, holds no payload, and routes to the owner of its cell at the cut, whatever a purge did to the images, and retains no row key, label or cell in what a consumer is delivered (R61: no erased key material); a marker of a governed table reaches only a reader covering the whole table; (2) a re-enrollment never lowers the held cut, never ends before the hold it supersedes and never extends that hold's deadline: the floor is monotone across it and no version is uncovered at any keeper time.
@@ -2751,7 +2821,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 R57 §3: a router of a split place changes by one Xact; calibration is per owner
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - cause: lane 2 ordered a router change at each owner of a split place one after another, so a read between two owners' orderings routed through an activation some owners held and others did not, and each owner staged its own generation id.
 - files: `rust/crates/shard/src/owner/writer/cross.rs`, `rust/crates/shard/src/owner/writer/routers.rs`, `rust/crates/shard/src/multi/sharded.rs`, `rust/crates/tx/src/log_entry.rs`, `rust/crates/tx/src/typed/router_maintenance.rs`, `rust/crates/tx/src/transact/decide/router.rs`
 - obligation: (1) a stage, activation or taint of a generation of a place whose `owners_at` holds more than one shard commits at every owner at the one version `v` of its `Xact`, or at none (X3/X4 instantiated with the router shares); (2) every owner holds the same generation id; (3) a calibration row names the database that measured it, an owner's maintenance treats any other as a seed, and an owner's measurement samples only rows of cells it owns; (4) at N = 1 the router path and the sample are today's.
@@ -2769,7 +2840,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 R44 kept-event identity and the settle-once ledger
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - cause: a database of shards carries, with each kept count an erase ends, the counted event's identity and expiry evidence; the owner of the erased row's cell at the erase cut settles it into its partial once per (event, place), through replay, repeated shares, resolution folds and handoff.
 - files: `rust/crates/index/src/kept_total.rs`, `rust/crates/tx/src/transact/{db_writer,candidate,outcome}.rs`, `rust/crates/tx/src/log_entry.rs`, `rust/crates/fold-persisted/src/history/erasure.rs`, `rust/crates/shard/src/owner/reads/exact.rs`, `rust/crates/shard/src/multi/writer/resolve.rs`, `rust/crates/shard/src/multi/writer/adoption.rs`.
 - obligation: (1) for every place, the kept total summed over its owners' partials counts each counted event at most once, whatever sequence of replays, share copies, resolution folds, failovers and handoffs presents it; (2) an event is settled only where its identity names the record that ends it, the erased row, version, place, projection section and generation, and the owner of the row's cell at that cut, with expiry evidence showing the row unexpired there; any other is refused before anything settles; (3) at N = 1 no event is carried and the kept counts equal today's.
@@ -2778,7 +2850,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 R51 owner corrections settle once per (decision, owner)
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - cause: a placed head applies an owner's numeric text-erase corrections through a settle-once ledger keyed by (decision version, owner), and the R44 settle-once ledger of a place moves with every handoff touching it.
 - files: `rust/crates/fold-persisted/src/history/erasure.rs`, `rust/crates/tx/src/transact/db_writer.rs`, `rust/crates/shard/src/multi/writer/adoption.rs`.
 - obligation: (1) an owner's corrections of one decision change the place's epochs exactly once, whatever replays, copies or catch-ups present them; (2) after any sequence of handoffs, an event settled at a place is settled at every later owner of it, and its count lies in exactly one partial.
@@ -2787,7 +2860,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 R40: one reservation FIFO across owners under home's leased sequence; R45 refusal before hold
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - cause: reservations (Bijection K1 points 3 to 7) had no order across the owners of a placed database, and a resumed home could reissue a sequence its predecessor issued.
 - files: `rust/crates/shard/src/multi/home/reservations.rs`, `rust/crates/shard/src/multi/home/own.rs`, `rust/crates/shard/src/multi/home/mark.rs`, `rust/crates/shard/src/multi/home.rs`, `rust/crates/shard/src/owner/writer/turns.rs`, `rust/crates/shard/src/owner/writer.rs`, `rust/crates/shard/src/owner/writer/cross.rs`, `rust/crates/typed/src/reservation.rs`, `rust/crates/format/src/log_record/shard.rs`, `rust/crates/fold-persisted/src/history/shard_placement.rs`, `rust/crates/tx/src/transact.rs`
 - obligation: (1) every decision that carries a turn, whichever owner decides it, is ordered by home's one book: a decision whose candidate changes an earlier live turn it yields to holds no effect (no frame, no share, its versions released); (2) no reservation sequence above the durable `lease_r` of the newest Mark is issued, and a home resumed over the log issues none at or below it, so across V9′ no ticket names two reservations and every post-takeover turn is ordered after every pre-takeover one (extend the §7 TLA model's lease with `lease_r`); (3) a turn ends only when its attempt settles with a receipt or lapses, and a replayed receipt asks no turn; (4) an `Xact` whose request writes, in every branch, a table whose constraint domain is the whole table and which its writer does not clear is refused before `grant_xact` (no X1 hold); (5) N = 1 unchanged (no Mark, no book at home).
@@ -2796,7 +2870,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 R40: the reservation book is durable, replayed under V9′
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - cause: home's book was in memory and dropped on failover, so a ticket of the old home was refused and repeated failovers could requeue a holder indefinitely, breaking K1's bound (queued reservations times the attempt lease).
 - files: `rust/crates/shard/src/multi/home/reservations.rs`, `rust/crates/shard/src/multi/home.rs`, `rust/crates/format/src/log_record/shard.rs`, `rust/crates/fold-persisted/src/history/shard_placement.rs`, `rust/crates/typed/src/reservation.rs`.
 - obligation: (1) a turn's `Reserved` record is durable before its ticket is answered, and the book a home rebuilds from its log is exactly the live turns of the book the old home held, in sequence order (a turn leaves it only by `Ended`, `Lapsed`, or its own lapse instant); (2) a lapse is judged on `max(caller's effects-port time, keeper-witnessed lower bound)`, never a wall clock, so replay and the writing home agree; (3) a dominating writer waits at most (turns queued on its footprint) x (attempt lease) across any number of failovers, since a failover neither requeues nor extends a turn; (4) no sequence at or below `lease_r` or a restored turn is issued after a takeover.
@@ -2805,7 +2880,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 R52 every owner read is admitted under the committed family mask
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - cause: a shard owner's read waited on home's R5c resolution of a family erase (`require_resolved_in`) instead of applying the issuer's committed mask; R52 makes the mask the read admission at every owner.
 - files: `rust/crates/shard/src/owner/family.rs` (`FamilyClosure::admit`, `FamilyRead::refresh`, `admit_owner`), `rust/crates/shard/src/owner/reads/fresh.rs` (`ShardReads::{admit_family, fresh}`), `rust/crates/shard/src/owner/reads/pinned.rs` (`ShardReads::pin_cut`, `PinnedCut::family`), `rust/crates/shard/src/multi/reads/certified.rs` (`pin_certified_cut`), `rust/crates/database/src/{read.rs,sharded_read.rs,serving.rs,feeds/adapter_read.rs}` (`ReadAdmission::admit_owner`, `complete_cuts`), `rust/crates/session/src/serving/multi.rs` (`admit_sharded`), `rust/crates/writer/src/multi/{erasure.rs,fresh.rs}` (`read_masks`, the fresh confirmation).
 - obligation: (1) every owner state a read across shards reads (fresh, pinned, ranked, witness, certified, followed) is admitted under a family mask read at or after the read began, through every chain ledger's live masking mark, so a version carrying a unit an erase acknowledged before the read hides at every owner and at every retained cut; (2) the admitted mask is the committed mask joined with the owner's own folded masks, so admission never shows a version either hides; (3) no read waits on, or consults, any member's resolution; (4) N = 1 unchanged.
@@ -2832,7 +2908,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 R52/R53 owner mask fence and durable rewrite claims
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - cause: an owner's writes and flush waited on a member's resolution of an erase by unit (R5c); a non-waking purge rewrote owner storage with no durable claim naming the owners, its work unattributed.
 - files: `rust/crates/shard/src/owner/family.rs` (`FamilyClosure::fence`, `MaskFence`), `rust/crates/shard/src/owner/writer.rs` (`hold_committed`), `rust/crates/shard/src/catalog_flush.rs` (`fenced`), `rust/crates/shard/src/placement/cell_owner.rs`, `rust/crates/shard/src/kept_owner.rs`, `rust/crates/erasure/src/passes/erasure.rs`, `rust/crates/erasure/src/progress.rs`.
 - obligation: (1) a write decided at an owner and a flush of its rows read the committed mask afresh and carry no closed unit, whether or not the erase was folded or resolved; (2) a purge claims the complete owner inventory durably before its first rewrite and attributes each work record to the owners its own claim named; (3) a kept event settles once, at the owner of its cell at the cut, from durable placement alone; (4) N = 1 unchanged.
@@ -2841,7 +2918,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 R37 staged publication across owners at one Xact grant
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/owner/writer/cross.rs` (`cross_participants`, `decide_cross`, `judge_settlements`, `owner_shares`), `rust/crates/shard/src/staging.rs` (`judge_owner_settlement`), `rust/crates/shard/src/placement/parts.rs` (`part_custodian`), `rust/crates/shard/src/multi/sharded/publication.rs`, `rust/crates/writer/src/publication/directory/across.rs`, `rust/crates/tx/src/transact/adapter_resolve.rs` (`check_record` share rule).
 - obligation: (1) a Publish commits every owner's parts at one version or none; (2) each owner's share installs exactly the staging edit prepared over the root it holds at `v - 1`, and only its own; (3) an owner whose root moved, or one of whose parts carries a unit closed since its stage, refuses the whole decision; (4) every settling owner is a participant; (5) N = 1 unchanged (no owner settlements).
 - maps-to: SHARD-v2 R37, R57 §7, R56 K9/K10, X1-X4; `verification/rtdb/shells/staged-sharded.json`.
@@ -2849,7 +2927,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 §5.1 (R56) X12: registration contains a unit's rows (K2, K3, K13)
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - cause: an erase by unit becomes an `Xact` scoped to the owners of the unit's registered places, so the registered places must contain every row of the unit, and a marker must never exist without its registration.
 - files: `rust/crates/tx/src/transact/candidate.rs` (`register_units`, `attachable`), `rust/crates/tx/src/transact.rs` (`retaining_places`: `Effect::{Anchor, Marker}`), `rust/crates/fold-persisted/src/history/unit_scope.rs` (`UnitAnchor::folded`, `path_refusal`, `UnitScopes::{moved, with_carried}`), `rust/crates/fold-persisted/src/persisted/read_set.rs` (`ReadKey::{Anchor, Marker}`), `rust/crates/shard/src/owner/writer.rs` (`attaches_elsewhere`, `replan_attaches`), `rust/crates/shard/src/multi/writer/adoption.rs` (`carry_scopes`).
 - obligation: (1) from `ScopeSwitch{Registering}` on, every committed put of a row carrying `U` at a cell of place `X` is preceded or accompanied, in one record, by `(U, X)` registered at `a(U)` and a marker `(U, X)` at the cell's owner at that version; (2) a marker never exists without its registration; (3) an attach whose anchor path holds a freeze or a closure at `u − 1` never commits; (4) an anchor holds at most one frozen plan; (5) a `Place` carries the moved anchors, the met places' markers and every closure before its `Adopted`; (6) N = 1 and a gated database register nothing.
@@ -2858,7 +2937,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 §5.1 (R56) X11, X18: the scoped erase Xact, its write-ahead grant and its ordered entry (K1, K4-K8, K12)
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - cause: an erase by unit, and a member's resolution of one, leave the §5 gating list and become one `Xact` scoped to the owners of the units' family; correctness now rests on the freeze, the participant set, the write-ahead `ScopedGrant`, the closure in every share and the in-order entry.
 - files: `rust/crates/shard/src/multi/writer/scoped.rs`, `rust/crates/shard/src/multi/home/scoped.rs`, `rust/crates/shard/src/multi/home.rs` (`grant_xact_for` scoped branch), `rust/crates/shard/src/multi/xacts.rs` (`open_scoped`, `admit`, `decide`), `rust/crates/shard/src/owner/writer/cross.rs` (`CrossWork::Scoped`, `close_shares`, `xact_record`), `rust/crates/shard/src/multi/sharded.rs` (`ledger_scoped_erase`), `rust/crates/tx/src/anchors.rs`, `rust/crates/tx/src/transact/decide/anchors.rs`, `rust/crates/tx/src/transact/candidate.rs` (`close_unit`, `resolve_family`), `rust/crates/tx/src/transact/db_writer.rs` (`Effect::Closure`).
 - obligation: (1) `P` holds every owner at `v − 1` of each place registered for the units and of each anchor, and no other shard but the owners of `T`'s cells; (2) `ScopedGrant(v)` is durable before any participant takes a hold or the coordinator its grant; (3) the `Xact` commits only where each unit's freeze of its plan stands at `v − 1`; (4) every participant folds the closure at `v` with its writes; (5) the entry is written and the mark raised in version order, every grant below decided first, and the acknowledgement follows the mark; (6) a voided or refused grant writes no entry; (7) N = 1 and a gated database unchanged.
@@ -2867,7 +2947,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 §5.1 (R56) X19: no request is appended whose decision fold set misses a closure present at its append (K9, K10)
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - cause: an erase by unit published between a shard writer's decision and its append (a non-participant's own-ledger erase, a fork root's erase) would let a row of the unit land after the erase's acknowledgement (review break N2).
 - files: `rust/crates/shard/src/multi/writer/fold_set.rs` (`AppendFolds`, `written_units`, `folds_at_append`, `cascade`), `rust/crates/shard/src/owner/writer.rs` (`attempt`, `rerun_cascaded`, `transact_batch_once` re-hold), `rust/crates/shard/src/owner/writer/cross.rs` (`cross_attempt` check before the `Xact`, `Attempted::Withdrawn`), `rust/crates/shard/src/multi/home.rs` and `home/scoped.rs` (`erased_through`, `scoped_marked`), `rust/crates/shard/src/owner/family.rs` (`forked`).
 - obligation: (1) in a scoped database, no frame of a shard's append round lands a unit closed in the committed family mask or the shard's folded closures at the append; (2) the committed mask is re-read whenever the grant's mark exceeds the own entry the decision read, the mark is unknown, or the chain is forked; (3) every decision above a refused one in the round is withdrawn (generation moves) and none of them is appended in that round; (4) a cross-shard transaction decided over a withdrawn write commits nothing; (5) home's mark is monotone and never names an entry the masking mark has not passed; (6) N = 1 and a gated database check nothing.
@@ -2876,7 +2957,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 §5.1 (R56) K4, §2: the stale freeze clears, the anchor compacts, the scan registers every older row
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - cause: the scoped erase is safe only if `Fam` is exact: a freeze whose coordinator died would block attaches for ever, a purged unit's anchor would keep the place ids of its family, and a row written before the switch would sit in a place no anchor names.
 - files: `rust/crates/shard/src/multi/writer/scope_jobs.rs` (`stale_freezes`, `clear_stale_freezes`, `compact_purged`, `backfill_scope`, `migrate_scope`), `rust/crates/tx/src/anchors.rs` and `rust/crates/tx/src/transact/decide/anchors.rs` (`Backfill`, `Clear`, `Compact`), `rust/crates/fold-persisted/src/history/unit_scope.rs` (`tombstone`, `compacted`), `rust/crates/maintenance/src/unit_backfill.rs`.
 - obligation: (1) a freeze is cleared only by the anchor's current owner, only for its plan, only once it stands since before X8 and only while the unit is open; a live freeze and another plan's stand; (2) an anchor is compacted only when closed, to `{digest, closed, plan history}` with no place, parent, child or freeze, in the live row and every retained version; (3) after the scan is durable at every shard, every (unit, place) a row within retention or a staged part carries is registered at its anchor and marked at its owner, and `Scoped` is appended only then; (4) the scan is idempotent: a pair marked is never registered again, and a unit frozen defers its file, never covers it.
@@ -2885,7 +2967,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 R37, R56 K9/K10: a staged part's install is judged against its persisted fold set, and its key retires only once no owner's root names it
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/staging.rs` (`judge_owner_settlement`, `closed_since_stage`), `rust/crates/shard/src/multi/sharded/publication.rs` (`retire_unheld` and its calls after a replacement, an Abandon and a Publish), `rust/crates/writer/src/multi/writer/publication.rs` (`retire_unheld_payloads`, `PublicationPages::retire_unheld_payloads`), `rust/crates/writer/src/publication.rs` (`StagingPages::retire_unheld_payloads`).
 - obligation: (1) an install refuses `Erased` every part one of whose units is closed at the owner's `v − 1`, whether or not its decision fold set covers the closing copy, naming first a copy the fold set misses; (2) a protected payload's key custody is retired only when no staging root of any owner (home, every local shard, every seat once its staging mail drained) references the payload, and only for a claim at or below the ground's writer epoch; (3) N = 1 unchanged (one root, the writer's).
 - maps-to: SHARD-v2 R37, R57 §7, R56 K9/K10, X19; `verification/rtdb/shells/staged-sharded.json`, `staged-publication.json`, `staged-remote.json`.
@@ -2893,7 +2976,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 R37, R56 K2/K3/K9, X12: a protected part attaches its units before it lands at its custodian
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/sharded/publication.rs` (`stage_part`, `attach_staged`), `rust/crates/shard/src/multi/sharded.rs` (`Sharded::commit_anchors`), `rust/crates/shard/src/multi/lane.rs` (`Work::Anchors`, `Routes::owner`, `drive`), `rust/crates/shard/src/multi/writer/scoped.rs` (`commit_anchors` participants), `rust/crates/tx/src/anchors.rs` (`AnchorCommit::Stage`, `attaches`, `retry`), `rust/crates/tx/src/transact/decide/anchors.rs` (`decide_anchors`, `backfill_effects`), `rust/crates/writer/src/multi/writer.rs` (`stage_publication_part` sharded branch), `rust/crates/writer/src/publication.rs` (`ProtectedStage`).
 - obligation: (1) in a registering database, no protected part lands at its custodian unless, at a version below its staging edit, every unit it carries is registered at its anchor for the place of every cell its rows write and of the part's own cell, with each marker at that cell's owner, in one record; (2) that attach commits only where no anchor on the unit's path is closed (refused `Erased`) or frozen (refused retryably); (3) the part's persisted decision fold set is captured at the custodian after the attach's copies are folded, and a closure the custodian holds then refuses the Stage; (4) the attach's `Xact` holds every anchor's owner and every marked cell's owner; (5) N = 1 and a gated database unchanged (no attach; the N = 1 Stage path is untouched).
 - maps-to: SHARD-v2 §5.1 K2, K3, K9, K10, X12, R37; `verification/rtdb/shells/staged-sharded.json`, `staged-publication.json`, `shard-runtime.json`, `write-kinds.json`; `spec/shard.allium` `RegisteredPlacesHoldEveryRowOfTheUnit` (extend to staged parts).
@@ -2901,7 +2985,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 §5.1 (R56) K4, §2, §6: the scoped-erase jobs run only as dues of their owner, on the keeper-witnessed clock
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - cause: a lane that ran the jobs on a clock of its own would run them on a wall time no decision judged, at an owner that may not be the anchor's, and never wake a parked database; the due that targets the owner and the owner's judgement on its own head's witnessed time are what keep the freeze clear, the compaction and the scan inside X8 and the purge receipt.
 - files: `rust/crates/shard/src/multi/writer/scope_jobs.rs` (`run_scope_job`, `arm_backfills`, `arm_freeze_clears`, `next_freeze_clear`), `rust/crates/writer/src/due.rs` (`ScopeJobDue`, `OwedScope`, `DuePurpose::ScopeJob`), `rust/crates/writer/src/multi/erasure.rs` (`arm_after_erase`), `rust/crates/cell/src/due_runner/node_executor.rs` (`scope_job_owed`, `fire_scope_job`), `rust/crates/database/src/adapter.rs` (`settled`, `purge_landed`).
 - obligation: (1) a job runs only when its due fires at the shard that owes it, and a lane runs none; (2) the freeze clear is armed at the owner of each anchor before the freeze is decided, for the instant X8 passes on the arming head's witnessed time, and the owner judges the bound on its own head; (3) a compaction is owed by each owner of an erase that closed a unit, runs only once the erase's purge receipt landed, and the receipt is the settlement `erase_status` answers `Purged` by; (4) the scan of every owner is armed before `Registering` is appended, a scan fired ahead of the stage waits, and home appends `Scoped` only once its own scan is complete and no other owner's is owed; (5) a job with work left asks again at the instant it comes due, never done; nothing is armed at N = 1.
@@ -2910,7 +2995,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 R56 K1, K4-K8, R37: a Publish carrying an erase by unit is one scoped erase Xact with its settlements and discards
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/sharded/publication.rs` (`publish_across`), `rust/crates/shard/src/multi/writer/scoped.rs` (`transact_scoped` participants, `close_shares` derived shares), `rust/crates/writer/src/publication/directory/across.rs` (`prepare_publish_across` K6 discards), `rust/crates/writer/src/multi/writer.rs` (`publish_publication`: `ledger_erase` on the answer and on the retry).
 - obligation: (1) in a database that scopes its erases, a Publish whose decision erases `U` by unit commits its parts' rows, every owner's settlement and `U`'s closure at one version `v`, or none; (2) its participants include every owner of `Fam(U)` and the anchors, every owner its rows land at and every settling owner; (3) every staged part, of any publication, that carries `U` at an owner holding it at `v − 1` is removed in that owner's share at `v`, and a participant with no share of its own installs no staging edit; (4) the Publish, and any retry of it, is answered only once the masking mark is at or above `v`; (5) before the switch-over such a Publish is refused before any owner is held; N = 1 unchanged.
 - maps-to: SHARD-v2 §5.1 K1, K4-K8, X11, X18, R37; `verification/rtdb/shells/staged-sharded.json`, `staged-publication.json`; `spec/shard.allium` `AScopedEraseHoldsEveryHolderAndIsPublishedInOrder`.
@@ -2935,7 +3021,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 §5.1 R56 a database is scoped from its first `Place`
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/fold-persisted/src/history/unit_scope.rs` (`Registration`, `UnitScopes::{registers, scoped, registered}`), `rust/crates/fold-persisted/src/history/shard_placement.rs` (`fold_record` on `Prepare` and `Place`), `rust/crates/shard/src/multi/writer/first_split.rs` (`register_first_split`), `rust/crates/shard/src/multi/sharded.rs` (`register_before_first_place`, `split`, `split_to_node`).
 - obligation: (1) registration is monotone from `Scanning` and `Placed`, a merge to one shard included; (2) a `Place` gives only covered cells, and the first one follows the staged-parts pass; (3) `scopes_erasure` implies `registers_units`; before the first `Place` erasure is home's global, and after that an incomplete scan still requires home's scoped erase copy (R87 K5′).
 - maps-to: SHARD-v2 §5.1 K1, K3, X12 (R56); `verification/rtdb/shells/first-split.json`; `spec/shard.allium` `AFirstPlaceFollowsHomesRegistrationScan`.
@@ -2943,7 +3030,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 §5.1 R56 the anchor table is a page the root names, and the post-purge compaction writes the owner's root
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/fold-persisted/src/catalog/pages/root.rs` (`RootImage::{record_head, record_anchors, head}`, `AnchorImage::read`, `BoundedCatalog::anchor_table`), `rust/crates/fold-persisted/src/catalog/pages.rs` (`encode_top`, `decode_top`, `CatalogDelta::life_edges`), `rust/crates/fold-persisted/src/catalog/pages/read.rs` (`ReachWalk::step`), `rust/crates/fold-persisted/src/history/shard_placement.rs` (`ShardPlacement::is_absent` now reads `UnitScopes::snapshot_is_empty`, which the Lean mount `RTDB/Multi/ShardPlacement.lean` cites as "`is_absent` holds of the default map"; the snapshot no longer carries field 17), `rust/crates/shard/src/multi/writer/scope_jobs.rs` (`root_holds_purged_rows`, `compact_purged`), `rust/crates/shard/src/multi/sharded.rs` (`Sharded::run_scope_job`), `rust/crates/shard/src/multi/remote/seated.rs` (`deliver_scope`, `rerooted`, `Flushing::publish`).
 - obligation: (1) for every head `h`, installing the root written from `with_head_image(h)` restores a head whose anchors equal `h`'s, and a head with no anchor writes no anchor reference, so its top page's bytes are those it wrote before (N = 1); (2) a root names a new anchor page iff the head's rows differ from the rows of the page the image names, so every replica that folds the same heads names the same page; (3) once a compaction job answers with no work left, the owner's current root names no anchor row of a purged unit other than its tombstone (X12 "compacted after the purge"), and an older root's page is reachable only from roots that name it; (4) `is_absent` still holds of the default map and the placement snapshot is written iff its recorded state (anchors excluded) is not absent.
 - maps-to: SHARD-v2 §5.1 §2, X12 (R56); `verification/rtdb/shells/anchor-table-compaction.json`; `spec/erasure.allium` `RetainedAnchorsAreCompactedToTombstonesByTheOwnersNextRoot`; `spec/shard.allium` `AnAnchorIsKeptHonestByItsOwner`; Lean `RTDB/Multi/ShardPlacement.lean` (`is_absent`).
@@ -2951,7 +3039,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## R60 RV3 check_lease and the version ceiling
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/home/own.rs` (`Home::check_lease` now also requires `last <= ceiling`, `ceiling` being `OwnStreams::ceiling`; `Home::renew_lease` writes its lease Mark only after `Home::cover_lease` raised the ceiling over `lease.through`), `rust/crates/log/src/version_ceiling.rs` (`stride_over`, `DatabaseLog::raise_version_ceiling`), `verification/rtdb/RTDB/Multi/VersionLease.lean` (`checkLease`).
 - obligation: (1) `checkLease` takes the ceiling as an argument and admits a grant only when `last <= l.through && time <= l.time && last <= ceiling`, so `a_grant_to_an_own_log_shard_lies_within_the_lease` also concludes `last <= ceiling`; (2) every lease home holds satisfies `through <= ceiling`, since a lease Mark is appended only after the ceiling raise answered a ceiling at or above it (RV2); (3) `stride_over(t) >= t`, it is a multiple of 2^32 or `u64::MAX`, and it lies less than one stride above `t`; (4) the ceiling is monotone and a raise of an `End` head is refused.
 - maps-to: R60 §6 RV2, RV3, §8 (design-r60 NOTE-final); `spec/shard.allium` `ALeaseNeverPassesTheVersionCeiling`; `verification/rtdb/shells/version-ceiling.json`; `verification/rtdb/shells/version-lease.json` (check_lease rule rebound).
@@ -2959,14 +3048,16 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 §5.1 K1, K5, R71 one scoped `Xact` carries every leg kind, and holds the owners its transaction guards, reads or claims
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/tx/src/typed/spread.rs` (`Reach::{is_gating, read_owners, anchor}`: an erase by unit is a global only where `!scopes_erasure`), `rust/crates/shard/src/multi/writer/scoped.rs` (`transact_scoped`, `scoped_read_owners`), `rust/crates/shard/src/placement/footprint.rs` (`footprint_owners`).
 - obligation: (1) V6′/K1: in a database that scopes its erases, a typed submission that erases by unit and writes placed rows on other owners is admitted as one scoped `Xact` and gates no grant; one that defines, stages or drops stays refused `global-mixed` where it writes another owner's place, and at N = 1 (never scoped) an erase is home's gating global as before; (2) X11/K5: the scoped grant's `P` contains the coordinator, the anchor owners, `owners_at(Fam, v−1)` and every owner of a cell T writes, stages, guards, reads or claims (a split place's every owner included, R57 §5); (3) X3/X7: every member of `P`, a guard-only owner included, holds a non-empty share (its closure at least) and copies the `Xact` (Commit or Refuse) or a `Void`; no leg commits without the others; (4) K9 holds over the whole `P` at the append.
 - maps-to: SHARD-v2 §5, §5.1 K1, K5, X11, R71 (Bijection round 54); `verification/rtdb/shells/typed-place.json`, `verification/rtdb/shells/scoped-erase.json`; TLA `XactAtomic.tla` (a participant whose share is the closure alone).
 - mutation-controls: `verification/rtdb/shell_gate.py::test_r71_a_scoped_erase_carries_every_leg_and_holds_the_owners_its_transaction_guards_reads_or_claims`, `::test_a_typed_table_is_placed_by_one_declaration_one_placer_and_never_changes_its_placement`.
 ## SHARD-v2 R60 restore in place of a database of shards: the pause, the keyed completion and the cut
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/home/restoring.rs` (`Restoring`, `HomeState::{check_not_restoring, check_admission_held}`, `Home::{enter_restoring, leave_restoring, await_owners_settled}`), `rust/crates/shard/src/multi/home.rs` (`grant_for`, `grant_xact_for`), `rust/crates/shard/src/multi/home/own.rs` (`admit_own`), `rust/crates/shard/src/multi/sharded/restore.rs` (`Sharded::{restore_to_time, restore_paused}`, `line_batch_at`), `rust/crates/shard/src/multi/fork.rs` (`restore_with`), `rust/crates/shard/src/multi/writer/adoption.rs` (`ShardWriter::{apply_restored, check_restorable}`).
 - obligation: (1) while home is Restoring no version is granted to any shard, so each owner's outstanding set only shrinks, and once every owner is settled no acknowledgement of a version above the held cut is ever given (M1); (2) the held cut only lowers (L7); (3) `line_batch_at` returns the largest version `C` of the line such that every timed frame at or below `C` has time at or below `T`, given every owner's batch times are monotone along the line; (4) the `Restored` record is begun only after every owner's root covers its stream head, so no owner holds a live row above `C` when it applies the record (A2), and V6′ plus A20 still hold (the record waits on `decided_below`).
 - maps-to: SHARD-v2 R60 §1 RC1, RC5, RC6, §2 L1 (M1), L7, §4 A1, A2; `verification/rtdb/shells/shard-restore-in-place.json`; TLA+ obligation "the procedure L1–L6 with a home failover at every step" (R60 §9.5).
@@ -2974,23 +3065,25 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 R60 a declared loss of an owner: the loss records, A20's exemption and undone by cut
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/format/src/log_record/{shard.rs, wire.rs, wire/shard.rs}` (`ShardRecord::{ShardLossDeclared, ShardSuccession}`, tags 62, 63), `rust/crates/fold-persisted/src/history/shard_placement.rs` (`ShardPlacement::succeed`), `rust/crates/shard/src/multi/home/loss.rs` (`HomeState::{fold_loss, check_not_naming_declared}`, `Home::{declare_owner_lost, succeed_owner, end_losses}`, `PendingGlobal::waits_on_a20`), `rust/crates/shard/src/multi/home.rs` (`PendingGlobal::commit`, `reach_of`, `fold_home_meta`, `ships_to_shards`), `rust/crates/shard/src/multi/xacts.rs` (`XactLedger::undo_by_cut`), `rust/crates/shard/src/multi/home/own.rs` (`admit_own`).
 - obligation: (1) no gating global but a loss record is appended before every `Xact` below it is decided (A20), and the loss records never wait (no cycle: R1); (2) after `ShardSuccession{s, C}` lands no participant is owed a copy of an `Xact` above `C` that names `s`, so no `Void` ever follows a `Commit` (L3), and `undecided_below` holds only of transactions a survivor or the successor can still decide; (3) no committed `Xact` naming a declared owner is admitted after its `ShardLossDeclared`; (4) the succession raises the shard's epoch strictly and every version granted to the old epoch is a hole (V5′).
 - maps-to: SHARD-v2 R60 §1 RC2, RC3, §2 L1, L2, L3, L7; `verification/rtdb/shells/shard-loss.json`; TLA+ "RC2 under a loss" and "L1–L6 with a zombie seat and a home failover at every step" (R60 §9.5).
 - mutation-controls: `verification/rtdb/shell_gate.py::test_a_declared_loss_pauses_and_its_succession_undoes_by_cut`.
 
-## R76 a named history hold is every owner's durable floor, admitted only once every owner took it
+## An admitted Home history hold clamps both readers and collection
 
 - status: todo
-- files: `rust/crates/writer/src/multi/backup.rs` (`Forks::{hold_feed, pin_time, release_pin, spread_named_floors}`), `rust/crates/writer/src/multi/plane.rs` (`NamedFloors`, `Plane::named_floors`), `rust/crates/shard/src/multi/home/named_floors.rs` (`FloorMail`, `Home::{post_named_floors, floor_work, floor_done, floors_taken, await_floors}`), `rust/crates/shard/src/multi/floors/named_floor.rs` (`floor_sections`, `named_floor_of`, `owner_control_sections`), `rust/crates/shard/src/owner/writer.rs` (`ShardWriter::{take_named_floors, named_floor, fold_own_controls}`), `rust/crates/shard/src/multi/sharded.rs` (`clears_named_floor`, `Sharded::{named_floor, spread_named_floors, trim_own}`), `rust/crates/shard/src/multi/remote/seated.rs` (`deliver_floors`, `SeatedTrim::after`), `rust/crates/shard/src/multi/own/own_log.rs` (`stage_adoption`), `rust/crates/shard/src/owner/owner_jobs.rs` (`owner_horizon`).
-- obligation: (1) admission: a hold answers only once every shard with a stream of its own acknowledged a floor-mail stamp at or above the one posted after the hold's record, and the stamp never decreases, across home restarts included; (2) safety: in every reachable state no owner's trim drops a frame of its own log above the lowest cursor of an admitted, unreleased, unexpired named hold, at any time after the hold answered, with no dependence on read-lease time; (3) custody: a receiver keeps every live named hold before its `Adopted`, and a merge leaves home's record as the floor, so the owner of every place keeps every admitted hold; (4) release: once an unhold answers, no owner keeps the released hold; (5) N = 1: no floor mail is posted and no owner control entry is appended.
-- maps-to: R76 (finish-rtdb audit `rt-pinaudit.md`); `verification/rtdb/shells/named-floor.json`; `spec/history.allium` `FeedHold.AnAdmittedHoldIsEveryOwnersFloor`.
-- amended (R76 follow-up): admission no longer takes the R62 read cover: `Plane::hold_bound` (`ShardPlane`: home's certified cut, `cut_time`, `ShardReads::require_retired_history_through`), and an owner refuses `CUT_RETIRED` to take a hold below its raised floor (`named_floor::floor_sections`), the new hold then released (`Forks::hold_feed`). Obligation (6): every seated-owner path that drops history reads the owner's own floor: trim (`clears_named_floor`), job horizon (`named_floor::owner_horizon`, `owner_jobs`), restorable floor raise (`Sharded::raise_shard_floors` `keep_from`), root retirement (`catalog_flush::flush_shard` records the head image; `erasure` `root_objects::retire_root_objects` `pin_floor`); the scoped compaction (`scope_jobs::compact_purged`) rewrites only purged units' anchors.
-- mutation-controls: `verification/rtdb/shell_gate.py::test_no_owner_trims_below_an_admitted_named_floor`.
+- files: `rust/crates/writer/src/pipeline/backup.rs` (admission, release and history clamp), `rust/crates/fold-persisted/src/history/retention.rs` (durable retention fold).
+- obligation: An admitted, unexpired named hold remains a lower bound for dropping the history it retains until release.
+- obligation: Admission below the raised floor refuses; a release removes the durable bound without emitting any separate owner mail.
+- maps-to: `spec/history.allium` `FeedHold.AnAdmittedHoldIsEveryOwnersFloor`; `verification/rtdb/shells/named-floor.json`.
+
 ## SHARD-v2 R60 §3, a restore fences the reservation book at its own record
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/fold-persisted/src/history/restore.rs` (`DbHead::{restored, restored_global_replica}` now also fold `ShardPlacement::restore_reservations`), `rust/crates/fold-persisted/src/history/shard_placement.rs` (`restore_reservations`, `fenced`, `reservation_fence`, the `Reserved`/`Redeemed` fold, `reservation_book`), `rust/crates/shard/src/multi/home.rs` (`fold_home_meta`, `HomeResume::of_frames`), `rust/crates/shard/src/multi/home/reservations.rs` (`Reservations::{resumed, restored}`, `incarnation`, `stale_conflict`), `rust/crates/typed/src/reservation.rs` (`Book::{fence, require_current, foreign}`).
 - obligation: (1) for a placed database, the placement map after a restore at marker `m` holds no live turn and a fence `through` at or above every sequence issued before `m` (the lease bound of V9', every live turn and every grant receipt), equal whether folded by home's live state, by `of_frames` or by a writer's `restored`/`restored_global_replica`; (2) no turn at or below the fence is ever live again, and a ticket at or below it is refused `Restored` before its lapse or any receipt is judged; (3) every sequence issued after the restore is above the fence; (4) a conflict of an ended incarnation is refused before `RedemptionState::Replay` is consulted; (5) a database never placed is unchanged, byte for byte (N = 1). The Lean mounts `RTDB/Multi/ShardRestore.lean` and `RTDB/Multi/ReplicaRestore.lean` abstract fold state other than the lineage, so their statements are unchanged; their production correspondence now includes the placement fold.
 - maps-to: SHARD-v2 R60 §3 ("Reservation book"), R40; `verification/rtdb/shells/reservation-order.json`, `verification/rtdb/shells/shard-restore.json`, `verification/rtdb/shells/fold-subfolds.json`, `verification/rtdb/shells/inherited-restore.json`.
@@ -3006,7 +3099,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 R60 M2: an unreachable owner stalls only the work that names it
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/home.rs` (`HomeState::unreachable`, `Home::{begin_record, decided_below, fence}`, `PendingGlobal::commit`), `rust/crates/shard/src/multi/home/loss.rs` (`HomeState::check_reachable`, `Home::{mark_unreachable, unreachable_owners}`, `fold_loss`), `rust/crates/shard/src/multi/xacts.rs` (`XactLedger::undecided_naming`), `rust/crates/shard/src/multi/remote/topology.rs` (`fail_over_stalled`), `rust/crates/shard/src/multi/home/restoring.rs` (`await_owners_settled`).
 - obligation: (1) once an owner is past X8, no gating global but a loss record is armed while an undecided `Xact` names it; (2) a gating global already armed and waiting on such an `Xact` is withdrawn: its version is released as a hole and its gate disarmed (its `PendingGlobal` drops holding its record), so V6′ still holds (no grant passes an armed global; a released one gates nothing) and no shard's grants stay held on the silent owner's account; (3) a grant to a healthy shard that names no unreachable owner is never held by (1) or (2); (4) the mark clears only by the owner's fence (a successor seat) or its `ShardSuccession`.
 - maps-to: SHARD-v2 R60 §2 M2 (review rev 3 M2), §9.5 "M2's withdrawal keeping V6′"; `verification/rtdb/shells/shard-unreachable.json`.
@@ -3014,7 +3108,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 R37, R71 at N > 1: a placed stage lease is enforced at each owner's append and decided at one grant
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/sharded/publication.rs` (`stage_part`, `commit_edits`, `discard_lapsed_staged`), `rust/crates/shard/src/owner/writer.rs` (`commit_staging_edit`, `append_control_frame_before`), `rust/crates/shard/src/multi/home/staging_mail.rs` (`StagingWork::lease_cutoff`), `rust/crates/shard/src/staging.rs` (`discard_lapsed_edits`), `rust/crates/writer/src/publication/directory/lease.rs` (`discard_lapsed`), `rust/crates/writer/src/publication/directory/handoff.rs` (`adopt_moved` carries the leaf), `rust/crates/writer/src/multi/writer.rs` (`stage_publication_part` admission).
 - obligation: (1) a leased part at an owner is live at an instant strictly before its deadline, and its deadline only moves later, by a Stage at the held digest admitted before the held deadline; (2) an owner's append of a Stage or renewal lands only if the keepers' witnessed grant time at home lies strictly before its cutoff, for an owner seated here or elsewhere, and a grant at or past it appends an empty frame and folds nothing; (3) a Publish decided at one grant over every owner's parts lands only if the grant lies strictly before the earliest deadline of all of them, atomically across owners, and a manifest mixing leased and unleased parts is refused; (4) a part whose deadline the keepers' lower bound reached is discarded at its owner with its stock and its payload keys retire once no owner's root names them, and a part without a lease never lapses; (5) a handoff carries the lease with the leaf and its stock; (6) N = 1 and an unleased Stage are unchanged.
 - maps-to: SHARD-v2 R37, R57 §7, R71; `verification/rtdb/shells/stage-leases.json`, `staged-remote.json`, `staged-sharded.json`; `spec/writer.allium` stage-lease rule (extend to owners).
@@ -3022,7 +3117,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 R60 §2 L1–L6: the procedure of a declared loss of owners while home survives
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/sharded/loss.rs` (`Sharded::{lose_owners, lose_declared, open_successor, loss_bound, durable_root}`), `rust/crates/shard/src/multi/sharded/restore.rs` (`flush_owners`, `commit_restore`, `snap_ties`, `line_time`, `RestoredShards`), `rust/crates/shard/src/multi/home/restoring.rs` (`Restoring::{lowered, cut}`, `HomeState::{check_admission_held, unsettled}`, `Home::{fix_cut, await_acknowledgement_hold, snap_ties}`), `rust/crates/shard/src/owner/home/times.rs` (`VersionTimes::snapped`), `rust/crates/shard/src/multi/own/own_db.rs` (`LogShardDatabases::declare_lost`), `rust/crates/writer/src/multi/restore.rs` (`Forks::publish_restore_marker`).
 - obligation: (1) from the completion of L1 (every survivor settled, a held version counting as settled) no acknowledged version above the eventual cut `C` is ever acknowledged: a held batch is answered only once `C` is fixed, and refused above it (L1, M1); (2) `C` ≤ every declared `c0`, `C` ≤ `batch_at(T)` of a joined restore, `C` is snapped below ties (RC6) and below earlier undone intervals, and `C` ≥ the floor (RC5); (3) `ShardSuccession` for every lost owner lands at `C` before `Restored`, so no participant writes a `Void` over a `Commit` (L3) and `Restored` waits only on decidable transactions; (4) each successor opens from its durable root, at frontier ≥ `C` where `issued_s` > `f_s`, and serves nothing before `Restored` and before its inherited root's re-purge (L4, RE5(b)); (5) a zombie seat of the lost database appends nothing after the `End{Lost}` seal, and home credits no answer of the old epoch (L5); (6) every step is a durable record or idempotent, so a repeat after a failure at any step finishes the procedure (L7).
 - maps-to: SHARD-v2 R60 §1 RC1–RC6, §2 L1–L7, §9.5 "the procedure L1–L6, with a zombie seat and a home failover at every step", "RC2 under a loss"; `verification/rtdb/shells/shard-owner-loss.json`.
@@ -3037,7 +3133,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## SHARD-v2 R73, R37, R57 §7: a staged publication carrying reaction edits settles in one Xact over every custody owner
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/sharded/publication.rs` (`Sharded::publish_across`, the `involved` set), `rust/crates/shard/src/owner/writer.rs` (`custody_owners`, `reacts`), `rust/crates/shard/src/owner/writer/cross.rs` (`cross_participants`, `owner_shares`), `rust/crates/shard/src/multi/writer/scoped.rs` (`transact_scoped`), `rust/crates/writer/src/multi/writer.rs` (`WriterCore::{require_reaction_index, stage_publication_part, publish_publication_ordered}`), `rust/crates/writer/src/publication/directory/across.rs` (`prepare_publish_across`).
 - obligation: (1) a Publish whose staged parts or terminal carry a reaction edit is never settled at home alone while a shard other than home holds a range: its `Xact`'s participants include every custody owner, and each receives a share; (2) every custody root applies the publication's enrollments and withdrawals at the one version of the `Xact`, or none does; (3) a cursor advance the publication carries is guarded by the coordinator's append and covered by each copy, so a stale guard refuses the whole publication, its manifest unsettled; (4) the edits are admitted only over a durable deadline index and under the publisher's unrestricted read authority; (5) N = 1 unchanged.
 - maps-to: SHARD-v2 R73, R37, R57 §7; `verification/rtdb/shells/reaction-custody.json`, `verification/rtdb/shells/staged-sharded.json`; `spec/transaction.allium` R73 comment block.
@@ -3045,7 +3142,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## SHARD-v2 R73 at N > 1, R60 §4: a restore of shards adopts each custody root's exact reaction checkpoint or refuses
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/fork.rs` (`require_exact_reactions`, `restore_with`), `rust/crates/shard/src/multi/writer/adoption.rs` (`ShardWriter::{apply_restored, reaction_restore_basis}`), `rust/crates/shard/src/owner/home/log.rs` (`HomeLog::{reaction_restore_basis, restore_reactions}` for `SegmentHomeLog`, `MemoryHomeLog`), `rust/crates/fold-persisted/src/row_deadlines/reaction_cuts.rs` (`ReactionBasis::judge`, `RowDeadlineIndex::{reaction_restore_basis, stage_reaction_rewind}`), `rust/crates/writer/src/multi/writer/row_deadlines.rs` (`MemoryDeadlines::{settle_all, reaction_restore_basis, restore_reactions}`).
 - obligation: (1) every change of a custody root's enrollments or slots by an owner append records a checkpoint at that decision's version, so a root whose enrollments applied at or below the cut are all in its checkpoint at the cut, and above which no `Place` lies, holds at the cut exactly that checkpoint; (2) a restore of shards is refused before its `Restored` record is begun unless (1) holds at every custody root that holds custody and every owner of its own database is read here; (3) once the record commits, every custody root's enrollments are its checkpoint's and each slot the checkpoint's generation at the cap (re-keyed under the marker where its firing lies above the cap), nothing decided above the cut survives, and applying the record again changes nothing; (4) N = 1 and a database whose roots hold no custody are unchanged.
 - maps-to: SHARD-v2 R73, R60 §4, R63; `verification/rtdb/shells/reaction-custody.json`, `shard-restore-in-place.json`; `spec/control-plane.allium` `AReactionCustodyRestoreAdoptsTheExactCheckpointOrRefuses`.
@@ -3053,7 +3151,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## SHARD-v2 R73 over §5.1 K6 and R52: an erase that names no row wakes every interest whose selection holds a row it ends
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/writer/src/multi/writer/row_deadlines.rs` (`ErasedReactions::{decision, stage}`, `MemoryDeadlines::observe_erased`), `rust/crates/writer/src/multi/writer/row_deadlines/reactions.rs` (`ReactionInterests::observe_rows`), `rust/crates/fold-persisted/src/head/row_lookup.rs` (`HeadState::{capture_mask, closed_unit_rows}`), `rust/crates/shard/src/owner/writer.rs` (`ShardWriter::{note_closure, note_erased}` at every fold site), `rust/crates/shard/src/owner/writer/row_expiry.rs` (`publish_erased_reactions`), `rust/crates/shard/src/multi/sharded.rs` (`apply_sharded_lineage_mask`), `rust/crates/shard/src/owner/home/log.rs` (`HomeLog::stage_erased_reactions`).
 - obligation: (1) for a scoped erase's closure folded at an owner at `v`, and an inherited family mask applied at `vg`, every visible row of that owner the erase ends is read off its head before the erase applies; (2) before the owner decides above the erase, every reaction interest of its custody root enrolled below the erase's version whose selection (table, member place, hash range) holds one of those rows has observed the erase at its version, exactly as an erase naming the row would have; (3) an interest enrolled at or above the version, or holding no such row, observes nothing; (4) a replay or a successor that observes the same erase again arms no second wake; (5) N = 1 and an owner whose custody holds no enrollment are unchanged.
 - maps-to: SHARD-v2 R73, §5.1 K6, R52, R61; `verification/rtdb/shells/reaction-custody.json`, `kept-settlement.json`, `refused-holes.json`.
@@ -3061,7 +3160,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## SHARD-v2 V11 (R70): a peer predecessor and an inherited settlement go by version, never by an instant derived from the grant or the data head
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/owner/reads/peers.rs` (`PeerContext::{state_at, predecessor_time}`, `peer_context`), `rust/crates/shard/src/placement/cell_owner.rs` (`CellOwnerEvidence::applying`), `rust/crates/shard/src/kept_owner.rs` (`settle_inherited`, `settle_masked_meta`), `rust/crates/fold-persisted/src/history/erasure.rs` (`DbHead::{settle_kept_event_at, settle_kept, keep_total_count_at, settle_inherited_expiry}`), `rust/crates/fold-persisted/src/history/expiry_carries.rs` (`DbHead::{settle_expiry_contribution_at, settle_erased_contribution_at, settle_grouped_contribution}`).
 - obligation: (1) a cross-shard decision at `v` that reads a peer whose head lies above `v - 1` reads it at `(v - 1, T(v - 1))`, `T` the version line's time (home's granted time of the last timed version at or below, else the peer's durable record there), never at a time computed from `v`'s grant; under a non-decreasing clock `T(v - 1) <= T(v)` and may equal it; (2) an inherited mask's kept count, settle-once ledger entry and grouped carry are each admitted at the mask record's own `(time, version)`, so no read at a cut below the record sees them and every read at or above does, whatever the settling owner's data head; (3) the settle-once law is unchanged: an event settles once per (event, place); (4) N = 1 unchanged.
 - maps-to: SHARD-v2 §6 V11, R70 (wr-ticks); `verification/rtdb/shells/time-window.json`, `cross-coordinator.json`, `kept-settlement.json`, `owner-mask-fence.json`, `expiry-folded-total.json`, `kept-total-erasure.json`.
@@ -3069,7 +3169,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## SHARD-v2 R73 at N > 1, R60 §4: a restore at a cut a handoff touched carries the handoff's custody again; custody is readable over the transport
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/fork.rs` (`require_exact_reactions` now answers the handoffs to carry again, `recarry_reaction_custody`, `restore_with`), `rust/crates/shard/src/multi/topology/handoff.rs` (`MovedPlaces::of_placed`), `rust/crates/shard/src/multi/writer/adoption.rs` (`ShardWriter::{moved_places, port}`), `rust/crates/shard/src/owner/port.rs` (`ShardPort::{reaction_enrollments, moved_slots}`), `rust/crates/shard/src/multi/remote/home_side.rs` (`HomeSide::custody_firing`, `RemoteShardPort::custody_firing`), `rust/crates/shard-api/src/{service,client,paths}.rs` (`CustodyFiring`).
 - obligation: (1) a restore in place keeps the layout: after every custody root adopted its exact checkpoint at the cut, each `Place` above its receiver's checkpoint (above the cut for a receiver with none) is replayed in version order from its givers' restored roots (enrollments joined, then slots reconciled as the handoff did), so every custody slot of the state at the cut lies at one current owner of its place; (2) a restore is still refused, before its record, for an unrecorded enrollment, a trimmed trail or an owner not running here; (3) replaying again changes nothing; (4) a port that reaches home over the network reads a cursor's custody exactly as home's seat answers it, and a transport that carries no such read refuses, keeping the guard where it is; (5) N = 1 unchanged.
 - maps-to: SHARD-v2 R73, R60 §4 and §7.1 (layout kept); `verification/rtdb/shells/reaction-custody.json`, `shard-restore-in-place.json`; `spec/control-plane.allium` `AReactionCustodyRestoreAdoptsTheExactCheckpointOrRefuses` (now with `recarried`).
@@ -3089,7 +3190,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## SHARD-v2 R60 P1 §3: a merge composes home's catalog by owned-cells masks once, at its Adopted
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/fold-persisted/src/catalog/publish.rs` (`TableCat::{compose_merge, merge_refusal, decide, publish}`, `file_span`, `owned_cells`, `MergeFence`), `rust/crates/fold-persisted/src/catalog/pages.rs` (`BoundedCatalog::{compose_merge, with_pending_merge, merge_fence}`), `rust/crates/fold-persisted/src/head.rs` (`HeadState::{composed, composed_with_census}`), `rust/crates/tx/src/replay.rs` (the `Adopted` composition), `rust/crates/tx/src/transact/state.rs` (`TransactState::fold_place`), `rust/crates/shard/src/multi/writer/adoption.rs` (`ShardWriter::{append_merge_adopted, compose_owed}`).
 - obligation: rebind `RTDB.Repr.Catalog.Readmit` from `TableCat::readmit` to `TableCat::compose_merge`: (1) every file admitted before the `Place` reads its cells less the moved ones and no other cell changes; (2) every giver file whose owned cells meet the moved ones reads them here, joined into a file both list, keeping this catalog's lifetime, else admitted as this catalog's own at the `Adopted` (at 0 where a giver erase taints it), `first` unchanged; (3) `last_erase` is the later of the two; (4) the composition of a merge composed already is the identity, and an unpending one is refused; (5) a publication over an input admitted before a pending merge's `Place` whose owned cells meet the moved ones is refused `MergePending`, and one over an input whose mask changed after its plan `InputMaskChanged`; (6) every read of a masked file holds exactly its owned cells' rows; (7) N = 1, with no merge pending or composed, is unchanged.
 - maps-to: SHARD-v2 R60 P1 §3, §5 (NOTE-final, owner change: masks are the only format); `verification/rtdb/shells/owned-mask.json`, `merge-readmission.json`, `merge-readmit-order.json`.
@@ -3113,7 +3215,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## SHARD-v2 R60 P1 K2: kept counts are exact as of any version until P2′ folds them
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/fold-persisted/src/history/erasure.rs` (`DbHead::{with_handed_carries, with_absorbed_carries, kept_carries_as_of, moved_carries, fold_versioned_carries, require_versioned_carries}`, `own_counts`, `absorbed_counts_at`, `superseded_through`), `rust/crates/fold-persisted/src/history/kept_versions.rs` (`VersionedCarries`), `rust/crates/fold-persisted/src/history/fork_child.rs` (the child's kept counts), `rust/crates/shard/src/multi/writer/adoption.rs` (`carry_kept_counts`).
 - obligation: (1) head view: after any sequence of absorb and replace carries, `moved_carries` equals the destructive pre-K2 fold's answer; (2) Lemma (exact at u): for every place P and version u, the sum over P's holders at u of `kept_carries_as_of(u, C, holds_P_at_u)` equals P's total at u, given every carry after u is versioned above u (R57 §3.1); (3) K-a: `fold_versioned_carries(v)` leaves the head view and every as-of view at u >= v unchanged and never lowers a total; (4) K-c: a D′ at u is refused iff some replace carry above u predates `versioned_carries_since`; (5) N = 1: no carry, no `VersionedCarries` section, bytes unchanged.
 - maps-to: SHARD-v2 R60 P1 §4 "Kept counts (K2)" (NOTE-final K-a, K-b, K-c); `verification/rtdb/shells/kept-versioned.json`, `shard-kept-totals.json`, `cell-partials.json`.
@@ -3121,7 +3224,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## SHARD-v2 R60 P1 P2′: a merged giver is retained until no later cut can lie below its merge
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/fold-persisted/src/history/shard_placement.rs` (`ShardPlacement::{place, stream, succeed, merged_stream, database_at}`, `MergedStream`), `rust/crates/shard/src/multi/sharded/retention.rs` (`giver_disposable`), `rust/crates/shard/src/multi/sharded.rs` (`Sharded::collect_own_databases`), `rust/crates/shard/src/owner/home/times.rs` (`VersionTimes::after`), `rust/crates/shard/src/multi/own/own_log.rs` (`finish_merge_own`), `rust/crates/shard/src/multi/remote/topology.rs` (`merge_remote`).
 - obligation: (1) a merged giver's database is disposed of only once its merge finished, home's checkpoint frontier covers the `Stream{giver -> nil}`, and home's checkpoint and every current owner's durable root frontier are at or above some w ≥ v_m⁺ (the first version whose time exceeds t(v_m)); (2) `VersionTimes::after(v)` answers a version ≥ v_m⁺ whenever it answers, including a resumed home whose ledger holds nothing at v; (3) hence every cut C a later birth takes (≤ every owner's durable frontier, snapped by RC6) is ≥ v_m, so `owner_at(·, C)` never names a disposed giver; (4) a merge never disposes of its giver itself; (5) the `merged` record is folded deterministically at the `Place`, ended at the `Stream`, and moved to a lost giver's successor at its `ShardSuccession`.
 - maps-to: SHARD-v2 R60 P1 §4 "P2′ makes D′ at C possible" (NOTE-final), SHARD-v2 §7.1 H5; `verification/rtdb/shells/r60-dprime.json`.
@@ -3129,7 +3233,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## SHARD-v2 R60 P1 §3: composed merges are pruned at the root image, deterministically
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/fold-persisted/src/catalog/pages/root.rs` (`BoundedCatalog::with_head_image`), `rust/crates/fold-persisted/src/history/shard_placement.rs` (`ShardPlacement::merge_finished`), `rust/crates/tx/src/replay.rs` (the `RootPublish` digest check and the `Adopted` composition), `rust/crates/shard/src/catalog_flush.rs` (`flush_home`).
 - obligation: (1) the image a writer roots at position p and the image a replay computes at p from any earlier root are equal (the pruned set is a function of the head's placement at p alone); (2) every pruned merge's `Adopted` lies at or below p, so no replay from a root at or above p folds it, and no live merge path reads `composed` for it (its giver's stream is gone); (3) a merge in flight (no `Stream{-> nil}` at or below p) is never pruned, so `compose_owed` and the live repeats still find it.
 - maps-to: SHARD-v2 R60 P1 §3 "Composing exactly once" (NOTE-final); `verification/rtdb/shells/r60-dprime.json`.
@@ -3137,7 +3242,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## SHARD-v2 R60 P1 §3 L-a: a giver lost between its merge's Place and its Adopted rolls forward
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/sharded/loss.rs` (`Sharded::{lose_declared, complete_lost_merge}`), `rust/crates/fold-persisted/src/history/shard_placement.rs` (`ShardPlacement::succeed` moves the merge to the successor).
 - obligation: (1) every merge pending when the owner-loss procedure starts is composed and its `Stream{-> nil}` appended before the `Restored` commits; (2) the `Adopted` names a root listed in home's root of roots under the merge's shard entry by a `RootPublish` below the `Adopted`, at a frontier at or above the giver's last adopted `Place` (M0), so the replay of `Adopted` finds it; (3) no merge is abandoned after its `Place`; (4) a repeat after any step finishes what is left.
 - maps-to: SHARD-v2 R60 P1 §3 "A giver lost between the Place and the Adopted" (NOTE-final), §7.1 L1–L6; `verification/rtdb/shells/r60-dprime.json`.
@@ -3145,7 +3251,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## SHARD-v2 R60 P1 K-a: settled carries fold at home's record, never pruned
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/sharded.rs` (`Sharded::fold_settled_carries`), `rust/crates/shard/src/multi/sharded/retention.rs` (`foldable_through`), `rust/crates/fold-persisted/src/history.rs` (`IndexFamily::CarriesFolded`), `rust/crates/fold-persisted/src/history/erasure.rs` (`IndexHead::fold_versioned_carries`), `rust/crates/shard/src/owner/writer.rs`, `rust/crates/shard/src/owner/reads/exact.rs`, `rust/crates/shard/src/multi/home.rs` (the live, replayed and shipped fold).
 - obligation: (1) home logs `CarriesFolded{through}` only when home's checkpoint and every owner's durable root frontier are ≥ `line_after(through)` ≥ through⁺; (2) every owner folds it at the record's version, live and on replay, to the same head; (3) the fold preserves the head view and the as-of view at or above `through`, and prunes nothing (the K2 obligation (3)); (4) no D′ cut C chosen after the record lies below `through`.
 - maps-to: SHARD-v2 R60 P1 §4 "Folding, never pruning (K-a)" (NOTE-final); `verification/rtdb/shells/r60-dprime.json`.
@@ -3153,7 +3260,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## SHARD-v2 R60 P1 §4: D′ composes every owner at u = C
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/loss/home_loss.rs` (`HomeLossPlan::of` survivors, `successor_listings`, `carry_places`, `require_versioned_listings`, `successor_head`), `rust/crates/shard/src/multi/fork.rs` (`birth_head_at`, `holds_place` at u).
 - obligation: (1) every owner at C (`owner_at(·, C)`) is a listing, read from the root of the database that held its stream at C (a giver merged above C from its retained database) at a frontier ≥ C, at its cells at C; (2) every giver merged above C is an H2 survivor; (3) kept counts are each listing's as of C, filtered by `owners_at(P, C)` (K-b), so a place's total at C is exact (K2 lemma); (4) a cut below a pre-K2 replace carry of any listing is refused before anything is composed (K-c).
 - maps-to: SHARD-v2 R60 P1 §4 "Births: fork child and D′" (NOTE-final), §7.1 H1–H5, S5; `verification/rtdb/shells/r60-dprime.json`.
@@ -3161,7 +3269,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## SHARD-v2 R60 L8: a receiver whose giver was lost after the Place adopts with `AdoptedTail::Lost`
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/own/own_log.rs` (`giver_lost`, `adopt_lost_tail`, `stage_received`), `rust/crates/shard/src/multi/remote/topology.rs` (`adopt_over_lost`), `rust/crates/shard/src/multi/remote/seated.rs` (`adopt_received`), `rust/crates/format/src/log_record/{shard.rs,wire/shard.rs}` (`AdoptedTail::Lost`, oneof tag 6), `rust/crates/tx/src/replay.rs` (`fold_adopted` refuses a lost tail at home).
 - obligation: (1) a receiver adopts with a lost tail exactly when the database that held its giver's stream at the `Place` was retired by a `ShardSuccession` (neither the giver's current stream nor a merged one), so a live giver's tail is never skipped; (2) the receiver's state after its `Adopted{Lost}` equals the giver's durable root restricted to the moved places plus home's globals through the `Place`, and every version of the giver above that root lies above the loss's cut C (RC2, RC4 hold at C); (3) home never folds a lost tail (its lost giver's merge completes through the successor, L-a); (4) the adoption is idempotent, keyed by the `Place`.
 - maps-to: SHARD-v2 R60 §2 L8, S4 (`docs/endgame/shard/SHARD-v2.md`, design-r60 NOTE-final); `verification/rtdb/shells/owner-loss-l8.json`.
@@ -3169,7 +3278,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## SHARD-v2 R60 RV2: a lost home's successor starts its line at F′
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/fold-persisted/src/history/restore.rs` (`DbHead::{with_succession, birth_succession}`), `rust/crates/fold-persisted/src/history/pins.rs` (`DbHead::with_carried_holds`), `rust/crates/tx/src/replay.rs` (the fork birth's fixed stream), `rust/crates/tx/src/log_entry.rs` (`encode_genesis`'s offset rule).
 - obligation: (1) D′'s first frame holds `F′` > `C` and every later frame is aligned at `F′ − (at + 1)`, so no version of D′ equals one the lost line used at or above `C`; (2) `(C, F′)` is refused `feed-restored` and by `check_not_undone`, and every cursor at or below `C` continues; (3) only a declared-loss successor forked at a point may seal its genesis off offset 0, and only above its log position.
 - maps-to: SHARD-v2 R60 §2 H4, §3 "Restore chain", "Cursor holds", §6 RV2 (design-r60 NOTE-final); `verification/rtdb/shells/r60-dprime.json`, `frame-address.json`.
@@ -3177,7 +3287,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## SHARD-v2 R60 L8: a receiver lost before any root of it was listed re-adopts from its giver's retained tail
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/sharded/loss.rs` (`Durable`, `Sharded::{durable_state, open_successor, readopt_successor}`), `rust/crates/shard/src/multi/home/handed.rs` (the giver-trim bound it relies on), `rust/crates/shard/src/multi/remote/seated.rs` (`adopted_base`).
 - obligation: (1) `f_s` of an unrooted receiver is its `Place`, so C ≤ the `Place` and RC4 holds from durable state; (2) the giver-trim rule keeps every giver frame in (base frontier, `Place`] until a root of the receiver (or its successor) above the `Place` is listed, so the re-adoption reads the same tail the lost receiver adopted; (3) the successor's root above the `Place` and home's `Adoption` are durable before the `Restored`, so a replay never re-adopts nor loses the tail (R63); (4) a giver lost in the same procedure is never read above its durable root.
 - maps-to: SHARD-v2 R60 §2 L8, §1 "Giver trim", F1/R6 (design-r60 NOTE-final); `verification/rtdb/shells/{owner-loss-l8,handed-trim}.json`.
@@ -3185,7 +3296,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## SHARD-v2 R60 P1 §4 seam D: a birth's deadline holders at u, the giver's at D′
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/owner/reads/fresh.rs` (`Unadopted`, `deadline_owner_in_at`, `birth_custody`, `reaction_holders_in_at`), `rust/crates/shard/src/multi/birth_deadlines.rs` (`BirthDeadlines::at`, `reaction_holders`, `BirthDeadlineSources`), `rust/crates/fold-persisted/src/history/shard_placement.rs` (`custody_judged`, `trail_floor`).
 - obligation: (1) the holder listings' shares tile the cell space at `u`, each cell in exactly one; (2) a cell's holder is its owner at `u` where the owner adopted its `Place` by `u` (home's record at or below `u`, or a root of its own at or below `u` above the `Place`), never judged at the map's head; (3) at a fork (`Unadopted::Refuse`) an unadopted owner refuses retryably; at D′ (`Unadopted::Giver`) its cells go to the owner just below that `Place`, judged at `u` by the same rule, recursively, and a holder the trail cannot determine (a trimmed trail, or a `Place` below the trail's floor with no root above the floor) refuses retryably; (4) an owner change after `u` changes nothing; (5) a reaction custody address is held by exactly the holders of a cell of its member place.
 - maps-to: SHARD-v2 R60 P1 §4 "Deadline state", D-a (NOTE-final); the owner's ruling on DEADLINE_HOLDER_UNADOPTED at D′ (2026-12-11); `verification/rtdb/shells/birth-deadlines.json`.
@@ -3193,7 +3305,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## SHARD-v2 R60 L4, L5, S4: an owner seated on another node is succeeded through a transient seat and handed back
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/sharded/loss.rs` (`Sharded::{lose_owners, lose_declared, release_to_seats}`), `rust/crates/shard/src/multi/home.rs` (`Home::current`), `rust/crates/shard/src/multi/remote/seated.rs` (`start_seated` of the successor).
 - obligation: (1) at most one writer of the successor database appends at a time: home's transient seat until `release_to_seats`, then the seat's start, whose take-over fences it; (2) the lost seat at epoch `e` (its database sealed `End{Lost}`) is never credited: every grant, root publication and mail answer is refused stale once the succession raised the epoch (authority = (database, epoch)); (3) the successor handed back holds the `Restored` through its listed root or catches it up from home's globals; (4) with a zombie seat and a home failover at every step, no acknowledged version after L1 is undone.
 - maps-to: SHARD-v2 R60 §2 L4, L5, S4 (design-r60 NOTE-final), §9 item 5 ("the procedure L1–L6, with a zombie seat and a home failover at every step"); `verification/rtdb/shells/owner-loss-l8.json`.
@@ -3201,7 +3314,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## SHARD-v2 R60 RE5(b): a fork child composed at N > 1 is re-purged before its head is adopted
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/cell/src/lifecycle/seats/fork.rs` (`Seats::{fork_reaction_roots, repurge_composed_birth}`), `rust/crates/shard/src/multi/fork.rs` (`birth_head` purge frontiers, the lowest of every listing), `rust/crates/erasure/src/passes/erasure/repurge.rs` (`Collector::repurge_inherited`).
 - obligation: (1) no head of a fork child born on a composed catalog is adopted before `repurge_inherited` succeeded over its root for every listing's database as predecessor (the parent's home database and every owner database the map names); (2) the child's purge frontier of each unit is the lowest of every listing's, so a file two listings share is judged at the lower; (3) every closed unit whose frontier is absent or below the newest K11 completion at a predecessor is re-run over the child's inherited files.
 - maps-to: SHARD-v2 R60 RE5(b), R60 P1 §4 ("RE5(b) runs per listing at compose", NOTE-final); `verification/rtdb/shells/birth-deadlines.json`.
@@ -3209,7 +3323,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## SHARD-v2 R60 §2 H2–H5: D′'s transient seats, X6, flush to C, references and RE5(b)
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/loss/home_loss/successor.rs` (`compose`, `require_unplaced_since`, `owed_copies`, `append_copies`, `TransientSeat::flush_to`, `covering`), `rust/crates/writer/src/multi/fork.rs` (`Forks::{fork_lost, successor_birth, require_unplaced_since}`), `rust/crates/unit-store/src/crypt/lineage.rs` (`retire_lost_owners`, `lost_owner_disposable`).
 - obligation: (1) every survivor's database is taken over before any frame of it is read, so no acknowledgement of it lands after D′ is composed; (2) every listing at C is a root covering its owner's stream through C by fold version; (3) the only decisions settled are committed Xacts at or below C whose nonempty share is unrooted and uncopied; (4) F′ > every version the lost line could have acknowledged; (5) D′ references every owner database, and every prepared one is retired, before its catalog is durable; (6) D′'s inherited files are re-purged against each listing's predecessor before its birth root is adopted; (7) a retired owner is disposed of only after ForkMaterialized and every carried hold passed C.
 - maps-to: SHARD-v2 R60 §2 H1–H5, §3 RE5(b), §6 RV2, S5 (design-r60 NOTE-final); R60 P1 §4 (design-r60-p1 NOTE-final); `verification/rtdb/shells/{r60-dprime,shard-lifecycle-guard}.json`.
@@ -3225,7 +3340,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## SHARD-v2 R60 §2 H2, X6: a decision below a lost home's checkpoint is settled from the retained streams
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/loss/home_loss/successor.rs` (`compose`, `replayed_globals`, `TransientSeat`).
 - obligation: (1) every committed `Xact(v)`, v at or below C, that a surviving stream or the lost home's retained stream holds and that names a survivor whose stream (its base root's frontier, or its last frame) ends below v, is appended to the survivor's own log as the copy home owed it, wherever the decision lies relative to any checkpoint; (2) a copy at or below the survivor's root frontier is never appended again (X5); (3) each survivor's transient replay folds the global records home's retained stream holds in (root, C], in version order, and no placement record the checkpoint's map holds.
 - maps-to: SHARD-v2 §4 X5, X6, X9, R60 §2 H2 (design-r60 NOTE-final); `verification/rtdb/shells/r60-dprime.json`.
@@ -3233,7 +3349,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## SHARD-v2 R60 §2 H5, R1: a lost home's retired owners are disposed of by its successor under the floor receipt
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/loss/home_loss/disposal.rs` (`dispose_lost_owners`, `due`), `rust/crates/unit-store/src/crypt/lineage.rs` (`retire_lost_owners`, `retired_owners_of`, `lost_owner_disposable`), `rust/crates/erasure/src/passes/collection/history_floor.rs` (`lost_owners_settled`, `certify_history_collection`), `rust/crates/writer/src/multi/flush.rs` (`collect`).
 - obligation: (1) a retired owner of a lost home is driven to disposal only once its successor's head holds no fork edge and no cap and every live cursor hold of the successor has read past the owner's cut; (2) the successor's history floor receipt is never recorded while a retired owner has no published disposal receipt with its key leases past; (3) a database that succeeds no lost home of shards reads and writes none of it.
 - maps-to: SHARD-v2 R60 §2 H5, R1 (design-r60 NOTE-final); `verification/rtdb/shells/r60-dprime.json`.
@@ -3241,7 +3358,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R79 §3.4 lemma L-V5: any durable Mark with `w ≥ v` certifies `v`
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `verification/rtdb/CertifiedCut.tla` (new invariant), `rust/crates/shard/src/multi/tests/model/protocol.rs` (a law judged by a later Mark), `rust/crates/shard/src/multi/home/mark.rs`, `rust/crates/shard/src/multi/marks.rs` (doc citations of the lemma).
 - obligation: let `M` be a durable Mark with `M.w ≥ v` and `g_s = M.last_grant_s`; if every owner `s` has a durable frame or copy at a version `≥ min(g_s, v)`, or is fenced at or past it, then every record at a version `≤ v` that will ever be durable in any owner's stream is already durable. Model-check it judged by a later Mark, not the earliest, over the seven cases: (1) a release that lowers the listing; (2) home's owed retraction to 0 after its copy landed; (3) an `unknown_through` raise; (4) a release followed by a regrant above `w`; (5) a non-home `Xact` participant's owed entry resolved by a `Void` copy (X7); (6) an R60 `ShardSuccession` discharging grants above `C`; (7) a home failover combined with an owner segment roll under the S3 exemption.
 - maps-to: R79 NOTE-final §3.4, §10 (CR2), §12.1; SHARD-v2 §3 V5′. **Spec amendment owed (later Logkeeper PR, recorded here because lanes do not edit Logkeeper):** SHARD-v2 §3 V5′ "take the earliest durable Mark with `w ≥ v`" becomes "any durable Mark with `w ≥ v`, the earliest being the tightest (lemma L-V5, R79)", a relaxation the lemma proves, not a redesign.
@@ -3257,14 +3375,16 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## SHARD-v2 R60 P1 §4 seam D: a birth's folded deadline rows follow the slots' holders, and carried custody is read again
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/birth_deadlines.rs` (`BirthDeadlineSources::{folds, recarries}`, `fold_plan`, `recarries_of`), `rust/crates/cell/src/lifecycle/seats/fork.rs` (`Seats::{compose_birth_deadlines, listing_roots}`).
 - obligation: (1) every row's folded deadlines at the cut and its slots are read from the same listing, the holder at u, so at D′ an unadopted owner's cells come from its giver for both; every cell is read from exactly one listing; (2) every custody a `Place` at or below u carried into a holder above the holder's newest reaction checkpoint at or below u is read again from its giver's checkpoint at the `Place` and joined with the holder's own by the handoff's rule, the holder's own last; (3) a holder whose checkpoint the trail does not reach is refused `PLACEMENT_TRIMMED`; (4) at N = 1 nothing is composed.
 - maps-to: SHARD-v2 R60 P1 §4 "Deadline state" and D-a, R73 (design-r60-p1 NOTE-final); `verification/rtdb/shells/birth-deadlines.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_a_birth_takes_each_deadline_slot_from_its_holder_at_u_rewound_to_the_cut`.
 ## R79 §3.1 CR4, CR6: the Mark fold is a function of home's log, and every tenure's lease bounds its grants
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/fold-persisted/src/history/shard_placement.rs` (`fold_record` Mark arm, `mark_step`, `compose_mark_fold`, `place` merge fence), `rust/crates/fold-persisted/src/history/shard_placement/mark_fold.rs` (`tenure`, `push_trail`, `owner_rows`, `placement_leaves`, `restored_fold`, `declared_loss`), `rust/crates/shard/src/multi/home/mark.rs` (`begin_mark`, `open_tenure`, `MarkLedger::tenure_due`), `rust/crates/shard/src/multi/home.rs` (`grant_for`, `grant_xact_for`, `PendingGlobal::commit`).
 - obligation: (1) CR6: for every home log prefix ending at a Mark, the digest home composes equals the digest every replay of that prefix computes (home composes only once no global of its below the Mark is begun and unfolded); (2) CR4: every grant of a tenure lies at or above its row's `first_version` and at or below its `lease_v_at_end`; the tenure's Mark precedes its first grant to an owner other than home and a resumed home's first grant; a Mark of an older home epoch than the newest row is refused; (3) a merge fences its emptied giver at `v_m − 1`, so V5′ holds for it without its frames.
 - maps-to: R79 NOTE-final §3.1, §4, §10 CR4, CR6; `verification/rtdb/shells/mark-fold-replay.json`; `CertifiedCut.tla` cases zombie home, home failover with a shard roll.
@@ -3279,7 +3399,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## SHARD-v2 §2 and R46: Cold park and terminal seal hold every shard's history at home
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/sharded.rs`, `rust/crates/writer/src/multi/park.rs`, `rust/crates/cell/src/lifecycle/seats/terminal.rs`, `rust/crates/cell/src/lifecycle/node_heads.rs`.
 - obligation: A Cold seal follows the durable merge of every local and remote owner, and its root contains every cell and stream without external shard roots.
   A terminal successor or split seal checks that property on the exact parked version it seals, including a head parked by an earlier writer.
@@ -3296,14 +3417,16 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## SHARD R85 adopted clearance across restart
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/tx/src/transact/state.rs` (`fold_place`), `rust/crates/shard/src/multi/writer/adoption.rs` (`replay_stream`, `compose_owed`), `rust/crates/shard/src/multi/remote/seated.rs` and `rust/crates/shard/src/multi/remote/peers.rs` (receiver root opening).
 - obligation: The reopened receiver reconstructs the exact signed clearance image of its cells under the committed erase mask before replaying subsequent owner frames.
 - maps-to: `spec/transaction.allium` Total group clearance, and `verification/rtdb/RTDB/Multi/OwnWake.lean`.
 - mutation-controls: Omit the receiver checkpoint for clearance-only carries, fold a participant suffix before opening its owner image, or retain contributions from outside the receiving owner’s cells.
 ## SHARD-v2 R60 §3 and S2: an in-place restore reconciles ordinary ROW deadlines at every owner
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/row_restore.rs`, `rust/crates/shard/src/owner/home/log.rs` (`SegmentHomeLog::restore_row_deadlines`), `rust/crates/shard/src/multi/writer/adoption.rs` (`apply_restored`), `rust/crates/shard/src/multi/sharded.rs` (`start_shards`), `rust/crates/fold-persisted/src/row_deadlines.rs` (`restored_row_slots`, `row_restore_marker`, `record_row_restore`).
 - obligation: each seated owner folds ordinary ROW arming history at C for the cells it holds in the preserved placement, drops slots armed above C and re-arms a firing above C under the restore's new event, while a surviving firing keeps its fired index entry.
   The slot and fired roots publish with the same restore marker, so replay can finish timer reporting and leaves later durable transitions in place.
@@ -3351,7 +3474,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## SHARD placement bindings (MOVED, SHARD-v2 R37, R43, R44, R52, R53, R57, R61, R70, R77)
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: rust/crates/shard/src/placement/{cell_owner,custody,footprint,parts,tiling}.rs, rust/crates/shard/src/owner/reads/pinned.rs
 - obligation: Preserve the existing tiling, custody, claims, part placement, and kept-settlement proofs at the moved definitions.
 - maps-to: cell-tiling, change-scan, escrow-bounds, kept-settlement, no-place-owner, owner-mask-fence, partials-sum, place-census, scoped-erase, slice-handoff, staged-sharded and text-partials.
@@ -3359,7 +3483,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## SHARD multi bindings (MOVED, SHARD-v2 §§2–9 and R79)
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/**` and the ShardWriter child declarations in `rust/crates/shard/src/owner/writer.rs`.
 - obligation: Preserve the existing production and model correspondences at the relocated definitions, including the R79 segment registration under Home.
 - maps-to: adopted-replay, age-flush, aligned-switch, anchor-table-compaction, birth-deadlines, bound-judge, cell-partials, certified-cut, copied-tail, cross-coordinator, cursor-hold, cut-time, db-references, deadline-adopted, erasure-removal, escrow-bounds, first-split, floor-evidence, floor-raise, flush-mail, fresh-read, global-gate, group-commit, handed-trim, held-across-owners, held-copy-subject-erase, home-failover, home-mark, home-resume, index-prefetch, issued-bounds, kept-settlement, lost-copy, lost-own, lost-resolution, mark-fold-inputs, mark-fold-replay, merge-readmit-order, model-laws, named-floor, no-place-owner, own-wake, owned-mask, owner-catalog-maintenance, owner-family-admission, owner-loss-l8, owner-mask-fence, owner-pool-resolution, owner-root-floor, owner-seal-archive, owner-segments, partials-sum, placed-row-keys, pool-due-move, purge-frontier, quota-backstop, r60-birth, r60-dprime, r60-fork-paths, reaction-custody, read-lease, read-only-participant, reader-epoch, receipt-handoff, receiver-placed, refused-holes, remote-port, replica-restore, reservation-order, restorable-floor, restore-scales, retired-history, root-chain, root-sketches, row-settle, scope-remote, scoped-erase, seat-candidates, seated-adopt, seated-root, seated-trim, shard-calibration, shard-capacity, shard-catalogs, shard-clock, shard-completeness, shard-disposal, shard-due-route, shard-fence, shard-flush-erasure, shard-fork-child, shard-generation-floor, shard-holder-reads, shard-home-loss, shard-kept-totals, shard-lanes, shard-lifecycle-guard, shard-loss, shard-owner-loss, shard-quota, shard-remote-run, shard-restore-in-place, shard-routers, shard-runtime, shard-seat, shard-slots-move, shard-sweep, shard-total-clearance-transfer, shard-unreachable, slice-handoff, split-handoff, stage-leases, staged-handoff, staged-remote, staged-sharded, stream-merge, stream-order, suspension, text-partials, time-window, timed-global, typed-place, version-ceiling, version-lease, version-time, window-pending, write-kinds, x9-live, xact-grouped, xact-hold, xact-ledger.
@@ -3367,7 +3492,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## SHARD owner bindings (MOVED, SHARD-v2 §§2–9)
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/owner/**`.
 - obligation: Preserve the owner read, writer, and version-time correspondences at the relocated definitions.
 - maps-to: adapter-judge-step, aligned-switch, answer-owners, birth-deadlines, bound-judge, cell-partials, cell-tiling, change-scan, claim-across, cross-coordinator, cross-fold, cut-certificate, cut-time, deadline-adopted, derived-read-footprint, erased-units, erasure-removal, escrow-bounds, floor-raise, floor-reads, fresh-read, global-gate, global-stamp, group-commit, held-across-owners, home-failover, home-mark, home-resume, index-prefetch, kept-settlement, lost-resolution, mark-fold-inputs, multiplexed-replay, named-floor, no-place-owner, own-wake, owned-mask, owner-catalog-maintenance, owner-family-admission, owner-mask-fence, owner-scoped-reads, owner-seal-archive, partials-sum, pin-floor, place-census, placed-membership-narrowing, placed-row-keys, primary-row-page, purge-frontier, r60-dprime, r60-fork-paths, reaction-custody, read-lease, read-only-participant, reader-epoch, refused-holes, remote-port, replica-restore, reservation-order, retired-history, root-chain, row-settle, scoped-erase, section-coverage, shard-calibration, shard-completeness, shard-due-route, shard-dynamic-family-witness, shard-expiry, shard-fence, shard-kept-totals, shard-lanes, shard-quota, shard-ranked-merge, shard-restore-in-place, shard-routers, shard-runtime, shard-slots-move, shard-sweep, shard-text-epochs, shard-total-clearance-transfer, shard-turn-occupancy, sharded-serving, slice-handoff, split-handoff, sql-stage-shares, stage-leases, staged-sharded, system-xact, text-partials, time-window, timed-global, typed-place, version-ceiling, window-pending, witness-owners, write-kinds, xact-grouped, xact-hold, xact-ledger, xact-refuse.
@@ -3375,7 +3501,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## SHARD read bindings (MOVED, SHARD-v2 §§3–4, §6, R42 and R70)
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/owner/reads/{held,peers,pinned}.rs`, `rust/crates/shard/src/multi/reads/reader_lease.rs`, `rust/crates/shard/src/multi/failover/registration.rs`.
 - obligation: Preserve the held-cut lifetime and whole-set admission, the peer predecessor, and the feed registration renewals at the moved definitions.
 - maps-to: read-lease, home-mark, claim-across, cross-coordinator, floor-reads, remote-port, time-window, and write-kinds.
@@ -3383,7 +3510,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## SHARD port bindings (MOVED, SHARD-v2 §§3–7)
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/owner/port.rs`, `rust/crates/shard/src/multi/{port,flush_port}.rs`.
 - obligation: Preserve the owner calls, their coordinated extensions, and the forwarding from the flush gate to its wrapped port.
 - maps-to: certified-cut, funded-clock-range, group-commit, home-mark, refused-holes, shard-fence, shard-quota, time-window, write-kinds and xact-grouped.
@@ -3391,7 +3519,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R88 owner address and installed end (SHARD-v2 §2)
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/own/{own_db,own_log}.rs`.
 - obligation: Preserve the final-end and copied-tail correspondence when the receiver authenticates through a different pool and finishes an interrupted live move from its durable source end.
 - maps-to: RTDB.Multi.CopiedTail, RTDB.Multi.LostOwn, owner-pool-resolution.
@@ -3399,7 +3528,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R84 owner tenure fence folds
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: rust/crates/shard/src/owner/writer.rs, rust/crates/shard/src/owner/writer/cross.rs, rust/crates/shard/src/owner/reads/exact.rs
 - obligation: Home alone orders tenure fence mutations, and every live or replayed owner folds them at the original home version before deciding at a later grant.
 - maps-to: SHARD-v2 §5 and A13, R84 F1 and F3.
@@ -3407,7 +3537,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R84 fence floors at ShardSuccession and D′
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: rust/crates/shard/src/multi/sharded/loss.rs, rust/crates/shard/src/multi/fork.rs, rust/crates/shard/src/multi/loss/home_loss/successor.rs
 - obligation: Preserve every durable tenure fence floor across succession by joining the owner's recovered head and surviving home, and at D′ by joining every surviving root independently of its row share at C.
 - maps-to: SHARD-v2 RC7, R84 F1 and F2.
@@ -3415,7 +3546,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 §8(b).1 first-split staged retirement
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/writer/src/publication/directory.rs` (`Directory::staged_registrations`, `retired_for_scan`), `rust/crates/writer/src/multi/writer/publication.rs` (`PublicationPages::staged_payload_retired`), `rust/crates/fold-persisted/src/history/staging/objects.rs` (`StagingPartRef::protected_payload_pages`).
 - obligation: `OnlyProvenRetirementSkips` requires proof that each exact named protected allocation has no readable pages in either region before an unreadable part can advance the scan cursor.
   The scan refuses retryably on an unexplained read failure, missing key evidence or unsettled recovery copy.
@@ -3424,7 +3556,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R88 split receiver authority (SHARD-v2 §2, §7)
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/{sharded.rs,remote/seat_intents.rs,own/own_db.rs}`, `rust/crates/cell/src/shard_node.rs`, `rust/crates/host/src/shard_front.rs`.
 - obligation: Preserve the unique installed seat and adoption correspondence across the durable intent, Place, source end and destination head.
 - maps-to: RTDB.Multi.CopiedTail, shard-remote-run, r88-split-seat.
@@ -3432,7 +3565,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R79 durable openings and read certificate delivery
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/fold-persisted/src/history/shard_placement/mark_fold.rs`, `rust/crates/shard/src/multi/reads/certificate.rs`, `rust/crates/database/src/serving.rs`
 - obligation: prove that retained trail and judge openings still match the sealed Mark after pruning, and that every requested placed read emits a certificate accepted by the shared verifier or a retryable refusal.
 - maps-to: R79 §3.3, §3.5, CR1–CR7 and SHARD-v2 §3 V5′.
@@ -3440,7 +3574,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R79 N8-a certificate evidence during merge adoption
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/reads/certificate.rs`, `spec/shard.allium`.
 - obligation: Show that the server requires a sealed frame reaching the owed version for each pending merge giver, even if a pre-adoption Mark carries its Place fence or a succession changed the giver database.
 - maps-to: R79 CR2, certified fork design §5.N8-a, `RTDB.Shard` `CertificateFencesRequireMergeAdoption`, `merge-fenced-at-adopted`.
@@ -3448,7 +3583,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 §8(b) first-split lane admission and held catalog
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/sharded.rs` (`first_split_scan`, `split`, `split_to_node`), `rust/crates/shard/src/multi/writer/first_split.rs` (`RunningScan`, `AtHome`), `rust/crates/shard/src/multi/plane.rs` (`Request::Split`), `rust/crates/unit-store/src/reclaim_ledger.rs` (`RootRegister::walked`, `hold_first_split_root`, `release_first_split_root`), `rust/crates/tx/src/transact/decide/anchors.rs` (`registration_effects`).
 - obligation: `ScanDoesNotHaltLanes` and `ScanKeepsSnapshotObjects` bind the at-rest Prepare, live scan, home lane ordering, collection root union across compaction, and release after the last read. A closed unit is skipped at the decision cut. A restore stops the stale scan and drops its hold before installing the new incarnation.
 - maps-to: R87 §8(b), R56 K3 and X12, `spec/shard.allium`, `verification/tla/FirstSplitLiveScan.tla`.
@@ -3456,7 +3592,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R84 grant enrollment across home drains
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: rust/crates/shard/src/multi/home/tenure.rs, rust/crates/shard/src/owner/port.rs, rust/crates/shard/src/owner/writer/tenure.rs
 - obligation: After a drain, only grants issued before the drain may rely on the old enrollment, and an owner decides a claim only with enrollment folded below its granted version.
 - maps-to: R84 Appendix F L2, S1, G1 and TH9.
@@ -3464,7 +3601,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R79 S4 SPAN admission
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/home/span.rs`, `rust/crates/shard/src/multi/lane.rs`, `rust/crates/shard/src/multi/home.rs`, `rust/crates/shard/src/multi/xacts.rs`.
 - obligation: a background turn enters the ordered owner queue only with a capacity reservation, ordinary grants never wait for capacity, and an in-flight turn holds its reservation until home records the decision or a restore undoes it.
 - maps-to: `spec/shard.allium` `SpanAdmission.SpanBoundsOnlyBackgroundTurns`, `spec/transaction.allium` `RefuseEveryPlaceGuardWithoutAuthority`.
@@ -3472,7 +3610,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 step 3 census fence at the owner's append
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/own/own_log.rs` (`OwnLogPort::submit`, `admit_append`), `rust/crates/shard/src/multi/own/own_db.rs` (`LogShardDatabases::segment_home_log`), `rust/crates/shard/src/owner/home/log.rs` (`SegmentHomeLog::census_fence`).
 - obligation: Preserve the census read fence check and the V5′ wait through its version across grant, owner append, and a fence advance during that interval.
   Plain and coordinator batches use their earliest committed row time, and an append refused before sending settles its versions.
@@ -3481,7 +3620,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 step 3 durable Mark time floor
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/home/mark.rs` (`Home::begin_mark`), `rust/crates/shard/src/multi/marks.rs` (`MarkVector`, `Marks::read`), `rust/crates/fold-persisted/src/history/shard_placement.rs` (`ShardPlacement::fold_record`, snapshot codec).
 - obligation: A Mark composed from observed timed grants carries the time at its own cut, and a checkpoint never reassociates a floor with a different cut.
   No reader invents a time where a legacy Mark or a resumed composer lacks a timed grant.
@@ -3490,7 +3630,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R79 on-demand Mark admission
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/home.rs`, `rust/crates/shard/src/multi/home/mark.rs`, `rust/crates/shard/src/multi/reads/certified.rs`, `rust/crates/shard-api/src/service.rs`.
 - obligation: at most one Mark round for an epoch-free principal at the current home, and a durable Mark covering the request prevents an append even after the caller raced an in-flight Mark.
 - maps-to: `spec/read.allium` `OnDemandMark`, SHARD-v2 R49 and R79 §3.6.
@@ -3498,7 +3639,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 step 3 Mark time floor without a placement schema change
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/fold-persisted/src/history/shard_placement/mark_fold.rs` (`MarkFoldState::encode`, `decode`), `rust/crates/fold-persisted/src/history/shard_placement.rs` (Mark fold and snapshot restore).
 - obligation: Preserve the signed placement snapshot schema identity and all bytes when there is no placed Mark time floor, including an unplaced reservation journal.
   Restore the optional floor only from the extended Mark fold payload at the recorded Mark version.
@@ -3507,7 +3649,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 step 0a Control readers (HC2, CR4 and R79 verifier step 1)
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/history/src/{frame_header,certificate}.rs`, `rust/crates/tx/src/{log_entry,replay}.rs`, `rust/crates/fold-persisted/src/history/shard_placement.rs`, `rust/crates/shard/src/multi/{home/resume,remote/stream_merge,topology,own/own_db}.rs`.
 - obligation: A Control frame is admitted only after the durable Prepare, including when its prefix is checkpointed.
   Show that interleaving Control preserves the projection of versioned Home frames, including a lower owed copy at a bounded cut, and that replay resumes over the maximum header version of the two streams.
@@ -3519,7 +3662,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 §8(b) first-split coverage and home copy
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/writer/first_split.rs` (`HomeFiles`, `AtHome`, `RunningScan`), `rust/crates/shard/src/multi/sharded.rs` (`first_split_scan`, `scan_unmoved_cells`), `rust/crates/shard/src/multi/home/scoped.rs` (`scoped_owners`), `rust/crates/fold-persisted/src/history/shard_placement.rs` (`FirstSplitCoverage`), `rust/crates/fold-persisted/src/history/shard_placement/mark_fold.rs` (`MarkFoldState::encode`, `decode`), `rust/crates/maintenance/src/unit_backfill.rs` (`scan_file`, `observe_selected`), `rust/crates/fold-persisted/src/persisted/page_reader.rs` (`route_pages`).
 - obligation: `MovedCellsCovered` requires staged parts and moving cells at the first Place, `HeldCopiesFollowSource` uses each copy's source cell, and `IncompleteCoverageCopiesHome` supplies home with each closure until the durable coverage union is complete.
   Routing skips pages only when their authenticated IID bounds exclude every selected cell.
@@ -3529,7 +3673,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R79 Exact Applied and verified acknowledgement watermarks
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/history/src/certificate.rs`, `rust/crates/shard/src/multi/reads/certificate.rs`, `rust/crates/shard/src/owner/writer/cross.rs`
 - obligation: An Exact Applied raises the watermark only when the original frame and applicable owner identity have both verified.
   A placed cross-owner commit's opening binds the coordinator's frame at the following version.
@@ -3538,7 +3683,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 step 3 grant vector cache
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/{grant_vector,home,remote/home_side,own/own_log}.rs`, `rust/crates/shard/src/owner/reads/fresh.rs`.
 - obligation: Preserve the keyed grant and compose live gossip after memo lookup. The owner's cache is a gap-free bound on every grant and owed copy through its top. A local positive answer implies V5′, and lack of proof delegates to Home, including after a dropped reply or a Home change.
 - maps-to: R87 §2.3 T5, §2.12 and §2.12.1, SHARD-v2 V5′, `spec/shard.allium` T5, `verification/tla/GrantVectorT5.tla`.
@@ -3547,7 +3693,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R97 erasure anchors across placement and recovery
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/home/scoped.rs`, `rust/crates/shard/src/multi/writer/scoped.rs`, `rust/crates/shard/src/multi/writer/first_split.rs`, `rust/crates/fold-persisted/src/history/unit_scope.rs`, `rust/crates/fold-persisted/src/catalog/anchor_table.rs`.
 - obligation: Preserve the minter's cell and full closure digest together from registration and K5 admission through handoff and recovery.
   At the decision cut the bound cell selects the anchor owner, while the writing cell selects the marker owner.
@@ -3559,7 +3706,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R79 in-place restore certificate
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/sharded.rs`, `rust/crates/history/src/certificate.rs`, `rust/crates/adapter-api/src/evidence/certificate.rs`.
 - obligation: A restore or owner loss certificate authenticates the complete surviving roster under a Mark that covers the committed marker.
   The client installs the new incarnation only after authenticating the cut, the marker version and the marker's home log position.
@@ -3568,7 +3716,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 step 3 coordinator trim floor
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/trim.rs`, `multi/remote/seated.rs`, `multi/sharded.rs`, and `multi/home/handed.rs`.
 - obligation: The coordinator keeps each retained decision until every copy participant has durable evidence at or above the transaction's version. A read failure preserves the log and an empty share still owes a copy. The F1 adoption hold uses Home's published root inventory.
 - maps-to: R87 §2.4 and §2.12 X9, SHARD-v2 §4 and R60 §1 F1, `spec/shard.allium` X9, `verification/tla/CoordinatorTrimX9.tla`.
@@ -3577,7 +3726,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 step 0b folded Control admission
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/tx/src/replay.rs`, `rust/crates/fold-persisted/src/history/shard_placement.rs`, `rust/crates/shard/src/multi/home/resume.rs`.
 - obligation: Admit Control only when the predecessor placement fold is non-absent, including on an opening root with no retained Prepare frame.
 - maps-to: R87 §2.10.8 m-l, `spec/shard.allium` `ControlRequiresPreparedFold`, `verification/tla/ShardControlReaders.tla` `PreparedControl` and `PreparedRootAccepts`.
@@ -3586,7 +3736,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 step 6a: R59 escrow split folds before Place
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/topology.rs`, `rust/crates/shard/src/multi/tests/quota.rs`, `verification/tla/EscrowSplitR59.tla`.
 - obligation: the giver returns headroom while it can still reach the parent at its pre-Place owner, and any re-borrow before the drain is conserved at every cut.
 - maps-to: R87 §2.7.3, SHARD-v2 R59, `verification/rtdb/shells/escrow-fold-split-before-place.json` (MOVED from `shard-quota`).
@@ -3594,7 +3745,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 step 6a: R59 escrow split to a seated receiver
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/remote/topology.rs`, `rust/crates/shard/src/multi/sharded.rs`, `rust/crates/shard/src/multi/tests/quota.rs`.
 - obligation: the seated receiver's Place follows the giver's fold and the seating intent, and a repeated split returns the original Place without folding again.
 - maps-to: R87 §2.7.3, SHARD-v2 R59 and R4, `verification/tla/EscrowSplitR59.tla`.
@@ -3612,7 +3764,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R94 placed global guard identity
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: rust/crates/typed/src/judge.rs, rust/crates/tx/src/transact/adapter_resolve.rs, rust/crates/writer/src/publication/directory/across.rs, rust/crates/shard/src/owner/writer/cross.rs
 - obligation: After the owner folds the named-global predecessor, both Submit and Publish identify the original common guard on a mismatch. Manifest order and terminal placement determine a single ordinal before any owner-specific projection. A mismatch emits no selected effect or settlement.
 - maps-to: SHARD-v2 §1 A13 and §5, R94, R114 GX1
@@ -3620,7 +3773,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R94 placed named-global stream
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: rust/crates/shard/src/owner/reads/fresh.rs, rust/crates/fold-persisted/src/history/global_generations.rs, rust/crates/database/src/serving.rs
 - obligation: Every emitted change is from a selected Home decision in the certified durable prefix, with one emission per key and decision when resumed exclusively. Home replacement preserves the order and retained cursor. Restore rewinds generations to its cut, invalidates the old cursor, and retains the marker in the new cursor even when the batch cut is older.
 - maps-to: SHARD-v2 §1 A13 and A21, §4 X3 and X10, §7 V9′, R94 and R114 GX1
@@ -3628,7 +3782,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 step 6a: a repeated merge answers completion only after retirement
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/topology.rs`, `rust/crates/shard/src/multi/remote/topology.rs`, `rust/crates/shard/src/multi/sharded.rs`, `verification/tla/EscrowMergeCompletionR59.tla`.
 - obligation: a merge interrupted after its Place or Adopted rolls forward on repeated use of the normal merge entry point without needing the original writer, and only the durable Stream retirement confirms completion even from a root with no placement trail.
 - maps-to: SHARD-v2 R60 P1 §3, R87 §2.7.3, `verification/rtdb/shells/escrow-merge-completion.json`.
@@ -3637,7 +3792,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 step 6a: a split does not transfer the giver's escrow blocks
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/topology.rs`, `rust/crates/fold-persisted/src/head.rs`, `rust/crates/fold-persisted/src/snapshot/snapshot.rs`, `verification/tla/EscrowSplitR59.tla`.
 - obligation: the catalog taken by reference and all live row views exclude the giver's owner-local block rows; the receiver's tail admits only blocks it holds itself.
 - maps-to: R87 §2.7.3 and SHARD-v2 R59, `verification/rtdb/shells/escrow-fold-split-before-place.json`.
@@ -3645,7 +3801,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R79 durable birth and placement observation
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/fold-persisted/src/history/shard_placement/mark_fold.rs`, `rust/crates/log/src/scoped_head.rs`, `rust/crates/shard/src/multi/loss/home_loss/successor.rs`, `rust/crates/adapter-api/src/evidence/certificate.rs`.
 - obligation: The first placed Mark remains pinned to the same head observation across trim and pool adoption.
   A placed fork or home loss authenticates the full predecessor placement at the cut named in its reply, and the birth CAS retains the parent certificate.
@@ -3654,7 +3811,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 step 6a, lost merge giver adopts before the rewind and folds after it
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/{home/loss.rs,own/own_log.rs,writer/adoption.rs,fork.rs}`, `rust/crates/tx/src/replay.rs`, `verification/tla/EscrowLostGiverR59.tla`
 - obligation: L-a names the installed successor and durably composes its copied adoption while client grants are paused. No succession moves escrow. Fold exactly once by system Xact over the rewound blocks after Restored and the pause. The custody-before-fold shell is MOVED across the end-of-pause boundary. The copied-tail, slots and kept-total laws are MOVED to both merge append branches. The split Lost tail and the home replay rejection remain bound by R60 L8.
 - maps-to: R87 §2.7.4, R60 L-a and L8, `lost-giver-fold-after-restored`, `reaction-custody`.
@@ -3662,7 +3820,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 step 6a, compose escrow blocks then fold before stream retirement
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: rust/crates/{fold-persisted/src/catalog/{pages,publish}.rs,shard/src/multi/{own/own_log.rs,remote/topology.rs,writer/adoption.rs},shard/src/owner/writer/system.rs,tx/src/{typed/bound_places.rs,transact/adapter_resolve.rs}}, verification/tla/EscrowMergeCompletionR59.tla
 - obligation: Preserve spent plus headroom plus free through ordinary merge, restart between adoption and fold, and retirement. The giver's root contributes its block files whole at adoption while the existing receiver blocks are preserved. The listing of a giver in a parent and durable merge placement produce Busy until the fold. The shard-quota merge ordering is MOVED to the post-Adopted fold and the owned-mask bindings are MOVED to the shared composition helper. The bound-judge read-round binding is MOVED to include the folding decision.
 - maps-to: R87 §2.7.3–§2.7.4, R59, escrow-fold-merge-after-adopted, escrow-merge-completion, shard-quota, owned-mask, bound-judge.
@@ -3670,7 +3829,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 step 0b Control writer (HC1, HC2, V1-H, V7, CR4, CR6 and SL′)
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/home/{control,mark,issued,own,resume,scoped,segments}.rs`, `rust/crates/shard/src/multi/{home,xacts}.rs`, `rust/crates/shard/src/catalog_flush.rs`, `rust/crates/shard/src/owner/{home/log,runtime}.rs`, `rust/crates/log/src/seat.rs`, `rust/crates/writer/src/multi/seat.rs`, `rust/crates/tx/src/{replay,log_entry}.rs`, `rust/crates/fold-persisted/src/history/{shard_placement,unit_scope}.rs`.
 - obligation: Prove one Control slot composes and stamps without taking a version or advancing the Home stream, and that replay, flush, park, and resume preserve both independent orders and their maximum.
   Mark composition must wait for CR6 without holding other callers behind it, and its header and authenticated fold must share the same top.
@@ -3685,7 +3845,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 step 3, R96-E sealed judge time
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/history/src/{certificate.rs,frame_header.rs}`, `verification/tla/OwnerPageJudgeTime.tla`
 - obligation: The verifier exposes only committed Mark header time after opening the Exact seal and rejects a timed Mark below any owner's committed time before raising client state. Equality is permitted by V11. Untimed Marks yield no judge time.
 - maps-to: R87 §2.13.1 R96-E (m-v), R79 §3.3, SHARD-v2 §6 V11.
@@ -3703,7 +3864,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 step 3, SJ1 scope compaction identity
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/writer/scope_jobs.rs`, `rust/crates/tx/src/{anchors.rs,transact/decide/anchors.rs}`, `verification/tla/ScopeCompactionErase.tla`
 - obligation: A due for compaction(e) proposes only its owner's uncompacted anchors closed by e, and the decision still finds that closure at the predecessor. An intervening re-close cannot reuse an earlier purge receipt or retry key. Root compaction and the named history floor keep their earlier obligations.
 - maps-to: R87 §2.13.3 SJ1, SHARD-v2 §5.1 §2 and K11, R76.
@@ -3712,7 +3874,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 §2.4 X9 copy obligations
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/{trim,xacts}.rs`, `verification/tla/XactTrimCopyObligations.tla`
 - obligation: The coordinator's durable trim obligations match the runtime ledger for each retained decision. A non-coordinator with a nonempty committed share owes a copy, and every named participant of a refusal still owes its copy. An empty committed share cannot hold trim once the real copies are covered.
 - maps-to: R87 §2.4 X9, SHARD-v2 §4 and R56, `spec/shard.allium` `CoordinatorTrim.X9`, `verification/rtdb/shells/coordinator-trim-x9.json`
@@ -3721,7 +3884,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 step 6a, place escrow parents from their first IID
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: rust/crates/{typed/src/bound.rs,fold-persisted/src/{catalog/registry.rs,sections/addresses.rs},tx/src/{typed/bound_places.rs,replay.rs,transact.rs,transact/{adapter_resolve,db_writer}.rs},shard/src/{owner/writer/cross.rs,multi/writer/{resolve,adoption}.rs}}, verification/tla/EscrowParentPlacementR59.tla
 - obligation: Creation, reads, replay, and handoff derive the same placed IID and owner from the existing bound key. Reject the old IID at open from either a checkpoint row or a retained put's authored address. A definition still deletes exactly each of its bounds at one version, with the read covering the bound place's owners and the deletes folded locally in each owner. The R59 parent read and definition ending bindings are MOVED from home to the key owner. The replan and write-elsewhere guards are MOVED to the placed owner and keep the refusal before staging. The merge-readmission and merge-readmit-order laws from the preceding merge fold are MOVED to the shared catalog call and after the post-Adopted fold.
 - maps-to: R87 §2.7.1–§2.7.4, R59, escrow-parent-placed, bounds-parents-placed-iid, bound-judge.
@@ -3737,7 +3901,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 §2.4 participant copy reseal (X4′ and SL′)
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/own/own_log.rs`, `verification/tla/OwnerCopyReseal.tla`
 - obligation: If an owner copy's send is unknown, the same seat's recovered end answers whether the copy landed at its address. A landed copy is reported once from the recovered seal. A retry of an absent copy uses the same address. An ordinary owner batch cannot pass it.
 - maps-to: R87 §2.1 M5b and §2.10.9 (SL′), `spec/shard.allium` `OwnerCopySettlement`, `verification/rtdb/shells/owner-copy-reseal.json`.
@@ -3755,7 +3920,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 step 3(b), HC3 sealed Control Mark time
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: rust/crates/{shard/src/multi/home/{control,mark}.rs,tx/src/log_entry.rs,log/src/{segment_log/commitment,seal_pack,scoped_head,sealed_frame}.rs}, verification/tla/ControlMarkHeader.tla
 - obligation: The Mark's record supplies the committed header time from the same grant top and locked composition as its version. A Mark with an unknown floor stays Untimed. An already sealed Untimed Mark remains readable. A timed Mark's recorded floor and authenticated header must agree. Interleaved Home and Control header times do not impose an order on physical positions. Recover the recorded batch time from the owner stream, excluding Control.
 - maps-to: R87 §2.13.1 HC3 and R96-E, SHARD-v2 §6 V11, control-header-time-cross-stream, spec/shard.allium ControlSlot, spec/log.allium.
@@ -3772,7 +3938,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## wr-arms-shard ordered Alternative evidence (SHARD-v2 §4 X2, R38, R40, R43)
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/owner/writer/cross.rs` (`resolve_across`, `resolve_keys_across`, `judge_witnessed`), `rust/crates/shard/src/multi/sharded/publication.rs` (`publish_across`), `rust/crates/tx/src/transact/answer_replay.rs` (`AnswerReplays::require_arm`), `rust/crates/tx/src/transact/adapter_resolve.rs` (`resolve_adapter`).
 - obligation: at one granted predecessor, only common and condition evidence can precede arm selection, and only the selected observations can then contribute owner reads or a failed-guard footprint. A missing owner of an unselected observation cannot fail an ordinary transaction or take a hold for that observation.
 - maps-to: `spec/shard.allium` (`OrderedAlternativeEvidence`), `verification/rtdb/shells/shard-arm-observations.json`.
@@ -3780,7 +3947,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 §2.4 X6 and X7 coordinator read failure
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/home.rs`, `verification/tla/XactCoordinatorRead.tla`
 - obligation: Given a coordinator's installed end, recovery can void an Xact only after a successful read of that coordinator's stream shows no durable decision.
   Repeating recovery after the reader becomes available preserves a committed or refused Xact.
@@ -3795,7 +3963,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 step 1a freeze-clear ownership and merged-back admission
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/{writer/adoption.rs,writer/scope_jobs.rs,writer/scoped.rs,remote/seated.rs,sharded.rs,sharded/loss.rs}` and `verification/tla/ShardFreezeClearOwnership.tla`.
 - obligation: A receiver that adopts a carried freeze has armed it before Adopted, and a serving successor has rearmed each folded open freeze even after appointment loss.
   A placed database that has merged back keeps scoped erasure when its only seat has no peers.
@@ -3823,7 +3992,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 §2.13-C.1 HC3′ and the park covering Mark
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/{home.rs,home/control.rs,home/mark.rs,sharded.rs}`, `rust/crates/writer/src/speculation.rs`, `verification/tla/ControlMarkHeader.tla`
 - obligation: A Mark seals the greatest available line time and keeper-witnessed lower bound while holding the grant lock for the same top. Later grants and the successor, including the aligned writer after merge-back, respect that bound. The full park Mark follows settlement of every grant and copy and ends Control appends before parking publishes its root.
 - maps-to: R87 C.1 HC3′, C.8 r2-m4 and r2-m7, SHARD-v2 V11, `owner-page-mark`, `control-header-time-cross-stream`, `spec/shard.allium` `ControlSlot` and `DurableMarkTime`.
@@ -3840,7 +4010,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 X.11 placed Held record opening
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/{format/src/log_record,tx/src/{log_entry,replay}.rs,fold-persisted/src/history/shard_placement.rs}`, `verification/tla/XactHeldReader.tla`.
 - obligation: A Held opens only as a placed owner data frame with sealed slot time and ordered slots. Home replay retains the frame address and leaves transaction and placement folds untouched when Home is the only open stream.
 - maps-to: R87 §2.4-X X.11, the reader portions of X1-S and XT-TIME, PO-1, `spec/shard.allium` HeldFrameOpening, and `held-data-frame-reader`.
@@ -3849,7 +4020,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 X0, D′ replay at the fold-version cut
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/loss/home_loss/successor.rs`, `verification/tla/DPrimeCutT.tla`, `verification/cases/tla-DPrimeCutT.json`.
 - obligation: Refine `CutAtomic` against the transient replay and resulting roots, including a retained Copy above C and the coordinator's own Xact at v+1 when C = v.
   Bind recovery to the base frontier and explicit Copy evidence, and show that reusing the root cannot skip a frame folding at or below C.
@@ -3869,7 +4041,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 X0-1, D′ keeps its cut and greatest replayed LSN
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/writer/adoption.rs` (`replay_stream_bounded`, `note_at_cut`, `close_through`), `rust/crates/shard/src/multi/loss/home_loss/successor.rs` (`flush_to`, `compose`), `verification/tla/DPrimeCutT.tla`.
 - obligation: Refine `BirthCutPreserved` and `ReplayThrough` for CUT-T replay, with one and several folded frames physically above C.
   Each such frame advances the root through its original LSN, the root's frontier stays C, and those frames cannot cause RC6 to lower the birth cut.
@@ -3880,7 +4053,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 X0-2, only nonempty shares use the decision version at a D′ cut
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/loss/home_loss/successor.rs` (`fold_version`, `frames_through_cut`), `rust/crates/format/src/log_record/shard.rs` (`ShardRecord::share_of`), `verification/tla/DPrimeCutT.tla`.
 - obligation: Refine `NonShareByFrameVersion` against `share_of`; an empty, refused or voided share does not make its frame eligible before its physical version.
   A nonempty participant copy and a nonempty committed coordinator share still replay at their decision version, including at the inclusive cut.
@@ -3890,7 +4064,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 C.1 and C.11 D1 owner-page verifier (OP4, OP6)
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/history/src/certificate.rs`, `spec/shard.allium`, `verification/tla/OwnerPageHandoff.tla`.
 - obligation: authenticate one owner at the page end and refuse an owner page across a trail leaf. Prove the three warranted time outcomes, preserving the client state on refusal. A handoff's giver proves `vg - 1`; the boundary proves the receiver at `vg`.
 - maps-to: R87 C.1 OP4–OP5, C.11 D1 OP6, H-scope and R96-L (verifier premises), R79 steps 3–5; shells `owner-page-handoff` and `owner-page-time-three-valued`.
@@ -3899,7 +4074,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 X0-3, D′ own-stream copy evidence and replay order
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/loss/home_loss/successor.rs` (`compose`, `owed_copies`, `append_copies`, `frames_through_cut`), `verification/tla/DPrimeCutT.tla`.
 - obligation: Refine `OwnCopyEvidence`, `ReplayOrder` and `AppendStrictlyIncreases` against the fenced survivor.
   Any Copy at v in its own retained stream settles the presence check regardless of CopyKind, and a Copy at v on another stream cannot settle it.
@@ -3919,7 +4095,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 C.1 owner-page reply wire reader
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/proto/rtdb.data.v1.proto`, `rust/crates/adapter-api/src/evidence/certificate.rs`.
 - obligation: Preserve OP4/OP6 through decoding, including optional time presence, a certificate proving the expected scope owner, and equality of the returned time and epoch with the verifier's output. A failed wire check leaves client state unchanged.
 - maps-to: R87 C.1 OP4 and C.11 D1 OP6; `OwnerPageHandoff.tla`; `owner-page-time-three-valued`.
@@ -3938,7 +4115,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 X1-S authenticate the Held slot in each entry reader
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/tx/src/log_entry.rs`, `rust/crates/writer/src/record_protection.rs`, `verification/tla/XactHeldReader.tla`.
 - obligation: Standalone log decoding and protected entry opening both judge a Held against the version reconstructed at its authenticated position. A timed placed frame whose version equals or exceeds the transaction version cannot become durable hold evidence even when its physical position is lower.
 - maps-to: R87 §2.4-X X1-S and X.11, `spec/shard.allium` HeldFrameOpening, and `held-data-frame-reader`.
@@ -3947,7 +4125,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 step 1a scoped freeze attempts
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/writer/{scoped.rs,scope_jobs.rs,resolve.rs}`, `rust/crates/tx/src/transact/{candidate.rs,entry.rs,decide/anchors.rs}`, `rust/crates/fold-persisted/src/history/{unit_scope.rs,anchor_attempts.rs}`, `verification/tla/ShardFreezeAttempts.tla`
 - obligation: Serialize each coordinator's runs, bind the freeze retry key to its durable-head attempt, and require the exact attempt for closure and stale clear.
   A same-attempt retry is idempotent and only a later attempt by the same coordinator may replace its old freeze.
@@ -3967,7 +4146,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 C.3 owner-side scope due recovery (SJ2)
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/writer/{scope_jobs.rs,adoption.rs}`, `rust/crates/shard/src/multi/{sharded.rs,sharded/loss.rs,remote/seated.rs}`, `verification/tla/ScopeDueReseat.tla`.
 - obligation: An owner opens or acknowledges adoption only after advancing any compaction due derived from an owned closed anchor or an older rooted row. A covering tombstone with no rooted debt requires no recovered compaction invitation.
 - maps-to: R87 C.3 SJ2; `scope-due-reseat`, `spec/shard.allium`.
@@ -3994,7 +4174,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 X1-D participant batch settlement
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/own/own_log.rs`, `verification/tla/OwnerCopyReseal.tla`
 - obligation: If an owner append containing a terminal and a Held returns Unknown, settle the same seat from the batch's original first address. Keep its durable prefix and send only its suffix from the original first unsettled address. Preserve same-seat settlement of single copies and the owner segment registration that precedes both append branches.
 - maps-to: R87 §2.4-X X.2 step 3 and X1-D, `spec/shard.allium` OwnerCopySettlement, and `owner-copy-reseal` and `owner-segments`.
@@ -4003,7 +4184,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Placed birth root coordinates (§5.0)
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/fold-persisted/src/history/fork_child.rs`, `rust/crates/shard/src/multi/{fork.rs,sharded.rs,loss/home_loss/successor.rs}`, `verification/tla/DPrimeCutT.tla`.
 - obligation: A placed birth may inherit its cut only if the home image and cut version are bounded by the root version and the cut time is bounded by the full line time at that root.
   The line time includes the heads used to resolve the cut, even if a survivor contributes no row listing at C.
@@ -4013,7 +4195,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Placed birth cap under a greater physical checkpoint
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/{fork.rs,loss/home_loss.rs,loss/home_loss/successor.rs}`, `verification/tla/DPrimeCutT.tla`.
 - obligation: If the parent's checkpoint LSN exceeds its inherited version frontier, the inherited cap uses the frontier, the fork edge authenticates the checkpoint LSN, and F′ still exceeds the child's checkpoint coordinate.
 - maps-to: SHARD-v2 R60 P1 §4 and RV2.
@@ -4021,7 +4204,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Placed child time at birth (§5.0a)
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/fold-persisted/src/history/fork_child.rs`, `rust/crates/shard/src/multi/{fork.rs,loss/home_loss/successor.rs}`, `verification/tla/DPrimeCutT.tla`.
 - obligation: A placed fork or D′ has the source root's line time in its head, live index and catalog publication, at or above the inherited cut's time.
   The physical birth position, D′ succession coordinates and aligned single-shard encoding remain as in §5.0.
@@ -4031,7 +4215,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Custody tenancy SL3 ordered identity lookup
 
-- status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
 - files: `rust/crates/fold-persisted/src/persisted/read_set.rs`, `rust/crates/shard/src/owner/writer/cross.rs`, `spec/shard.allium`.
 - obligation: Route the check to the IID owner at the predecessor and compare the retained digest independently of the visible row operation.
 - maps-to: NOTE-rev3 §A.1 and §R4.2, SL3.
@@ -4047,7 +4232,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Custody tenancy step 3′ proof construction
 
-- status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
 - files: `rust/crates/fold-persisted/src/history/tenancy.rs`, `rust/crates/shard/src/multi/reads/certificate.rs`, `spec/shard.allium`.
 - obligation: The home register at a retained cut opens exactly under that cut's trail root and the proof run contains both vacancy witnesses where they exist.
 - maps-to: custody tenancy §A.7 step 3′, SP7′ and R79 CR6.
@@ -4079,7 +4265,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 step 1 placement admission
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/home/drains.rs`, `rust/crates/shard/src/multi/home.rs`, `rust/crates/shard/src/multi/xacts.rs`, `verification/tla/ShardPlacementDrain.tla`
 - obligation: Prove that Place and Stream take a version only after intersecting decisions and Home copies, exclude every intersecting new Xact from drain through settlement, and advance independently of unrelated open Xacts.
   Preserve the broader A20 wait for other gating globals, the loss exemptions, and V6′ settlement across an unknown append.
@@ -4096,7 +4283,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 X1-S holder slot layout
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/xacts/take.rs`, `verification/tla/XactTakeLayout.tla`.
 - obligation: For every set of holders and joined count, the consecutive take contains Held slots in ascending shard order, followed by the joined range, v, v+1, and the same holders' terminal slots in ascending order. The coordinator and guards have no slots. The highest terminal and all intervening positions exist or the layout refuses before producing a take.
 - maps-to: R87 §2.4-X X.1, X1-S, X.17, X.19, `spec/shard.allium` HolderSlotLayout and `xact-take-layout`. The locked sequencer take and the release boundary still need to bind this layout when activated.
@@ -4105,7 +4293,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 C.11 D3 scope root settlement (SJ6)
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/{writer/scope_jobs.rs,sharded.rs,remote/seated.rs}`, `rust/crates/cell/src/due_runner/node_executor.rs`, `verification/tla/ScopeRootSettlement.tla`.
 - obligation: Settle only from a durable clean head and a clean current root confirmed by the durable Home listing. A reroot caused by this job has an older anchor row of its own erase under that listing, and Home's listing confirms the clean reroot before it answers done.
 - maps-to: R87 C.11 D3 SJ6, C.3 M8 and SJ3, `scope-root-settlement`, `ScopeDueAdvance`, `spec/shard.allium`.
@@ -4114,7 +4303,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 C.11 D4 scope-mail cutover
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/{cell/src/{due_queue,due_runner,shard_node}.rs,shard/src/multi/{remote/seated,writer/scope_jobs,sharded}.rs}`, `verification/tla/ScopeMailCutover.tla`.
 - obligation: Across interrupted cutover and simultaneous startup, no retired job key reaches a running due queue. A live remote owner retries from its durable state under its current seat. A fire settles only after passive settlement, and absent writers wake through Home.
 - maps-to: R87 C.3 SJ2–SJ4, C.11 D3–D4, `scope-mail-deleted`, `scope-remote`, `scope-root-settlement`.
@@ -4141,7 +4331,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 C.3 live closure arming (SJ2)
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/writer/{scope_jobs.rs,adoption.rs}`, `rust/crates/shard/src/owner/writer{.rs,/cross.rs}`, `verification/tla/ScopeDueReseat.tla`.
 - obligation: Arm from the durable terminal fold of every newly closed owned anchor, including when a landed copy is recovered. A non-owner or an older already-closed erase cannot substitute its due.
 - maps-to: R87 C.3 J1 SJ2; `scope-due-reseat`, `spec/shard.allium`.
@@ -4150,7 +4341,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 scoped erase Home tickets
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/home/drains/tickets.rs`, `rust/crates/shard/src/multi/home/drains.rs`, `rust/crates/shard/src/multi/remote/home_side.rs`, `verification/tla/ShardEraseTurnFIFO.tla`
 - obligation: Prove Home's ticket uniqueness, the AC and TC predicates across growth and parking, and the bound of three turns per sequence through parks and non-commit outcomes.
   Extend the binding to the coordinator and allocation when their integration lands.
@@ -4159,7 +4351,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 C.11 D1 retired giver witness
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/history/src/certificate.rs`, `rust/crates/shard/src/multi/{reads/certificate.rs,own/own_db.rs}`, `verification/tla/OwnerPageHandoff.tla`.
 - obligation: A retired giver has no current stream row. Authenticate its retained time frame through the historical owner row, segment and tenure and bound it by the durable terminal fence.
 - maps-to: R87 C.11 D1, OP4 and OP6, R79 CR3/CR4, `owner-page-handoff`.
@@ -4168,7 +4361,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 X.11 placed Void decision reader
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/format/src/log_record/{shard.rs,wire/shard.rs}`, `rust/crates/tx/src/log_entry.rs`, `rust/crates/shard/src/multi/{xacts,trim}.rs`, `verification/tla/XactVoidReader.tla`.
 - obligation: Every opened Void decision is placed, holds no transaction or scope payload, and is sealed on its coordinator's data stream at a version strictly above v+1.
   It folds no share, recovers the Void ledger outcome, and keeps the listed participant trim obligations.
@@ -4179,7 +4373,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 C.1 passive archive certificate planning
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/{reads/certificate.rs,own/own_db.rs}`, `verification/tla/OwnerPageHandoff.tla`.
 - obligation: An archive certifier reaches only retained seals and a durable Home fold, caps the cut by owed owner coverage and the next trail leaf, and independently verifies its three-valued time bound.
 - maps-to: R87 C.1 OP2–OP6 and C.11 D1; `owner-page-handoff`, `owner-page-time-three-valued`.
@@ -4188,7 +4383,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Binding Part B ordered attach
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/owner/writer/{cross.rs,../writer.rs}`, `rust/crates/shard/src/multi/writer/fold_set.rs`, `rust/crates/tx/src/transact/{adapter_resolve,candidate}.rs`, `rust/crates/fold-persisted/src/persisted/read_set.rs`.
 - obligation: A selected binding either uses the carrier's positive premise and marker or takes the X2 predecessor from the granted binding and anchor owners, holding all effects until the Xact decides.
   Match live, vacant, conflict, and closed against the same minter proposal across X6 resend and Publish, with an internal bounded park during a freeze and one public Busy on outage.
@@ -4197,7 +4393,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Binding Part B owner tenure and replan
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/owner/{reads/peers.rs,writer/cross.rs}`.
 - obligation: A binding prefix and its reader's tenure are taken together.
   At the deciding predecessor its owner and tenure match the coordinator's map, or verified placement progress permits a replan within the request cap.
@@ -4207,7 +4404,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Binding Part B selected-arm append closure
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/writer/{cross_attempt,fold_set}.rs`.
 - obligation: Append closure classification uses the applied arm on both the carrier-local and Xact routes.
   An unselected binding that happens to name the same unit as an ordinary attachment cannot turn that attachment's closure into a binding replan.
@@ -4216,7 +4414,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 X.11 scan-only Xact classification
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/format/src/log_record{.rs,/wire.rs,/wire/shard.rs}`, `verification/tla/XactCutoverScan.tla`.
 - obligation: The cutover scan reports KindAbsent only for an otherwise valid placed Xact with a missing share kind.
   A malformed section or unreadable schema preserves its typed error, even when a share kind is missing.
@@ -4227,7 +4426,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 X.4 recovered holder obligation
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/xacts/held.rs`, `spec/shard.allium`, `verification/tla/XactHeldRecovery.tla`.
 - obligation: Preserve the original slots of the single unresolved Held in a retained owner prefix. Only the matching terminal or a durable Restored interval covering its transaction version resolves it.
   The seat scan, reporting after batch settlement, read gate and retention caller bindings remain part of X.19.
@@ -4237,7 +4437,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 scoped erase turn at the coordinator and allocation
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/writer/scoped.rs`, `rust/crates/shard/src/multi/home/{drains.rs,scoped.rs}`, `rust/crates/shard/src/multi/home.rs`, `verification/tla/{ShardScopedEraseGrant,ShardEraseTurnFIFO}.tla`
 - obligation: Prove turn-before-freeze, complete-through-freeze reads and attempt equality, TC re-evaluation at allocation, the freeze age margin, and durable Control before holds.
   Check the stale-request and failover cases against joined plain grants and X7 endings, including release on registration.
@@ -4246,7 +4447,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 X.11 placed cutover checkpoint marker
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/fold-persisted/src/history/shard_placement.rs`, `spec/shard.allium`, `verification/tla/XactCutoverSnapshot.tla`.
 - obligation: A checked placement checkpoint round-trips the marker and the exact prior Mark fold in the placed-only snapshot.
   Unchecked checkpoints remain readable under the same schema and never-prepared checkpoints cannot carry the marker.
@@ -4266,7 +4468,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 C.1 archive scope admission (OP1)
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/reads/certificate.rs`, `verification/tla/OwnerPageHandoff.tla`
 - obligation: An archive scope tiles to one owner at its cursor and its optional hint names that owner before either ordinary or boundary evidence can be served.
 - maps-to: R87 C.1 P1 OP1 and C.11 D1, `owner-page-handoff`, `spec/shard.allium`.
@@ -4284,7 +4487,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 X7′ passive coordinator evidence
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/xacts/evidence.rs`, `spec/shard.allium`, `verification/tla/XactCoordinatorEvidence.tla`.
 - obligation: Given a read bound to the lineage owning v+1, an explicit fenced-epoch Void or an untrimmed settled absence within an own log proves Void.
   Control, merged absence, succession, read errors and trim alone cannot prove it. A committed empty share still yields an Xact terminal.
@@ -4295,7 +4499,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Read-lease floor admission (SHARD-v2 R1, A13)
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/home.rs`, `rust/crates/shard/src/multi/home/{read_leases,resume}.rs`, `spec/shard.allium`.
 - obligation: A lease for a nonempty selection covers a cut at or above the committed history floor shared by its owners when Home admits it. A cut below that floor receives CutRetired and installs no lease. Committed raises govern live and resumed admission alike.
 - maps-to: `RTDB.Shard` ReadLeaseHoldsRetainedHistory and `read-lease`.
@@ -4303,7 +4508,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 E1 live coordinator retry join and attempt binding
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/erase_runs.rs`, `rust/crates/shard/src/multi/writer/cross_attempt.rs`, `rust/crates/shard/src/multi/lane.rs`, `rust/crates/shard/src/multi/remote/seated.rs`, `verification/tla/ShardEraseRunJoin.tla`
 - obligation: Equivalent authenticated retries at either ingress share one active run and receive its receipt after the durable result. A different authority or body continues through ordered admission.
 - maps-to: NOTE-final §2.10-E E1 and E.9, `erase-run-joins`.
@@ -4311,7 +4517,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 E6 snapshot reuse
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/writer/scoped.rs`, `rust/crates/shard/src/multi/home/scoped.rs`, `verification/tla/ShardScopedEraseGrant.tla`
 - obligation: Preserve the exact completed freeze across a stale allocation and a same-Home void until a renewed allocation rules it too old or the turn parks. A changed coordinator epoch, Refreeze, or a decision refusal must start another attempt.
 - maps-to: NOTE-final §2.10-E E4, E5, E6, E7, E10, m13 and m14.
@@ -4319,7 +4526,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.21 successor Void run
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: rust/crates/shard/src/multi/xacts/evidence.rs, verification/tla/XactVoidRun.tla, verification/tla/XactCoordinatorEvidence.tla
 - obligation: Prove that the installed end binds the run to the original database and that only a matching Void or an ended, untrimmed own-log run settles absence.
 - maps-to: R87 §2.4-X X.21, XV-chain, X7′, and void-run-across-successor-chain.
@@ -4327,7 +4535,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### Shard owner checkpoint provenance
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/owner/writer.rs` (`note_listed_root`), `rust/crates/shard/src/multi/{sharded.rs,remote/seated.rs}`.
 - obligation: restarting an owner resumes its physical replay checkpoint only from a listed root covering the current stream.
 - maps-to: SHARD-v2 §2, R60 L4 and R63.
@@ -4344,7 +4553,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Custody tenancy owner-page certificates
 
-- status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
 - files: `rust/crates/{history,adapter-api}/src`, `rust/crates/shard/src/multi/reads/certificate.rs`, `spec/shard.allium`.
 - obligation: Each certified page covers exactly the clipped owner window of the requested seated tenancy.
   The page opens a consecutive trail run and stops before any intersecting edit or ownership change.
@@ -4353,7 +4563,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Custody tenancy in Home recovery
 
-- status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
 - files: `rust/crates/shard/src/multi/home/{appender.rs,resume.rs}`, `rust/crates/fold-persisted/src/history/tenancy.rs`, `spec/shard.allium`.
 - obligation: Home applies its own admitted tenancy edit at the transaction version in both live appends and recovery.
   An uncertain copy cannot open a Mark until Home resolves the append.
@@ -4362,7 +4573,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Custody tenancy placement boundaries
 
-- status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
 - files: `rust/crates/shard/src/multi/home/drains.rs`, `spec/shard.allium`.
 - obligation: A placement change passes the drain and leaves no changed owner boundary inside the current incarnation's seated spans.
   Vacant ranges can move and co-location can close a pre-existing boundary.
@@ -4371,7 +4583,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Custody tenancy owner-archive wire
 
-- status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
 - files: `rust/crates/{adapter-api,adapter-server,history}/src`, `rust/crates/shard/src/multi/reads/certificate.rs`, `spec/shard.allium`.
 - obligation: A tenancy boundary authenticates the intersecting tenure edit at its version without certifying owner progress.
   An ordinary page's tenure matches the request and its proof.
@@ -4380,7 +4593,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Custody tenancy CR6′ Mark admission
 
-- status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
 - files: `rust/crates/shard/src/multi/home/{control.rs,resume.rs}`, `spec/shard.allium`.
 - obligation: Once Home can grant a tenancy Xact, every Mark at or above its version waits for Home's durable copy.
   Lease and other Control entries remain admissible during that wait.
@@ -4399,7 +4613,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Custody tenancy Xact copies
 
-- status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
 - files: `rust/crates/shard/src/owner/writer/cross.rs`, `rust/crates/fold-persisted/src/history/tenancy.rs`, `spec/shard.allium`.
 - obligation: The scoped decision closes with Home and every owner of its affected cells at the deciding predecessor.
   Each non-home copy yields exactly the seats meeting its cells, including removing the entirety of a replaced straddling seat.
@@ -4408,7 +4623,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R103 placed erasure dependencies
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: rust/crates/fold-persisted/src/history/custody_edep.rs, rust/crates/shard/src/multi/writer/adoption.rs, rust/crates/shard/src/owner/reads/pinned.rs, rust/crates/shard/src/multi/sharded/publication.rs, rust/crates/database/src/serving.rs, spec/history.allium and spec/shard.allium
 - obligation: Prove that the receiver's maximum over an owner trail dominates each inherited cell's dependency at a cut and rewinds with the retained cut.
   A composed birth joins its selected owner registers, and a read considers selected owners rather than all streams pinned as time sources.
@@ -4454,7 +4670,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.21 fenced Xact digest recovery
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: rust/crates/shard/src/multi/xacts/resume_void.rs, verification/tla/XactFencedDigest.tla, spec/shard.allium
 - obligation: After the complete V9′ round, show that the recovered Void has exactly the reported holder slots and a digest shared by all reports. With authoritative absence and no reports, prove that discharging the Mark leaves no unsettled holder.
 - maps-to: R87 §2.4-X X.5 and X.21 XD, and mark-only-xact-discharged-never-held.
@@ -4462,7 +4679,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.20 cutover debt
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: rust/crates/shard/src/multi/xacts/cutover.rs, rust/crates/format/src/log_record.rs, verification/tla/XactCutoverDebt.tla, spec/shard.allium
 - obligation: Show that the first-open scan sees the union of Home's Mark and ledger debt and retained decisions from their owning data streams. A missing decision refuses the cutover without inferring an outcome.
 - maps-to: R87 §2.4-X X.11, X.16, X.20, cutover-refuses-orphan-mark-debt.
@@ -4470,7 +4688,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 E10 and T1 owner registration releases unreceived ranges
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/{home/failover.rs,home/resume.rs,own/own_log.rs,xacts.rs}`, `verification/tla/EraseRegistrationRelease.tla`.
 - obligation: Fencing receipt delivery and reporting the watermark share the port's Home identity.
   Before removing the registry gate, restore the durable scoped allocation even without a listing Mark, read the coordinator stream, and void only the absent suffix the owner released.
@@ -4480,7 +4699,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X9-E and P-TRIM holder evidence
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: rust/crates/shard/src/multi/trim/holders.rs, spec/shard.allium, verification/tla/XactHolderSettlement.tla
 - obligation: Prove each allowed settlement witness rules out an unsettled Held and that participant trim cannot discard an unresolved Held. Bind the same judgement to coordinator trim, disposal and CUT-C at activation.
 - maps-to: R87 §2.4-X X.2 steps 10–11, X9-E and P-TRIM, xact-holder-settlement.
@@ -4488,7 +4708,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 CUT-C and CUT-L below unsettled Xacts
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: rust/crates/shard/src/multi/loss/xacts.rs, spec/shard.allium, verification/tla/XactLossCut.tla
 - obligation: Prove each qualifying evidence source bounds the placed loss strictly below the transaction, including an in-flight Hold known to the ledger. Verify that snapping never raises the bound and that refusal precedes the declaration if the required history retired.
 - maps-to: R87 §2.4-X X.6 and X.9, CUT-C, CUT-L, and holder-lost-mid-hold.
@@ -4496,7 +4717,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 E4 and R56 scoped-erase neighbour writes
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/{multi/writer/{scoped,cross_attempt}.rs,owner/writer.rs}`, `verification/tla/ScopedEraseJoinedWrites.tla`.
 - obligation: Send an eligible prefix with the erase's scoped allocation and place its decided frames and the Xact in the same append.
   A non-grant settles the plain prefix independently, including K9/K10 and receipt recovery, and the next erase attempt carries no part of the settled prefix again.
@@ -4506,7 +4728,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.11/X.20 adopted cutover traversal
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: rust/crates/format/src/log_record.rs, rust/crates/tx/src/log_entry.rs, rust/crates/shard/src/multi/xacts/cutover.rs, verification/tla/XactCutoverDebt.tla
 - obligation: An authenticated adopted tail carries its original giver into each copied operation, including nested adoptions. A retained kindless decision still refuses first open, and debt is discharged only against the named coordinator.
 - maps-to: X.11, X.20, XactCutoverAdoptedTail, NoAdoptedLegacyCutover, cutover-refuses-orphan-mark-debt, copied-tail
@@ -4514,7 +4737,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R107 lease and own-log trim ordering
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/{home.rs,home/read_leases.rs,remote/seated.rs,sharded/roots.rs,own/own_db.rs}`, `rust/crates/shard/src/owner/reads/fresh.rs`, `spec/shard.allium`.
 - obligation: Prove that lease-first blocks a greater trim frontier for the selected owner until release or lapse, and trim-first refuses every later lease below that frontier before the physical trim.
   Show that admission also rejects cuts below any selected owner's existing trim checkpoint, and that recovery bounds an old tenure's outstanding trim by the durable root of roots.
@@ -4524,7 +4748,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.2 step 9.2 coordinator lineage
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: rust/crates/shard/src/multi/xacts/lineage.rs, rust/crates/shard/src/multi/xacts/evidence.rs, verification/tla/XactCoordinatorEvidence.tla
 - obligation: Start from the authenticated placement row at v+1. Follow later seat epochs inside that database and classify only its first physical database transition. A later merger cannot turn a lost coordinator into an adopted one.
 - maps-to: X7′, X.2 step 9.2, XactCoordinatorLineage, FirstHopOwnsEvidence, xact-coordinator-lineage
@@ -4532,7 +4757,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 E5/E9 parked writers and withdrawal
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/{lane.rs,remote/seated.rs,writer/scoped.rs,home/drains.rs,home/drains/tickets.rs,erase_runs.rs,sharded.rs}`, `verification/tla/ScopedEraseWriterYield.tla`.
 - obligation: A parked run owns no speculative pipeline state, and the next writer batch can settle before it resumes.
   Both writer loops withdraw an abandoned run, a joined caller keeps its run alive, and the withdrawn sequence belongs to the same coordinator, Home and ticket lifetime.
@@ -4559,7 +4785,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 E9 cancellation wake and E.12 void control
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/{owner/reply.rs,multi/{erase_runs,lane,remote/seated}.rs}`, `verification/tla/{ScopedEraseWriterYield,ShardEraseTurnFIFO}.tla`.
 - obligation: Dropping the last waiting receiver wakes the parked writer and seals that run against racing joins before the ticket is withdrawn.
   Voiding any framed attempt consumes its turn from the same sequence even when an earlier turn parked.
@@ -4569,7 +4796,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.11 cutover through installed ends
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: rust/crates/tx/src/log_entry.rs, rust/crates/shard/src/multi/xacts/cutover.rs, verification/tla/XactCutoverDebt.tla
 - obligation: An authenticated retained read opens each physical log through its selected installed end and classifies kind absence before replay. The first-open caller must fence and cover the prepared database's roster before publishing the marker.
 - maps-to: X.11, X.16, X.20, CutoverRequiresInstalledPrefix, cutover-refuses-orphan-mark-debt
@@ -4577,7 +4805,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 E10/T1 owner append boundary on Home switch
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/own/own_log.rs`, `verification/tla/EraseRegistrationRelease.tla`.
 - obligation: The replacement Home receives the owner's reader only after the port has passed its active append boundary.
   The port then releases its unreceived suffix and neither continuing granted writes nor a decision in the installed stream can be mistaken for an unreceived one.
@@ -4587,7 +4816,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## SHARD birth checkpoint and selected version types
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/fold-persisted/src/history/fork_child.rs`, `rust/crates/shard/src/multi/{fork.rs,loss/home_loss.rs,loss/home_loss/successor.rs}`, `rust/crates/tx/src/replay.rs`, `verification/tla/DPrimeCutT.tla`.
 - obligation: Preserve the birth image's selected version, retained frontier and independently checked physical predecessor through fork and D′ composition and replay.
   Keep the persisted fork edge's scalar encoding and let D′ use one selected cut for carries and ownership.
@@ -4596,7 +4826,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X1-S timed sequencer proposal
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: rust/crates/shard/src/multi/xacts/take.rs, rust/crates/writer/src/multi/sequencer.rs, verification/tla/XactTakeLayout.tla
 - obligation: One sequencer proposal orders the two banks of holder positions and assigns their line times against the same predecessor. Both positions remain bound to the corresponding holder's original seat epoch. A gate failure leaves the proposal untaken.
 - maps-to: X1-S, X.17, XT-TIME, OneContiguousTake, HolderSlotsBelongToTheirSeats, xact-take-layout
@@ -4605,14 +4836,16 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.22 durable Home settlement
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: rust/crates/shard/src/multi/trim/holders.rs, rust/crates/shard/src/multi/xacts/cutover.rs, verification/tla/XactHolderSettlement.tla
 - obligation: Terminal visibility alone never permits coordinator trim or disposal. The durable Home report boundary must cover the decision and rule out both owed Mark debt and unfinished ledger work. A legacy checkpoint vector alone cannot supply this evidence because an ordinary grant and an owed Mark grant have the same projection.
 - maps-to: X.20, X.22, X9-E, CoordinatorTrimHomeReports, TrimRequiresDurableHomeSettlement, trim-waits-home-settled
 - mutation-controls: TrimOnTerminalsAlone, use a report at the transaction version, ignore pending debt, skip an unsettled holder
 ### R114 mixed-global Xact
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: rust/crates/shard/src/multi/home/global.rs, rust/crates/shard/src/multi/xacts.rs, rust/crates/shard/src/multi/writer/cross_attempt.rs, rust/crates/shard/src/owner/{writer/cross.rs,reads/exact.rs}, spec/{shard,transaction}.allium
 - obligation: A Home Xact commits the global, receipt and every placed effect at the same logical version or none. Prove a later owner grant follows the fold, including after Home failover or copy recovery, and a restore or birth at a smaller cut cannot acquire the activation.
 - maps-to: NOTE-rev3 §4.2, GX1, GX2-A, SHARD-v2 §1 A20 and §4 X1–X10, global-xact-atomic and global-xact-gate.
@@ -4620,7 +4853,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Placed Stage binding park and custodian install
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/tx/src/transact/decide/anchors.rs` (`require_stage_bindings_open`), `rust/crates/shard/src/owner/writer/cross.rs` (`check_stage_custodian`, `decide_router_cross`), `rust/crates/shard/src/multi/writer/cross_attempt.rs`, `verification/rtdb/RTDB/Multi/CrossSettle.lean`, `verification/rtdb/RTDB/Writer/Window.lean`
 - obligation: attachment and directory install judge the same sealed proposals using authenticated anchor prefixes at their respective predecessors. Freeze settles the attempt without a directory edit and the caller can retry from a new predecessor. Only the custodian's copy installs the edit, over the ordered predecessor root and within its lease. X8 and one failover bound the internal park without deciding a closure.
 - maps-to: `spec/shard.allium` placed Stage and X8, `spec/erasure.allium` staged ordered bindings, SHARD-v2 §4 X2–X8 and §5.1 K2, K3 and K9.
@@ -4628,7 +4862,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 X.23 legacy checkpoint debt opening
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: rust/crates/format/src/log_record.rs, rust/crates/shard/src/multi/xacts/cutover.rs, spec/shard.allium, verification/tla/XactCutoverDebt.tla
 - obligation: Prove that a successful preflight over a legacy checkpoint with a Mark starts with an actual retained full Home Mark and covers the checkpoint through the installed end. Refuse an ambiguous projected vector, and keep independently recovered ledger debt even when a full Mark supersedes earlier Mark debt.
 - maps-to: R87 X.20 and X.23, LegacyXactCheckpointDebt, CutoverRequiresCheckpointDebtOpening, cutover-refuses-orphan-mark-debt
@@ -4637,7 +4872,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R87 X1-D holder append admission
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: rust/crates/shard/src/multi/xacts/held.rs, spec/shard.allium, verification/tla/XactHoldAdmission.tla
 - obligation: Prove that only the exact durable Held acknowledges a hold and that it can acknowledge across holder epochs under current Home. A decided offer releases slots only when its matching Held never began. Original-epoch Held and terminal append plans use their granted versions and timestamps. Bind the plan to settled appends and coalescing during activation.
 - maps-to: R87 X.2 steps 3 and 7, X1-D, XT-TIME, HolderAppendAdmission, xact-holder-append-plan
@@ -4646,7 +4882,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R106 bulk ledger admission
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/fold-persisted/src/ledger/{bulk,erase_ledger,retirement}.rs`, `rust/crates/fold-core/src/erasure/mask.rs`, `rust/crates/shard/src/multi/writer/fold_set.rs`
 - obligation: a marked bulk entry masks all of its digest pages including held exclusions across log rewinds, refuses later attachments, and remains live under ordinary retirement.
 - maps-to: `spec/erasure.allium` family read, BK1 and BK2, SHARD-v2 R52 and K2/K3.
@@ -4675,7 +4912,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R74 certified historical routing
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: rust/crates/shard/src/multi/reads/{keyed,certificate}.rs, spec/shard.allium
 - obligation: The R62 enrollment covers the oldest constituent and no source can retire this cut during projection. The R79 Mark authenticates a complete placement run at the lower cut and through the common frontier. A receipt is delivered once under its original marker authorization and from its origin or the adopted carrier.
 - maps-to: R62, R74, R79 §3.3, R87 §2.5 and R90, keyed-certified-history.
@@ -4683,7 +4921,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 E.14 placement arm before lane rest
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/{sharded.rs,sharded/topology_control.rs,home/drains.rs,home/drains/tickets.rs}`, `verification/tla/ShardEraseTurnFIFO.tla`.
 - obligation: Extend the FIFO model with the local lane boundary and a versionless topology admission that persists across handoff records.
   Requested local moves leave lanes available, including for a parked predecessor.
@@ -4693,7 +4932,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.24 unmarked open admission
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/xacts/cutover.rs`, `verification/tla/XactCutoverOpen.tla`
 - obligation: Every unmarked placed opener checks its retained Home and owner prefixes before exposure. A sealed or read-only opener proceeds on a clean result alone. A first writable opener publishes the marker before its first other frame. Bind the admission result to the production opener and marker append when X.19 activates.
 - maps-to: R87 X.11 and X.24, `XactCutoverOpen`, `cutover-scan-gates-every-unmarked-open`
@@ -4702,7 +4942,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R100 scoped erase publisher ownership
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/fold-persisted/src/history/shard_placement.rs`, `rust/crates/fold-persisted/src/ledger/{bulk,erase_ledger}.rs`, `rust/crates/shard/src/multi/sharded.rs`, `rust/crates/writer/src/multi/erasure/scoped.rs`
 - obligation: the common mark reaches a scoped erase after the complete set has been published for each historical anchor owner, independent of later placement changes; a lookup using a held anchor row opens only its publisher's page and uses its captured mark.
 - maps-to: `spec/erasure.allium` R100, K7/K8 and the partition lookup subset of PL1/LF1.
@@ -4710,7 +4951,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.20 scoped ledger debt at cutover
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/{format/src/log_record.rs,shard/src/multi/xacts/cutover.rs}`, `verification/tla/ScopedXactCutoverDebt.tla`
 - obligation: The first-open scan joins independent scoped ledger debt with Mark debt. It seeds the scoped set at the exact Home checkpoint, folds the retained physical suffix, and discharges only the scoped grants a durable masking boundary passed. Unknown suffix coverage or a missing coordinator decision for surviving debt prevents admission.
 - maps-to: R87 X.20, X.23, `LegacyScopedXactDebt`, `cutover-refuses-orphan-mark-debt`, `cutover-scoped-ledger-debt`
@@ -4719,7 +4961,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R112 RX1 routed owner feeds
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs`, `rust/crates/adapter-server/src/data/service.rs`, `rust/crates/cell/src/head_access.rs`, `rust/crates/shard/src/multi/reads/certificate.rs`, `rust/crates/history/src/certificate.rs`.
 - obligation: Every released owner page is scoped by the caller's proved key, the logical database's route and birth grant, the local installed owner head, and the same locally witnessed named hold when requested.
   A same-version continuation can finish only the remainder of an admitted positioned commit and cannot skip a placement or tenancy boundary.
@@ -4728,7 +4971,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.11 physical owner roster at cutover
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/xacts/cutover.rs`, `verification/tla/XactCutoverRoster.tla`
 - obligation: Open the Home placement at the selected authenticated prefix and read the matching physical database for every installed owner, including a Place without its Stream. Retired and merged logs are read until their disposal has settled. The caller must certify disposal after all copies settle, and only the writable path fences the roster before publishing its checked marker.
 - maps-to: R87 X.11, X.24, `XactCutoverRoster`, `cutover-owner-roster`
@@ -4737,7 +4981,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X7′ authenticated decision slot
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/xacts/evidence.rs`, `verification/tla/XactAuthenticatedDecisionSlot.tla`
 - obligation: Data frames on a remote owner's line open the placement epoch from the signed coordinates. Home data opens its writer epoch. An observed trim through v+1 classifies the slot as trimmed. Only the exact coordinator decision frame supplies a present decision.
 - maps-to: X7′, X.17, X.25, AuthenticatedDecisionSlot, xact-authenticated-decision-slot
@@ -4746,7 +4991,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.19 Home as a holder during coordinator failover
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/{home.rs,home/appender.rs,remote/topology.rs,remote/seated.rs,xacts/evidence.rs}`
 - obligation: Resolve the dependency cycle before activating Held. A remote coordinator dies after Home has appended Held. The existing logical epoch fence is a Home data Place. It waits behind Home's reserved terminal under V1-H, but the coordinator successor needs the logical fence to register and write its initial Void run. The physical takeover alone leaves an unended run, which X.21 requires the holder to keep waiting on. Prove progress without allowing the Place to overtake the held terminal or classifying the physical fence or an empty run as Void.
 - maps-to: R87 X.2 steps 6 and 9, X.3, X.17, X.19, X.21, V1-H, V9, CR9 and `EveryHeldResolves`
@@ -4755,7 +5001,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 XT-TIME on a Keeper takeover under the same placement epoch
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/{xacts/held.rs,own/own_db.rs,remote/seated.rs,sharded.rs}`
 - obligation: Bind grant identity across the distinction between Keeper append authority and placed-owner epoch. The production reopen paths can take a new Keeper seat under the same placement epoch. A process restart there loses its old offer, and the recovered Held supplies a terminal version but no terminal timestamp. The original slot may be used only with its original granted time and valid authority. A successor slot requires proof the old slot cannot still be written. The same check must preserve an in-place SL′ reseal's original slot.
 - maps-to: R87 X.2 steps 3 and 7, X.4, X.5, X.17, X.19 and XT-TIME
@@ -4763,7 +5010,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 XT-TIME placed data headers
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/tx/src/log_entry.rs`, `verification/tla/XactTerminalHeader.tla`
 - obligation: Encode an explicit reserved time only for a Held or its terminal on placed data. The terminal must be above the coordinator decision. The replay opener keeps existing untimed copies readable and authenticates a timed copy above v+1.
 - maps-to: XT-TIME, X4″, PO-1, TimedHolderDataFrame, timed-holder-data-frames
@@ -4772,7 +5020,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.25 durable terminal coordinates
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/format/src/log_record/{shard.rs,wire/shard.rs}`, `rust/crates/shard/src/multi/xacts/held.rs`, `verification/tla/XactTerminalReopen.tla`
 - obligation: Preserve the original reserved terminal version and signed time through Held encoding and owner recovery. In the authenticated placement epoch of Held the original slot stays live across Keeper takeover and in-place reseal. An absent time refuses the opening.
 - maps-to: X.25, X4″, XT-TIME, HolderTerminalAfterReopen, terminal-at-slot-after-same-epoch-takeover
@@ -4781,7 +5030,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R104 placed retained-root admission
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/{catalog_flush.rs,multi/{registered_roots.rs,fork.rs,loss/home_loss/successor.rs,own/own_db.rs,sharded/restore.rs,sharded/loss.rs}}`, `rust/crates/fold-persisted/src/durable_roots/retained.rs`, `rust/crates/tx/src/replay.rs`, `spec/shard.allium`.
 - obligation: Every installable placed predecessor is the registered Home catalog or one of its exact owner listings. Prove that a publication or keeper-checkpoint retry preserves the prior recovery basis until the replacement exists, that a pin keeps every selected listing in K11's walk, and that recovery uses the committed checkpoint position while the catalog address remains the beacon. D′ must cover the survivor's registered trim frontier before replay and use the exact restored or replayed owner state for its birth.
 - maps-to: scale limits rev 3 §7.1 R104 RC-K11 G1/G2, SHARD-v2 §1 and R60 §2 H1–H5, §4 A2, P1 §4, R87 X0 CUT-T, `placed-registered-roots`.
@@ -4805,7 +5055,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### Custody tenancy drain-time flushing
 
-- status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
 - files: rust/crates/shard/src/multi/home/drains.rs, rust/crates/shard/src/multi/sharded/colocation.rs, rust/crates/shard/src/multi/writer/adoption.rs, rust/crates/shard/src/multi/remote/seated.rs, spec/shard.allium
 - obligation: The A20-P drain stabilizes every giver prefix before Home selects its durable roots. Exactly one receiver append commits the matched manifest, and restart or re-seat composes it without replaying transactions or changing the receiver's unrelated cells. Prove the by-reference objects remain reachable between flushing, adoption and receiver checkpointing. The receiving register must take every moved family seat and vacancy at the Place without changing its tenure or affecting other families. Show that a checkpoint with the pending Place cannot release fresh reads or deadline holders before its durable adoption.
 - maps-to: custody tenancy §R5.3 SP4″ and §R5.5, SHARD-v2 §1 A20 and §4 X2.
@@ -4814,7 +5065,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Custody tenancy co-location
 
-- status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
 - files: `rust/crates/shard/src/multi/home/{colocation,drains}.rs`, `rust/crates/shard/src/multi/topology/handoff.rs`, `rust/crates/fold-persisted/src/history/{shard_placement,tenancy}.rs`, `spec/shard.allium`.
 - obligation: Maximal strict-overlap components contain every seated span whose interior their hull touches, and their closing Place cannot cut one.
   Under fair drain service, close each straddle within TENANCY_COLOCATE_ROUNDS completed passes while its component and available target remain stable.
@@ -4825,7 +5077,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R106 fenced append point admission
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/fold-persisted/src/ledger/{bulk,erase_ledger}.rs`, `rust/crates/shard/src/owner/home/log.rs`
 - obligation: The fenced append's digest-batch decision agrees with the full family closure at the same captured publication boundary. A candidate page is opened at most once per batch, and an exclusion affects resolution only.
 - maps-to: R106 BK1, SHARD-v2 §5.1 K3 and K9, `bulk-mask-refuses-write`.
@@ -4833,7 +5086,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R106 placed restore mask fold
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/writer/adoption.rs`, `rust/crates/shard/src/owner/writer.rs`
 - obligation: An owner acknowledges a Restored global only after refreshing its decision mask at a fresh checked ledger boundary. A log rewind does not change the durable ledger entry.
 - maps-to: R106 BK1, SHARD-v2 §5.1 K3 and R60 §4, `bulk-mask-before-unfence`.
@@ -4849,7 +5103,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### SHARD Part B coordinated binding refusal evidence
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/typed/src/judge.rs`, `rust/crates/shard/src/multi/{writer/cross_attempt.rs,sharded/publication.rs}`
 - obligation: Preserve the selected carrier's index and exact submitted reference from ordered conflict or closure through the coordinated refusal and its reply. The refusal returns before staged retirement, leaving the parts and their payloads held.
 - maps-to: SHARD-v2 §4 X3, Part B UB8, `binding-cross-owner`.
@@ -4865,7 +5120,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R100 scoped publisher point admission
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/fold-persisted/src/ledger/erase_ledger.rs`, `rust/crates/shard/src/owner/home/log.rs`
 - obligation: A fenced append's point query is equivalent to membership in the captured scoped closure. The selected publisher contains the full unit set and a missing candidate page fails closed.
 - maps-to: R100 LF1 and X18′, SHARD-v2 §5.1 K7–K9, `lazy-mask-per-unit`.
@@ -4897,7 +5153,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R103 registry discovery refusal evidence
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/owner/reads/pinned.rs`, `rust/crates/typed/src/read/work.rs`, `rust/crates/adapter-server/src/protocol/{status,verbs}.rs`, `spec/{read,shard}.allium`.
 - obligation: Each registry section open is preceded by an observation of that owner's retained register at the pinned cut joined with its admitted mask.
   Every refusal propagates the examined registry owner identities and dependencies and their join into the read's maximum, including a refusal that stops the section open itself.
@@ -4906,7 +5163,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.26 replay of a pending fence
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/format/src/log_record/{shard.rs,wire.rs,wire/shard.rs}`, `rust/crates/fold-persisted/src/history/shard_placement.rs`, `rust/crates/tx/src/{log_entry,replay}.rs`, `verification/tla/XactFenceIntentReplay.tla`.
 - obligation: Preserve an intent from the sealed Control header through replay and a Home checkpoint. A later registration from the barred epoch cannot introduce segment evidence. A subsequent epoch can register.
 - maps-to: R87 X.26, `FenceIntentReplay`, `fence-intent-replayed-before-registration`.
@@ -4915,7 +5173,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.26 physical fence ordering
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/home/{control,grants}.rs`, `verification/tla/XactFenceSealOrder.tla`.
 - obligation: Start the Keeper takeover only after the control slot has durably folded the barrier for its exact owner database and epoch. Such a fold prevents old-epoch admissions to new segments and new grants. Bind the readback to the end of that takeover before allowing the placement fence.
 - maps-to: R87 X.25 and X.26, `fence-intent-before-keeper-seal`.
@@ -4924,7 +5183,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.6 and V1-H with a lost coordinator and Home as holder
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/{sharded/loss.rs,sharded/restore.rs,home/commit.rs,home/restoring.rs,xacts/evidence.rs}`.
 - obligation: Give a declared loss a progress path when the missing quorum belongs to a coordinator and Home holds an unresolved terminal for it. The versioned loss declaration and the restore checkpoint cannot pass the terminal under V1-H. X7′ has no sealed end for this loss and the hold is discharged by Restored, which is later than that checkpoint.
 - maps-to: R87 CUT-C, CUT-L, X7′, X.19, V1-H, R60 L1/L6 and A2.
@@ -4942,7 +5202,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.25 exact Keeper end for Home as holder
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/home/control.rs`, `rust/crates/shard/src/multi/xacts/evidence.rs`, `verification/tla/XactHomeTerminalBeforeFence.tla`.
 - obligation: Preserve Commit, Refuse and durable undo from the matched prefix. An absent decision supplies Void for Home only after the epoch barrier and Keeper seal. Truncation fails closed. Bind the placement fence to the terminal landing when activation calls this path.
 - maps-to: R87 X.25, X.26, X7′, V1-H, `home-terminal-from-keeper-end`.
@@ -4967,7 +5228,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.27 loss floor before Keeper End
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/loss/xacts.rs`, `rust/crates/shard/src/multi/sharded/loss.rs`, `verification/tla/XactLossFloorBeforeSeal.tla`.
 - obligation: Run the CUT-C and CUT-L preflight after the durable epoch barrier and before Keeper installs End Lost. Include the joined cut and verify the worst-case snap against the raised floor from known version-line time. Missing evidence leaves the head unsealed. The caller must establish the preflight barrier and obtain complete inputs before invoking storage.
 - maps-to: R87 X.27, V11, CUT-C, CUT-L, RC5 and RC6.
@@ -4976,7 +5238,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.27 condemned holder slot settlement
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/xacts/held.rs`, `verification/tla/XactCondemnedSlots.tla`.
 - obligation: Give the holder only its own slot release after a durable declaration condemns its Xact. A possibly landed Held settles before release. A durable Held remains read-blocking until undo even though its terminal grant no longer blocks later frames. No participant terminal or coordinator Void is emitted.
 - maps-to: R87 X.27, V1-H, X4″, X6″, T1, CUT-C, L3.
@@ -4985,7 +5248,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### Stage and Publish tenancy premises
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: rust/crates/tx/src/publication.rs, rust/crates/tx/src/typed/tenancy.rs, rust/crates/tx/src/transact/adapter_resolve.rs, rust/crates/shard/src/owner/writer/cross.rs
 - obligation: Stage judges every possible written member at the custodian's ordered cut and commits claims in the part digest. Publish checks the retained exact claims and coverage of the selected writes at its install predecessor.
 - maps-to: custody tenancy §A.5 SP5′, SHARD-v2 §4 X2
@@ -4993,7 +5257,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### Ordered hosted seat mutation
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: rust/crates/adapter-server/src/protocol/native.rs, rust/crates/tx/src/transact/adapter_resolve.rs, rust/crates/shard/src/owner/writer/cross.rs
 - obligation: Every admitted selected seat is judged against Home's predecessor and the linearizable issuer observation, travels with its selected arm, and becomes effective only when its Home decision and all affected copies are ordered.
 - maps-to: custody tenancy §A.3 SP1′ and SP9″, SHARD-v2 §4 and §5 A20-P
@@ -5010,7 +5275,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### A sole coordinator's tenancy frame
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: rust/crates/shard/src/multi/xacts.rs, rust/crates/shard/src/multi/home/grants.rs, rust/crates/shard/src/owner/writer/cross.rs.
 - obligation: A sole coordinator's durable terminal closes its framed grant and creates no copy obligation. A never-placed seat does not use framed grants.
 - maps-to: custody tenancy §A.3, SHARD-v2 §4 X3–X5, §9.
@@ -5026,7 +5292,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.28 Z3 fixed-point floor calculation
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/sharded/floor_cut.rs`, `rust/crates/fold-persisted/src/persisted/batch_times.rs`, `rust/crates/fold-persisted/src/persisted/read_set.rs`, `verification/tla/XactFloorFixedPoint.tla`.
 - obligation: Prepare a floor at or below the requested version and below the oldest unsettled Xact, iterating the persisted time snap and undo projection to a fixed point. The batch evidence must represent actual positions, including ties on two owners and sparse owner streams. Before wiring the calculation, establish coverage of installed owners and retained merged givers and the old floor's fixed point.
 - maps-to: R87 X.28 Z3, RC5-B, V11, `floor-raise-normalised-over-batch-times`, `FloorFixedPoint`, `FloorBelowOpenXact`.
@@ -5035,7 +5302,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### CU0-S placed family member windows
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: rust/crates/shard/src/multi/reads/family_member.rs, rust/crates/shard/src/multi/reads/certificate.rs, spec/shard.allium.
 - obligation: Given a settled Home head and an admitted logical selection, the complete disjoint R79 tiling contributes only pages at the fixed member ceiling and only after the receiving owner admits the delegation.
   Establish failure without release when any owner or its evidence is unavailable, including across a handoff.
@@ -5044,7 +5312,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.28 Z8 checked cutover floor
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/xacts/cutover/floor.rs`, `rust/crates/shard/src/multi/sharded/floor_cut.rs`, `verification/tla/XactCutoverFloor.tla`.
 - obligation: After the checked marker, require durable listed roots of every named owner through the marker before raising to the least fixed point at or above the marker. Writable opens finish both before admitting a client write, read-only opens enforce the effective floor, and births require the marker roots. Prove the concrete open and D′ paths supply authenticated roots and the marker's time group before using these judgments.
 - maps-to: R87 X.28 Z8, `cutover-is-a-floor`, `cutover-open-finishes-after-crash`, `reader-refuses-below-cutover-floor`, `dprime-after-cutover-reads-kinded-only`.
@@ -5061,7 +5330,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.28 Z8 cutover marker coordinate
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/format/src/log_record/`, `rust/crates/tx/src/log_entry.rs`, `rust/crates/tx/src/replay.rs`, `rust/crates/fold-persisted/src/history/shard_placement.rs`, `verification/tla/XactCutoverMarker.tla`.
 - obligation: The checked marker folds after Prepare only from an authenticated Home data frame carrying the same committed time. The checkpoint preserves the immutable positive marker version and time with or without a fence intent, using the existing placed-only family identities. A prepared Home before its first Place is still logically eligible even if its own frame header has no placed flag. No writer emits the marker in this commit.
 - maps-to: R87 X.11, X.24, X.28 Z8, PO-1, `cutover-marker-home-data`, `cutover-checked-snapshot`, `cutover-scan-gates-every-unmarked-open`.
@@ -5070,7 +5340,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R96 idle owner time floor
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/home/mark.rs`, `rust/crates/shard/src/multi/home/control.rs`, `rust/crates/shard/src/multi/own/own_db.rs`, `rust/crates/shard/src/multi/reads/certificate.rs`, `rust/crates/adapter-api/src/evidence/certificate.rs`, `spec/shard.allium`, `verification/tla/ControlMarkHeader.tla`.
 - obligation: Extend HC3′ with a live registration and a quiet, idle owner.
   Under advancing keeper lower bounds and fair Control appends, a versionless Mark must eventually raise time at the same certified cut.
@@ -5082,7 +5353,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.28 Z3 fixed-floor loss preflight
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/loss/xacts.rs`, `verification/tla/XactLossFloorBeforeSeal.tla`.
 - obligation: Given a fixed retained floor established at Z8 or Z3 and complete CUT-L/CUT-C inputs, the preflight permits equality with the floor and refuses an earlier candidate or joined time before the seal. Show normalisation cannot take an allowed bound below the fixed floor even when the resumed Home cannot read a lost owner's tied batch times. The loss writer still has to establish the ordered premises before calling this calculation.
 - maps-to: R87 X.28 Z3, X.27, RC5-B, `loss-preflight-after-home-failover`.
@@ -5091,7 +5363,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.28 Z3 merged-giver batch times
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/sharded/retention.rs`, `rust/crates/shard/src/multi/sharded/custody.rs`, `verification/tla/XactFloorFixedPoint.tla`.
 - obligation: Preserve access to each giver's batch times in the floor search interval by keeping its retained database after its post-cutover merge until the floor reaches the merge. The existing P2′ requirements still apply. The gatherer must load the retained prefix from each such database.
 - maps-to: R87 X.28 Z3-m1, SHARD-v2 R60 P1 P2′, `retain-giver-batch-times-before-floor`.
@@ -5100,7 +5373,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### Recovery boundary R57 point footprint
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: rust/crates/typed/src/read.rs, rust/crates/database/src/feeds/adapter_read.rs, rust/crates/shard/src/owner/reads/{fresh,pinned}.rs, rust/crates/shard/src/multi/reads/certificate.rs, rust/crates/history/src/certificate.rs
 - obligation: Extend R79 completeness to selections of R57 single cells, with exactly Home and the point owners and without dependence on a sibling's sealed frames or seat.
 - maps-to: recovery boundary §1 RF1–RF5, SHARD-v2 §3, R57, R79, and the N = 1 bytes oracle.
@@ -5108,7 +5382,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.28 Z7 placement waits
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/home/drains.rs`, `rust/crates/shard/src/multi/home/drains/tickets.rs`, `rust/crates/shard/src/multi/xacts.rs`, `verification/tla/XactPlacementDrain.tla`.
 - obligation: Bound FIFO admission and each versionless placement drain by the detection interval while the operation owns the mutable runtime. Timeout reports the blocking party and drops the ticket without taking a version. An allocated Place retains its ordinary durably settled arm. Extend the binding to the bounded fork and park settles in Z1.
 - maps-to: R87 X.28 Z7, A20-P, R60 M2, E.13, `merge-drain-yields-to-fence`.
@@ -5117,7 +5392,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.28 Z8 D′ replay roots
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/loss/home_loss/successor.rs`, `rust/crates/shard/src/multi/xacts/cutover/floor.rs`, `verification/tla/XactCutoverFloor.tla`.
 - obligation: A checked placement at the lost head cannot reuse a root from a different owner database with the same shard number or a root below the marker. Check the lost Home frontier and checkpoint's exact roster before taking the survivors over, and check each selected replay base before reading its records, including givers merged after the cut.
 - maps-to: R87 X.28 Z8, SHARD-v2 R60 H2, `dprime-after-cutover-reads-kinded-only`.
@@ -5126,7 +5402,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.28 Z1 settle restore and rewind before rest
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/sharded/restore.rs`, `rust/crates/shard/src/multi/home/restoring.rs`, `verification/tla/XactLossOrder.tla`.
 - obligation: Grant intake pauses and waiting askers wake before keyed settlement. Home and the independent owners can discharge granted work while their lanes run. Rest only follows settlement; a refused settle leaves the pause without halting the lane that could make progress. Add loss, fork and park schedules when their runtime order is wired.
 - maps-to: R87 X.28 Z1, Z7, SHARD-v2 R60 A1, A2, M1, `restore-settles-holders-before-rest`.
@@ -5135,7 +5412,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### Recovery boundary first placement junction
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: rust/crates/history/src/certificate.rs, rust/crates/adapter-api/src/evidence/certificate.rs, rust/crates/shard/src/multi/reads/certificate.rs
 - obligation: Show that the Home single-log prefix and the adjacent first Place certificate refine one authenticated reader line, also across an earlier in-place restore.
   Prove the single-log watermark prevents crossing the first Place with the unplaced frame at that version.
@@ -5144,7 +5422,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.28 Z4 survivor registration before loss preflight
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/home/failover.rs`, `verification/tla/XactLossFloorBeforeSeal.tla`.
 - obligation: The loss-specific round requires every survivor's registration. Only an owner named for loss with a durable intent against its current epoch is exempt. The general grant barrier still waits for every owner. Connect the wait to CUT-C and check that registration exposes the settled holder report before removing a survivor.
 - maps-to: R87 X.28 Z4, X.26, X.5, V9′, `loss-preflight-waits-survivor-registration`.
@@ -5153,7 +5432,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.28 Z5 serialize the dead-holder mark with the acknowledgement
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/home/control.rs`, `rust/crates/shard/src/multi/home.rs`, `rust/crates/shard/src/multi/xacts.rs`, `verification/tla/XactHoldDead.tla`.
 - obligation: If the acknowledgement lands before FenceIntent, the holder is still acknowledged. If FenceIntent folds first, a late acknowledgement fails and both readiness and admission deny the coordinator commit authority. Show the decision wakes even during the peer read when the exact holder protocol is enabled.
 - maps-to: R87 X.28 Z5, X.26, X1-D, `lost-holder-unacked-coordinator-refuses`.
@@ -5175,7 +5455,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.28 Z11 gate covers every slot of a take
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/xacts/take.rs`, `verification/tla/XactTakeGate.tla`.
 - obligation: If a global gates the coordinator or any holder, the proposal parks before asking the sequencer for any slot. A global concerning only another owner does not gate the take. Connect the proposed park to the live writer outcome and wake it after the armed global settles.
 - maps-to: R87 X.28 Z11, V6′, X1-S, `xact-take-respects-global-gate`.
@@ -5184,7 +5465,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.28 Z1 settle Home before park
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/sharded.rs`, `rust/crates/shard/src/multi/home/mark.rs`, `verification/tla/XactLossOrder.tla`.
 - obligation: After the merges, the Home lane keeps running until grants and Xact obligations relevant to the park Mark settle. Timeout leaves the lane running and names a blocking party. The control slot still confirms settlement after the lane halts.
 - maps-to: R87 X.28 Z1 and Z7, HC2, `park-settles-home-holds`.
@@ -5193,7 +5475,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.30 Z3 report the binding floor clamp
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/sharded/floor_cut.rs`, `rust/crates/tx/src/floor.rs`, `rust/crates/adapter-server/src/data/adapter.rs`, `verification/tla/XactFloorFixedPoint.tla`.
 - obligation: Preserve the original ask. The ordinary holders, the earliest unsettled Xact and the fixed-point normaliser apply in that order. The selected clamp names the effective cut. A cap at or below the current floor succeeds without an advance. Link selection to the live floor record and the receipt seal during runtime wiring.
 - maps-to: R87 X.28 Z3 RC5-B, X.30(1), `floor-receipt-names-xact-and-tie-clamps`.
@@ -5202,7 +5485,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.30 Z9 a transient D′ seat writes only birth copies
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/loss/home_loss/successor.rs`, `verification/tla/DPrimeCutT.tla`.
 - obligation: A survivor lacking its Home-coordinated committed share can append at the fold version below its reserved terminal slot. D′ replays the birth copy and neither reports a terminal nor runs continuing Held recovery. A retry sees the birth copy in its retiring stream and does not append twice. Cover the same distinction for a survivor-coordinated commit.
 - maps-to: R87 X.28 Z9, X.30(3), CUT-T, V1 and `dprime-birth-copy-is-not-a-terminal`.
@@ -5211,7 +5495,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 CUT-L retain the holder in preflight debt
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/xacts.rs`, `rust/crates/shard/src/multi/loss/xacts.rs`, `verification/tla/XactLossFloorBeforeSeal.tla`.
 - obligation: Preserve both endpoint identities in unsettled debt rebuilt from an owed Mark. An unavailable holder's unverified terminal bounds preflight even when its coordinator lives. A coordinator loss with any unsettled holder still gives the same CUT-C bound.
 - maps-to: R87 X.6 CUT-C and CUT-L, X.27, X.28 Z3 and Z4, `holder-lost-mid-hold` and `loss-preflight-after-home-failover`.
@@ -5220,7 +5505,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 Z6 settle a loss seal from the named Keeper End
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/own/own_db.rs`, `verification/tla/XactOwnerLossSeal.tla`.
 - obligation: Reconcile a lost seal reply, a moved head and an ended head only from a checked keeper loss naming the requested successor. The live fence and a different successor cannot witness this declaration. Link the checked seal to the per-owner Home declaration in X.29.
 - maps-to: R87 X.28 Z6, X.29, Logkeeper API-v1 §3.2 and §5.3, `loss-seal-requires-checked-head`.
@@ -5229,7 +5515,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.30 Z2 prepare the barrier for an owner hosted on Home
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/home/control.rs`, `rust/crates/fold-persisted/src/history/shard_placement.rs`, `rust/crates/fold-persisted/src/history/shard_placement/mark_fold.rs`, `verification/tla/XactFenceIntentReplay.tla`.
 - obligation: A placed owner hosted on Home retains its exact epoch barrier through checkpoint and resume. A retired owner no longer has a barrier. A request aimed at one physical location cannot bar an owner that moved to another. Connect the prepared call to the no-seal reopen path with X.30 Z2.
 - maps-to: R87 X.26, X.30(2), Z2, `home-log-owner-fence-intent`.
@@ -5238,7 +5525,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.16 cutover scans independently of normal Xact conversion
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/format/src/log_record.rs`, `rust/crates/format/src/log_record/wire.rs`, `rust/crates/format/src/log_record/wire/shard.rs`, `verification/tla/XactCutoverScan.tla`.
 - obligation: Preserve malformed body, kind and schema errors in the scan. Show that a well-formed legacy operation still classifies as KindAbsent when normal conversion starts requiring a kind, without creating a replayable decision.
 - maps-to: R87 X.11 R3-3, X.16 and `cutover-scan-classifies-kind-absent`.
@@ -5247,7 +5535,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.30 Z2 bar the old owner before quiescing or sealing
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/{home.rs,home/control.rs,sharded.rs,own/own_log.rs,remote/topology.rs}`, `verification/tla/XactFenceOrder.tla`.
 - obligation: Local failover persists the old epoch barrier before quiescing. An independent failover takes over the same physical database after the intent is durable. A Home-hosted reopen uses an intent before its replacement Place. An erasure witness creates no placement fence. Compose with X.26 replay and the X.25 held-end obligation once activation is live.
 - maps-to: R87 X.26, X.28 Z2, X.30(2), `fail-over-writes-fence-intent-before-rest`.
@@ -5256,7 +5545,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.29 recover the original sealed successor
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/own/{own_log,own_db}.rs`, `verification/tla/XactOwnerLossSeal.tla`.
 - obligation: Preserve the successor named by a checked physical End. A quorum takeover and ordinary terminal disposal do not witness lost data. Read failure provides no absence evidence. Bind this result to Home's per-owner recovery before seating or issuing grants.
 - maps-to: R87 X.29, `loss-seal-requires-checked-head`, `ReadOnlySealedSuccessor`.
@@ -5265,7 +5555,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R74 placed firing lookup at one R79 cut
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/reads/reaction_lane.rs`, `rust/crates/shard/src/multi/reads/keyed.rs`, `rust/crates/shard/src/multi/writer/adoption.rs`, `rust/crates/shard/src/owner/home/log.rs`, `rust/crates/fold-persisted/src/row_deadlines/lanes.rs`.
 - obligation: show that unchanged settled deadline heads bracketing the Mark fix the unique pending UUID, the whole returned lane and its neighbors at one certified cut, including an annex-only firing.
   Show that routing uses every active custodian, the oldest returned constituent is still held over the R74 trail, and carried partitions reach the receiver before adoption or resume after restore.
@@ -5274,7 +5565,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.27 check retained history before the first irreversible loss seal
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/sharded/loss.rs`, `verification/tla/XactLossFloorBeforeSeal.tla`.
 - obligation: If the proposed bound or joined time precedes retained history, no new owner head ends and no successor is created. Carry the currently checked premises across the move to version-only preflight with survivor registration and the unsettled Xact cap.
 - maps-to: R87 X.27, X.28 Z3 and Z4, R60 RC5, `SealRequiresPreflight`, `SealRespectsJoinedTime` and `shard-owner-loss`.
@@ -5283,7 +5575,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.11 construct the cutover roster before strict replay
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/format/src/log_record{.rs,/wire.rs}`, `rust/crates/tx/src/log_entry.rs`, `rust/crates/shard/src/multi/xacts/cutover.rs`, `verification/tla/XactCutoverProjection.tla`.
 - obligation: Preserve the physical roster over checkpoint and suffix, including an independently placed owner whose Stream has not landed and a retired giver. The projection uses Home data and each record's authenticated version. KindAbsent still refuses open after classification and never reaches normal Xact conversion. Integrate the projected roster into read and write open paths.
 - maps-to: R87 X.11, X.24, X.28 Z8, `cutover-owner-roster`, `ScansInstalledOwners` and `OnlyInstalledRoster`.
@@ -5292,7 +5585,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### CU1 placed family member POINT dispatch
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: rust/crates/shard/src/multi/reads/family_member.rs, rust/crates/shard/src/multi/reads/certificate.rs, spec/shard.allium.
 - obligation: Prove each authorized key uses the certified owner of its singleton cell at the member ceiling, including when a place is split, and that absent coverage or denied admission cannot produce a released batch.
   The reply has exactly one admitted result per original ordinal, including distinct keys sharing a cell.
@@ -5301,7 +5595,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.31 release condemned survivor batches before taking back writers
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/{home/restoring.rs,sharded/loss.rs}`, `verification/tla/XactLossQuiesce.tla`.
 - obligation: The declared bound still includes equality in keyed settlement. A survivor above c0 can block on the cut, so quiescence over the prefix cannot depend on it. Setting c0 answers those admissions before the final rest. Compose with the pre-declaration running pause and Z2 obligation arm.
 - maps-to: R87 X.31, R60 L1 M1, `loss-quiesce-excludes-condemned`, `CutWaitDoesNotBlockQuiescence` and `RestHasNoCutWait`.
@@ -5310,7 +5605,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### CU1 placed family member POINT receiver
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: rust/crates/database/src/serving/family_member.rs, rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs, rust/crates/shard/src/multi/reads/family_member.rs, rust/crates/shard/src/multi/own/own_db.rs, rust/crates/tx/src/transact/adapter_resolve/binding.rs, spec/erasure.allium.
 - obligation: Show that the exact admitted member key and its co-located anchor are judged on one settled ceiling even across a handoff, under the same retained owner and family mask.
   Prove that a retained prefix gap, post-ceiling anchor edit, unavailable owner or failed delegated authority cannot produce NotLive or a released batch.
@@ -5337,7 +5633,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.31 and Z4 pre-declaration owner loss
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/{sharded/loss.rs,home/failover.rs}`, `verification/tla/XactLossQuiesce.tla`.
 - obligation: Preserve survivor registration evidence and the ability to settle obligations across a barrier, preflight, Keeper seal and Home declaration. A rejected preflight drops only the pause it acquired. An already sealed owner's lane cannot reach the surviving rest.
 - maps-to: R87 X.28 Z1 and Z4, X.31, R60 L1, `loss-settles-before-rest`, `SealRequiresPreflight`, `RestHasNoCutWait`.
@@ -5358,7 +5655,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 Z1 an awake fork settles its fixed prefix
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/{sharded.rs,sharded/restore.rs,home/restoring.rs,xacts.rs}`, `verification/tla/XactForkOrder.tla`.
 - obligation: The sampled cut stays fixed until its required holders report terminal durability and the covered roots are published. A Held at the cut need not be resolved. A later grant cannot extend the wait and a dead holder cannot block it indefinitely.
 - maps-to: R87 X.28 Z1 and Z7, R60 S1/P1 §4, `ForkRestNeverAwaitsSettlement`, `ForkAtHeldDoesNotWait`, `fork-settles-holders-before-rest`.
@@ -5367,7 +5665,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 Z2 service obligations during local quiescence
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/{lane.rs,remote/seated.rs,sharded.rs}`, `verification/tla/XactRest.tla`.
 - obligation: An owner can acknowledge the intake boundary with unopened client work queued and still answer the coordinator's obligation until the writer is taken. Active coordinator batches are governed by ordinary X8. Compose with grant deferral for new takes and holder-writer parking.
 - maps-to: R87 X.28 Z2, X8, `rest-quiesce-completes-acked-xact`, `rest-quiesce-bounded`, `RestTerminates`, `NoRefusalWithLiveParties`.
@@ -5376,7 +5675,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 Z3 publish the selected placed floor
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/{plane.rs,multi/sharded/floor_cut.rs,multi/home/loss.rs}`, `verification/tla/XactFloorFixedPoint.tla`.
 - obligation: A checked placed floor raise uses the retained batch views of every installed owner and retained post-marker giver, preserves the first holder debt's cap, and logs only the resulting fixed point and its time.
 - maps-to: R87 X.28 Z3 and X.30, `floor-raise-normalised-over-batch-times`, `LiveRaiseUsesSelection`.
@@ -5385,7 +5685,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 Z8 finish a checked writable open
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/{sharded.rs,sharded/floor_cut.rs,home/control.rs,home/own.rs}`, `verification/tla/XactCutoverFloor.tla`.
 - obligation: The writable opener keeps new grants paused while closing an interrupted cutover, forces a real frontier on idle owners, and checks pins before publishing the chosen history floor.
 - maps-to: R87 X.28 Z8, `cutover-open-finishes-after-crash`, `WriteRequiresCompletedCutover`, `RootPublication`.
@@ -5394,7 +5695,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 Z8 peer front precedes runtime installation
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/sharded.rs`, `verification/rtdb/shells/shard-remote-run.json`.
 - obligation: A resumed peer can send its root before the client runtime allows its first write.
 - maps-to: R87 X.28 Z8, SHARD-v2 R4, `shard-remote-run`.
@@ -5403,7 +5705,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.29 per-owner Keeper loss results
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/sharded/loss.rs`, `rust/crates/shard/src/multi/plane.rs`, `verification/tla/OwnerLossBatch.tla`.
 - obligation: Every keeper seal produces its Home declaration even when another owner refutes loss. Only sealed owners contribute bounds, and an interrupted restore cannot hide a known seal from the batch caller.
 - maps-to: R87 X.29, R60 L1 and L7, `loss-batch-per-owner`, `SealsAreDeclared`, `BatchAnswersEveryOwner`.
@@ -5412,7 +5715,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.29 finish checked loss seals on wake and retry
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/{home/loss.rs,home/own.rs,sharded.rs,sharded/loss.rs,sharded/roots.rs}`, `verification/tla/OwnerLossBatch.tla`.
 - obligation: Home keeps the declaration sources to reconstruct the pending cut, checks each barred physical head, and completes every checked loss before starting the client runtime or attempting another seal.
 - maps-to: R87 X.29 and X.28 Z6, `loss-batch-per-owner`, `ResumeFinishesSeals`.
@@ -5421,7 +5725,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.31 start loss quiescence without waiting on the lane
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/{sharded.rs,sharded/loss.rs}`, `verification/tla/XactLossQuiesce.tla`.
 - obligation: After the declaration, close local intake before the bounded wait while preserving the obligation arm and fixing the cut before taking any lane back.
 - maps-to: R87 X.31 and Z2, `QuiesceRequiresHalt`, `CutWaitDoesNotBlockQuiescence`.
@@ -5439,7 +5744,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 Z3 compare the checked history floor during the loss preflight
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/{sharded/loss.rs,loss/xacts.rs}`, `verification/tla/XactLossFloorBeforeSeal.tla`.
 - obligation: A completed cutover makes the fixed floor sufficient to check a candidate owner-loss version without candidate time evidence, including equality at the floor. A joined restore is checked against the fixed floor's time before sealing.
 - maps-to: R87 X.28 Z3 and Z8, `loss-preflight-after-home-failover`, `PreflightAcceptsTheExactFloor`, `SealRespectsHistoryFloor`, `SealRespectsJoinedTime`.
@@ -5448,7 +5754,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 Z8 propagate the folded cutover floor to read admission
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/{sharded.rs,sharded/floor_cut.rs}`, `verification/tla/XactCutoverFloor.tla`.
 - obligation: A checked writable open repairs a missing Keeper history floor even when the global record and listed roots already landed, and keeps admission paused until the repair settles.
 - maps-to: R87 X.28 Z8, `cutover-open-finishes-after-crash`, `WriteRequiresAdmissionFloor`.
@@ -5457,7 +5764,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 Z8 retire exact cuts below the folded cutover marker
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/fold-persisted/src/history/retention.rs`, `verification/tla/XactCutoverFloor.tla`.
 - obligation: A retained-version check refuses a cut below the folded marker even before its fixed floor is published, and independently enforces the raised floor.
 - maps-to: R87 X.28 Z8, `reader-refuses-below-cutover-floor`, `FoldedCutRespectsMarker`, `FoldedCutKeepsMarkerEquality`.
@@ -5466,7 +5774,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### §2.10-H H-b exempt obligations, fixed capture cut and retained placement
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/unit-store/src/crypt/lineage/hold_fence.rs`, `rust/crates/shard/src/multi/family_hold.rs`, `rust/crates/fold-persisted/src/history/shard_placement.rs`
 - obligation: Preserve every owed holder terminal under a descendant's family fence, and allow a gated coordinator to refuse at the original decision slot.
   The initial prefix determines the wait set, and a retained checkpoint can name every owner over the retained window.
@@ -5475,7 +5784,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 Z2 exclude locally resting writers from Xact stall detection
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/{home.rs,home/failover.rs,sharded.rs}`, `verification/tla/XactRest.tla`.
 - obligation: An owner at rest never becomes a stalled Xact party by resting, and a detection interval crossing any rest of that owner must begin again.
 - maps-to: R87 X.28 Z2, `rest-quiesce-completes-acked-xact`, `ProbeDoesNotCrossRest`.
@@ -5493,7 +5803,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 Z2 and Z11 park writes without taking versions
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/{home/grants.rs,lane.rs,remote/seated.rs,writer/scoped.rs}`, `verification/tla/XactTakeParking.tla`.
 - obligation: A held coordinator or holder can serve existing obligations while a new client grant is parked. A framed take names no quiescing, resting or globally gated holder, and no global gate is bypassed by its coordinator.
 - maps-to: R87 X.28 Z2 and Z11, `xact-take-parks-during-rest`, `GrantRequiresReadiness`, `EventuallyGranted`.
@@ -5502,7 +5813,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 Z8 compute the exact checked floor on read-only opens
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/{sharded/floor_cut.rs,own/own_db.rs}`, `rust/crates/writer/src/multi/{seat.rs,writer/ports.rs}`, `rust/crates/cell/src/head_access.rs`, `verification/tla/XactCutoverFloor.tla`.
 - obligation: An interrupted cutover derives the exact minimum from the retained Home and owner batch times, refuses lower cuts in read admission and in a sealed read, and performs no floor write.
 - maps-to: R87 X.28 Z8, `reader-refuses-below-cutover-floor`, `ReadsRespectCutover`.
@@ -5511,7 +5823,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.33 roots below open owner folds
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/catalog_flush.rs`, `rust/crates/shard/src/multi/{home/flush_mail.rs,home/own.rs,own/own_db.rs,xacts.rs,xacts/held.rs}`, `verification/tla/XactLossFloorBeforeSeal.tla`.
 - obligation: Every published frontier stays below the first fold whose record the root cannot include, even after Home resumes without a Mark for the hold.
   Both lost owners restore at one cut selected with their durable issued bounds.
@@ -5520,7 +5833,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.32 complete evidence for a loss batch
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `verification/tla/XactLossFloorBeforeSeal.tla`, `rust/crates/shard/src/multi/{home/control.rs,sharded/loss.rs}`.
 - obligation: A sealed owner's declaration remains below each open Held of an actual survivor, including after Home resumes.
   The outcome model is written.
@@ -5539,7 +5853,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.11 and X.24 open the projected physical roster for the first-open scan
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/{xacts/cutover.rs,own/own_db.rs}`, `verification/tla/XactCutoverProjection.tla`.
 - obligation: Use the authenticated Home projection to select current, retired and merged physical prefixes before accepting a clean cutover. A retired database may be omitted only after disposal settles.
 - maps-to: R87 X.11, X.20, X.23 and X.24, `cutover-owner-roster`, `OpensProjectedRoster`.
@@ -5548,7 +5863,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X22 separate guard coverage from fold obligations
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/{owner/writer/cross.rs,multi/writer/cross_attempt.rs}`, `verification/tla/XactAtomic.tla`.
 - obligation: Preserve the full coverage set while distinguishing owners that only guard from the coordinator and owners that may write or fold. The role model requires settled earlier asks and a current owner before its guard read, and a pulled terminal agrees with the durable decision. Activation must connect the roles to grants and the strict record.
 - maps-to: R87 X22, ADM and X.13, `xact-guard-parties`, `GuardHasNoReservation`, `GuardReadsDurableOwner`, `TerminalMatchesDecision`.
@@ -5557,7 +5873,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.34.1 owner loss evidence admission
 
-- status: todo.
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo.
 - files: `rust/crates/shard/src/multi/sharded/loss.rs`, `verification/tla/XactLossFloorBeforeSeal.tla`.
 - obligation: If any proposed owner lacks a distinct Keeper quorum-loss claim or exceeds 4096 statement bytes, no member of that proposed batch is barred.
 - maps-to: R87 X.34.1 and `owner-loss-evidence-admission`.
@@ -5571,7 +5888,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 R90 provisional retention on a covered holder
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/xacts/history_hold.rs`, `verification/tla/OwnerHistoryHold.tla`.
 - obligation: Show that the covered owner pins before acknowledgement and maintains retention until its terminal folds. A successor must re-pin an open hold or fold its installed terminal before admitting retention work. The runtime correspondence needs the X.19 owner admission and replay gate.
 - maps-to: R87 §4 H-scope and X6′, `scoped-history-hold-pin`, `HScope`, `PinBeforeTrim`, `NoGapAtLiveSeat`, `HandoffKeepsGiver`.
@@ -5588,7 +5906,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.29 and X.32 typed Keeper refutation
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/sharded/loss.rs`, `verification/tla/XactLossFloorBeforeSeal.tla`
 - obligation: A definitive Keeper NotLost outcome remains a refuted owner in the batch result. An UnprovenLoss refusal does not establish a refuting fence.
 - maps-to: R87 X.29, X.32 LP-2 and `loss-refutation-receipt`.
@@ -5596,7 +5915,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.32 and X.34 retained roster and loss evidence
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/{home/loss_batch.rs,home/failover.rs,sharded/loss.rs}`, `rust/crates/shard/src/owner/home/log.rs`, `verification/tla/XactLossFloorBeforeSeal.tla`
 - obligation: Start from each retained prefix of the roster, including a refutation with no new placement and a placement after a refutation. Only undecided owners can be asked again. A resumed declaration requires every roster outcome and each survivor's settled evidence, from the report or the exact fenced end.
 - maps-to: R87 X.32 LP-2 and X.34 through X.34.3, `DeclaredBoundCoversSurvivorHelds`.
@@ -5612,7 +5932,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R104 BF0 placed births
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/fold-persisted/src/{history/fork_child.rs,durable_roots/retained.rs}`, `rust/crates/shard/src/multi/{sharded.rs,sharded/restore.rs,loss/home_loss/successor.rs}`, `rust/crates/cell/src/lifecycle/seats/fork.rs`, `spec/shard.allium`.
 - obligation: A placed member never restores or forks below its selected birth version. A fork cut covers both floors at registration; the Keeper observation after registration upper-bounds a parent floor raised concurrently.
 - maps-to: scale limits rev 3 §7.2 BF0, R60, `child-floor-is-birth`.
@@ -5620,7 +5941,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## R104 durable family placement flag
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/unit-store/src/crypt/lineage.rs`, `rust/crates/shard/src/owner/home/log.rs`, `spec/shard.allium`.
 - obligation: Every durable Prepare has a preceding durable founder flag, including after a lost CAS response or concurrent first Prepare on siblings.
   The flag survives disposal, and an unflagged member's manifest encodes as before.
@@ -5639,7 +5961,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### §2.10-H H-d family slot, stream lease and publication instances
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/unit-store/src/crypt/lineage/hold_fence.rs`, `rust/crates/unit-store/src/crypt/lineage/hold_fence/gate.rs`, `rust/crates/writer/src/multi/erasure/hold.rs`, `rust/crates/writer/src/multi/erasure.rs`, `rust/crates/shard/src/owner/home/log.rs`
 - obligation: Once every stream of a member is settled for an instance I (no lease; `Ended` through its last; `Open` having read a generation at or after I's add, through its sent extent; or a newer tenure, a `Cold`/`End` head or a fenced private segment), no version of held(I) lands above the settled cut (HG3′).
   The writer announces `Opening` before it reads the slot and then each strict ancestor's mark; the eraser writes I before it reads any lease.
@@ -5650,7 +5973,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### §2.10-H H-e certified capture readers
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/family_hold.rs`, `rust/crates/writer/src/multi/erasure/hold.rs`, `rust/crates/fold-persisted/src/history/shard_placement.rs`
 - obligation: The held copies include every retained version of a held unit at every member, at its historical owners and givers, and in every member's undone intervals (HC5′).
   A placed member's capture cut is read after every stream of the member is settled and lies at or above every version a settled stream landed; the certified read returns only once a durable Mark at or above the cut judges every grant at or below it landed or a hole.
@@ -5661,7 +5985,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### §2.10-H H-f3 issuer-restore party, End hold-draining, gate-refused grants
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/unit-store/src/crypt/lineage/hold_fence.rs`, `rust/crates/writer/src/multi/erasure/hold.rs`, `rust/crates/writer/src/multi/restore.rs`, `rust/crates/shard/src/multi/sharded.rs`, `rust/crates/cell/src/lifecycle/node_heads.rs`, `rust/crates/shard/src/owner/writer.rs`
 - obligation: No restore or rewind of an issuer lands between a hold instance's snapshot and its decision: a restore heads the family's hold queue by the slot CAS while no hold instance stands and keeps it until it ends, and a hold create is admitted only while the queue is empty or headed by itself (HC5′, G10, U13).
   No instance outlives its issuer's End: an End other than a declared loss is refused while the slot holds an instance the database issued (HC7, U7).
@@ -5671,7 +5996,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### §2.10-H H-g exact P and historical capture
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/writer/scoped.rs`, `rust/crates/shard/src/multi/writer/hold.rs`, `rust/crates/shard/src/owner/writer/cross.rs`, `rust/crates/shard/src/multi/family_hold.rs`, `rust/crates/tx/src/typed/hold_places.rs`, `rust/crates/writer/src/multi/erasure/hold.rs`
 - obligation: A hold's Xact holds exactly X11's P of the whole transaction, held copies included: no owner joins for being a hold, and every owner of a cell a held copy is written at is a participant or the decision replans (H.15.0).
   The copies at v include every retained version of a held unit at every live owner of Fam over the issuer's retained window at v-1 and at every owner that left it (HC5′, H.2.4, H.14), excluding exactly the versions closed by an erase ordered before v (G9).
@@ -5680,7 +6006,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### §2.10-H H-g2 pre-copies, the inline delta, U10 and G9 on pre-copies
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/tx/src/hold_copies.rs`, `rust/crates/tx/src/transact/decide/hold_copies.rs`, `rust/crates/tx/src/transact/candidate.rs`, `rust/crates/tx/src/transact/adapter_resolve/predecessor.rs`, `rust/crates/typed/src/judge.rs`, `rust/crates/shard/src/multi/writer/hold.rs`, `rust/crates/shard/src/multi/writer/scoped.rs`, `rust/crates/shard/src/owner/writer/cross.rs`
 - obligation: Every held version a hold erase knows before its allocation is copied exactly once, by a pre-copy Xact committed in the erase's turn below its allocation or by the erase's own Xact, never by both; the erase's Xact carries only versions whose copy is not present at v-1 (HC5′, H.15.7).
   A pre-copy at p excludes exactly the versions closed by an erase ordered before p (G9), and a copy committed at p survives every erase ordered after p (FINAL RULE).
@@ -5700,7 +6027,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### §2.10-H H-h `HoldGateXact`: HG5, HG6 and HC7
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `verification/tla/HoldGateXact.tla` (new), `rust/crates/unit-store/src/crypt/lineage/hold_fence.rs`, `rust/crates/unit-store/src/crypt/lineage/hold_fence/gate.rs`, `rust/crates/writer/src/multi/erasure.rs`, `rust/crates/shard/src/multi/writer/hold.rs`, `rust/crates/shard/src/multi/home.rs`, `rust/crates/cell/src/lifecycle/node_heads.rs`
 - obligation: An issuer is never gated by, nor settled for, its own instances; its own streams are covered at v-1 by the Xact's X1 holds and K9 at decision (HG5).
   Every mask publication is the publication of a Publishing instance gating every unit; a committed hold's Granted{v} becomes Publishing{v} by one CAS, and a Publishing instance is removed only after its mark is visible; a reader that sees it removed reads a mark at or above the published one (HG6, U5, G4, G5).
@@ -5710,7 +6038,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### §2.10-H H-h `HoldGateXact`: liveness under fairness (CaptureTerminates, HeldUnitNeverAboveCapturedCut, NoGateBlockedObligation)
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `verification/tla/HoldGateXact.tla` (new), `rust/crates/shard/src/multi/writer/hold.rs`, `rust/crates/shard/src/multi/writer/scoped.rs`, `rust/crates/unit-store/src/crypt/lineage/hold_fence.rs`, `rust/crates/writer/src/multi/erasure/hold.rs`
 - obligation: Under weak fairness of renewals, recoveries, takeovers (seat available), Home's dues and turns, every hold capture ends: it commits, refuses retryably, or raises hold-capture-blocked within three rounds (CaptureTerminates; H.2.6, H.15.7); the slot's hold queue is FIFO with stale heads expiring, the re-scan runs once and births are never refused, so no cycle exists between publications and holds, restorers and instances, or a coordinator and its own freeze (U10) or its own instances (G2).
   No held unit's version lands above a member's captured cut while the instance stands (HeldUnitNeverAboveCapturedCut, H.4).
@@ -5721,7 +6050,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### X.11/X.24 selected read-only scan prefix
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/xacts/cutover.rs`, `verification/tla/XactCutoverReadPrefix.tla`
 - obligation: The scan classifies the exact selected Home prefix, including a sealed prefix opened without a live seat. It admits a clean selected prefix even if a later commit uses the old format, and refuses a kindless share inside the selected prefix.
 - maps-to: R87 X.11, X.20, X.23, X.24, `cutover-reader-selected-prefix`
@@ -5729,7 +6059,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### X1-S and R60 F1 bounds of the one framed take
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/home/{grants,own}.rs`, `verification/tla/XactTakeTerminalBounds.tla`
 - obligation: If any independently stored owner receives a slot, the take respects the Home lease and issued bounds through the greatest terminal version and the final assigned time. The refused proposal advances neither the sequencer nor its outstanding grants.
 - maps-to: R87 X.2 X1-S, X.28 Z2/Z11, SHARD-v2 R60 F1, `xact-take-terminal-bounds`
@@ -5738,7 +6069,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R90 H-scope exact hold identity
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/xacts/history_hold.rs`, `verification/tla/OwnerHistoryHoldIdentity.tla`
 - obligation: A provisional cursor pin covers the same cut as its durable terminal. A committed terminal discharges that pin after the owner has folded the logical transaction version, or the original enrollment version preserved by a renewal.
 - maps-to: R87 §4 R90 H-scope, X.17, `scoped-history-hold-pin`
@@ -5747,7 +6079,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### X22 key-only guard revalidates a point's predecessor owner
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/{multi/writer/cross_attempt.rs,owner/writer/cross.rs}`, `verification/tla/XactAtomic.tla`
 - obligation: A remote point served by a read-only owner reports a proven move at or before the predecessor. It accepts a later move only by reading the predecessor on its historical owner. An inconsistent older view cannot claim the new owner's point or its absence.
 - maps-to: R87 §2.11 X22, `xact-guard-point-predecessor`, `XactAtomic`
@@ -5755,7 +6088,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### X22 guard coverage without holder obligations
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/{home/grants.rs,writer/cross_attempt.rs,writer/scoped.rs}`, `rust/crates/shard/src/owner/{writer/cross.rs,reads/peers.rs}`, `spec/shard.allium`.
 - obligation: Home checks placement and SPAN coverage of all named owners, but takes only for participants. A guard observes the complete durable predecessor; subsequent guard-owner grants do not delay the decision or enter its Mark.
 - maps-to: R87 §2.11 X22, X.13, `xact-guard-parties`, `xact-guard-point-predecessor`, `XactAtomic`.
@@ -5763,7 +6097,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.13 principal-wide SPAN admission
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/{home/span.rs,home/grants.rs,lane.rs,gate.rs}`, `verification/tla/SpanAdmission.tla`.
 - obligation: Different principals can take at different coordinators concurrently. One database-wide turn per principal stays bound until its durable decision or established Void, with full current owner coverage after registration.
 - maps-to: R79 S4, R87 X.13, `span-guard-no-global-cap`, `OneTurnPerPrincipal`, `IndependentPrincipals`, `RequiresCoverage`.
@@ -5771,7 +6106,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.35.1 expiry across seat epochs
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/reads/owner_leases.rs`, `spec/shard.allium`.
 - obligation: If a reader last renewed at the predecessor, the successor cannot begin retention work until the predecessor's TTL plus the skew bound has expired. Local reads may take new leases during this interval.
 - maps-to: R87 §2.5, X.35.1, `reseat-lease-wait`.
@@ -5779,7 +6115,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R90 X.35.2 recovery independently of the coordinator
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/format/src/log_record/{shard.rs,wire/shard.rs}`, `rust/crates/shard/src/multi/xacts/held.rs`.
 - obligation: Preserve the exact R90 hold selection and cut in the owner's durable Held as well as in the coordinator's decision. A successor can recover the unsettled hold input from its own authenticated data stream before a coordinator decision.
 - maps-to: R87 §4 H-scope, X6′, X.35.2, `placed-hold-spec`, `HeldHasSpec`, `CanRecoverBeforeDecision`.
@@ -5787,7 +6124,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.35.3 monotonic owner lease timing
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/owner/monitor/retention.rs`, `rust/crates/shard/src/multi/reads/read_lease.rs`, `verification/tla/OwnerReadLeaseReseat.tla`.
 - obligation: The successor retention guard waits for the full predecessor TTL with monotonic clock-rate drift and the scheduling margin. The reader bounds the lease by request-send time even if a reply is delayed.
 - maps-to: R87 §2.5 and X.35.3, `reseat-lease-wait`, `NoRetentionWhilePredecessorMayRead`, `ReaderMeasuresFromSend`.
@@ -5795,7 +6133,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R90 X6′ restore the provisional pin from the owner's authenticated data
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/xacts/{held,history_hold}.rs`, `verification/tla/OwnerHoldSpec.tla`, `spec/shard.allium`.
 - obligation: Before admitting retention, recover the original time and cut from the Held kept on the owner's installed prefix. Release only after the authenticated terminal folds and a committed terminal installs the matching pin.
 - maps-to: R87 §4 H-scope, X6′ and X.35.2, `successor-repins-hold`, `RecoveryPreservesCut`.
@@ -5803,7 +6142,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 Z2/X22 take parking includes named guards
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/home/{grants,failover}.rs`, `verification/tla/XactTakeParking.tla`, `spec/shard.allium`.
 - obligation: A take naming a quiescing or resting guard defers before allocating versions and becomes retryable when that guard resumes. The guard remains outside the hold set and is unblocked by a grant gate that applies only to holders and the coordinator.
 - maps-to: R87 X.28 Z2, X22, `xact-take-parks-during-rest`, `GrantRequiresReadiness`.
@@ -5811,7 +6151,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.11 legacy kind absence is a single-error classification
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/{format/src/log_record/wire/shard.rs,tx/src/log_entry.rs,shard/src/multi/xacts/cutover.rs}`, `verification/tla/XactCutoverClassification.tla`.
 - obligation: Preserve malformed-frame errors when the share kind is absent. Check the original decision slot in both physical and copied frames and authenticate the owner from the stream or giver.
 - maps-to: R87 X.11 R3-3, `cutover-scan-classifies-kind-absent`, `cutover-refuses-orphan-mark-debt`, `MalformedIsNotLegacy`.
@@ -5819,7 +6160,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.36/X.36.1 a Mark certifies below every pending terminal
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/{xacts.rs,home/mark.rs,home/control.rs,reads/certificate.rs}`, `rust/crates/history/src/certificate.rs`, `rust/crates/fold-persisted/src/history/shard_placement.rs`, `spec/shard.allium`.
 - obligation: A Control Mark at position t certifies w ≤ t, never below an earlier Mark's w, and w lies below every holder's unfilled reserved terminal slot (home's own debt and a holder of unknown slots below v). The verifier authenticates fold.w ≤ judge.version (strictly below only for an untimed Control Mark), asserts v ≤ fold.w, and accepts Fenced evidence only for fenced_through ≤ fold.w. Together: no certified cut ≥ v judges a holder of Xact(v) complete before its terminal is durable, live or fenced.
 - maps-to: R87 X.36, X.36.1, CR6′ (rebound), L-V5, `mark-below-pending-terminal`, `cut-verifier`, `tenancy`.
@@ -5827,7 +6169,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.19 activation: durable Held, holder terminals and trim protection together
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/{xacts.rs,xacts/take.rs,home.rs,home/grants.rs,home/own.rs,trim.rs}`, `spec/shard.allium`.
 - obligation: Every placed Xact take reserves each holder's (h_p, t_p) in the same round as (v, v+1); a holder acknowledges only by its durable Held at h_p; its terminal (an empty share included) lands exactly once at t_p while the seat keeps the take's epoch, else first at the successor epoch; a refused or lost reserved frame keeps its slot; an unheld holder of a refused or voided Xact is discharged; the coordinator's decision outlives every holder terminal. No receipt-only commit is trimmed while a holder is unresolved.
 - maps-to: R87 X.19, X1-S, X1-D, X4″, XT-TIME, X.25.2, X9-E, X.36, `held-terminal-trim-same-commit`, `reserved-holder-protocol`.
@@ -5835,7 +6178,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.37.1 strict share kinds on every Xact
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/format/src/log_record/{shard.rs,wire/shard.rs}`, `rust/crates/shard/src/multi/xacts.rs` (`XactLedger::admit`), `rust/crates/shard/src/share_roles.rs` (`ShareRoles`), `rust/crates/shard/src/owner/writer/cross.rs` (`xact_record`), `rust/crates/shard/src/multi/writer/cross_attempt.rs`, `verification/tla/XactCutoverClassification.tla`, `spec/shard.allium`.
 - obligation: Every encoded and every decoded Xact (Commit, Refuse, Void) has exactly one kind per share, exactly one Coordinator share naming its coordinator, each participant once; a Holder's slots satisfy 0 < held_at < v < v + 1 < terminal_at and equal the take's at admission; a Guard carries no content. Outside the cutover scan an absent kind is format-unsupported (absent), an unknown role format-unsupported (unknown), a broken role LOG_CORRUPTED; the scan alone maps absence to KindAbsent. SlotLedger's `admit` gains the role check; CrossCoordinator's decision writes each share under its grant role.
 - maps-to: R87 X.37.1, ADM m2, X.16, X.17, `share-kind-strict`, `MalformedIsNotLegacy`.
@@ -5843,7 +6187,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.37.2 / X.37.5 V9′ slot learning on a home failover
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/xacts.rs` (`XactLedger::{resumed, relearn_held, fold_round, decide}`), `rust/crates/shard/src/multi/home/failover.rs` (`Registry::holds`, `register_owner_ranges`, `fold_round_if_complete`, `undecided_grants`), `rust/crates/shard/src/multi/own/own_log.rs` (`OwnLogPort::{undecided, follow, follow_remote}`).
 - obligation: A resumed home grants nothing until every owner answered and the round folded. A holder re-enters held and acknowledged only by its own durable unresolved Held (slots, held_time from the frame header), outstanding at its terminal slot only while its seat keeps the Held's epoch; home's own Held is relearned from its data stream with its slots released (X.4). A coordinator-listed holder without a Held is released (owes nothing, coordinator answered hold-dead, no commit admitted); disagreeing slots are LOG_CORRUPTED, another digest xact-digest-mismatch; a Mark-only Xact its answering coordinator does not list and nobody held is discharged Void. A Mark alone acknowledges nobody.
 - maps-to: R87 X.37.2, X.37.5, X.5 M4a–M4c, T1, XD, X.21.2, `resumed-home-relearns-slots`.
@@ -5851,7 +6196,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.37.2 / X.37.5 home's own V9′ answer (home and home-log owners)
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/home/failover.rs` (`Registry::{seeded, home_log}`, `Home::relearn_home_log_helds`, `home_epoch_at`, `fold_round_if_complete`), `rust/crates/shard/src/multi/home/own.rs` (`Home::beacon`).
 - obligation: The round folds only once home's own answer is in. Home and every placed owner whose stream lies in home's log relearn their one unresolved durable Held from home's data stream at its slots and its frame header's time, under its seat epoch (a home-log owner's frame epoch; home's, the newest Lease below the Held on its stream). The terminal slot stays outstanding iff the seat still holds that epoch; otherwise the slots are released (X.4). A Held with no lease below it on home's stream is released.
 - maps-to: R87 X.37.2 source 1, X.37.5, T1, `resumed-home-relearns-slots`, `version-lease`.
@@ -5859,7 +6205,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.37.3 no slotless holder (stage-1 acknowledgement and fresh-version copy deleted)
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/xacts.rs` (`XactLedger::{open, open_predicted, open_scoped, fold_round}`), `rust/crates/shard/src/multi/home/grants.rs` (the reserved take's opening), `rust/crates/shard/src/multi/home.rs` (`Home::behalf_batch`).
 - obligation: Only the coordinator is acknowledged at the opening; every other participant acknowledges by its durable Held. After the V9' round every non-coordinator participant of an open Xact is held, reserved, or released (owes nothing; undecided -> coordinator hold-dead). A terminal is written at its reserved slot under the live epoch, or at a fresh version only for a held holder whose slots a fence released (X.4); any other owed terminal is LOG_CORRUPTED, and none is owed before the round folds.
 - maps-to: R87 X.37.3, X.4, T1, X1-D, `no-slotless-holder`, `xact-ledger`, `xact-guard-parties`.
@@ -5867,7 +6214,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.37.3 an unknown on-behalf append is settled by the seat's own SL′ recovery (copy read-back deleted)
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/home/appender.rs` (`Home::{lead, append_group}`'s unknown-outcome arm), `rust/crates/shard/src/multi/home.rs` (`Home::{settle_unknown, recover_lost}`, `HomeState::settle_unknown_behalf`), `rust/crates/shard/src/multi/xacts.rs` (`XactLedger::refused`, `lost`/`not_landed` deleted), `rust/crates/shard/src/multi/lost_xact.rs` (home's own stream only).
 - obligation: A Held or terminal home appended on a holder's behalf whose append's outcome is unknown keeps its slot outstanding and its holder held, and is owed nothing again, until the appending seat's own `recover_append` answers the installed end E (or a successor home relearns it, X.37.2). The appender appends nothing until then, so E is that append's own: each such frame landed iff its log position <= E; one that landed is folded once, one above E is owed again as a refused one (at its reserved slot under the reserving epoch, else released and owed fresh, X.4). No holder's stream is read back on its behalf. Re-proves `RTDB.Multi.LostEnding`'s one-ending and lost-holds laws over this settlement in place of the `not_landed` read-back.
 - maps-to: R87 X.37.3 (third bullet), SL′, X.4, X1-D, `lost-copy`, `global-gate`, `shard-tenure-fences`.
@@ -5875,7 +6223,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### X.19 first-open replay integration
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/writer/src/multi/{plane,seat}.rs`, `rust/crates/shard/src/multi/xacts/cutover.rs`, `verification/tla/XactCutoverReadOpen.tla`
 - obligation: Every first-open seat scans its selected retained Home prefix before normal replay. The scan chooses the installed roster and propagates a typed refusal before any replay. The first writable open still needs the old owner seals and marker, and their ordering with the strict decoder.
 - maps-to: R87 X.11, X.19, X.20 and X.24, `cutover-before-open-replay`
@@ -5883,7 +6232,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 X.37.4 checked-marker publication at the first writable open
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/home/control.rs` (`Home::append_checked_cutover`), `rust/crates/shard/src/multi/sharded/floor_cut.rs` (`Sharded::publish_checked_cutover`), `rust/crates/shard/src/multi/sharded.rs` (`start_shards`), `rust/crates/shard/src/multi/xacts/cutover.rs` (`owner_databases`, `scan_first_open`).
 - obligation: A placed database's first writable open publishes CutoverChecked exactly once, on Home's data stream, at Home's timed grant of its own version (time = the version line's time at it), after the first-open scan passed over Home's prefix, every independent, retired and still-listed merged-giver database, and while the open's pause holds every owner grant; Z8's floor raise follows before the pause lifts. A placement carrying the marker is never re-scanned, so a successor (L4, D′) inherits it through the snapshot. Extends `XactCutoverReadOpen` with the writable publication step.
 - maps-to: R87 X.24, X.37.4 points 1-4, Z3, Z8, `cutover-scan-covers-retained-givers`, `cutover-before-open-replay`.
@@ -5891,7 +6241,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R123 X.19 owner scalar sections
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/tx/src/transact/entry.rs`, `rust/crates/shard/src/owner/writer/cross.rs`, `rust/crates/fold-persisted/src/history/custody_edep.rs`
 - obligation: The committing coordinator and holder folds join the authenticated share's custody dependency into their registers at the Xact's logical version.
   Held, guard, refusal and void carry no custody dependency.
@@ -5906,7 +6257,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R123 ordinary merge final custody dependency
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/remote/topology.rs`, `rust/crates/shard/src/multi/writer/adoption.rs`, `rust/crates/tx/src/replay.rs`, `rust/crates/fold-persisted/src/history/custody_edep.rs`
 - obligation: An ordinary split copies the giver's as-of-Place dependency. An ordinary merge's Adopted joins the giver's final custody dependency over the retained root and every dependency through the installed end. Checkpoint and replay preserve the same contribution and omit its section for an unenrolled owner.
 - maps-to: R123 §10.x.1, CO-CARRY, RG-merge, PO-1, `edep-merge-final-register`
@@ -5914,7 +6266,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R123 pinned custody dependency and masks
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/owner/reads/pinned.rs`, `rust/crates/fold-core/src/erasure/mask.rs`, `rust/crates/typed/src/read/work.rs`
 - obligation: A pinned answer or registry refusal joins its selected owners at the cut and each admitted mask with scalar max, even when the owner history is capped before a mask entry.
 - maps-to: R123 §10.x, CO-EDEP, mask non-rewind, `edep-pinned-cover`
@@ -5922,7 +6275,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R123 Publish and scoped erase dependency routing
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/tx/src/transact/entry.rs`, `rust/crates/shard/src/multi/sharded/publication.rs`, `rust/crates/shard/src/multi/sharded.rs`, `rust/crates/writer/src/multi/erasure/scoped.rs`, `rust/crates/fold-persisted/src/ledger/erase_ledger.rs`
 - obligation: Preserve the admitted dependency through Publish and the Xact commit and terminal. A durable scoped erase publishes the join of every admitted report, even one containing no rows, before the masking mark.
 - maps-to: R123 §10.x, SHARD-v2 R56 K7–K8, `edep-publish-scoped-cover`
@@ -5930,7 +6284,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R123 birth, restore and succession dependency
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/fold-persisted/src/history/custody_edep.rs`, `rust/crates/fold-persisted/src/durable_roots.rs`, `rust/crates/shard/src/multi/fork.rs`, `rust/crates/shard/src/multi/loss/home_loss/successor.rs`, `rust/crates/shard/src/multi/writer/adoption.rs`, `rust/crates/tx/src/replay.rs`
 - obligation: A composed birth or loss successor inherits the certified cut's dependency and joins the admitted client stamp at its first new version. A restore rewinds only the owner register and joins its client stamp at the marker.
 - maps-to: R123b §10.x, mask non-rewind, `edep-birth-stamp`
@@ -5938,7 +6293,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R123 stamped restore at head and wire cutover
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/writer/src/multi/restore.rs`, `rust/crates/log/src/scoped_head.rs`, `rust/crates/shard/src/multi/sharded/restore.rs`, `rust/crates/tx/src/replay.rs`, `rust/crates/tx/src/log_entry.rs`, `rust/proto/rtdb.data.v1.proto`, `rust/proto/rtdb.cell.v1.proto`
 - obligation: A restore to head with a client stamp binds the request to one authenticated Beacon and joins it at its version across the owners.
   Omitting the stamp skips the append, and an admitted Beacon changes neither the incarnation nor the admitted masks.
@@ -5954,7 +6310,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R120 seat lease tenure
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/owner/monitor/retention.rs`, `rust/crates/shard/src/multi/remote/seated.rs`, `verification/tla/OwnerReadLeaseReseat.tla`
 - obligation: Preserve the physical frontier and start successor grace on each installed seat, including same-placement reinstallation.
 - maps-to: audit 15 R120.1 and RL2, R87 X.35.1/X.35.3, `owner-lease-install`.
@@ -5974,7 +6331,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R120 grace at the live trim boundaries
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/remote/seated.rs`, `rust/crates/shard/src/multi/sharded/roots.rs`, `verification/tla/OwnerReadLeaseReseat.tla`
 - obligation: Preserve predecessor leases across the grace interval on each trim path, including the placed Home owner's covered segment drop.
 - maps-to: audit 15 R120 §3.3, RL2, R87 X.35.1/X.35.3, `reseat-lease-wait`.
@@ -5982,7 +6340,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R90 owner's durable cursor floor
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/floors/named_floor.rs`, `rust/crates/shard/src/owner/writer.rs`, `rust/crates/shard/src/multi/sharded.rs`
 - obligation: Preserve retained history for every live cursor copy at its owner until its local keeper-witnessed deadline, including after a cursor advance.
 - maps-to: audit 15 R120 §3.3 item 5, R87 R90, `scoped-cursor-floor`.
@@ -5990,7 +6349,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R120 grace at owner scoped anchor compaction
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/writer/scope_jobs.rs`, `verification/tla/OwnerReadLeaseReseat.tla`
 - obligation: Preserve predecessor lease retention through owner scoped anchor compaction.
 - maps-to: audit 15 R120 §3.3, RL2, R87 X.35.1/X.35.3, `reseat-lease-wait`.
@@ -5998,7 +6358,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### S0 local retention precedes Home trim registration
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/owner/monitor/retention.rs`, `rust/crates/shard/src/owner/reads/fresh.rs`, `rust/crates/shard/src/multi/{home/read_leases.rs,remote/seated.rs,sharded/roots.rs}`, `spec/shard.allium`.
 - obligation: Prove that both own-log trim paths hold the local pin lock from the owner check through the drop, that owner deferral leaves Home free to grant an otherwise admissible lease below the proposed frontier, and that a live Home lease prevents both the owner's trim and advancement of the local frontier.
   Prove that successful registration precedes local frontier advancement and physical drop, without weakening the X.35.1/X.35.3 grace and clock bounds.
@@ -6007,7 +6368,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## SHARD decision 10: capacity survives a prepared Home reopen
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/format/src/log_record/wire/shard.rs` (`prepare`), `rust/crates/fold-persisted/src/history/shard_placement.rs` (`fold_frame`, `placement_snapshot`, `from_snapshot`), `rust/crates/writer/src/pipeline.rs` (`placed_shards`), `rust/crates/shard/src/multi/plane.rs` (`start`).
 - obligation: Preserve the chosen width on the logical database's own line from the durable first Prepare through a crash before Stream and through later checkpoints. The width includes the receiver. A Prepare without it refuses before registration can be folded, and neither a later Prepare nor an over-capacity Split can increase it.
 - maps-to: SHARD decision 10, SHARD-v2 §2 and §5.1 K3 and X12, `spec/shard.allium`, `FirstSplitLiveScan`.
@@ -6023,7 +6385,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 step 0a Home resume after checkpointing tenure
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/home/resume.rs`, `verification/rtdb/RTDB/Multi/HomeResume.lean`, `spec/shard.allium`.
 - obligation: Show that the epoch used for Home resume includes the last tenure row of the opening placement fold even if the replay suffix carries no Lease or Mark.
 - maps-to: R87 step 0a, SHARD-v2 §7 V9′, `home-resume`.
@@ -6041,7 +6404,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Critical record extension and installed Home replay
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/format/src/log_record.rs`, `rust/crates/shard-proof/src/record.rs`, `rust/crates/log/src/segment_log.rs`, `rust/crates/tx/src/replay.rs`, `rust/crates/shard/src/multi/replay.rs`
 - obligation: a seal-valid critical operation of an uninstalled interpreter halts at its physical position with the exact applied prefix and typed refusal, without equivocation, successful-verdict caching, withdrawal, plaintext or puncture.
   An installed interpreter still verifies the full canonical payload.
@@ -6068,7 +6432,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Head register H4 checkpoint codec
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: rust/crates/shard/src/head_extension.rs, rust/crates/fold-persisted/src/catalog/pages/root.rs, rust/crates/fold-persisted/src/history/shard_placement.rs
 - obligation: installed placed checkpoints record and restore the same trail, anchor page and merge retirement projection at one cut, and never-placed checkpoint bytes are independent of whether the shard codec is installed.
 - maps-to: SHARD-v2 §5.1 §2, R60 P1 §3, HT, and seam decision 17 Q1/G6
@@ -6076,7 +6441,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Head register H3 replay dispatch
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: rust/crates/tx/src/replay.rs, rust/crates/shard/src/multi/replay.rs, rust/crates/shard/src/head_extension.rs
 - obligation: an installed placed runtime derives stream admission from the opening checkpoint and refuses an early Control or Held before the witness and applied position advance.
 - maps-to: SHARD-v2 §2 and §4 X11, R87 HC2, and seam decisions 5 and 10
@@ -6084,7 +6450,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Head register H5 restore and floor
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: rust/crates/fold-persisted/src/history.rs, rust/crates/shard/src/head_extension.rs
 - obligation: restoring a carried row address or custody dependency uses the epoch of the placed fold at the open cut, and a durable floor raise prunes the Mark and hold trails together.
 - maps-to: SHARD-v2 A13, HT, R61, R79 §3.1 CR6 and seam decision 17 G3 and G8
@@ -6112,7 +6479,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Head register H10 owner segment leaf relocation
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: rust/crates/history/src/mark_fold.rs, rust/crates/shard-proof/src/segment.rs, rust/crates/fold-persisted/src/history/shard_placement/mark_fold.rs
 - obligation: the raw checkpoint leaf opens to the same placed evidence, Merkle domain and byte encoding, and epoch ordering survives reopen.
 - maps-to: R79 §3.2 S1 and S2
@@ -6121,7 +6489,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Head register H10 restore hook
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: rust/crates/fold-persisted/src/history/restore.rs, rust/crates/shard/src/head_extension.rs, rust/crates/tx/src/replay.rs
 - obligation: compose the base lineage rewind and reservation fence with the shard incarnation under the same authenticated marker on live and replay paths.
 - maps-to: SHARD-v2 R60 §3, R79 §6 and seam decision 17 Q2
@@ -6130,7 +6499,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Head register H10 collection and erasure inventory
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: rust/crates/erasure/src/passes/collection/history_floor.rs, rust/crates/erasure/src/passes/erasure/plan.rs, rust/crates/shard/src/head_extension.rs
 - obligation: require collection evidence from all known and root-listed owner epochs, and carry the authenticated stream identity into the erase family membership.
 - maps-to: SHARD-v2 R1, R5c and R53
@@ -6138,7 +6508,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### S2 selected birth deadline composition and typed owner wake
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/cell/src/lifecycle/seats/fork.rs`, `rust/crates/shard/src/database_runtime/birth_deadlines.rs`, `rust/crates/writer/src/runtime.rs`, `rust/crates/shard/src/multi/sharded.rs`
 - obligation: Preserve the registered cut and every holder's deadline source through lifecycle selection and child adoption, including re-purge before adoption and independent owner replay before Home accepts work after wake.
 - maps-to: SHARD-v2 R60 P1 §4 seam D, RE5(b), R73, R61.
@@ -6146,7 +6517,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### S2 fork parent certificate issuance
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/cell/src/lifecycle/seats/fork.rs`, `rust/crates/shard/src/database_runtime/fork_certificate.rs`
 - obligation: Preserve the Place boundary and bind the carried birth certificate to the parent's cut and incarnation when issuer selection uses the authenticated runtime.
 - maps-to: SHARD-v2 R79 §3.3 and §6, SHARD decisions 3 and 12.
@@ -6154,7 +6526,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## pc-d2 F1 placed write admission
 
-- status: todo
+- status: retired (S3E, GONE-WITH-MECHANISM)
+- former status: todo
 - files: `rust/crates/shard/src/multi/sharded/submission.rs`, `rust/crates/shard/src/owner/{port.rs,writer/entry.rs}`, `rust/crates/cell/src/shard_node/forwarded.rs`, `rust/crates/host/src/database_runtime/seat_requests.rs`, `verification/rtdb/RTDB/Multi/WriteKinds.lean`.
 - obligation: Replay a matching retained placed Submit before Home epoch or grant admission, and preserve uncertainty about prior use when an admission or seat check turns a keyed write away before the owner's decision.
 - maps-to: `spec/shard.allium`, pc-d2 F1 and SHARD-v2 §1 and §7.

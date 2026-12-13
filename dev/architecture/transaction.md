@@ -29,7 +29,6 @@ It shares unchanged ledgers with retained heads, joins durable values and receip
 The tenure claim judge uses the ordered predecessor and requires open-time enrollment, current-incarnation confirmation and exact equality with the claimed nonzero value.
 The ordered request binds fence claims and the expected incarnation in its retry fingerprint.
 Staged part bytes bind their fence claims, which Publish joins into the common premises of its single decision.
-On a placed database the deciding owner supplies the home enrollment gate at the grant predecessor.
 `rtdb.fold.FenceEdits` carries home's ordered edit to the durable fold and gates subsequent grants until the other owners have it.
 The edit installs issuer authority and the fence mutation in the same version.
 A fence-only no-op answers with the recorded states from the committed head.
@@ -156,7 +155,6 @@ Ordering applies that overlay at the assigned time, so both a retracted key and 
 An admitted staged addition can expire between reading and ordering even when the footprint has seen no committed write.
 When an ordinary place or family read has no signed footprint or that footprint exceeds the seal bound even after widening, the writer checks the selected places' and families' change and expiry evidence.
 An indexed place-set observation preserves its signed membership dependency through footprint widening.
-The adapter also seals observations from a placed read at its pinned cut.
 The order point judges the owner witness parts together and re-evaluates flagged complete answers against the same predecessor.
 `Guard.witnessed` redeems the sealed empty hash interval as a dependency from its answering cut forward.
 The shared ordered witness matcher tests its exact index range through the predecessor, including matching writes since removed by another commit.
@@ -212,7 +210,7 @@ A refusal from the add condition or selected mutation arm identifies its list in
 A refusal to read a protected row discloses no condition or branch.
 `Mutation.require_unique` is an ordered condition of its arm over one place and the complete tuple of a declared ordered index.
 The judge clears the tuple's domain before reading the signed index prefix at the ordered predecessor.
-The count and the coverage proof share that predecessor, including the owner's cell tiling on a placed table.
+The count and the coverage proof share the signed predecessor.
 A split place's unique condition reaches every owner of its cells even when all mutations target one cell.
 After a writer takeover the current map and replayed owner sections establish the same prerequisite at the new ordered predecessor.
 It subtracts the old holders changed by the batch and adds the live matching rows of the final overlay, including puts and removals after the condition in that arm.
@@ -273,7 +271,7 @@ After the append or grant fixes the time, the judge uses the same saturating add
 The absolute arm wins a tie, and a negative minimum refuses the edit.
 The receipt records the winning arm in `RowDeadlineEdited.minimum_arm` and the selected instant in `armed.at_micros`.
 Each owner settles that recorded instant and replay checks both the arm and instant against the ordered decision.
-`Mutation.retract` names one placed row and a half-open valid-time interval with literal or commit-relative bounds.
+`Mutation.retract` names one logical row and a half-open valid-time interval with literal or commit-relative bounds.
 The judge resolves the bounds at ordering and intersects them with the row's authorized live slices at the ordered predecessor, overlaid with earlier writes of the selected arm.
 The resulting tombstones preserve gaps, expired slices, surviving portions with their original data and units, and history at cuts preceding the retract.
 A tombstone covering the commit instant cancels the ordered predecessor's armed deadlines and records those before-images in the normal cancellation receipt.
@@ -303,7 +301,6 @@ With `typed.place-set-indexed-guard`, an indexed guard resolves registry members
 `Absent` opens membership at the ordered predecessor and tests the residual over its admitted data destinations at the assigned commit time.
 `Unchanged` opens membership at `since` and judges the signed registry intervals together with the ordinary row predicate at those destinations.
 An empty membership selection supplies no data seek.
-The ordered path requires the pinned owner evidence for any placed indexed guard and refuses the decision if that evidence is unavailable.
 Each put pays for the row it names through `Row::charged_bytes`.
 With `typed.shared-answer-recipe-budget`, the sealed contents of answer recipes in ordinary and conditional guards use the same 4 MiB budget as Read and SealedRead.
 `AppendEnvelope.max_answer_recipe_bytes` advertises that allowance, while handles and protobuf framing count toward the append.
@@ -353,11 +350,9 @@ After placement, the live Home publication pairs its applied stream version with
 A successor Home resumes from the exclusive cursor against its replayed log.
 The restore marker changes the cursor incarnation even when the last Home row batch precedes the restore cut.
 An expired floor or a changed incarnation requires reopening.
-The `typed.global-guard-ordinal` capability adds the failing common guard's zero-based ordinal to `GlobalChanged` for both single-owner and cross-owner decisions.
+The `typed.global-guard-ordinal` capability adds the failing common guard's zero-based ordinal to `GlobalChanged`.
 Inline Submit orders ordinary guards before its global expectations.
 Publish uses the assembled common guard order across manifest parts and then its terminal part.
-For a publication spanning owners, the SHARD port is Plane::publication and the assembled GuardedWrite from Directory::prepare_publish_across.
-SHARD must order the placed shares and Home global in one Xact, with visible-class grant gating through each owner's fold of the global.
 Publish rejects a manifest whose false arm has no condition and judges one branch across all its parts.
 It returns the part digest and the exact manifest for subsequent replacement, publication or abandonment.
 PublicationMoved means the supplied digest or manifest differs from the held one, and StagingExhausted means Stage would exceed the available staging stock.
@@ -374,7 +369,6 @@ The exact retained retry checks the manifest and terminal intent before reopenin
 Abandon returns the released bytes and preserves the visible row cut.
 Hosted single-log Stage accepts protected payloads under retirable staged keys.
 An erase belongs to the terminal transaction.
-SHARD owns the corresponding participant-plane integration.
 
 A publication has one receipt key per authenticated principal and client publication key within its database.
 The receipt fingerprint binds the keyed manifest and the complete ordered submission, including the terminal operations and time window.
@@ -394,9 +388,6 @@ The normal typed receipt-retention bound and key-conflict outcomes apply.
 
 The hosted and embedded Data Submit routes admit the additive reaction mutation under the release capability `typed.reaction-dues`.
 On a single owner, Stage stores the edit in the part, and Publish applies the selected branch's edits through the inline Submit decision.
-In a database of shards, Stage stores the edit in the part at its owner once the writer holds a durable deadline index.
-Publish then admits the joined edits under the publisher's unrestricted read authority and settles the manifest and the edits in one `Xact` over every custody owner.
-Each owner's append applies the enrollments and withdrawals to its own custody root; the coordinator guards a cursor advance and each copy covers it.
 `MemoryDatabase` runs the common reaction decision on the selected branch before publishing its rows or recording its receipt.
 The embedded owner uses its root's private creation key to derive the lineage IID subkey and shares that subkey with its forks.
 The applied receipt of an enrollment supplies its inclusive starting version for matching changes.

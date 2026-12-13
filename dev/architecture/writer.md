@@ -37,22 +37,19 @@ The refusal identifies count or lease time and the holder-label or tier limit.
 Hosted gRPC reports resource exhaustion and pgwire assigns SQLSTATE `53400`.
 A repeated redemption returns its original grant without another charge.
 The single-log authority appends a conflict redemption before returning a grant.
-Its checkpoint holds the live turns and original grant identities without turning the log into a multiplexed stream.
+Its checkpoint holds the live turns and original grant identities in the aligned log.
 Each new single-log ticket has a sequence above the current head, so the restore marker fences all tickets from earlier incarnations.
 The writer returns `rtdb/reservation-restored` (of the `CutUndone` kind, naming the restore marker) for those tickets and for a prior incarnation's deciding conflict before replaying a receipt or a grant, and excludes those turns from both ordering and stock.
-On a sharded database the restore fences Home's sequence in the placement map at the `Restored` record itself, and `WriterCore::require_current_turn` refuses a ticket at or below that fence the same way (SHARD-v2 R60).
 A successor database (a fork child or a home-loss successor) refuses a ticket of the database it succeeded with `rtdb/reservation-succeeded`, naming itself and the cut.
-On a sharded database the writer dispatches redemption to Home through the tenure-bound reservation authority.
 On a single log the writer checks the admitted turn and the candidate's signed changes before consuming the position.
 It stores the end of an appending attempt in the same frame as the transaction and its receipt.
 A deferred Submit waits for progress or lapse outside the writer task, then re-enters ordering.
 A dominating writer may wait up to the number of queued reservations on its footprint times the attempt lease.
 
 Every write reaches the writer's Active Object through one ordered queue, typed submits and serving writes included; each queued write carries its origin, which names the order it is decided under (local, scoped, a grant, or a typed submit's bound epoch) and the reply it owes.
-An unplaced fork child folds inherited escrow blocks through that writer's local order after installation and before starting fence enrollment or completing open.
 The hosted Submit adapter retains the admitted first frame when it classifies a suspended open and orders that same typed transaction with its decoded reservation ticket and yield set.
 A batchable write (no erase, not validation-only) is decided in arrival order on the speculative head, so a later write's guards read an earlier write's staged effects, and the group's decided writes append as one batch.
-`multi/writer/decisions.rs` owns serial and grouped admission and predecessor decisions.
+`pipeline/writer/decisions.rs` owns serial and grouped admission and predecessor decisions.
 The writer checks a pending reservation against the candidate effects before it takes the assigned position.
 Each grouped write uses its own witnessed grant for the decision's version and system time, with the newest staged write as its predecessor when present.
 A batchable unscoped write's reads are prefetched on its caller's task: `WriterHandle::order` reads them at the `DecisionSnapshot` the writer publishes beside its status, round by round through the pure decision, before queueing the write.
@@ -94,7 +91,7 @@ When a batch fails, the burst drains every later batch in flight: if all failed 
 A discarded speculative submit with a definitively absent append returns `Refusal.withdrawn` with `EFFECT_NOT_APPLIED` and no recorded cut.
 A submit whose append may have landed returns `EFFECT_MAY_HAVE_APPLIED` and the caller resolves its retry key before re-executing.
 A submission carries an admitted time window, never an instant: home's sequencer assigns the instant at grant and judges it against the window once (`time_window.rs`, `Grant::fit`), and the decision fills every acceptance-relative term from the granted instant (SHARD-v2 §6, R55).
-Erases and validation-only writes stay alone between groups, and at N > 1 the shard writers group-commit typed submits the same way (SHARD-v2): one grant and one append per batch, and a cross-shard transaction shares its grant and its append with the writes queued ahead of it (X4, R56).
+Erases and validation-only writes stay alone between groups.
 
 ## Speculative typed reads and submits
 
@@ -136,7 +133,6 @@ New arms can advance the writer's timer, and unrelated head changes leave it alo
 A retired deadline can leave an earlier wake, at which the timer takes its new value from the index.
 A settled park can pass the timer to the cell, and a newly seated writer reads the first deadline directly from the committed index.
 First admission of an unindexed history and a fork or restore seed the index once from the folded expiry entries at the admitted cut.
-At N > 1 each SHARD owner keeps the same R48 index of its own rows, staged with its own appends and carried by cell through its handoffs (SHARD-v2 R69, `dev/architecture/shard.md`); no placed planner remains.
 
 ## Fencing and staging
 
@@ -196,7 +192,6 @@ A Publish with leased legs requires every named part to have a lease.
 The common transaction decision checks the earliest authenticated deadline against its assigned keeper commit time before resolving any effects.
 An identical retry that has a retained receipt answers that receipt before consulting staging.
 An expired lease prevents settlement by Publish, and Abandon can still release the expired part's bytes and custody.
-A placed Stage admits its lease at the writer on the keepers' witness, and each owner's own append of the Stage or a renewal is granted strictly before the lease's cutoff on home's keeper-witnessed time, at an owner seated here or on another node (the cutoff travels in the staging mail).
 A grant at or past the cutoff appends an empty frame and the edit is refused as a lapsed lease.
 A Publish across owners carries the earliest deadline of every owner's part into its one decision, so it is refused unless its grant lies before all of them.
 A handoff carries a part's lease with its leaf, and a leased Stage first discards, at every owner, the parts whose deadline the keepers' lower bound has reached, retiring their payload keys.
@@ -228,16 +223,22 @@ A retained receipt lets Abandon answer after a writer change without opening the
 The retention interval uses the configured adapter receipt limit and readable history window, measured against keeper-witnessed time.
 Later staging edits prune expired receipt entries in bounded pages.
 An assertion refusal leaves the publication open.
-SHARD can hand a manifest-bound `Directory::prepare_publish` result to `Plane::write` and carry the participant decision and its receipt at the Xact grant.
 The deployment configures the database's durable staging stock at `DatabaseOpener::with_staging_stock`, with a default of 64 MiB per database.
 The hosted Stage command gets this limit from the ordered writer and checks the growth before allocating part pages.
 Stage and Abandon confirm the same database, writer epoch and grant again before installing their root edits after page I/O.
 For a protected Stage the single-log writer judges unit closure both before writing its body and at root installation.
 The first decision records the database erase mark, folded closure copies above it, and the observed lineage mark in the authenticated descriptor.
-A shard attach supplies its held placement and marks to the same descriptor constructor.
-Handoff preserves the descriptor, and a placed Publish gives each owner the original unit sets and fold set of each of its protected parts.
 Each check uses the typed transaction's closure predicate at the durable head, with fresh lineage masks and the folded closure markers.
 The publication path still needs authenticated replay for effects wider than one transaction frame and reusable evidence for the other guard forms.
-The scoped coordinator needs to pass the terminal erase and each owner's staged settlements through its grant.
 
-The shard runtime above this single-log writer is its own subsystem: see [shard.md](shard.md).
+## Runtime selection
+
+The hosted installation runs one ordered log per database.
+It writes the existing aligned formats with a single Home owner and no placement snapshot or protocol records.
+The authenticated catalog supplies the admitted families, which must be readable by the base runtime before it opens the database.
+Critical retired frame and record openings refuse typed before they can release data or advance the applied head.
+
+The runtime factory is the extension boundary for future installations.
+Any future scale-out must retain one ordering authority that assigns every version, with additional stores deriving their state from it.
+Additional stores must never assign versions.
+Row and unit addresses still use logical cells, and the standalone Home unit prefix keeps its existing encoding.

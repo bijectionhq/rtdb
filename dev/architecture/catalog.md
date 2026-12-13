@@ -9,9 +9,8 @@ Spec: [catalog.allium](../../spec/catalog.allium) · Lean namespace: `RTDB.Catal
 Every derived record binds an `OwnerView` (`trie`, `erase_watermark`) and `format_generation`; readers accept an artefact only when its `OwnerView`, format generation, and active declaration match the captured snapshot.
 Artefact jobs plan strictly from captured catalog state with no wall clock or fixed-plan definition queries.
 The time floor retires a definition ordinal only after it passes the definition's end, preserving exact cuts at the same timestamp as that end.
-Under SHARD-v1, merging shard B into home H re-admits B's live tries under producer H while preserving producer-relative erase taint soundness.
+
 The persisted catalog leaf records a separate immutable source version line for each file.
-All catalogs of one placed database use its home catalog as the version line of files they publish.
 A fork starts a new version line for its own publications and preserves the line of each referenced file.
 Readmission changes the current admission producer and preserves the source version line when it keeps the original bytes.
 `catalog/pages/compose.rs` owns the bounded catalog's merge fence, merge composition and birth composition.
@@ -34,9 +33,9 @@ Shared page and audit caches bind the source cut before reusing a result.
 
 ## Catalog reference section
 
-A placed admission in the authenticated checkpoint selects the installed catalog interpreter.
+The authenticated checkpoint is refused when it requires a retired catalog interpreter.
 The format-29 top binds the interpreter's critical section to the physical catalog space, the logical version line, the publication's physical position, and its version frontier.
 The section supplies owner roots and table mask references to the common walks.
 A table page names its ordinary leaf pages, and its mask associations come from the authenticated section.
-Never-placed checkpoints retain format 27 and its positional encoding.
-Readers refuse old placed format 27 and format 28 before using their graph.
+The writer retains format 27 and its positional encoding.
+Readers refuse retired placed variants of format 27, format 28 and format 29 before using their graph.

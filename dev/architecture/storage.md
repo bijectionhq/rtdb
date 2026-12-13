@@ -25,9 +25,9 @@ Creating a lineage pool KEK requires the primary, and a definite primary refusal
 R97 unit ids start with the minter's eight-byte R57 cell number in big-endian order.
 Submit and Stage refuse a shorter unit id before ordering, including when a counter creation or alternative arm supplies it.
 The SHA-256 closure digest identifies the entire unit, including its suffix.
-The shared anchor key carries that digest beside the cell for exact-cut ownership lookup, staged registration and retained-put registration.
+The unit key carries the closure digest alongside its logical cell.
 For a held copy those keys come from the stored hold and exact-generation attachments, while the markers follow the copy's source cell.
-The ordered R56 coordinator still routes its existing digest-only records until the SHARD cutover carries the key through grants, anchor reads, handoffs and replay.
+
 
 The shared erase reader retains the admitted entry positions alongside each merged lineage mask.
 An inherited text correction planner can open only the ledger entries after the previously reflected prefix through its captured upper entry.
@@ -36,18 +36,18 @@ The positions distinguish whole-subject marks and version-exact marks without in
 An erase ledger entry (`fold-persisted` `erase_ledger::Entry`) names, beside the subjects and versions it masks, the units an erase by unit closed, each only by its domain-separated SHA-256 digest (`Entry.units`, the 32 bytes of `rtdb_value::unit_digest::UnitDigest`), so the store keeps no plaintext unit.
 The root's entries are the fork family's one record of the closure: every family member's `ErasureReader` reads its chain's ledgers into `LineageErasures`, whose closed digests refuse a later write of the unit (spec/erasure.allium, `ErasedUnitsStayClosed`).
 The entry is written and the masking mark raised past it before the erase is acknowledged, and a family member reads the chain's marks afresh before it decides a write.
-Every member and shard admits reads under the committed family mask through `admit_replica_read` and `FamilyClosure`, including before any local resolution (R52).
+Every member admits reads under the committed family mask through `admit_replica_read` and `FamilyClosure`, including before any local resolution (R52).
 `LineageErasures` records the originating erases from the chain and the local resolutions recorded by the member's own ledger.
-The unsharded writer retains its local resolution gate before freezing a flush cut, including on park and on recovery of an open cut (R56 K12).
+The writer applies local resolution before freezing a flush cut, including on park and on recovery of an open cut (R56 K12).
 Before admitting the uploaded files, it checks the closure again and re-uploads under the new mask if a resolution tainted a table during the upload.
-A scoped member records its local result in a derived erase.
+
 A resolving entry names the original erase (`Entry.resolves`, the issuer and its position) beside the versions reached and the unit digests (spec/erasure.allium, `MemberResolvesFamilyEraseInOrder`).
 `erase_ledger::family_resolutions` locates each live member's resolving entry.
 Hosted erase status reads the live masking mark before it opens the issuer's entry and before it counts any member's resolution.
 The root's erase status reports `ErasePending.family_masked` from the issuer's committed ledger entry.
 The current hosted receipt reports `Purged` once each live member's erase job covered its resolution and settled its punctures (`FamilyEraseCompletesInTwoPhases`).
-The storage planner and independent audit open the shard catalogs listed by the newest home root, the registered roots, and the fork-edge pins.
-They follow each immutable reference under the home catalog's successor scope, including references to a shard that lost its placement.
+The storage planner and independent audit open the registered roots and retained fork-edge pins.
+They follow each immutable reference under the catalog's successor scope.
 The outside-reach pass reads those catalogs to protect original objects still shared with a database outside the erase scope.
 Retained catalog references cover objects, while retired-log coverage comes from the witnessed disposal receipt.
 The hosted family receipt includes every settled member job's physical work, audited objects and keyrings.

@@ -14,7 +14,6 @@ Spec: [read.allium](../../spec/read.allium) · Lean namespace: `RTDB.Read` · Cr
 ## Tenure fences
 
 `Data.ReadFences` routes Read to the current writer and captures the committed register at a single head.
-On a placed database it certifies that head with the home owner's read cut.
 Each page reports the head, incarnation, sealed ranges, current confirmations, stamp floor and highest retained stamp.
 Point entries in the selected namespace resume strictly after the previous page's last key.
 
@@ -40,10 +39,8 @@ The continuation is authenticated under a database read-token key and binds the 
 A change to that inventory, including a flush of the table, requires a fresh census.
 A continuation may choose a new page size between 1 and 256 places.
 The final page, including an empty one, returns a seal for the whole table selection that Submit and Publish accept in `Guard.witnessed`.
-A placed database's census pins every owner on one cut (`ShardReads::census_cut`) and certifies that their cells tile the whole cell space there.
-Each owner's postings are kept to the cells it owns at the cut and merged per place (`rtdb_shard::merged_occupancy`), and the cut's time is the version line's.
-The continuation and witness bind every owner's cells and files and the census erasure state (`rtdb_shard::census_erasure`).
-Submit and Publish judge a placed census witness once over every owner held at the ordered predecessor (`shard::census::judge_placed_census`).
+The census reads the admitted local postings and returns the selected logical places.
+The continuation and witness bind the mounted files and census erasure state.
 
 `typed.place-census-held-ranges` adds R81 to the same RPC through `PlaceCensusRequest.pin_id`.
 The id resolves the authenticated principal's live R76 feed pin and identifies its original enrollment, which renewals preserve.
@@ -58,14 +55,12 @@ It carries an independent `range_witness` for that interval, including an empty 
 The shared frontier keeps the smallest distinct keys up to the page size and one lookahead while each admitted run is visited and released.
 An R81 traversal keeps no census results or snapshot across requests.
 Hosted unplaced and embedded serving use the same held-window and range-witness model.
-A placed database serves it with `ShardReads::held_census_cut`, which pins a fresh census cut and certifies that every owner's own durable head keeps the named hold exactly as home recorded it (`shard::census::certify_holds`; an owner that keeps none refuses the page incomplete).
-Each owner's admitted runs are visited one at a time, filtered to the cells it holds at that cut, and offered to the same frontier before sealing (`rtdb_shard::offer_owner_occupancy`); the cursor binds no owner's file inventory.
-Submit and Publish judge a placed range witness once over every owner held at the ordered predecessor (`shard::census::judge_placed_census_range`): every owner still keeps the hold, the owners tile every cell, and the shared `Predecessor::judge_range` verdict reads the merged passed range alone.
+The cursor does not bind file inventory.
 
 ## Scope and invariants
 
 `rtdb-fold-persisted::read` captures an immutable `ReadCapture` at one admitted cut carrying `Basis`, `CensusRegister` version and digest, and readiness verdict (`Regressed | Writable | Fresh | Replaying | AtCut`).
-`rtdb-database` owns the placed serving handle, read selectors, change feeds and the `DatabaseFiles` contract used by native reads, including reads of enrolled exact-basis replicas.
+`rtdb-database` owns the serving handle, read selectors, change feeds and the `DatabaseFiles` contract used by native reads, including reads of enrolled exact-basis replicas.
 Temporal resolution and index derivation order row events at one system time by transaction version, then by ordinal within the transaction.
 A primary SQL scan takes its label declaration and committed assertions from the captured version, while continuing to apply admitted erases.
 SQL and typed index declarations, generations and router projections use that version when reading a pinned owner.
@@ -89,9 +84,8 @@ It reads explicit places in storage-key order or considers the table's entire ke
 Its resume is a binary storage key with an extra valid start for a valid-time table.
 The resume is exclusive and independent of the retained cut, so an exact read can repeat the sweep basis and a head read can advance it.
 The evaluator considers at most the requested number of identities and one lookahead; when a sparse read cannot return an admitted continuation it refuses.
-A placed range is read from every owner of its cells admitted at the cut, including on an independently seated replica.
 Each owner seeks its own bounded window under the read's one pinned cut, with its own page allowance, so the work is the range's owners times one window.
-`rtdb_shard::merge_key_frontiers` keeps the merged keys up to the least frontier of an owner that stopped early, at most the window, and each key is read from every owner that returned it, filtered to the versions it owned at the cut.
+
 `QueryWork.AccessPath.PRIMARY_KEY_SEEK` reports admitted row slices examined in the window.
 Ordinary `Rows` uses its compatible declared projection or the bounded primary storage window.
 For single-place id order in either direction it uses the same storage-key cursor as `PrimaryRows`.
@@ -209,33 +203,22 @@ The operand declares an ordered Binary or Id column whose value names the destin
 Null, empty, oversized and out-of-family destinations admit no member.
 Distinct admitted destinations across all selectors form the place set before data matching, ranking, aggregation or pagination.
 The reader opens the membership section at the data cut and applies the same reader scope independently to the membership table.
-For a placed read, owner discovery applies that registry scope at each discovery owner's admitted head before a grant nominates a destination owner, on the request route and the witness routes alike.
-Before opening a registry owner's posting section, discovery records that owner's identity and the maximum of its register at the pinned cut and its admitted mask.
-The refusal carries these per-owner observations alongside the read's joined `custody_edep`, including when the section open itself refuses.
+Before opening the registry posting section, the reader records its admitted dependency at the pinned cut.
+A refusal carries the examined registry observation and its joined `custody_edep`, including when the section open itself refuses.
 For a bitemporal membership table, the reader selects the explicit valid instant or window, defaulting to the admitted cut's instant.
 The membership table can express validity with its valid timeline and requires a definition without row expiry.
 An index-served answer binds each selector's membership section, generation, ordered interval, destination column and fixed valid window alongside its data dependency.
 The live matcher and `Guard.witnessed` invalidate on a membership change inside any selected interval, family and window.
 The selector retains its dependency when another selector admits the same member or the data range is empty.
 On an indexed place-set read, writes at other family members stay outside the data footprint until a membership change.
-On a placed database the request uses the SHARD membership pin with the frame position as both placement bounds.
 Each registry selector is resolved at the line time of that frame.
-The registry and nominated data owners stay held through answer projection, including each registry for an empty selection.
-Live redemption holds the combined owner cut across the placement trail from observation to judgment.
-`PlacedWitnessCut::pin_membership_union` keeps the registry pin and every selector's discovery pin until it acquires and validates the combined pin at the certified cut.
 The adapter advertises the union as `typed.place-set-union` and advertises `typed.place-set-exact-destination` and `typed.place-set-interval-set` for the additional selector arms.
-Each owner's signed entries and hydrated rows are admitted by cell before their runs are merged.
-A committed placed answer can seal its membership dependency for a live interest.
+A committed answer can seal its membership dependency for a live interest.
 Rows, counts and groups without a signed data plan capture a row-history dependency over the exact admitted destination set.
 The registry dependencies retain their ordered intervals and fixed valid windows.
 This route is advertised as `typed.place-set-row-witness`.
-Live redemption certifies the current version line, pins the witness's owner routes, and matches their signed commits together.
 The feed tracks the applied activity examined for witnesses independently of its row cursor, including when a row page stops inside a commit.
 A registry-only commit can wake a positioned interest without a matching row event.
-The transaction collector takes the ownership predicate of one pinned part under each section's table.
-Each part reads a changed registry row's history only where it owns that row's cell at the judging cut.
-It filters the data line before joining any membership commits, so a membership owner can report a grant even if it owns none of the selected data places.
-The unchanged judge folds the admitted owner parts into one version line at the ordered predecessor.
 An expiry matches the same keys and statistics as a signed withdrawal.
 Scope unsupported by the single-owner judge uses the place-wide dependency, including staged pages, whole-table selections and text interval reads of valid-time tables.
 `Answer.recorded_answer` seals a fixed-width content address under the database's answer-handle purpose.
@@ -246,19 +229,10 @@ The client echoes `Answer.answer_recipe` in `Guard.answer_recipe` with the handl
 The recipe carries the residual, shape, cursor and staged operands under its own token purpose.
 Place selectors and registry intervals are represented once in held evidence.
 Ordered redemption authenticates the handle and recipe and checks the held cut before accepting the guard.
-For a placed read, home holds a manifest that binds every participating owner's extent at the captured cut.
-Only reads that open an owner pin need placed custody, so a read served by home's log alone can issue its handle from a followed replica.
-Each extent is framed as a part and stored in its owner's database, and the manifest names that database, so the extent stays found after its owner moves.
-Before home's collection disposes of a database a merge retired, home adopts its extents under the same address, so a set naming it stays whole until home's floor passes its cut (SHARD-v2 R42).
-Both ordinary guards and failed-guard conflict evidence open the same authenticated handle through database custody.
-A placed Publish opens its witness and answer guards while its writer holds every owner at rest: home's custody joins the record and judges it under its own dependencies against those owners' heads and the authoritative floor.
-A follower can redeem a whole record held by one log.
-Placed manifests require seated writer custody and a follower refuses them as `InvalidReadWitness`.
-Redemption joins the extents and checks the record's own erasure premise against every current owner's committed masks (SHARD-v2 R52).
-A missing extent, a retired cut or an intersecting erase is refused as `InvalidReadWitness`; an erase elsewhere in the database leaves the handle redeemable.
+A reader, including a follower, refuses a retired placed manifest as `InvalidReadWitness`.
+A missing held body, a retired cut or an intersecting erase is refused as `InvalidReadWitness`.
 The single-log floor and restore retire expired records.
 The R53 family purge retires single-log holds whose unit digests or version identities intersect that erase before recording settlement.
-The same purge judges a placed record whole through home's manifest and retires only an intersecting one, the manifest first and then every extent it names; an extent is never judged alone.
 Live subscription summary inputs may contain grouped values and are kept on the live witness path.
 The adapter advertises the handle as `typed.held-answer`.
 The node's shared read memory funds typed row seeks, section views, definitions and change pages, for both live and sealed reads.
@@ -337,7 +311,6 @@ The authority entry holds its read call, label scope and lapse time, while each 
 A page reads each table once per distinct scope and gives each interest only the touches its scope reads.
 On a positioned page an erased image that passes the interest's place and visibility checks is `RowEvent.erased_address`.
 It carries the original writer receipt and table without a place, row identifier or image.
-For a database of shards, the writer records the same opaque receipt beside each signed row address, deriving it from the event header assigned during staging.
 For a single owner, it signs only the table and receipt at the event's commit.
 Only a whole-table interest whose scope can read the original table's visibility may see the slot once the row history is gone.
 Positioned Changes reads a bounded receipt prefix from each historical owner's retained address register.
@@ -454,16 +427,14 @@ A positive result names the first occupied version, even if a later commit delet
 An empty result issues a derived seal that binds both interval bounds and the exact index range.
 The witness has no row projection in Changes, and a later occurrence in its range invalidates it.
 Valid-time and expiry tables, interrupted definition or restore history, and an erasure mask that could hide historical occupancy require different evidence and are refused.
-Explicit placed selections combine the admitted owner sections before capture and combine the owner deltas before judgment.
 A complete aggregate can be watched through the derived seal or through `Interest.held_answer_with_recipe`.
 Under `typed.held-aggregate-witness`, the authenticated client recipe carries the live value inputs, and the server-held dependency keeps the exact ranges and recipe digest.
 The shared held live opener checks erasure custody before restoring the summary matcher on those ranges.
 `WitnessInvalidated` names the observation cut and consumes the interest, allowing the client to read again and register a replacement under the same id.
 The invalidation carries no row data.
-A witness whose footprint spans places on several shards is judged under one `PinnedCut` (`ShardReads::live_witness`, SHARD-v2 ix-guard).
-Each place belongs to the part of the shard `owner_at(place, cut)` names, each owner's part reads the head the cut published for it, and a part above the cut's version cannot invalidate it.
-The parts' signed commits are merged by version and judged by the footprint's one matcher, so a statistic that combines several owners' places is seen whole.
-Any owner's part that changed the witness, or saw a stale definition, erase or restore, invalidates it.
+Each selected logical place is read under the same retained cut.
+Signed commits are examined in version order under the footprint matcher.
+A stale definition, erase, restore or matching change invalidates the witness.
 The feed also publishes restorable-floor advances (wave 46 R6): the writer's floor raise wakes it (`WriterCore::watch_restorable_floor`, through `Attachment::adapter_wait_floor_raised`), it reads the database's restorable floors unsealed (`NodeHeads::restorable_floors_unsealed`, compared only), and when any floor rose over the floors it last read, the database's own or a writer incarnation's (a retired ancestor's included), it pushes one `RestorableFloorsAdvanced` at its position, naming the live interests whose own call's principal `RestorableFloors` admits (`BoundHeads::floors_sealer`) and sealed by an admitting capability's pool signer; floors read at open are its baseline, and none admitting, nothing is pushed.
 A held Changes feed also emits `RetainedFloorAdvanced` when the durable head annex's `collected_before` increases, including when a collector in another process publishes it without a row append.
 The held feed checks the bound head at one-second intervals while interests are live.
@@ -474,7 +445,7 @@ It decodes those selections once before opening the history and uses the resulti
 A `SealedRead` answers 1 to 64 typed queries at one exact cut of a terminally sealed database (a split's sealed parent) within its retention hold, from its pinned floor through its terminal cut; it opens the sealed head as `SealedChanges` does and builds its page with the live read's `rtdb_adapter_server::protocol::pages::typed_read_page`.
 The evidence route receives the admitted database and typed queries, and opens their authenticated section cursors under the captured head.
 `erase_status` answers whether the erase a typed submit recorded is purged: once the database's erase job covered its position, and otherwise pending with its legal deadline.
-Under SHARD-v1, multi-shard reads open only at one complete version and verify each shard reader's current epoch.
+
 
 ## Read consistency
 
@@ -484,7 +455,6 @@ The writer checks its tenure, segment and applied prefix, then translates the pr
 The resulting `ReadIndex` names the position that the probe observed even if the writer has since advanced.
 A followed attachment accepts the certified cut for its own database through `ReplicaRead::from_read_index` and uses the same exact-applied path as a caller's exact read.
 Its live-floor and family-closure admission also applies to the certified cut.
-A database with placed shards needs a home-certified complete cut across the owners.
 The authenticated pool relay admits `Data.Read` under the caller's own credentials.
 The serving process returns a protected page's delivery deadline in `x-rtdb-answer-deadline`, which each relay installs on its downstream connection before forwarding any page.
 
@@ -493,9 +463,7 @@ The peer ReadIndex call checks the admitted database before certification and ch
 Ingress uses one decoded cut and query plan for local routing, authorization and reply checks.
 The ingress node asks the current writer on its local attachment or through the peer-only `Data.ReadIndex` RPC.
 The writer checks the caller's Read authority and any bound writer epoch, certifies one exact cut, and returns it with the database's follower fanout.
-For a placed database, home certifies the cut under a durable Mark.
 Requests share certification rounds, and an epoch-free principal can hold one outstanding round per database.
-A cut the newest durable Mark already covers needs no append.
 The writer checks the managed epoch and suspension in the same certification command under the probed tenure.
 The ingress relays the original query directly to a follower in that fanout using one `x-rtdb-read-index-bin` value, the 16-byte database ID followed by the unsigned 64-bit big-endian position.
 The header is admitted only on an authenticated same-pool relay.
@@ -514,7 +482,6 @@ An inherited exact mark matches only sources within the common fork prefix.
 A whole-subject mask on a diverged history orders a tied source before the receiving reflection.
 Read revocation compares captured issuer boundaries, so distinct issuers with equal numeric marks still contribute their own recorded deadlines.
 A read applies the committed family mask even when the member has no resolving entry.
-Across shards each owner admits the read under the committed mask it reads afresh at the family's publication boundary (`ShardReads::admit_family`), joined with its own folded erases (`HeadState::admit_lineage_erasures`), on every path the shard runtime serves: fresh, pinned, ranked, witness, certified, coverage and followed parts (SHARD-v2 R52).
 SQL sessions (pgwire, Flight SQL) read only a database attached to this node's catalog, which this node writes; on any other node they are refused `lost_placement`, to be routed to the writer, so they never read a replica.
 `SealedChanges` and `SealedRead` read exact cuts of a terminally sealed database, which no later commit changes.
 
@@ -543,17 +510,16 @@ The embedded due pass applies the same conversion to both due armed wakes and al
 Restore preserves the selected count and exact surviving frontiers under the marker generation, and fork seeds the selected count at the child birth cut.
 Only canonical addresses of the selected checkpoint layout move to the restore marker generation.
 Older wakes keep their original addresses and remain eligible for conversion.
-Placed admission limits keyed custody to one full-domain lane.
 Its history pin covers the least advanced frontier, and the same expiry and warning behavior applies as on ordinary Changes.
 Each hosted typed row event carries a writer receipt with its commit cut and an opaque event key.
 The hosted owner point reader seeks a keyed lane's constituent windows in the owner postings and merges them in original receipt order.
-A never-placed attachment derives the exact place coordinate locally and admits the signed postings at the applied cut under the current family mask.
+The attachment derives the exact place coordinate locally and admits the signed postings at the applied cut under the current family mask.
 The owner's keyed read uses the same floor and restore window as ordinary Changes.
 Each constituent seek starts at its exclusive frontier or at the later transport resume, with the resume receipt included when a later interest can still need it.
 The certified routing caller supplies the authorized historical owner receipts and the common window bound.
 `Interest.keyed_rows` names the key and hash range at an exact place, and can bind the durable guard of a reaction lane.
 `InterestRegistered.lane_cursor` carries all constituent windows when a registration binds a reaction lane.
-The host admits the never-placed signed history and requires a bound interest's transport start to cover its oldest constituent frontier.
+The host admits the signed history and requires a bound interest's transport start to cover its oldest constituent frontier.
 The live projector reads keyed interests separately from the table's ordinary scans and sends each keyed receipt only to the requesting interest.
 A bound interest ends if the durable enrollment or lane guard is displaced before delivery.
 An independent live row-ID range can use the keyed projection without an enrollment, while a declared-column range binds an enrollment.
@@ -587,9 +553,7 @@ A unit match becomes a tombstone at the original version's coordinate and valid-
 Projected reads fetch the unit column for the mask even when the caller omits it.
 An unsharded feed page uses the same admission and rechecks the closure before delivery.
 A put masked by its attachment carries a payload-free tombstone, and its original writer receipt can be emitted where the address is independently admitted.
-An open typed feed holds its first page's inherited mask and rechecks it on each page and during the 30-second applied wait, even when the member has placed tables.
-A placed page checks the family mask again after merging the selected owners' results.
-A notification of a committed ancestor mask can end an idle placed stream before the member resolves the erase.
+An open typed feed holds its first page's inherited mask and rechecks it on each page and during the 30-second applied wait.
 A new ancestor mask ends the stream with `IncompleteHistory`, so the reader can rebuild from a fresh snapshot.
 The ancestor's commit keeps its own position outside the member's version line.
 Signed sections apply the same mask to assertions and retractions by the original version's IID, system time and ordinal.
@@ -625,8 +589,8 @@ A decision uses the same visibility rule through `DecisionVisibility`, which ret
 The typed submission judge applies this to the rows and change images read by guards and to the predecessor of a bounded add.
 SQL mutation resolution and reads recorded in a read-write transaction's OCC claim use decision visibility.
 The ordered writer applies the same authority when it checks an OCC claim, so a change that introduces an unreadable version cannot produce a usable write decision.
-A shard writer decides an ordinary guarded request under its authenticated caller's visibility, and a cross-shard coordinator reads every other shard at the version below its own under that same visibility; the shard port carries none, so a remote shard cannot widen it.
-The cell's peer forwarding of a restricted request stays refused, as it cannot carry the authority.
+
+
 A restricted decision examines stored winners before content or join filters can affect its answer.
 Restricted SQL table reads use the partition resolver, which applies visibility while resolving winning versions.
 A label-coverage restriction also filters governed winners whose nonempty binary label is outside its read set.
@@ -667,11 +631,11 @@ The first changed registry observation closes the old window before any rows fro
 The terminal frame carries the covered prefix, the new registry pin and that position's Exact seal.
 The client reopens from that position under the new registry, and can supply its digest to check that the new admission still matches the pin.
 The capability is `typed.indexed-sealed-changes`.
-A sealed history with a placement trail is read from Home alone, after Home is certified to hold it whole.
-A sealed database was parked first, so every shard merged into Home, and each merge's `Adopted` composed the giver's root into Home's.
-Home then holds every registry cell at every retained cut, the rows of every past data-cell owner, and the version line's batch times.
-The certification requires that no shard owns a range, no shard's stream lies in its own database, and Home's catalog lists no shard root.
-A head that fails it is refused as unretained (`rtdb/basis-unretained`) and is never answered from Home's part alone.
+A sealed history is opened after checking that Home retains the complete history.
+
+
+
+An incomplete certified history refuses with `rtdb/basis-unretained`.
 A follower reads under the original caller's scope at its own admitted cut.
 Filtering preserves the existing wire shapes and cut evidence.
 
@@ -705,7 +669,7 @@ The placement trail and retained writer addresses authenticate that history, and
 ## The masking mark
 
 The shared erase-ledger reader bounds each admission by the masking mark it observed for that ledger.
-Plain, ranked and placed typed head reads use the same mask and floor admission as bounded typed reads.
+Plain and ranked typed head reads use the same mask and floor admission as bounded typed reads.
 Head reads first confirm the writer, and bounded follower reads still wait for their selected cut.
 The typed plaintext delivery path requires the admission value before it can capture any rows.
 The mark commits the mask prefix even when storage already lists a later prepared entry.
@@ -716,7 +680,6 @@ Concurrent refreshes of the same ledger can only advance the cached prefix.
 
 Data.ReadGlobalGenerations selects the confirmed head or an exact retained cut under unrestricted database read authority.
 It uses the ordinary cut admission and evidence path, including retention and undone refusals.
-For a placed cut, the projection reads the pinned Home fold at the certified version.
 The same fold lookup supplies the deciding owner's R94 generation check.
 Each observation names its record and has an absent generation when the record did not exist.
 The reply carries the cut's incarnation for a subsequent publication or Submit and the ordinary read cut evidence.

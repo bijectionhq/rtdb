@@ -6520,6 +6520,10 @@ Implementation only under owner items 31 and 33. The following commands and reca
 - Updated and unrun: `cargo test --locked -p rtdb-cell --lib only_a_same_pool_unseated_opening_can_reach_owner_time`, `cargo test --locked -p rtdb-host --features hosted --test cell a_pool_member_requests_an_idle_beacon_from_the_remote_held_owner`, and `cargo test --locked -p rtdb-host --features hosted --test sealed_changes remote_idle_beacon_requires_an_eligible_checked_archive_and_an_advanced_reply`.
 - Updated and unrun: `cargo test --locked -p rtdb-log --lib retired_placement_evidence_is_refused_in_both_head_scope_envelopes`.
 - Compare never-placed bytes against the pre-S3E shard build, including the two empty v15 slots, frame and restore encodings, and the original Mark protocol.
+- The cargo-free pre-push checks and 14 focused mutation tests passed.
+- The broader `shell_gate.py --selftest` run reported 175 failures and 7 skips across 816 tests, including controls that still name deleted source or an earlier binding.
+  The pre-switch run reported 94 failures, 2 errors and 7 skips across 1,124 tests.
+  Reconcile the remaining controls against their surviving laws before using the broad run to qualify the deletion.
 
 ### s3e judgement
 

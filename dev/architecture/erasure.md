@@ -34,7 +34,7 @@ A create-only record and a compare-and-swap on the issuer's retirement head prec
 Exact reads distinguish retirement from absence even before a retried collector finishes deletion.
 
 Single-owner collection takes the minimum floor from checkpoint-verified published roots of the whole lineage, including recursive forks and loss successors until their disposals settle.
-A member awaiting its first checked root holds the family minimum, and a family with a placed member waits for the R87 owner path.
+A member awaiting its first checked root holds the family minimum.
 An in-progress disposal retains a separate family edge after unlink so it still constrains the floor until the disposal receipt lands.
 Collection judges the witness window, decision lease plus skew and recorded in-flight bound against the keepers' witnessed lower bound.
 It preserves the joined protection-generation floors when retiring exact-generation evidence.
@@ -43,7 +43,7 @@ The `domainStorage.eraseRetirement` policy supplies `witnessWindow`, `decisionLe
 Retirement is opt-in and `EnabledRetirement::authorize` issues its authority only when the policy declares both `typed.family-subject-scan` and `typed.unit-binding-adoption` in `producers`.
 Startup returns `rtdb/format-unsupported` when either capability is missing.
 Both retirement setters and the retirement eligibility check require the checked authority.
-Retirement relies on landing adoption that proves unit liveness and a root erase-by-name scan that includes bindings issued in descendant databases, including placed members.
+Retirement relies on landing adoption that proves unit liveness and a root erase-by-name scan that includes bindings issued in descendant databases.
 An enabled domain also requires producers to mint an unrepeatable incarnation and require a live-incarnation witness before using an existing unit.
 The deployment bounds must cover every witness and lease that could still reference a candidate erase, including those admitted under earlier settings.
 
@@ -86,7 +86,6 @@ The remote exchange carries no pool delegation.
 The root keeps the same ordered member cursor, original ceilings and exclusive keysets across pool routes.
 A remote refusal fails the scan, including when a target lacks the relay capability.
 The target's answer cutoff accompanies every remote page and bounds its delivery.
-Placed members use CU0-S to certify each owner window at the member cut and merge masked, clipped binding results in keyset order.
 Each returned hit binds its unit to the authenticated logical member ID and the exact place and label from the admitted binding row.
 The binding label is the full `_place` value, including any member suffix.
 The logical member remains the hit's identity for inherited rows and rows read from a physical owner.
@@ -101,48 +100,38 @@ An in-flight R97 freeze at the binding owner parks both intents in the writer, r
 A parked binding stays an internal replan even when materialization follows a conditional arm selection.
 Local Stage checks the supplied proposals' anchor freezes before writing their bodies and again before installing the staging root.
 It preserves the existing closed-unit refusal for supplied bytes after closure and leaves the binding-point judgement to Publish.
-Placed Stage checks the exact proposals at attachment and rechecks them at the directory install grant.
 Home coordinates the install with the relevant anchor owners and the custodian.
 Only the custodian's share carries the directory edit, and Stage answers once the custodian has installed it.
-A settled placed proposal closure returns BindingClosed with the first closed reference in part order, primary arm followed by fallback.
 Unary and paged Publish enter the same ordered writer path and rejudge only the selected binding before settling the parts.
 A bound carrier that sees an anchor close or freeze during admission also returns to the binding judge.
 Commit or clear wakes the rejudgement at a current cut via applied-head progress or the poll interval.
 The park ends with ordinary Busy after X8 plus one failover, with the same code used for other incomplete predecessor evidence.
 Once the erase commits and masks the binding, the proposal for the closed unit refuses and a fresh proposal can create the next incarnation.
-The single-owner marker or the placed anchor tombstone supplies closed-unit evidence after the live binding disappears.
+The marker row supplies closed-unit evidence after the live binding disappears.
 The canonical request names each proposal and the applied batch records only carriers with those exact attachments.
 Embedded derives the binding key's numeric cell from the fork-shared row IID key and supplies the same judge with its ordered row and family mask.
 The carrier share records the exact binding point and create or existing verdict after its marker.
-When the carrier has no positive premise and marker, the binding row's owner uses its cell at the deciding cut, including inside a split place.
-Cross-owner creation and first attachment require a shared Xact covering both owners and any binding creation.
-For a binding row at the numeric cell that equals `HOME_UNIT_PREFIX`, that Xact also needs Home's anchor evidence when the row is owned elsewhere.
-The carrier owner's placement snapshot preserves positive binding premises under the binding cell and a digest of the complete logical binding key.
 
-### Placed family subject scans
+### Retained family subject scans
 
 The root scan resumes bounded roster discovery and records each logical member's intake ceiling under its verified delegated or client grant.
 The query's work budget counts directory steps and member exchanges separately from binding candidates, and the hit limit bounds only returned hits.
 An exhausted budget returns an incomplete page with an opaque continuation even when no hit was found.
-For a placed member, the receiving node uses SHARD's certified owner tiling at that ceiling and opens the retained owner roots without taking a writer seat.
-It checks the member grant, catalog visibility and live retention before reading each clipped window under the current family mask.
+The receiver checks the member grant, catalog visibility and live retention before reading under the current family mask.
 The owner page receiver admits its own archived head under the mask after checking the physical database's live floor.
-The cursor walks one table, owner window and place at a time and advances after the last examined candidate even when its row was filtered out.
-It preserves that exclusive position until the current place is exhausted and finishes each table's owner windows before starting the next table.
+The cursor walks one table and logical place at a time and advances after the last examined candidate even when its row was filtered out.
+It preserves that exclusive position until the current place is exhausted.
 A refusal from any selected window aborts the scan.
 Erase-by-name submits the units from the completed scan to the root's erase-by-digest path.
 The carrier can reuse a premise with a marker for its own carrier place.
 An erase copy removes its unit's premise as it folds the closure, so closure retirement cannot restore liveness.
-Placement invalidates premises at a place when its owner set changes.
-The receiver can install current premises with the transferred markers before adoption.
 CU1 checks every binding creation against the keeper-witnessed lower bound and applies the durable proposal horizon at the ordered Submit or Publish cut.
 Embedded databases use the same check against their explicit time witness and apply the same proposal horizon when opened with a witness window and maximum skew.
 Adopt first checks the descendant's witnessed birth and inherited ledger prefixes.
 An older adoption uses the authorized member-read route to get the live binding's issuance version and applied erase-ledger marks.
-For a placed member, each point uses the certified owner of its binding cell at the settled member ceiling.
-The owner rechecks the member Write authority, member audience and write label, then reads the binding and anchor from the retained cut under the admitted family mask.
+The read checks member Write authority, member audience and write label, then opens the binding at the retained cut under the admitted family mask.
 Submit and Publish re-enter the decision only after the entire probe proves Live or NotLive for every requested point.
-Freezing, a missing receiver, transport failure or incomplete coverage returns a typed refusal without recording probe results or retrying.
+Transport failure or incomplete coverage returns a typed refusal without publishing probe results.
 A client-authenticated cross-pool point probe uses the same ingress scope and exact write-label checks.
 The deciding writer rechecks those marks before attaching the unit and records the descendant with the carrier premise.
 

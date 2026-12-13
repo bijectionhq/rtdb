@@ -24,9 +24,9 @@ since a marker is a grant.
 covered shard covered (`a_marker_raises_no_content`, `a_marked_shard_no_longer_lags`,
 `marking_keeps_a_covered_shard_covered`); after one round no stream lags.
 
-This historical SHARD-v1 model records the retired idle-marker protocol.
-Current coverage is SHARD-v2 V5′, implemented by `Marks::at`, `Marks::complete_through`, and `Marks::frontier` in
-`rust/crates/shard/src/multi/marks.rs` and bound by `shells/home-mark.json`.
+This model retains the prefix and idle-marker lemmas used for the base correspondence.
+The hosted implementation requests a Home Beacon only when an owner-page read needs its time bound.
+`shells/n1-idle-floor.json` and `shells/owner-single-log.json` bind the live admission and Beacon evidence.
 -/
 
 namespace RTDB.Multi.IdleCover

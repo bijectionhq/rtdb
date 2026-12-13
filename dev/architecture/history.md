@@ -77,11 +77,11 @@ Schema admission rejects the retired routing-only descriptor as BehindSchema.
 The current descriptor rejects routed addresses that lack original receipts as invalid fold sections.
 Single-owner commits record the table and original writer receipt at that commit, with the key, label and ownership cell absent.
 For R74 the transaction adds a point route for each addressable typed put or delete, keyed by its original receipt.
-In never-placed history, exact row erasures also sign the existing ledger and possible survivor-repair positions with the row-id coordinate from the erasing effect.
+Exact row erasures also sign the existing ledger and possible survivor-repair positions with the row-id coordinate from the erasing effect.
 The writer captures bound column coordinates from the same unmasked predecessor row for both positions before publishing the erase.
 Only the stored writer positions count toward ordinary Changes slot pagination.
 The signed route can carry one coordinate per bound column, and the checkpoint opens a distinct posting namespace for each selector.
-At a never-placed writer, the ordered predecessor binds the active enrollment columns before the writer signs a put or delete receipt.
+The ordered predecessor binds the active enrollment columns before the writer signs a put or delete receipt.
 A put uses its canonical typed column value, and a delete takes the coordinate from an earlier put in its arm or the last unmasked retained put of the row's generation.
 Missing column coordinates yield no column posting, and old row-id routes retain their original ordering.
 The route stores the lineage-keyed logical place, row-id coordinate and storage IID.
@@ -102,7 +102,6 @@ The retained restore index resolves the previous marker version to an LSN, where
 When a predecessor names a loss successor's first version F′, the chain ends at the successor's authenticated Exact singleton birth.
 For an aligned `SucceedsLoss` birth with a surviving start cut, F′ is the signed version strictly above the birth's log position.
 The index outlives the floor so the first retired incarnation in retained history still has a physical identity when its opening precedes the floor.
-`RestoreDone.cut` names the selected version of a sharded rewind, and `RestoreDone.marker_home_lsn` names its committed frame.
 `RestoreDone.undone` stays in version coordinates.
 A restore by time selects the last surviving version at or before the requested time, including versions that share the inherited floor's timestamp.
 For a scoped rewind to an Exact cut, the restore proof carries the signed batch and a position-bound frame opening.
@@ -150,7 +149,7 @@ The [receipt test vectors](../../rust/crates/adapter-api/testdata/receipts-v1.js
 `RaiseFloor` (`rtdb.data.v1`, `rtdb_writer::multi::floor_raise`) raises a database's history floor in one act: a `HistoryFloorRaised` control record folds into the retention register and, in the same fold (`TransactState::fold_control`, `BoundedCatalog::with_floor_raised`), into the head catalog's read floor, so every read below it is refused `CutRetired` on the writer, its followers and its next writer.
 The act then raises the head annex's restorable floor and publishes a root at the head that records it as `writer_history_floor`, after which collection reaps the roots and segments below it; the writer's floor watch fires once, so the Changes feed pushes one `RestorableFloorsAdvanced`.
 Once collection advances the durable `collected_before` bound, a held Changes feed sends `RetainedFloorAdvanced` with the signed `RetainedFloor` observation.
-On a single-shard takeover, the flush resumes a replayed raise still owed its annex or root publication and arms collection.
+On takeover the flush resumes a replayed raise still owed its annex or root publication and arms collection.
 `DatabaseHandle::admit_replica_read` admits historical and followed reads against the live head register's floor and durable family-erasure masks in one seam.
 A bounded follower read refuses both an `AtLeast` and an `Exact` bound below the live floor, even before its replica folds an acknowledged raise.
 The floor refusal precedes the family-mask lookup and the wait for replica apply.
@@ -163,12 +162,7 @@ Keeper byte removal is best effort.
 Until collection reaches the admitted raise, the signed answer reports the last certified boundary.
 A raise is monotone and never passes a cut something still reads: it is clamped to the lowest of a live hold's cursor, a scoped hold's floor, a pinned read, a pending fork's pin and a linked fork child's birth cut, and its answer, sealed by the pool signer under `rtdb.data.v1/raised-floor/v1`, names the holder.
 The adapter checks that the returned floor names the admitted database and that the reply echoes the requested cut.
-A database of more than one shard raises through one gating global `HistoryFloorRaised` (SHARD-v2 A13, A21, V6'): visible-class, so no shard is granted above it before folding it; each shard clamps by its own pins and the reply's clamp names the shard; the reply waits for every shard's acknowledgement (a keyed `forwarded` call), bounded by one detection interval (`rtdb.shard/floor-unacked`, a repeat finishes it); then home's and each shard database's restorable floor are raised and their roots published.
-Home-scope replay selects the placed runtime from the authenticated catalog, and the first Place establishes the placed continuing stream.
-Created, empty-loss and filtered births have aligned offset zero, while a shared ordinary fork can begin above its physical position.
-A composed loss successor uses v10 `GENESIS | PLACED`.
-Its canonical opening binds the loss predecessor, inherited cut and exact composed catalog digest to the physical birth position and the higher first version F′.
-The placed interpreter opens this lineage after seal verification, and replay checks the opening against the registered composed birth root.
+Created, empty-loss and filtered births have aligned offset zero, while a shared ordinary fork or a declared-loss successor can begin above its physical position.
 A fork filter's canonical form is the compact JSON of its sorted (table, place selector, optional id range) entries, committed in the signed birth as `SHA-256("rtdb/fork-filter/v3\0" || salt_f || canonical_filter)`; the domain moved to v3 when byte-range filters were removed.
 
 ## Feed history pins

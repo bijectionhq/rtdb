@@ -250,7 +250,7 @@ An `EndedBeforeBirthSeal` fence certifies that the child's checked drop ended at
 A birth with one deadline source projects reaction checkpoints at the version selected in its registered fold.
 The adapter admits one parent proof and checks the signed child birth before answering Fork.
 For an unplaced cut, Cell checks the Exact seal at the physical position obtained from the parent's version map.
-For a placed cut, `ForkRequest.parent_certificate` proves full coverage of `parent_cut.position` on the version line.
+A retired certified parent cut is refused before fork dispatch.
 The Home composition port authenticates the judging Mark in the parent log, checks the current incarnation and every owner's floor, and resolves the time at that version.
 The child's birth binds the parent database, version, time and the certificate for the same incarnation.
 `Forked.at` names that certified version, and `Forked.birth.parent_certificate` carries its proof.
@@ -344,35 +344,9 @@ One supervised journal reader feeds the in-memory view for the partitions with h
 A request establishes its initial page or caught-up cursor once, then shares the in-memory page while parked.
 The node checks the capability again before answering.
 
-The shard rules over seat hints (durable intent before placement, `Moved` for a stale hint, compaction after the fence, discovery on restart) are specified in [shard.allium](../../spec/shard.allium) and described in [shard.md](shard.md); the journal itself belongs to the cell.
-Each pool's route partition has a private `route-seat-hint` journal keyed by `(home database, shard, seat epoch)`.
-`ControlRecords::seat_routes` exposes `Routes::record_seat_hint` for durable intent and `Routes::seat_hints_for_node` for paged discovery.
-An exact retry succeeds and a different intent at the same epoch conflicts.
-The SHARD desk can call `Routes::commit_seat_placement` with its exact planned seat and a deferred commit operation.
-The port waits for `Routes::record_seat_hint` before it invokes the placement commit.
-The desk holds its placement fence across both calls and selects a fresh epoch for a different intent.
-The writer reaches the journal through its `SeatIntents` port, which the node's opener carries (`PoolPorts::seat_intents`, implemented by `PoolSeatIntents`).
-`split_remote` appends the exact intent for the receiver at its first epoch before the `Place` that seats it, and `fail_over_remote` appends the successor's intent at the epoch the fence installs before it takes the database over.
-A merge seats nothing, so it records nothing: the node's roll keeps the database while it has a seat and follows the `Place` that gives the places back.
-A split nudges its target node only through this journal and the route view, never by a direct call.
-`NodeShards::admit_forwarded` answers a request forwarded by hint: it admits only when home's followed placement gives the place to the hinted shard at the hinted seat epoch, seats it on this node and the node runs its writer at that epoch.
-Otherwise it answers `Moved { placement }`, and the edge redirects once.
-The internal seat peer carries placement in its `SeatAnswer::Moved`; an exhausted redirect returns the client `ConflictKind::ShardMoved` (`ERROR_KIND_CONFLICT_SHARD_MOVED = 101`).
-The home placement under the shard seat fence stays authoritative.
-Only placement evidence at a newer epoch authorizes tagged compaction of an old hint.
-The trusted edge can read this register class, and pool nodes can write it in their own pool.
-The private journal has its own keys and retention, so public route positions and snapshots carry no node identities.
-The supervised route reader folds the pool's private pages into the shared node route view used by routing and reconciliation.
-`SeatedFollowers` reads the current level on startup and on a wake, then follows home for the candidate databases with hints naming this node.
-It arms the home head's applied watch before reading placement, so a placement that follows its hint wakes the pass even when the hints are unchanged.
-The reconciler starts and stops from home's placement alone and retries unavailable heads and witness settlement on its existing interval.
 The ingress routes an authorized HTTP/2 RPC to a member of its requested pool.
 The pgwire splice passes TLS to the pool named in SNI.
-After admission, the placed attachment resolves the transaction or receipt's anchor with the database's lineage and passes its bound pool and database to `Ingress::forward_by_hint`.
-The request-aware ingress selects the hint covering the anchor and sends `ForwardSeat` through the authenticated peer front over `Network` using ALPN `rtdb-seat/1`.
-The sender verifies the selected member's certified pool, node and advertised writer key before sending the admitted scope and request.
 Native writes and status carry the authenticated principal's receipt namespace.
-An internal anchored write uses its own peer action and keeps its unnamespaced receipt key.
 The receiver requires a live member of its own pool and calls `NodeShards::admit_forwarded` before reaching its writer.
 The operation checks the running writer's epoch again when entering its queue.
 Under a missing hint, home reads its committed placement and can return `Moved { placement }` before dispatch.
@@ -385,7 +359,7 @@ The final release makes a writer eligible to park immediately.
 When an append leaves a serving writer needing reseal, the operation's release makes its writer tick due immediately even while other operations retain the seat.
 The tick uses the existing lifecycle roll and settles the reseal before an idle park.
 
-## Suspension, row deadlines, pool feed, and shards
+## Suspension, row deadlines and pool feed
 
 ArmedDeadlines and FiredDeadlines decode the pool, table selection, purpose and paging inputs before dispatch.
 The authorized route applies the existing continuation digest to the decoded selection.
@@ -405,7 +379,6 @@ The adapter passes a typed database and half-open selection into this read, pres
 The pool's fired index (`rtdb_cell::fired_dues::FiredDues`, register family `row-due-fired`) projects every database's fired, unclaimed row deadlines pool-wide, under `row/<table digest>/<purpose>/<row key head>.<db>.<event>` and `db/<db>/<event>`.
 During a pool move, fired-deadline discovery hides the fenced source and admitted destination entries while retaining both projections until the destination route is published.
 It is a superset of the heads' pending fired slots, never a subset, ordered around the head CAS that is the only commit: a fire records its entry before the CAS that publishes it, a write that claims, re-arms or moves a fired slot or deletes its row forgets the entry after its append settled (`DueReporter::row_deadlines_ended`), a restore or pool move re-indexes the database's pending fires (`FiredDues::reconcile`), and register disposal forgets a disposed database's entries.
-A shard of a database of shards arms its row deadlines under home's database id, never under its own, whose id carries no marker the pool could tell it by: the due is home's, so the head gate, the fired index and the dedup key `(home, deadline identity)` are home's, and a headless database's due is superseded as it always was. The due carries a typed target (`DueTarget::{Unsharded, Shard(ShardId)}`, absent at N = 1) that is a hint, not an authority: when it fires, home's writer resolves the shard that owns the row's place at its placement head (`ShardReads::deadline_owner`, over `owner_at`), and the cell fires the due against the database that holds that shard's slot (`PoolDueWork::deadline_holder`, `row_deadlines::fire_due`). A due armed by a giver that has since merged, or whose place has since moved by a split or a seat transfer, reaches the row's current owner exactly once (SHARD-v2 R4, R11, R12).
 `NoDeadlineOutlivesItsRow` binds both deadline roots to the append removing a row, including a table drop and the fork-family resolution of an erase by unit.
 The writer folds deadline changes over preceding changes within a keeper append, reserves both roots against the append's exact authenticated commitments, and arms the surviving timers before sending.
 A write can cancel an arming made earlier in the same append, and the pool clears ended invitations and fired entries once the append settles.
@@ -420,7 +393,7 @@ Rewind carries those entries forward with the root and excludes the named arming
 A duty lives at the survivor's custody place in a database member that remains admitted when the source member closes.
 The caller supplies the custody member, the opaque place and a fresh opaque UUID that contains no source data.
 The two ids are the raw UUID prefixed by `0x00` for the wake and `0x01` for the payload.
-`rtdb_typed::duty` declares the placed table and constructs a guarded enrollment with two ordinary puts and one `RowDeadlineEdit` with purpose `duty`, all in one selected arm.
+`rtdb_typed::duty` declares a table keyed by logical place and constructs a guarded enrollment with two ordinary puts and one `RowDeadlineEdit` with purpose `duty`, all in one selected arm.
 `rtdb_adapter_api::typed::duty` encodes that enrollment for `Data.Submit` and decodes the wake address from `RowDueEvent`.
 The payload is an opaque `Binary` column named `payload` and carries a nonempty set of the applicable source erasure units.
 The wake has no body, erasure units or row expiry, and the slot belongs only to it.
@@ -485,7 +458,6 @@ An uncovered part of the selection or a relevant range with no timestamp leaves 
 A pending successor has no timestamp until the reader drains its intersecting predecessors and reads the successor.
 A page split at the protocol byte limit carries the old position until all changes for the new position are delivered.
 An idle subscription can publish a new watermark without any head change.
-Under SHARD-v1, `rtdb-cell` manages intra-database shard placement registers, sharded due/timer queues, and pool moves within one storage domain.
 
 ### Reaction slot transitions (R73)
 
@@ -542,7 +514,6 @@ Registration checks the exact range and selector, and registration and lane edit
 An R60 restore reopens the partition and its constituent cursors from the checkpoint at the cap in the same reservation as the rewound slots.
 The marker gives the reopened guards fresh revisions.
 A fork preserves the selected lane topology, sets each cursor to the child's birth cut, and scopes inherited wake generations to the child.
-Placed histories require certified historical custody before admitting keyed interests and lane edits.
 Both forms of reaction due use the `reaction` purpose.
 The keyed due's row address contains the `0xfffe` prefix, the reaction id, the four-byte big-endian lane start and the member place.
 The unkeyed due retains the `0xffff` prefix followed by the reaction id and member place.
@@ -585,33 +556,9 @@ A retained terminal head keeps the inactive slot-root reference for forks.
 A fork projects the capped registry and its outstanding wakes, restricting inherited wakes to selected places for a filtered birth.
 Each inherited wake has a child-specific generation, and the Cold birth CAS installs its slots before the pool reconciles their invitations.
 
-### Reaction custody at N > 1 (SHARD-v2 R73)
-
-Reaction custody is cell-scoped (R57 §1).
-Each owner holds its own custody slot of a logical cursor for the cells of the member place it owns, a split place included, under the same custody address.
-Every custody owner holds the enrollments and their stock in its own custody root.
-An owner's append projects each frame into its reactions at the frame's record offset, against the enrollments its custody root holds there.
-The projection reads the owner's own decision, or its own share of a cross-shard `Xact`, and never another owner's effects.
-An enrollment observes only changes ordered after its enrollment version.
-The owner's own decision guards a cursor advance, and a stale guard refuses the append before any of it commits.
-A participant's copy must land (SHARD-v2 §4 X4), so it covers its own custody slots through the cursor without judging the guard.
-A covered slot ends its armed wake or its firing, and re-arms at once where it observed a change above the cursor.
-A reaction edit is an ordering barrier in the shard writer and runs as one `Xact` over every custody owner, so a logical cursor that spans owners advances all of its custody slots at one version, or none.
-The in-memory owner append stages every frame's reactions on a copy and refuses a stale cursor before it commits a frame.
-A handoff joins the giver's enrollments into the receiver's custody root before it carries slots.
-A custody slot moves only with the giver's last cell of its member place; a giver that keeps a cell keeps its slot.
-The receiver reconciles a handed slot with its own slot of the same cursor, keeping a pending firing where one side has one, else the giver's generation, and the greatest observed position of both.
-A synthetic reaction address resolves by its member place's custody, in the seat's resolver and in the hot-home replay alike.
-A member place one shard owns whole resolves to that shard under the custody verdict of its anchor cell.
-A member place several shards own names each of those owners as a custodian, each judged adopted on a cell it owns of the place (`DeadlineHolders::Custodians`, `SlotHolders::Custodians` in the cell).
-Every custody slot of the place lies at one of its current owners, because a slot moves only with its giver's last cell, and one firing's event lies in at most one of them.
-The pool verifies a fired entry at the custodian whose slot holds its event fired and pending, lists it from that custodian alone, and forgets it only where no custodian holds the event.
-A due fires at the custodian whose slot holds its event armed or fired; where none does, its firing ended and the fire is a quiet end.
-The pool's due markers and fired-index keys name the event, so two custodians' dues at one address never collide.
 An enrolled member selector uses explicit places or a place family.
 An optional half-open hash range uses the typed storage key's existing, lineage-keyed placement coordinate.
 The matcher sweeps sorted changed hashes and enrolled range starts, visiting each candidate interest once per affected place and emitting at most one observation.
-The place-addressed port requires one owner of a matched place until the SHARD caller supplies cell-scoped custody.
 
 ## Due queue
 
@@ -724,8 +671,10 @@ Directory recovery projects readable folds and does not require the availability
 
 ## Database runtime services
 
-The hosted database runtime supplies its additional ALPN handlers to the common authenticated Cell listener.
-The listener retains the certificate expiry and same-cell checks, and each extension handler admits its own requests.
-The extension also supplies the topology command projection, operator dispatch, placed due handler and register declarations.
-The deployment renderer takes the additional list grants and register grant classes from that installation.
 The ordinary hosted build keeps the common peer services and due operations, including the fork-family hold-fence firing.
+
+The writer peer advertises the idle-owner Mark service on the existing `rtdb-shard/1` ALPN.
+The Cell listener authenticates the peer and verifies its cell and pool before admitting Mark against the named Home database.
+The service is available without a follower attachment.
+Its request reserves a Beacon through the seated writer only when an idle page needs a witnessed time bound.
+Opening a retired owner or issuing a retired request returns a typed refusal.

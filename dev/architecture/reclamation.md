@@ -46,15 +46,13 @@ Only settled segment identities enter the writer's forget callback.
 Collection advances through contiguous settled segment extents and stops at the first gap, pending or withdrawn extent, or outstanding lease.
 An overlapping settled extent cannot establish collection of a withdrawn extent's copy.
 An admitted genesis identifies the first local log position even when a fork's parent publication and the child's birth cut differ.
-The bound also requires complete-table pruning, retired-object settlement and evidence from every required shard storage incarnation.
-At N > 1 home supplies that evidence from the shards' own Logkeeper databases (SHARD-v2 R1, A21).
-Each placed shard reports the position on home's line below which it has collected, at its placement epoch.
-A shard's own database certifies its collected position on its head, and the shard's newest root maps that position onto home's line: the root's frontier once the log is collected past the root's checkpoint, else the version of the `Stream` that named the database, else the first uncollected frame of an unrooted log.
+The bound also requires complete-table pruning, retired-object settlement and durable disposal evidence through the floor.
+
 A failover or re-seating takes the same database over, so one head covers every writer seat.
-A merge retires the database in the placement map, and the shard reports only once every retired database is erased.
-A shard that shows nothing, or cannot be read, is left out, and the receipt stays pending.
-A shard whose stream lives in home's own log has no storage of its own and covers the whole raise.
-A database of one shard passes no evidence.
+
+
+
+
 A clean pass records a candidate on the head and a later pass certifies it after its witnessed lease deadline.
 A loss release records final retirement before collection can proceed.
 The first release requires the named successor's own registered root or a checked drop of that successor.
@@ -67,7 +65,7 @@ A group is a table and a place selector (`rtdb_value::place::Selector`): explici
 A row counts in the group of its table whose selector admits the place its storage key names; groups of one table are disjoint, and there are no raw key-prefix groups.
 The register digest binds the canonical typed form under the domain `rtdb/census-register/v2`.
 For every exact census quantity `S`, RTDB maintains its first moment `M = sum(delta_S * commit_ts) mod 2^128` using keeper-witnessed `commit_ts` (never bitemporal system time), continuous across erase, restore, mask, park, move, and suspend, with `as_of` fencing later commits.
-Under SHARD-v1, each shard tracks its owned places, splits keep historical moments on the giver while starting the receiver at zero, and merges sum both quantities and moments modulo `2^128`.
+
 
 ## Wrapping generation floors
 
@@ -83,7 +81,7 @@ A reissue with a fresh retry key gets its own applied cut, while a retry under t
 An exact generation purge orders the successor of that generation in the same decision, even if it finds no matching row.
 The committed family erase ledger names the largest purged generation by protection digest.
 An existing descendant or loss successor uses that ledger at its ordered predecessor, so it cannot admit a lower generation merely because its own root predates the purge.
-The transaction's floor metadata is staged with its other effects and a global floor change gates shard grants.
+The transaction stages its floor metadata with its other effects.
 A legal-hold put or capture keeps its original image.
 Its hold unit and exact generation attachments select the applicable purges, and its image generations do not enter new-wrapping admission.
 
@@ -99,7 +97,7 @@ The commit must match the scope home installed, including its plan and inherited
 Each committed grant waits for exact version and kept-total evidence from every participant, including empty reports.
 Every R28 confirmation names the reporting participant's database at the granted cut.
 Home seals those confirmations with the entry for the receipt, so the scoped erase owes no follow-up carry confirmations.
-Home assembles that evidence at the granted time and includes every shard database at that cut in the entry.
+
 It writes the entry, arms its purge and publishes the entry's keys before raising the mark.
 An uncertain grant or an incomplete commit stops the mark, so a later successful transaction's acknowledgement waits even if its own evidence is ready.
 A definite refusal or void passes without an entry.
@@ -107,8 +105,8 @@ The shared frozen flush image turns each closed-unit match in its live rows into
 During one erase attempt, retained roots that read the same physical segment with the same overlay share its exact data-page lookup.
 Inherited roots share each rewritten page leaf, and each metadata view receives the evidence its own sections and derived objects require.
 A section retraction can name an erased version held in an earlier segment, so the data filter never stands in for signed section inspection.
-If a shard named by the erase leaves placement, the purge needs both coverage of its adopted objects and its final log disposal receipt.
-The erase pass settles over the family's complete owner inventory (`ShardPlacement::owner_databases`), joined from the newest durable root of the issuer and of every member: each retired owner database not yet collected needs its final log disposal receipt too (SHARD-v2 R53), with no member woken and no resolution record read.
+
+The erase pass reads the newest durable root of the issuer and every family member.
 Before its first rewrite each pass records its family window in its rewrite claim: the member and owner databases whose live files may hold one of the erase's units (Bloom filter, then exact unit set), those it found clear, and those with no live root, whose settled disposal it records once judged past its key leases.
 The hosted purge receipt (`rtdb_erasure::receipt::settle`, read by the database adapter) settles from those durable records alone: every holding or clear database named by a completed claim attributed to the erase, at its position or at a later one whose erase closes every unit it closes, or disposed; every retired one disposed; and every punctured keyring of those positions shredded in both regions. One rewrite discharges several erases and counts once in each receipt.
 The signed `PurgeReceipt.durable_settlement` binds the issuer's erase position for each settled database and the evidence that discharged it.
@@ -122,7 +120,7 @@ When a rewrite claim finds no matching content and no lost pages, the pass recor
 The pass publishes the counts for a landed swap before auditing or checking recovery-region settlement.
 Coverage and regional settlement still require their own evidence.
 The erase pass records the retired log's terminal position once keeper time establishes that the receipt's key lease deadline has elapsed.
-No member is woken and no member resolves an erase for the receipt: the family wake due and the peer `ResolveFamily` request are deleted (SHARD-v2 R53).
+The receipt uses durable coverage and does not wake members to apply a local resolution.
 A member resolves locally only when it writes or flushes (ordered apply at N = 1, a scoped derived erase once switched).
 The erasure register records the receiving log version that reflects each advancing ancestor ledger prefix.
 An erase outside the shared fork prefix uses that first reflection for local ordering.
@@ -145,7 +143,7 @@ A checked empty terminal head or unborn fence supplies the empty case.
 A declared loss can release its objects without certifying an unrecorded volatile log tail.
 The collector persists the prepared receipt before removing the tombstone so a crash after removal can resume publication.
 It creates the permanent disposal receipt only after the tombstone, root objects, root register and final retirement are gone.
-Both disposal progress and retired shard storage require this receipt and a keeper witness past its lease deadline.
+Disposal progress requires this receipt and a keeper witness past its lease deadline.
 
 A typed erase with a source-place hold derives each held copy's placement from the erased version in the selected history, including when reapplying an erase to a restored cut.
 An embedded erase with a hold seeks the selected units across the retained cuts of its fork family while it owns the family erase lock.
