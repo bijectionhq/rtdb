@@ -285,7 +285,7 @@ impl ChangeFeedPort for FeedPort {
             Arc::clone(&opened.monotonic), Arc::clone(&opened.wall), principal, opened.cancellation.clone(), authority.writer_epoch,
         ).bind(opened.database.clone(), Right::Read).map_err(|error| refusal_of(&error))?;
         if let Some(capability) = call.principal.capability() {
-            let unauthorized = || Reason::Unauthorized(proto::Empty {});
+            let unauthorized = || Reason::Unauthorized(Default::default());
             let (pool, birth_key) = call.attachment().capability_scope().ok_or_else(unauthorized)?;
             if capability.pool().as_str() != pool {
                 return Err(unauthorized());
