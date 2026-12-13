@@ -126,7 +126,7 @@ impl JobDispatcher {
             Vec::new()
         });
         replan |= !requests.is_empty();
-        let decisions = self.publish_requests(db_writer, requests, cancellation).await?;
+        let (decisions, _) = self.publish_requests(db_writer, requests, cancellation).await?;
         // A writer with an unflushed tail can defer publishing the root of an applied compaction.
         if let Some(after) = Self::current_root(db_writer, &root).await?
             && (after.through != root.through || after.digest != root.digest || !decisions.contains(&Decision::Applied))
@@ -150,13 +150,15 @@ impl JobDispatcher {
     pub async fn prune_history(&self, db_id: Uuid, writer: &dyn JobWriter, cancellation: &CancellationToken) -> Result<()> {
         let Some(root) = writer.job_root().await? else { return Ok(()) };
         let requests = self.jobs.pruning_requests(db_id, root).await?;
-        self.publish_requests(writer, requests, cancellation).await.map(drop)
+        let (_, refused) = self.publish_requests(writer, requests, cancellation).await?;
+        refused.map_or(Ok(()), Err)
     }
 
     async fn publish_requests(
         &self, db_writer: &dyn JobWriter, requests: Vec<JobRequest>, cancellation: &CancellationToken,
-    ) -> Result<Vec<Decision>> {
+    ) -> Result<(Vec<Decision>, Option<rtdb_value::error::Anomaly>)> {
         let mut decisions = Vec::new();
+        let mut refused = None;
         for request in requests {
             if cancellation.is_cancelled() { break; }
             match self.dispatch_with_cancellation(&request, cancellation).await {
@@ -169,10 +171,17 @@ impl JobDispatcher {
                     decided => decisions.push(decided?),
                 },
                 Ok(Some(JobReply::NotOffered) | None) => {}
-                Err(error) => tracing::warn!(job = ?request.job, code = %error.code.name, "A job failed; the next pass plans it again"),
+                Err(error) => {
+                    if let Some(input) = crate::job::RedactionInput::refused(&error) {
+                        self.jobs.park_redaction(Uuid::from_bytes(request.database_id), request.root, input, &error);
+                        refused.get_or_insert(error);
+                    } else {
+                        tracing::warn!(job = ?request.job, code = %error.code.name, "A job failed; the next pass plans it again");
+                    }
+                }
             }
         }
-        Ok(decisions)
+        Ok((decisions, refused))
     }
 
 }

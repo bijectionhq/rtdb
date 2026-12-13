@@ -15,6 +15,9 @@ The redaction retains the assertion's position or origin and its valid-time slic
 Earlier compactions that wrote closed-unit puts as deletes already discarded the distinction between an erased assertion and an ordinary delete.
 The physical erasure planner evaluates deadlines and throttle standing from the keeper-witnessed lower bound for the catalog's owning database.
 The maintenance worker reads wall time only for the separate projection of live index preparation leases.
+A legacy closed assertion without a position or authenticated origin refuses the rewrite as `UnidentifiedRedaction` before publication.
+The maintenance planner parks those exact input bytes for that database and catalog owner and continues independent jobs.
+The retained file stays masked, and the keeper-witnessed deadline report treats a due parked rewrite as blocked until the input can be retired.
 Horizon rewrites drop versions fully superseded strictly before the safe time horizon, which stays at or below live pins and the history floor.
 An exact cut at the horizon can still see a version superseded later at the same time.
 The rewrite keeps erase markers until all older inputs have been rewritten.

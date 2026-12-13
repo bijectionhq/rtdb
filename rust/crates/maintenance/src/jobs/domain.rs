@@ -9,7 +9,7 @@
 //! Each job's output is a publication of its own, sealed under a new keyring of the root's fork family; the worker
 //! records the output's object names in that keyring before it hands the `Publish` to the writer.
 
-use std::sync::{Arc, Mutex};
+use std::{collections::BTreeSet, sync::{Arc, Mutex}};
 
 use futures::TryStreamExt;
 use rtdb_effects::Monotonic;
@@ -21,6 +21,7 @@ use rtdb_fold_persisted::ledger::erase_ledger;
 use rtdb_fold_persisted::live::LiveIndex;
 use rtdb_fold_persisted::{PartitionValue, head::HeadState};
 use rtdb_format::trie::TrieConfig;
+use rtdb_format::log_record::shard::ShardId;
 use rtdb_fold_persisted::catalog::{PublishRecord, proto::publication};
 use rtdb_fold_persisted::index::{Repair, derive_section_runs, unsectioned};
 use rtdb_index::section::{Section, SectionKey};
@@ -40,6 +41,7 @@ use super::{JobBuilder, JobKind, JobRequest, JobRoot, offered_compaction};
 mod index_planning;
 use index_planning::StageExpiryClock;
 use crate::unit_purge::{UnitHits, UnitPurge};
+use crate::job::RedactionInput;
 use crate::{CompactionExecutor, MergeConfig, SegmentCompactor, SnapshotSource, available_jobs_purging, build_derived_job,
     plan_derived_jobs, uncovered_records};
 
@@ -124,6 +126,8 @@ pub struct DomainJobs {
     monotonic: Arc<dyn Monotonic>,
     stage_clock: StageExpiryClock,
     removal: Removal,
+    /// Definite refusals of immutable inputs, scoped to the catalog owner that read them.
+    parked_redactions: Mutex<BTreeSet<(Uuid, ShardId, RedactionInput)>>,
 }
 
 /// The time the physical removal is judged on (SHARD-v2 §5.1 K11, X20): the keepers' witness through the effects port, the same
@@ -141,8 +145,9 @@ pub trait ErasureTime: Send + Sync {
 /// is early and never late.
 fn judge_standing(
     behind: &ErasureBehind, hits: &UnitHits, witnessed: Option<rtdb_value::timestamp::Timestamp>, policy: &ErasurePolicy,
+    blocked: bool,
 ) -> Option<ErasureStep> {
-    witnessed.map(|now| behind.evaluate(hits.finish_within(now, policy)))
+    witnessed.map(|now| behind.evaluate(!blocked && hits.finish_within(now, policy)))
 }
 
 /// The physical removal of closed units (SHARD-v2 §5.1 K11) as one domain's jobs plan it.
@@ -276,33 +281,14 @@ impl DomainJobs {
         self.plan_compactions(db_id, root, |job| job.certifies_pruning, false).await
     }
 
-    /// The files of `catalog` that hold a unit `erased` closed, and whether the database's removal is reprioritized so that only
-    /// those files' jobs are offered. With `evaluate`, this planning is one evaluation of the removal against its deadlines:
-    /// the first one past a deadline alerts `erasure-behind` and reprioritizes, the next one that is still past throttles the
-    /// database's writes, and one inside every deadline ends either.
-    ///
-    /// The standing is that of the database whose files `catalog` lists ([`standing_database`]): `db_id` for home's root, and
-    /// for a shard's own root the shard database its stream lives in (SHARD-v2 §5.1 K11), so only the shard that is behind its
-    /// deadlines has its writes refused, and no sibling shard is reached.
-    async fn removal_standing(
-        &self, db_id: Uuid, root: JobRoot, catalog: &BoundedCatalog, erased: &LineageErasures, evaluate: bool,
-    ) -> Result<(UnitHits, bool)> {
-        let Some((registry, time)) = &self.removal.standing else { return Ok((UnitHits::none(), false)) };
-        let database = standing_database(db_id, root, catalog, self.head_codec)?;
-        let behind = registry.of(database);
-        let witnessed = time.witnessed_lower(database).await;
-        let hits = self.removal.purge.scan(catalog, erased, &self.store, &self.memory, witnessed).await?;
-        if evaluate && let Some(step) = judge_standing(&behind, &hits, witnessed, self.removal.purge.policy()) {
-            match step {
-                ErasureStep::Alerted => tracing::error!(metric = "rtdb_erasure_behind_total", database = %database, files = hits.len(),
-                    "erasure-behind: the physical removal is projected past a deadline; its rewrites now run first, earliest deadline first"),
-                ErasureStep::Throttled => tracing::error!(metric = "rtdb_erasure_throttle_total", database = %database, files = hits.len(),
-                    "erasure-behind: reprioritizing did not bring the removal inside its deadlines; the database's writes are refused"),
-                ErasureStep::Recovered => tracing::info!(database = %database, "The physical removal is inside its deadlines again"),
-                ErasureStep::Held(_) => {}
-            }
+    /// Holds a definite refusal locally so the next planning pass can skip those exact input bytes.
+    pub(super) fn park_redaction(&self, db_id: Uuid, root: JobRoot, input: RedactionInput, error: &Anomaly) {
+        let inserted = self.parked_redactions.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert((db_id, root.owner(), input));
+        if inserted {
+            tracing::error!(database = %db_id, shard = root.owner().0, input = ?input.name(), code = %error.code.name,
+                "Compaction parked a redaction with no authenticated event identity");
         }
-        Ok((hits, behind.reprioritized()))
     }
 
     async fn plan_compactions(
@@ -314,8 +300,47 @@ impl DomainJobs {
         let erased = Arc::new(erase_ledger::chain_erasures(
             self.store.as_ref(), self.domain.as_str(), &chain, &ledger, self.erase_ledger_bytes,
         ).await?);
-        let (hits, exclusive) = self.removal_standing(db_id, root, &catalog, &erased, evaluate).await?;
-        Ok(available_jobs_purging(&catalog, self.head_codec, Some(erased), root.compaction_horizon(), &hits, exclusive).await?.iter().filter(|job| includes(job))
+        let (hits, standing) = match &self.removal.standing {
+            Some((registry, time)) => {
+                let database = standing_database(db_id, root, &catalog, self.head_codec)?;
+                let witnessed = time.witnessed_lower(database).await;
+                let hits = self.removal.purge.scan(&catalog, &erased, &self.store, &self.memory, witnessed).await?;
+                (hits, Some((database, registry.of(database), witnessed)))
+            }
+            None => (UnitHits::none(), None),
+        };
+        let planned = available_jobs_purging(&catalog, self.head_codec, Some(erased), root.compaction_horizon(), &hits, false).await?;
+        let mut runnable = Vec::new();
+        let mut blocked_due = 0;
+        {
+            let parked = self.parked_redactions.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            for job in &planned {
+                if let Some(input) = job.inputs().iter().map(crate::CompactionInput::redaction_input)
+                    .find(|input| parked.contains(&(db_id, root.owner(), *input)))
+                {
+                    if !evaluate && includes(job) { return Err(input.refusal()); }
+                    blocked_due += usize::from(job.purge_deadline().is_some() || hits.get(&input.name()).is_some());
+                } else if includes(job) {
+                    runnable.push(job);
+                }
+            }
+        }
+        if let Some((database, behind, witnessed)) = standing {
+            if evaluate && let Some(step) = judge_standing(&behind, &hits, witnessed, self.removal.purge.policy(), blocked_due != 0) {
+                match step {
+                    ErasureStep::Alerted => tracing::error!(metric = "rtdb_erasure_behind_total", database = %database, files = hits.len(), blocked_rewrites = blocked_due,
+                        "erasure-behind: the physical removal is projected past a deadline; its rewrites now run first, earliest deadline first"),
+                    ErasureStep::Throttled => tracing::error!(metric = "rtdb_erasure_throttle_total", database = %database, files = hits.len(), blocked_rewrites = blocked_due,
+                        "erasure-behind: reprioritizing did not bring the removal inside its deadlines; the database's writes are refused"),
+                    ErasureStep::Recovered => tracing::info!(database = %database, "The physical removal is inside its deadlines again"),
+                    ErasureStep::Held(_) => {}
+                }
+            }
+            if behind.reprioritized() && runnable.iter().any(|job| job.purge_deadline().is_some()) {
+                runnable.retain(|job| job.purge_deadline().is_some());
+            }
+        }
+        Ok(runnable.into_iter()
             .map(|job| JobRequest::compaction(*db_id.as_bytes(), root, ledger.clone(), job)).collect())
     }
 
@@ -362,6 +387,12 @@ impl DomainJobs {
         ).await?);
         let hits = self.removal.purge.scan(&catalog, &erased, &self.store, &self.memory, None).await?;
         let Some(job) = offered_compaction(&catalog, self.head_codec, Some(erased), table, output, root.compaction_horizon(), &hits).await? else { return Ok(None); };
+        if let Some(input) = job.inputs().iter().map(crate::CompactionInput::redaction_input)
+            .find(|input| self.parked_redactions.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+                .contains(&(db_id, root.owner(), *input)))
+        {
+            return Err(input.refusal());
+        }
         let Some(value) = self.root_partition(db_id, root, Some(std::slice::from_ref(table))).await? else { return Ok(None); };
         let head = self.root_head(db_id, &catalog).await?.make_resident(std::slice::from_ref(table)).await?;
         let storage = self.section_storage();
@@ -369,7 +400,11 @@ impl DomainJobs {
         let compactor = SegmentCompactor::new(Arc::clone(store), Arc::new(AtRoot(value)),
             Arc::clone(&self.memory), MergeConfig::default())?
             .with_projections(projections, storage);
-        compactor.execute(&job, cancellation).await.map(Some)
+        let result = compactor.execute(&job, cancellation).await;
+        if let Err(error) = &result && let Some(input) = RedactionInput::refused(error) {
+            self.park_redaction(db_id, root, input, error);
+        }
+        result.map(Some)
     }
 
     /// A new publication for one output of a job of `db_id` planned at `root`, in the fork family `lineage`.
@@ -590,6 +625,18 @@ mod tests {
         UnitHits::of([(1, Hit { rewrite_deadline: Timestamp(5 * DAY), erase_by: Timestamp(10 * DAY), bytes: 1_000_000 * 86_400 * 5 })])
     }
 
+    #[test]
+    fn a_parked_erasure_rewrite_stays_in_the_deadline_report() {
+        let behind = ErasureBehind::default();
+        let hits = owed();
+        let policy = policy();
+        let witnessed = Some(Timestamp(0));
+        assert!(hits.finish_within(Timestamp(0), &policy));
+        assert_eq!(judge_standing(&behind, &hits, witnessed, &policy, true), Some(ErasureStep::Alerted));
+        assert_eq!(judge_standing(&behind, &hits, witnessed, &policy, true), Some(ErasureStep::Throttled));
+        assert_eq!(judge_standing(&behind, &hits, witnessed, &policy, false), Some(ErasureStep::Recovered));
+    }
+
     /// SHARD-v2 §5.1 K11, X20: the same owed rewrite is on track or behind according to the keeper-witnessed time the port gives,
     /// and with none witnessed nothing is judged and the standing holds. The throttle follows the witnessed time, never a clock.
     #[tokio::test]
@@ -599,21 +646,21 @@ mod tests {
 
         let early = Witness(Some(Timestamp(0)), Default::default());
         let witnessed = early.witnessed_lower(db).await;
-        assert_eq!(judge_standing(&behind, &hits, witnessed, &policy), Some(ErasureStep::Held(ErasureStage::OnTrack)), "five days of work by day ten, from day zero");
+        assert_eq!(judge_standing(&behind, &hits, witnessed, &policy, false), Some(ErasureStep::Held(ErasureStage::OnTrack)), "five days of work by day ten, from day zero");
 
         let late = Witness(Some(Timestamp(7 * DAY)), Default::default());
         let witnessed = late.witnessed_lower(db).await;
-        assert_eq!(judge_standing(&behind, &hits, witnessed, &policy), Some(ErasureStep::Alerted), "from day seven the same work finishes on day twelve");
-        assert_eq!(judge_standing(&behind, &hits, witnessed, &policy), Some(ErasureStep::Throttled), "a second evaluation still behind throttles");
+        assert_eq!(judge_standing(&behind, &hits, witnessed, &policy, false), Some(ErasureStep::Alerted), "from day seven the same work finishes on day twelve");
+        assert_eq!(judge_standing(&behind, &hits, witnessed, &policy, false), Some(ErasureStep::Throttled), "a second evaluation still behind throttles");
 
         let unwitnessed = Witness(None, Default::default());
         let witnessed = unwitnessed.witnessed_lower(db).await;
-        assert_eq!(judge_standing(&behind, &hits, witnessed, &policy), None, "with no witness nothing is judged");
+        assert_eq!(judge_standing(&behind, &hits, witnessed, &policy, false), None, "with no witness nothing is judged");
         assert_eq!(behind.stage(), ErasureStage::Throttled, "and the standing holds as it was");
         assert_eq!(unwitnessed.1.load(std::sync::atomic::Ordering::SeqCst), 1, "the port was asked once, for this database");
 
         let back = Witness(Some(Timestamp(0)), Default::default());
         let witnessed = back.witnessed_lower(db).await;
-        assert_eq!(judge_standing(&behind, &hits, witnessed, &policy), Some(ErasureStep::Recovered), "witnessed time inside the deadlines ends the throttle");
+        assert_eq!(judge_standing(&behind, &hits, witnessed, &policy, false), Some(ErasureStep::Recovered), "witnessed time inside the deadlines ends the throttle");
     }
 }

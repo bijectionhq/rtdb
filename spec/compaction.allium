@@ -4,6 +4,9 @@
 -- A remote worker must be live in the writer's pool and verified over mutual TLS after resolving its advertised address.
 -- Unavailable workers are skipped, other errors are returned, and a domain with no workers builds locally.
 -- Compaction subsystem: job selection over Rust available_jobs and answer-preserving bitemporal merge.
+-- A closed assertion in a legacy input with neither position nor authenticated origin refuses with Incorrect(UnidentifiedRedaction) before publication.
+-- The input stays live under the read mask, and the planner parks jobs for those same input bytes in that catalog while it continues independent jobs.
+-- A parked rewrite still counts as outstanding physical removal at the keeper-witnessed deadline evaluation.
 
 use "./history.allium" as history
 use "./catalog.allium" as catalog
@@ -70,6 +73,7 @@ rule ExecuteAndPublishCompaction {
     -- Merge outputs preserve answers at every admitted basis (CompactionPreservesAnswers).
     -- Reads and merge use the same event mask, including its precedence for an erase that names an exact event coordinate.
     -- A put masked directly by a closed attachment becomes a payload-free redaction over its original valid-time slice and retains its event identity.
+    -- A job that cannot retain this identity supplies no publication and cannot witness physical retirement.
     -- Merge keeps erase markers until all older inputs are rewritten.
     -- Historical outputs record run-end encoded IIDs and recency bounds while current outputs stay plain.
     when: CompactionCompleted(compactor, job, answers_preserved)

@@ -6382,3 +6382,8 @@ Implementation only under owner items 31 and 33. The following commands and reca
   This replaces the retired certified follower redemption regression and checks that the same writer-issued held Count redeems at the writer and fails with the typed refusal at the follower.
 - Run the `held-across-owners` mutation controls during qualification.
   The full shell self-test and `dev/lint-vocabulary.sh` remain owed under the implementation-only rule.
+### Live D21B legacy redaction refusal
+
+- Written and unrun: `cargo test --locked -p rtdb-maintenance a_closed_legacy_assertion_refuses_its_input_before_publication` covers the real pre-R70 input and the carried typed refusal.
+- Written and unrun: `cargo test --locked -p rtdb-maintenance a_parked_erasure_rewrite_stays_in_the_deadline_report` and `cargo test --locked -p rtdb-wire every_decision_leaf_round_trips_on_its_own_error_kind`.
+- Qualify local and remote maintenance dispatch with a parked input and a separate runnable job in the same pass.

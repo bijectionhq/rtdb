@@ -156,6 +156,8 @@ pub enum IncorrectKind {
     /// Cell member networking refuses IPv4 and IPv4-mapped IPv6.
     MemberIpv4,
     KeyColumnChanged,
+    /// A closed assertion in a legacy compaction input has neither position nor origin.
+    UnidentifiedRedaction,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -671,6 +673,7 @@ impl Kind {
             Self::Conflict(ConflictKind::AssertFailed) => "rtdb.error/conflict-assert-failed",
             Self::Conflict(ConflictKind::PreparedQueryOutOfDate) => "rtdb.error/conflict-prepared-query-out-of-date",
             Self::Incorrect(IncorrectKind::KeyColumnChanged) => "rtdb.reaction/key-column-changed",
+            Self::Incorrect(IncorrectKind::UnidentifiedRedaction) => "rtdb.maintenance/unidentified-redaction",
             Self::Incorrect(IncorrectKind::MemberIpv4) => "rtdb.net/member-ipv4",
             Self::Conflict(ConflictKind::RankedContinuationStale) => "rtdb.error/conflict-ranked-continuation-stale",
             Self::Conflict(ConflictKind::FusionImageConflict) => "rtdb.error/conflict-fusion-image",

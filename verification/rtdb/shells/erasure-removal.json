@@ -78,7 +78,7 @@
         "rust/crates/maintenance/src/merge.rs"
       ],
       "require": {
-        "the closed-unit predicate runs in every merge under a mask that closes a unit (X20)": "if let Some\\(mask\\) = &job\\.mask \\{\\s*let mut retained = 0;\\s*for row in 0\\.\\.events\\.len\\(\\) \\{\\s*let event = &mut events\\[row\\];\\s*let Some\\(op\\) = rtdb_fold_persisted::snapshot::masked_event_op\\(mask, &job\\.table, event\\.header\\(\\), \\|\\| \\{\\s*rtdb_fold_persisted::catalog::erasure_units_of\\(&job\\.table, event, &self\\.memory\\)\\s*\\}\\)\\? else \\{ continue \\};\\s*event\\.op = op;\\s*events\\.swap\\(row, retained\\);\\s*retained \\+= 1;\\s*\\}\\s*events\\.truncate\\(retained\\);"
+        "the closed-unit predicate runs in every merge under a mask that closes a unit (X20)": "if let Some\\(mask\\) = &job\\.mask \\{\\s*let mut retained = 0;\\s*for row in 0\\.\\.events\\.len\\(\\) \\{\\s*let event = &mut events\\[row\\];\\s*let Some\\(op\\) = rtdb_fold_persisted::snapshot::masked_event_op\\(mask, &job\\.table, event\\.header\\(\\), \\|\\| \\{\\s*rtdb_fold_persisted::catalog::erasure_units_of\\(&job\\.table, event, &self\\.memory\\)\\s*\\}\\)\\? else \\{ continue \\};\\s*if op == EventOp::Redacted && event\\.header\\(\\)\\.position\\.is_none\\(\\) && event\\.origin\\(\\)\\.is_none\\(\\) \\{\\s*return Err\\(input\\.redaction_input\\.refusal\\(\\)\\);\\s*\\}\\s*event\\.op = op;\\s*events\\.swap\\(row, retained\\);\\s*retained \\+= 1;\\s*\\}\\s*events\\.truncate\\(retained\\);"
       }
     },
     {
@@ -183,9 +183,9 @@
         "rust/crates/maintenance/src/jobs/domain.rs"
       ],
       "require": {
-        "each database is evaluated against its own standing (K11)": "let\\ database\\ =\\ standing_database\\(db_id,\\ root,\\ catalog,\\ self\\.head_codec\\)\\?;\\s*let\\ behind\\ =\\ registry\\.of\\(database\\);",
-        "the throttle is judged by the earliest-deadline-first projection of the rewrites owed (K11)": "witnessed\\.map\\(\\|now\\|\\ behind\\.evaluate\\(hits\\.finish_within\\(now,\\ policy\\)\\)\\)",
-        "only a reprioritized removal withholds the database's other jobs (K11)": "Ok\\(\\(hits,\\ behind\\.reprioritized\\(\\)\\)\\)",
+        "each database is evaluated against its own standing (K11)": "let database = standing_database\\(db_id, root, &catalog, self\\.head_codec\\)\\?;\\s*let witnessed = time\\.witnessed_lower\\(database\\)\\.await;[\\s\\S]*?\\(hits, Some\\(\\(database, registry\\.of\\(database\\), witnessed\\)\\)\\)",
+        "the throttle is judged by the earliest-deadline-first projection of the rewrites owed (K11)": "witnessed\\.map\\(\\|now\\| behind\\.evaluate\\(!blocked && hits\\.finish_within\\(now, policy\\)\\)\\)",
+        "only a reprioritized removal withholds the database's other jobs (K11)": "if behind\\.reprioritized\\(\\) && runnable\\.iter\\(\\)\\.any\\(\\|job\\| job\\.purge_deadline\\(\\)\\.is_some\\(\\)\\) \\{\\s*runnable\\.retain\\(\\|job\\| job\\.purge_deadline\\(\\)\\.is_some\\(\\)\\);",
         "a planning round evaluates the removal once, and a pruning round never does (K11)": "self\\.plan_compactions\\(db_id,\\ root,\\ \\|job\\|\\ job\\.certifies_pruning,\\ false\\)\\.await"
       }
     },
@@ -236,7 +236,7 @@
         "rust/crates/maintenance/src/jobs/domain.rs"
       ],
       "require": {
-        "with no keeper witness every closed unit is due, and the window is judged on the same witness (K11, X20)": "\\.scan\\(catalog,\\ erased,\\ \\&self\\.store,\\ \\&self\\.memory,\\ witnessed\\)\\.await\\?;"
+        "with no keeper witness every closed unit is due, and the window is judged on the same witness (K11, X20)": "\\.scan\\(&catalog, &erased, &self\\.store, &self\\.memory, witnessed\\)\\.await\\?;"
       }
     },
     {
@@ -364,6 +364,23 @@
       ],
       "forbid": {
         "an erase's receipt and ledger entry never carry the default bound where a configured one is in force (K11)": "erasure_time::legal_erase_by\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/maintenance/src/jobs/domain.rs"
+      ],
+      "require": {
+        "a parked input is excluded while its due rewrite still counts toward the deadline": "parked\\.contains\\(&\\(db_id, root\\.owner\\(\\), \\*input\\)\\)[\\s\\S]*?blocked_due \\+= usize::from\\(job\\.purge_deadline\\(\\)\\.is_some\\(\\) \\|\\| hits\\.get\\(&input\\.name\\(\\)\\)\\.is_some\\(\\)\\);\\s*\\} else if includes\\(job\\) \\{\\s*runnable\\.push\\(job\\);[\\s\\S]*?judge_standing\\(&behind, &hits, witnessed, self\\.removal\\.purge\\.policy\\(\\), blocked_due != 0\\)",
+        "a witnessed deadline cannot project completion for a parked rewrite": "witnessed\\.map\\(\\|now\\| behind\\.evaluate\\(!blocked && hits\\.finish_within\\(now, policy\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/maintenance/src/jobs/dispatch.rs"
+      ],
+      "require": {
+        "a worker refusal parks its exact input while other requests continue": "if let Some\\(input\\) = crate::job::RedactionInput::refused\\(&error\\) \\{\\s*self\\.jobs\\.park_redaction\\(Uuid::from_bytes\\(request\\.database_id\\), request\\.root, input, &error\\);\\s*refused\\.get_or_insert\\(error\\);"
       }
     }
   ]
