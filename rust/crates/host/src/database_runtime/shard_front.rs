@@ -302,12 +302,19 @@ impl FollowerPorts {
     pub(crate) fn new(route: Arc<rtdb_cell::pool_reads::HomeRoute>, dialer: Dialer) -> Self { Self { route, dialer } }
 }
 
-impl rtdb_cell::pool_reads::FollowerHome for FollowerPorts {
+impl rtdb_shard::OwnerFeedPorts for FollowerPorts {
     fn port_of(&self, database: DatabaseId) -> Arc<dyn ShardPort> {
         let dial = FollowerDial { route: Arc::clone(&self.route), dialer: self.dialer.clone(), db_id: database };
         Arc::new(RemoteShardPort::new(remote_home(Arc::new(dial), HOME_ATTEMPTS)))
     }
 }
+
+impl rtdb_cell::pool_reads::FollowerHome for FollowerPorts {
+    fn port_of(&self, database: DatabaseId) -> Arc<dyn ShardPort> {
+        rtdb_shard::OwnerFeedPorts::port_of(self, database)
+    }
+}
+
 
 #[cfg(test)]
 mod tests {

@@ -254,9 +254,20 @@ impl FloorFrameRead for VerifiedFloorFrames {
     }
 }
 
+/// Lifetime of a registered owner feed's backstop lease.
+pub trait OwnerFeedLease: Send + Sync {}
+
+#[async_trait]
+pub trait OwnerFeed: Send + Sync {
+    async fn register(&self) -> Result<Box<dyn OwnerFeedLease>>;
+    async fn request_mark(&self, through: Version, principal: Option<[u8; 32]>) -> Result<Version>;
+}
+
 #[async_trait]
 pub trait ReadPipeline: FloorFrameRead {
     async fn applied_head(&self) -> Result<rtdb_fold_persisted::head::HeadState>;
+
+    fn owner_feed(&self) -> Option<&dyn OwnerFeed> { None }
 }
 
 struct BasePipeline(Arc<WriterHandle>);

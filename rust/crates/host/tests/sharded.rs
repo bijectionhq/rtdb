@@ -812,6 +812,24 @@ async fn a_follower_handle_opened_at_one_shard_gains_its_port_after_a_split_exac
         let id = placed.database_id("rtdb");
         let db_id = rtdb_value::coord::DatabaseId::from(id);
         let none: Arc<dyn rtdb_cell::pool_reads::FollowerHome> = Arc::new(NoPort);
+        struct InstalledPorts {
+            port: std::sync::OnceLock<Arc<dyn rtdb_shard::ShardPort>>,
+            lookups: std::sync::atomic::AtomicUsize,
+        }
+
+        impl rtdb_shard::OwnerFeedPorts for InstalledPorts {
+            fn port_of(&self, _: rtdb_value::coord::DatabaseId) -> Arc<dyn rtdb_shard::ShardPort> {
+                self.lookups.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                self.port.get().expect("Home is installed by the split").clone()
+            }
+        }
+
+        let ports = Arc::new(InstalledPorts { port: Default::default(), lookups: Default::default() });
+        let opener = placed.cell.storage().reattached(|pool_ports| {
+            pool_ports.database_runtimes = rtdb_writer::runtime::DatabaseRuntimes::with_placed(Arc::new(
+                rtdb_shard::ShardRuntimeFactory::with_owner_feeds(ports.clone()),
+            ));
+        });
         let log = placed.cell.logs().observer(id).pool();
         let registers = rtdb_store::register::RegisterStore::in_memory();
         let pool_reads = rtdb_cell::pool_reads::PoolReads::new(rtdb_cell::pool_reads::PoolReadsParts {
@@ -819,7 +837,7 @@ async fn a_follower_handle_opened_at_one_shard_gains_its_port_after_a_split_exac
             pool: rtdb_store::register::Pool::new(log.scope.pool.to_string()),
             registers: rtdb_cell::registers::Registers::new(registers.space().clone()),
             log,
-            opener: placed.cell.storage().clone(),
+            opener,
             max_followed: 2,
             home: Some(none.clone()),
         });
@@ -827,6 +845,8 @@ async fn a_follower_handle_opened_at_one_shard_gains_its_port_after_a_split_exac
             else { unreachable!() };
         let handle = pool_reads.reader(db_id, &read).await.unwrap();
         let base = handle.follower_runtime().unwrap().unwrap();
+        assert!(base.read.owner_feed().is_none());
+        assert_eq!(ports.lookups.load(std::sync::atomic::Ordering::Relaxed), 0);
         assert!(!rtdb_cell::pool_reads::ensure_home_port(&handle, db_id, Some(&none)), "N = 1: nothing is placed, and no port is asked");
         assert!(handle.home_port().is_none());
 
@@ -839,7 +859,14 @@ async fn a_follower_handle_opened_at_one_shard_gains_its_port_after_a_split_exac
         let Err(stale) = base.read.applied_head().await else { panic!("the previous generation still serves") };
         assert!(stale.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::GenerationEnded)));
         let reads = placed.serving("rtdb").placed().handle().shard_reads().await.unwrap().expect("the split database writes across shards");
-        let home: Arc<dyn rtdb_cell::pool_reads::FollowerHome> = Arc::new(InProcessHome(reads.readers[&rtdb_format::log_record::shard::ShardId::HOME].port()));
+        let port = reads.readers[&rtdb_format::log_record::shard::ShardId::HOME].port();
+        assert!(ports.port.set(port.clone()).is_ok());
+        let feed = installed.read.owner_feed().unwrap();
+        let lease = feed.register().await.unwrap();
+        let second_lease = feed.register().await.unwrap();
+        assert_eq!(ports.lookups.load(std::sync::atomic::Ordering::Relaxed), 1);
+        drop((lease, second_lease));
+        let home: Arc<dyn rtdb_cell::pool_reads::FollowerHome> = Arc::new(InProcessHome(port));
         let attached = futures::future::join_all((0..8).map(|_| {
             let (handle, home) = (Arc::clone(&handle), Arc::clone(&home));
             tokio::spawn(async move { rtdb_cell::pool_reads::ensure_home_port(&handle, db_id, Some(&home)) })

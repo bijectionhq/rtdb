@@ -28,7 +28,7 @@ use rtdb_session::node_runtime::Node;
 use rtdb_store::register::{NodeId, Pool, RegisterFamily};
 use rtdb_unit_store::{cache::BufferPool, keyrings::LeaseClock};
 use rtdb_value::error::Result;
-use rtdb_writer::{DatabaseOpener, PoolPorts, plane::{NoPlane, Plane}};
+use rtdb_writer::{DatabaseOpener, PoolPorts, plane::{NoPlane, Plane}, runtime::DatabaseRuntimes};
 
 use crate::driver::HostDriver;
 
@@ -87,7 +87,12 @@ trait Extension: Send + Sync {
     fn node_list_grants(&self) -> &'static [NodeListGrant];
     fn plane(&self, node: Option<&NodeId>) -> Arc<dyn Plane>;
     fn connect_node(&self, pool: PoolRuntime<'_>, options: Options) -> Result<Box<dyn NodeExtension>>;
-    fn connect_follower(&self, pool: PoolRuntime<'_>) -> Result<Arc<dyn FollowerHome>>;
+    fn connect_follower(&self, pool: PoolRuntime<'_>) -> Result<FollowerInstall>;
+}
+
+pub(crate) struct FollowerInstall {
+    pub home: Arc<dyn FollowerHome>,
+    pub runtimes: DatabaseRuntimes,
 }
 
 /// A list-only register-space grant supplied by the runtime.
@@ -169,7 +174,7 @@ impl Installation {
         }
     }
 
-    pub(crate) fn connect_follower(&self, pool: PoolRuntime<'_>) -> Result<Option<Arc<dyn FollowerHome>>> {
+    pub(crate) fn connect_follower(&self, pool: PoolRuntime<'_>) -> Result<Option<FollowerInstall>> {
         self.extension.as_ref().map(|extension| extension.connect_follower(pool)).transpose()
     }
 }

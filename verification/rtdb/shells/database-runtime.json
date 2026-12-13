@@ -64,7 +64,7 @@
       ],
       "note": "SHARD revision R decision 9.",
       "require": {
-        "a selected one-stream database uses the base writer and preserves the base lifecycle effects": "let mut bundle = base\\.open\\(\\);\\s*bundle\\.lifecycle = Arc::new\\(ShardLifecycle \\{ base: bundle\\.lifecycle \\}\\);\\s*Ok\\(bundle\\)[\\s\\S]*?self\\.base\\.flush\\(\\)\\.await[\\s\\S]*?self\\.base\\.park\\(\\)\\.await[\\s\\S]*?self\\.base\\.raise_floor\\(requested\\)\\.await[\\s\\S]*?self\\.base\\.restore\\(time, keep_undone\\)\\.await[\\s\\S]*?self\\.base\\.fork_image\\(request\\)\\.await"
+        "a selected one-stream database uses the base writer and preserves the base lifecycle effects": "let mut bundle = base\\.open\\(\\);\\s*bundle\\.lifecycle = Arc::new\\(ShardLifecycle \\{ base: bundle\\.lifecycle \\}\\);[\\s\\S]*?Ok\\(bundle\\)[\\s\\S]*?self\\.base\\.flush\\(\\)\\.await[\\s\\S]*?self\\.base\\.park\\(\\)\\.await[\\s\\S]*?self\\.base\\.raise_floor\\(requested\\)\\.await[\\s\\S]*?self\\.base\\.restore\\(time, keep_undone\\)\\.await[\\s\\S]*?self\\.base\\.fork_image\\(request\\)\\.await"
       }
     },
     {
@@ -127,6 +127,16 @@
       ],
       "require": {
         "the receipt interpreter changes only after the catalog admission folds": "fn set_placed_replay\\([^\\n]*\\{\\s*self\\.placed_replay = replay;\\s*let receipt_replay = self\\.admitted_placed_replay\\(\\)\\.map_or\\([\\s\\S]*?set_receipt_replay\\(receipt_replay\\);\\s*\\}\\s*fn admitted_placed_replay\\([^\\n]*\\{\\s*self\\.placed_replay\\.filter\\(\\|_\\| self\\.transactions\\.head\\(\\)\\.meta\\.placed\\(\\)\\)\\s*\\}[\\s\\S]*?head\\.meta = Arc::new\\(head\\.meta\\.admit_schemas\\(admission, &self\\.readable_schemas\\)\\?\\);\\s*self\\.transactions\\.rebase\\(head\\)\\?;\\s*self\\.set_placed_replay\\(self\\.placed_replay\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/database_runtime.rs"
+      ],
+      "note": "Revision R B4. A selected follower scope owns its Home lease, resolved within the shared reader bundle.",
+      "require": {
+        "a placed reader resolves its Home lazily once and owns the registration lease": "impl AddressedOwnerFeed \\{\\s*fn port\\(&self\\)[^\\n]*\\{\\s*self\\.port\\.get_or_init\\(\\|\\| self\\.ports\\.port_of\\(self\\.database\\)\\)[\\s\\S]*?self\\.base\\.applied_head\\(\\)\\.await\\?;\\s*let lease = crate::HomeRegistration::open\\(self\\.port\\(\\)\\.clone\\(\\)\\)\\.await\\?;\\s*self\\.base\\.applied_head\\(\\)\\.await\\?;\\s*Ok\\(Box::new\\(lease\\)\\)",
+        "the selected reader forwards the admitted principal and validates its generation on each side of the Mark": "self\\.base\\.applied_head\\(\\)\\.await\\?;\\s*let marked = self\\.port\\(\\)\\.mark\\(through, principal\\)\\.await\\?;\\s*self\\.base\\.applied_head\\(\\)\\.await\\?;\\s*Ok\\(marked\\)"
       }
     }
   ]

@@ -1,20 +1,37 @@
 //! Shard decisions over an authenticated database opening.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use async_trait::async_trait;
 use rtdb_fold_persisted::durable_roots::retained::RegisteredRetainedRoot;
 use rtdb_log::{log_error, restorable_floor::RestorableFloor};
-use rtdb_value::{coord::Version, error::Result};
+use rtdb_value::{coord::{DatabaseId, Version}, error::Result};
 use rtdb_writer::{
     Parked, Restored,
-    runtime::{BaseCapabilities, ForkComposition, ForkImageRequest, ForkRequest, LifecyclePipeline, RegisteredForkFloor, RuntimeBundle, RuntimeFactory},
+    runtime::{
+        BaseCapabilities, FloorFrameRead, ForkComposition, ForkImageRequest, ForkRequest, LifecyclePipeline,
+        OwnerFeed, OwnerFeedLease, ReadPipeline, RegisteredForkFloor, RuntimeBundle, RuntimeFactory,
+    },
 };
 use rtdb_tx::floor::FloorRaise;
 use rtdb_value::timestamp::Timestamp;
 use logkeeper_contract::Lsn;
 
-pub struct ShardRuntimeFactory;
+/// The installed route resolves the current Home on each reconnect.
+pub trait OwnerFeedPorts: Send + Sync {
+    fn port_of(&self, database: DatabaseId) -> Arc<dyn crate::ShardPort>;
+}
+
+#[derive(Default)]
+pub struct ShardRuntimeFactory {
+    owner_feeds: Option<Arc<dyn OwnerFeedPorts>>,
+}
+
+impl ShardRuntimeFactory {
+    pub fn with_owner_feeds(ports: Arc<dyn OwnerFeedPorts>) -> Self {
+        Self { owner_feeds: Some(ports) }
+    }
+}
 
 impl RuntimeFactory for ShardRuntimeFactory {
     fn codecs(&self) -> Option<&'static dyn rtdb_writer::runtime::RuntimeCodecs> {
@@ -22,9 +39,72 @@ impl RuntimeFactory for ShardRuntimeFactory {
     }
 
     fn open(&self, base: BaseCapabilities) -> Result<RuntimeBundle> {
+        let database = DatabaseId(base.opening().database());
         let mut bundle = base.open();
         bundle.lifecycle = Arc::new(ShardLifecycle { base: bundle.lifecycle });
+        if let Some(ports) = self.owner_feeds.as_ref() {
+            bundle.read = Arc::new(PlacedRead {
+                feed: AddressedOwnerFeed {
+                    base: bundle.read, database, ports: ports.clone(), port: OnceLock::new(),
+                },
+            });
+        }
         Ok(bundle)
+    }
+}
+
+struct PlacedRead {
+    feed: AddressedOwnerFeed,
+}
+
+#[async_trait]
+impl FloorFrameRead for PlacedRead {
+    async fn floor_frame(
+        &self, log: &rtdb_log::DatabaseLog, head: &rtdb_log::scoped_head::HeadObservation,
+        archive: Option<&rtdb_unit_store::seal_archive::Archive<'_>>, version: Version,
+    ) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
+        self.feed.base.floor_frame(log, head, archive, version).await
+    }
+}
+
+#[async_trait]
+impl ReadPipeline for PlacedRead {
+    async fn applied_head(&self) -> Result<rtdb_fold_persisted::head::HeadState> {
+        self.feed.base.applied_head().await
+    }
+
+    fn owner_feed(&self) -> Option<&dyn OwnerFeed> { Some(&self.feed) }
+}
+
+struct AddressedOwnerFeed {
+    base: Arc<dyn ReadPipeline>,
+    database: DatabaseId,
+    ports: Arc<dyn OwnerFeedPorts>,
+    port: OnceLock<Arc<dyn crate::ShardPort>>,
+}
+
+impl AddressedOwnerFeed {
+    fn port(&self) -> &Arc<dyn crate::ShardPort> {
+        self.port.get_or_init(|| self.ports.port_of(self.database))
+    }
+}
+
+impl OwnerFeedLease for crate::HomeRegistration {}
+
+#[async_trait]
+impl OwnerFeed for AddressedOwnerFeed {
+    async fn register(&self) -> Result<Box<dyn OwnerFeedLease>> {
+        self.base.applied_head().await?;
+        let lease = crate::HomeRegistration::open(self.port().clone()).await?;
+        self.base.applied_head().await?;
+        Ok(Box::new(lease))
+    }
+
+    async fn request_mark(&self, through: Version, principal: Option<[u8; 32]>) -> Result<Version> {
+        self.base.applied_head().await?;
+        let marked = self.port().mark(through, principal).await?;
+        self.base.applied_head().await?;
+        Ok(marked)
     }
 }
 

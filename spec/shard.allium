@@ -2465,3 +2465,6 @@ entity PendingOwnerHistoryHold {
 -- Writer and follower replay use the same runtime registry when an extension stops aligned replay.
 -- The handoff authenticates the admitted family from the replay prefix and retries the extension at that recorded position.
 -- The receipt interpreter remains aligned until the catalog admission folds.
+-- The placed read bundle holds one lazy route to Home per database.
+-- Owner feed registration retains the backstop lease, and a Mark request carries the admitted principal.
+-- A reader checks its installation generation before and after registration and Mark requests.

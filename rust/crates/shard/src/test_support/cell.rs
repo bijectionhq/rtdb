@@ -289,7 +289,7 @@ impl Cell {
             ports: PoolPorts {
                 masking_marks: Some(masking_marks()), plane: Some(Arc::new(crate::ShardPlane::default())),
                 head_extension: Some(&crate::PlacedHead),
-                database_runtimes: rtdb_writer::runtime::DatabaseRuntimes::with_placed(Arc::new(crate::ShardRuntimeFactory)),
+                database_runtimes: rtdb_writer::runtime::DatabaseRuntimes::with_placed(Arc::new(crate::ShardRuntimeFactory::default())),
                 frame_facts: Some(&rtdb_shard_proof::PlacedFrameFacts),
                 record_facts: Some(&rtdb_shard_proof::PlacedRecordFacts), ..PoolPorts::default()
             },
@@ -307,7 +307,7 @@ impl Cell {
                 masking_marks: Some(masking_marks()),
                 row_deadline_store: Some(rtdb_store::register::RegisterStore::in_memory()),
                 head_extension: Some(&crate::PlacedHead),
-                database_runtimes: rtdb_writer::runtime::DatabaseRuntimes::with_placed(Arc::new(crate::ShardRuntimeFactory)),
+                database_runtimes: rtdb_writer::runtime::DatabaseRuntimes::with_placed(Arc::new(crate::ShardRuntimeFactory::default())),
                 frame_facts: Some(&rtdb_shard_proof::PlacedFrameFacts),
                 record_facts: Some(&rtdb_shard_proof::PlacedRecordFacts),
                 plane: Some(Arc::new(crate::ShardPlane::default())), ..PoolPorts::default()

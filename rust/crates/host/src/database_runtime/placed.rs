@@ -49,7 +49,7 @@ impl super::Extension for Extension {
     }
 
     fn runtime_factory(&self) -> Arc<dyn rtdb_writer::runtime::RuntimeFactory> {
-        Arc::new(rtdb_shard::ShardRuntimeFactory)
+        Arc::new(rtdb_shard::ShardRuntimeFactory::default())
     }
 
     fn record_facts(&self) -> &'static dyn rtdb_format::log_record::RecordFacts {
@@ -69,13 +69,14 @@ impl super::Extension for Extension {
         Ok(Box::new(PlacedNode { home: port, route, mode: home, front: None, followers: None }))
     }
 
-    fn connect_follower(&self, pool: PoolRuntime<'_>) -> Result<Arc<dyn FollowerHome>> {
+    fn connect_follower(&self, pool: PoolRuntime<'_>) -> Result<FollowerInstall> {
         let (_, home) = connect_home(pool)?;
-        Ok(home)
+        let runtimes = follower_runtimes(&home);
+        Ok(FollowerInstall { home, runtimes })
     }
 }
 
-fn connect_home(pool: PoolRuntime<'_>) -> Result<(Arc<HomeRoute>, Arc<dyn FollowerHome>)> {
+fn connect_home(pool: PoolRuntime<'_>) -> Result<(Arc<HomeRoute>, Arc<FollowerPorts>)> {
     let route = Arc::new(HomeRoute::new(
         pool.pool.clone(), pool.log.clone(), pool.registers.control_records(), Arc::clone(pool.effects.wall()),
     ));
@@ -84,8 +85,13 @@ fn connect_home(pool: PoolRuntime<'_>) -> Result<(Arc<HomeRoute>, Arc<dyn Follow
     Ok((route, home))
 }
 
+fn follower_runtimes(home: &Arc<FollowerPorts>) -> DatabaseRuntimes {
+    let ports = home.clone();
+    DatabaseRuntimes::with_placed(Arc::new(rtdb_shard::ShardRuntimeFactory::with_owner_feeds(ports)))
+}
+
 struct PlacedNode {
-    home: Arc<dyn FollowerHome>,
+    home: Arc<FollowerPorts>,
     route: Arc<HomeRoute>,
     mode: Options,
     front: Option<Arc<ShardFront>>,
@@ -94,8 +100,8 @@ struct PlacedNode {
 
 impl NodeExtension for PlacedNode {
     fn attach_head_access(&self, access: &HeadAccess) -> Option<OwnerFeedHome> {
-        access.install_owner_time_home(Arc::clone(&self.home));
-        self.remote_seats().then(|| OwnerFeedHome::new(Arc::clone(&self.home)))
+        access.install_owner_time_home(self.home.clone());
+        self.remote_seats().then(|| OwnerFeedHome::new(self.home.clone()))
     }
 
     fn prepare_listener(&mut self) {
@@ -111,6 +117,7 @@ impl NodeExtension for PlacedNode {
         let Some(front) = &self.front else { return opener };
         opener.reattached(|ports| {
             let cell = rtdb_cell::peer::own_cell(&pool.identity.scope());
+            ports.database_runtimes = follower_runtimes(&self.home);
             ports.plane = Some(Arc::new(ShardPlane {
                 node: Some(node.as_str().to_owned()),
                 serving: Some(Arc::clone(front) as Arc<dyn ShardServing>),
@@ -127,7 +134,7 @@ impl NodeExtension for PlacedNode {
         if self.remote_seats() {
             self.followers = Some(SeatedFollowers::new(
                 pool.pool.clone(), Arc::clone(&self.route), opener.clone(), pool.registers.control_records(),
-                heads.access().seat_view(), Some(Arc::clone(&self.home)),
+                heads.access().seat_view(), Some(self.home.clone()),
             ));
         }
     }
@@ -153,7 +160,7 @@ impl NodeExtension for PlacedNode {
 
     fn attach_agent(&self, agent: &Agent) {
         if self.remote_seats() {
-            agent.residency().reads().attach_home(Arc::clone(&self.home));
+            agent.residency().reads().attach_home(self.home.clone());
         }
     }
 

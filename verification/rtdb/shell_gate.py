@@ -18649,9 +18649,9 @@ class ShellTests(unittest.TestCase):
             ("a seated follower's handle attaches its port to home once placement places a shard, without reopening it (SHARD-v2 ix-interface 2)",
              'ensure_home_port(&handle, db_id, self.home.as_ref());', ('',)),
             ("a node's pool reads are given their route to home (SHARD-v2 ix-interface 2)",
-             'agent.residency().reads().attach_home(Arc::clone(&self.home));', ('drop(home);',)),
+             'agent.residency().reads().attach_home(self.home.clone());', ('drop(home);',)),
             ("a node's seated followers are given their route to home (SHARD-v2 ix-interface 2)",
-             'Some(Arc::clone(&self.home)),', ('None,',)),
+             'Some(self.home.clone()),', ('None,',)),
             ('a read follower process hands its pool reads the port to home (SHARD-v2 ix-interface 2)',
              'max_followed, home,', ('max_followed, home: None,',)),
             ('a follower dials home as a follower, naming no shard, through the peer front (SHARD-v2 ix-interface 2)',
@@ -21332,6 +21332,20 @@ class ShellTests(unittest.TestCase):
              ("Some(&crate::write::appender::PlacedAppender)", "None")),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_placed_owner_feed_keeps_one_lazy_port_and_checks_generation(self):
+        for law, original, mutants in (
+            ("a placed reader resolves its Home lazily once and owns the registration lease",
+             "self.port.get_or_init(|| self.ports.port_of(self.database))",
+             ("&self.ports.port_of(self.database)",)),
+            ("a placed reader resolves its Home lazily once and owns the registration lease",
+             "Ok(Box::new(lease))", ("drop(lease); Ok(Box::new(()))",)),
+            ("the selected reader forwards the admitted principal and validates its generation on each side of the Mark",
+             "let marked = self.port().mark(through, principal).await?;\n        self.base.applied_head().await?;",
+             ("let marked = self.port().mark(through, None).await?;\n        self.base.applied_head().await?;",
+              "let marked = self.port().mark(through, principal).await?;")),
+        ):
+            self.check_rejected_replacements("database-runtime", law, original, mutants)
 
     def test_followed_runtime_switches_at_authenticated_catalog_admission(self):
         for law, original, mutants in (

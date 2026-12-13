@@ -184,9 +184,13 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
             return Err(error);
         }
     };
-    let home = runtime.connect_follower(PoolRuntime {
+    let installed = runtime.connect_follower(PoolRuntime {
         network: &network, identity: &identity, registers: &registers, log: &own_log, pool: &pool, effects: &effects,
     })?;
+    let (opener, home) = match installed {
+        Some(install) => (opener.reattached(|ports| ports.database_runtimes = install.runtimes), Some(install.home)),
+        None => (opener, None),
+    };
     let _ = adapter.reads.set(PoolReads::new(PoolReadsParts {
         cell, pool: pool.clone(), registers: registers.clone(), log: own_log, opener, max_followed, home,
     }));
