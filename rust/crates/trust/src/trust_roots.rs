@@ -210,11 +210,12 @@ impl TrustRootFreshness {
     ) -> Result<AdmittedCapability> {
         let (roots, fresh_until) = self.snapshot()
             .map_err(|error| chain.root().refused(error, chain.root_version(), None))?;
-        let leaf = chain.verify(&roots, proved_key, Timestamp(now.as_micros()))?;
+        let (leaf, tenant_member_key) = chain.verify_member(&roots, proved_key, Timestamp(now.as_micros()))?;
         let admitted = AdmittedCapability {
             roots: Arc::clone(self),
             pool: roots.pool().clone(),
             leaf,
+            tenant_member_key,
             chain_digest: chain.digest(),
             fresh_until,
         };
@@ -229,6 +230,7 @@ pub struct AdmittedCapability {
     roots: Arc<TrustRootFreshness>,
     pool: PoolName,
     leaf: Leaf,
+    tenant_member_key: Option<KeyDigest>,
     chain_digest: [u8; 32],
     fresh_until: Tick,
 }
@@ -257,6 +259,12 @@ impl AdmittedCapability {
 
     pub fn subject_key(&self) -> KeyDigest {
         self.leaf.subject_key
+    }
+
+    /// The stable key named by the issuing operator root, qualified by this capability's cell.
+    /// Pool-signed due tickets carry no tenant member.
+    pub fn tenant_member_key(&self) -> Option<KeyDigest> {
+        self.tenant_member_key
     }
 
     pub fn coverage(&self) -> &Coverage {

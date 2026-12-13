@@ -137,6 +137,11 @@ rule RetireTokenKeyGeneration {
 -- A user-list or OIDC login without a capability requires an explicit authentication rule matching the request.
 -- Omitted or empty authentication rules match no login.
 -- A key-only capability still requires proof of its holder key and admission under a registered root.
+-- Chain verification records the cell and the first delegating key authenticated by the operator root as the candidate key-only tenant identity.
+-- A directly issued operator-root leaf names its proved holder key as that identity.
+-- Changing a downstream delegation or connection key beneath the same first delegator does not change the tenant identity.
+-- A pool-signed due ticket supplies no key-only tenant identity.
+-- A candidate tenant identity conveys no resource rights or coverage.
 -- A configured user or OIDC subject has no data rights without an explicit database and label grant.
 -- An operation without a row visibility filter requires unrestricted reader scope after checking a configured right.
 -- A grant limited to public rows or selected labels receives Unsupported(row-visibility) at that boundary.

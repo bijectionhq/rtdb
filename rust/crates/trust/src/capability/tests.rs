@@ -498,11 +498,17 @@ fn leafless_prefix_verifies_round_trips_and_extends_to_a_complete_chain() {
         ..custodian_leaf(rights)
     };
     let signed_leaf = Signed::sign(&leaf, &next).unwrap();
-    let finished = extended.finish(signed_leaf.clone()).unwrap();
+    let finished = extended.clone().finish(signed_leaf.clone()).unwrap();
     let synchronous = Chain::delegated(cell(), first.root, 1, signed_first, vec![signed_child], signed_leaf).unwrap();
     assert_eq!(finished.encode_cbor(), synchronous.encode_cbor());
     assert_eq!(finished.unverified_leaf().unwrap(), leaf);
     assert_eq!(finished.verify(&roots, SUBJECT_KEY, Timestamp(10)).unwrap(), leaf);
+    let member = delegate.public_key().digest();
+    assert_eq!(finished.verify_member(&roots, SUBJECT_KEY, Timestamp(10)).unwrap().1, Some(member));
+    let replacement_leaf = Leaf { subject_key: [8; 32], ..leaf };
+    let replacement = extended.finish(Signed::sign(&replacement_leaf, &next).unwrap()).unwrap();
+    assert!(replacement.verify_member(&roots, SUBJECT_KEY, Timestamp(10)).is_err());
+    assert_eq!(replacement.verify_member(&roots, [8; 32], Timestamp(10)).unwrap().1, Some(member));
     assert!(Prefix::decode_cbor(&finished.encode_cbor()).is_err());
 }
 
@@ -825,7 +831,10 @@ fn a_chain_under_a_cell_root_admits_in_every_pool_of_the_cell() {
     let chain = root_signed_leaf(&leaf, &[&root_signer]).unwrap();
     for name in ["pool-a", "pool-b", "pool-c"] {
         let pool = PoolName::try_from(name.to_owned()).unwrap();
-        assert_eq!(chain.verify(&PoolRoots::new(pool, set.clone(), None), SUBJECT_KEY, Timestamp(10)).unwrap(), leaf);
+        assert_eq!(
+            chain.verify_member(&PoolRoots::new(pool, set.clone(), None), SUBJECT_KEY, Timestamp(10)).unwrap(),
+            (leaf.clone(), Some(SUBJECT_KEY)),
+        );
     }
     assert!(chain.verify(&in_pool(&RootSet::genesis()), SUBJECT_KEY, Timestamp(10)).is_err());
 }
@@ -836,7 +845,7 @@ fn a_pool_signer_chain_admits_only_in_the_pool_it_names() {
     let chain = issuer.issue(&cell(), &pool(), DB, vec![1], SUBJECT_KEY, Timestamp(10)).unwrap();
     assert_eq!(chain.root(), &RootRef::PoolSigner { pool: pool() });
     let own = PoolRoots::new(pool(), RootSet::genesis(), Some(issuer.slot()));
-    assert!(chain.verify(&own, SUBJECT_KEY, Timestamp(10)).is_ok());
+    assert_eq!(chain.verify_member(&own, SUBJECT_KEY, Timestamp(10)).unwrap().1, None);
     let other = PoolRoots::new(PoolName::try_from("other".to_owned()).unwrap(), RootSet::genesis(), Some(issuer.slot()));
     assert!(chain.verify(&other, SUBJECT_KEY, Timestamp(10)).is_err());
     assert_eq!(Chain::decode_cbor(&chain.encode_cbor()).unwrap(), chain);

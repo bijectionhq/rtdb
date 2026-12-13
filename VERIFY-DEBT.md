@@ -6489,3 +6489,7 @@ Implementation only under owner items 31 and 33. The following commands and reca
   Run `cargo test --locked -p rtdb-adapter-server an_owner_feed_admits_a_configured_reader_under_its_label_scope` and `cargo test --locked -p rtdb-cell genesis_refuses_a_name_and_id_born_under_another_creator`.
   Run `cargo test --locked -p rtdb-cell pool_admission_hides_absent_unprovisioned_and_unauthorized_databases_equally`, `cargo test --locked -p rtdb-cell create_births_cold_binds_the_name_and_reports_exact_before_answering_and_replays_on_retry`, and `cargo test --locked -p rtdb-host --features hosted --lib control_genesis_commissions_the_configured_id_and_refuses_a_replacement`.
   Also qualify `cargo test --locked -p rtdb-deploy a_control_config_carries_the_exact_genesis_database_id_name_and_pool` and the Terraform `commissioned_databases_publish_the_ids_and_routes_passed_to_control` scenario in `aws/terraform/rtdb-cell/tests/cell.tftest.hcl`.
+
+### Explicit tenant provisioning · verified chain member
+
+- Updated and unrun in `rtdb-trust`: `cargo test --locked -p rtdb-trust leafless_prefix_verifies_round_trips_and_extends_to_a_complete_chain`, `cargo test --locked -p rtdb-trust a_chain_under_a_cell_root_admits_in_every_pool_of_the_cell`, and `cargo test --locked -p rtdb-trust a_pool_signer_chain_admits_only_in_the_pool_it_names`.

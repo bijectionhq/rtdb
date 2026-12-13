@@ -900,15 +900,16 @@ impl Coordinates {
 
     fn verify_delegations(
         &self, delegations: &Delegations, ceiling: &RootCeiling, root_rule: &RootRule, now: Timestamp,
-    ) -> Result<Delegation> {
+    ) -> Result<(KeyDigest, Delegation)> {
         let mut link = root_rule.verify(&delegations.first).ok_or_else(invalid_capability)?;
         self.admit_delegation(&link, Parent::root(ceiling), now)?;
+        let member = link.delegate.digest();
         for signed in &delegations.rest {
             let child = signed.verify(&link.delegate).map_err(|_| invalid_capability())?;
             self.admit_delegation(&child, Parent::delegation(&link), now)?;
             link = child;
         }
-        Ok(link)
+        Ok((member, link))
     }
 
     fn admit_delegation(&self, link: &Delegation, parent: Parent<'_>, now: Timestamp) -> Result<()> {
@@ -1099,6 +1100,7 @@ impl Prefix {
     pub fn verify(&self, roots: &PoolRoots, now: Timestamp) -> Result<Delegation> {
         self.coordinates.verify_at_root(roots, |ceiling, root_rule| {
             self.coordinates.verify_delegations(&self.delegations, &ceiling, &root_rule, now)
+                .map(|(_, last)| last)
         })
     }
 }
@@ -1225,23 +1227,34 @@ impl Chain {
     /// The leaf this chain grants the holder of `proved_key` at `now`, under the roots of the pool admitting it.
     /// The leaf must expire within [`MAX_LEAF_MICROS`] of `now`, and a pool signer's within [`DUE_TICKET_MICROS`].
     pub fn verify(&self, roots: &PoolRoots, proved_key: KeyDigest, now: Timestamp) -> Result<Leaf> {
+        self.verify_member(roots, proved_key, now).map(|(leaf, _)| leaf)
+    }
+
+    pub(crate) fn verify_member(
+        &self, roots: &PoolRoots, proved_key: KeyDigest, now: Timestamp,
+    ) -> Result<(Leaf, Option<KeyDigest>)> {
         self.coordinates.verify_at_root(roots, |ceiling, root_rule| {
             self.verify_links(ceiling, root_rule, proved_key, now)
         })
     }
 
-    fn verify_links(&self, ceiling: RootCeiling, root_rule: RootRule, proved_key: KeyDigest, now: Timestamp) -> Result<Leaf> {
+    fn verify_links(
+        &self, ceiling: RootCeiling, root_rule: RootRule, proved_key: KeyDigest, now: Timestamp,
+    ) -> Result<(Leaf, Option<KeyDigest>)> {
         let last;
-        let (leaf, parent) = match &self.links {
+        let (leaf, parent, member) = match &self.links {
             Links::Leaf(leaf) => (
                 root_rule.verify(leaf).ok_or_else(invalid_capability)?,
                 Parent::root(&ceiling),
+                proved_key,
             ),
             Links::Delegated { delegations, leaf } => {
-                last = self.coordinates.verify_delegations(delegations, &ceiling, &root_rule, now)?;
+                let (member, delegation) = self.coordinates.verify_delegations(delegations, &ceiling, &root_rule, now)?;
+                last = delegation;
                 (
                     leaf.verify(&last.delegate).map_err(|_| invalid_capability())?,
                     Parent::delegation(&last),
+                    member,
                 )
             }
         };
@@ -1269,7 +1282,11 @@ impl Chain {
             return Err(invalid_capability());
         }
 
-        Ok(leaf)
+        let member = match self.root() {
+            RootRef::Operator(_) => Some(member),
+            RootRef::PoolSigner { .. } => None,
+        };
+        Ok((leaf, member))
     }
 }
 
