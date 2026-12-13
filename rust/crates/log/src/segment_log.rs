@@ -1472,7 +1472,10 @@ mod tests {
         assert!(matches!(log.open_frame(at, &bad, &segment, &batch).await, Err(SegmentLogError::Equivocated { .. })));
         assert_eq!(protection.opened.load(Ordering::Relaxed), 0);
         let expected = SegmentLogError::Extension { at, kind: ExtensionKind::Record };
-        assert_eq!(log.open_frame(at, &record, &segment, &batch).await, Err(expected.clone()));
+        for _ in 0..2 {
+            assert_eq!(log.open_frame(at, &record, &segment, &batch).await, Err(expected.clone()));
+        }
+        assert_eq!(protection.opened.load(Ordering::Relaxed), 2);
         assert_eq!(log.open_restore_opening(at, &record, &segment, &batch).await, Err(expected));
         assert_eq!(log.puncture_frame(at, &record, &segment, &batch).await.unwrap_err().code,
             rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED);

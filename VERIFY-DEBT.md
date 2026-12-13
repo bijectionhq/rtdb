@@ -5910,3 +5910,6 @@ Rust regressions are written and remain unrun under resume item 31.
   Check each `tlc-family-head-*` baseline, mutant and reachability witness against its declared result.
 
 - `refactor(trust): reserve the former escrow hold right` (escrow-delete). Run `cargo test --locked -p rtdb-trust retired_rights_are_rejected_in_masks_and_names`, `cargo test --locked -p rtdb-trust root_ceiling_recognizes_live_rights_and_refuses_retired_bits`, and `cargo test --locked -p rtdb-trust capability_v2_matches_published_golden_vectors`. Rust unrun in the implementation lane.
+## Record-family review refusal and recheck
+
+- Run `cargo test --locked -p rtdb-log --lib an_uninstalled_record_refuses_after_the_seal_and_does_not_authorise_puncture`.

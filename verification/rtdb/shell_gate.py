@@ -20980,6 +20980,14 @@ class ShellTests(unittest.TestCase):
             ("an uninstalled record refuses without a corruption verdict",
              "Some(kind) => SegmentLogError::Extension { at, kind },",
              ("Some(ExtensionKind::Record) => SegmentLogError::Corrupted,\n            Some(ExtensionKind::Frame) => SegmentLogError::Extension { at, kind: ExtensionKind::Frame },",)),
+            ("a base-only reader's RECORD_EXTENSION_UNSUPPORTED refusal caches no verified clean verdict, releases no plaintext and authorises no puncture",
+             "Err(error) => Err(ExtensionKind::from_opening_error(error, at)),\n        }\n    }\n\n    /// Validate the stored envelope",
+             ("Err(error) => {\n                self.verified_records.insert((segment.id, at));\n"
+              "                Err(ExtensionKind::from_opening_error(error, at))\n"
+              "            },\n        }\n    }\n\n    /// Validate the stored envelope",)),
+            ("a base-only reader's RECORD_EXTENSION_UNSUPPORTED refusal caches no verified clean verdict, releases no plaintext and authorises no puncture",
+             "Err(error) => return Err(segment_log_error(error)),\n        };\n        protection.puncture",
+             ("Err(_) => None,\n        };\n        protection.puncture",)),
         ):
             self.check_rejected_replacements("reservation-order" if law.startswith("the old outer") else "record-extension",
                                              law, original, mutants)
