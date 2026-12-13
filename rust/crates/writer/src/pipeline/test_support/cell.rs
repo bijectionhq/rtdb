@@ -277,6 +277,7 @@ impl Cell {
         );
         let registers = rtdb_log::terminal_register::Registers::new(spaces.registers);
         let passes_opener = DatabaseOpener::new(OpenerParts {
+            interpreters: crate::OpenerInterpreters::aligned(),
             domain: domain.clone(),
             units: domain_units.clone(),
             keys: keys.clone(),
@@ -290,6 +291,7 @@ impl Cell {
         });
         let passes = erasure_storage(&passes_opener, registers, objects.clone());
         let storage = DatabaseOpener::new(OpenerParts {
+            interpreters: crate::OpenerInterpreters::aligned(),
             domain: domain.clone(),
             units: faulty_units,
             keys: keys.clone(),

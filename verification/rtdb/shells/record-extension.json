@@ -33,7 +33,7 @@
         "rust/crates/writer/src/opener.rs"
       ],
       "require": {
-        "the opener installs the selected record facts on the database log": "let db_log = SegmentLog::new\\(db_id\\)\\.with_frame_facts\\(self\\.frame_facts\\(\\)\\)\\s*\\.with_record_facts\\(self\\.ports\\.record_facts\\.unwrap_or\\(&rtdb_format::log_record::AlignedRecordFacts\\)\\);\\s*WriterCore::open\\(options, db_log, protection\\)"
+        "the opener installs the selected record facts on the database log": "let db_log = SegmentLog::new\\(db_id\\)\\.with_frame_facts\\(self\\.frame_facts\\(\\)\\)\\s*\\.with_record_facts\\(self\\.interpreters\\.records\\);\\s*WriterCore::open\\(options, db_log, protection\\)"
       }
     },
     {
@@ -46,14 +46,6 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/record_protection.rs"
-      ],
-      "require": {
-        "record protection uses its caller's record facts for each admission": "let body = self\\.agreement\\.admit\\(self\\.keys\\.database\\(\\), at, &opening\\.header, &payload, facts\\)\\?;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/log/src/segment_log.rs"
       ],
       "require": {
@@ -62,18 +54,10 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/record_protection.rs"
-      ],
-      "require": {
-        "record protection forwards retained records to its selected agreement at the recorded position": "self\\.agreement\\.validate_retained_operation\\(operation, header, at\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/host/src/database_runtime.rs"
       ],
       "require": {
-        "the host copies the selected record facts into pool ports": "ports\\.record_facts = Some\\(&AlignedRecordFacts\\);"
+        "the host copies the selected record facts into pool ports": "pub fn interpreters\\(&self\\) -> OpenerInterpreters \\{\\s*OpenerInterpreters::aligned\\(\\)\\s*\\}"
       }
     }
   ]

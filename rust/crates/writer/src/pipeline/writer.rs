@@ -295,8 +295,6 @@ pub struct WriterHandle {
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
     applied: rtdb_log::AppliedWatch,
     restorable_floor: watch::Receiver<u64>,
-    pub(crate) seated_access: crate::runtime::SeatedAccess,
-    database_runtimes: crate::runtime::DatabaseRuntimes,
 }
 
 #[derive(Clone)]
@@ -389,7 +387,6 @@ impl WriterHandle {
     pub fn write_features(&self) -> &'static [&'static str] { self.write_features }
     pub fn record_facts(&self) -> &'static dyn rtdb_format::log_record::RecordFacts { self.record_facts }
     pub fn buffers(&self) -> Arc<rtdb_unit_store::cache::BufferPool> { Arc::clone(&self.buffers) }
-    pub fn database_runtimes(&self) -> &crate::runtime::DatabaseRuntimes { &self.database_runtimes }
 
     /// A lock-free mirror of the committed head, for reads that need not confirm the writer's epoch.
     pub fn exact_mirror(&self) -> rtdb_fold_persisted::exact_mirror::ExactQuorumMirror {
@@ -552,8 +549,6 @@ impl WriterHandle {
         let fresh = Arc::new(std::sync::Mutex::new(database.seat_status().fresh_probe()));
         let applied = database.watch_applied();
         let restorable_floor = database.watch_restorable_floor();
-        let seated_access = database.seated_access.clone();
-        let database_runtimes = database.options.database_runtimes.clone();
         let (input, receive) = mpsc::channel(SUBMISSION_QUEUE_CAPACITY);
         let (control, controls) = mpsc::channel(1);
         let (observations, status) = watch::channel(WriterStatus::of(&database));
@@ -588,8 +583,6 @@ impl WriterHandle {
             memory,
             applied,
             restorable_floor,
-            seated_access,
-            database_runtimes,
         }
     }
 
@@ -1688,7 +1681,6 @@ impl WriteView<'_> {
         }
         let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
         Ok(Authority {
-            continuing_appender: self.database.options.database_runtimes.appender(&self.database.state().transactions.head().meta),
             db_log: self.database.db_log.clone(),
             hold_gate: writer.hold_gate.clone(),
             row_deadline_store: self.database.options.row_deadline_store.clone(),
@@ -1895,17 +1887,6 @@ impl Writes<'_> {
             rtdb_value::schema::Framed::encode(&admission)?.into_untyped(),
         ])?;
         self.append_sections(writer_epoch, sections).await
-    }
-
-    /// Durably admit the selected extension's lazy families while the aligned stream owns the append.
-    pub async fn admit_runtime_families(&mut self, inventory: &rtdb_history::admission::SchemaInventory) -> Result<()> {
-        let writer_epoch = self.database.authority()?;
-        let admitted = self.database.state().transactions.head().meta.admitted_schemas();
-        if let Some(admission) = admitted.lazy_admissions(inventory)? {
-            admitted.apply(admission.clone(), &self.database.catalogs.schemas()?)?;
-            self.append_sections(writer_epoch, rtdb_history::Entry::single(&admission)?).await?;
-        }
-        Ok(())
     }
 
     pub(super) async fn admit_revocation_schemas(&mut self, writer_epoch: AppendAuthority) -> Result<()> {

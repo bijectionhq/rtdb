@@ -284,7 +284,6 @@ impl SeatLifecycle<'_> {
         };
         // A root of roots, or a placement naming a shard's own database, opens home's log with its versions read from its headers (`from_cold`).
         let state = Committed::from_cold(log.database(), &database.catalogs, database.options.adapter_receipt_retention, &root).await?;
-        database.configure_frame_runtime(&state.transactions.head().meta);
         let seated = database.db_log.seat().map(|_| &database.db_log);
         let through = match (read_head, seated) {
             (ReadHead::Latest, Some(log)) => match log.head().await {
@@ -349,7 +348,6 @@ impl SeatLifecycle<'_> {
         let root = image.decode()?;
         let state = Committed::from_cold(log.database(), &database.catalogs, database.options.adapter_receipt_retention, &root).await?;
         let monotonic = Arc::clone(&database.options.monotonic);
-        database.configure_frame_runtime(&state.transactions.head().meta);
         let reader = database.db_log.clone().seated(SeatedLog {
             log: log.clone(), writer: Arc::new(Seat::reading(segment, tail, move || monotonic.now().into_std())),
             epoch: WriterEpoch(head.version.0), witnessed: Arc::clone(&database.seat.witnessed),
@@ -478,7 +476,6 @@ impl SeatLifecycle<'_> {
         self.database.seat.seat(version, opened);
         self.database.clear_exact_mirror();
         let state = Committed::from_cold(self.database.options.database, &self.database.catalogs, self.database.options.adapter_receipt_retention, &cold).await?;
-        self.database.configure_frame_runtime(&state.transactions.head().meta);
         let through = self.database.db_log.head().await.map_err(rtdb_log::segment_log::segment_log_error)?;
         let log = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log.clone();
         let cold_birth_version = state.transactions.head().meta.inherited_birth_version();

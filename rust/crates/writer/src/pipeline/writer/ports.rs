@@ -51,7 +51,7 @@ pub(super) enum WriterControl {
     },
         TxStatusScoped { key: Vec<u8>, labels: LabelScope, receipt_namespace: [u8; 32], reply: Reply<Receipt> },
     AppliedHead(Reply<HeadState>),
-    AuthenticatedRuntimeOpening(Reply<(crate::runtime::AuthenticatedOpening, Result<()>)>),
+    AuthenticatedRuntimeOpening(Reply<crate::runtime::AuthenticatedOpening>),
     PinRead { at: Version, reply: Reply<(super::super::read_pins::ReadPin, HeadState)> },
     AnswerCustody {
         capture: Box<dyn FnOnce(&super::super::WriterCore) -> Result<Box<dyn std::any::Any + Send>> + Send>,
@@ -271,15 +271,8 @@ impl WriterControl {
                 finish(db, status, reply, result);
             }
             Self::AuthenticatedRuntimeOpening(reply) => {
-                let seated_open = db.require_locally_clear().and_then(|()| {
-                    db.seat.health.ready().map(|_| ()).ok_or_else(|| Anomaly::from_code(
-                        crate::errors::CUT_NOT_APPLIED,
-                        "The runtime can only open over an authenticated database prefix",
-                    ))
-                });
                 let opening = crate::runtime::AuthenticatedOpening::from_head(db.database_id(), &db.head().meta);
-                let result = Ok((opening, seated_open));
-                finish(db, status, reply, result);
+                finish(db, status, reply, Ok(opening));
             }
             Self::ReplayedHead(reply) => {
                 let result = async {
@@ -824,7 +817,7 @@ impl WriterHandle {
         self.call_control(WriterControl::AppliedHead).await
     }
 
-    pub(crate) async fn authenticated_runtime_opening(&self) -> Result<(crate::runtime::AuthenticatedOpening, Result<()>)> {
+    pub(crate) async fn authenticated_runtime_opening(&self) -> Result<crate::runtime::AuthenticatedOpening> {
         self.call_control(WriterControl::AuthenticatedRuntimeOpening).await
     }
 

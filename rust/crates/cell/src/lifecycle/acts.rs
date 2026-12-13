@@ -10,7 +10,6 @@
 //! 4. Exact report (ALWAYS before returning the outcome so it precedes the request's receipt)
 //! 5. Hygiene steps (propagating all read errors; I05-07, I05-08).
 
-use super::{extension::LifecycleExtension, seats::Seats};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -314,7 +313,6 @@ pub struct LifecycleActs {
     records: ControlRecords,
     due_reporter: Arc<dyn DueReporter>,
     heads: Arc<dyn HeadAuthority>,
-    extension: Option<(&'static dyn LifecycleExtension, Arc<Seats>)>,
     /// `domainStorage.legalErasureBound` as configured on this node; stamps the drops this node ends itself.
     legal_erasure_bound: Duration,
 }
@@ -329,12 +327,7 @@ impl LifecycleActs {
         heads: Arc<dyn HeadAuthority>,
         legal_erasure_bound: Duration,
     ) -> Self {
-        Self { cell, pool, residency, records, due_reporter, heads, legal_erasure_bound, extension: None }
-    }
-
-    pub(crate) fn with_extension(mut self, extension: Option<&'static dyn LifecycleExtension>, seats: &Arc<Seats>) -> Self {
-        self.extension = extension.map(|extension| (extension, Arc::clone(seats)));
-        self
+        Self { cell, pool, residency, records, due_reporter, heads, legal_erasure_bound }
     }
 
     pub fn residency(&self) -> &Arc<Residency> { &self.residency }

@@ -38,7 +38,7 @@ use parking_lot::Mutex;
 use rtdb_fold_persisted::exact_mirror::ExactQuorumMirror;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::error::{Anomaly, Kind, RouteRefusal, Result};
-use rtdb_writer::{Role, WriterHandle, runtime::{BaseCapabilities, DatabaseRuntimes, RuntimeBundle, RuntimeSlot}};
+use rtdb_writer::{Role, WriterHandle, runtime::{BaseCapabilities, RuntimeBundle, RuntimeSlot}};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -80,7 +80,6 @@ pub struct DatabaseHandle {
     quorum_head: FreshViewCoalescer<MirrorEvidence>,
     bound: Mutex<BoundTasks>,
     writes: Arc<WriterHandle>,
-    stream_runtime: Arc<tokio::sync::Mutex<RuntimeSlot>>,
     reader: Option<Arc<dyn ReaderScope>>,
     /// The replica this handle reads from when it follows the database rather than writing it.
     follower: Option<Followed>,
@@ -96,11 +95,7 @@ struct BoundTasks {
 struct Followed {
     owner: Arc<()>,
     replica: crate::replica::ReplicaHandle,
-    runtimes: DatabaseRuntimes,
     runtime: Mutex<RuntimeSlot>,
-    /// The port to home a read lease is taken through (SHARD-v2 ix-interface 2, A21): a follower pins what it reads of a placed
-    /// table by one lease at home, which each owner's seat reads before it trims. `None` where the node reaches home by none, and
-    /// its reads of a placed table's SQL sections then refuse `rtdb.shard/pin-missing`. Set at most once, so a handle opened before
 }
 
 /// What an attachment's database reports to the node's health checks.
@@ -119,37 +114,30 @@ impl DatabaseHandle {
         Self::assembled(writes, None, None)
     }
 
-    /// Shares the authenticated stream runtime with the seat that owns this handle.
-    pub fn open_seated(writes: Arc<WriterHandle>, runtime: Arc<tokio::sync::Mutex<RuntimeSlot>>) -> Self {
-        let mut handle = Self::open(writes);
-        handle.stream_runtime = runtime;
-        handle
-    }
-
     /// Follows the database `writes` reads from a read-only seat: a replica it owns folds the database's log as the
     /// log grows, and every read of the handle captures the replica's applied head.
     pub async fn follow(writes: Arc<WriterHandle>) -> Result<Self> {
-        let runtimes = writes.database_runtimes().clone();
-        Self::followed(writes, None, runtimes).await
+        Self::followed(writes, None).await
     }
 
 
 
     /// Follows a pool database under the scope authority that must check every scoped read.
     pub async fn follow_pool(
-        writes: Arc<WriterHandle>, scope: Arc<dyn ReaderScope>, runtimes: DatabaseRuntimes,
+        writes: Arc<WriterHandle>, scope: Arc<dyn ReaderScope>,
     ) -> Result<Self> {
-        let followed = Self::followed(writes, Some(scope), runtimes).await?;
+        let followed = Self::followed(writes, Some(scope)).await?;
         followed.ensure_follower_runtime()?;
         Ok(followed)
     }
 
     async fn followed(
-        writes: Arc<WriterHandle>, reader: Option<Arc<dyn ReaderScope>>, runtimes: DatabaseRuntimes,
+        writes: Arc<WriterHandle>, reader: Option<Arc<dyn ReaderScope>>,
     ) -> Result<Self> {
         let owner = Arc::new(());
         let seed = writes.assign_follower(&owner).await?;
         let replica = crate::replica::ReplicaHandle::spawn(seed, writes.monotonic());
+        let follower = Followed { owner, replica, runtime: Mutex::default() };
         Ok(Self::assembled(writes, reader, Some(follower)))
     }
 
@@ -161,11 +149,9 @@ impl DatabaseHandle {
         let Some(follower) = &self.follower else { return Ok(None) };
         let mut current = follower.runtime.lock();
         let opening = follower.replica.runtime_opening()?;
-        let reader = Arc::new(self::replica::FollowedRead {
-            replica: follower.replica.clone(), placed: opening.admits_placed_family(),
-        });
+        let reader = Arc::new(self::replica::FollowedRead { replica: follower.replica.clone() });
         let base = BaseCapabilities::followed(opening, self.writes.clone(), reader)?;
-        current.open(&follower.runtimes, base).map(Some)
+        current.open(base).map(Some)
     }
 
 
@@ -182,7 +168,7 @@ impl DatabaseHandle {
         let exact_mirror = writes.exact_mirror();
         Self {
             writes, database_id, tokens, features, buffers, monotonic, wall, exact_mirror, reader, follower,
-            bound: Mutex::default(), stream_runtime: Arc::default(),
+            bound: Mutex::default(),
             heads: FreshViewCoalescer::default(), quorum_head: FreshViewCoalescer::default(),
         }
     }

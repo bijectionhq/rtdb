@@ -1,16 +1,10 @@
-//! Critical private Cell orders installed at process assembly.
+//! The wire envelope and typed refusal for retired Cell orders.
 
-use std::sync::Arc;
-
-use async_trait::async_trait;
-use rtdb_store::register::Db;
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 
-use super::{desk::LifecycleVerb, seats::Seats};
-use crate::{records::{ScopeRef, ServingScope}, seat::Seat};
 
-/// An extension identity and the bytes interpreted only by its installed implementation.
+/// The original wire fields of a retired Cell order.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExtensionPayload {
@@ -24,7 +18,7 @@ impl ExtensionPayload {
         Self { family: family.into(), payload }
     }
 
-    pub fn parts(&self) -> (&str, &[u8]) { (&self.family, &self.payload) }
+    pub(super) fn parts(&self) -> (&str, &[u8]) { (&self.family, &self.payload) }
 }
 
 mod base64_payload {
@@ -44,46 +38,4 @@ mod base64_payload {
 pub fn unsupported() -> Anomaly {
     Anomaly::from_code(crate::errors::EXTENSION_UNSUPPORTED,
         "This installation does not serve the requested Cell extension")
-}
-
-/// Opens an opaque order at either end of the admitted act channel.
-pub trait LifecycleExtension: Send + Sync {
-    fn open(&self, order: &ExtensionPayload) -> Result<Box<dyn ExtensionOrder>>;
-}
-
-/// A passive, typed opening of an extension order.
-#[async_trait]
-pub trait ExtensionOrder: Send + Sync {
-    fn verb(&self) -> LifecycleVerb;
-    fn rebuilds(&self, db: Db) -> Option<Db>;
-    fn canonical(&self) -> Result<ExtensionPayload>;
-    fn validate(&self) -> Result<()>;
-    async fn execute(&self, writer: ExtensionWriter<'_>) -> Result<ExtensionPayload>;
-}
-
-/// Access granted to an installed order for the duration of the database's writer turn.
-pub struct ExtensionWriter<'a> {
-    db: Db,
-    seat: Arc<Seat>,
-    seats: &'a Seats,
-}
-
-impl<'a> ExtensionWriter<'a> {
-    pub(super) fn seated(db: Db, seats: &'a Seats) -> Result<Self> {
-        Ok(Self { db, seat: seats.writer_for(db)?, seats })
-    }
-
-    pub fn db(&self) -> Db { self.db }
-
-    pub fn writer(&self) -> &rtdb_writer::WriterHandle { self.seat.writer() }
-
-    pub async fn scope(&self) -> Result<ServingScope> {
-        let observed = self.seats.observe(self.db).await?
-            .ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::NotFound))?;
-        Ok(ServingScope {
-            r#ref: ScopeRef { database_id: self.db, writer_epoch: observed.writer_epoch },
-            pool: self.seats.pool().clone(),
-            cell: self.seats.cell().clone(),
-        })
-    }
 }

@@ -190,6 +190,7 @@ impl FakeStorage {
                 Arc::clone(units.keys().clock()),
             );
             let opener = DatabaseOpener::new(OpenerParts {
+                interpreters: rtdb_host::database_runtime::install().interpreters(),
                 domain: domain.clone(),
                 units: units.clone(),
                 keys,

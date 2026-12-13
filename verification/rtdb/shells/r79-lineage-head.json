@@ -13,7 +13,7 @@
         "rust/crates/cell/src/lifecycle/seats/fork.rs"
       ],
       "require": {
-        "a fork adopts the birth root together with its authenticated parent cut (R79 §6)": "(?s)let registered = self\\.registered_fork_image\\(child, &root, &basis\\)\\.await\\?;\\s*self\\.check_registered_fork_floor\\(parent, &registered, cut\\)\\.await\\?;.*?let image = registered\\.image\\(\\);\\s*match log\\.adopt_fork_with_deadlines\\(image\\.root\\.clone\\(\\), image\\.basis\\.clone\\(\\), roots\\)\\.await"
+        "a fork adopts the birth root together with its authenticated parent cut (R79 §6)": "(?s)let registered = self\\.registered_fork_image\\(child, &root, &basis\\)\\.await\\?;.*?let image = registered\\.image\\(\\);\\s*match log\\.adopt_fork_with_deadlines\\(image\\.root\\.clone\\(\\), image\\.basis\\.clone\\(\\), roots\\)\\.await"
       }
     }
   ]

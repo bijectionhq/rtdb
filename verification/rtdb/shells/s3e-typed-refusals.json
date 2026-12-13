@@ -5,7 +5,7 @@
         "rust/crates/writer/src/runtime.rs"
       ],
       "require": {
-        "An admitted retired catalog has no base runtime": "None if base\\.opening\\(\\)\\.admits_placed_family\\(\\) => Err\\(Anomaly::from_code\\(\\s*rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED,"
+        "An admitted retired catalog has no base runtime": "fn require_home\\(&self\\) -> Result<\\(\\)> \\{\\s*if self\\.admits_placed_family\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED,"
       }
     },
     {

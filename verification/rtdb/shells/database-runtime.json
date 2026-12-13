@@ -7,7 +7,7 @@
       "note": "SHARD revision R decisions 5, 16 and 17.",
       "require": {
         "the placed decision comes from an admitted catalog family": "Self \\{ database, admits_placed_family: head\\.placed\\(\\) \\}",
-        "a factory without the placed implementation refuses placed openings": "None if base\\.opening\\(\\)\\.admits_placed_family\\(\\) => Err\\(Anomaly::from_code\\(\\s*rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED,"
+        "a factory without the placed implementation refuses placed openings": "fn require_home\\(&self\\) -> Result<\\(\\)> \\{\\s*if self\\.admits_placed_family\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED,"
       },
       "forbid": {
         "runtime contracts expose no downcast or writer core": "\\b(?:Any|WriterCore|Plane|WriterShards)\\b|\\bplane::"
@@ -18,7 +18,7 @@
         "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {
-        "opening evidence comes from the authenticated replay prefix": "Self::AuthenticatedRuntimeOpening\\(reply\\) => \\{\\s*let seated_open = db\\.require_locally_clear\\(\\)\\.and_then\\(\\|\\(\\)\\| \\{\\s*db\\.seat\\.health\\.ready\\(\\)[\\s\\S]*?AuthenticatedOpening::from_head\\(db\\.database_id\\(\\), &db\\.head\\(\\)\\.meta\\)"
+        "opening evidence comes from the authenticated replay prefix": "Self::AuthenticatedRuntimeOpening\\(reply\\) => \\{\\s*let opening = crate::runtime::AuthenticatedOpening::from_head\\(db\\.database_id\\(\\), &db\\.head\\(\\)\\.meta\\);\\s*finish\\(db, status, reply, Ok\\(opening\\)\\);"
       }
     },
     {
@@ -26,7 +26,7 @@
         "rust/crates/cell/src/lifecycle/seats/fork.rs"
       ],
       "require": {
-        "fork decisions use the selected lifecycle pipeline": "let runtime = self\\.open_fork_runtime\\(&log, observed\\)\\.await\\?;\\s*let at = match runtime\\.lifecycle\\.fork\\(ForkRequest::Position \\{",
+        "fork decisions use the selected lifecycle pipeline": "let runtime = self\\.open_fork_runtime\\(&log, observed\\)\\.await\\?;\\s*let at = runtime\\.lifecycle\\.fork\\(ForkRequest::Position \\{",
         "a cold fork image uses the selected lifecycle": "let runtime = opener\\.runtime\\(Arc::new\\(database\\)\\)\\.await\\?;\\s*runtime\\.lifecycle\\.fork_image\\(ForkImageRequest::Cold \\{"
       },
       "forbid": {
@@ -36,19 +36,11 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/pipeline/writer.rs"
-      ],
-      "require": {
-        "runtime admission appends the checked lazy schema section on the base stream": "pub async fn admit_runtime_families\\([\\s\\S]*?let writer_epoch = self\\.database\\.authority\\(\\)\\?;\\s*let admitted = self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.admitted_schemas\\(\\);\\s*if let Some\\(admission\\) = admitted\\.lazy_admissions\\(inventory\\)\\? \\{\\s*admitted\\.apply\\(admission\\.clone\\(\\), &self\\.database\\.catalogs\\.schemas\\(\\)\\?\\)\\?;\\s*self\\.append_sections\\(writer_epoch, rtdb_history::Entry::single\\(&admission\\)\\?\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/database/src/lib.rs"
       ],
       "note": "Revision R B4. A followed handle observes admission at its authenticated replica prefix.",
       "require": {
-        "a follower replaces one cached bundle only after its own replica authenticates the admission": "let mut current = follower\\.runtime\\.lock\\(\\);\\s*let opening = follower\\.replica\\.runtime_opening\\(\\)\\?;[\\s\\S]*?BaseCapabilities::followed\\(opening, self\\.writes\\.clone\\(\\), reader\\)\\?;\\s*current\\.open\\(&follower\\.runtimes, base\\)\\.map\\(Some\\)"
+        "a follower replaces one cached bundle only after its own replica authenticates the admission": "let mut current = follower\\.runtime\\.lock\\(\\);\\s*let opening = follower\\.replica\\.runtime_opening\\(\\)\\?;[\\s\\S]*?BaseCapabilities::followed\\(opening, self\\.writes\\.clone\\(\\), reader\\)\\?;\\s*current\\.open\\(base\\)\\.map\\(Some\\)"
       }
     },
     {
@@ -56,7 +48,7 @@
         "rust/crates/database/src/replica.rs"
       ],
       "require": {
-        "a follower read rejects a superseded installation generation": "let opening = applied\\.opening\\.ok_or_else\\(replica_unloaded\\)\\?;\\s*if opening\\.admits_placed_family\\(\\) != self\\.placed \\{\\s*return Err\\(Anomaly::from_code\\(Kind::Conflict\\(ConflictKind::GenerationEnded\\)\\.code\\(\\),"
+        "a follower read rejects a superseded installation generation": "let opening = applied\\.opening\\.ok_or_else\\(replica_unloaded\\)\\?;\\s*if opening\\.admits_placed_family\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(Kind::Conflict\\(ConflictKind::GenerationEnded\\)\\.code\\(\\),"
       }
     },
     {
@@ -72,7 +64,7 @@
         "rust/crates/writer/src/runtime.rs"
       ],
       "require": {
-        "a live attachment keeps its bundle generation until authenticated admission and refuses regression": "if current\\.admits_placed_family\\(\\) == opening\\.admits_placed_family\\(\\) \\{\\s*if current\\.admits_placed_family\\(\\) \\{\\s*base\\.require_placed_opening\\(\\)\\?;\\s*\\}\\s*return Ok\\(bundle\\.clone\\(\\)\\);\\s*\\}\\s*if current\\.admits_placed_family\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_log::errors::LOG_REGRESSED,[\\s\\S]*?let bundle = runtimes\\.open\\(base\\)\\?;\\s*self\\.installed = Some\\(\\(opening, bundle\\.clone\\(\\)\\)\\);"
+        "a live attachment keeps its bundle generation until authenticated admission and refuses regression": "pub fn open\\(&mut self, base: BaseCapabilities\\) -> Result<RuntimeBundle> \\{\\s*base\\.opening\\.require_home\\(\\)\\?;\\s*if let Some\\(\\(current, bundle\\)\\) = &self\\.installed \\{\\s*if current\\.database\\(\\) != base\\.opening\\.database\\(\\) \\{[\\s\\S]*?return Ok\\(bundle\\.clone\\(\\)\\);\\s*\\}[\\s\\S]*?self\\.installed = Some\\(\\(opening, bundle\\.clone\\(\\)\\)\\);"
       }
     },
     {
@@ -80,7 +72,7 @@
         "rust/crates/cell/src/seat.rs"
       ],
       "require": {
-        "a seat orders authenticated openings through its one runtime slot": "runtime: Arc<Mutex<RuntimeSlot>>,[\\s\\S]*?let mut runtime = self\\.runtime\\.lock\\(\\)\\.await;\\s*let base = BaseCapabilities::authenticated\\(self\\.writes\\.clone\\(\\)\\)\\.await\\?;\\s*runtime\\.open\\(opener\\.database_runtimes\\(\\), base\\)"
+        "a seat orders authenticated openings through its one runtime slot": "runtime: Mutex<RuntimeSlot>,[\\s\\S]*?let mut runtime = self\\.runtime\\.lock\\(\\)\\.await;\\s*let base = BaseCapabilities::authenticated\\(self\\.writes\\.clone\\(\\)\\)\\.await\\?;\\s*runtime\\.open\\(base\\)"
       }
     },
     {
@@ -89,14 +81,6 @@
       ],
       "require": {
         "the aligned bundle invokes aligned turn admission directly": "async fn turns\\(&self\\) -> Result<Arc<dyn TurnAuthority>> \\{ self\\.0\\.base_turns\\(\\)\\.await \\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/runtime/seated_access.rs"
-      ],
-      "require": {
-        "a live capture checks binding identity as well as lifetime": "self\\.binding\\.ptr_eq\\(&self\\.access\\.binding\\(\\)\\) && self\\.binding\\.upgrade\\(\\)\\.is_some\\(\\)"
       }
     },
     {
@@ -117,22 +101,6 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/runtime/stream.rs"
-      ],
-      "forbid": {
-        "the seated base prefix carries no placed counters": "\\b(?:home_version|control_tail)\\b"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/seat.rs"
-      ],
-      "require": {
-        "a seat and its reader share the same installation slot": "DatabaseHandle::open_seated\\(Arc::clone\\(&writes\\), Arc::clone\\(&runtime\\)\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/database/src/read_capture.rs"
       ],
       "forbid": {
@@ -149,14 +117,6 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/runtime.rs"
-      ],
-      "require": {
-        "only the authenticated opening selects the factory": "pub fn select\\(&self, opening: &AuthenticatedOpening\\) -> Option<Arc<dyn RuntimeFactory>> \\{\\s*opening\\.admits_placed_family\\(\\)\\.then\\(\\|\\| self\\.extension_factory\\.clone\\(\\)\\)\\.flatten\\(\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/lifecycle/seats.rs"
       ],
       "require": {
@@ -168,7 +128,7 @@
         "rust/crates/cell/src/lifecycle/seats/fork.rs"
       ],
       "require": {
-        "seated and cold ordinary forks use the checked lifecycle": "(?s)pub\\(super\\) async fn ordinary_fork_image\\(.*?Some\\(serving\\) => \\{\\s*let runtime = serving\\.runtime\\(opener\\)\\.await\\?;\\s*runtime\\.lifecycle\\.fork_image\\(ForkImageRequest::Ordinary.*?None => \\{.*?database\\.load_newest_root\\(\\)\\.await\\?;\\s*let runtime = opener\\.runtime\\(Arc::new\\(database\\)\\)\\.await\\?;\\s*runtime\\.lifecycle\\.fork_image\\(ForkImageRequest::Cold"
+        "seated and cold ordinary forks use the checked lifecycle": "(?s)pub\\(super\\) async fn ordinary_fork_image\\(.*?Some\\(serving\\) => \\{\\s*let runtime = serving\\.runtime\\(\\)\\.await\\?;\\s*runtime\\.lifecycle\\.fork_image\\(ForkImageRequest::Ordinary.*?None => \\{.*?database\\.load_newest_root\\(\\)\\.await\\?;\\s*let runtime = opener\\.runtime\\(Arc::new\\(database\\)\\)\\.await\\?;\\s*runtime\\.lifecycle\\.fork_image\\(ForkImageRequest::Cold"
       }
     }
   ]

@@ -15,7 +15,7 @@ use logkeeper_contract::Lsn;
 use rtdb_tx::transact::{
     Decision, TransactState, TransactionRecord,
 };
-use crate::{runtime, speculation::SpeculativeHead};
+use crate::speculation::SpeculativeHead;
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Version}, rtdb_budget::memory::MemoryBudget};
 use uuid::Uuid;
 
@@ -83,7 +83,7 @@ pub const DEFAULT_ERASE_LEDGER_BYTES: u64 = 64 << 20;
 pub const DEFAULT_ERASE_AUDIT_PAGES: usize = 16_384;
 
 pub struct WriterOptions {
-    pub head_extension: Option<&'static dyn rtdb_fold_persisted::HeadExtension>,
+    pub head_extension: &'static dyn rtdb_fold_persisted::HeadExtension,
     pub monotonic: Arc<dyn rtdb_effects::Monotonic>,
     pub wall: Arc<dyn rtdb_effects::WallClock>,
     pub database: Uuid,
@@ -159,7 +159,6 @@ pub struct WriterOptions {
 
     /// every shard's frames (stage 1).
     pub shards: std::num::NonZeroU32,
-    pub database_runtimes: crate::runtime::DatabaseRuntimes,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -310,11 +309,9 @@ pub struct WriterCore {
     /// R6): every floor raise of an awake database is this writer's.
     restorable_floor: tokio::sync::watch::Sender<u64>,
     on_progress: Arc<std::sync::Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>,
-    /// The active ordering state of the seated stream.
-    seated_access: runtime::SeatedAccess,
-    /// The reads pinned on this database's retention at N = 1 (SHARD-v2 ix-interface 2); at N > 1 each shard holds its own.
+    /// Reads pinned on this database's retention.
     read_pins: Arc<read_pins::ReadPins>,
-    /// The reservation book of a database of one shard (SHARD-v2 R40); at N > 1 home's durable book answers instead.
+    /// The Home reservation book.
     turns: Arc<turns::LocalTurns>,
 }
 
@@ -345,14 +342,6 @@ impl WriterCore {
     pub fn unpublished_budget(&self) -> &Arc<UnpublishedBudget> { &self.write_state.unpublished }
 
 
-    pub fn bind_seated_runtime(
-        &self, reader: Arc<dyn runtime::SeatedRead>, turns: Arc<dyn turns::TurnAuthority>,
-    ) -> Arc<runtime::SeatedBinding> {
-        self.seated_access.bind(reader, turns)
-    }
-
-    pub fn seated_authority(&self) -> Option<AppendAuthority> { self.seat.epoch }
-
     /// A database over `db_log`, built from `options`' separate ports. It only reads until [`crate::SeatLifecycle::open_writer`] seats it.
     pub(crate) fn open(
         options: WriterOptions,
@@ -368,7 +357,7 @@ impl WriterCore {
             Arc::clone(options.token_key_service.service()), options.token_key_service.domain(), token_keys.clone(),
         ));
         let catalogs = Catalogs {
-            head_extension: options.head_extension.unwrap_or(&rtdb_fold_persisted::BaseHead),
+            head_extension: options.head_extension,
             batch_times: Arc::new(ForkBatchTimes),
             monotonic: Arc::clone(&options.monotonic),
             store: Arc::clone(&store), cache: Arc::clone(&options.page_cache), memory: Arc::clone(&options.memory),
@@ -410,7 +399,6 @@ impl WriterCore {
             applied: tokio::sync::watch::channel(Lsn(0)).0,
             restorable_floor: tokio::sync::watch::channel(0).0,
             on_progress: Arc::new(std::sync::Mutex::new(None)),
-            seated_access: runtime::SeatedAccess::default(),
             read_pins: Arc::default(),
             turns,
         })
@@ -742,61 +730,7 @@ impl WriterCore {
         *self.on_progress.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Arc::new(notify));
     }
 
-    fn configure_frame_runtime(&mut self, head: &rtdb_fold_persisted::history::DbHead) {
-        let protection: Arc<dyn rtdb_log::segment_log::commitment::RecordProtection> =
-            match self.options.database_runtimes.agreement(head) {
-                Some(agreement) => Arc::new(self.base_protection.with_agreement(agreement)),
-                None => self.base_protection.clone(),
-            };
-        self.db_log = self.db_log.clone().with_record_protection(protection);
-    }
-
-    pub fn stream_protection(&self, agreement: &'static dyn crate::record_protection::FrameAgreement)
-        -> Arc<dyn rtdb_log::segment_log::commitment::RecordProtection>
-    {
-        Arc::new(self.base_protection.with_agreement(agreement))
-    }
-
-    /// Captures the seated stream at the writer's quiescent order point for runtime construction.
-    pub fn seated_stream(&self, agreement: &'static dyn crate::record_protection::FrameAgreement) -> Result<crate::runtime::SeatedStream> {
-        use crate::runtime::{SeatedPrefix, SeatedStream};
-
-        let Role::Writer(epoch) = self.role() else { return Err(no_writer()) };
-        let state = self.state();
-        let (head, stream) = (state.head, state.stream);
-        let last = stream.version(head)?;
-        Ok(SeatedStream {
-            log: self.db_log.clone().with_record_protection(self.stream_protection(agreement)),
-            epoch,
-            prefix: SeatedPrefix {
-                through: head,
-                coordinates: stream,
-                last_version: last,
-                durable: self.durable_transactions().clone(),
-            },
-            archive: crate::cut_evidence::ArchiveSource {
-                store: self.store.clone(), domain: self.options.domain.clone(), units: self.options.units.clone(),
-            },
-            hold_gate: self.seated_hold_gate(),
-            census_fence_reader: self.options.census_fence_reader.clone(),
-            memory: self.options.memory.clone(),
-            tokens: self.token_keys(),
-            buffers: self.buffers(),
-            unpublished: self.write_state.unpublished.clone(),
-            erasure_reader: self.erasure_reader.clone(),
-            domain_objects: self.options.domain_objects.clone(),
-            erase_ledger_bytes: self.options.erase_ledger_bytes,
-            legal_erasure_bound: self.options.legal_erasure_bound,
-        })
-    }
-
-    /// Lets the seated reader interpret the stream just handed to the selected runtime.
-    pub fn bind_stream_agreement(&mut self, agreement: &'static dyn crate::record_protection::FrameAgreement) {
-        self.db_log = self.db_log.clone().with_record_protection(self.stream_protection(agreement));
-    }
-
     fn install_committed(&mut self, state: Committed) {
-        self.configure_frame_runtime(&state.transactions.head().meta);
         let state = state.with_frame_facts(self.db_log.facts());
         let head = state.head;
         let advanced = self.applied.send_if_modified(|applied| std::mem::replace(applied, head) != head);

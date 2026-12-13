@@ -303,7 +303,6 @@ fn behind(min_cut: u64, applied: u64) -> Anomaly {
 
 pub(crate) struct FollowedRead {
     pub(crate) replica: ReplicaHandle,
-    pub(crate) placed: bool,
 }
 
 impl FollowedRead {
@@ -313,9 +312,9 @@ impl FollowedRead {
             return Err(fault);
         }
         let opening = applied.opening.ok_or_else(replica_unloaded)?;
-        if opening.admits_placed_family() != self.placed {
+        if opening.admits_placed_family() {
             return Err(Anomaly::from_code(Kind::Conflict(ConflictKind::GenerationEnded).code(),
-                "The follower's catalog selected a new runtime"));
+                "The follower's catalog no longer admits the Home runtime"));
         }
         applied.head.ok_or_else(replica_unloaded)
     }

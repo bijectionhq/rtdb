@@ -307,6 +307,7 @@ impl DifferentialCell {
             domain.as_str().to_owned(), Arc::clone(units.keys().clock()),
         );
         let storage = rtdb_writer::DatabaseOpener::new(rtdb_writer::OpenerParts {
+            interpreters: crate::OpenerInterpreters::aligned(),
             domain: domain.clone(),
             units: units.clone(),
             keys: Arc::new(rtdb_keys::memory::LocalKeyService::default()),

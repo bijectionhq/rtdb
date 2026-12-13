@@ -38,14 +38,6 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/log_entry.rs"
-      ],
-      "require": {
-        "a history floor raise is a visible-class global that gates every other shard's grants (SHARD-v2 A13, A21)": "HistoryFloorRaised\\s+as\\s+Schema>::NAME\\)\\.is_some\\(\\)\\s+\\{\\s+return\\s+Ok\\(true\\);\\s+\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/pipeline/floor_raise.rs"
       ],
       "require": {},

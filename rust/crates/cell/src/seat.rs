@@ -20,14 +20,14 @@ use self::maintenance::DatabaseMaintenance;
 pub struct Seat {
     handle: Arc<DatabaseHandle>,
     writes: Arc<WriterHandle>,
-    runtime: Arc<Mutex<RuntimeSlot>>,
+    runtime: Mutex<RuntimeSlot>,
 }
 
 impl Seat {
     pub fn new(writes: WriterHandle) -> Self {
         let writes = Arc::new(writes);
-        let runtime = Arc::new(Mutex::default());
-        let handle = Arc::new(DatabaseHandle::open_seated(Arc::clone(&writes), Arc::clone(&runtime)));
+        let runtime = Mutex::default();
+        let handle = Arc::new(DatabaseHandle::open(Arc::clone(&writes)));
         Self { handle, writes, runtime }
     }
 
@@ -35,10 +35,10 @@ impl Seat {
 
     pub(crate) fn writer(&self) -> &WriterHandle { &self.writes }
 
-    pub(crate) async fn runtime(&self, opener: &rtdb_writer::DatabaseOpener) -> Result<RuntimeBundle> {
+    pub(crate) async fn runtime(&self) -> Result<RuntimeBundle> {
         let mut runtime = self.runtime.lock().await;
         let base = BaseCapabilities::authenticated(self.writes.clone()).await?;
-        runtime.open(opener.database_runtimes(), base)
+        runtime.open(base)
     }
 
     /// Asks the installed writer for a checkpointed Beacon for an admitted owner read.

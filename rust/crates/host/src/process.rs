@@ -115,6 +115,7 @@ pub fn node_domain(
         .map(crate::config::EraseRetirementSettings::authorize).transpose()?));
     let ports = runtime.pool_ports(seat.registers, seat.pool, seat.node, &domain, Arc::clone(opened.units.keys().clock()));
     let opener = DatabaseOpener::new(OpenerParts {
+        interpreters: runtime.interpreters(),
         domain: domain.clone(),
         units: opened.units.clone(),
         keys,
@@ -213,6 +214,7 @@ pub(crate) fn follower_opener(
     let opened = open_domain(configuration, &domain, opened, keyrings, memory, cache, effects)?;
     let ports = runtime.pool_ports(seat.registers, seat.pool, seat.node, &domain, Arc::clone(opened.units.keys().clock()));
     Ok(DatabaseOpener::new(OpenerParts {
+        interpreters: runtime.interpreters(),
         domain,
         units: opened.units,
         keys,
@@ -760,7 +762,6 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     let attachments = server.node().clone();
     let read_clock = Arc::clone(effects.monotonic());
     let agent = Agent::new(AgentParts {
-        lifecycle_extension: None,
         network: settings.network.clone(),
         monotonic: Arc::clone(effects.monotonic()),
         wall: Arc::clone(effects.wall()),

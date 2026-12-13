@@ -1856,6 +1856,7 @@ mod tests {
             domain.as_str().to_owned(), Arc::clone(units.keys().clock()),
         );
         let storage = rtdb_writer::DatabaseOpener::new(rtdb_writer::OpenerParts {
+            interpreters: rtdb_writer::OpenerInterpreters::aligned(),
             domain,
             units,
             keys: Arc::new(rtdb_keys::memory::LocalKeyService::default()),

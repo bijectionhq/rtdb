@@ -97,6 +97,7 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
         rtdb_log::terminal_register::Registers::new(spaces.registers),
     ));
     let storage = DatabaseOpener::new(OpenerParts {
+        interpreters: rtdb_writer::OpenerInterpreters::aligned(),
         domain: domain.clone(),
         units: units.clone(),
         keys,

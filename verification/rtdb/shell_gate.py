@@ -400,8 +400,8 @@ class ShellTests(unittest.TestCase):
     def test_s3e_refuses_retired_artifacts_before_interpreting_them(self):
         for law, original, mutant in (
             ("An admitted retired catalog has no base runtime",
-             "None if base.opening().admits_placed_family() => Err(Anomaly::from_code(",
-             "None if false => Err(Anomaly::from_code("),
+             "if self.admits_placed_family() {\n            return Err(Anomaly::from_code(rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED,",
+             "if false {\n            return Err(Anomaly::from_code(rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED,"),
             ("An unreadable tail admission refuses before the entry advances the replay",
              "self.readable_schemas.require_reads(admission)?;",
              "let _ = self.readable_schemas.require_reads(admission);"),
@@ -5829,8 +5829,6 @@ class ShellTests(unittest.TestCase):
              ".filter(|birth| cut < *birth)", ".filter(|birth| cut < Version(birth.0.saturating_sub(1)))"),
             ("the fork floor joins the birth root and the parent at registration",
              "let floor = root_floor.max(parent_floor);", "let floor = root_floor;"),
-            ("fork adoption checks the post-registration keeper floor before opening the child",
-             "Version(parent_floor.position)).await", "Version(0)).await"),
         ):
             self.check_rejected_replacements("child-floor-is-birth", law, original, (mutant,))
 
@@ -6911,9 +6909,6 @@ class ShellTests(unittest.TestCase):
 
     def test_cross_owner_binding(self):
         for law, original, mutant in (
-            ("UB8 the role miss replans the selected arm only",
-             "submit.selected_ops(branch).ok_or_else(invalid_record)?, visibility)?",
-             "submit.ops.as_slice(), visibility)?"),
             ("UB8 a conflict names the exact reference at its carrier-local index",
              "binding_ref_index,\n                binding_ref: binding.clone(),",
              "binding_ref_index: 0,\n                binding_ref: binding.clone(),"),
@@ -7016,8 +7011,6 @@ class ShellTests(unittest.TestCase):
             ("a grouped decision holds the family closure before any of its writes (R5b)",
              "let closure = self.database.erasure_work().hold_family_closure().await;\n        let family_mask_read = self.database.family_hold_mask_read();\n        let mut group_commit_time = None;",
              "let closure: Result<()> = Ok(());\n        let family_mask_read = self.database.family_hold_mask_read();\n        let mut group_commit_time = None;"),
-            ("an erase by unit is a global record of the visible class, so no shard is granted above it before it committed (SHARD-v2 A13, §5 V6')",
-             "            || !crate::erased_units::closed_by(tx.effects()).is_empty())", "            || false)"),
             ("an erase's units travel and rest as digests of the unit, one shape for the marker row, the global record and the ledger",
              "EntityId::Binary(UnitDigest::of(unit).0.to_vec())", "EntityId::Binary(unit.to_vec())"),
             ("a record closes the units whose marker rows it puts into the marker table",
@@ -9634,7 +9627,7 @@ class ShellTests(unittest.TestCase):
     def test_staged_bindings_do_not_expose_an_undecided_erase(self):
         for law, original, mutant in (
             ("local Publish rejudges a selected binding after a candidate closure before settling the staged parts",
-             "(true, false) => crate::errors::binding_replan(),", "(true, false) => error,"),
+             "if resolved { crate::errors::binding_replan() } else { error }", "error"),
             ("Stage parks outside the ordering loop under the same deadline as Publish",
              "let binding_end = super::binding_caller_end(None, admission.grant);", "let binding_end = None;"),
             ("Stage parks outside the ordering loop under the same deadline as Publish",
@@ -11150,9 +11143,6 @@ class ShellTests(unittest.TestCase):
             ('a capacity refusal reaches data.v1 as Refusal.capacity_exceeded (SHARD-v2 R59, R45)',
              'tx::Refusal::CapacityExceeded(ref capacity) => Reason::CapacityExceeded(\n            capacity.disclosure.as_ref().map_or_else(refusal::CapacityExceeded::default, |disclosure| refusal::CapacityExceeded {\n                table: Some(typed_wire::table_to_wire(&disclosure.table)),\n                index: disclosure.index.clone(),\n                scope: disclosure.scope.iter().map(typed_wire::value_to_wire).collect(),\n                full: Some(disclosure.full),',
              ('tx::Refusal::CapacityExceeded(ref capacity) => Reason::IncompleteHistory(\n            capacity.disclosure.as_ref().map_or_else(refusal::CapacityExceeded::default, |disclosure| refusal::CapacityExceeded {\n                table: Some(typed_wire::table_to_wire(&disclosure.table)),\n                index: disclosure.index.clone(),\n                scope: disclosure.scope.iter().map(typed_wire::value_to_wire).collect(),\n                full: Some(disclosure.full),', 'tx::Refusal::CapacityExceeded(ref capacity) => Reason::CapacityExceeded(\n            capacity.disclosure.as_ref().map_or_else(refusal::CapacityExceeded::default, |disclosure| refusal::CapacityExceeded {\n                table: Some(typed_wire::table_to_wire(&disclosure.table)),\n                index: disclosure.index.clone(),\n                scope: disclosure.scope.iter().map(typed_wire::value_to_wire).collect(),\n                full: Some(true),', 'tx::Refusal::CapacityExceeded(ref capacity) => Reason::CapacityExceeded(\n            capacity.disclosure.as_ref().map_or_else(refusal::CapacityExceeded::default, |disclosure| refusal::CapacityExceeded {\n                table: Some(typed_wire::table_to_wire(&disclosure.table)),\n                index: disclosure.index.clone(),\n                scope: Vec::new(),\n                full: Some(disclosure.full),')),
-            ("a single shard's write that moves a bound row another shard holds stages nothing, for its writer to re-plan as an Xact (SHARD-v2 R59)",
-             "let elsewhere = crate::typed::bound_places::bound_shards(moving, view.head, own);",
-             ("let elsewhere = BTreeSet::<rtdb_format::log_record::scope::ShardId>::new();",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -12217,22 +12207,17 @@ class ShellTests(unittest.TestCase):
     def test_the_host_installs_the_placed_record_facts(self):
         for law, original, mutant in (
             ("the host copies the selected record facts into pool ports",
-             "ports.record_facts = Some(self.extension.as_ref().map_or(&AlignedRecordFacts, |extension| extension.record_facts()));",
-             "ports.record_facts = None;"),
+             "OpenerInterpreters::aligned()",
+             "unconfigured_interpreters()"),
             ("the opener installs the selected record facts on the database log",
-             ".with_record_facts(self.ports.record_facts.unwrap_or(&rtdb_format::log_record::AlignedRecordFacts))", ""),
+             ".with_record_facts(self.interpreters.records)", ""),
             ("retained block admission requires installed record facts before using the frame protection",
              "self.record_facts().require_extension()?;", ""),
-            ("record protection forwards retained records to its selected agreement at the recorded position",
-             "self.agreement.validate_retained_operation(operation, header, at)", "Ok(())"),
             ("the retained record decoder uses the database's installed record facts",
              "self.validate_retained_operation(&operation, &header, at)?;", ""),
             ("aligned facts refuse before opening a critical operation",
              "fn require_extension(&self) -> Result<()> {\n        Err(extension_unsupported())",
              "fn require_extension(&self) -> Result<()> {\n        Ok(())"),
-            ("record protection uses its caller's record facts for each admission",
-             "self.agreement.admit(self.keys.database(), at, &opening.header, &payload, facts)?",
-             "self.agreement.admit(self.keys.database(), at, &opening.header, &payload, &PlacedRecordFacts)?"),
         ):
             self.check_rejected_replacements("record-extension", law, original, (mutant,))
 
@@ -12725,14 +12710,6 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("database-runtime", law, original, mutants)
 
-    def test_seated_owner_feed_obeys_the_binding(self):
-        for law, original, replacement in (
-            ("a live capture checks binding identity as well as lifetime",
-             "self.binding.ptr_eq(&self.access.binding()) && self.binding.upgrade().is_some()",
-             "self.binding.upgrade().is_some()"),
-        ):
-            self.check_rejected_replacements("database-runtime", law, original, (replacement,))
-
     def test_cursor_cover_retains_its_typed_hold(self):
         self.check_forbidden_replacements(
             "database-runtime", "exported runtime capabilities do not expose type erasure or writer state",
@@ -12742,15 +12719,12 @@ class ShellTests(unittest.TestCase):
 
     def test_database_runtime_authentication_and_fork_dispatch(self):
         for law, original, mutants in (
-            ("only the authenticated opening selects the factory",
-             "opening.admits_placed_family().then(|| self.placed.clone()).flatten()",
-             ("self.placed.clone()", "None")),
             ("the placed decision comes from an admitted catalog family",
              "admits_placed_family: head.placed()",
              ("admits_placed_family: !head.admitted_schemas().is_empty()", "admits_placed_family: true")),
             ("a factory without the placed implementation refuses placed openings",
-             "None if base.opening().admits_placed_family() => Err(Anomaly::from_code(",
-             ("None if false => Err(Anomaly::from_code(",)),
+             "if self.admits_placed_family() {\n            return Err(Anomaly::from_code(rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED,",
+             ("if false {\n            return Err(Anomaly::from_code(rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED,",)),
             ("fork decisions use the selected lifecycle pipeline",
              "runtime.lifecycle.fork(ForkRequest::Position {",
              ("rtdb_shard::fork(ForkRequest::Position {",)),
@@ -12763,14 +12737,14 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("database-runtime", law, original, (mutant,))
         self.check_forbidden_replacements(
             "database-runtime", "cell does not select a runtime from a placement register",
-            "let runtime = self.open_fork_runtime(&log, &observed).await?;",
-            ("if observed.placement_mark().is_none() { return Ok(()); }\n        let runtime = self.open_fork_runtime(&log, &observed).await?;",),
+            "let runtime = self.open_fork_runtime(&log, observed).await?;",
+            ("if observed.placement_mark().is_none() { return Ok(()); }\n        let runtime = self.open_fork_runtime(&log, observed).await?;",),
         )
         self.check_forbidden_replacements(
             "database-runtime", "runtime contracts expose no downcast or writer core",
-            "pub trait RuntimeFactory: Send + Sync {",
-            ("pub trait RuntimeFactory: Send + Sync + Any {",
-             "pub trait RuntimeFactory: Send + Sync { fn core(&self) -> &mut WriterCore;"),
+            "pub trait ReadPipeline: FloorFrameRead {",
+            ("pub trait ReadPipeline: FloorFrameRead + Any {",
+             "pub trait ReadPipeline: FloorFrameRead { fn core(&self) -> &mut WriterCore;"),
         )
 
     def test_cut_evidence_keeps_versions_typed_at_the_log_and_stream_ports(self):
@@ -12785,8 +12759,8 @@ class ShellTests(unittest.TestCase):
              "fn cut_lsn(&self, version: Version) -> Result<Lsn>",
              "fn cut_lsn(&self, version: u64) -> Result<Lsn>"),
             ("fork checks project a version through the observed parent's stream map",
-             "archive: &'a Archive<'a>,\n        version: Version,",
-             "archive: &'a Archive<'a>,\n        version: u64,"),
+             "observed: &'a HeadObservation,\n        version: Version,",
+             "observed: &'a HeadObservation,\n        version: u64,"),
         ):
             self.check_rejected_replacements("cut-coordinate-ports", law, original, (mutant,))
 
@@ -13123,7 +13097,7 @@ class ShellTests(unittest.TestCase):
 
     def test_restored_puncture_exemption_requires_decoded_record_kind(self):
         decoded_check = (
-            "if self.agreement.restore_commitment(&opening.header)?.is_some() {\n"
+            "if opening.header.restore_digest()?.is_some() {\n"
             "            let commit = opening.commitment()?;\n"
             "            match self.open_payload(at, opening, &commit, sealed).await {\n"
             "                Ok(None) => return Ok(()),\n"
@@ -13139,7 +13113,7 @@ class ShellTests(unittest.TestCase):
             "frame-commitment", "puncture names the unit at the frame's address",
             decoded_check,
             (
-                "if self.agreement.restore_commitment(&opening.header)?.is_some() {\n            return Ok(());\n        }",
+                "if opening.header.restore_digest()?.is_some() {\n            return Ok(());\n        }",
                 decoded_check.replace(
                     "Ok(Some((_, OpenedBody::Sections(sections), _)))\n"
                     "                    if sections.section(<rtdb_history::lineage::Restored as Schema>::NAME).is_some() => return Ok(()),",
@@ -13151,7 +13125,7 @@ class ShellTests(unittest.TestCase):
             "frame-commitment", "puncture checks the original frame then punctures its ciphertext",
             "protection.puncture(at, &frame.opening, frame.ciphertext, self.record_facts()).await?;",
             (
-                "if frame.self.agreement.restore_commitment(&opening.header)?.is_some() { return Ok(()); }\n"
+                "if frame.opening.header.restore_digest()?.is_some() { return Ok(()); }\n"
                 "        protection.puncture(at, &frame.opening, frame.ciphertext, self.record_facts()).await?;",
             ),
         )
@@ -13304,7 +13278,7 @@ class ShellTests(unittest.TestCase):
     def test_r79_lineage_carriers_bind_the_parent_and_first_placement_mark(self):
         for law, original, mutants in (
             ("a fork adopts the birth root together with its authenticated parent cut (R79 §6)",
-             "roots, certificate.as_ref()).await {", ("roots, None).await {",)),
+             "log.adopt_fork_with_deadlines(image.root.clone(), image.basis.clone(), roots).await {", ("log.adopt_fork_with_deadlines(image.root.clone(), basis, roots).await {",)),
             ("a Lost reply verifies its surviving predecessor prefix before accepting the certificate (R79 §6)",
              "Some(wire) => verify_wire(wire, database, cut.position, &coverage(), &ReadKind::Coverage, state).map(Some),", ("Some(_) => Ok(None),",)),
         ):
@@ -13313,7 +13287,7 @@ class ShellTests(unittest.TestCase):
     def test_a_fork_uses_only_the_coordinate_authenticated_by_its_parent_evidence(self):
         for law, original, mutants in (
             ("the unplaced fork compares the batch with an LSN from the parent stream map",
-             "ForkComposition::LogPosition(at) => at,", ("ForkComposition::LogPosition(_) => Lsn(cut.position),",)),
+             "let at = runtime.lifecycle.fork(ForkRequest::Position {", ("let at = unrelated_fork_position(ForkRequest::Position {",)),
             ("the unplaced fork compares the batch with an LSN from the parent stream map",
              "if at > *end {", ("if cut.position > end.0 {",)),
         ):
@@ -15113,18 +15087,6 @@ class ShellTests(unittest.TestCase):
              "authority.admit_floor(issuer)?;", ("let _ = (authority, issuer);",)),
         ):
             self.check_rejected_replacements("tenure-fences", law, original, mutants)
-
-    def test_tenure_fence_edits_gate_other_owner_grants(self):
-        self.check_rejected_replacements(
-            "tenure-fences", "durable fence edits gate subsequent owner grants (R84 Section 6)",
-            "if entry.sections.section(<rtdb_fold_persisted::history::FenceEdits as Schema>::NAME).is_some() {",
-            ("if false {",),
-        )
-        self.check_rejected_replacements(
-            "tenure-fences", "current-open enrollment gates subsequent owner grants (R84 Appendix F G1)",
-            "if entry.sections.section(<rtdb_fold_persisted::history::FencesEnrolled as Schema>::NAME).is_some() {",
-            ("if false {",),
-        )
 
     def test_tenure_fence_directory_and_swaps_use_conditional_writes(self):
         for law, original, mutant in (
@@ -18456,11 +18418,6 @@ class ShellTests(unittest.TestCase):
             ("if writes.is_empty() && submit.unique_conditions().is_empty() {",),
         )
         self.check_rejected_replacements(
-            shell, "a generation floor change is visible to other owners before their grants",
-            "if entry.sections.section(<rtdb_fold_persisted::history::GenerationFloorSection as Schema>::NAME).is_some() {",
-            ("if false {",),
-        )
-        self.check_rejected_replacements(
             shell, "commit admission joins the local floor with the captured family purge",
             ".including_purge(self.family_erasures.purged_generation(protection))",
             ("",),
@@ -19186,8 +19143,8 @@ class ShellTests(unittest.TestCase):
              "self.validate_retained_operation(&operation, &header, at)?;",
              ("self.validate_retained_operation(&operation, &header, Lsn(1))?;",)),
             ("X1-S opens the protected Held body at its authenticated position",
-             "self.agreement.admit(self.keys.database(), at, &opening.header, &payload, facts)?",
-             ("self.agreement.admit(self.keys.database(), Lsn(1), &opening.header, &payload, facts)?",)),
+             "rtdb_tx::log_entry::payload_body(payload.plaintext(), &opening.header, at)?",
+             ("rtdb_tx::log_entry::payload_body(payload.plaintext(), &opening.header, Lsn(1))?",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

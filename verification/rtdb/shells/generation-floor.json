@@ -29,14 +29,6 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/log_entry.rs"
-      ],
-      "require": {
-        "a generation floor change is visible to other owners before their grants": "if entry\\.sections\\.section\\(<rtdb_fold_persisted::history::GenerationFloorSection as Schema>::NAME\\)\\.is_some\\(\\) \\{\\s*return Ok\\(true\\);\\s*\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/transact/adapter_resolve.rs",
         "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
       ],

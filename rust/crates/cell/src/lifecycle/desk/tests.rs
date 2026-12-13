@@ -796,107 +796,24 @@ async fn a_read_is_scoped_and_authorized_like_an_act_and_dispatched_without_a_re
     assert_eq!(*dispatcher.0.lock(), vec![(Pool::new("p1"), LifecycleRead::ForkTime)]);
 }
 
-const FIXTURE_FAMILY: &str = "desk-test/v1";
-
-struct FixtureExtension;
-
-impl LifecycleExtension for FixtureExtension {
-    fn open(&self, order: &ExtensionPayload) -> Result<Box<dyn super::super::extension::ExtensionOrder>> {
-        let (family, bytes) = order.parts();
-        if family != FIXTURE_FAMILY {
-            return Err(super::super::extension::unsupported());
-        }
-        let number = std::str::from_utf8(bytes).unwrap().parse::<u32>()
-            .map_err(|error| Anomaly::from_code(crate::errors::LOSS_EVIDENCE, error.to_string()))?;
-        Ok(Box::new(FixtureOrder(number)))
-    }
-}
-
-struct FixtureOrder(u32);
-
-#[async_trait]
-impl super::super::extension::ExtensionOrder for FixtureOrder {
-    fn verb(&self) -> LifecycleVerb {
-        LifecycleVerb::Extension { family: FIXTURE_FAMILY, verb: "order" }
-    }
-    fn rebuilds(&self, _db: Db) -> Option<Db> { None }
-    fn canonical(&self) -> Result<ExtensionPayload> {
-        Ok(ExtensionPayload::new(FIXTURE_FAMILY, self.0.to_string().into_bytes()))
-    }
-    fn validate(&self) -> Result<()> {
-        if self.0 == 0 {
-            return Err(Anomaly::from_code(crate::errors::LOSS_EVIDENCE, "Zero is not an admitted fixture order"));
-        }
-        Ok(())
-    }
-    async fn execute(&self, _writer: super::super::extension::ExtensionWriter<'_>) -> Result<ExtensionPayload> {
-        unreachable!("the fixture dispatcher records the transmitted act")
-    }
-}
-
-struct ExtensionDispatcher(parking_lot::Mutex<Vec<LifecycleAct>>);
-
-#[async_trait]
-impl ActDispatcher for ExtensionDispatcher {
-    async fn read(&self, _pool: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer> {
-        panic!("unexpected read {read:?}")
-    }
-    async fn dispatch(&self, _pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
-        self.0.lock().push(act.clone());
-        let LifecycleAct::Extension { order, .. } = act else { panic!("unexpected act {act:?}") };
-        Ok(LifecycleOutcome::Extension(order))
-    }
-}
-
-struct AuthorizeFixture;
-
-#[async_trait]
-impl AccessAuthorizer for AuthorizeFixture {
-    async fn admits(&self, principal: &str, target: LifecycleTarget<'_>, verb: LifecycleVerb) -> Result<bool> {
-        assert_eq!(target, LifecycleTarget::Name(&DatabaseName::parse("orders").unwrap()));
-        assert_eq!(verb, LifecycleVerb::Extension { family: FIXTURE_FAMILY, verb: "order" });
-        Ok(principal == "operator")
-    }
-}
-
 #[tokio::test]
-async fn an_extension_is_authorized_and_canonicalized_before_receipt_lookup() {
+async fn a_retired_lifecycle_order_creates_no_receipt_and_dispatches_no_act() {
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
-    let dispatcher = Arc::new(ExtensionDispatcher(parking_lot::Mutex::new(Vec::new())));
-    let desk = LifecycleDesk::new(Cell::new("c1"), records.clone(), policy, 30_000, Arc::new(AuthorizeFixture), dispatcher.clone(),
-        rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
-    let caller = CallerScope::Control { principal: "operator".into() };
-    let other_caller = CallerScope::Control { principal: "other".into() };
+    let dispatcher = Arc::new(CountingDispatcher(AtomicUsize::new(0)));
+    let desk = LifecycleDesk::new(Cell::new("c1"), records.clone(), policy, 30_000, Arc::new(AllowAll),
+        dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
     let pool = Pool::new("p1");
-    let db = Db(Uuid::from_u128(90));
-    let name = DatabaseName::parse("orders").unwrap();
-    let request = |family, number: &[u8]| LifecycleRequest::Extension {
-        name: name.clone(), pool: pool.clone(), db, order: ExtensionPayload::new(family, number.to_vec()),
+    let caller = CallerScope::Control { principal: "operator".into() };
+    let request = LifecycleRequest::Extension {
+        name: DatabaseName::parse("orders").unwrap(), pool: pool.clone(), db: Db(Uuid::from_u128(90)),
+        order: ExtensionPayload::new("desk-test/v1", b"1".to_vec()),
     };
     let key = ReceiptKey { issued_at_millis: 1_000, principal: "operator".into(), key: "extension".into() };
-
-    let unsupported = crate::errors::EXTENSION_UNSUPPORTED;
-    assert_eq!(desk.admit(&caller, &key, 1_000, request(FIXTURE_FAMILY, b"1")).await.unwrap_err().code, unsupported);
-    let desk = desk.with_extension(Some(&FixtureExtension));
-    assert_eq!(desk.admit(&caller, &key, 1_000, request("unknown/v1", b"1")).await.unwrap_err().code, unsupported);
-    assert_eq!(desk.admit(&caller, &key, 1_000, request(FIXTURE_FAMILY, b"0")).await.unwrap_err().code,
-        crate::errors::LOSS_EVIDENCE);
+    assert_eq!(desk.admit(&caller, &key, 1_000, request).await.unwrap_err().code, crate::errors::EXTENSION_UNSUPPORTED);
     let stored_key = records.receipt_key(&pool, &key).unwrap();
     assert!(records.receipts().read(&stored_key).await.unwrap().is_none());
-
-    let canonical = ExtensionPayload::new(FIXTURE_FAMILY, b"1".to_vec());
-    let outcome = LifecycleOutcome::Extension(canonical.clone());
-    assert_eq!(desk.admit(&caller, &key, 1_000, request(FIXTURE_FAMILY, b"01")).await.unwrap(), outcome);
-    assert_eq!(desk.admit(&caller, &key, 1_001, request(FIXTURE_FAMILY, b"1")).await.unwrap(), outcome);
-    assert_eq!(desk.admit(&other_caller, &key, 1_001, request(FIXTURE_FAMILY, b"1")).await.unwrap_err().code,
-        crate::errors::ACCESS_DENIED);
-    assert_eq!(desk.admit(&caller, &key, 1_002, request(FIXTURE_FAMILY, b"2")).await.unwrap_err().code,
-        crate::errors::RETRY_CONFLICT);
-    assert_eq!(*dispatcher.0.lock(), vec![LifecycleAct::Extension { name, db, order: canonical }]);
-    let stored = records.receipts().read(&stored_key).await.unwrap().unwrap().value;
-    assert_eq!(stored.outcome, Some(outcome));
-    assert_eq!(stored.request_fingerprint, hex_digest("bb0829bc9ae83903a4aba190e9f873dea83ae1cdcc8519f02bad671ea86ff09e"));
+    assert_eq!(dispatcher.0.load(Ordering::SeqCst), 0);
 }
 
 fn hex_digest(hex: &str) -> [u8; 32] {

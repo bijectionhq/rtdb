@@ -13,7 +13,7 @@
 //!
 //! It NEVER reads or seals a database head.
 
-use super::extension::{ExtensionPayload, LifecycleExtension};
+use super::extension::ExtensionPayload;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -85,7 +85,6 @@ pub enum LifecycleVerb {
     SealTerminal,
     DeclareLost,
     EditCensusRegister,
-    Extension { family: &'static str, verb: &'static str },
     /// Any [`LifecycleRead`]: it changes nothing, so it carries no receipt.
     Read,
 }
@@ -256,7 +255,7 @@ pub enum LifecycleRequest {
         db: Db,
         declaration: CensusRegister,
     },
-    /// A named order interpreted by the installed lifecycle extension.
+    /// A retired order refused before receipt lookup.
     Extension { name: DatabaseName, pool: Pool, db: Db, order: ExtensionPayload },
 }
 
@@ -744,7 +743,6 @@ pub struct LifecycleDesk {
     /// `domainStorage.legalErasureBound` as configured where this desk admits drops; the one bound every drop it
     /// admits is stamped with ([`DropRecord::stamp`]).
     legal_erasure_bound: Duration,
-    extension: Option<&'static dyn LifecycleExtension>,
 }
 
 impl LifecycleDesk {
@@ -774,12 +772,7 @@ impl LifecycleDesk {
         dispatcher: Arc<dyn ActDispatcher>,
         legal_erasure_bound: Duration,
     ) -> Self {
-        Self { cell, records, policy, max_future_skew_millis, authorizer, dispatcher, legal_erasure_bound, extension: None }
-    }
-
-    pub fn with_extension(mut self, extension: Option<&'static dyn LifecycleExtension>) -> Self {
-        self.extension = extension;
-        self
+        Self { cell, records, policy, max_future_skew_millis, authorizer, dispatcher, legal_erasure_bound }
     }
 
     /// The record of a drop this desk admits now, its deadline `fork_time_lo_micros` plus the configured legal erasure

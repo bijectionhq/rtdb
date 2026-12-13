@@ -5,7 +5,7 @@ use std::{sync::Arc, time::Duration};
 use async_trait::async_trait;
 use logkeeper_contract::{Head, Lsn};
 use rtdb_fold_persisted::{
-    durable_roots::{ColdImage, ColdRoot, retained::RegisteredForkBirth},
+    durable_roots::{ColdImage, ColdRoot},
     history::{DbHead, evidence::live_frame},
     persisted::history::ForkFrom,
 };
@@ -20,7 +20,7 @@ use rtdb_typed::{
     reservation::Turn,
     submit::{Submit, SubmitGrant, SubmitSeal, SubmitWork},
 };
-use rtdb_unit_store::{seal_archive::Archive, unit_store::UnitStore};
+use rtdb_unit_store::seal_archive::Archive;
 use rtdb_value::{
     coord::Version,
     error::{Anomaly, Result},
@@ -32,19 +32,6 @@ use uuid::Uuid;
 
 use crate::{Parked, Restored, WriterHandle, adapter_submit::SpeculativeSubmit, turns::TurnAuthority};
 
-
-mod order;
-pub use order::ExactStream;
-
-mod codecs;
-pub use codecs::{ContinuingAppender, RuntimeCodecs};
-
-
-mod stream;
-pub use stream::{SeatedPrefix, SeatedStream};
-
-mod seated_access;
-pub use seated_access::{HomeReceipt, SeatedRead, SeatedBinding, SeatedCapture, SeatedAccess};
 
 mod followed;
 pub use followed::FollowedServices;
@@ -73,39 +60,14 @@ impl AuthenticatedOpening {
     pub fn database(&self) -> [u8; 16] { self.database }
 
     pub fn admits_placed_family(&self) -> bool { self.admits_placed_family }
-}
 
-/// The passive registry installed at composition.
-#[derive(Clone, Default)]
-pub struct DatabaseRuntimes {
-    extension_factory: Option<Arc<dyn RuntimeFactory>>,
-}
-
-impl DatabaseRuntimes {
-    pub fn with_extension_factory(factory: Arc<dyn RuntimeFactory>) -> Self {
-        Self { extension_factory: Some(factory) }
-    }
-
-    /// The catalog admission established by this opening includes inherited birth admissions.
-    pub fn select(&self, opening: &AuthenticatedOpening) -> Option<Arc<dyn RuntimeFactory>> {
-        opening.admits_placed_family().then(|| self.extension_factory.clone()).flatten()
-    }
-
-    pub fn open(&self, base: BaseCapabilities) -> Result<RuntimeBundle> {
-        match self.select(base.opening()) {
-            Some(factory) => factory.open(base),
-            None if base.opening().admits_placed_family() => Err(Anomaly::from_code(
-                rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED,
-                "This process has no runtime for the admitted catalog family",
-            )),
-            None => Ok(base.open()),
+    fn require_home(&self) -> Result<()> {
+        if self.admits_placed_family() {
+            return Err(Anomaly::from_code(rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED,
+                "This process has no runtime for the admitted catalog family"));
         }
+        Ok(())
     }
-}
-
-pub trait RuntimeFactory: Send + Sync {
-    fn open(&self, base: BaseCapabilities) -> Result<RuntimeBundle>;
-    fn codecs(&self) -> Option<&'static dyn RuntimeCodecs> { None }
 }
 
 /// Identity of one installation. Captures retain it while they use any of the three pipelines.
@@ -133,24 +95,16 @@ pub struct RuntimeSlot {
 }
 
 impl RuntimeSlot {
-    pub fn open(&mut self, runtimes: &DatabaseRuntimes, base: BaseCapabilities) -> Result<RuntimeBundle> {
-        let opening = base.opening().clone();
+    pub fn open(&mut self, base: BaseCapabilities) -> Result<RuntimeBundle> {
+        base.opening.require_home()?;
         if let Some((current, bundle)) = &self.installed {
-            if current.database() != opening.database() {
+            if current.database() != base.opening.database() {
                 return Err(Anomaly::from_code(rtdb_log::errors::LOG_SCOPE, "An attachment cannot switch its database"));
             }
-            if current.admits_placed_family() == opening.admits_placed_family() {
-                if current.admits_placed_family() {
-                    base.require_placed_opening()?;
-                }
-                return Ok(bundle.clone());
-            }
-            if current.admits_placed_family() {
-                return Err(Anomaly::from_code(rtdb_log::errors::LOG_REGRESSED,
-                    "The attached prefix lost its catalog runtime admission"));
-            }
+            return Ok(bundle.clone());
         }
-        let bundle = runtimes.open(base)?;
+        let opening = base.opening.clone();
+        let bundle = base.into_bundle();
         self.installed = Some((opening, bundle.clone()));
         Ok(bundle)
     }
@@ -161,13 +115,12 @@ pub struct BaseCapabilities {
     opening: AuthenticatedOpening,
     stream: Arc<WriterHandle>,
     reader: Option<Arc<dyn ReadPipeline>>,
-    seated_open: Result<()>,
 }
 
 impl BaseCapabilities {
     pub async fn authenticated(stream: Arc<WriterHandle>) -> Result<Self> {
-        let (opening, seated_open) = stream.authenticated_runtime_opening().await?;
-        Ok(Self { opening, stream, reader: None, seated_open })
+        let opening = stream.authenticated_runtime_opening().await?;
+        Ok(Self { opening, stream, reader: None })
     }
 
     pub fn followed(
@@ -176,21 +129,15 @@ impl BaseCapabilities {
         if opening.database() != stream.database_id() {
             return Err(Anomaly::from_code(rtdb_log::errors::LOG_SCOPE, "The followed runtime belongs to another database"));
         }
-        Ok(Self { opening, stream, reader: Some(reader), seated_open: Ok(()) })
+        Ok(Self { opening, stream, reader: Some(reader) })
     }
 
-    pub fn opening(&self) -> &AuthenticatedOpening { &self.opening }
-
-    pub fn require_placed_opening(&self) -> Result<()> { self.seated_open.clone() }
-
-    pub fn seated_access(&self) -> SeatedAccess {
-        if self.reader.is_some() {
-            return SeatedAccess::default();
-        }
-        self.stream.seated_access.clone()
+    pub fn open(self) -> Result<RuntimeBundle> {
+        self.opening.require_home()?;
+        Ok(self.into_bundle())
     }
 
-    pub fn open(self) -> RuntimeBundle {
+    fn into_bundle(self) -> RuntimeBundle {
         let pipeline = Arc::new(BasePipeline(self.stream));
         RuntimeBundle {
             write: pipeline.clone(),
@@ -250,21 +197,12 @@ pub enum ForkRequest<'a> {
     Position {
         log: &'a DatabaseLog,
         observed: &'a HeadObservation,
-        archive: &'a Archive<'a>,
         version: Version,
     },
     Certified,
 }
 
 
-
-pub struct RegisteredForkFloor<'a> {
-    pub log: &'a DatabaseLog,
-    pub observed: &'a HeadObservation,
-    pub store: &'a UnitStore,
-    pub birth: &'a RegisteredForkBirth,
-    pub version: Version,
-}
 
 pub enum ForkImageRequest {
     Cold {
@@ -289,19 +227,13 @@ pub enum ForkImageRequest {
 
 
 
-pub enum ForkComposition {
-    LogPosition(Lsn),
-    RequiresCertificate,
-    }
-
 #[async_trait]
 pub trait LifecyclePipeline: Send + Sync {
     async fn flush(&self) -> Result<Option<Lsn>>;
     async fn park(&self) -> Result<Parked>;
     async fn raise_floor(&self, requested: Version) -> Result<FloorRaise>;
     async fn restore(&self, time: Timestamp, keep_undone: Option<String>) -> Result<Restored>;
-    async fn fork(&self, request: ForkRequest<'_>) -> Result<ForkComposition>;
-    async fn check_registered_fork_floor(&self, request: RegisteredForkFloor<'_>) -> Result<()>;
+    async fn fork(&self, request: ForkRequest<'_>) -> Result<Lsn>;
     async fn fork_image(&self, request: ForkImageRequest) -> Result<ColdImage>;
 }
 
@@ -324,31 +256,9 @@ impl FloorFrameRead for VerifiedFloorFrames {
     }
 }
 
-/// Lifetime of a registered owner feed's backstop lease.
-pub trait OwnerFeedLease: Send + Sync {}
-
-#[async_trait]
-pub trait OwnerFeed: Send + Sync {
-    async fn register(&self) -> Result<Box<dyn OwnerFeedLease>>;
-    async fn request_mark(&self, through: Version, principal: Option<[u8; 32]>) -> Result<Version>;
-}
-
-/// Placement boundaries of the captured head used to decide a feed window.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct FeedPlacement {
-    pub first: Option<Version>,
-    pub next_boundary: Option<Version>,
-}
-
 #[async_trait]
 pub trait ReadPipeline: FloorFrameRead {
-    fn feed_placement(&self, _head: &DbHead, _after: Version) -> FeedPlacement { FeedPlacement::default() }
-
     async fn applied_head(&self) -> Result<rtdb_fold_persisted::head::HeadState>;
-
-
-
-    fn owner_feed(&self) -> Option<&dyn OwnerFeed> { None }
 }
 
 struct BasePipeline(Arc<WriterHandle>);
@@ -411,15 +321,14 @@ impl LifecyclePipeline for BasePipeline {
         self.0.restore_to(time, keep_undone).await
     }
 
-    async fn fork(&self, request: ForkRequest<'_>) -> Result<ForkComposition> {
+    async fn fork(&self, request: ForkRequest<'_>) -> Result<Lsn> {
         let ForkRequest::Position { log, observed, version, .. } = request else {
             return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "An aligned runtime cannot compose a certified fork"));
         };
         let stream = aligned_fork_stream(log, &observed.head.value).await?;
-        Ok(ForkComposition::LogPosition(stream.own_lsn(version)?))
+        stream.own_lsn(version)
     }
 
-    async fn check_registered_fork_floor(&self, _: RegisteredForkFloor<'_>) -> Result<()> { Ok(()) }
 
     async fn fork_image(&self, request: ForkImageRequest) -> Result<ColdImage> {
         match request {
@@ -524,15 +433,8 @@ mod tests {
     use rtdb_history::admission::SchemaAdmitted;
     use rtdb_value::schema::Schema;
 
-    struct Installed;
-
-    impl RuntimeFactory for Installed {
-        fn open(&self, base: BaseCapabilities) -> Result<RuntimeBundle> { Ok(base.open()) }
-    }
-
     #[test]
-    fn only_a_placed_catalog_family_selects_the_runtime() {
-        let runtimes = DatabaseRuntimes::with_extension_factory(Arc::new(Installed));
+    fn only_a_placed_catalog_family_is_refused_at_selection() {
         let database = [1; 16];
         let inventory = base_inventory();
         let head = DbHead::genesis(database);
@@ -542,35 +444,11 @@ mod tests {
             (Record::NAME, Record::ID),
         ] {
             let admitted = head.admit_schemas(SchemaAdmitted::from_single(family, id), &inventory).unwrap();
-            assert!(runtimes.select(&AuthenticatedOpening::from_head(database, &admitted)).is_none(), "{family}");
+            assert!(AuthenticatedOpening::from_head(database, &admitted).require_home().is_ok(), "{family}");
         }
         let birth = rtdb_fold_persisted::history::test_admission::admit_retired_family(&head).unwrap();
-        assert!(runtimes.select(&AuthenticatedOpening::from_head(database, &birth)).is_some());
-    }
-
-    #[tokio::test]
-    async fn an_attachment_keeps_its_generation_until_placed_admission_and_refuses_regression() {
-        use crate::pipeline::test_support::{Cell, DATABASE};
-
-        let cell = Cell::new();
-        cell.create(DATABASE).await;
-        let stream = Arc::new(WriterHandle::new(cell.writer(DATABASE, 1).await));
-        let aligned = stream.authenticated_runtime_opening().await.unwrap();
-        assert!(!aligned.admits_placed_family());
-        let placed_birth = rtdb_fold_persisted::history::test_admission::admit_retired_family(&DbHead::genesis(aligned.database())).unwrap();
-        let placed = AuthenticatedOpening::from_head(aligned.database(), &placed_birth);
-        let runtimes = DatabaseRuntimes::with_extension_factory(Arc::new(Installed));
-        let mut slot = RuntimeSlot::default();
-        let base = |opening| BaseCapabilities { opening, stream: stream.clone(), reader: None, seated_open: Ok(()) };
-
-        let first = slot.open(&runtimes, base(aligned.clone())).unwrap();
-        assert!(first.generation == slot.open(&runtimes, base(aligned.clone())).unwrap().generation);
-        let promoted = slot.open(&runtimes, base(placed.clone())).unwrap();
-        assert!(first.generation != promoted.generation);
-        assert!(promoted.generation == slot.open(&runtimes, base(placed.clone())).unwrap().generation);
-        let error = slot.open(&runtimes, base(aligned)).err().unwrap();
-        assert_eq!(error.code, rtdb_log::errors::LOG_REGRESSED);
-        assert!(promoted.generation == slot.open(&runtimes, base(placed)).unwrap().generation);
+        assert_eq!(AuthenticatedOpening::from_head(database, &birth).require_home().unwrap_err().code,
+            rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED);
     }
 
     #[tokio::test]
@@ -582,7 +460,7 @@ mod tests {
         let stream = Arc::new(WriterHandle::new(cell.writer(DATABASE, 1).await));
         let admitted = rtdb_fold_persisted::history::test_admission::admit_retired_family(&DbHead::genesis(DATABASE.into_bytes())).unwrap();
         let opening = AuthenticatedOpening::from_head(DATABASE.into_bytes(), &admitted);
-        let result = DatabaseRuntimes::default().open(BaseCapabilities { opening, stream, reader: None, seated_open: Ok(()) });
+        let result = BaseCapabilities { opening, stream, reader: None }.open();
         assert_eq!(result.err().unwrap().code, rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED);
     }
 
@@ -594,7 +472,7 @@ mod tests {
         cell.create(DATABASE).await;
         let stream = Arc::new(WriterHandle::new(cell.writer(DATABASE, 1).await));
         let base = BaseCapabilities::authenticated(stream).await.unwrap();
-        let runtime = DatabaseRuntimes::default().open(base).unwrap();
+        let runtime = base.open().unwrap();
 
         let refused = runtime.lifecycle.fork(ForkRequest::Certified).await.err().unwrap();
         assert_eq!(refused.code, crate::errors::SHARD_UNSUPPORTED);

@@ -249,7 +249,7 @@
         "rust/crates/host/src/control.rs"
       ],
       "require": {
-        "the control process's desk takes the deployment's stated legal erasure bound (K11)": "ControlSections \\{[^}]*legal_erasure_bound \\} = sections;[\\s\\S]*?Arc::clone\\(&peer_wall\\), legal_erasure_bound, None,"
+        "the control process's desk takes the deployment's stated legal erasure bound (K11)": "ControlSections \\{[^}]*legal_erasure_bound \\} = sections;[\\s\\S]*?Arc::clone\\(&peer_wall\\), legal_erasure_bound,"
       }
     }
   ]

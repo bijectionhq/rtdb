@@ -381,6 +381,7 @@ impl Cell {
         ));
         let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
         let storage = DatabaseOpener::new(OpenerParts {
+            interpreters: rtdb_writer::OpenerInterpreters::aligned(),
             domain: domain.clone(),
             units: units.clone(),
             keys: keys.clone(),

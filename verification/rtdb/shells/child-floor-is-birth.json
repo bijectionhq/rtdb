@@ -4,7 +4,7 @@
       "paths": [
         "rust/crates/fold-persisted/src/history/fork_child.rs"
       ],
-      "note": "R104 BF0 (scale limits rev 3 \u00a77.2, corrected fork floor).",
+      "note": "R104 BF0 (scale limits rev 3 §7.2, corrected fork floor).",
       "require": {
         "a placed member refuses a cut below its birth": "pub fn check_birth_version\\(&self, cut: Version\\) -> Result<\\(\\)> \\{\\s*if let Some\\(birth\\) = self\\.inherited_birth_version\\(\\)\\.filter\\(\\|birth\\| cut < \\*birth\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::CUT_RETIRED"
       }
@@ -13,18 +13,9 @@
       "paths": [
         "rust/crates/fold-persisted/src/durable_roots/retained.rs"
       ],
-      "note": "R104 BF0 (scale limits rev 3 \u00a77.2, corrected fork floor).",
+      "note": "R104 BF0 (scale limits rev 3 §7.2, corrected fork floor).",
       "require": {
         "the fork floor joins the birth root and the parent at registration": "let floor = root_floor\\.max\\(parent_floor\\);\\s*if cut < floor \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::CUT_RETIRED"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/lifecycle/seats/fork.rs"
-      ],
-      "note": "R104 BF0 (scale limits rev 3 \u00a77.2, corrected fork floor).",
-      "require": {
-        "fork adoption checks the post-registration keeper floor before opening the child": "self\\.check_registered_fork_floor\\(parent, &registered, cut\\)\\.await\\?;\\s*let log = self\\.log\\(child\\);[\\s\\S]*?let observed = self\\.observe\\(parent\\)\\.await\\?\\.ok_or_else\\(evidence_mismatch\\)\\?;[\\s\\S]*?let runtime = self\\.open_fork_runtime\\(&log, &observed\\)\\.await\\?;\\s*runtime\\.lifecycle\\.check_registered_fork_floor"
       }
     }
   ]

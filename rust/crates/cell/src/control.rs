@@ -23,7 +23,7 @@ use uuid::Uuid;
 
 use crate::admin::{Reply, Request};
 use crate::decide::{LossEvidence, check_window};
-use crate::lifecycle::extension::{ExtensionPayload, LifecycleExtension, unsupported};
+use crate::lifecycle::extension::unsupported;
 use crate::lifecycle::desk::{
     ActDispatcher, AllowAuthorized, CallerScope, DropScope, GenesisDatabase, LifecycleAct, LifecycleDesk,
     LifecycleRead, LifecycleReadAnswer, LifecycleReadRequest, LifecycleRequest, PoolRetirement,
@@ -278,15 +278,8 @@ fn unexpected_control_answer(answer: &Answer) -> Anomaly {
     Anomaly::from_code(crate::errors::ACT_ANSWER, format!("Unexpected answer from the control lifecycle desk: {answer:?}"))
 }
 
-/// Operator verbs supplied at process assembly.
-#[async_trait::async_trait]
-pub trait AdminExtension: LifecycleExtension {
-    async fn execute(&self, control: &ControlPlane, request: ExtensionPayload) -> Result<Reply>;
-}
-
 /// Control process hosting [`LifecycleDesk`] and routing admin acts to pool nodes.
 pub struct ControlPlane {
-    admin_extension: Option<&'static dyn AdminExtension>,
     control: RouteControl,
     heads: rtdb_log::scoped_head::HeadCensus,
     grant_roots: crate::grant_roots::GrantRoots,
@@ -419,7 +412,6 @@ impl ControlPlane {
         instance: Uuid,
         wall: Arc<dyn WallClock>,
         legal_erasure_bound: Duration,
-        admin_extension: Option<&'static dyn AdminExtension>,
     ) -> (Arc<Self>, RouteAppender) {
         let grant_roots = crate::grant_roots::GrantRoots::new(registers.clone(), cell.clone());
         let registers = Registers::new(registers);
@@ -439,9 +431,8 @@ impl ControlPlane {
             Arc::new(AllowAuthorized),
             dispatcher,
             legal_erasure_bound,
-        ).with_extension(admin_extension.map(|extension| extension as &'static dyn LifecycleExtension));
+        );
         (Arc::new(Self {
-            admin_extension,
             grant_roots,
             edge,
             wall,
@@ -952,9 +943,7 @@ impl ControlPlane {
                     other => Err(unexpected_outcome(&other)),
                 }
             }
-            Request::Extension(payload) => {
-                self.admin_extension.ok_or_else(unsupported)?.execute(self, payload).await
-            }
+            Request::Extension(_) => Err(unsupported()),
             Request::PoolSigner { name, pool } => {
                 let pool = peer::data_pool(pool.as_str())?;
                 let slot = self.grant_roots.signer(&pool).await?.ok_or_else(|| {
@@ -980,21 +969,6 @@ impl ControlPlane {
                     other => Err(unexpected_read(&other)),
                 }
             }
-        }
-    }
-
-    /// Resolves an operator's named order and submits it through the ordinary receipt desk.
-    pub async fn admit_operator_extension(
-        &self, name: &str, order: impl FnOnce() -> Result<ExtensionPayload> + Send,
-    ) -> Result<Option<ExtensionPayload>> {
-        let db_name = DatabaseName::parse(name)?;
-        let pool = self.edge.route(name).await?;
-        let Some(db) = self.bound(&pool, name).await? else { return Ok(None) };
-        let request = LifecycleRequest::Extension { name: db_name, pool, db, order: order()? };
-        let (now, key) = self.fresh_receipt_key();
-        match self.desk.admit(&self.admin_caller(), &key, now, request).await? {
-            LifecycleOutcome::Extension(payload) => Ok(Some(payload)),
-            other => Err(unexpected_outcome(&other)),
         }
     }
 

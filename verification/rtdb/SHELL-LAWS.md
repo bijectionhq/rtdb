@@ -634,6 +634,12 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
   The restore mutants substitute the logical version for the physical position or cap.
 - The placement trail fold, split hash scopes and placement stream markers retire with their mutants.
 
+### Post-S3E Home decisions
+
+- A published binding rejudges a closure detected at its selected unit before the staging settlement.
+  Its mutant returns the closure instead of rejudging.
+- Cross-owner role replans, escrow displacement and grant propagation checks retire with their mutants.
+
 ### GONE-WITH-MECHANISM
 
 - `adapter-judge-step`

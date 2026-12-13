@@ -23,7 +23,7 @@ use rtdb_value::coord::{Cut, DatabaseId, TimedCut, Version};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::timestamp::Timestamp;
 use rtdb_writer::runtime::{
-    ForkComposition, ForkImageRequest, ForkRequest, RegisteredForkFloor, RuntimeBundle,
+    ForkImageRequest, ForkRequest, RuntimeBundle,
 };
 
 use super::Seats;
@@ -112,7 +112,7 @@ impl Seats {
         if let Some((filter, position, time_micros)) = &selection
             && let Some((root, basis)) = self.prepared_filtered_fork(parent, child, filter, *position, *time_micros).await?
         {
-            self.adopt_fork_head(parent, child, version, root, basis).await?;
+            self.adopt_fork_head(child, root, basis).await?;
             if let Err(error) = self.databases.collection().close_fork_edge(self.databases.opener(), &self.log(parent), child.0).await {
                 tracing::warn!(target: "rtdb_multi::cell", %child, code = %error.code.name, "A settled fork's edge stays open until its timer");
             }
@@ -150,7 +150,7 @@ impl Seats {
             })
             .await?;
 
-        self.adopt_fork_head(parent, child, version, root, basis).await?;
+        self.adopt_fork_head(child, root, basis).await?;
         if self.databases.collection().close_fork_edge(self.databases.opener(), &self.log(parent), child.0).await.is_ok() {
             let _ = self.registers.timers().clear(&edge).await;
         }
@@ -168,7 +168,7 @@ impl Seats {
         let opener = self.databases.opener();
         match self.held(parent) {
             Some(serving) => {
-                let runtime = serving.runtime(opener).await?;
+                let runtime = serving.runtime().await?;
                 runtime.lifecycle.fork_image(ForkImageRequest::Ordinary {
                     child: child.0, from, window: Some(window), window_cap: window, selection, staging: Some(staging),
                 }).await
@@ -184,10 +184,9 @@ impl Seats {
     }
 
     async fn adopt_fork_head(
-        &self, parent: Db, child: Db, cut: Version, root: Bytes, basis: RootBasis,
+        &self, child: Db, root: Bytes, basis: RootBasis,
     ) -> Result<()> {
         let registered = self.registered_fork_image(child, &root, &basis).await?;
-        self.check_registered_fork_floor(parent, &registered, cut).await?;
         let log = self.log(child);
         let folded = self.fold_fork_birth(&registered).await?;
         let roots = self.fork_reaction_roots(&registered, &folded).await?;
@@ -210,20 +209,6 @@ impl Seats {
             }
             Err(error) => Err(write_error(error)),
         }
-    }
-
-    /// Check the Keeper floor again before a staged fork can acquire its own head.
-    /// This observation is after lineage registration and bounds any raise racing the registration.
-    pub(super) async fn check_registered_fork_floor(
-        &self, parent: Db, registered: &RegisteredForkBirth, cut: Version,
-    ) -> Result<()> {
-        let log = self.log(parent);
-        let observed = self.observe(parent).await?.ok_or_else(evidence_mismatch)?;
-        let buffers = self.databases.opener().buffers();
-        let runtime = self.open_fork_runtime(&log, &observed).await?;
-        runtime.lifecycle.check_registered_fork_floor(RegisteredForkFloor {
-            log: &log, observed: &observed, store: buffers.object_store().as_ref(), birth: registered, version: cut,
-        }).await
     }
 
     pub(super) async fn registered_fork_image(&self, child: Db, root: &[u8], basis: &RootBasis) -> Result<RegisteredForkBirth> {
@@ -392,18 +377,10 @@ impl Seats {
         let log = self.log(parent);
         let head = &observed.head.value;
         let asked = WriterSeal::decode(seal).ok_or_else(evidence_mismatch)?;
-        let storage = self.databases.opener();
-        let buffers = storage.buffers();
-        let archive = rtdb_unit_store::seal_archive::Archive::new(
-            buffers.object_store().as_ref(), storage.domain_name(), parent.0,
-        );
         let runtime = self.open_fork_runtime(&log, observed).await?;
-        let at = match runtime.lifecycle.fork(ForkRequest::Position {
-            log: &log, observed, archive: &archive, version: Version(cut.position),
-        }).await? {
-            ForkComposition::LogPosition(at) => at,
-            ForkComposition::RequiresCertificate => return Err(evidence_mismatch()),
-        };
+        let at = runtime.lifecycle.fork(ForkRequest::Position {
+            log: &log, observed, version: Version(cut.position),
+        }).await?;
         let exact = if let Head::End { end, .. } = head {
             if at > *end {
                 return Err(Anomaly::from_code(rtdb_writer::errors::CUT_UNSEALABLE, "The fork cut is past the parent's terminal end"));

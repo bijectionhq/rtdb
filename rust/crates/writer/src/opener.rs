@@ -103,10 +103,6 @@ pub enum ReservationPolicy {
 /// The pool's ports a database's writer reports through and reads from; a test opener may leave any of them out.
 #[derive(Clone, Default)]
 pub struct PoolPorts {
-    pub head_extension: Option<&'static dyn rtdb_fold_persisted::HeadExtension>,
-    pub frame_facts: Option<&'static dyn rtdb_history::frame_facts::FrameFacts>,
-    pub record_facts: Option<&'static dyn rtdb_format::log_record::RecordFacts>,
-    pub database_runtimes: crate::runtime::DatabaseRuntimes,
     /// The writer's sole upward call to report its whole `DueSet` and arm row deadlines (Pass C T16, Amendment 7).
     pub due_reporter: Option<Arc<dyn crate::due::DueReporter>>,
     /// Where each database's writer advances its masking mark, which its descendants read in place of its ledgers;
@@ -128,7 +124,26 @@ pub struct PoolPorts {
 }
 
 /// What an opener is built from: each field is the assembly's.
+/// The interpreters chosen by the process that assembles the opener.
+#[derive(Clone, Copy)]
+pub struct OpenerInterpreters {
+    pub head: &'static dyn rtdb_fold_persisted::HeadExtension,
+    pub frames: &'static dyn rtdb_history::frame_facts::FrameFacts,
+    pub records: &'static dyn rtdb_format::log_record::RecordFacts,
+}
+
+impl OpenerInterpreters {
+    pub fn aligned() -> Self {
+        Self {
+            head: &rtdb_fold_persisted::BaseHead,
+            frames: &rtdb_history::frame_facts::AlignedFacts,
+            records: &rtdb_format::log_record::AlignedRecordFacts,
+        }
+    }
+}
+
 pub struct OpenerParts {
+    pub interpreters: OpenerInterpreters,
     pub domain: StorageDomain,
     /// The domain's units as stored, read through the node's disk cache when it has one.
     pub units: UnitStore,
@@ -148,6 +163,7 @@ pub struct OpenerParts {
 /// units confined to its fork family.
 #[derive(Clone)]
 pub struct DatabaseOpener {
+    interpreters: OpenerInterpreters,
     domain: StorageDomain,
     units: UnitStore,
     /// The domain's units across every fork family, unconfined.
@@ -165,26 +181,22 @@ pub struct DatabaseOpener {
 }
 
 impl DatabaseOpener {
-    pub fn database_runtimes(&self) -> &crate::runtime::DatabaseRuntimes {
-        &self.ports.database_runtimes
-    }
-
     pub async fn runtime(&self, stream: Arc<WriterHandle>) -> Result<crate::runtime::RuntimeBundle> {
         let base = crate::runtime::BaseCapabilities::authenticated(stream).await?;
-        self.ports.database_runtimes.open(base)
+        base.open()
     }
 
     pub fn frame_facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts {
-        self.ports.frame_facts.unwrap_or(&rtdb_history::frame_facts::AlignedFacts)
+        self.interpreters.frames
     }
 
     pub fn new(parts: OpenerParts) -> Self {
-        let OpenerParts { domain, units, keys, settings, parent_roots, incidents, reclaim, ports } = parts;
+        let OpenerParts { interpreters, domain, units, keys, settings, parent_roots, incidents, reclaim, ports } = parts;
         let store: Arc<UnitStore> = Arc::new(units.clone());
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), settings.buffer_bytes, Arc::clone(&settings.monotonic)));
         let page_cache = crate::page_cache(settings.cache_bytes, &settings.memory);
         attach_root_objects(&parent_roots, Arc::clone(&store));
-        Self { domain, units, store, keys, settings, staging_stock_bytes: 64 << 20, reservation_limits: None, buffers, page_cache, parent_roots, incidents, reclaim, ports }
+        Self { interpreters, domain, units, store, keys, settings, staging_stock_bytes: 64 << 20, reservation_limits: None, buffers, page_cache, parent_roots, incidents, reclaim, ports }
     }
 
     /// Sets the durable staging stock of every database opened by this deployment.
@@ -214,7 +226,7 @@ impl DatabaseOpener {
     }
 
     pub fn head_codec(&self) -> &'static dyn rtdb_fold_persisted::HeadExtension {
-        self.ports.head_extension.unwrap_or(&rtdb_fold_persisted::BaseHead)
+        self.interpreters.head
     }
 
     pub fn read_schemas(&self) -> Result<rtdb_history::admission::SchemaInventory> {
@@ -335,7 +347,7 @@ impl DatabaseOpener {
         rtdb_fold_persisted::ledger::retirement::check_erase_retirement(self.reclaim.retires_erase_ledger())?;
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), db_id).await?;
         let options = WriterOptions {
-            head_extension: self.ports.head_extension,
+            head_extension: self.head_codec(),
             database: db_id,
             monotonic: Arc::clone(&self.settings.monotonic),
             wall: Arc::clone(&self.settings.wall),
@@ -373,11 +385,10 @@ impl DatabaseOpener {
             legal_erasure_bound: self.settings.legal_erasure_bound,
             erase_inflight: self.settings.erase_inflight,
             shards: std::num::NonZeroU32::MIN,
-            database_runtimes: self.ports.database_runtimes.clone(),
         };
         let protection = options.record_keys.protection(db_id, founder);
         let db_log = SegmentLog::new(db_id).with_frame_facts(self.frame_facts())
-            .with_record_facts(self.ports.record_facts.unwrap_or(&rtdb_format::log_record::AlignedRecordFacts));
+            .with_record_facts(self.interpreters.records);
         WriterCore::open(options, db_log, protection)
     }
 

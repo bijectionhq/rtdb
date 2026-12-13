@@ -440,7 +440,6 @@ impl Cell {
         let (_standing, standing) = watch::channel(Standing::Serving { not_after: identity.not_after() });
         let installation = rtdb_host::database_runtime::install();
         let agent = Agent::new(AgentParts {
-            lifecycle_extension: None,
             network,
             monotonic: Arc::clone(effects.monotonic()),
             wall: Arc::clone(effects.wall()),
@@ -643,6 +642,7 @@ impl Cell {
             },
         ));
         let opener = DatabaseOpener::new(OpenerParts {
+            interpreters: rtdb_host::database_runtime::install().interpreters(),
             domain: domain.clone(),
             units: units.clone(),
             keys,

@@ -884,15 +884,7 @@ impl Forks<'_> {
     async fn seal_restore_entry(
         &self, log: &rtdb_log::segment_log::SegmentLog, at: Lsn, entry: &mut Entry<Record>,
     ) -> Result<rtdb_log::segment_log::PreparedFrame> {
-        let state = self.database.state();
-        let stream = state.stream;
-        match self.database.options.database_runtimes.appender(&state.transactions.head().meta) {
-            Some(appender) => {
-                let segment = log.seat().ok_or_else(rtdb_log::no_writer)?.segment().id;
-                appender.append(log, segment, at, stream, entry).await
-            }
-            None => log.encode(at, stream, entry).await,
-        }
+        log.encode(at, self.database.state().stream, entry).await
     }
 
     async fn reserve_restore_segment(

@@ -16,7 +16,6 @@ use rtdb_value::error::{Anomaly, Result};
 use super::{LifecycleActs, SealOutcome, WriterSeat};
 use crate::decide::Outcome;
 use crate::lifecycle::restore_points::RestorePoints;
-use crate::lifecycle::extension::{ExtensionPayload, ExtensionWriter, unsupported};
 use crate::lifecycle::seats::SeatKind;
 use crate::records::LifecycleOutcome;
 use crate::residency::Tenancy;
@@ -48,22 +47,6 @@ impl LifecycleActs {
         self.on_writer(db, |_| self.heads.edit_census_register(db, declaration)).await?;
         Ok(LifecycleOutcome::CensusRegisterEdited { database: db })
     }
-
-    /// Opens the admitted order before waking its database and runs it under the writer turn.
-    pub(super) async fn execute_extension(&self, db: Db, payload: &ExtensionPayload) -> Result<LifecycleOutcome> {
-        let (extension, seats) = self.extension.as_ref().ok_or_else(unsupported)?;
-        let order = extension.open(payload)?;
-        order.validate()?;
-        if let Some(rebuilt) = order.rebuilds(db) {
-            self.records.require_rebuildable(&self.cell, rebuilt).await?;
-        }
-        let answer = self.on_writer(db, |_| async move {
-            order.execute(ExtensionWriter::seated(db, seats)?).await
-        }).await?;
-        Ok(LifecycleOutcome::Extension(answer))
-    }
-
-
 
     /// `db`'s readable floor and restorable range: the range needs the folded head and its batch times, which
     /// only an open database reads, so a parked one is seated to answer.

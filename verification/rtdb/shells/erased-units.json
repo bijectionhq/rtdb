@@ -227,14 +227,6 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/log_entry.rs"
-      ],
-      "require": {
-        "an erase by unit is a global record of the visible class, so no shard is granted above it before it committed (SHARD-v2 A13, §5 V6')": "effect_masks\\(effect\\)\\s*\\|\\|\\s*matches!\\(effect,\\s*Effect::Place\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*\\|\\|\\s*!crate::erased_units::closed_by\\(tx\\.effects\\(\\)\\)\\.is_empty\\(\\)\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/erased_units.rs"
       ],
       "require": {

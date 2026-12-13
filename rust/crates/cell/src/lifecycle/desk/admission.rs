@@ -15,36 +15,22 @@ impl LifecycleDesk {
         caller: &CallerScope,
         receipt_key: &ReceiptKey,
         now_millis: i64,
-        mut request: LifecycleRequest,
+        request: LifecycleRequest,
     ) -> Result<LifecycleOutcome> {
         let pool = request.pool().clone();
         if !caller.admits_pool(&pool) {
             return Err(Anomaly::from_code(crate::errors::POOL_SCOPE, format!("Caller is not authorized to act on pool {pool}")));
         }
-        let opened = match &request {
-            LifecycleRequest::Extension { order, .. } => Some(
-                self.extension.ok_or_else(super::super::extension::unsupported)?.open(order)?,
-            ),
-            _ => None,
-        };
-        let verb = opened.as_ref().map(|order| order.verb()).or_else(|| request.base_verb())
-            .ok_or_else(super::super::extension::unsupported)?;
+        let verb = request.base_verb().ok_or_else(super::super::extension::unsupported)?;
         if !self.authorizer.admits(caller.principal(), request.target(), verb).await? {
             return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "Caller is not authorized for this lifecycle verb"));
         }
 
         // A ledger is never re-created from an earlier cut: refused before any receipt or act.
-        let rebuilt = match (&mut request, opened.as_deref()) {
-            (LifecycleRequest::Extension { db, .. }, Some(opened)) => opened.rebuilds(*db),
-            (request, _) => request.base_rebuilds(),
-        };
-        if let Some(rebuilt) = rebuilt {
+        if let Some(rebuilt) = request.base_rebuilds() {
             self.records.require_rebuildable(&self.cell, rebuilt).await?;
         }
 
-        if let LifecycleRequest::Extension { order, .. } = &mut request {
-            *order = opened.as_deref().ok_or_else(super::super::extension::unsupported)?.canonical()?;
-        }
         let fingerprint = request.fingerprint()?;
 
         // Check HistoryPolicy at admission before writing a receipt or dispatching an act (T6).
@@ -189,10 +175,7 @@ impl LifecycleDesk {
             LifecycleRequest::EditCensusRegister { name, db, declaration, .. } => {
                 LifecycleAct::EditCensusRegister { name: name.clone(), db: *db, declaration: declaration.clone() }
             }
-            LifecycleRequest::Extension { name, db, order, .. } => {
-                opened.as_deref().ok_or_else(super::super::extension::unsupported)?.validate()?;
-                LifecycleAct::Extension { name: name.clone(), db: *db, order: order.clone() }
-            }
+            LifecycleRequest::Extension { .. } => return Err(super::super::extension::unsupported()),
         };
 
         let planned = request.planned();
