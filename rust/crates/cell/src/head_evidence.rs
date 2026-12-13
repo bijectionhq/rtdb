@@ -333,7 +333,7 @@ pub async fn read(
         return Ok(ConfirmedHead {
             version: observed.head.version.0, writer_epoch: observed.writer_epoch,
             position: observed.head.value.recorded().0, time_micros: None, frame_digest: None,
-            birth: None, last_restore: None, kind,
+            birth: None, last_restore: None, placement_mark: None, kind,
         });
     }
     if !matches!(observed.head.value, Head::End { .. }) && let Some(epoch) = writer_epoch {
