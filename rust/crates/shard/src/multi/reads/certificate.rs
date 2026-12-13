@@ -843,7 +843,7 @@ mod tests {
         assert_eq!(sealed.frame.open().unwrap().version, CUT.0);
 
         let placement = placement.fold_record(&ShardRecord::Adopted {
-            place: MERGE, from: GIVER_SHARD, root: Some([1; 32]), giver_cover: None, tail: AdoptedTail::Copied(Vec::new()),
+            place: MERGE, from: GIVER_SHARD, root: Some([1; 32]), giver_edep: None, tail: AdoptedTail::Copied(Vec::new()),
         }, 22).unwrap().fold_record(&ShardRecord::Stream { shard: GIVER_SHARD, database: Uuid::nil() }, 23).unwrap();
         frames.giver = None;
         let proof = authenticate_retained_cut(&frames, HOME, &placement, CUT).await.unwrap().unwrap();

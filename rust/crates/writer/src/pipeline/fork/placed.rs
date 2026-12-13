@@ -105,7 +105,7 @@ impl Forks<'_> {
         let fork = ForkRoot {
             parent: database, at: at.0, root, cut: ForkCut::Exact { position, time, cap: Some(time) }, depth: head.meta.fork_depth(), window,
             birth_time, filtered: None, shared: None,
-            edep_cover: None,
+            custody_edep: None,
         };
         check_filtered_cut(fork.parent, Some(composed_cut.basis.version()), cut)?;
         let (parent_root, _) = registered.image(self.database.store.as_ref()).await?;
@@ -188,7 +188,7 @@ impl Forks<'_> {
         let fork = ForkRoot {
             parent: database, at: at.0, root, cut: ForkCut::Exact { position, time, cap: Some(time) }, depth, window, birth_time,
             filtered: None, shared: Some(CappedFork { owner: child, digest: written.digest, time }),
-            edep_cover: None,
+            custody_edep: None,
         };
         let basis = RootBasis::Fork { parent: Box::new(parent.clone()), cap: parent.through };
         ColdImage::of(&ColdRoot::Fork(fork), basis)
@@ -223,7 +223,7 @@ impl Forks<'_> {
     ///    listings, and each predecessor's completions are judged against it. While a re-purge fails, `D′`'s birth is refused.
     pub(super) async fn successor_birth(
         &mut self, lost: &rtdb_log::DatabaseLog, durable: &Checkpoint, child: Uuid, point: PinnedRoot,
-        successor: crate::plane::ComposedSuccessor, birth_time: Timestamp, edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
+        successor: crate::plane::ComposedSuccessor, birth_time: Timestamp, custody_edep: Option<u64>,
     ) -> Result<(ColdImage, RootBasis, Option<crate::plane::SuccessorSources>)> {
         use rtdb_fold_persisted::catalog::roots::write_root;
         use rtdb_value::coord::Cut as Basis;
@@ -257,7 +257,7 @@ impl Forks<'_> {
         let fork = ForkRoot {
             parent: lost_database, at: at.0, root, cut: ForkCut::DeclaredLoss { lost: lost_database }, depth: point.depth, window: point.window,
             birth_time, filtered: None, shared: Some(CappedFork { owner: child, time, digest: written.digest }),
-            edep_cover,
+            custody_edep,
         };
         let basis = RootBasis::Fork { parent: Box::new(durable.clone()), cap: durable.through };
         let cold = ColdImage::of(&ColdRoot::Fork(fork), basis.clone())?;

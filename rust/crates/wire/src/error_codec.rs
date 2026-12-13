@@ -72,7 +72,6 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
             ErrorKind::ConflictPreparedQueryOutOfDate
         }
         Kind::Incorrect(IncorrectKind::MemberIpv4) => ErrorKind::IncorrectMemberIpv4,
-        Kind::Incorrect(IncorrectKind::EdepFloorUnwitnessed) => ErrorKind::IncorrectEdepFloorUnwitnessed,
         Kind::Conflict(ConflictKind::RankedContinuationStale) => ErrorKind::ConflictRankedContinuationStale,
         Kind::Conflict(ConflictKind::FusionImageConflict) => ErrorKind::ConflictFusionImage,
         Kind::Conflict(ConflictKind::ReadExpired) => ErrorKind::ConflictReadExpired,
@@ -419,7 +418,6 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
             Kind::Conflict(ConflictKind::PreparedQueryOutOfDate)
         }
         ErrorKind::IncorrectMemberIpv4 => Kind::Incorrect(IncorrectKind::MemberIpv4),
-        ErrorKind::IncorrectEdepFloorUnwitnessed => Kind::Incorrect(IncorrectKind::EdepFloorUnwitnessed),
         ErrorKind::ConflictRankedContinuationStale => Kind::Conflict(ConflictKind::RankedContinuationStale),
         ErrorKind::ConflictFusionImage => Kind::Conflict(ConflictKind::FusionImageConflict),
         ErrorKind::ConflictReadExpired => Kind::Conflict(ConflictKind::ReadExpired),
@@ -777,7 +775,6 @@ mod tests {
             (Kind::Conflict(ConflictKind::Expired), ErrorKind::ConflictExpired),
             (Kind::Conflict(ConflictKind::RowAbsent), ErrorKind::ConflictRowAbsent),
             (Kind::Incorrect(IncorrectKind::MemberIpv4), ErrorKind::IncorrectMemberIpv4),
-            (Kind::Incorrect(IncorrectKind::EdepFloorUnwitnessed), ErrorKind::IncorrectEdepFloorUnwitnessed),
             (Kind::Conflict(ConflictKind::RankedContinuationStale), ErrorKind::ConflictRankedContinuationStale),
             (Kind::Conflict(ConflictKind::FusionImageConflict), ErrorKind::ConflictFusionImage),
             (Kind::Conflict(ConflictKind::Duplicate), ErrorKind::ConflictDuplicate),

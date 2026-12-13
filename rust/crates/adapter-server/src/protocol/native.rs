@@ -361,7 +361,7 @@ pub fn lower_data_submit(
         return Err(invalid_request_status("adapter submission names another database").into());
     }
     let transaction = decode_transaction(request, frame.within, append_bytes)?;
-    if !transaction.fences.is_empty() || request.edep_cover.is_some() {
+    if !transaction.fences.is_empty() || request.custody_edep.is_some() {
         return Err(invalid_request_status("Fence premises and erasure dependency stamps require an ordered adapter submission").into());
     }
     Ok(transaction.bind(writer.db_log))
@@ -432,7 +432,7 @@ pub(crate) struct SubmitOrder {
     pub(crate) reserve_on_conflict: Option<ConflictReservation>,
     pub(crate) report_work: bool,
     pub(crate) external_tenure: Option<proto::ExternalTenureAttestation>,
-    pub(crate) edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
+    pub(crate) custody_edep: Option<u64>,
 }
 
 impl DecodedSubmit {
@@ -445,8 +445,7 @@ impl DecodedSubmit {
         let reserve_on_conflict = if frame.append_bytes.is_none() { None } else {
             request.reserve_on_conflict.as_ref().map(|offer| ConflictReservation::decode(offer, Verb::Submit)).transpose()?
         };
-        let edep_cover = rtdb_adapter_api::evidence::edep::admit(request.edep_cover.as_ref(), None)
-            .map_err(|error| crate::protocol::status::status_from_anomaly(error, proto::RefusalEffect::NotApplied))?;
+        let custody_edep = request.custody_edep;
         let order = frame.append_bytes.map(|append_bytes| SubmitOrder {
             transaction: decode_transaction(request, frame.within, append_bytes),
             turn: reservation_turn(request.reservation_ticket.as_ref(), &request.standing),
@@ -456,7 +455,7 @@ impl DecodedSubmit {
             reserve_on_conflict,
             report_work: request.report_work,
             external_tenure: request.external_tenure.clone(),
-            edep_cover,
+            custody_edep,
         });
         Ok(Self { database: frame.database, seal, basis: frame.basis, order })
     }

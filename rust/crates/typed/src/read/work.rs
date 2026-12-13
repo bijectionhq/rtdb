@@ -1,6 +1,5 @@
 use std::{collections::BTreeMap, sync::{Arc, Mutex}, time::{Duration, Instant}};
 
-use rtdb_history::edep::EdepCoverStamp;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::AdapterRow;
@@ -56,16 +55,18 @@ struct ReadObservation {
 /// A read's dependency and the individual dependencies observed in its registry discovery.
 #[derive(Clone, Debug, Default)]
 pub struct ReadEvidence {
-    pub cover: Option<EdepCoverStamp>,
-    pub registry_covers: BTreeMap<u32, Option<EdepCoverStamp>>,
+    pub cover: Option<u64>,
+    pub placed: bool,
+    pub registry_covers: BTreeMap<u32, Option<u64>>,
 }
 
 /// A typed read refusal with the cover observed before it refused.
 #[derive(Debug)]
 pub struct ReadRefusal {
     pub reason: Anomaly,
-    pub cover: Option<EdepCoverStamp>,
-    pub registry_covers: BTreeMap<u32, Option<EdepCoverStamp>>,
+    pub cover: Option<u64>,
+    pub placed: bool,
+    pub registry_covers: BTreeMap<u32, Option<u64>>,
 }
 
 impl std::fmt::Display for ReadRefusal {
@@ -90,18 +91,26 @@ impl From<bool> for ReadReport {
 impl ReadReport {
     pub fn enabled(&self) -> bool { self.0.work.is_some() }
 
-    pub fn observe_cover(&self, stamp: Option<&EdepCoverStamp>) -> Result<()> {
+    pub fn observe_cover(&self, stamp: Option<u64>) -> Result<()> {
         let mut evidence = self.0.evidence.lock().expect("read evidence");
-        evidence.cover = EdepCoverStamp::join_all(evidence.cover.iter().chain(stamp))?;
+        evidence.cover = evidence.cover.max(stamp);
         Ok(())
     }
 
-    pub fn observe_registry_cover(&self, owner: u32, stamp: Option<&EdepCoverStamp>) -> Result<()> {
+    pub fn observe_placed_edep(&self, dependency: Option<u64>) -> Result<()> {
         let mut evidence = self.0.evidence.lock().expect("read evidence");
-        let joined = EdepCoverStamp::join_all(evidence.cover.iter().chain(stamp))?;
-        let previous = evidence.registry_covers.get(&owner).and_then(Option::as_ref);
-        let owner_join = EdepCoverStamp::join_all(previous.into_iter().chain(stamp))?;
+        evidence.placed |= dependency.is_some();
+        evidence.cover = evidence.cover.max(dependency);
+        Ok(())
+    }
+
+    pub fn observe_registry_cover(&self, owner: u32, stamp: Option<u64>) -> Result<()> {
+        let mut evidence = self.0.evidence.lock().expect("read evidence");
+        let joined = evidence.cover.max(stamp);
+        let previous = evidence.registry_covers.get(&owner).copied().flatten();
+        let owner_join = previous.max(stamp);
         evidence.cover = joined;
+        evidence.placed |= stamp.is_some();
         evidence.registry_covers.insert(owner, owner_join);
         Ok(())
     }
@@ -109,8 +118,8 @@ impl ReadReport {
     pub fn evidence(&self) -> ReadEvidence { self.0.evidence.lock().expect("read evidence").clone() }
 
     pub fn refusal(&self, reason: Anomaly) -> ReadRefusal {
-        let ReadEvidence { cover, registry_covers } = self.evidence();
-        ReadRefusal { reason, cover, registry_covers }
+        let ReadEvidence { cover, placed, registry_covers } = self.evidence();
+        ReadRefusal { reason, cover, placed, registry_covers }
     }
 
     pub(super) fn record(&self, work: &[QueryWork]) {

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use rtdb_format::log_record::{Record, shard::{AdoptedTail, PlaceRange, ShardId, ShardRecord}};
 
 use rtdb_value::schema::{Framed, Schema};
-use rtdb_fold_persisted::{catalog::BoundedCatalog, head::HeadState, history::{PlacedRange, edep_cover::EdepCoverSection}};
+use rtdb_fold_persisted::{catalog::BoundedCatalog, head::HeadState, history::PlacedRange};
 use rtdb_tx::{system_time::TimeReq, transact::{OwnedBy, Owns, RowCell, TransactState, TransactionRecord}, typed::placer::Locator};
 use rtdb_value::{error::{Anomaly, Result}, id::Place, coord::Version, timestamp::Timestamp};
 
@@ -58,10 +58,8 @@ pub(crate) struct MergeRoot<'a> {
 }
 
 impl MergeRoot<'_> {
-    fn final_cover(&self) -> Result<Option<Framed>> {
-        self.census.meta.index().edep_cover_at(Version(u64::MAX)).map(|stamp| {
-            Ok(Framed::encode(&EdepCoverSection(stamp.clone()))?.into_untyped())
-        }).transpose()
+    fn final_edep(&self) -> Option<u64> {
+        self.census.meta.index().edep_at(Version(u64::MAX))
     }
 }
 
@@ -129,7 +127,7 @@ impl ShardWriter {
                     rtdb_tx::typed::bound_places::check_replay_bounds(&head, &tx)?;
                     let placement = head.meta.shard_placement().clone();
                     let moved: Vec<PlacedRange> = moved.iter().map(PlacedRange::from).collect();
-                    let tx = tx.without_copied_edep_cover();
+                    let tx = tx.without_copied_custody_edep();
                     let owns = OwnedOrMoved { moved: &moved, owned: OwnedBy { placement: &placement, shard: self.shard } };
                     let record = TransactionRecord::Tx(tx.retaining_places_and_routers(&head, &owns, self.typed_places)?);
                     self.pipeline.durable_mut().apply_prefetched(&self.buffers, at.0, record).await?;
@@ -175,7 +173,7 @@ impl ShardWriter {
             } else {
                 self.note_frame(frame.version, frame.lsn);
             }
-            if let Record::Shard(ShardRecord::Adopted { place, from, root, tail, giver_cover }) = &frame.record {
+            if let Record::Shard(ShardRecord::Adopted { place, from, root, tail, giver_edep }) = &frame.record {
                 // The cells it holds changed: its expiry timer reads its index's minimum again (SHARD-v2 R69).
                 self.reopen_row_expiry();
                 if let AdoptedTail::Copied(copied) = tail {
@@ -186,7 +184,7 @@ impl ShardWriter {
                         }
                     }
                 }
-                self.fold_merge_cover(frame.version, giver_cover.as_ref())?;
+                self.fold_merge_edep(frame.version, *giver_edep)?;
                 self.note_adopted(Version(*place));
                 if *from != self.shard && root.is_none() {
                     self.restore_received_clearance(Version(*place)).await?;
@@ -256,7 +254,7 @@ impl ShardWriter {
         let head = self.pipeline.durable().head().clone();
         rtdb_tx::typed::bound_places::check_replay_bounds(&head, &tx)?;
         let placement = head.meta.shard_placement().clone();
-        let tx = tx.without_copied_edep_cover();
+        let tx = tx.without_copied_custody_edep();
         let own = self.shard;
         let retained = tx.retaining_places_and_routers(&head, &OwnedBy { placement: &placement, shard: own }, self.typed_places)?;
         self.pipeline.durable_mut().apply_prefetched(&self.buffers, at.0, TransactionRecord::Tx(retained)).await?;
@@ -297,10 +295,10 @@ impl ShardWriter {
     pub(crate) async fn append_lost_merge_adopted(
         &mut self, home: &Arc<crate::Home>, place: Version, from: ShardId, merge: &MergeRoot<'_>, copied: Vec<Vec<u8>>,
     ) -> Result<Bound> {
-        let giver_cover = merge.final_cover()?;
+        let giver_edep = merge.final_edep();
         self.arm_folded_scope_jobs().await?;
-        let bound = home.adopt_lost_merge(from, place, merge.root.root.digest, copied, giver_cover.clone()).await?;
-        self.fold_merge_cover(bound.through, giver_cover.as_ref())?;
+        let bound = home.adopt_lost_merge(from, place, merge.root.root.digest, copied, giver_edep).await?;
+        self.fold_merge_edep(bound.through, giver_edep)?;
         self.note_frame(bound.through, bound.lsn);
         self.adopted.insert(place);
         self.owed_compositions.insert(place, bound.through);
@@ -315,11 +313,11 @@ impl ShardWriter {
         if self.adopted(place) {
             return Ok(None);
         }
-        let giver_cover = merge.map(MergeRoot::final_cover).transpose()?.flatten();
-        let record = Record::Shard(ShardRecord::Adopted { place: place.0, from, root, tail, giver_cover: giver_cover.clone() });
+        let giver_edep = merge.and_then(MergeRoot::final_edep);
+        let record = Record::Shard(ShardRecord::Adopted { place: place.0, from, root, tail, giver_edep });
         let bound = self.submit_adoption(record).await?;
         if let Some(bound) = &bound {
-            self.fold_merge_cover(bound.through, giver_cover.as_ref())?;
+            self.fold_merge_edep(bound.through, giver_edep)?;
             self.note_frame(bound.through, bound.lsn);
             match merge {
                 Some(merge) => {
@@ -336,17 +334,17 @@ impl ShardWriter {
         Ok(bound)
     }
 
-    pub(crate) fn fold_merge_cover(&mut self, at: Version, giver_cover: Option<&Framed>) -> Result<()> {
-        self.pipeline.fold_control(|head| head.with_merge_edep_cover(at, giver_cover))?;
+    pub(crate) fn fold_merge_edep(&mut self, at: Version, giver_edep: Option<u64>) -> Result<()> {
+        self.pipeline.fold_control(|head| head.with_merge_custody_edep(at, giver_edep))?;
         Ok(())
     }
 
-    pub(crate) fn carry_split_edep_cover(&mut self, giver: &HeadState, place: Version) -> Result<bool> {
-        if giver.meta.index().edep_cover_at(place).is_none() {
+    pub(crate) fn carry_split_custody_edep(&mut self, giver: &HeadState, place: Version) -> Result<bool> {
+        if giver.meta.index().edep_at(place).is_none() {
             return Ok(false);
         }
         let head = self.head().clone();
-        let carried = head.meta.with_split_edep_cover(giver.meta.index(), place)?;
+        let carried = head.meta.with_split_custody_edep(giver.meta.index(), place)?;
         self.rebase(head.with_meta(Arc::new(carried)))?;
         Ok(true)
     }
@@ -877,7 +875,7 @@ impl ShardWriter {
         };
         let durable = self.pipeline.durable();
         let restored = durable.head().restored_shard(restore.clone())?;
-        let restored = restored.with_restored_edep_cover(version, sections)?;
+        let restored = restored.with_restored_custody_edep(version, sections)?;
         let census = restored.load_restore_census(&restore, &snapshot.entries, Some(self.shard)).await?;
         self.restore_row_deadlines(position, Timestamp(cap), version).await?;
         self.rebase(restored.with_census(census))?;

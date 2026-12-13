@@ -64,7 +64,7 @@ pub(crate) enum Request {
     /// Declares owners lost while home survives and restores the database in place to their cut (SHARD-v2 R60 §2, S4).
     DeclareOwnersLost(Vec<crate::OwnerLoss>),
     /// Rewinds the database of shards in place to an exact version of home's line (SHARD-v2 R60 §4).
-    RestoreToVersion(Version, [u8; 32], Option<rtdb_history::edep::EdepCoverStamp>),
+    RestoreToVersion(Version, [u8; 32], Option<u64>),
 }
 
 /// The answer to a [`Request`].
@@ -416,9 +416,9 @@ impl Plane for ShardPlane {
             PublicationOp::Abandon { id, manifest, witnessed_lo, expires_at } => {
                 sharded.abandon_across(&ground, &buffers, &id, manifest, witnessed_lo, expires_at).await.map(PublicationAnswer::Abandoned)
             }
-            PublicationOp::Publish { id, manifest, tail, within, visibility, expiry, turn, edep_cover, adoption } => {
+            PublicationOp::Publish { id, manifest, tail, within, visibility, expiry, turn, custody_edep, adoption } => {
                 let mut request = sharded.prepare_publish_across(
-                    &ground, &buffers, &guards, &id, manifest, tail, within, visibility, expiry, turn, edep_cover,
+                    &ground, &buffers, &guards, &id, manifest, tail, within, visibility, expiry, turn, custody_edep,
                 ).await?;
                 let transact = request.transact().clone().with_binding_adoption(adoption);
                 *request.transact_mut() = core.erasure().admit_erase_ancestry(&transact).await?;
@@ -519,7 +519,7 @@ impl Plane for ShardPlane {
             }
             Request::Placement(request) => Answer::Placement(Sharded::placement_control(core, request).await?),
             Request::DeclareOwnersLost(losses) => Answer::OwnersLost(core.declare_owners_lost(losses).await?),
-            Request::RestoreToVersion(version, retry_digest, edep_cover) => Answer::RestoredToVersion(core.restore_shards_to(version, retry_digest, edep_cover).await?),
+            Request::RestoreToVersion(version, retry_digest, custody_edep) => Answer::RestoredToVersion(core.restore_shards_to(version, retry_digest, custody_edep).await?),
             Request::ScopeJob { due, jobs } => Answer::ScopeJob(core.run_fired_scope_job(&due, &jobs).await?),
         };
         Ok(Box::new(answer))
@@ -569,7 +569,7 @@ pub trait WriterShards {
     /// restore marker: the lifecycle Rewind of a database of more than one shard. Answers the receipt's cut, undone interval, causes
     /// and the marker's home LSN; a version at or above the line's head undoes nothing and answers no marker. A database of one shard
     /// restores its own log: refused.
-    async fn restore_shards_to(&self, version: Version, retry_digest: [u8; 32], edep_cover: Option<rtdb_history::edep::EdepCoverStamp>) -> Result<crate::RestoredShards>;
+    async fn restore_shards_to(&self, version: Version, retry_digest: [u8; 32], custody_edep: Option<u64>) -> Result<crate::RestoredShards>;
 
     /// Runs `due`, a scoped-erase job its owner owes (SHARD-v2 §5.1 R56), over `jobs`, on the owner's writer: what the due runner
     /// asks when the due fires. A database of one shard owes none and answers an empty report.
@@ -651,11 +651,11 @@ impl WriterShards for WriterHandle {
         }
     }
 
-    async fn restore_shards_to(&self, version: Version, retry_digest: [u8; 32], edep_cover: Option<rtdb_history::edep::EdepCoverStamp>) -> Result<crate::RestoredShards> {
+    async fn restore_shards_to(&self, version: Version, retry_digest: [u8; 32], custody_edep: Option<u64>) -> Result<crate::RestoredShards> {
         if !self.plane_running() {
             return Err(no_runtime());
         }
-        match ask(self, Request::RestoreToVersion(version, retry_digest, edep_cover)).await? {
+        match ask(self, Request::RestoreToVersion(version, retry_digest, custody_edep)).await? {
             Answer::RestoredToVersion(restored) => Ok(restored),
             _ => Err(no_runtime()),
         }

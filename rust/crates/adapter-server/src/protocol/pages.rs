@@ -7,9 +7,9 @@
 //! interest index, keeps those whose own scope the touch was read under, matches their filters, and pages the events by
 //! batch, or returns the marker of the restore the cursor sits in.
 
+use rtdb_adapter_api::evidence::{certificate::CutVerifier, edep};
 use rtdb_adapter_api::typed::{self as typed_wire, changes::{EncodedChanges, HostedChange, InterestChange}};
 use std::{collections::BTreeMap, sync::Arc};
-use rtdb_history::edep::EdepCoverStamp;
 
 use {
     rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterRows},
@@ -27,6 +27,9 @@ use crate::protocol::{
 /// The head a typed change page reads: an attached database's, or a terminally sealed history's.
 #[async_trait::async_trait]
 pub trait TypedChangeSource: Send + Sync {
+    fn edep_opening(&self, _version: u64) -> edep::Opening { edep::Opening::SingleLog }
+    fn cut_verifier(&self) -> Option<&'static dyn CutVerifier> { None }
+
     /// The definition of a typed table at the head; an undefined table is refused `UnknownTable`.
     async fn definition(&self, table: &TableName) -> Outcome<Defined>;
 
@@ -88,7 +91,7 @@ enum CommitEnd {
 
 async fn project_change_window<A>(
     source: &dyn TypedChangeSource, database: DatabaseId, read: &TypedChangesRead<'_, A>, scanned: Option<(u64, [u8; 32])>,
-    mask_covers: &mut Vec<EdepCoverStamp>,
+    mask_covers: &mut Vec<u64>,
 ) -> Outcome<ProjectedChanges> {
     let after_event = read.after_event.map(|after| after.event_key.as_ref().try_into()).transpose()
         .map_err(|_| Reason::InvalidRequest(proto::Empty {}))?;
@@ -150,7 +153,7 @@ async fn project_change_window<A>(
             // select by place, so the placement events (`placements`) need no re-routing here and the page's wire shape is unchanged.
             AdapterChanges::Touches { seen: table_seen, through: table_through, through_event, touches, markers, times: table_times, memory, owner_evidence, .. } => {
                 if let Some(owner) = owner_evidence {
-                    mask_covers.extend(owner.mask_covers().cloned());
+                    mask_covers.extend(owner.mask_covers());
                     owners.push(owner);
                 }
                 seen = seen.min(table_seen);
@@ -297,10 +300,16 @@ async fn project_change_window<A>(
     }
     let time = times.get(&last).ok_or_else(incomplete)?;
     let range_completeness = read.interests.range_completeness(last, through_event.is_some()).collect();
+    let opening = if owners.iter().any(|evidence| evidence.placed_at(last)) {
+        edep::Opening::CriticalPlaced
+    } else {
+        source.edep_opening(last)
+    };
     let page = proto::RowChangePage {
-        edep_cover: EdepCoverStamp::join_all(
-            owners.iter().flat_map(|owner| owner.covers_at(Version(last))).chain(mask_covers.iter()),
-        ).map_err(|error| crate::cell::lifecycle::refusal(&error))?.as_ref().map(rtdb_adapter_api::evidence::edep::encode),
+        edep_evidence: edep::encode(
+            owners.iter().flat_map(|owner| owner.covers_at(Version(last))).chain(mask_covers.iter().copied()).max(),
+            opening, source.cut_verifier(),
+        ).map_err(|error| crate::cell::lifecycle::refusal(&error))?,
         certificate: None, frame: None, frame_sealed: None, placement_boundary: false, owner_complete_through: None,
         after: read.after,
         through: Some(proto::Cut { database_id: to_wire(database), position: last, time_micros: (last > 0).then_some(time.0) }),
@@ -426,6 +435,12 @@ pub async fn typed_read_page(
     witnesses: &[Option<Vec<u8>>], tokens: &rtdb_database::read_tokens::ReadTokens, verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
 ) -> Outcome<proto::ReadPage> {
     use rtdb_typed::query::Answer;
+    let opening = match evidence.as_ref().and_then(|evidence| evidence.certificate.as_ref()) {
+        Some(certificate) => edep::Opening::of(certificate).map_err(|error| crate::cell::lifecycle::refusal(&error))?,
+        None => edep::Opening::from_placed(read.placed_from.is_some_and(|at| cut.position >= at)),
+    };
+    let edep_evidence = edep::encode(read.custody_edep, opening, verifier)
+        .map_err(|error| crate::cell::lifecycle::refusal(&error))?;
     let mut answers = Vec::with_capacity(read.answers.len());
     for (index, answer) in read.answers.iter().enumerate() {
         let resume = match &answer.answer {
@@ -437,7 +452,7 @@ pub async fn typed_read_page(
         };
         let mut wire = typed_wire::sealed_answer_to_wire(answer, witnesses.get(index).and_then(Option::as_deref), resume)
             .map_err(|_| Reason::Unavailable(proto::Empty {}))?;
-        set_witness_edep(&mut wire, read.edep_cover.as_ref());
+        set_witness_edep(&mut wire, edep_evidence.as_ref());
         answers.push(wire);
     }
     let mut defined = std::collections::BTreeSet::new();
@@ -459,19 +474,26 @@ pub async fn typed_read_page(
         ack_roster: read.ack_roster.as_ref()
             .map(|roster| rtdb_adapter_api::evidence::certificate::encode_roster_evidence(roster, verifier)).transpose()
             .map_err(|error| crate::cell::lifecycle::refusal(&error))?,
-        edep_cover: read.edep_cover.as_ref().map(rtdb_adapter_api::evidence::edep::encode),
+        edep_evidence,
     })
 }
 
-fn set_witness_edep(answer: &mut proto::Answer, cover: Option<&EdepCoverStamp>) {
+fn set_witness_edep(answer: &mut proto::Answer, dependency: Option<&proto::EdepEvidence>) {
     use proto::answer::Answer;
     if let Some(footprint) = &mut answer.summary_footprint {
-        footprint.edep_cover = cover.map(rtdb_adapter_api::evidence::edep::encode);
+        footprint.edep_evidence = dependency.cloned();
     }
     let footprint = match &mut answer.answer {
         Some(Answer::Rows(rows) | Answer::Ranked(rows)) => rows.footprint.as_mut(),
         Some(Answer::Nearest(rows)) => rows.footprint.as_mut(),
-        Some(Answer::Fused(rows)) => rows.footprint.as_mut(),
+        Some(Answer::Fused(rows)) => {
+            for component in &mut rows.components {
+                if let Some(footprint) = &mut component.footprint {
+                    footprint.edep_evidence = dependency.cloned();
+                }
+            }
+            rows.footprint.as_mut()
+        }
         Some(Answer::SectionPage(page)) => match &mut page.fragment {
             Some(proto::answer::section_page::Fragment::Rows(rows)) => rows.footprint.as_mut(),
             _ => None,
@@ -479,7 +501,7 @@ fn set_witness_edep(answer: &mut proto::Answer, cover: Option<&EdepCoverStamp>) 
         _ => None,
     };
     if let Some(footprint) = footprint {
-        footprint.edep_cover = cover.map(rtdb_adapter_api::evidence::edep::encode);
+        footprint.edep_evidence = dependency.cloned();
     }
 }
 

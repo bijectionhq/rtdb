@@ -1047,7 +1047,7 @@ impl Node {
             class: DatabaseClass::Data,
             census: CensusRegister::ungrouped(),
             claim: IdClaim::First,
-            edep_cover: None,
+            custody_edep: None,
         };
         match self.acts().create(db, &db_name, created).await? {
             LifecycleOutcome::Created { database, .. } => Ok(database),

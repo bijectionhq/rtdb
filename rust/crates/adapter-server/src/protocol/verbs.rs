@@ -171,6 +171,7 @@ pub(crate) fn read<'a, F>(
     bound: DatabaseId,
     reader: impl FnOnce(DecodedRead) -> F + Send + 'a,
     request: DecodedRead,
+    verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
 ) -> Result<impl Stream<Item = Result<proto::ReadReply, Status>> + Send + 'a, Status>
 where
     F: Future<Output = Outcome<ReadStream>> + Send + 'a,
@@ -201,7 +202,7 @@ where
             Ok(responses) => responses,
             Err(reason) => {
                 data::read_refusal(&reason, Some(bound.0.as_slice()))?;
-                yield reply(Outcome::Refusal(read_refusal_with_work(Verb::Read, reason, &work)));
+                yield reply(Outcome::Refusal(read_refusal_with_work(Verb::Read, reason, &work, verifier)));
                 return;
             }
         };
@@ -213,7 +214,7 @@ where
                 Ok(chunk) => chunk,
                 Err(reason) => {
                     data::read_refusal(&reason, Some(bound.0.as_slice()))?;
-                    yield reply(Outcome::Refusal(read_refusal_with_work(Verb::Read, reason, &work)));
+                    yield reply(Outcome::Refusal(read_refusal_with_work(Verb::Read, reason, &work, verifier)));
                     break;
                 }
             };
@@ -242,7 +243,7 @@ where
                 fields::seal_kind(evidence.and_then(|evidence| evidence.sealed.as_ref()), seal_kind)?;
             }
             let admitted = basis.get_or_insert_with(|| {
-                (cut.clone(), evidence.cloned(), page.register_version, page.register_digest.clone(), speculative, page.edep_cover.clone())
+                (cut.clone(), evidence.cloned(), page.register_version, page.register_digest.clone(), speculative, page.edep_evidence.clone())
             });
             if cut.database_id.as_ref() != bound.0
                 || expected_at.is_some_and(|position| position != cut.position)
@@ -251,15 +252,12 @@ where
                 || admitted.1.as_ref() != evidence
                 || admitted.2 != page.register_version
                 || admitted.3 != page.register_digest
-                || admitted.5 != page.edep_cover
+                || admitted.5 != page.edep_evidence
             {
                 Err(internal_status("adapter read changed its admitted cut or evidence", RefusalEffect::NotApplied))?;
             }
             let complete = page.complete;
-            let cover = rtdb_adapter_api::evidence::edep::admit(page.edep_cover.as_ref(), None)
-                .map_err(|error| super::status::status_from_anomaly(error, RefusalEffect::NotApplied))?;
-            work.observe_cover(cover.as_ref())
-                .map_err(|error| super::status::status_from_anomaly(error, RefusalEffect::NotApplied))?;
+            super::status::observe_read_edep(&work, &page, verifier)?;
             yield reply(Outcome::Page(page));
             if complete || strict_scan {
                 break;
@@ -325,11 +323,16 @@ impl FeedPage {
     }
 }
 
-pub(crate) fn changes_read_refusal(reason: proto::refusal::Reason, report: &ReadReport) -> proto::Refusal {
+pub(crate) fn changes_read_refusal(
+    reason: proto::refusal::Reason, report: &ReadReport,
+    verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
+) -> proto::Refusal {
     let mut refusal = proto::Refusal::for_verb(Verb::Changes, reason, true);
     let evidence = report.evidence();
     if evidence.cover.is_some() || !evidence.registry_covers.is_empty() {
-        attach_read_evidence(&mut refusal, evidence);
+        if let Err(error) = attach_read_evidence(&mut refusal, evidence, verifier) {
+            return proto::Refusal::for_verb(Verb::Changes, super::status::reason_for_anomaly(&error), true);
+        }
     }
     refusal
 }
@@ -497,7 +500,7 @@ pub fn change_feed<P: ChangeFeedPort>(
         handle, refusal: Some(proto::Refusal::for_verb(Verb::Changes, reason, true)),
     });
     let interest_refused = |id, reason, report: &ReadReport| Reply::InterestRefused(proto::InterestRefused {
-        id, refusal: Some(changes_read_refusal(reason, report)),
+        id, refusal: Some(changes_read_refusal(reason, report, None)),
     });
     async_stream::try_stream! {
         if let Err(rebound) = admit(bound, &open.database.0) {
@@ -1476,17 +1479,20 @@ pub async fn sealed_read(
     };
     let outcome = match result {
         Ok(page) => Outcome::Page(page),
-        Err(reason) => Outcome::Refusal(read_refusal_with_work(Verb::SealedRead, reason, &work)),
+        Err(reason) => Outcome::Refusal(read_refusal_with_work(Verb::SealedRead, reason, &work, backend.cut_verifier())),
     };
     Ok(proto::SealedReadReply { database_id: Bytes::copy_from_slice(&database.0), outcome: Some(outcome) })
 }
 
 fn read_refusal_with_work(
     verb: Verb, reason: proto::refusal::Reason, work: &rtdb_typed::read::ReadReport,
+    verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
 ) -> proto::Refusal {
     let mut refusal = proto::Refusal::for_verb(verb, reason, true);
     refusal.work = work.refused().iter().map(super::pages::query_work).collect();
-    attach_read_evidence(&mut refusal, work.evidence());
+    if let Err(error) = attach_read_evidence(&mut refusal, work.evidence(), verifier) {
+        return proto::Refusal::for_verb(verb, super::status::reason_for_anomaly(&error), true);
+    }
     refusal
 }
 

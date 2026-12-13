@@ -198,8 +198,24 @@ impl CheckedRequest for proto::PublishRequest {
     const MESSAGE: RequestMessage = RequestMessage::Publish;
 }
 
+impl CheckedRequest for proto::FamilyScanCommand {
+    const MESSAGE: RequestMessage = RequestMessage::FamilyScan;
+}
+
 impl CheckedRequest for proto::ChangesCommand {
     const MESSAGE: RequestMessage = RequestMessage::ChangesCommand;
+}
+
+impl CheckedRequest for rtdb_adapter_api::cell::v1::CreateRequest {
+    const MESSAGE: RequestMessage = RequestMessage::Create;
+}
+
+impl CheckedRequest for rtdb_adapter_api::cell::v1::ForkRequest {
+    const MESSAGE: RequestMessage = RequestMessage::Fork;
+}
+
+impl CheckedRequest for rtdb_adapter_api::cell::v1::RestoreRequest {
+    const MESSAGE: RequestMessage = RequestMessage::Restore;
 }
 
 #[derive(Clone, Copy)]
@@ -218,6 +234,11 @@ pub(crate) enum RequestMessage {
     ChangesCommand,
     ChangesOpen,
     OwnerScope,
+    Create,
+    Fork,
+    Restore,
+    CutCertificate,
+    FamilyScan,
 }
 
 impl RequestMessage {
@@ -233,6 +254,7 @@ impl RequestMessage {
             (Mutation, 3) | (PutBound, 1) => Some(Put),
             (Mutation, 22) => Some(PutBound),
             (ChangesCommand, 1) => Some(ChangesOpen),
+            (Fork, 14) => Some(CutCertificate),
             (ChangesOpen, 10) | (SealedChanges, 12) => Some(OwnerScope),
             _ => None,
         }
@@ -242,6 +264,13 @@ impl RequestMessage {
         use RequestMessage::*;
         match (self, tag) {
             (Put, 4) => Some("Put.generation_unit is retired; use Put.generation_units"),
+            (Submit, 25) | (Publish, 12) | (Create, 12) | (Fork, 15) | (Restore, 7) =>
+                Some("The edep_stamp field is retired"),
+            (Submit, 26) | (Publish, 13) => Some("The edep_cover field is retired"),
+            (Create, 4 | 6) => Some("The old Create operand is retired"),
+            (Fork, 1 | 3 | 4 | 9 | 10 | 12) => Some("The old Fork operand is retired"),
+            (Restore, 1 | 3) => Some("The old Restore operand is retired"),
+            (CutCertificate, 2..=11 | 13 | 14) => Some("The old CutCertificate field is retired"),
             (Submit, 24) => Some("SubmitRequest.tenancy_claims is retired"),
             (Part, 7) => Some("PublicationPart.tenancy_claims is retired"),
             (Mutation, 23) => Some("Mutation.set_tenancy is retired"),
@@ -254,7 +283,12 @@ impl RequestMessage {
 }
 
 fn decode_checked_request<M: CheckedRequest>(frame: Bytes) -> std::result::Result<M, Status> {
-    require_current_request_fields(&frame, M::MESSAGE)?;
+    if matches!(M::MESSAGE, RequestMessage::FamilyScan) {
+        rtdb_adapter_api::evidence::retired_wire::check_family_scan_command(&frame)
+            .map_err(|status| invalid_request_status(status.message()))?;
+    } else {
+        require_current_request_fields(&frame, M::MESSAGE)?;
+    }
     M::decode(frame).map_err(malformed_request_frame)
 }
 
@@ -917,15 +951,26 @@ mod tests {
 
     #[test]
     fn retired_custody_fields_refuse_all_write_carriers() {
-        for tags in [&[24][..], &[5, 23], &[6, 3, 23], &[5, 1, 7, 2], &[6, 3, 1, 7, 3]] {
+        for tags in [&[24][..], &[25], &[26], &[5, 23], &[6, 3, 23], &[5, 1, 7, 2], &[6, 3, 1, 7, 3]] {
             assert_retired_custody_field_is_refused::<proto::SubmitRequest>(tags);
         }
         for tags in [&[5, 7][..], &[5, 2, 23], &[5, 3, 3, 1, 7, 3]] {
             assert_retired_custody_field_is_refused::<proto::AdmitPublicationPartRequest>(tags);
         }
-        for tags in [&[6, 7][..], &[6, 3, 3, 23], &[6, 2, 1, 7, 2]] {
+        for tags in [&[6, 7][..], &[12], &[13], &[6, 3, 3, 23], &[6, 2, 1, 7, 2]] {
             assert_retired_custody_field_is_refused::<proto::PublishRequest>(tags);
         }
+    }
+
+    #[test]
+    fn retired_cell_operands_are_refused_before_prost() {
+        use rtdb_adapter_api::cell::v1 as cell;
+        assert_retired_custody_field_is_refused::<cell::CreateRequest>(&[12]);
+        assert_retired_custody_field_is_refused::<cell::ForkRequest>(&[15]);
+        assert_retired_custody_field_is_refused::<cell::ForkRequest>(&[14, 11]);
+        assert_retired_custody_field_is_refused::<cell::RestoreRequest>(&[7]);
+        let request = cell::CreateRequest { custody_edep: Some(0), ..Default::default() };
+        assert_eq!(decode_checked_request::<cell::CreateRequest>(request.encode_to_vec().into()).unwrap().custody_edep, Some(0));
     }
 
     #[test]

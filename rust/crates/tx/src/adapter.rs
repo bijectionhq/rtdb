@@ -59,14 +59,14 @@ pub(crate) fn bind_fence_fingerprint(base: Digest, fences: &crate::transact::Fen
 pub(crate) fn ordered_fingerprint(submission: &crate::transact::AdapterSubmission, submit: &Submit) -> Result<Digest, Refusal> {
     let base = submission_fingerprint(submit, submission.publication_manifest, submission.publication_intent)?;
     let base = bind_fence_fingerprint(base, &submission.fences);
-    Ok(bind_cover_fingerprint(base, submission.edep_cover.as_ref()))
+    Ok(bind_custody_edep_fingerprint(base, submission.custody_edep))
 }
 
 /// Bind the client cover without changing the fingerprint of an unstamped order.
-pub fn bind_cover_fingerprint(base: Digest, cover: Option<&rtdb_history::edep::EdepCoverStamp>) -> Digest {
+pub fn bind_custody_edep_fingerprint(base: Digest, cover: Option<u64>) -> Digest {
     let Some(cover) = cover else { return base; };
-    Sha256::new_with_prefix(b"rtdb.data.v1/edep-cover\0")
-        .chain_update(base).chain_update(cover.commitment()).finalize().into()
+    Sha256::new_with_prefix(b"rtdb.data.v1/custody-edep\0")
+        .chain_update(base).chain_update(cover.to_be_bytes()).finalize().into()
 }
 
 pub(crate) fn submission_key(principal: &Digest, key: &[u8], publication_manifest: Option<Digest>) -> Vec<u8> {

@@ -1,4 +1,3 @@
-use rtdb_history::edep::EdepCoverStamp;
 use rtdb_typed::summary_witness::SummaryWitness;
 use rtdb_typed::filter::WitnessSelection;
 use rtdb_unit_store::unit_store::UnitStore;
@@ -20,34 +19,45 @@ pub struct CapturedHead(HeadState);
 /// The owner registers and family mask held by the same admission.
 #[derive(Clone, Debug)]
 pub struct OwnerReadEvidence {
+    placed_from: Option<u64>,
     owners: Vec<(Version, Arc<rtdb_fold_persisted::history::IndexHead>)>,
-    masks: Vec<EdepCoverStamp>,
+    masks: Vec<u64>,
 }
 
 impl OwnerReadEvidence {
-    pub fn covers_at(&self, cut: Version) -> impl Iterator<Item = &EdepCoverStamp> {
-        self.owners.iter().filter(move |(first, _)| *first <= cut)
-            .filter_map(move |(_, owner)| owner.edep_cover_at(cut)).chain(self.mask_covers())
+    pub fn placed_at(&self, position: u64) -> bool {
+        self.placed_from.is_some_and(|first| position >= first)
     }
 
-    pub fn edep_at(&self, cut: Version) -> Result<Option<EdepCoverStamp>> {
-        EdepCoverStamp::join_all(self.covers_at(cut))
+    pub(crate) fn at_placement(mut self, placed_from: u64) -> Self {
+        self.placed_from = (placed_from > 0).then_some(placed_from);
+        self
+    }
+
+    pub fn covers_at(&self, cut: Version) -> impl Iterator<Item = u64> {
+        self.owners.iter().filter(move |(first, _)| *first <= cut)
+            .filter_map(move |(_, owner)| owner.edep_at(cut)).chain(self.mask_covers())
+    }
+
+    pub fn edep_at(&self, cut: Version) -> Result<Option<u64>> {
+        Ok(self.covers_at(cut).max())
     }
 
     pub(crate) fn join(mut self, other: Self) -> Self {
+        self.placed_from = self.placed_from.into_iter().chain(other.placed_from).min();
         self.owners.extend(other.owners);
         self.masks.extend(other.masks);
         self
     }
 
-    pub fn mask_covers(&self) -> impl Iterator<Item = &EdepCoverStamp> { self.masks.iter() }
+    pub fn mask_covers(&self) -> impl Iterator<Item = u64> { self.masks.iter().copied() }
 }
 
 /// Record a pinned owner's state before consuming any of its sections.
 pub(crate) fn observe_pinned_edep(
     report: &rtdb_typed::read::ReadReport, pin: &rtdb_shard::PinnedCut,
 ) -> Result<()> {
-    report.observe_cover(pin.erasure_dependency()?.as_ref())
+    report.observe_placed_edep(pin.erasure_dependency()?)
 }
 
 impl CapturedHead {
@@ -108,9 +118,11 @@ impl CapturedHead {
     /// The owner register contributes once the delivered window reaches this owner.
     /// The mask still contributes if this scan admitted it.
     pub(crate) fn owner_read_evidence_from(&self, first: Option<Version>) -> OwnerReadEvidence {
+        let placed_from = self.shard_placement().mark_fold_state().placed_from();
         OwnerReadEvidence {
+            placed_from: (placed_from > 0).then_some(placed_from),
             owners: first.into_iter().map(|version| (version, Arc::clone(self.0.meta.index()))).collect(),
-            masks: self.0.snapshot().lineage_erasures().admitted_edep_covers().cloned().collect(),
+            masks: self.0.snapshot().lineage_erasures().admitted_custody_edeps().collect(),
         }
     }
 
@@ -518,9 +530,9 @@ mod tests {
         let database = [7; 16];
         let cut = |version| Cut { basis: Basis::new(database, version), system_time: Timestamp(version as i64) };
         let head = DbHead::genesis(database)
-            .advance(cut(1))?.with_edep_cover_stamp(&test_cover(10))?
-            .advance(cut(2))?.with_edep_cover_stamp(&test_cover(31))?;
-        let admitted = OwnerReadEvidence { owners: vec![(Version(0), Arc::clone(head.index()))], masks: vec![test_cover(19).0] };
+            .advance(cut(1))?.with_custody_edep(&test_cover(10))?
+            .advance(cut(2))?.with_custody_edep(&test_cover(31))?;
+        let admitted = OwnerReadEvidence { placed_from: None, owners: vec![(Version(0), Arc::clone(head.index()))], masks: vec![test_cover(19).0] };
         assert_eq!(admitted.edep_at(Version(1))?, Some(test_cover(19).0));
         assert_eq!(admitted.edep_at(Version(2))?, Some(test_cover(31).0));
         Ok(())
@@ -533,12 +545,12 @@ mod tests {
 
         let owner = |database, position, stamp| {
             let cut = Cut { basis: Basis::new(database, position), system_time: Timestamp(position as i64) };
-            DbHead::genesis(database).advance(cut)?.with_edep_cover_stamp(&test_cover(stamp))
+            DbHead::genesis(database).advance(cut)?.with_custody_edep(&test_cover(stamp))
         };
         let one = owner([1; 16], 4, 17)?;
         let two = owner([2; 16], 6, 32)?;
-        let read = OwnerReadEvidence { owners: vec![(Version(0), Arc::clone(one.index()))], masks: Vec::new() }
-            .join(OwnerReadEvidence { owners: vec![(Version(8), Arc::clone(two.index()))], masks: vec![test_cover(13).0] });
+        let read = OwnerReadEvidence { placed_from: None, owners: vec![(Version(0), Arc::clone(one.index()))], masks: Vec::new() }
+            .join(OwnerReadEvidence { placed_from: None, owners: vec![(Version(8), Arc::clone(two.index()))], masks: vec![test_cover(13).0] });
         assert_eq!(read.edep_at(Version(3))?, Some(test_cover(13).0));
         assert_eq!(read.edep_at(Version(4))?, Some(test_cover(17).0));
         assert_eq!(read.edep_at(Version(7))?, Some(test_cover(17).0));
@@ -556,7 +568,7 @@ mod tests {
 }
 
 #[cfg(test)]
-fn test_cover(version: u64) -> rtdb_fold_persisted::history::edep_cover::EdepCoverSection {
-    use rtdb_fold_persisted::history::edep_cover::{EdepCoverSection, EdepEntry, SurvivorPrefix};
-    EdepCoverSection(EdepCoverStamp::from_client(0, &[EdepEntry { prefix: SurvivorPrefix::ROOT, version }], None).unwrap())
+fn test_cover(version: u64) -> rtdb_fold_persisted::history::custody_edep::CustodyEdep {
+    use rtdb_fold_persisted::history::custody_edep::CustodyEdep;
+    CustodyEdep(version)
 }

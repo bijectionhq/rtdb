@@ -485,7 +485,7 @@ impl WriterHandle {
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit, seal: rtdb_typed::submit::SubmitSeal,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
         turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, speculation: SpeculativeSubmit,
-        fences: rtdb_tx::transact::FencePremises, edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
+        fences: rtdb_tx::transact::FencePremises, custody_edep: Option<u64>,
         descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         use super::erasure::{ProbeProgress, ProbeRound};
@@ -496,7 +496,7 @@ impl WriterHandle {
         let request = GuardedWrite::adapter_admitted(principal, submit, visibility).with_turn(turn).with_submit_work(work)
             .with_span(speculation.span)
             .with_fence_premises(fences)?
-            .with_edep_cover(edep_cover)?
+            .with_custody_edep(custody_edep)?
             .open_adapter_witnesses(database, self.tokens.as_ref(), holds).await;
         let mut speculation = speculation;
         let binding_end = binding_caller_end(request.adapter_submit().and_then(|(_, submit)| submit.within), grant);

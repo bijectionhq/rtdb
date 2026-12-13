@@ -5,7 +5,7 @@
         "rust/crates/shard/src/owner/reads/pinned.rs"
       ],
       "require": {
-        "CO-EDEP takes each selected owner at the read cut": "let\\s*owners\\s*=\\s*self\\.parts\\.values\\(\\)\\.filter_map\\(\\|part\\|\\s*part\\.head\\(\\)\\.meta\\.index\\(\\)\\.edep_cover_at\\(self\\.version\\)\\);"
+        "CO-EDEP takes each selected owner at the read cut": "let\\s*owners\\s*=\\s*self\\.parts\\.values\\(\\)\\.filter_map\\(\\|part\\|\\s*part\\.head\\(\\)\\.meta\\.index\\(\\)\\.edep_at\\(self\\.version\\)\\);"
       }
     },
     {
@@ -13,7 +13,7 @@
         "rust/crates/shard/src/owner/reads/pinned.rs"
       ],
       "require": {
-        "CO-EDEP joins selected owner and admitted mask contributions": "EdepCoverStamp::join_all\\(owners\\.chain\\(masks\\)\\.chain\\(self\\.family\\.admitted_edep_covers\\(\\)\\)\\)"
+        "CO-EDEP joins selected owner and admitted mask contributions": "(?s)owners\\.chain\\(masks\\)\\.chain\\(self\\.family\\.admitted_custody_edeps\\(\\)\\)\\.max\\(\\)"
       }
     },
     {
@@ -21,7 +21,7 @@
         "rust/crates/shard/src/owner/reads/pinned.rs"
       ],
       "require": {
-        "CO-EDEP keeps refusing registry-owner evidence before resolving the section": "report\\.observe_registry_cover\\(part\\.shard\\(\\)\\.0,\\s*cover\\.as_ref\\(\\)\\)\\?;\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*let\\s*sections\\s*=\\s*part\\.index\\(source,\\s*\\&membership\\.section,\\s*\\&membership\\.range\\)\\.await\\?;"
+        "CO-EDEP keeps refusing registry-owner evidence before resolving the section": "(?s)report\\.observe_registry_cover\\(part\\.shard\\(\\)\\.0,\\s+cover\\)\\?;.*?let\\s+sections\\s+=\\s+part\\.index\\(source,\\s+\\&membership\\.section,\\s+\\&membership\\.range\\)\\.await\\?;"
       }
     },
     {
@@ -29,7 +29,7 @@
         "rust/crates/fold-core/src/erasure/mask.rs"
       ],
       "require": {
-        "CO-EDEP inherited masks carry the original commitments": "self\\.edep_covers\\.extend\\(other\\.edep_covers\\.clone\\(\\)\\);"
+        "CO-EDEP inherited masks carry the original commitments": "(?s)for\\s+\\(\\&\\(issuer,\\s+version\\),\\s+\\&dependency\\)\\s+in\\s+\\&other\\.custody_edeps\\s+\\{.*?self\\.record_custody_edep\\(issuer,\\s+version,\\s+dependency\\);"
       }
     },
     {
@@ -37,7 +37,7 @@
         "rust/crates/typed/src/read/work.rs"
       ],
       "require": {
-        "CO-EDEP refusal exposes both the joined cover and each registry contribution": "(?s)ReadRefusal\\ \\{\\ reason,\\ cover,\\ registry_covers\\ \\}"
+        "CO-EDEP refusal exposes both the joined cover and each registry contribution": "(?s)ReadRefusal\\s+\\{\\s+reason,\\s+cover,\\s+placed,\\s+registry_covers\\s+\\}"
       }
     }
   ]

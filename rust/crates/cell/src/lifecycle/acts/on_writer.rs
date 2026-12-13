@@ -77,12 +77,12 @@ impl LifecycleActs {
     /// line, under the database's turn, on its serving writer, which keeps its epoch; the receipt names the version, the undone
     /// interval with the owners that had a write in it, the cause, and the committed marker's home LSN. `None` where this node
     /// serves no writer of `db`, or its writer runs one shard: the rewind is then the cold restore of its log.
-    pub(super) async fn rewind_served_shards(&self, db: Db, version: Version, retry_digest: [u8; 32], edep_cover: Option<rtdb_history::edep::EdepCoverStamp>) -> Result<Option<LifecycleOutcome>> {
+    pub(super) async fn rewind_served_shards(&self, db: Db, version: Version, retry_digest: [u8; 32], custody_edep: Option<u64>) -> Result<Option<LifecycleOutcome>> {
         let tenancy = self.residency.tenancy(db);
         let rewound = {
             let _turn = tenancy.lock_turn().await;
             match tenancy.held() {
-                Some(_) => self.heads.restore_shards(db, version, retry_digest, edep_cover).await,
+                Some(_) => self.heads.restore_shards(db, version, retry_digest, custody_edep).await,
                 None => Ok(None),
             }
         };

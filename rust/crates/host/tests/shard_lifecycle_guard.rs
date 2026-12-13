@@ -249,15 +249,14 @@ async fn a_rewind_of_shards_to_a_version_names_it_and_the_marker_home_lsn() {
     let unchanged = writer.restore_shards_to(head, [0; 32], None).await.unwrap();
     assert!(unchanged.marker.is_none() && unchanged.cut.is_none(), "a rewind to the line's head undoes nothing");
 
-    use rtdb_history::edep::{EdepCoverStamp, EdepEntry, SurvivorPrefix};
-    let cover = EdepCoverStamp::from_client(0, &[EdepEntry { prefix: SurvivorPrefix::ROOT, version: 101 }], None).unwrap();
+    let cover = 101;
     let stamped = writer.restore_shards_to(head, [3; 32], Some(cover.clone())).await.unwrap();
     let at = stamped.stamped_head.expect("the stamped restore appended its Beacon");
     assert!(stamped.marker.is_none() && stamped.cut.is_none());
     assert_eq!(last_marker(&cell).await, Some(marker.0));
     let state = writer.applied_head().await.unwrap();
-    assert_eq!(state.meta.index().edep_cover_at(head), None);
-    assert_eq!(state.meta.index().edep_cover_at(state.cut().basis.version()), Some(&cover));
+    assert_eq!(state.meta.index().edep_at(head), None);
+    assert_eq!(state.meta.index().edep_at(state.cut().basis.version()), Some(cover));
 
     let retried = writer.restore_shards_to(head, [3; 32], Some(cover)).await.unwrap();
     assert_eq!(retried.stamped_head, Some(at));

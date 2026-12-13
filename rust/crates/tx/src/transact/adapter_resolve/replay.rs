@@ -34,7 +34,7 @@ pub(in crate::transact) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_
         || frame.publication_manifest() != manifest
         || tx.metadata.staging().is_some_and(|edit| manifest.is_none() || edit.next.charged_bytes() >= edit.predecessor.charged_bytes())
         || ((manifest.is_some() || adapter.visibility.reader_scope_token().is_some() || !adapter.fences.is_empty()
-            || submit.names_external_escrow().is_some() || submit.binding_points().next().is_some() || adapter.edep_cover.is_some()
+            || submit.names_external_escrow().is_some() || submit.binding_points().next().is_some() || adapter.custody_edep.is_some()
             || submit.all_ops().any(|op| matches!(op, adapter::Mutation::AddOwnerCounter(_) | adapter::Mutation::SettleOwnerCounter(_))))
             && crate::adapter::ordered_fingerprint(adapter, submit)
                 .map(|digest| adapter.visibility.bind_submit_fingerprint(digest)).ok().as_ref() != Some(&tx.fingerprint))

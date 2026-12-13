@@ -145,7 +145,7 @@ async fn parts_staged_at_two_owners_publish_atomically_and_each_owner_settles_it
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn stamped_publication_folds_at_each_owner_it_writes() {
-    use rtdb_history::edep::{EdepCoverStamp, EdepEntry, SurvivorPrefix};
+
 
     let (_database, mut home, mut two) = defined().await;
     let (ground, id) = (ground(), publication(&home));
@@ -153,18 +153,16 @@ async fn stamped_publication_folds_at_each_owner_it_writes() {
     stage(&mut two, &ground, &id, &name_in(&keys, 0x80), b"r1", 1).await;
     stage(&mut home, &ground, &id, &name_in(&keys, 0xC0), b"r2", 2).await;
 
-    let cover = EdepCoverStamp::from_client(
-        0, &[EdepEntry { prefix: SurvivorPrefix::new(0x8000_0000, 1).unwrap(), version: 73 }], None,
-    ).unwrap();
-    let request = prepared(&ground, &id, &home, &two).await.with_edep_cover(Some(cover.clone())).unwrap();
+    let cover = 73;
+    let request = prepared(&ground, &id, &home, &two).await.with_custody_edep(Some(cover.clone())).unwrap();
     let receipt = home.run(&[ShardRequest::Plain(request)]).await.remove(0).unwrap();
     assert!(applied(receipt.adapter.as_ref().unwrap()));
     home.catch_up().await.unwrap();
     two.catch_up().await.unwrap();
     let cut = receipt.basis.version();
     for owner in [&home, &two] {
-        assert_eq!(owner.head().meta.index().edep_cover_at(Version(cut.0 - 1)), None);
-        assert_eq!(owner.head().meta.index().edep_cover_at(cut), Some(&cover));
+        assert_eq!(owner.head().meta.index().edep_at(Version(cut.0 - 1)), None);
+        assert_eq!(owner.head().meta.index().edep_at(cut), Some(cover));
     }
 }
 

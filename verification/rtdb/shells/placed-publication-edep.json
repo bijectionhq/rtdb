@@ -6,7 +6,7 @@
         "rust/crates/writer/src/pipeline/writer/publication.rs"
       ],
       "require": {
-        "R103 the writer sends the checked stamp with its placed publication": "(?s)id:\\ id\\.clone\\(\\),\\ manifest,\\ tail:\\ tail\\.cloned\\(\\),\\ within,\\ visibility,\\ expiry,\\ turn,\\ edep_cover,\\ adoption,"
+        "R103 the writer sends the checked stamp with its placed publication": "(?s)id:\\ id\\.clone\\(\\),\\ manifest,\\ tail:\\ tail\\.cloned\\(\\),\\ within,\\ visibility,\\ expiry,\\ turn,\\ custody_edep,\\ adoption,"
       }
     },
     {
@@ -14,7 +14,7 @@
         "rust/crates/shard/src/multi/plane.rs"
       ],
       "require": {
-        "R103 the placed plane passes the stamp to the request builder": "(?s)\\&ground,\\ \\&buffers,\\ \\&guards,\\ \\&id,\\ manifest,\\ tail,\\ within,\\ visibility,\\ expiry,\\ turn,\\ edep_cover,"
+        "R103 the placed plane passes the stamp to the request builder": "(?s)\\&ground,\\ \\&buffers,\\ \\&guards,\\ \\&id,\\ manifest,\\ tail,\\ within,\\ visibility,\\ expiry,\\ turn,\\ custody_edep,"
       }
     },
     {
@@ -22,7 +22,7 @@
         "rust/crates/shard/src/multi/sharded/publication.rs"
       ],
       "require": {
-        "R103 the ordered placed publication carries the stamp before owner shaping": "(?s)\\)\\.await\\?\\.with_edep_cover\\(edep_cover\\)\\?;"
+        "R103 the ordered placed publication carries the stamp before owner shaping": "(?s)\\)\\.await\\?\\.with_custody_edep\\(custody_edep\\)\\?;"
       }
     }
   ]

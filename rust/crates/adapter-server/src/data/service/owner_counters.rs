@@ -1,5 +1,6 @@
 //! Bounded reads of the deciding owner's counter range.
 
+use rtdb_adapter_api::evidence::edep;
 use rtdb_adapter_api::typed::owner_counter::{address_from_wire, address_to_wire};
 use rtdb_database::read_tokens::MAX_OWNER_COUNTER_CURSOR_BYTES;
 use rtdb_value::labels::ReaderScope;
@@ -158,7 +159,8 @@ impl DataService {
                 at: Some(restore.at),
                 cap_time_micros: (restore.position != 0).then_some(restore.cap.0),
             }),
-            edep_cover: held.erasure_dependency.as_ref().map(rtdb_adapter_api::evidence::edep::encode),
+            edep_evidence: edep::encode(held.erasure_dependency, edep::Opening::from_placed(held.placed), self.cut_verifier())
+                .map_err(super::member_edep_status)?,
             counters: held
                 .page
                 .counters

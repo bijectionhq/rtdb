@@ -29,6 +29,18 @@ impl VerifiedRoster for VerifiedAckRoster {
 }
 
 impl CutVerifier for PlacedCutVerifier {
+    fn carry_edep(&self, version: u64) -> PlacedEvidence {
+        crate::codec::carry_edep(version)
+    }
+
+    fn encode_edep(&self, evidence: &PlacedEvidence) -> Result<proto::PlacedEdepEvidence> {
+        crate::codec::encode_edep(evidence)
+    }
+
+    fn admit_edep(&self, wire: &proto::PlacedEdepEvidence) -> Result<(PlacedEvidence, u64)> {
+        crate::codec::admit_edep(wire)
+    }
+
     fn admit_mark(&self, mark: &proto::HomeProof, database: [u8; 16]) -> Result<u64> {
         admit_wire_mark(mark, database).map(|admitted| admitted.placed_from())
     }

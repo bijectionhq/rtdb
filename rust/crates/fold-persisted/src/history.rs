@@ -8,8 +8,8 @@ mod clearance;
 use clearance::TotalClearance;
 mod addresses;
 mod definitions;
-pub mod edep_cover;
-use edep_cover::{EdepCoverSection, EdepRegister};
+pub mod custody_edep;
+use custody_edep::{CustodyEdep, CustodyEdepHistory};
 mod edits;
 mod erasure;
 mod expiry_carries;
@@ -137,7 +137,7 @@ pub struct IndexHead {
     pub(crate) generation_floors: GenerationFloorSection,
     pub(crate) global_generations: GlobalGenerations,
     owner_counters: OwnerCounterSnapshot,
-    edep_cover: EdepRegister,
+    custody_edep: CustodyEdepHistory,
     pub(crate) fence_floors: FenceFloors,
     /// The versioning of this owner's kept-count carries (SHARD-v2 R60 P1 K2); empty at N = 1.
     pub(crate) versioned_carries: VersionedCarries,
@@ -178,7 +178,7 @@ enum IndexFamily {
     GenerationFloors(GenerationFloorSection),
     SetGlobals(SetGlobals),
     OwnerCounterEdit(OwnerCounterEdit),
-    EdepCoverStamp(EdepCoverSection),
+    CustodyEdep(CustodyEdep),
     FenceEdits(FenceEdits),
     FencesEnrolled(FencesEnrolled),
     CarriesFolded(CarriesFolded),
@@ -212,7 +212,7 @@ impl IndexFamily {
             PurgeLogged::NAME => Ok(Some(Self::PurgeLogged(section.decode()?))),
             SetGlobals::NAME => Ok(Some(Self::SetGlobals(section.decode()?))),
             OwnerCounterEdit::NAME => Ok(Some(Self::OwnerCounterEdit(section.decode()?))),
-            EdepCoverSection::NAME => Ok(Some(Self::EdepCoverStamp(section.decode()?))),
+            CustodyEdep::NAME => Ok(Some(Self::CustodyEdep(section.decode()?))),
             GenerationFloorSection::NAME => Ok(Some(Self::GenerationFloors(section.decode()?))),
             FenceEdits::NAME => Ok(Some(Self::FenceEdits(section.decode()?))),
             FencesEnrolled::NAME => Ok(Some(Self::FencesEnrolled(section.decode()?))),
@@ -297,7 +297,7 @@ impl IndexHead {
         FenceFloors::NAME,
         GlobalGenerations::NAME,
         OwnerCounterSnapshot::NAME,
-        EdepRegister::NAME,
+        CustodyEdepHistory::NAME,
     ];
 
     /// The register snapshots that carry names (table and index names, table definitions, history pin names and the
@@ -328,7 +328,7 @@ impl IndexHead {
             generation_floors: GenerationFloorSection::default(),
             global_generations: GlobalGenerations::default(),
             owner_counters: OwnerCounterSnapshot::default(),
-            edep_cover: EdepRegister::default(),
+            custody_edep: CustodyEdepHistory::default(),
             fence_floors: FenceFloors::default(),
             versioned_carries: VersionedCarries::default(),
             live: LiveRows::default(),
@@ -551,7 +551,7 @@ impl IndexHead {
                     position: record.position.0, time: Timestamp(record.time),
                 })?;
                 self.row_addresses.trim_below(record.position);
-                self.edep_cover.trim_below(record.position);
+                self.custody_edep.trim_below(record.position);
                 self.owner_counters.trim_below(record.position);
                 self.erasure.compact_reflections(record.position);
             }
@@ -587,7 +587,7 @@ impl IndexHead {
                 self.admitted = edit.admit(&self.admitted, inventory)?;
                 self.owner_counters.fold(&edit, self.cut.system_time, self.cut.basis.version())?;
             }
-            IndexFamily::EdepCoverStamp(stamp) => self.fold_edep_cover_stamp(&stamp, inventory)?,
+            IndexFamily::CustodyEdep(stamp) => self.fold_custody_edep(&stamp, inventory)?,
             IndexFamily::GenerationFloors(raised) => self.generation_floors.0.join(&raised.0),
             IndexFamily::FenceEdits(edits) => {
                 self.fence_floors.0 = edits.fold(&self.fence_floors.0, self.cut.basis.version())?.register;
@@ -643,7 +643,7 @@ impl IndexHead {
         self.definitions.restore(position.0, previous.basis);
         self.global_generations.rewind(position);
         self.owner_counters.rewind(position);
-        self.edep_cover.rewind(position);
+        self.custody_edep.rewind(position);
         self.text_epochs.rewind(position)?;
         self.total_clearance = Default::default();
         self.row_addresses.rewind(position);
@@ -684,8 +684,8 @@ impl IndexHead {
         if !self.owner_counters.is_empty() {
             sections.push(Framed::encode(&self.owner_counters)?.into_untyped());
         }
-        if !self.edep_cover.is_empty() {
-            sections.push(Framed::encode(&self.edep_cover)?.into_untyped());
+        if !self.custody_edep.is_empty() {
+            sections.push(Framed::encode(&self.custody_edep)?.into_untyped());
         }
         if !self.generation_floors.0.is_empty() {
             sections.push(Framed::encode(&self.generation_floors)?.into_untyped());
@@ -755,12 +755,12 @@ impl IndexHead {
             None => VersionedCarries::default(),
         };
         let lineage: Lineage = snapshot(snapshots)?;
-        let edep_cover: EdepRegister = snapshots.decode_section()?.unwrap_or_default();
-        if !edep_cover.is_empty() {
-            require_admitted_family::<EdepRegister>(&admitted)?;
-            require_admitted_family::<EdepCoverSection>(&admitted)?;
+        let custody_edep: CustodyEdepHistory = snapshots.decode_section()?.unwrap_or_default();
+        if !custody_edep.is_empty() {
+            require_admitted_family::<CustodyEdepHistory>(&admitted)?;
+            require_admitted_family::<CustodyEdep>(&admitted)?;
             let inherited = lineage.ancestors().first().map_or(Version(0), |parent| Version(parent.forked_at));
-            edep_cover.require_through(cut.basis.version().max(placement_version).max(owner_frontier).max(inherited))?;
+            custody_edep.require_through(cut.basis.version().max(placement_version).max(owner_frontier).max(inherited))?;
         }
         let definitions: Definitions = snapshot(snapshots)?;
         let owner_counters: OwnerCounterSnapshot = snapshots.decode_section()?.unwrap_or_default();
@@ -786,7 +786,7 @@ impl IndexHead {
             generation_floors: snapshots.decode_section()?.unwrap_or_default(),
             global_generations: snapshots.decode_section()?.unwrap_or_default(),
             owner_counters,
-            edep_cover,
+            custody_edep,
             fence_floors: snapshots.decode_section()?.unwrap_or_default(),
             versioned_carries,
             live: snapshot(snapshots)?,
@@ -865,8 +865,8 @@ impl Head<HostRegisters> {
     /// Repeats the lazy families the birth root carries in the new log's genesis.
     pub fn inherited_birth_admission(&self) -> Result<Option<SchemaAdmitted>> {
         let mut families = Vec::new();
-        if !self.index.edep_cover.is_empty() {
-            families.extend([EdepCoverSection::NAME, EdepRegister::NAME]);
+        if !self.index.custody_edep.is_empty() {
+            families.extend([CustodyEdep::NAME, CustodyEdepHistory::NAME]);
         }
         if self.shard_placement().unit_scopes().anchors().values()
             .any(|anchor| anchor.erasing.is_some_and(|freeze| freeze.attempt.is_some()))
@@ -1124,7 +1124,7 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
         if entry.section(OwnerCounterEdit::NAME).is_some() && entry.section(TxBatch::NAME).is_none() {
             return Err(invalid("Owner counter adds require their ordered transaction batch"));
         }
-        if entry.section(EdepCoverSection::NAME).is_some()
+        if entry.section(CustodyEdep::NAME).is_some()
             && (entry.section(TxBatch::NAME).is_some() == entry.section(Restored::NAME).is_some())
         {
             return Err(invalid("An erasure dependency stamp requires one transaction or restore"));

@@ -73,7 +73,7 @@
         "rust/crates/adapter-server/src/data/decode.rs"
       ],
       "require": {
-        "write frames reject the retired Put attachment before Prost discards it": "\\(Put, 4\\) => Some\\(\"Put.generation_unit is retired[\\s\\S]*?require_current_request_fields\\(&frame, M::MESSAGE\\)\\?;\\s*M::decode\\(frame\\)\\.map_err\\(malformed_request_frame\\)[\\s\\S]*?if let Some\\(retired\\) = message.retired_field\\(tag\\) \\{\\s*return Err\\(invalid_request_status\\(retired\\)\\);",
+        "write frames reject the retired Put attachment before Prost discards it": "\\(Put, 4\\) => Some\\(\"Put.generation_unit is retired[\\s\\S]*?require_current_request_fields\\(&frame, M::MESSAGE\\)\\?;\\s*\\}\\s*M::decode\\(frame\\)\\.map_err\\(malformed_request_frame\\)[\\s\\S]*?if let Some\\(retired\\) = message.retired_field\\(tag\\) \\{\\s*return Err\\(invalid_request_status\\(retired\\)\\);",
         "the retired attachment check reaches both arms and bound carriers in submits and publication parts": "\\(Submit, 5\\) \\| \\(Part, 2\\) \\| \\(Alternative, 3\\) => Some\\(Mutation\\),\\s*\\(Submit, 6\\) \\| \\(Part, 3\\) => Some\\(Alternative\\),\\s*\\(AdmitPart, 5\\) \\| \\(Publish, 6\\) => Some\\(Part\\),[\\s\\S]*?\\(Mutation, 3\\) \\| \\(PutBound, 1\\) => Some\\(Put\\),\\s*\\(Mutation, 22\\) => Some\\(PutBound\\),[\\s\\S]*?require_current_request_fields\\(body, nested\\)\\?;"
       }
     },

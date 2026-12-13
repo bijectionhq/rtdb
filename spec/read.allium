@@ -163,7 +163,7 @@ entity TypedRead {
     -- The family mask's contribution includes a stamped entry even when its erase lies above the selected cut.
     -- Point reads carry their observed cover even when a key is absent or masked.
     -- A read with no queries observes no cover.
-    edep_cover: history/EdepCoverStamp?
+    custody_edep: Integer?
     -- One adapter read of typed tables: every query answered at one cut over its table's visible rows.
     -- A bounded binary row window walks its exclusive storage-key range at the read's cut and stops at its requested identity count.
     -- Identities with no surviving version count toward the window's work.
@@ -607,7 +607,7 @@ entity TypedFeedPage {
     -- A named place's receiving owner contributes its register once the delivered window reaches that tenure.
     -- A receiver serving a retired giver's history contributes from the first covered tenure.
     -- The stamp includes mask evidence from the scans that admitted the returned prefix.
-    edep_cover: history/EdepCoverStamp?
+    custody_edep: Integer?
     -- One page of the typed change feed: the row changes in (after, through], by batch, of each interest that reads
     -- them, each event naming its interest's id.
     -- R61. The writer receipt binds the database, commit version and opaque identity of the event inside the commit.
@@ -1258,3 +1258,10 @@ entity OnDemandMark {
 -- A placed cut reads the retained Home register at that version under the admitted pin.
 -- The reply binds the database incarnation at the cut and includes the ordinary authenticated cut evidence.
 -- A capability reply's pool seal authenticates the records, generations, exact cut, incarnation and cut evidence together.
+
+-- D5 evidence carries the maximum admitted custody-sequencer version, including observed zero.
+-- No examined input gives no observation.
+-- The critical placed arm is admitted by the installed extension.
+-- The evidence arm agrees with the cut opening, including on an aligned owner of a placed database.
+-- A relay with a placed contribution returns placed evidence for its combined observation.
+-- Refusals include each examined registry owner and the observation accumulated before refusal.

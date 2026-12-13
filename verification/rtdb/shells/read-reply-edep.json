@@ -5,8 +5,8 @@
         "rust/crates/adapter-server/src/protocol/verbs.rs"
       ],
       "require": {
-        "R103 both live refusal exits carry examined evidence": "(?s)let mut responses = match started \\{.*?yield reply\\(Outcome::Refusal\\(read_refusal_with_work\\(Verb::Read, reason, &work\\)\\)\\);.*?let page = match response \\{.*?yield reply\\(Outcome::Refusal\\(read_refusal_with_work\\(Verb::Read, reason, &work\\)\\)\\);",
-        "R103 sealed and live refusals encode the same report maximum": "(?s)Outcome::Refusal\\(read_refusal_with_work\\(Verb::SealedRead, reason, &work\\)\\).*?fn read_refusal_with_work\\(.*?attach_read_evidence\\(&mut refusal, work\\.evidence\\(\\)\\);"
+        "R103 both live refusal exits carry examined evidence": "(?s)let\\s+mut\\s+responses\\s+=\\s+match\\s+started\\s+\\{.*?yield\\s+reply\\(Outcome::Refusal\\(read_refusal_with_work\\(Verb::Read,\\s+reason,\\s+\\&work,\\s+verifier\\)\\)\\);.*?let\\s+page\\s+=\\s+match\\s+response\\s+\\{.*?yield\\s+reply\\(Outcome::Refusal\\(read_refusal_with_work\\(Verb::Read,\\s+reason,\\s+\\&work,\\s+verifier\\)\\)\\);",
+        "R103 sealed and live refusals encode the same report maximum": "(?s)Outcome::Refusal\\(read_refusal_with_work\\(Verb::SealedRead,\\s+reason,\\s+\\&work,\\s+backend\\.cut_verifier\\(\\)\\)\\).*?fn\\s+read_refusal_with_work\\(.*?attach_read_evidence\\(\\&mut\\s+refusal,\\s+work\\.evidence\\(\\),\\s+verifier\\)"
       }
     },
     {
@@ -14,7 +14,7 @@
         "rust/proto/rtdb.data.v1.proto"
       ],
       "require": {
-        "R103 the census and typed refusal declare their dependency with presence": "(?s)message\\ PlaceCensusReply\\ \\{.*?EdepStamp\\ edep_cover\\ =\\ 7;.*?message\\ Refusal\\ \\{.*?EdepStamp\\ edep_cover\\ =\\ 140;.*?message\\ RegistryOwnerEvidence\\ \\{.*?EdepStamp\\ edep_cover\\ =\\ 3;.*?repeated\\ RegistryOwnerEvidence\\ registry_owners\\ =\\ 135;"
+        "R103 the census and typed refusal declare their dependency with presence": "(?s)message\\s+PlaceCensusReply\\s+\\{.*?EdepEvidence\\s+edep_evidence\\s+=\\s+8;.*?message\\s+Refusal\\s+\\{.*?EdepEvidence\\s+edep_evidence\\s+=\\s+141;.*?message\\s+RegistryOwnerEvidence\\s+\\{.*?EdepEvidence\\s+edep_evidence\\s+=\\s+4;.*?repeated\\s+RegistryOwnerEvidence\\s+registry_owners\\s+=\\s+135;"
       }
     },
     {
@@ -22,7 +22,7 @@
         "rust/crates/adapter-server/src/protocol/pages.rs"
       ],
       "require": {
-        "R103 every typed page and its witnesses carry the observed maximum": "(?s)set_witness_edep\\(\\&mut\\ wire,\\ read\\.edep_cover\\.as_ref\\(\\)\\);.*?Ok\\(proto::ReadPage\\ \\{.*?edep_cover:\\ read\\.edep_cover\\.as_ref\\(\\)\\.map\\(rtdb_adapter_api::evidence::edep::encode\\),"
+        "R103 every typed page and its witnesses carry the observed maximum": "(?s)let\\s+edep_evidence\\s+=\\s+edep::encode\\(read\\.custody_edep,\\s+opening,\\s+verifier\\).*?set_witness_edep\\(\\&mut\\s+wire,\\s+edep_evidence\\.as_ref\\(\\)\\);.*?Ok\\(proto::ReadPage\\s+\\{.*?edep_evidence,"
       }
     },
     {
@@ -30,7 +30,7 @@
         "rust/crates/adapter-server/src/protocol/status.rs"
       ],
       "require": {
-        "R103 status refusals preserve the serving peer and local maxima": "(?s)relayed_read_evidence\\(\\&refusal,\\ report\\.evidence\\(\\)\\).*?attach_read_evidence\\(\\&mut\\ refusal,\\ evidence\\);.*?let\\ relayed\\ =\\ edep::admit\\(refusal\\.edep_cover\\.as_ref\\(\\),\\ None\\)\\?;.*?local\\.cover\\ =\\ EdepCoverStamp::join_all\\(local\\.cover\\.iter\\(\\)\\.chain\\(relayed\\.as_ref\\(\\)\\)\\)\\?;"
+        "R103 status refusals preserve the serving peer and local maxima": "(?s)relayed_read_evidence\\(\\&refusal,\\s+report\\.evidence\\(\\),\\s+verifier\\).*?attach_read_evidence\\(\\&mut\\s+refusal,\\s+evidence,\\s+verifier\\).*?edep::admit\\(refusal\\.edep_evidence\\.as_ref\\(\\),\\s+None,\\s+verifier\\)\\?.*?local\\.cover\\s+=\\s+local\\.cover\\.max\\(Some\\(dependency\\)\\);"
       }
     },
     {
@@ -38,7 +38,7 @@
         "rust/crates/adapter-server/src/data/service.rs"
       ],
       "require": {
-        "R103 census status and page carry the admitted maximum": "(?s)self\\.place_census_with_report\\(request,\\ \\&report\\)\\.await\\.map_err\\(\\|error\\|\\ read_status\\(error,\\ \\&report\\)\\).*?let\\ \\(ObservedPage\\ \\{\\ page,\\ edep_cover\\ \\},\\ delivery\\).*?Response::new\\(proto::PlaceCensusReply\\ \\{.*?edep_cover:\\ edep_cover\\.as_ref\\(\\)\\.map\\(rtdb_adapter_api::evidence::edep::encode\\),"
+        "R103 census status and page carry the admitted maximum": "(?s)self\\.place_census_with_report\\(request,\\s+\\&report\\)\\.await\\.map_err\\(\\|error\\|\\s+read_status\\(error,\\s+\\&report,\\s+self\\.cut_verifier\\(\\)\\)\\).*?let\\s+\\(ObservedPage\\s+\\{\\s+page,\\s+custody_edep,\\s+placed\\s+\\},\\s+delivery\\).*?Response::new\\(proto::PlaceCensusReply\\s+\\{.*?edep::encode\\(custody_edep,\\s+edep::Opening::from_placed\\(placed\\),\\s+self\\.cut_verifier\\(\\)\\)"
       }
     },
     {
@@ -46,7 +46,7 @@
         "rust/crates/adapter-server/src/data/service.rs"
       ],
       "require": {
-        "R103 a relayed point read requires and carries its peer maximum": "(?s)Some\\(proto::read_reply::Outcome::Page\\(page\\)\\)\\ =>\\ page\\.edep_cover\\.as_ref\\(\\),.*?Some\\(proto::read_reply::Outcome::Refusal\\(refusal\\)\\)\\ =>\\ refusal\\.edep_cover\\.as_ref\\(\\),.*?observe_wire_cover\\(.*?yield\\ reply;"
+        "R103 a relayed point read requires and carries its peer maximum": "(?s)Some\\(proto::read_reply::Outcome::Page\\(page\\)\\)\\s+=>\\s+\\{.*?observe_read_edep\\(\\&report,\\s+page,\\s+verifier\\)\\?;.*?Some\\(proto::read_reply::Outcome::Refusal\\(refusal\\)\\)\\s+=>\\s+\\{.*?observe_wire_edep\\(\\&report,\\s+refusal\\.edep_evidence\\.as_ref\\(\\),\\s+None,\\s+verifier\\)\\?;.*?yield\\s+reply;"
       }
     },
     {
@@ -54,7 +54,7 @@
         "rust/crates/database/src/place_census.rs"
       ],
       "require": {
-        "R103 placed census observes its pin before reading occupancy": "(?s)let\\ pinned\\ =\\ match\\ \\&hold.*?observe_pinned_edep\\(report,\\ \\&pinned\\)\\?;.*?offer_owner_occupancy\\(.*?Ok\\(ObservedPage\\ \\{\\ page,\\ edep_cover:\\ report\\.evidence\\(\\)\\.cover\\ \\}\\)"
+        "R103 placed census observes its pin before reading occupancy": "(?s)let\\s+pinned\\s+=\\s+match\\s+\\&hold.*?observe_pinned_edep\\(report,\\s+\\&pinned\\)\\?;.*?offer_owner_occupancy\\(.*?Ok\\(ObservedPage\\s+\\{\\s+page,\\s+custody_edep:\\s+report\\.evidence\\(\\)\\.cover,"
       }
     },
     {
@@ -62,7 +62,7 @@
         "rust/crates/database/src/feeds/adapter_read.rs"
       ],
       "require": {
-        "R103 a refused point read has already observed its cut and mask": "(?s)let\\ cover\\ =\\ if\\ placed_database.*?evidence\\.mask_covers\\(\\).*?evidence\\.edep_at\\(version\\)\\?.*?work\\.observe_cover\\(cover\\.as_ref\\(\\)\\)\\?;.*?source\\.open_placed\\(.*?let\\ mut\\ result\\ =\\ read::answer\\("
+        "R103 a refused point read has already observed its cut and mask": "(?s)let\\s+cover\\s+=\\s+if\\s+placed_database.*?evidence\\.mask_covers\\(\\)\\.max\\(\\).*?evidence\\.edep_at\\(version\\)\\?.*?work\\.observe_placed_edep\\(cover\\)\\?;.*?work\\.observe_cover\\(cover\\)\\?;.*?source\\.open_placed\\(.*?let\\s+mut\\s+result\\s+=\\s+read::answer\\("
       }
     },
     {
@@ -70,7 +70,7 @@
         "rust/crates/database/src/feeds/adapter_read.rs"
       ],
       "require": {
-        "R103 the selected owner cut is recorded before checking for erased inputs": "(?s)let\\ cut\\ =\\ match\\ membership_pins.*?observe_pinned_edep\\(report,\\ \\&cut\\)\\?;.*?admission\\.admit_owner\\(\\&head\\);.*?report\\.observe_cover\\(head\\.owner_read_evidence\\(\\)\\.edep_at\\(at\\)\\?\\.as_ref\\(\\)\\)\\?;.*?head\\.check_erasure_pending"
+        "R103 the selected owner cut is recorded before checking for erased inputs": "(?s)let\\s+cut\\s+=\\s+match\\s+membership_pins.*?observe_pinned_edep\\(report,\\s+\\&cut\\)\\?;.*?admission\\.admit_owner\\(\\&head\\);.*?report\\.observe_placed_edep\\(head\\.owner_read_evidence\\(\\)\\.edep_at\\(at\\)\\?\\)\\?;.*?head\\.check_erasure_pending"
       }
     },
     {
@@ -78,7 +78,7 @@
         "rust/crates/embedded/src/memory/reads.rs"
       ],
       "require": {
-        "R103 embedded point reads and refusals observe the same retained register and mask": "(?s)report\\.observe_cover\\(state\\.edep_cover\\.as_ref\\(\\)\\)\\?;.*?report\\.observe_cover\\(family\\.mask_cover\\(id\\)\\?\\.as_ref\\(\\)\\)\\?;.*?let\\ mut\\ result\\ =\\ read::answer\\(.*?edep_cover:\\ report\\.evidence\\(\\)\\.cover.*?\\.await\\.map_err\\(\\|reason\\|\\ report\\.refusal\\(reason\\)\\)"
+        "R103 embedded point reads and refusals observe the same retained register and mask": "(?s)report\\.observe_cover\\(state\\.custody_edep\\)\\?;.*?report\\.observe_cover\\(family\\.mask_cover\\(id\\)\\?\\)\\?;.*?let\\s+mut\\s+result\\s+=\\s+read::answer\\(.*?custody_edep:\\s+report\\.evidence\\(\\)\\.cover.*?\\.await\\.map_err\\(\\|reason\\|\\s+report\\.refusal\\(reason\\)\\)"
       }
     },
     {
@@ -86,7 +86,7 @@
         "rust/crates/embedded/src/memory/place_census.rs"
       ],
       "require": {
-        "R103 embedded census pages and refusals use the same report": "(?s)\\.await\\.map_err\\(\\|reason\\|\\ report\\.refusal\\(reason\\)\\).*?report\\.observe_cover\\(state\\.edep_cover\\.as_ref\\(\\)\\)\\?;.*?report\\.observe_cover\\(family\\.mask_cover\\(id\\)\\?\\.as_ref\\(\\)\\)\\?;.*?Ok\\(ObservedPage\\ \\{\\ page,\\ edep_cover:\\ report\\.evidence\\(\\)\\.cover\\ \\}\\)"
+        "R103 embedded census pages and refusals use the same report": "(?s)\\.await\\.map_err\\(\\|reason\\|\\s+report\\.refusal\\(reason\\)\\).*?report\\.observe_cover\\(state\\.custody_edep\\)\\?;.*?report\\.observe_cover\\(family\\.mask_cover\\(id\\)\\?\\)\\?;.*?Ok\\(ObservedPage\\s+\\{\\s+page,\\s+custody_edep:\\s+report\\.evidence\\(\\)\\.cover,\\s+placed:\\s+false\\s+\\}\\)"
       }
     },
     {
@@ -94,7 +94,7 @@
         "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
       ],
       "require": {
-        "R103 owner archives emit the observed maximum even when it is zero": "(?s)let\\ edep_cover\\ =\\ head\\.owner_read_evidence\\(\\)\\.edep_at\\(Version\\(version\\)\\).*?\\.as_ref\\(\\)\\.map\\(rtdb_adapter_api::evidence::edep::encode\\);.*?page\\.owner_complete_through\\ =\\ Some\\(proto::OwnerCompleteThrough\\ \\{.*?\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ edep_cover,"
+        "R103 owner archives emit the observed maximum even when it is zero": "(?s)let\\s+dependency\\s+=\\s+head\\.owner_read_evidence\\(\\)\\.edep_at\\(Version\\(version\\)\\)\\.map_err\\(archive_refusal\\)\\?;.*?page\\.owner_complete_through\\s+=\\s+Some\\(proto::OwnerCompleteThrough\\s+\\{.*?edep_evidence:\\s+edep::encode\\(dependency,\\s+opening,\\s+verifier\\)\\.map_err\\(archive_refusal\\)\\?,"
       }
     },
     {
@@ -102,7 +102,7 @@
         "rust/crates/database/src/read.rs"
       ],
       "require": {
-        "R103 an overtaking committed mask is observed before the refusal": "(?s)let\\ current\\ =\\ basis\\.require_family_unchanged\\(\\&admitted\\.masks\\);.*?if\\ current\\.is_err\\(\\)\\ \\&\\&\\ let\\ Some\\(report\\)\\ =\\ report\\ \\{.*?report\\.observe_cover\\(rtdb_history::edep::EdepCoverStamp::join_all\\(admitted\\.masks\\.admitted_edep_covers\\(\\)\\)\\?\\.as_ref\\(\\)\\)\\?;.*?current"
+        "R103 an overtaking committed mask is observed before the refusal": "(?s)let\\s+current\\s+=\\s+basis\\.require_family_unchanged\\(\\&admitted\\.masks\\);.*?if\\s+current\\.is_err\\(\\)\\s+\\&\\&\\s+let\\s+Some\\(report\\)\\s+=\\s+report\\s+\\{.*?report\\.observe_cover\\(admitted\\.masks\\.admitted_custody_edeps\\(\\)\\.max\\(\\)\\)\\?;.*?current"
       }
     }
   ]

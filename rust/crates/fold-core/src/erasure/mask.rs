@@ -147,7 +147,7 @@ pub struct LineageErasures {
     /// The ledger masks after binding their source coordinates to the receiving history.
     projected: Option<Arc<BTreeMap<TableRef, ErasedIids>>>,
     boundaries: BTreeMap<TableRef, BTreeMap<Iid, BTreeSet<LedgerBoundary>>>,
-    edep_covers: BTreeMap<([u8; 16], u64, [u8; 32]), rtdb_history::edep::EdepCoverStamp>,
+    custody_edeps: BTreeMap<([u8; 16], u64), u64>,
     issuers: BTreeSet<[u8; 16]>,
     /// The erases by unit another database of the chain issued, by issuer and position, each with its units: what the
     /// reading database owes a resolution of its own history.
@@ -339,17 +339,17 @@ impl LineageErasures {
     }
 
     /// Keep each authenticated ledger contribution through projection and rewind of the owner history.
-    pub fn record_edep_cover(&mut self, issuer: [u8; 16], version: u64, stamp: rtdb_history::edep::EdepCoverStamp) {
-        self.edep_covers.insert((issuer, version, stamp.commitment()), stamp);
+    pub fn record_custody_edep(&mut self, issuer: [u8; 16], version: u64, dependency: u64) {
+        let held = self.custody_edeps.entry((issuer, version)).or_insert(dependency);
+        *held = (*held).max(dependency);
     }
 
-    pub fn admitted_edep_covers(&self) -> impl Iterator<Item = &rtdb_history::edep::EdepCoverStamp> {
-        self.edep_covers.values()
+    pub fn admitted_custody_edeps(&self) -> impl Iterator<Item = u64> + '_ {
+        self.custody_edeps.values().copied()
     }
 
-    pub fn edep_cover(&self, issuer: [u8; 16], version: u64) -> rtdb_value::error::Result<Option<rtdb_history::edep::EdepCoverStamp>> {
-        let entries = self.edep_covers.range((issuer, version, [0; 32])..=(issuer, version, [u8::MAX; 32]));
-        rtdb_history::edep::EdepCoverStamp::join_all(entries.map(|(_, stamp)| stamp))
+    pub fn custody_edep(&self, issuer: [u8; 16], version: u64) -> Option<u64> {
+        self.custody_edeps.get(&(issuer, version)).copied()
     }
 
     /// Projects the issuer's source marks into one receiving history, including its whole-row tie boundary.
@@ -520,12 +520,12 @@ impl LineageErasures {
             digest.update(database);
             digest.update(position.to_be_bytes());
         }
-        if !self.edep_covers.is_empty() {
-            digest.update(b"rtdb.read/edep-cover\0");
-            for (database, version, cover) in self.edep_covers.keys() {
+        if !self.custody_edeps.is_empty() {
+            digest.update(b"rtdb.read/custody-edep/v1\0");
+            for ((database, version), dependency) in &self.custody_edeps {
                 digest.update(database);
                 digest.update(version.to_be_bytes());
-                digest.update(cover);
+                digest.update(dependency.to_be_bytes());
             }
         }
         if !self.bulk.is_empty() {
@@ -589,7 +589,9 @@ impl LineageErasures {
             self.record_inflight_until(*t_e, *until);
         }
         self.issuers.extend(other.issuers.iter().copied());
-        self.edep_covers.extend(other.edep_covers.clone());
+        for (&(issuer, version), &dependency) in &other.custody_edeps {
+            self.record_custody_edep(issuer, version, dependency);
+        }
         for (table, rows) in &other.boundaries {
             let boundaries = self.boundaries.entry(table.clone()).or_default();
             for (&iid, positions) in rows {
@@ -757,7 +759,7 @@ impl LineageErasures {
                 LedgerTarget::Exact(sources) => 1 + sources.len(),
             }
         }).sum();
-        masked + boundaries + self.closed.len() + self.edep_covers.len() + self.bulk.values().map(|mask| mask.units.len()).sum::<usize>()
+        masked + boundaries + self.closed.len() + self.custody_edeps.len() + self.bulk.values().map(|mask| mask.units.len()).sum::<usize>()
     }
 
     /// One table's erases grouped by mark, each the set of iids whose latest erase it is.
@@ -1089,4 +1091,19 @@ mod tests {
         assert!(!masks.explains(&docs, &page(1, 1, (5, 21), (0, 100))), "a version after the erase is new data");
         assert!(!masks.explains(&docs, &page(1, 3, (5, 20), (0, 100))), "an iid between the extremes may be unmasked");
     }
+}
+
+
+#[cfg(test)]
+#[test]
+fn the_mask_commits_sorted_custody_scalar_coordinates_and_preserves_zero() {
+    let mut mask = LineageErasures::default();
+    assert_eq!(mask.read_fingerprint(), [0x39, 0x9f, 0xa2, 0x0a, 0xc9, 0x54, 0x0b, 0xb2, 0x2c, 0x04, 0xee, 0xc6, 0x80, 0x52, 0xbb, 0x61, 0xb1, 0x90, 0x6a, 0x68, 0x81, 0xfd, 0x2d, 0x4b, 0x1a, 0xdf, 0x9e, 0x76, 0x09, 0x6f, 0xea, 0x2a]);
+    mask.record_custody_edep([2; 16], 1, 99);
+    mask.record_custody_edep([1; 16], 4, 0);
+    mask.record_custody_edep([2; 16], 1, 4);
+    assert_eq!(mask.custody_edep([1; 16], 4), Some(0));
+    assert_eq!(mask.custody_edep([1; 16], 3), None);
+    assert_eq!(mask.admitted_custody_edeps().max(), Some(99));
+    assert_eq!(mask.read_fingerprint(), [0x1c, 0xc2, 0x71, 0x5c, 0x79, 0x26, 0x90, 0xaf, 0xd5, 0x99, 0xbc, 0xdb, 0xd1, 0x7e, 0xf3, 0x64, 0xc2, 0x05, 0x1d, 0xbe, 0x82, 0xf6, 0x58, 0xa0, 0x28, 0xad, 0x40, 0x44, 0x41, 0xb7, 0x74, 0xb0]);
 }

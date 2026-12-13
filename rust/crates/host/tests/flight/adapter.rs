@@ -1188,7 +1188,7 @@ mod pool_desk {
             let now = rtdb_effects::system::wall().now().as_millis();
             self.0.admit(&caller, order, now, LifecycleRequest::Create {
                 name: request.name, pool: Pool::new("p"), history_window: request.history_window,
-                planned: request.database, class: request.class, census: request.census, edep_cover: request.edep_cover,
+                planned: request.database, class: request.class, census: request.census, custody_edep: request.custody_edep,
             }).await
         }
 
@@ -1943,14 +1943,11 @@ use rtdb_adapter_server::data::service::DataRoutes;
         count_with_edep(client, at).await.0
     }
 
-    fn cover(version: u64) -> proto::EdepStamp {
-        proto::EdepStamp {
-            entries: vec![proto::edep_stamp::Entry { bits: 0, depth: 0, version }],
-            ..Default::default()
-        }
+    fn observed(version: u64) -> proto::EdepEvidence {
+        proto::EdepEvidence { observation: Some(proto::edep_evidence::Observation::Base(version)) }
     }
 
-    async fn count_with_edep(client: &mut Data, at: Option<u64>) -> (u64, Option<proto::EdepStamp>) {
+    async fn count_with_edep(client: &mut Data, at: Option<u64>) -> (u64, Option<proto::EdepEvidence>) {
         let query = proto::Query {
             predicate: Some(proto::Predicate { table: Some(table()), places: vec![Bytes::from_static(PLACE)], ..Default::default() }),
             shape: Some(proto::query::Shape::Count(proto::Empty {})),
@@ -1964,7 +1961,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let reply = client.read_outcome(request).await;
         let read_reply::Outcome::Page(page) = reply else { panic!("expected a read page: {reply:?}") };
         match page.answers.as_slice() {
-            [proto::Answer { answer: Some(proto::answer::Answer::Count(count)), .. }] => (*count, page.edep_cover),
+            [proto::Answer { answer: Some(proto::answer::Answer::Count(count)), .. }] => (*count, page.edep_evidence),
             other => panic!("expected one count answer: {other:?}"),
         }
     }
@@ -2503,10 +2500,10 @@ use rtdb_adapter_server::data::service::DataRoutes;
 
         let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
         let submit_reply::Outcome::Applied(written) = send(&mut client, proto::SubmitRequest {
-            edep_cover: Some(cover(11)), ..define_and_put(1, &[row(b"a", b"erased")])
+            custody_edep: Some(11), ..define_and_put(1, &[row(b"a", b"erased")])
         }).await else { panic!("stamped Submit must apply"); };
         let written = written.cut.unwrap().position;
-        assert_eq!(count_with_edep(&mut client, Some(written)).await, (1, Some(cover(11))));
+        assert_eq!(count_with_edep(&mut client, Some(written)).await, (1, Some(observed(11))));
 
         let target = proto::PublicationTarget {
             database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(),
@@ -2526,28 +2523,28 @@ use rtdb_adapter_server::data::service::DataRoutes;
             ..Default::default()
         });
         let staged = client.client.admit_publication_part(request).await.unwrap().into_inner();
-        let publish = proto::PublishRequest { target: Some(target), manifest: staged.manifest, edep_cover: Some(cover(41)), ..Default::default() };
+        let publish = proto::PublishRequest { target: Some(target), manifest: staged.manifest, custody_edep: Some(41), ..Default::default() };
         let request = client.request(publish.clone());
         let Some(submit_reply::Outcome::Applied(published)) = client.client.publish(request).await.unwrap().into_inner().outcome
             else { panic!("stamped Publish must apply"); };
         let published = published.cut.unwrap().position;
-        assert_eq!(count_with_edep(&mut client, Some(written)).await, (1, Some(cover(11))));
-        assert_eq!(count_with_edep(&mut client, Some(published)).await, (2, Some(cover(41))));
+        assert_eq!(count_with_edep(&mut client, Some(written)).await, (1, Some(observed(11))));
+        assert_eq!(count_with_edep(&mut client, Some(published)).await, (2, Some(observed(41))));
 
         let request = client.request(publish.clone());
         let Some(submit_reply::Outcome::Applied(replayed)) = client.client.publish(request).await.unwrap().into_inner().outcome
             else { panic!("a stamped Publish retry must answer"); };
         assert_eq!(replayed.cut.unwrap().position, published);
-        let request = client.request(proto::PublishRequest { edep_cover: Some(cover(42)), ..publish });
+        let request = client.request(proto::PublishRequest { custody_edep: Some(42), ..publish });
         let conflict = client.client.publish(request).await.unwrap().into_inner().outcome;
         assert!(matches!(conflict, Some(submit_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::KeyConflict(_)), .. }))));
 
         let submit_reply::Outcome::Applied(erased) = send(&mut client, proto::SubmitRequest {
-            edep_cover: Some(cover(90)), ..erase(2, &[b"erased"])
+            custody_edep: Some(90), ..erase(2, &[b"erased"])
         }).await else { panic!("stamped erase must apply"); };
         let erased = erased.cut.unwrap().position;
-        assert_eq!(count_with_edep(&mut client, Some(written)).await, (0, Some(cover(90))));
-        assert_eq!(count_with_edep(&mut client, Some(erased)).await, (1, Some(cover(90))));
+        assert_eq!(count_with_edep(&mut client, Some(written)).await, (0, Some(observed(90))));
+        assert_eq!(count_with_edep(&mut client, Some(erased)).await, (1, Some(observed(90))));
 
         let point = proto::Query {
             predicate: Some(proto::Predicate {
@@ -2573,7 +2570,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let read_reply::Outcome::Page(empty) = client.read_outcome(read(vec![point])).await else {
             panic!("masked key must answer its point read");
         };
-        assert_eq!(empty.edep_cover, Some(cover(90)));
+        assert_eq!(empty.edep_evidence, Some(observed(90)));
         assert_eq!(typed_rows::decode(&definition(),
             match empty.answers[0].answer.as_ref() {
                 Some(proto::answer::Answer::Rows(rows)) => &rows.arrow_ipc,
@@ -2592,7 +2589,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let reply = client.read_outcome(read(vec![query])).await;
         let read_reply::Outcome::Refusal(refused) = reply else { panic!("unknown table") };
         assert!(matches!(refused.reason, Some(Reason::UnknownTable(_))));
-        assert_eq!(refused.edep_cover, Some(cover(90)));
+        assert_eq!(refused.edep_evidence, Some(observed(90)));
 
         let census = proto::PlaceCensusRequest {
             database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(),
@@ -2601,14 +2598,14 @@ use rtdb_adapter_server::data::service::DataRoutes;
         };
         let request = client.request(census.clone());
         let page = client.client.place_census(request).await.unwrap().into_inner();
-        assert_eq!(page.edep_cover, Some(cover(90)));
+        assert_eq!(page.edep_evidence, Some(observed(90)));
         let bad = client.request(proto::PlaceCensusRequest {
             table: Some(proto::Table { schema: "public".into(), name: "missing".into() }), ..census
         });
         let status = client.client.place_census(bad).await.unwrap_err();
         let refused = super::decode_status_refusal(&status).unwrap();
         assert!(matches!(refused.reason, Some(Reason::UnknownTable(_))));
-        assert_eq!(refused.edep_cover, Some(cover(90)));
+        assert_eq!(refused.edep_evidence, Some(observed(90)));
         running.stop().await;
     }
 

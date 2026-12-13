@@ -4384,7 +4384,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 ### R103 placed erasure dependencies
 
 - status: todo
-- files: rust/crates/fold-persisted/src/history/edep.rs, rust/crates/shard/src/multi/writer/adoption.rs, rust/crates/shard/src/owner/reads/pinned.rs, rust/crates/shard/src/multi/sharded/publication.rs, rust/crates/database/src/serving.rs, spec/history.allium and spec/shard.allium
+- files: rust/crates/fold-persisted/src/history/custody_edep.rs, rust/crates/shard/src/multi/writer/adoption.rs, rust/crates/shard/src/owner/reads/pinned.rs, rust/crates/shard/src/multi/sharded/publication.rs, rust/crates/database/src/serving.rs, spec/history.allium and spec/shard.allium
 - obligation: Prove that the receiver's maximum over an owner trail dominates each inherited cell's dependency at a cut and rewinds with the retained cut.
   A composed birth joins its selected owner registers, and a read considers selected owners rather than all streams pinned as time sources.
   A placed publication retains its stamp through settlement routing, a merged page uses its delivered cut, and a witness invalidation uses its judging owners.
@@ -4393,13 +4393,19 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R123 witnessed owner dependency cover
 
+- status: GONE BY DESIGN (2026-12-12 S2/D5, audit-16 stage 2 owner approval).
+- Disposition covers capped prefix canonicality, ancestor absorption and tie break, witnessed floor and pruning, custody domain and SPKI replay verification, the typed floor refusal, the cap-specific counterexample and binary-order caveat, and the structured cover wire and register.
+- Retired shells and mutants are `edep-cover-floor` and `edep-join-canonical`.
+
+### D5 scalar custody dependency
+
 - status: todo
-- files: `rust/crates/crypto/src/cover_floor.rs`, `rust/crates/history/src/edep.rs`, `rust/crates/fold-persisted/src/history/edep_cover.rs`, `spec/history.allium`.
-- obligation: Prove that canonical join is a commutative and idempotent upper bound under cover-plus-floor and preserves canonical form with at most four entries.
-  An enrolled register joins every new stamp with its held value and records only strict increases along the retained version line.
-  Pruning requires signed archive coverage for the same installation, and replay checks the witness admitted by the authenticated owner frame.
-- maps-to: design-audit15 §10 and §10.x, `edep-join-canonical`, `edep-upper-bound` and `edep-cover-floor`.
-- mutation-controls: omit an input, replace the register, weaken the prefix or version test, absorb into a child, exceed the cap, prune without admitted coverage, or bypass the recorded witness digest.
+- files: `rust/crates/fold-persisted/src/history/custody_edep.rs`, `rust/crates/fold-core/src/erasure/mask.rs`, `rust/crates/adapter-api/src/evidence/edep.rs`, `spec/history.allium`, `spec/read.allium`.
+- obligation: Max over optional unsigned versions is associative, commutative, idempotent and monotone.
+  Verify first enrollment including zero, strictly increasing retained values, authenticated admission on reopen, and selection and trim at their respective boundaries.
+  Reject retired evidence before decoding and require the observation and cut opening to agree before consuming the reply.
+- maps-to: `edep-upper-bound`, `owner-edep`, `edep-wire-cutover`, `read-reply-edep`, `edep-mask-hit`, PO-1.
+- mutation-controls: map zero to absence, retain a dominated value, drop the trim predecessor, or admit a mismatched opening.
 
 ### R105 scan continuity and reused page evidence
 
@@ -5845,56 +5851,52 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.24, X.37.4 points 1-4, Z3, Z8, `cutover-scan-covers-retained-givers`, `cutover-before-open-replay`.
 - mutation-controls: a giver database skipped by the scan, a successor re-scans its lost predecessor, an untimed marker, a marker time not Home's grant, a second marker, publication outside the pause, a publication skipped, a marker on an owner stream.
 
-### R123 X.19 owner cover sections
+### R123 X.19 owner scalar sections
 
 - status: todo
-- files: `rust/crates/tx/src/transact/entry.rs`, `rust/crates/shard/src/owner/writer/cross.rs`, `rust/crates/fold-persisted/src/history/edep_cover.rs`
-- obligation: The committing coordinator and holder folds join the authenticated share's cover stamp into their registers at the Xact's logical version.
-  Held, guard, refusal and void carry no cover stamp.
+- files: `rust/crates/tx/src/transact/entry.rs`, `rust/crates/shard/src/owner/writer/cross.rs`, `rust/crates/fold-persisted/src/history/custody_edep.rs`
+- obligation: The committing coordinator and holder folds join the authenticated share's custody dependency into their registers at the Xact's logical version.
+  Held, guard, refusal and void carry no custody dependency.
   Unstamped frames and checkpoints preserve PO-1.
 - maps-to: R123 §10.x X.19, X.4, X.37.1, PO-1, `edep-xact-share`
 - mutation-controls: Omit the share section or its fold, use the physical terminal version, omit its round-trip to the holder terminal, or eagerly admit the owner families.
 
 ### R123 flushed Place cover
 
-- status: todo
-- files: `rust/crates/fold-persisted/src/head.rs`, `rust/crates/fold-persisted/src/history/edep_cover.rs`, `rust/crates/shard/src/multi/writer/adoption.rs`
-- obligation: Compose the receiver's cover register once at the flushed Place under the existing receiver grant barrier.
-  Every sealed giver contributes its value as of the same version on both live adoption and replay.
-- maps-to: R123 §10.x Step 3, CO-CARRY, R5.5, `edep-flushed-place`
-- mutation-controls: Omit exact giver validation, read a later giver value, omit one giver, or join at a different version.
+- status: GONE BY DESIGN (2026-12-12 S2/C9, audit-16 stage 2 owner approval).
+- CO-CARRY remains in the ordinary split and merge laws.
 
-### R123 ordinary merge final cover
+### R123 ordinary merge final custody dependency
 
 - status: todo
-- files: `rust/crates/shard/src/multi/remote/topology.rs`, `rust/crates/shard/src/multi/writer/adoption.rs`, `rust/crates/tx/src/replay.rs`, `rust/crates/fold-persisted/src/history/edep_cover.rs`
-- obligation: An ordinary split copies the giver's as-of-Place cover. An ordinary merge's Adopted joins the giver's final cover over the retained root and every stamp through the installed end. Checkpoint and replay preserve the same contribution and omit its section for an unenrolled owner.
+- files: `rust/crates/shard/src/multi/remote/topology.rs`, `rust/crates/shard/src/multi/writer/adoption.rs`, `rust/crates/tx/src/replay.rs`, `rust/crates/fold-persisted/src/history/custody_edep.rs`
+- obligation: An ordinary split copies the giver's as-of-Place dependency. An ordinary merge's Adopted joins the giver's final custody dependency over the retained root and every dependency through the installed end. Checkpoint and replay preserve the same contribution and omit its section for an unenrolled owner.
 - maps-to: R123 §10.x.1, CO-CARRY, RG-merge, PO-1, `edep-merge-final-register`
 - mutation-controls: Use the giver's Place or root cut as the final end, skip the suffix, reapply copied write stamps to the receiver, or eagerly write the section in an unenrolled root.
 
-### R123 pinned cover and masks
+### R123 pinned custody dependency and masks
 
 - status: todo
 - files: `rust/crates/shard/src/owner/reads/pinned.rs`, `rust/crates/fold-core/src/erasure/mask.rs`, `rust/crates/typed/src/read/work.rs`
-- obligation: A pinned answer or registry refusal covers its selected owners at the cut and each admitted mask, even when the owner history is capped before a mask entry.
+- obligation: A pinned answer or registry refusal joins its selected owners at the cut and each admitted mask with scalar max, even when the owner history is capped before a mask entry.
 - maps-to: R123 §10.x, CO-EDEP, mask non-rewind, `edep-pinned-cover`
 - mutation-controls: Use the latest owner head, omit admitted masks, or open a refusing registry section before recording its owner.
 
-### R123 Publish and scoped erase cover routing
+### R123 Publish and scoped erase dependency routing
 
 - status: todo
 - files: `rust/crates/tx/src/transact/entry.rs`, `rust/crates/shard/src/multi/sharded/publication.rs`, `rust/crates/shard/src/multi/sharded.rs`, `rust/crates/writer/src/multi/erasure/scoped.rs`, `rust/crates/fold-persisted/src/ledger/erase_ledger.rs`
-- obligation: Preserve the admitted cover through Publish and the Xact commit and terminal. A durable scoped erase publishes the join of every admitted report, even one containing no rows, before the masking mark.
+- obligation: Preserve the admitted dependency through Publish and the Xact commit and terminal. A durable scoped erase publishes the join of every admitted report, even one containing no rows, before the masking mark.
 - maps-to: R123 §10.x, SHARD-v2 R56 K7–K8, `edep-publish-scoped-cover`
 - mutation-controls: Omit the Publish stamp, drop an empty owner's stamp, take only one report, or accept a share stamp that differs from its ordered request.
 
-### R123 birth, restore and succession cover
+### R123 birth, restore and succession dependency
 
 - status: todo
-- files: `rust/crates/fold-persisted/src/history/edep_cover.rs`, `rust/crates/fold-persisted/src/durable_roots.rs`, `rust/crates/shard/src/multi/fork.rs`, `rust/crates/shard/src/multi/loss/home_loss/successor.rs`, `rust/crates/shard/src/multi/writer/adoption.rs`, `rust/crates/tx/src/replay.rs`
-- obligation: A composed birth or loss successor inherits the certified cut's cover and joins the admitted client stamp at its first new version. A restore rewinds only the owner register and joins its client stamp at the marker.
+- files: `rust/crates/fold-persisted/src/history/custody_edep.rs`, `rust/crates/fold-persisted/src/durable_roots.rs`, `rust/crates/shard/src/multi/fork.rs`, `rust/crates/shard/src/multi/loss/home_loss/successor.rs`, `rust/crates/shard/src/multi/writer/adoption.rs`, `rust/crates/tx/src/replay.rs`
+- obligation: A composed birth or loss successor inherits the certified cut's dependency and joins the admitted client stamp at its first new version. A restore rewinds only the owner register and joins its client stamp at the marker.
 - maps-to: R123b §10.x, mask non-rewind, `edep-birth-stamp`
-- mutation-controls: Ignore the birth stamp, use a later owner cover, stamp the old line, or add an empty envelope to an unstamped root.
+- mutation-controls: Ignore the birth stamp, use a later owner dependency, stamp the old line, or add an empty envelope to an unstamped root.
 
 ### R123 stamped restore at head and wire cutover
 
@@ -5902,7 +5904,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - files: `rust/crates/writer/src/multi/restore.rs`, `rust/crates/log/src/scoped_head.rs`, `rust/crates/shard/src/multi/sharded/restore.rs`, `rust/crates/tx/src/replay.rs`, `rust/crates/tx/src/log_entry.rs`, `rust/proto/rtdb.data.v1.proto`, `rust/proto/rtdb.cell.v1.proto`
 - obligation: A restore to head with a client stamp binds the request to one authenticated Beacon and joins it at its version across the owners.
   Omitting the stamp skips the append, and an admitted Beacon changes neither the incarnation nor the admitted masks.
-  Reopening a parked or placed head preserves the cover and recognizes the same retry without a duplicate append.
+  Reopening a parked or placed head preserves the dependency and recognizes the same retry without a duplicate append.
 - maps-to: R123b §10.x.2, CO-EDEP, PO-1, `edep-restore-head-stamp`, `edep-wire-cutover`
 - mutation-controls: Omit the stamped Beacon, append a Beacon without a stamp, rewind the register on the Beacon, reappend after a retry, or reuse a retired scalar tag.
 

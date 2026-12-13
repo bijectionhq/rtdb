@@ -79,7 +79,14 @@ pub(crate) async fn page(
     table: TableName, cut: TimedCut, resume: Option<Cursor>, limit: NonZeroUsize, hold_name: Option<String>,
     owners: Option<&ShardReads>, report: &rtdb_typed::read::ReadReport,
 ) -> Result<ObservedPage> {
-    report.observe_cover(head.owner_read_evidence().edep_at(cut.basis.version())?.as_ref())?;
+    let placed_from = head.shard_placement().mark_fold_state().placed_from();
+    let placed = placed_from > 0 && cut.basis.position() >= placed_from;
+    let evidence = head.owner_read_evidence();
+    if placed {
+        report.observe_placed_edep(evidence.mask_covers().max())?;
+    } else {
+        report.observe_cover(evidence.edep_at(cut.basis.version())?)?;
+    }
     let name = table.table_ref();
     let definition = head.fold().meta.definition_at_version(&name, cut.basis.version())
         .filter(|definition| !definition.dropped).ok_or_else(|| rtdb_typed::read::unknown_table(&table))?;
@@ -106,7 +113,7 @@ pub(crate) async fn page(
         let floor = head.raised_floor().map_or(Version(0), |floor| Version(floor.position));
         named_hold(name, pin, floor)
     }).transpose()?;
-    let page = if head.shard_placement().is_absent() {
+    let page = if !placed {
         let open = rtdb_fold_persisted::read::open(head.fold(), cut, std::slice::from_ref(&name)).await?;
         let window = if let Some(hold) = &hold {
             census.held_window(resume.as_ref(), hold, limit)?
@@ -161,5 +168,5 @@ pub(crate) async fn page(
         |cursor| async move { tokens.seal_place_census_cursor(&cursor).await },
         |evidence| async move { tokens.seal_witness(&evidence).await?.ok_or_else(DerivedReadToken::invalid) },
     ).await?;
-    Ok(ObservedPage { page, edep_cover: report.evidence().cover })
+    Ok(ObservedPage { page, custody_edep: report.evidence().cover, placed })
 }

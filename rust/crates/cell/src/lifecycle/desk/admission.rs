@@ -29,10 +29,10 @@ impl LifecycleDesk {
 
         // Check HistoryPolicy at admission before writing a receipt or dispatching an act (T6).
         let act = match &request {
-            LifecycleRequest::Create { name, history_window, planned, class, census, edep_cover, .. } => {
+            LifecycleRequest::Create { name, history_window, planned, class, census, custody_edep, .. } => {
                 let window = self.policy.resolve(*history_window)?;
                 LifecycleAct::Create {
-                    edep_cover: edep_cover.clone(),
+                    custody_edep: *custody_edep,
                     name: name.clone(),
                     db: *planned,
                     window,
@@ -41,13 +41,13 @@ impl LifecycleDesk {
                     claim: IdClaim::First,
                 }
             }
-            LifecycleRequest::Fork { parent_db, cut_position, filter, child, history_window, planned, edep_cover, .. } => {
+            LifecycleRequest::Fork { parent_db, cut_position, filter, child, history_window, planned, custody_edep, .. } => {
                 if let Some(filter) = filter {
                     rtdb_history::fork_filter::admit_fork_filter(filter)?;
                 }
                 let window = self.policy.resolve(*history_window)?;
                 LifecycleAct::Fork {
-                    edep_cover: edep_cover.clone(),
+                    custody_edep: *custody_edep,
                     child: child.clone(),
                     db: *planned,
                     parent: *parent_db,
@@ -57,7 +57,7 @@ impl LifecycleDesk {
                 }
             }
             LifecycleRequest::PrepareFork {
-                parent_db, child, cut, evidence, filter, feed_key, history_window, expires_at, edep_cover, ..
+                parent_db, child, cut, evidence, filter, feed_key, history_window, expires_at, custody_edep, ..
             } => {
                 if parent_db == child {
                     return Err(Anomaly::from_code(crate::errors::FORK, "A fork requires a distinct child database"));
@@ -75,7 +75,7 @@ impl LifecycleDesk {
                     return Err(Anomaly::from_code(crate::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork"));
                 }
                 LifecycleAct::PrepareFork {
-                    edep_cover: edep_cover.clone(),
+                    custody_edep: *custody_edep,
                     parent: *parent_db,
                     child: *child,
                     cut: *cut,
@@ -113,10 +113,10 @@ impl LifecycleDesk {
             LifecycleRequest::Drop { name, db, record, scope, .. } => {
                 LifecycleAct::Drop { name: name.clone(), db: *db, record: record.clone(), scope: *scope }
             }
-            LifecycleRequest::Restore { name, db, target_position, keep_as, history_window, edep_cover, .. } => {
+            LifecycleRequest::Restore { name, db, target_position, keep_as, history_window, custody_edep, .. } => {
                 let window = self.policy.resolve(*history_window)?;
                 LifecycleAct::Restore {
-                    edep_cover: edep_cover.clone(),
+                    custody_edep: *custody_edep,
                     name: name.clone(),
                     db: *db,
                     target_position: *target_position,
@@ -150,11 +150,11 @@ impl LifecycleDesk {
                 }
                 LifecycleAct::SealTerminal { name: name.clone(), db: *db, evidence: evidence.clone() }
             }
-            LifecycleRequest::DeclareLost { name, db, successor, history_window, evidence, edep_cover, .. } => {
+            LifecycleRequest::DeclareLost { name, db, successor, history_window, evidence, custody_edep, .. } => {
                 check_loss_evidence(evidence)?;
                 let window = self.policy.resolve(*history_window)?;
                 LifecycleAct::DeclareLost {
-                    edep_cover: edep_cover.clone(),
+                    custody_edep: *custody_edep,
                     name: name.clone(),
                     db: *db,
                     successor: successor.clone(),

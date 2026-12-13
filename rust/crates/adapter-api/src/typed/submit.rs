@@ -199,7 +199,7 @@ pub fn submit_to_wire(
     });
 
     Ok(proto::SubmitRequest {
-        edep_cover: None,
+        custody_edep: None,
         database: name.to_owned(),
         database_id: Bytes::copy_from_slice(&database.0),
         writer_epoch,

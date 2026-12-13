@@ -530,8 +530,9 @@ pub(super) struct Adopted {
     root: Option<Vec<u8>>,
     #[prost(oneof = "WireAdoptedTail", tags = "4, 5, 6")]
     tail: Option<WireAdoptedTail>,
-    #[prost(message, optional, tag = "7")]
-    giver_cover: Option<WireSection>,
+    // Field 7 (giver_cover) is retired.
+    #[prost(uint64, optional, tag = "8")]
+    giver_edep: Option<u64>,
 }
 
 #[derive(Oneof)]
@@ -774,13 +775,13 @@ pub(super) fn encode(record: &ShardRecord) -> Result<Kind> {
             places: places.iter().map(wire_place_range).collect(),
             shard: shard.0, epoch: *epoch, seat: seat.clone(),
         }),
-        ShardRecord::Adopted { place, from, root, tail, giver_cover } => {
-            if root.is_none() && giver_cover.is_some() {
-                return Err(invalid("A final giver cover requires a merge root"));
+        ShardRecord::Adopted { place, from, root, tail, giver_edep } => {
+            if root.is_none() && giver_edep.is_some() {
+                return Err(invalid("A final giver dependency requires a merge root"));
             }
             Kind::Adopted(Adopted {
                 place: *place, from: from.0, root: root.map(|root| root.to_vec()),
-                giver_cover: giver_cover.as_ref().map(WireSection::from),
+                giver_edep: *giver_edep,
                 tail: Some(match tail {
                     AdoptedTail::Reference { first, last } => WireAdoptedTail::Reference(TailReference { first: *first, last: *last }),
                     AdoptedTail::Copied(frames) => WireAdoptedTail::Copied(CopiedTail { frames: frames.clone() }),
@@ -1232,12 +1233,12 @@ pub(super) fn placed(record: Place) -> Result<ShardRecord> {
 }
 
 pub(super) fn adopted(adopted: Adopted) -> Result<ShardRecord> {
-    if adopted.root.is_none() && adopted.giver_cover.is_some() {
-        return Err(invalid("A final giver cover requires a merge root"));
+    if adopted.root.is_none() && adopted.giver_edep.is_some() {
+        return Err(invalid("A final giver dependency requires a merge root"));
     }
     Ok(ShardRecord::Adopted {
         place: adopted.place, from: ShardId(adopted.from),
-        giver_cover: adopted.giver_cover.map(Framed::try_from).transpose()?,
+        giver_edep: adopted.giver_edep,
         root: adopted.root.map(|root| root.try_into().map_err(|_| invalid("An adopted root digest has 32 bytes"))).transpose()?,
         tail: match adopted.tail.ok_or_else(|| invalid("An adoption carries its tail"))? {
             WireAdoptedTail::Reference(range) if range.first <= range.last =>

@@ -6,6 +6,7 @@
 //! (feed holds, erase status) and its erasures.
 
 
+use rtdb_adapter_api::evidence::edep;
 use rtdb_typed::filter::WitnessSelection;
 use rtdb_typed::interest::{IndexedSelection, WitnessInterest};
 use rtdb_adapter_api::typed as typed_wire;
@@ -824,8 +825,11 @@ impl ReadCall {
                     return Err(crate::protocol::pages::cursor_expired(floor, last_restore));
                 }
                 AdapterChanges::Touches { through, times, owner_evidence, .. } => RowChangeResponse::Page(proto::RowChangePage {
-                    edep_cover: owner_evidence.as_ref().map(|owner| owner.edep_at(Version(through)))
-                        .transpose().map_err(|error| refusal_of(&error))?.flatten().as_ref().map(rtdb_adapter_api::evidence::edep::encode),
+                    edep_evidence: edep::encode(
+                        owner_evidence.as_ref().map(|owner| owner.edep_at(Version(through)))
+                            .transpose().map_err(|error| refusal_of(&error))?.flatten(),
+                        edep::Opening::from_placed(head.placed_from().is_some_and(|first| through >= first)), self.cut_verifier,
+                    ).map_err(|error| refusal_of(&error))?,
                     certificate: None, frame: None, frame_sealed: None, placement_boundary: false, owner_complete_through: None,
                     after: request.after,
                     through: Some(proto::Cut {
@@ -842,7 +846,10 @@ impl ReadCall {
                 interests: request.interests, after: request.after, through: cap, limit_groups: request.open.limit_groups,
                 after_event: request.after_event, event_pages: request.open.event_limits,
             };
-            let source = AttachedChanges { attachment: self.attachment(), database, cancellation: &self.cancellation };
+            let source = AttachedChanges {
+                attachment: self.attachment(), database, cancellation: &self.cancellation,
+                verifier: self.cut_verifier,
+            };
             project_typed_changes(&source, database, read).await?
         };
         #[cfg(test)]
@@ -1030,7 +1037,7 @@ impl WriteCall {
         let (receipt, exact) = self.attachment()
             .adapter_submit_ordered(
                 epoch, principal, submit, seal, grant,
-                self.principal.decision_visibility(self.database.name(), order.reader_scope_token), turn, work, Some(progress), fences, order.edep_cover.clone(), self.descendant_reader.clone(), &self.cancellation,
+                self.principal.decision_visibility(self.database.name(), order.reader_scope_token), turn, work, Some(progress), fences, order.custody_edep, self.descendant_reader.clone(), &self.cancellation,
             ).await
             .map_err(|error| refusal_of(&error))?;
         let mut reply = self.submit_receipt(writer.database, &receipt, exact, kind).await?;
@@ -2413,7 +2420,7 @@ mod tests {
             let FeedPage::Read(RowChangeResponse::Page(progress), advances) = port.change_page(read_feed).await.unwrap()
                 else { panic!("expected a live witness invalidation"); };
             assert!(progress.groups.is_empty());
-            assert_eq!(advances.invalidated, [proto::WitnessInvalidated { edep_cover: None, id: 10, observed: progress.through }]);
+            assert_eq!(advances.invalidated, [proto::WitnessInvalidated { edep_evidence: None, id: 10, observed: progress.through }]);
             let stale = decide(5, None, guard()).await;
             assert!(matches!(stale.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::AssertFailed { guard: 0 }))));
             let mut tampered = sealed.to_vec();

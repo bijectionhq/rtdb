@@ -54,9 +54,10 @@ pub const RETRY_FOR: Duration = Duration::from_secs(24 * 3600);
 pub const ACT_TIMEOUT: Duration = Duration::from_secs(120);
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PlacedCreate {
-    #[serde(default, skip_serializing_if = "Option::is_none", with = "crate::lifecycle::cover")]
-    pub edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custody_edep: Option<u64>,
     pub pool_class: PoolClass,
     pub name: DatabaseName,
     pub database: Db,
@@ -358,7 +359,7 @@ impl ControlPlane {
         let caller = CallerScope::Control { principal: order.principal.clone() };
         self.desk.admit(&caller, &order, now, LifecycleRequest::Create {
             name: request.name, pool, history_window: request.history_window, planned: db,
-            class: request.class, census: request.census, edep_cover: request.edep_cover,
+            class: request.class, census: request.census, custody_edep: request.custody_edep,
         }).await
     }
 
@@ -565,7 +566,7 @@ impl ControlPlane {
                         &key,
                         now,
                         LifecycleRequest::Create {
-                            edep_cover: None,
+                            custody_edep: None,
                             name: db_name,
                             pool,
                             history_window: window_secs.map(Duration::from_secs),
@@ -668,7 +669,7 @@ impl ControlPlane {
                         &key,
                         now,
                         LifecycleRequest::Fork {
-                            edep_cover: None,
+                            custody_edep: None,
                             parent: parent_name,
                             parent_db,
                             cut_position,
@@ -721,7 +722,7 @@ impl ControlPlane {
                         &key,
                         now,
                         LifecycleRequest::Restore {
-                            edep_cover: None,
+                            custody_edep: None,
                             name: db_name,
                             pool,
                             db,
@@ -769,8 +770,7 @@ impl ControlPlane {
                     other => Err(unexpected_outcome(&other)),
                 }
             }
-            Request::DeclareLoss { name, keepers, terminated, statement, confirmed, shard, edep_stamp } => {
-                let edep_cover = edep_stamp.map(crate::admin::EdepStamp::admit).transpose()?;
+            Request::DeclareLoss { name, keepers, terminated, statement, confirmed, shard, custody_edep } => {
                 let db_name = DatabaseName::parse(&name)?;
                 let pool = self.edge.route(&name).await?;
                 let Some(db) = self.bound(&pool, &name).await? else { return Ok(Reply::Gone) };
@@ -786,7 +786,7 @@ impl ControlPlane {
                 let (now, key) = self.fresh_receipt_key();
                 // SHARD-v2 R60 S4: an owner of a database of shards, lost while home survives, restores the database in place.
                 if let Some(shard) = shard {
-                    if edep_cover.is_some() {
+                    if custody_edep.is_some() {
                         return Err(Anomaly::from_code(crate::errors::LOSS_EVIDENCE, "A database-loss stamp requires a database successor"));
                     }
                     let request = LifecycleRequest::DeclareOwnerLost {
@@ -808,7 +808,7 @@ impl ControlPlane {
                             pool: pool.clone(),
                             db,
                             successor: (db_name.clone(), Db(Uuid::new_v4())),
-                            edep_cover,
+                            custody_edep,
                             history_window: None,
                             evidence,
                         },

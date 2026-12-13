@@ -25,7 +25,7 @@ use rtdb_typed::{
 };
 use rtdb_index::{derive::ProjectableImage, kept_total::KeptTotalIdentity, projection::{Kind as ProjectionKind, Ordered}};
 
-use super::{CarryBook, EdepCoverStamp, Effects, Event, EventOperation, MemoryDatabase, Result, State, StoredChange, Table, row_erased, version_at};
+use super::{CarryBook, Effects, Event, EventOperation, MemoryDatabase, Result, State, StoredChange, Table, row_erased, version_at};
 
 #[derive(Default)]
 pub(super) struct Family {
@@ -38,7 +38,7 @@ struct Member {
     lease: Weak<MemberHistory>,
     terminal: bool,
     closed_units: BTreeSet<UnitDigest>,
-    mask_cover: Option<EdepCoverStamp>,
+    mask_cover: Option<u64>,
     purged_generations: rtdb_value::unit_digest::PurgedGenerations,
 }
 
@@ -184,8 +184,8 @@ impl Family {
     }
 
     /// Conservatively cover every admitted mask on this database's lineage.
-    pub(super) fn mask_cover(&self, id: DatabaseId) -> Result<Option<EdepCoverStamp>> {
-        EdepCoverStamp::join_all(self.lineage(id).filter_map(|(_, member)| member.mask_cover.as_ref()))
+    pub(super) fn mask_cover(&self, id: DatabaseId) -> Result<Option<u64>> {
+        Ok(self.lineage(id).filter_map(|(_, member)| member.mask_cover).max())
     }
 
     pub(super) fn erase_epoch(&self) -> usize { self.erases.len() }
@@ -268,11 +268,11 @@ impl Family {
 
     pub(super) fn record(
         &mut self, erased: TimedCut, ids: &[[u8; 16]], units: BTreeSet<UnitDigest>, held: u64,
-        kept_totals: BTreeSet<KeptTotalIdentity>, purged: rtdb_value::unit_digest::PurgedGenerations, cover: Option<&EdepCoverStamp>,
+        kept_totals: BTreeSet<KeptTotalIdentity>, purged: rtdb_value::unit_digest::PurgedGenerations, cover: Option<u64>,
     ) -> Result<()> {
         let issuer = DatabaseId(erased.basis.database_id());
         let issuer_member = self.members.get_mut(&issuer).expect("an erase issuer is registered");
-        issuer_member.mask_cover = EdepCoverStamp::join_all(issuer_member.mask_cover.iter().chain(cover))?;
+        issuer_member.mask_cover = issuer_member.mask_cover.max(cover);
         issuer_member.closed_units.extend(units.iter().copied());
         issuer_member.purged_generations.join(&purged);
         let members = self.members.iter().filter(|(id, member)| member.lease.strong_count() > 0

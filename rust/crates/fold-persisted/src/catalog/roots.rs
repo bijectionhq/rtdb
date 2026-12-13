@@ -156,9 +156,9 @@ pub(crate) fn base_inventory() -> rtdb_history::admission::SchemaInventory {
     inventory.add_lazy::<crate::history::SetGlobals>().expect("unique schema family");
     inventory.add_lazy::<crate::history::OwnerCounterEdit>().expect("unique schema family");
     inventory.add_lazy::<crate::history::OwnerCounterSnapshot>().expect("unique schema family");
-    inventory.add_lazy::<crate::history::edep_cover::EdepHeadRestore>().expect("unique schema family");
-    inventory.add_lazy::<crate::history::edep_cover::EdepCoverSection>().expect("unique schema family");
-    inventory.add_lazy::<crate::history::edep_cover::EdepRegister>().expect("unique schema family");
+    inventory.add_lazy::<crate::history::custody_edep::EdepHeadRestore>().expect("unique schema family");
+    inventory.add_lazy::<crate::history::custody_edep::CustodyEdep>().expect("unique schema family");
+    inventory.add_lazy::<crate::history::custody_edep::CustodyEdepHistory>().expect("unique schema family");
     inventory.add::<crate::history::GenerationFloorSection>().expect("unique schema family");
     inventory.add_lazy::<crate::history::FenceFloors>().expect("unique schema family");
     inventory.add_lazy::<crate::history::FenceEdits>().expect("unique schema family");
@@ -573,7 +573,7 @@ mod tests {
             parent: PARENT, at: pin.root_lsn.0, root: pin.root, cut: ForkCut::Exact { position, time, cap: Some(time) },
             depth: 1, window: parent.readable_window(), birth_time, filtered: None,
             shared: Some(CappedFork { owner: CHILD, digest: root.digest, time }),
-            edep_cover: None,
+            custody_edep: None,
         });
         let decode = |root: ColdRoot| match ColdRoot::decode(&root.encode().unwrap()).unwrap() {
             ColdRoot::Fork(fork) => fork,

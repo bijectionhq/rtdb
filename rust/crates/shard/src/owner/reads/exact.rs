@@ -104,8 +104,8 @@ pub async fn fold_exact(
             Record::Shard(ShardRecord::Place { .. }) => {
                 fold_global(state, buffers, &GlobalRecord::record(frame.version, frame.record.clone()), own).await?;
             }
-            Record::Shard(ShardRecord::Adopted { giver_cover, .. }) => {
-                state.fold_control(|head| head.with_merge_edep_cover(frame.version, giver_cover.as_ref()))?;
+            Record::Shard(ShardRecord::Adopted { giver_edep, .. }) => {
+                state.fold_control(|head| head.with_merge_custody_edep(frame.version, *giver_edep))?;
             }
             _ => {}
         }
@@ -124,11 +124,11 @@ async fn fold_global(state: &mut TransactState, buffers: &Arc<BufferPool>, globa
                 let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
                 state.fold_control(|owner| owner.admit_schemas(admission, &inventory))?;
             }
-            <rtdb_fold_persisted::history::edep_cover::EdepHeadRestore as Schema>::NAME
+            <rtdb_fold_persisted::history::custody_edep::EdepHeadRestore as Schema>::NAME
                 if global.version > state.cut().basis.version() =>
             {
-                if let Some((_, cover)) = rtdb_fold_persisted::history::edep_cover::EdepHeadRestore::read(&global.sections)? {
-                    state.fold_control(|head| head.with_stamped_restore_head(global.version, &cover, false))?;
+                if let Some((_, cover)) = rtdb_fold_persisted::history::custody_edep::EdepHeadRestore::read(&global.sections)? {
+                    state.fold_control(|head| head.with_stamped_restore_head(global.version, cover, false))?;
                 }
             }
             <rtdb_history::lineage::Restored as Schema>::NAME => {
@@ -144,7 +144,7 @@ async fn fold_global(state: &mut TransactState, buffers: &Arc<BufferPool>, globa
                     previous_marker: previous_marker.map(|marker| marker.0),
                 };
                 let restored = state.head().restored_shard(restore.clone())?;
-                let restored = restored.with_restored_edep_cover(global.version, &global.sections)?;
+                let restored = restored.with_restored_custody_edep(global.version, &global.sections)?;
                 let census = restored.load_restore_census(&restore, &snapshot.entries, Some(own)).await?;
                 state.rebase(restored.with_census(census))?;
             }

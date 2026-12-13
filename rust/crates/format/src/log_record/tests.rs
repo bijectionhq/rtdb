@@ -251,7 +251,7 @@ fn shard_records() -> Vec<shard::ShardRecord> {
             shard: ShardId(2), epoch: 4, seat: Some("node-b".to_owned()),
         },
         ShardRecord::Place { places: vec![PlaceRange::Home], shard: ShardId(2), epoch: 5, seat: None },
-        ShardRecord::Adopted { place: 11, from: ShardId(2), root: Some([7; 32]), giver_cover: None, tail: AdoptedTail::Reference { first: 5, last: 10 } },
+        ShardRecord::Adopted { place: 11, from: ShardId(2), root: Some([7; 32]), giver_edep: None, tail: AdoptedTail::Reference { first: 5, last: 10 } },
         ShardRecord::Prepare { shard: ShardId(3), database: Uuid::from_u128(12), capacity: 16 },
         ShardRecord::Stream { shard: ShardId(3), database: Uuid::from_u128(12) },
         ShardRecord::Mark { time_floor: None, tenure_from: None, issued: Vec::new(), w: 40, lease_v: u64::MAX, lease_t: 150, lease_r: 0, last_grant: LastGrant::Delta(vec![
@@ -349,7 +349,7 @@ fn the_reserved_shard_record_kinds_round_trip_at_their_own_tags() {
         writes: vec![Share { kind: ShareKind::Coordinator, hold: None, shard: ShardId(2), payload: vec![], sections: Vec::new() }],
     });
     records.push(ShardRecord::Copy { v: 9, kind: CopyKind::Refuse });
-    records.push(ShardRecord::Adopted { place: 11, from: ShardId(2), root: None, giver_cover: None, tail: AdoptedTail::Copied(vec![vec![1], vec![]]) });
+    records.push(ShardRecord::Adopted { place: 11, from: ShardId(2), root: None, giver_edep: None, tail: AdoptedTail::Copied(vec![vec![1], vec![]]) });
     records.extend(scoped_records());
     let fields = [52u32, 56, 67, 56, 47, 47, 48, 49, 50, 57, 57, 65, 58, 62, 63, 64, 68, 68, 62, 72, 73, 73, 73, 71, 66, 59, 59, 59, 59, 52, 56, 48, 52, 60, 60];
     assert_eq!(records.len(), fields.len());
@@ -368,12 +368,12 @@ fn the_reserved_shard_record_kinds_round_trip_at_their_own_tags() {
 #[test]
 fn an_adopted_with_a_lost_tail_round_trips_and_a_copied_one_keeps_its_bytes() {
     use shard::{AdoptedTail, ShardId, ShardRecord};
-    let lost = Record::Shard(ShardRecord::Adopted { place: 11, from: ShardId(2), root: None, giver_cover: None, tail: AdoptedTail::Lost });
+    let lost = Record::Shard(ShardRecord::Adopted { place: 11, from: ShardId(2), root: None, giver_edep: None, tail: AdoptedTail::Lost });
     let encoded = lost.encode().unwrap();
     assert_eq!(Record::decode(&encoded).unwrap(), lost);
-    let copied = Record::Shard(ShardRecord::Adopted { place: 11, from: ShardId(2), root: None, giver_cover: None, tail: AdoptedTail::Copied(vec![vec![1]]) });
+    let copied = Record::Shard(ShardRecord::Adopted { place: 11, from: ShardId(2), root: None, giver_edep: None, tail: AdoptedTail::Copied(vec![vec![1]]) });
     assert_ne!(copied.encode().unwrap(), encoded, "a lost tail is told apart from an empty copied one");
-    let empty = Record::Shard(ShardRecord::Adopted { place: 11, from: ShardId(2), root: None, giver_cover: None, tail: AdoptedTail::Copied(Vec::new()) });
+    let empty = Record::Shard(ShardRecord::Adopted { place: 11, from: ShardId(2), root: None, giver_edep: None, tail: AdoptedTail::Copied(Vec::new()) });
     assert_eq!(Record::decode(&empty.encode().unwrap()).unwrap(), empty, "an empty copied tail stays copied");
 }
 
@@ -405,7 +405,7 @@ fn malformed_shard_records_are_refused() {
     assert_eq!(refused(ShardRecord::Place {
         places: vec![PlaceRange::Prefixes { start: [2, 0, 0, 0], end: Some([1, 0, 0, 0]) }], shard: ShardId(1), epoch: 1, seat: None,
     }), code);
-    assert_eq!(refused(ShardRecord::Adopted { place: 1, from: ShardId(1), root: None, giver_cover: None, tail: AdoptedTail::Reference { first: 2, last: 1 } }), code);
+    assert_eq!(refused(ShardRecord::Adopted { place: 1, from: ShardId(1), root: None, giver_edep: None, tail: AdoptedTail::Reference { first: 2, last: 1 } }), code);
     assert_eq!(refused(ShardRecord::Reservation { sequence: 0, event: ReservationEvent::Ended }), code, "no turn has sequence 0");
     let mut reserved = Vec::new();
     prost::encoding::bytes::encode(1, &vec![0u8; 31], &mut reserved);
@@ -512,25 +512,28 @@ fn a_records_scope_is_derived_from_its_kind() {
 
 
 #[test]
-fn an_adopted_merge_round_trips_the_optional_framed_register() {
+fn an_adopted_merge_round_trips_the_optional_scalar_and_refuses_the_retired_tag() {
     use super::shard::{AdoptedTail, ShardId};
-    use rtdb_value::schema::{Framed, SchemaId};
-
-    let cover = Framed::from_parts("rtdb.fold.EdepCoverStamp".into(), SchemaId([2; 32]), vec![1, 2]);
+    let dependency = 0;
     let record = ShardRecord::Adopted {
         place: 11,
         from: ShardId(2),
         root: Some([7; 32]),
         tail: AdoptedTail::Copied(Vec::new()),
-        giver_cover: Some(cover.clone()),
+        giver_edep: Some(dependency),
     };
-    assert_eq!(ShardRecord::try_decode(&record.encode().unwrap()).unwrap(), record);
+    let encoded = record.encode().unwrap();
+    assert_eq!(ShardRecord::try_decode(&encoded).unwrap(), record);
+    assert!(encoded.windows(2).any(|bytes| bytes == [0x40, 0]));
+    let mut legacy = Vec::new();
+    prost::encoding::bytes::encode(48, &vec![0x3a, 0], &mut legacy);
+    assert!(ShardRecord::try_decode(&legacy).is_err());
     let bogus = ShardRecord::Adopted {
         place: 11,
         from: ShardId(2),
         root: None,
         tail: AdoptedTail::Copied(Vec::new()),
-        giver_cover: Some(cover),
+        giver_edep: Some(dependency),
     };
     assert!(bogus.encode().is_err());
 }

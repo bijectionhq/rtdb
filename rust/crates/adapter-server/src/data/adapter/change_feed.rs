@@ -1,5 +1,6 @@
 //! Typed change-feed reads and the per-interest delivery authority.
 
+use rtdb_adapter_api::evidence::edep;
 use super::*;
 use rtdb_adapter_api::typed::changes::keyed::KeyedRows;
 use crate::protocol::{interests::WatchedWitness, verbs::changes_read_refusal};
@@ -181,13 +182,19 @@ impl FeedPort {
             for (id, witness, scope) in interests.witness_candidates(&activity, WallTime::from_micros(now.0)) {
                 let report = ReadReport::default();
                 match self.opened.attachment().adapter_live_witness(head, witness, scope, now, &report).await {
-                    Ok((LiveWitness::Invalidated, cover)) => advances.invalidated.push(proto::WitnessInvalidated {
-                        id, observed: Some(reported_cut.clone()), edep_cover: cover.as_ref().map(rtdb_adapter_api::evidence::edep::encode),
-                    }),
+                    Ok((LiveWitness::Invalidated, dependency)) => {
+                        let opening = edep::Opening::from_placed(head.placed_from().is_some_and(|first| cut.basis.position() >= first));
+                        match edep::encode(dependency, opening, self.opened.cut_verifier) {
+                            Ok(edep_evidence) => advances.invalidated.push(proto::WitnessInvalidated {
+                                id, observed: Some(reported_cut.clone()), edep_evidence,
+                            }),
+                            Err(error) => invalid.push((id, changes_read_refusal(refusal_of(&error), &report, self.opened.cut_verifier))),
+                        }
+                    }
                     Ok((LiveWitness::Stable { expiry }, _)) => {
                         advances.stable.push((id, expiry.map(|expiry| WallTime::from_micros(expiry.0))));
                     }
-                    Err(error) => invalid.push((id, changes_read_refusal(refusal_of(&error), &report))),
+                    Err(error) => invalid.push((id, changes_read_refusal(refusal_of(&error), &report, self.opened.cut_verifier))),
                 }
             }
         }
@@ -451,6 +458,7 @@ impl ChangeFeedPort for FeedPort {
 
 /// The attached database's head, as the typed change projection reads it.
 pub(super) struct AttachedChanges<'a> {
+    pub(super) verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
     pub(super) attachment: &'a HostedDatabase,
     pub(super) database: DatabaseId,
     pub(super) cancellation: &'a CancellationToken,
@@ -458,6 +466,8 @@ pub(super) struct AttachedChanges<'a> {
 
 #[async_trait::async_trait]
 impl TypedChangeSource for AttachedChanges<'_> {
+    fn cut_verifier(&self) -> Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier> { self.verifier }
+
     async fn definition(&self, table: &rtdb_typed::model::TableName) -> Outcome<rtdb_typed::model::Defined> {
         self.attachment.adapter_definition(table, self.cancellation).await
             .map_err(|error| read_cut_refusal(self.database, None, &error))

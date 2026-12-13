@@ -102,7 +102,7 @@ impl crate::delivery::PlaintextReleaseCheck for SpeculativeReadRelease {
         Box::pin(async {
             let current = self.database.admit_speculative_read(self.generation, self.position, self.epoch, self.pool.as_deref()).await?;
             if current.family_closure().read_fingerprint() != self.mask {
-                self.report.observe_cover(rtdb_history::edep::EdepCoverStamp::join_all(current.family_closure().admitted_edep_covers())?.as_ref())?;
+                self.report.observe_cover(current.family_closure().admitted_custody_edeps().max())?;
                 return Err(Anomaly::from_code(rtdb_fold_core::errors::ERASED_SINCE_BASIS,
                     "The speculative read missed a committed erasure; re-open it"));
             }
@@ -170,6 +170,11 @@ impl PlacedWitnessCut {
 }
 
 impl AdapterWitnessHead {
+    pub fn placed_from(&self) -> Option<u64> {
+        let version = self.head.shard_placement().mark_fold_state().placed_from();
+        (version > 0).then_some(version)
+    }
+
     pub fn cut(&self) -> Cut { self.cut }
 
     pub fn lineage_keys(&self) -> &rtdb_keys::lineage::LineageKeys { self.head.state().snapshot().lineage_keys() }
@@ -1206,7 +1211,7 @@ impl HostedDatabase {
     pub async fn adapter_live_witness(
         &self, observed: &AdapterWitnessHead, witness: &rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>,
         scope: &rtdb_value::labels::ReaderScope, now: Timestamp, report: &rtdb_typed::read::ReadReport,
-    ) -> Result<(rtdb_tx::transact::LiveWitness, Option<rtdb_history::edep::EdepCoverStamp>)> {
+    ) -> Result<(rtdb_tx::transact::LiveWitness, Option<u64>)> {
         self.serve(async {
             let head = &observed.head;
             let mut memberships = witness.footprint().memberships().peekable();
@@ -1214,9 +1219,14 @@ impl HostedDatabase {
             let requires_owners = memberships.peek().is_some() || !witness.selection().places.is_empty()
                 || !witness.selection().families.is_empty();
             let Some(placed) = observed.placed.as_ref().filter(|_| requires_owners) else {
+                let dependency = head.owner_read_evidence().edep_at(observed.cut.basis.version())?;
+                if observed.placed.is_some() {
+                    report.observe_placed_edep(dependency)?;
+                } else {
+                    report.observe_cover(dependency)?;
+                }
                 let judged = head.live_witness(&self.storage, witness, scope, now).await?;
-                let cover = head.owner_read_evidence().edep_at(observed.cut.basis.version())?;
-                return Ok((judged, cover));
+                return Ok((judged, dependency));
             };
             witness.check_context(observed.cut.basis.database_id(), observed.incarnation(), scope)?;
             let tables: Vec<_> = std::iter::once(witness.selection().table.table_ref())
@@ -1245,7 +1255,7 @@ impl HostedDatabase {
             // pinned line past it.
             let judged = placed.reads.live_witness_at(&pin, &placed.source, witness, scope, &locate, now).await?;
             self.handle.require_current_family(&InflightBasis::of(head)).await?;
-            report.observe_cover(pin.erasure_dependency()?.as_ref())?;
+            report.observe_placed_edep(pin.erasure_dependency()?)?;
             Ok((judged, report.evidence().cover))
         }).await
     }
@@ -1408,12 +1418,12 @@ impl HostedDatabase {
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit, seal: rtdb_typed::submit::SubmitSeal,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
         turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, progress: Option<crate::SubmitProgress>,
-        fences: rtdb_tx::transact::FencePremises, edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
+        fences: rtdb_tx::transact::FencePremises, custody_edep: Option<u64>,
         descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
         cancellation: &CancellationToken,
     ) -> Result<(rtdb_typed::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.serve(async {
-            cancellation.run_until_cancelled(self.handle.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, turn, work, progress, fences, edep_cover, descendant_reader))
+            cancellation.run_until_cancelled(self.handle.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, turn, work, progress, fences, custody_edep, descendant_reader))
                 .await.ok_or_else(interrupted)?
         }).await
     }
@@ -1446,13 +1456,13 @@ impl HostedDatabase {
         id: rtdb_tx::publication::PublicationId,
         manifest: rtdb_value::hash::Digest, terminal: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed::submit::HistoryWindow>,
         visibility: rtdb_value::labels::DecisionVisibility, seal: rtdb_typed::submit::SubmitSeal,
-        turn: rtdb_typed::reservation::Turn, edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
+        turn: rtdb_typed::reservation::Turn, custody_edep: Option<u64>,
         descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
         cancellation: &CancellationToken,
     ) -> Result<(rtdb_typed::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         let admission = rtdb_writer::publication::PublicationAdmission { writer, grant };
         self.serve(async {
-            cancellation.run_until_cancelled(self.handle.publish_publication(admission, id, manifest, terminal, within, visibility, seal, turn, edep_cover, descendant_reader))
+            cancellation.run_until_cancelled(self.handle.publish_publication(admission, id, manifest, terminal, within, visibility, seal, turn, custody_edep, descendant_reader))
                 .await.ok_or_else(interrupted)?
         }).await
     }

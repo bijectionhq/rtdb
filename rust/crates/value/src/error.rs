@@ -164,7 +164,6 @@ pub enum IncorrectKind {
     UnitIdTooShort,
     /// Cell member networking refuses IPv4 and IPv4-mapped IPv6.
     MemberIpv4,
-    EdepFloorUnwitnessed,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -679,7 +678,6 @@ impl Kind {
             Self::Conflict(ConflictKind::AssertFailed) => "rtdb.error/conflict-assert-failed",
             Self::Conflict(ConflictKind::PreparedQueryOutOfDate) => "rtdb.error/conflict-prepared-query-out-of-date",
             Self::Incorrect(IncorrectKind::MemberIpv4) => "rtdb.net/member-ipv4",
-            Self::Incorrect(IncorrectKind::EdepFloorUnwitnessed) => "rtdb.error/edep-floor-unwitnessed",
             Self::Conflict(ConflictKind::RankedContinuationStale) => "rtdb.error/conflict-ranked-continuation-stale",
             Self::Conflict(ConflictKind::FusionImageConflict) => "rtdb.error/conflict-fusion-image",
             Self::Conflict(ConflictKind::ReadExpired) => "rtdb.error/conflict-read-expired",

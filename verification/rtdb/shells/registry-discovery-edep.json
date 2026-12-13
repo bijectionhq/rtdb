@@ -5,7 +5,7 @@
         "rust/crates/adapter-server/src/data/adapter/change_feed.rs"
       ],
       "require": {
-        "R103 a refused live witness carries the report of its own discovery": "(?s)for \\(id, witness, scope\\) in interests\\.witnesses\\(\\) \\{\\s*let report = ReadReport::default\\(\\);\\s*match self\\.opened\\.attachment\\(\\)\\.adapter_live_witness\\(head, witness, scope, now, &report\\)\\.await \\{.*?Err\\(error\\) => invalid\\.push\\(\\(id, changes_read_refusal\\(refusal_of\\(&error\\), &report\\)\\)\\),"
+        "R103 a refused live witness carries the report of its own discovery": "(?s)for\\s+\\(id,\\s+witness,\\s+scope\\)\\s+in\\s+interests\\.witness_candidates\\(\\&activity,\\s+WallTime::from_micros\\(now\\.0\\)\\)\\s+\\{.*?let\\s+report\\s+=\\s+ReadReport::default\\(\\);.*?adapter_live_witness\\(head,\\s+witness,\\s+scope,\\s+now,\\s+\\&report\\)\\.await\\s+\\{.*?Err\\(error\\)\\s+=>\\s+invalid\\.push\\(\\(id,\\s+changes_read_refusal\\(refusal_of\\(\\&error\\),\\s+\\&report,\\s+self\\.opened\\.cut_verifier\\)\\)\\),"
       }
     },
     {
@@ -13,7 +13,7 @@
         "rust/crates/shard/src/owner/reads/pinned.rs"
       ],
       "require": {
-        "R103 discovery records the pinned owner and admitted mask before the posting section can refuse": "(?s)edep_cover_at\\(part\\.version\\(\\)\\).*?admitted_edep_covers\\(\\).*?report\\.observe_registry_cover\\(part\\.shard\\(\\)\\.0,\\ cover\\.as_ref\\(\\)\\)\\?;.*?let\\ sections\\ =\\ part\\.index\\(source,\\ \\&membership\\.section,\\ \\&membership\\.range\\)\\.await\\?;"
+        "R103 discovery records the pinned owner and admitted mask before the posting section can refuse": "(?s)edep_at\\(part\\.version\\(\\)\\).*?admitted_custody_edeps\\(\\).*?report\\.observe_registry_cover\\(part\\.shard\\(\\)\\.0,\\s+cover\\)\\?;.*?let\\s+sections\\s+=\\s+part\\.index\\(source,\\s+\\&membership\\.section,\\s+\\&membership\\.range\\)\\.await\\?;"
       }
     },
     {
@@ -21,7 +21,7 @@
         "rust/crates/typed/src/read/work.rs"
       ],
       "require": {
-        "R103 a registry observation updates the individual dependency and the refusal maximum": "(?s)let\\ owner_join\\ =\\ EdepCoverStamp::join_all\\(previous\\.into_iter\\(\\)\\.chain\\(stamp\\)\\)\\?;.*?evidence\\.cover\\ =\\ joined;.*?evidence\\.registry_covers\\.insert\\(owner,\\ owner_join\\);"
+        "R103 a registry observation updates the individual dependency and the refusal maximum": "(?s)let\\s+owner_join\\s+=\\s+previous\\.max\\(stamp\\);.*?evidence\\.cover\\s+=\\s+joined;.*?evidence\\.registry_covers\\.insert\\(owner,\\s+owner_join\\);"
       }
     },
     {
@@ -29,7 +29,7 @@
         "rust/crates/adapter-server/src/protocol/status.rs"
       ],
       "require": {
-        "R103 refusal metadata carries every observed owner and preserves relayed observations": "(?s)for\\ owner\\ in\\ \\&refusal\\.registry_owners\\ \\{.*?let\\ observed\\ =\\ local\\.registry_covers\\.entry\\(owner\\.owner\\)\\.or_default\\(\\);.*?\\*observed\\ =\\ EdepCoverStamp::join_all\\(observed\\.iter\\(\\)\\.chain\\(relayed\\.as_ref\\(\\)\\)\\)\\?;.*?refusal\\.registry_owners\\ =\\ evidence\\.registry_covers\\.into_iter\\(\\)\\.map\\(\\|\\(owner,\\ stamp\\)\\|"
+        "R103 refusal metadata carries every observed owner and preserves relayed observations": "(?s)for\\s+owner\\s+in\\s+\\&refusal\\.registry_owners\\s+\\{.*?let\\s+observed\\s+=\\s+local\\.registry_covers\\.entry\\(owner\\.owner\\)\\.or_default\\(\\);.*?\\*observed\\s+=\\s+\\(\\*observed\\)\\.max\\(relayed\\);.*?refusal\\.registry_owners\\s+=\\s+evidence\\.registry_covers\\.into_iter\\(\\)\\.map\\(\\|\\(owner,\\s+dependency\\)\\|"
       }
     },
     {
@@ -37,7 +37,7 @@
         "rust/crates/adapter-server/src/protocol/verbs.rs"
       ],
       "require": {
-        "R103 Changes discovery refusals use the same read evidence encoder": "(?s)fn\\ changes_read_refusal\\(.*?if\\ evidence\\.cover\\.is_some\\(\\)\\ \\|\\|\\ !evidence\\.registry_covers\\.is_empty\\(\\)\\ \\{.*?attach_read_evidence\\(\\&mut\\ refusal,\\ evidence\\);.*?let\\ interest_refused\\ =\\ \\|id,\\ reason,\\ report:\\ \\&ReadReport\\|"
+        "R103 Changes discovery refusals use the same read evidence encoder": "(?s)fn\\s+changes_read_refusal\\(.*?if\\s+evidence\\.cover\\.is_some\\(\\)\\s+\\|\\|\\s+!evidence\\.registry_covers\\.is_empty\\(\\)\\s+\\{.*?attach_read_evidence\\(\\&mut\\s+refusal,\\s+evidence,\\s+verifier\\).*?let\\s+interest_refused\\s+=\\s+\\|id,\\s+reason,\\s+report:\\s+\\&ReadReport\\|"
       }
     }
   ]

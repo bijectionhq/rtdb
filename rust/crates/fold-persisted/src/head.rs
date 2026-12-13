@@ -338,9 +338,9 @@ impl HeadState {
     }
 
     /// Installs the cover recorded on a restore after the owner has been rewound to the selected cut.
-    pub fn with_restored_edep_cover(self, marker: Version, sections: &rtdb_history::Entry) -> Result<Self> {
-        let cover = sections.decode_section::<crate::history::edep_cover::EdepCoverSection>()?;
-        let meta = self.meta.with_edep_cover_at(marker, cover.as_ref().map(|section| &section.0))?;
+    pub fn with_restored_custody_edep(self, marker: Version, sections: &rtdb_history::Entry) -> Result<Self> {
+        let cover = sections.decode_section::<crate::history::custody_edep::CustodyEdep>()?;
+        let meta = self.meta.with_edep_at(marker, cover.map(|section| section.0))?;
         Ok(self.with_meta(Arc::new(meta)))
     }
 

@@ -242,7 +242,7 @@ impl Seats {
                         }
                     }
                 };
-                self.publish_staged_fork_birth(parent, child, cold.with_birth_edep_cover(fork.edep_cover.clone())?, selection.as_ref(), Some(staging)).await
+                self.publish_staged_fork_birth(parent, child, cold.with_birth_custody_edep(fork.custody_edep)?, selection.as_ref(), Some(staging)).await
             })
             .await?;
 

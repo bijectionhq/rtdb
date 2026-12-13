@@ -1,60 +1,43 @@
 {
   "checks": [
     {
-      "note": "R123 \u00a710.x paired wire hard cutover and CO-EDEP for owner counters.",
       "paths": [
         "rust/proto/rtdb.data.v1.proto"
       ],
       "require": {
-        "SubmitRequest reserves scalar tag 25": "(?ms)^message SubmitRequest \\{(?:(?!^\\}).)*?reserved\\s+25;",
-        "SubmitRequest reserves scalar name edep_stamp": "(?ms)^message SubmitRequest \\{(?:(?!^\\}).)*?reserved\\s+\"edep_stamp\";",
-        "SubmitRequest transports the structured cover": "(?ms)^message SubmitRequest \\{(?:(?!^\\}).)*?EdepStamp\\s+edep_cover\\s*=\\s*26;",
-        "PublishRequest reserves scalar tag 12": "(?ms)^message PublishRequest \\{(?:(?!^\\}).)*?reserved\\s+12;",
-        "PublishRequest reserves scalar name edep_stamp": "(?ms)^message PublishRequest \\{(?:(?!^\\}).)*?reserved\\s+\"edep_stamp\";",
-        "PublishRequest transports the structured cover": "(?ms)^message PublishRequest \\{(?:(?!^\\}).)*?EdepStamp\\s+edep_cover\\s*=\\s*13;",
-        "ReadPage reserves scalar tag 14": "(?ms)^message ReadPage \\{(?:(?!^\\}).)*?reserved\\s+14;",
-        "ReadPage reserves scalar name edep_max": "(?ms)^message ReadPage \\{(?:(?!^\\}).)*?reserved\\s+\"edep_max\";",
-        "ReadPage transports the structured cover": "(?ms)^message ReadPage \\{(?:(?!^\\}).)*?EdepStamp\\s+edep_cover\\s*=\\s*15;",
-        "ReadFootprint reserves scalar tag 9": "(?ms)^message ReadFootprint \\{(?:(?!^\\}).)*?reserved\\s+9;",
-        "ReadFootprint reserves scalar name edep_max": "(?ms)^message ReadFootprint \\{(?:(?!^\\}).)*?reserved\\s+\"edep_max\";",
-        "ReadFootprint transports the structured cover": "(?ms)^message ReadFootprint \\{(?:(?!^\\}).)*?EdepStamp\\s+edep_cover\\s*=\\s*10;",
-        "RowChangePage reserves scalar tag 14": "(?ms)^message RowChangePage \\{(?:(?!^\\}).)*?reserved\\s+14;",
-        "RowChangePage reserves scalar name edep_max": "(?ms)^message RowChangePage \\{(?:(?!^\\}).)*?reserved\\s+\"edep_max\";",
-        "RowChangePage transports the structured cover": "(?ms)^message RowChangePage \\{(?:(?!^\\}).)*?EdepStamp\\s+edep_cover\\s*=\\s*15;",
-        "WitnessInvalidated reserves scalar tag 3": "(?ms)^message WitnessInvalidated \\{(?:(?!^\\}).)*?reserved\\s+3;",
-        "WitnessInvalidated reserves scalar name edep_max": "(?ms)^message WitnessInvalidated \\{(?:(?!^\\}).)*?reserved\\s+\"edep_max\";",
-        "WitnessInvalidated transports the structured cover": "(?ms)^message WitnessInvalidated \\{(?:(?!^\\}).)*?EdepStamp\\s+edep_cover\\s*=\\s*4;",
-        "OwnerCompleteThrough reserves scalar tag 8": "(?ms)^message OwnerCompleteThrough \\{(?:(?!^\\}).)*?reserved\\s+8;",
-        "OwnerCompleteThrough reserves scalar name edep": "(?ms)^message OwnerCompleteThrough \\{(?:(?!^\\}).)*?reserved\\s+\"edep\";",
-        "OwnerCompleteThrough transports the structured cover": "(?ms)^message OwnerCompleteThrough \\{(?:(?!^\\}).)*?EdepStamp\\s+edep_cover\\s*=\\s*9;",
-        "Refusal reserves scalar tag 134": "(?ms)^message Refusal \\{(?:(?!^\\}).)*?reserved\\s+134;",
-        "Refusal reserves scalar name edep_max": "(?ms)^message Refusal \\{(?:(?!^\\}).)*?reserved\\s+\"edep_max\";",
-        "Refusal transports the structured cover": "(?ms)^message Refusal \\{(?:(?!^\\}).)*?EdepStamp\\s+edep_cover\\s*=\\s*140;",
-        "RegistryOwnerEvidence reserves scalar tag 2": "(?ms)^  message RegistryOwnerEvidence \\{(?:(?!^  \\}).)*?reserved\\s+2;",
-        "RegistryOwnerEvidence reserves scalar name edep": "(?ms)^  message RegistryOwnerEvidence \\{(?:(?!^  \\}).)*?reserved\\s+\"edep\";",
-        "RegistryOwnerEvidence transports the structured cover": "(?ms)^  message RegistryOwnerEvidence \\{(?:(?!^  \\}).)*?EdepStamp\\s+edep_cover\\s*=\\s*3;",
-        "PlaceCensusReply reserves scalar tag 6": "(?ms)^message PlaceCensusReply \\{(?:(?!^\\}).)*?reserved\\s+6;",
-        "PlaceCensusReply reserves scalar name edep_max": "(?ms)^message PlaceCensusReply \\{(?:(?!^\\}).)*?reserved\\s+\"edep_max\";",
-        "PlaceCensusReply transports the structured cover": "(?ms)^message PlaceCensusReply \\{(?:(?!^\\}).)*?EdepStamp\\s+edep_cover\\s*=\\s*7;",
-        "FamilyMemberPageReply reserves scalar tag 4": "(?ms)^message FamilyMemberPageReply \\{(?:(?!^\\}).)*?reserved\\s+4;",
-        "FamilyMemberPageReply reserves scalar name edep_max": "(?ms)^message FamilyMemberPageReply \\{(?:(?!^\\}).)*?reserved\\s+\"edep_max\";",
-        "FamilyMemberPageReply transports the structured cover": "(?ms)^message FamilyMemberPageReply \\{(?:(?!^\\}).)*?EdepStamp\\s+edep_cover\\s*=\\s*9;",
-        "OwnerCounterPage reserves scalar tag 4": "(?ms)^message OwnerCounterPage \\{(?:(?!^\\}).)*?reserved\\s+4;",
-        "OwnerCounterPage reserves scalar name erasure_dependency": "(?ms)^message OwnerCounterPage \\{(?:(?!^\\}).)*?reserved\\s+\"erasure_dependency\";",
-        "OwnerCounterPage transports the structured cover": "(?ms)^message OwnerCounterPage \\{(?:(?!^\\}).)*?EdepStamp\\s+edep_cover\\s*=\\s*9;",
-        "Refusal retains its registry owner envelope": "(?ms)^message Refusal \\{(?:(?!^\\}).)*?repeated RegistryOwnerEvidence registry_owners = 135;",
-        "The wire floor carries its signed coverage witness": "(?ms)^message EdepStamp \\{(?:(?!^\\}).)*?uint64 c = 1;\\s*message Entry \\{\\s*fixed32 bits = 1;\\s*uint32 depth = 2;\\s*uint64 version = 3;\\s*\\}\\s*repeated Entry entries = 2;\\s*optional bytes floor_witness = 3;"
+        "D5 SubmitRequest retires 26 and carries 27": "(?s)message\\s+SubmitRequest\\s+\\{.*?reserved\\s+26;.*?reserved\\s+\"edep_cover\";.*?optional\\s+uint64\\s+custody_edep\\s+=\\s+27;",
+        "D5 PublishRequest retires 13 and carries 14": "(?s)message\\s+PublishRequest\\s+\\{.*?reserved\\s+13;.*?reserved\\s+\"edep_cover\";.*?optional\\s+uint64\\s+custody_edep\\s+=\\s+14;",
+        "D5 ReadPage retires 15 and carries 16": "(?s)message\\s+ReadPage\\s+\\{.*?reserved\\s+15;.*?reserved\\s+\"edep_cover\";.*?EdepEvidence\\s+edep_evidence\\s+=\\s+16;",
+        "D5 ReadFootprint retires 10 and carries 11": "(?s)message\\s+ReadFootprint\\s+\\{.*?reserved\\s+10;.*?reserved\\s+\"edep_cover\";.*?EdepEvidence\\s+edep_evidence\\s+=\\s+11;",
+        "D5 RowChangePage retires 15 and carries 17": "(?s)message\\s+RowChangePage\\s+\\{.*?reserved\\s+15;.*?reserved\\s+\"edep_cover\";.*?EdepEvidence\\s+edep_evidence\\s+=\\s+17;",
+        "D5 WitnessInvalidated retires 4 and carries 5": "(?s)message\\s+WitnessInvalidated\\s+\\{.*?reserved\\s+4;.*?reserved\\s+\"edep_cover\";.*?EdepEvidence\\s+edep_evidence\\s+=\\s+5;",
+        "D5 OwnerCompleteThrough retires 9 and carries 10": "(?s)message\\s+OwnerCompleteThrough\\s+\\{.*?reserved\\s+9;.*?reserved\\s+\"edep_cover\";.*?EdepEvidence\\s+edep_evidence\\s+=\\s+10;",
+        "D5 Refusal retires 140 and carries 141": "(?s)message\\s+Refusal\\s+\\{.*?reserved\\s+140;.*?reserved\\s+\"edep_cover\";.*?EdepEvidence\\s+edep_evidence\\s+=\\s+141;",
+        "D5 RegistryOwnerEvidence retires 3 and carries 4": "(?s)message\\s+RegistryOwnerEvidence\\s+\\{.*?reserved\\s+3;.*?reserved\\s+\"edep_cover\";.*?EdepEvidence\\s+edep_evidence\\s+=\\s+4;",
+        "D5 PlaceCensusReply retires 7 and carries 8": "(?s)message\\s+PlaceCensusReply\\s+\\{.*?reserved\\s+7;.*?reserved\\s+\"edep_cover\";.*?EdepEvidence\\s+edep_evidence\\s+=\\s+8;",
+        "D5 FamilyMemberPageReply retires 9 and carries 10": "(?s)message\\s+FamilyMemberPageReply\\s+\\{.*?reserved\\s+9;.*?reserved\\s+\"edep_cover\";.*?EdepEvidence\\s+edep_evidence\\s+=\\s+10;",
+        "D5 OwnerCounterPage retires 9 and carries 10": "(?s)message\\s+OwnerCounterPage\\s+\\{.*?reserved\\s+9;.*?reserved\\s+\"edep_cover\";.*?EdepEvidence\\s+edep_evidence\\s+=\\s+10;",
+        "D5 oneof preserves scalar presence": "(?s)message\\s+EdepEvidence\\s+\\{.*?oneof\\s+observation\\s+\\{.*?uint64\\s+base\\s+=\\s+1;.*?PlacedEdepEvidence\\s+critical_placed\\s+=\\s+2;.*?message\\s+PlacedEdepEvidence\\s+\\{.*?optional\\s+uint64\\s+version\\s+=\\s+1;",
+        "D5 refuses reuse of floor refusal": "(?s)reserved\\s+139;.*?reserved\\s+\"edep_floor_unwitnessed\";",
+        "D5 preserves the registry owner envelope": "repeated\\s+RegistryOwnerEvidence\\s+registry_owners\\s+=\\s+135;"
       }
     },
     {
-      "note": "R123b forwards the admitted client cover to the lifecycle.",
       "paths": [
         "rust/proto/rtdb.cell.v1.proto"
       ],
       "require": {
-        "CreateRequest admits an optional client cover": "(?ms)^message CreateRequest \\{(?:(?!^\\}).)*?rtdb\\.data\\.v1\\.EdepStamp edep_stamp = 12;",
-        "ForkRequest admits an optional client cover": "(?ms)^message ForkRequest \\{(?:(?!^\\}).)*?rtdb\\.data\\.v1\\.EdepStamp edep_stamp = 15;",
-        "RestoreRequest admits an optional client cover": "(?ms)^message RestoreRequest \\{(?:(?!^\\}).)*?rtdb\\.data\\.v1\\.EdepStamp edep_stamp = 7;"
+        "D5 CreateRequest retires 12 and carries 13": "(?s)message\\s+CreateRequest\\s+\\{.*?reserved\\s+12;.*?reserved\\s+\"edep_stamp\";.*?optional\\s+uint64\\s+custody_edep\\s+=\\s+13;",
+        "D5 ForkRequest retires 15 and carries 16": "(?s)message\\s+ForkRequest\\s+\\{.*?reserved\\s+15;.*?reserved\\s+\"edep_stamp\";.*?optional\\s+uint64\\s+custody_edep\\s+=\\s+16;",
+        "D5 RestoreRequest retires 7 and carries 8": "(?s)message\\s+RestoreRequest\\s+\\{.*?reserved\\s+7;.*?reserved\\s+\"edep_stamp\";.*?optional\\s+uint64\\s+custody_edep\\s+=\\s+8;"
+      }
+    },
+    {
+      "paths": [
+        "rust/proto/rtdb.error.v1.proto"
+      ],
+      "require": {
+        "D5 retires the floor anomaly": "(?s)reserved\\s+169;.*?reserved\\s+\"ERROR_KIND_INCORRECT_EDEP_FLOOR_UNWITNESSED\";"
       }
     },
     {
@@ -62,7 +45,15 @@
         "rust/crates/adapter-api/src/evidence/edep.rs"
       ],
       "require": {
-        "Only a verified signed witness can admit a positive floor": "(?s)let floor = if stamp\\.c > 0 \\{\\s*let \\(Some\\(verifier\\), Some\\(envelope\\)\\) = \\(verifier, stamp\\.floor_witness\\.as_deref\\(\\)\\) else \\{\\s*return Err\\(rtdb_crypto::cover_floor::floor_unwitnessed\\(\\)\\);\\s*\\};\\s*Some\\(verifier\\.admit\\(envelope\\)\\?\\).*?EdepCoverStamp::from_client\\(stamp\\.c, &entries, floor\\.as_ref\\(\\)\\)"
+        "D5 admits only matching cut and dependency openings": "(?s)if\\s+opening\\s+==\\s+Some\\(Opening::SingleLog\\)\\s+\\{.*?require\\(verifier\\)\\?\\.admit_edep\\(wire\\)\\?;.*?if\\s+opening\\.is_some_and\\(\\|expected\\|\\s+actual\\s+!=\\s+expected\\)\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/decode.rs"
+      ],
+      "require": {
+        "D5 rejects old write input before decoding": "(?s)require_current_request_fields\\(\\&frame,\\s+M::MESSAGE\\)\\?;.*?M::decode\\(frame\\)"
       }
     }
   ]

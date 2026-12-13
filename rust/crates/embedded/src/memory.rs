@@ -64,7 +64,7 @@ mod source;
 
 pub use retention::{CursorPin, IndexedSealedChanges};
 
-use rtdb_history::{certificate::CutEvidence, edep::EdepCoverStamp};
+use rtdb_history::certificate::CutEvidence;
 
 type Result<T, E = Anomaly> = std::result::Result<T, E>;
 
@@ -78,7 +78,7 @@ pub struct MemoryRead {
     pub recorded_answers: Vec<Option<AnswerObservation>>,
     pub fuse_records: BTreeMap<usize, Vec<Option<AnswerObservation>>>,
     /// Erasure-family dependency of this retained cut and its applied masks.
-    pub edep_cover: Option<EdepCoverStamp>,
+    pub custody_edep: Option<u64>,
     /// The read's cut evidence, which a client judges with the one verifier (`rtdb_history::certificate::judge`, R79 §3.3):
     /// always [`CutEvidence::Embedded`], one stream and no log, so no frame by construction (N = 1).
     pub evidence: CutEvidence,
@@ -140,7 +140,7 @@ struct HeldAnswer {
 
 #[derive(Clone, Default)]
 struct State {
-    edep_cover: Option<EdepCoverStamp>,
+    custody_edep: Option<u64>,
     generation_floors: rtdb_typed::generation_floor::GenerationFloors,
     named_globals: BTreeMap<Vec<u8>, Version>,
     time: Option<Timestamp>,
@@ -972,13 +972,13 @@ impl MemoryDatabase {
     }
 }
 
-fn fingerprint(submit: &Submit, cover: Option<&EdepCoverStamp>) -> Result<Digest, Refusal> {
+fn fingerprint(submit: &Submit, cover: Option<u64>) -> Result<Digest, Refusal> {
     let encoded = bincode::serialize(submit).map_err(|_| Refusal::EvidenceUnavailable)?;
     let base: Digest = Sha256::new_with_prefix(b"rtdb.memory/typed-submit/v2\0")
         .chain_update([0; 9]).chain_update(encoded).finalize().into();
     Ok(match cover {
-        Some(cover) => Sha256::new_with_prefix(b"rtdb.memory/edep-cover/v1\0")
-            .chain_update(base).chain_update(cover.commitment()).finalize().into(),
+        Some(cover) => Sha256::new_with_prefix(b"rtdb.memory/custody-edep/v1\0")
+            .chain_update(base).chain_update(cover.to_be_bytes()).finalize().into(),
         None => base,
     })
 }

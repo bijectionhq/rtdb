@@ -6,7 +6,7 @@
         "rust/crates/shard/src/multi/sharded/custody.rs"
       ],
       "require": {
-        "a scoped erase's participant report carries the exact generations its authenticated copy purged (R80)": "fn\\s+scoped_evidence\\(\\s+share:\\s+\\&rtdb_tx::transact::ResolvedTransact,\\s+meta:\\s+\\&rtdb_fold_persisted::history::DbHead,\\s+owner:\\s+uuid::Uuid,\\s+\\)\\s+\\->\\s+Result<rtdb_writer::erasure::scoped::ScopedEraseEvidence>\\s+\\{\\s+let\\s+mut\\s+evidence\\s+=\\s+rtdb_writer::erasure::scoped::ScopedEraseEvidence\\s+\\{\\s+purged_generations:\\s+share\\.purged_generations\\(\\)\\?,\\s+edep_cover:\\s+share\\.edep_cover\\(\\)\\.cloned\\(\\),\\s+\\.\\.Default::default\\(\\)\\s+\\};",
+        "a scoped erase's participant report carries the exact generations its authenticated copy purged (R80)": "fn\\s+scoped_evidence\\(\\s+share:\\s+\\&rtdb_tx::transact::ResolvedTransact,\\s+meta:\\s+\\&rtdb_fold_persisted::history::DbHead,\\s+owner:\\s+uuid::Uuid,\\s+\\)\\s+\\->\\s+Result<rtdb_writer::erasure::scoped::ScopedEraseEvidence>\\s+\\{\\s+let\\s+mut\\s+evidence\\s+=\\s+rtdb_writer::erasure::scoped::ScopedEraseEvidence\\s+\\{\\s+purged_generations:\\s+share\\.purged_generations\\(\\)\\?,\\s+custody_edep:\\s+share\\.custody_edep\\(\\),\\s+\\.\\.Default::default\\(\\)\\s+\\};",
         "every committed scoped erase copy reports its evidence to the ledger (R80)": "evidence\\.push\\(\\(erase\\.v, share\\.shard, scoped_evidence\\(&tx, &meta, owner\\)\\?\\)\\);"
       }
     },

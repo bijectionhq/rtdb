@@ -1,6 +1,5 @@
 //! Home's ordered publication of scoped erases (SHARD-v2 R56 K7–K8).
 
-use rtdb_history::edep::EdepCoverStamp;
 
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
@@ -44,7 +43,7 @@ pub struct ScopedEraseEvidence {
     pub versions: BTreeSet<(TableRef, Iid, EraseMark)>,
     pub kept_totals: BTreeSet<KeptTotalIdentity>,
     pub purged_generations: rtdb_value::unit_digest::PurgedGenerations,
-    pub edep_cover: Option<EdepCoverStamp>,
+    pub custody_edep: Option<u64>,
 }
 
 impl From<&OwedNotice> for ScopedEraseEvidence {
@@ -54,7 +53,7 @@ impl From<&OwedNotice> for ScopedEraseEvidence {
             versions: notice.versions().iter().cloned().collect(),
             kept_totals: notice.kept_totals().clone(),
             purged_generations: notice.purged_generations().clone(),
-            edep_cover: notice.edep_cover().cloned(),
+            custody_edep: notice.custody_edep(),
         }
     }
 }
@@ -98,7 +97,7 @@ struct ReadyErase {
     versions: Vec<(TableRef, Iid, EraseMark)>,
     kept_totals: BTreeSet<KeptTotalIdentity>,
     purged_generations: rtdb_value::unit_digest::PurgedGenerations,
-    edep_cover: Option<EdepCoverStamp>,
+    custody_edep: Option<u64>,
 }
 
 impl ScopedEraseLedger {
@@ -183,7 +182,7 @@ impl ScopedEraseLedger {
                         erased: reports().flat_map(|report| report.erased.iter().cloned()).collect(),
                         versions: reports().flat_map(|report| report.versions.iter().cloned()).collect(),
                         kept_totals: reports().flat_map(|report| report.kept_totals.iter().cloned()).collect(),
-                        edep_cover: EdepCoverStamp::join_all(reports().filter_map(|report| report.edep_cover.as_ref()))?,
+                        custody_edep: reports().filter_map(|report| report.custody_edep).max(),
                         purged_generations,
                     }));
                 }
@@ -237,7 +236,7 @@ impl ErasureView<'_> {
                 anchors: ready.scope.units.iter().copied().collect(),
                 resolves: ready.scope.resolves.as_slice(), scope: lineage, shards: grant.shards.into_values().collect(),
                 inflight: grant.inflight,
-            }, ready.kept_totals, ready.purged_generations, ready.edep_cover.as_ref(),
+            }, ready.kept_totals, ready.purged_generations, ready.custody_edep,
                 grant.publishers.into_iter().map(|publisher| publisher.0).collect()).await?;
             self.arm_after_erase(position).await?;
             self.arm_scoped_purge().await?;
@@ -302,26 +301,23 @@ mod tests {
     }
 
     #[test]
-    fn scoped_erase_joins_all_admitted_covers_even_for_an_empty_owner() {
-        use rtdb_history::edep::{EdepEntry, SurvivorPrefix};
+    fn scoped_erase_joins_all_admitted_dependencies_even_for_an_empty_owner() {
 
-        let cover = |bits| EdepCoverStamp::from_client(
-            0, &[EdepEntry { prefix: SurvivorPrefix::new(bits, 1).unwrap(), version: 42 }], None,
-        ).unwrap();
-        let first = cover(0);
-        let empty = cover(0x8000_0000);
+
+        let first = 7;
+        let empty = 42;
         let mut book = ScopedEraseLedger::recover(Uuid::nil(), None, [grant(5)]).unwrap();
         let row = (TableRef::new("public", "t"), Iid([6; 16]), 1);
         book.report_commit(Version(5), ShardId(1), scope(), ScopedEraseEvidence {
-            erased: BTreeSet::from([row]), edep_cover: Some(first.clone()), ..Default::default()
+            erased: BTreeSet::from([row]), custody_edep: Some(first.clone()), ..Default::default()
         }).unwrap();
         assert!(book.next_ready().unwrap().is_none());
         book.report_commit(Version(5), ShardId(2), scope(), ScopedEraseEvidence {
-            edep_cover: Some(empty.clone()), ..Default::default()
+            custody_edep: Some(empty.clone()), ..Default::default()
         }).unwrap();
         let ready = book.next_ready().unwrap().unwrap();
         assert_eq!(ready.erased.len(), 1);
-        assert_eq!(ready.edep_cover, Some(first.join(&empty).unwrap()));
+        assert_eq!(ready.custody_edep, Some(first.max(empty)));
     }
 
     #[test]

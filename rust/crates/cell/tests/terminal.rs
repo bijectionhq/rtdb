@@ -99,7 +99,7 @@ impl HeadAuthority for StubHeads {
     ) -> Result<(u64, rtdb_shard::RestoredShards)> {
         unreachable!("these scenarios do not declare a shard owner lost")
     }
-    async fn restore_shards(&self, _: Db, _: Version, _: [u8; 32], _: Option<rtdb_history::edep::EdepCoverStamp>) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> { Ok(None) }
+    async fn restore_shards(&self, _: Db, _: Version, _: [u8; 32], _: Option<u64>) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> { Ok(None) }
     async fn restore_points(&self, _: Db) -> Result<RestorePoints> { unreachable!() }
     async fn head_view(&self, db: Db) -> Result<Option<HeadView>> {
         Ok(self.standings.lock().get(&db).cloned().map(|(v, p, s)| HeadView {
@@ -175,7 +175,7 @@ async fn terminal_retention_cannot_exceed_the_policy_cap() {
         &key1,
         10,
         LifecycleRequest::Create {
-            edep_cover: None,
+            custody_edep: None,
             name: name.clone(),
             pool: Pool::new("p"),
             history_window: None,
@@ -221,7 +221,7 @@ async fn a_plain_drop_refuses_a_terminal_seal_without_creating_evidence() {
         &key1,
         10,
         LifecycleRequest::Create {
-            edep_cover: None,
+            custody_edep: None,
             name: name.clone(),
             pool: Pool::new("p"),
             history_window: None,

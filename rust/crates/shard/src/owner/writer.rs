@@ -385,8 +385,8 @@ impl ShardWriter {
             while let Some(global) = globals.next_if(|global| global.version < frame.fold_version()) {
                 self.apply_global(&global).await?;
             }
-            if let Record::Shard(ShardRecord::Adopted { place, root, giver_cover, .. }) = &frame.record {
-                self.fold_merge_cover(frame.version, giver_cover.as_ref())?;
+            if let Record::Shard(ShardRecord::Adopted { place, root, giver_edep, .. }) = &frame.record {
+                self.fold_merge_edep(frame.version, *giver_edep)?;
                 if root.is_some() && !self.composed(Version(*place)) {
                     self.adopted.insert(Version(*place));
                     self.owed_compositions.insert(Version(*place), frame.version);
@@ -1168,8 +1168,8 @@ impl ShardWriter {
         self.uncertain = true;
         let mut receipts = Vec::new();
         for frame in reopened.landed {
-            if let Record::Shard(ShardRecord::Adopted { place, root, giver_cover, .. }) = &frame.record {
-                self.fold_merge_cover(frame.version, giver_cover.as_ref())?;
+            if let Record::Shard(ShardRecord::Adopted { place, root, giver_edep, .. }) = &frame.record {
+                self.fold_merge_edep(frame.version, *giver_edep)?;
                 if root.is_some() && !self.composed(Version(*place)) {
                     self.adopted.insert(Version(*place));
                     self.owed_compositions.insert(Version(*place), frame.version);
@@ -1497,9 +1497,9 @@ impl ShardWriter {
                     let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
                     self.pipeline.fold_control(|owner| owner.admit_schemas(admission.clone(), &inventory))?;
                 }
-                <rtdb_fold_persisted::history::edep_cover::EdepHeadRestore as Schema>::NAME => {
-                    if let Some((_, cover)) = rtdb_fold_persisted::history::edep_cover::EdepHeadRestore::read(&global.sections)? {
-                        self.pipeline.fold_control(|head| head.with_stamped_restore_head(global.version, &cover, false))?;
+                <rtdb_fold_persisted::history::custody_edep::EdepHeadRestore as Schema>::NAME => {
+                    if let Some((_, cover)) = rtdb_fold_persisted::history::custody_edep::EdepHeadRestore::read(&global.sections)? {
+                        self.pipeline.fold_control(|head| head.with_stamped_restore_head(global.version, cover, false))?;
                     }
                 }
                 <rtdb_history::lineage::Restored as Schema>::NAME => {

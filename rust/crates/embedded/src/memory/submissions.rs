@@ -16,7 +16,7 @@ impl MemoryDatabase {
         self.submit_stamped(request, principal, visibility, time, None)
     }
 
-    fn submit_stamped(&mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp, cover: Option<&EdepCoverStamp>) -> Result<Evidence, Refusal> {
+    fn submit_stamped(&mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp, cover: Option<u64>) -> Result<Evidence, Refusal> {
         self.reservations.lapse(time);
         match self.decide_ordered(request, principal, visibility, time, None, &Standing::default(), cover)? {
             OrderedDecision::Settled(evidence) => Ok(evidence),
@@ -87,7 +87,7 @@ impl MemoryDatabase {
     /// Order the submit with erasure-family evidence bound to its retained receipt.
     pub fn submit_ordered_with_erasure(
         &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp,
-        order: &reservation::Order<'_>, cover: Option<&EdepCoverStamp>,
+        order: &reservation::Order<'_>, cover: Option<u64>,
     ) -> SubmitOrder {
         if self.receipts.contains_key(&(principal, request.retry_key.clone())) {
             return match self.submit_stamped(request, principal, visibility, time, cover) {
@@ -123,7 +123,7 @@ impl MemoryDatabase {
 
     fn decide_ordered(
         &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp,
-        turn: Option<u64>, standing: &Standing, cover: Option<&EdepCoverStamp>,
+        turn: Option<u64>, standing: &Standing, cover: Option<u64>,
     ) -> Result<OrderedDecision, Refusal> {
         if let Some(mutation) = request.all_ops().position(|op| matches!(op, Mutation::Fence(_) | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_))
             || matches!(op, Mutation::SetGlobal { .. }) && *visibility.read_scope() != ReaderScope::Unrestricted) {
@@ -196,8 +196,13 @@ impl MemoryDatabase {
         if let Evidence::Applied { branch, .. } = &evidence {
             let ops = request.selected_ops(*branch).expect("a judged branch was submitted");
             state.generation_floors.join(&rtdb_typed::generation_floor::GenerationFloors::of_arm(ops));
-            state.edep_cover = EdepCoverStamp::join_all(state.edep_cover.iter().chain(cover))
-                .map_err(|_| Refusal::EvidenceUnavailable)?;
+        }
+        if let BatchOutcome::Writes { writes, erasures, .. } = prepared.outcome()
+            && (!erasures.is_empty() || writes.iter().any(|write| {
+                matches!(write, Write::Put { .. } | Write::Delete { .. } | Write::Erase { .. })
+            }))
+        {
+            state.custody_edep = state.custody_edep.max(cover);
         }
         if (reaction_edits || !state.reactions.is_empty())
             && let BatchOutcome::Writes { branch, writes, .. } = prepared.outcome()

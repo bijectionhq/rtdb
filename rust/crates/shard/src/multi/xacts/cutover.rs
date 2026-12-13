@@ -353,7 +353,7 @@ mod tests {
         let mut body = 11u64.to_be_bytes().to_vec();
         body.extend(entry.encode().unwrap());
         Framed::encode(&ShardRecord::Adopted {
-            place: 12, from, root: None, giver_cover: None, tail: AdoptedTail::Copied(vec![body]),
+            place: 12, from, root: None, giver_edep: None, tail: AdoptedTail::Copied(vec![body]),
         }).unwrap().into_untyped()
     }
 

@@ -32,7 +32,7 @@ pub mod data {
                     recorded_cut: None,
                     effect: refusal::Effect::from(effect).into(),
                     work: Vec::new(),
-                    edep_cover: None,
+                    edep_evidence: None,
                     registry_owners: Vec::new(),
                 }
             }
@@ -44,7 +44,7 @@ pub mod data {
                     recorded_cut: Some(cut),
                     effect: refusal::Effect::NotApplied.into(),
                     work: Vec::new(),
-                    edep_cover: None,
+                    edep_evidence: None,
                     registry_owners: Vec::new(),
                 }
             }

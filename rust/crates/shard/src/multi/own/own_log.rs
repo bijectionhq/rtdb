@@ -1047,7 +1047,7 @@ async fn stage_received(
     }
     // So do its kept-total carries, read from the giver's head, root and tail, never from the tail alone: an erase the
     // giver's log was trimmed past leaves no frame to replay (SHARD-v2 ix-guard, R28).
-    let cover = receiver.carry_split_edep_cover(giver_head, handoff.place)?;
+    let cover = receiver.carry_split_custody_edep(giver_head, handoff.place)?;
     let carried = receiver.carry_kept_totals(giver_head, handoff.place, &handoff.places)?;
     let clearance = receiver.restore_received_clearance(handoff.place).await?;
     // And its staged publication parts, by cell span, authenticated against the giver's sealed staging root (SHARD-v2 R37, R57 §7).

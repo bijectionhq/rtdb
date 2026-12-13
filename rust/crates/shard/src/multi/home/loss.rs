@@ -188,7 +188,7 @@ impl Home {
     /// Appends the copied adoption of a succeeded giver while ordinary grants are paused (R60 L-a, R87 §2.7.4).
     pub(crate) async fn adopt_lost_merge(
         self: &Arc<Self>, from: ShardId, place: Version, root: [u8; 32], copied: Vec<Vec<u8>>,
-        giver_cover: Option<rtdb_value::schema::Framed>,
+        giver_edep: Option<u64>,
     ) -> Result<Bound> {
         let succeeded = {
             let state = self.lock();
@@ -201,7 +201,7 @@ impl Home {
             return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID,
                 "A restore adopts a pending merge only from the declared giver's installed successor"));
         }
-        let record = Record::Shard(ShardRecord::Adopted { place: place.0, from, root: Some(root), giver_cover, tail: AdoptedTail::Copied(copied) });
+        let record = Record::Shard(ShardRecord::Adopted { place: place.0, from, root: Some(root), giver_edep, tail: AdoptedTail::Copied(copied) });
         self.begin_waiting(record, rtdb_history::Entry::default(), false, true).await?.commit().await
     }
 

@@ -9,7 +9,6 @@ use rtdb_store::register::Millis;
 
 use super::PoolLogs;
 
-pub(crate) mod cover;
 pub mod acts;
 pub mod desk;
 pub mod node_heads;

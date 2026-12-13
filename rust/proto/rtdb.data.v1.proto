@@ -1274,7 +1274,9 @@ message OwnerCounterPage {
   ChangesRestored last_restore = 3;
   reserved 4;
   reserved "erasure_dependency";
-  EdepStamp edep_cover = 9;
+  reserved 9;
+  reserved "edep_cover";
+  EdepEvidence edep_evidence = 10;
   repeated Counter counters = 5;
   bytes continuation = 6;
   bool deferred = 7;
@@ -1461,17 +1463,26 @@ message ExternalTenureAttestation {
   repeated bytes signatures = 2;
 }
 
-// A witnessed custody coverage floor and up to four survivor-prefix requirements above it.
-// A positive input floor requires an admitted signed witness from the installation's verifier.
-message EdepStamp {
-  uint64 c = 1;
-  message Entry {
-    fixed32 bits = 1;
-    uint32 depth = 2;
-    uint64 version = 3;
+// The custody-sequencer version observed at the accompanying cut.
+message EdepEvidence {
+  oneof observation {
+    uint64 base = 1;
+    PlacedEdepEvidence critical_placed = 2;
   }
-  repeated Entry entries = 2;
-  optional bytes floor_witness = 3;
+}
+
+message PlacedEdepEvidence {
+  optional uint64 version = 1;
+}
+
+// Retired structured dependency. Its names and tags cannot be reused.
+message EdepStamp {
+  reserved 1, 2, 3;
+  reserved "c", "entries", "floor_witness";
+  message Entry {
+    reserved 1, 2, 3;
+    reserved "bits", "depth", "version";
+  }
 }
 
 message SubmitRequest {
@@ -1519,7 +1530,9 @@ message SubmitRequest {
   reserved "tenancy_claims";
   reserved 25;
   reserved "edep_stamp";
-  EdepStamp edep_cover = 26;
+  reserved 26;
+  reserved "edep_cover";
+  optional uint64 custody_edep = 27;
 }
 
 message PublicationTarget {
@@ -1611,7 +1624,9 @@ message PublishRequest {
   repeated ExpectGlobal expect_global = 11;
   reserved 12;
   reserved "edep_stamp";
-  EdepStamp edep_cover = 13;
+  reserved 13;
+  reserved "edep_cover";
+  optional uint64 custody_edep = 14;
 }
 
 // Commitment to the canonical SubmitReply, including its original commit version,
@@ -1674,7 +1689,9 @@ message PlaceCensusReply {
   optional bytes range_witness = 5;
   reserved 6;
   reserved "edep_max";
-  EdepStamp edep_cover = 7;
+  reserved 7;
+  reserved "edep_cover";
+  EdepEvidence edep_evidence = 8;
 }
 
 // Capabilities takes Empty and returns Capabilities with no rows.
@@ -2320,7 +2337,9 @@ message FamilyMemberPageReply {
   reserved "keyset";
   reserved 4;
   reserved "edep_max";
-  EdepStamp edep_cover = 9;
+  reserved 9;
+  reserved "edep_cover";
+  EdepEvidence edep_evidence = 10;
   repeated FamilySubjectHit hits = 5;
   // Echoes the admitted logical member even on an empty page.
   bytes member_database_id = 6;
@@ -2633,7 +2652,9 @@ message ReadFootprint {
   optional bytes aggregate_contributor_digest = 8;
   reserved 9;
   reserved "edep_max";
-  EdepStamp edep_cover = 10;
+  reserved 10;
+  reserved "edep_cover";
+  EdepEvidence edep_evidence = 11;
 }
 
 message VectorServed {
@@ -2892,7 +2913,9 @@ message ReadPage {
   AckRoster ack_roster = 13;
   reserved 14;
   reserved "edep_max";
-  EdepStamp edep_cover = 15;
+  reserved 15;
+  reserved "edep_cover";
+  EdepEvidence edep_evidence = 16;
 }
 
 message AckRoster {
@@ -3249,7 +3272,9 @@ message RowChangePage {
   reserved "tenancy_boundary";
   reserved 14;
   reserved "edep_max";
-  EdepStamp edep_cover = 15;
+  reserved 15;
+  reserved "edep_cover";
+  EdepEvidence edep_evidence = 17;
   // Shared before and put images. An event's indexes name this page's stream for its table.
   repeated TableRows rows = 16;
 }
@@ -3266,7 +3291,9 @@ message OwnerCompleteThrough {
   reserved "tenancy";
   reserved 8;
   reserved "edep";
-  EdepStamp edep_cover = 9;
+  reserved 9;
+  reserved "edep_cover";
+  EdepEvidence edep_evidence = 10;
 }
 
 message TimeWitness {
@@ -3327,7 +3354,9 @@ message WitnessInvalidated {
   Cut observed = 2;
   reserved 3;
   reserved "edep_max";
-  EdepStamp edep_cover = 4;
+  reserved 4;
+  reserved "edep_cover";
+  EdepEvidence edep_evidence = 5;
 }
 
 // The restorable floors of the feed's database rose: its own floor, or the
@@ -4761,9 +4790,9 @@ message Refusal {
     // NOT_APPLIED: an endpoint admitted to Cell member networking must use native IPv6.
     Empty member_ipv4 = 137;
     Empty fusion_image_conflict = 138;
-    // NOT_APPLIED: a positive custody coverage floor requires its admitted witness.
-    Empty edep_floor_unwitnessed = 139;
   }
+  reserved 139;
+  reserved "edep_floor_unwitnessed";
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.
   reserved 2;
@@ -4785,14 +4814,18 @@ message Refusal {
   repeated QueryWork work = 94;
   reserved 134;
   reserved "edep_max";
-  EdepStamp edep_cover = 140;
+  reserved 140;
+  reserved "edep_cover";
+  EdepEvidence edep_evidence = 141;
   // The registry owners examined by placed discovery, with each owner's dependency at the admitted cut.
   // A refused open of an owner's posting section still includes that owner's evidence.
   message RegistryOwnerEvidence {
     uint32 owner = 1;
     reserved 2;
     reserved "edep";
-    EdepStamp edep_cover = 3;
+    reserved 3;
+    reserved "edep_cover";
+    EdepEvidence edep_evidence = 4;
   }
   repeated RegistryOwnerEvidence registry_owners = 135;
 }

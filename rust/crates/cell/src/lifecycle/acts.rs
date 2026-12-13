@@ -114,7 +114,7 @@ pub enum SealOp {
         next_standing: Standing,
         retry_digest: [u8; 32],
         kept: Option<Db>,
-        edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
+        custody_edep: Option<u64>,
     },
     /// Park the source and verify the owner streams are ready for a destination pull.
     PrepareMove { expected_version: u64, to_pool: Pool },
@@ -145,7 +145,7 @@ pub enum ForkParentEvidence {
 /// child history window and reservation expiry (Pass C §3.2).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PreparedFork {
-    pub edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
+    pub custody_edep: Option<u64>,
     pub parent: Db,
     pub cut: TerminalCut,
     pub evidence: ForkParentEvidence,
@@ -159,11 +159,11 @@ pub struct PreparedFork {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BirthPlan {
     /// A new empty database, born with its census register.
-    Created { window: Duration, census: CensusRegister, edep_cover: Option<rtdb_history::edep::EdepCoverStamp> },
+    Created { window: Duration, census: CensusRegister, custody_edep: Option<u64> },
     /// A child of `parent` at its `cut_position`, optionally filtered to admitted key ranges.
-    Forked { parent: Db, cut_position: u64, filter: Option<ForkFilter>, window: Duration, edep_cover: Option<rtdb_history::edep::EdepCoverStamp> },
+    Forked { parent: Db, cut_position: u64, filter: Option<ForkFilter>, window: Duration, custody_edep: Option<u64> },
     /// The successor of a database declared lost, inheriting its newest durable root.
-    LossSuccessor { lost: Db, window: Duration, edep_cover: Option<rtdb_history::edep::EdepCoverStamp> },
+    LossSuccessor { lost: Db, window: Duration, custody_edep: Option<u64> },
 }
 
 /// A confirmed birth.
@@ -258,7 +258,7 @@ pub trait HeadAuthority: Send + Sync {
     /// Rewinds `db`, served here as a database of shards, in place to `version` of home's line on the writer this node holds
     /// (SHARD-v2 R60 §4), answering the writer's epoch, which a restore in place keeps, and what the rewind did; `None` where the
     /// writer this node holds runs one shard, whose rewind is the cold restore of its log.
-    async fn restore_shards(&self, db: Db, version: Version, retry_digest: [u8; 32], edep_cover: Option<rtdb_history::edep::EdepCoverStamp>) -> Result<Option<(u64, rtdb_shard::RestoredShards)>>;
+    async fn restore_shards(&self, db: Db, version: Version, retry_digest: [u8; 32], custody_edep: Option<u64>) -> Result<Option<(u64, rtdb_shard::RestoredShards)>>;
     /// The readable floor and restorable range, read on the writer this node holds of `db`.
     async fn restore_points(&self, db: Db) -> Result<RestorePoints>;
     /// The committed head of `db` and the `Standing` it carries; `None` before its birth.
@@ -770,7 +770,7 @@ mod tests {
                     cut_position: fork.cut.position,
                     filter: fork.filter,
                     window: fork.window,
-                    edep_cover: fork.edep_cover,
+                    custody_edep: fork.custody_edep,
                 },
             )
             .await
@@ -818,7 +818,7 @@ mod tests {
             Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This test's writer runs one shard"))
         }
 
-        async fn restore_shards(&self, _db: Db, _version: Version, _retry_digest: [u8; 32], _edep_cover: Option<rtdb_history::edep::EdepCoverStamp>) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> {
+        async fn restore_shards(&self, _db: Db, _version: Version, _retry_digest: [u8; 32], _custody_edep: Option<u64>) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> {
             Ok(None)
         }
 
@@ -1133,7 +1133,7 @@ mod tests {
         let db = Db(Uuid::from_u128(21));
         let window = Duration::from_secs(3600);
 
-        let created = acts.act(LifecycleAct::Create { edep_cover: None, name: name("orders"), db, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), claim: IdClaim::First }).await.unwrap();
+        let created = acts.act(LifecycleAct::Create { custody_edep: None, name: name("orders"), db, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), claim: IdClaim::First }).await.unwrap();
         assert_eq!(
             created,
             LifecycleOutcome::Created { database: db, writer_epoch: 1, pool: Pool::new("p1"), birth_bytes: db.0.as_bytes().to_vec() }
@@ -1146,15 +1146,15 @@ mod tests {
         assert!(residency.get(db).is_none(), "a birth leaves no tenancy behind");
 
         trace.events.lock().clear();
-        let replayed = acts.act(LifecycleAct::Create { edep_cover: None, name: name("orders"), db, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), claim: IdClaim::First }).await.unwrap();
+        let replayed = acts.act(LifecycleAct::Create { custody_edep: None, name: name("orders"), db, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), claim: IdClaim::First }).await.unwrap();
         assert_eq!(replayed, created);
         assert_eq!(*trace.events.lock(), vec![format!("birth-replayed:{db}"), "exact:v1".into(), "hygiene".into()]);
 
-        let other = acts.act(LifecycleAct::Create { edep_cover: None, name: name("billing"), db, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), claim: IdClaim::First }).await.unwrap_err();
+        let other = acts.act(LifecycleAct::Create { custody_edep: None, name: name("billing"), db, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), claim: IdClaim::First }).await.unwrap_err();
         assert_eq!(other.code, crate::errors::CLAIMED_ID_TAKEN);
 
         let taken = acts
-            .act(LifecycleAct::Create { edep_cover: None, name: name("orders"), db: Db(Uuid::from_u128(23)), window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), claim: IdClaim::First })
+            .act(LifecycleAct::Create { custody_edep: None, name: name("orders"), db: Db(Uuid::from_u128(23)), window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), claim: IdClaim::First })
             .await
             .unwrap_err();
         assert_eq!(taken.code.name, "rtdb/name-taken", "a name another database holds is never rebound by a birth");
@@ -1167,7 +1167,7 @@ mod tests {
         let db = Db(Uuid::from_u128(24));
         let window = Duration::from_secs(60);
         let create = |claim| LifecycleAct::Create {
-            edep_cover: None,
+            custody_edep: None,
             name: name("orders"),
             db,
             window,
@@ -1175,7 +1175,7 @@ mod tests {
             census: CensusRegister::ungrouped(),
             claim,
         };
-        acts.heads.birth(db, BirthPlan::Created { edep_cover: None, window, census: CensusRegister::ungrouped() }).await.unwrap();
+        acts.heads.birth(db, BirthPlan::Created { custody_edep: None, window, census: CensusRegister::ungrouped() }).await.unwrap();
 
         let refused = acts.act(create(IdClaim::First)).await.unwrap_err();
         assert_eq!(refused.code, crate::errors::CLAIMED_ID_TAKEN);
@@ -1191,10 +1191,10 @@ mod tests {
         let (trace, acts, records, _) = harness((4, 10, Standing::default()));
         let ledger = Db(Uuid::from_u128(25));
         let window = Duration::from_secs(60);
-        acts.act(LifecycleAct::Create { edep_cover: None, name: name("journal"), db: ledger, window, class: DatabaseClass::Ledger, census: CensusRegister::ungrouped(), claim: IdClaim::First }).await.unwrap();
+        acts.act(LifecycleAct::Create { custody_edep: None, name: name("journal"), db: ledger, window, class: DatabaseClass::Ledger, census: CensusRegister::ungrouped(), claim: IdClaim::First }).await.unwrap();
         assert_eq!(records.class(&Cell::new("c1"), ledger).await.unwrap(), DatabaseClass::Ledger);
         let reclassed = acts
-            .act(LifecycleAct::Create { edep_cover: None, name: name("journal"), db: ledger, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), claim: IdClaim::First })
+            .act(LifecycleAct::Create { custody_edep: None, name: name("journal"), db: ledger, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), claim: IdClaim::First })
             .await
             .unwrap_err();
         assert_eq!(reclassed.code, crate::errors::CLAIMED_ID_TAKEN);
@@ -1202,7 +1202,7 @@ mod tests {
 
         let fork = acts
             .act(LifecycleAct::Fork {
-                edep_cover: None,
+                custody_edep: None,
                 child: name("journal-copy"),
                 db: Db(Uuid::from_u128(26)),
                 parent: ledger,
@@ -1213,12 +1213,12 @@ mod tests {
             .await
             .unwrap_err();
         let restore = acts
-            .act(LifecycleAct::Restore { edep_cover: None, name: name("journal"), db: ledger, target_position: 4, keep_as: None, window, retry_digest: [0; 32] })
+            .act(LifecycleAct::Restore { custody_edep: None, name: name("journal"), db: ledger, target_position: 4, keep_as: None, window, retry_digest: [0; 32] })
             .await
             .unwrap_err();
         let kept = acts
             .act(LifecycleAct::Restore {
-                edep_cover: None,
+                custody_edep: None,
                 name: name("journal"),
                 db: ledger,
                 target_position: 4,
@@ -1230,7 +1230,7 @@ mod tests {
             .unwrap_err();
         let lost = acts
             .act(LifecycleAct::DeclareLost {
-                edep_cover: None,
+                custody_edep: None,
                 name: name("journal"),
                 db: ledger,
                 successor: (name("journal"), Db(Uuid::from_u128(28))),
@@ -1259,7 +1259,7 @@ mod tests {
 
         let restored = acts
             .act(LifecycleAct::Restore {
-                edep_cover: None,
+                custody_edep: None,
                 name: name("orders"),
                 db: parent,
                 target_position: 6,
@@ -1284,7 +1284,7 @@ mod tests {
         assert!(matches!(trace.births.lock()[0].1, BirthPlan::Forked { parent: p, cut_position: 10, .. } if p == parent));
 
         let past = acts
-            .act(LifecycleAct::Restore { edep_cover: None, name: name("orders"), db: parent, target_position: 99, keep_as: None, window: Duration::from_secs(60), retry_digest: [2; 32] })
+            .act(LifecycleAct::Restore { custody_edep: None, name: name("orders"), db: parent, target_position: 99, keep_as: None, window: Duration::from_secs(60), retry_digest: [2; 32] })
             .await
             .unwrap_err();
         assert_eq!(past.code.name, "rtdb.multi/restore-target");
@@ -1530,7 +1530,7 @@ mod tests {
 
         let outcome = acts
             .act(LifecycleAct::DeclareLost {
-                edep_cover: None,
+                custody_edep: None,
                 name: name("orders"),
                 db: lost,
                 successor: (name("orders"), successor),

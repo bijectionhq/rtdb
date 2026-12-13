@@ -21,7 +21,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_fold_core::erasure::LineageErasures;
-use rtdb_fold_persisted::{head::HeadState, history::{ShardPlacement, edep_cover::EdepCoverStamp}};
+use rtdb_fold_persisted::{head::HeadState, history::ShardPlacement};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::Place, timestamp::Timestamp};
 
@@ -159,11 +159,11 @@ impl PinnedCut {
     pub fn version(&self) -> Version { self.version }
 
     /// Join the selected owners at this cut and the masks admitted with their snapshots.
-    pub fn erasure_dependency(&self) -> Result<Option<EdepCoverStamp>> {
+    pub fn erasure_dependency(&self) -> Result<Option<u64>> {
         self.require_held()?;
-        let owners = self.parts.values().filter_map(|part| part.head().meta.index().edep_cover_at(self.version));
-        let masks = self.parts.values().flat_map(|part| part.head().snapshot().lineage_erasures().admitted_edep_covers());
-        EdepCoverStamp::join_all(owners.chain(masks).chain(self.family.admitted_edep_covers()))
+        let owners = self.parts.values().filter_map(|part| part.head().meta.index().edep_at(self.version));
+        let masks = self.parts.values().flat_map(|part| part.head().snapshot().lineage_erasures().admitted_custody_edeps());
+        Ok(owners.chain(masks).chain(self.family.admitted_custody_edeps()).max())
     }
 
     /// The shards the cut holds, in shard order.
@@ -405,10 +405,10 @@ impl ShardReads {
         let discovery = self.pin_cut(&group, at).await?;
         let time = discovery.time(source).await?;
         for part in discovery.parts() {
-            let owner = part.head().meta.index().edep_cover_at(part.version());
-            let masks = part.head().snapshot().lineage_erasures().admitted_edep_covers();
-            let cover = EdepCoverStamp::join_all(owner.into_iter().chain(masks).chain(discovery.family().admitted_edep_covers()))?;
-            report.observe_registry_cover(part.shard().0, cover.as_ref())?;
+            let owner = part.head().meta.index().edep_at(part.version());
+            let masks = part.head().snapshot().lineage_erasures().admitted_custody_edeps();
+            let cover = owner.into_iter().chain(masks).chain(discovery.family().admitted_custody_edeps()).max();
+            report.observe_registry_cover(part.shard().0, cover)?;
             let sections = part.index(source, &membership.section, &membership.range).await?;
             let read = sections.read();
             let rows: BTreeSet<Vec<u8>> = membership.registry_keys_at(&read, time).collect();

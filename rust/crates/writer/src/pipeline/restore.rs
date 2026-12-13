@@ -266,21 +266,21 @@ impl Forks<'_> {
     /// the fence recovered. The cut proof and the Exact marker are durable before the successor becomes visible.
     pub async fn restore_cold_cut(
         &mut self, log: &DatabaseLog, to: TerminalCut, expected: HeadVersion, scope: RestoreScopeChange,
-        edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
+        custody_edep: Option<u64>,
     ) -> Result<(Versioned<Head>, Option<RecordedRestore>)> {
         let log = log.for_restore(RestoreTurn {
             db: log.db.clone(), retry: scope.retry_digest, predecessor_epoch: scope.predecessor_epoch, parking: false,
         });
         // §2.10-H.19 G10: a parked issuer's restore takes `HOLD(lineage)` as an awake one's does.
         let party = self.database.take_restore_hold_party().await?;
-        let restored = Box::pin(self.restore_private(&log, to, expected, scope, edep_cover)).await;
+        let restored = Box::pin(self.restore_private(&log, to, expected, scope, custody_edep)).await;
         party.release().await;
         restored
     }
 
     async fn restore_private(
         &mut self, log: &DatabaseLog, to: TerminalCut, expected: HeadVersion, scope: RestoreScopeChange,
-        edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
+        custody_edep: Option<u64>,
     ) -> Result<(Versioned<Head>, Option<RecordedRestore>)> {
         if self.database.write_state.writer.is_some() {
             return Err(Anomaly::from_code(crate::errors::RESTORE_AWAKE, "An awake writer restores with restore_to"));
@@ -326,7 +326,7 @@ impl Forks<'_> {
         let scope = RestoreScopeChange { successor_epoch: successor_epoch(base.version)?, ..scope };
 
         let opened = self.open_restore_base(log, &base).await;
-        if opened.is_ok() && self.database.fork_history().at_restore_head(Version(to.position)) && let Some(cover) = edep_cover.as_ref() {
+        if opened.is_ok() && self.database.fork_history().at_restore_head(Version(to.position)) && let Some(cover) = custody_edep {
             let exact = self.database.fork_history().exact_restore_cut(log, to).await;
             if exact.as_ref().is_err_and(|error| matches!(error.category(), AnomalyCategory::NotFound | AnomalyCategory::Incorrect))
                 && let Some(registers) = &log.scoped_heads
@@ -441,9 +441,9 @@ impl Forks<'_> {
                     rtdb_value::schema::Framed::encode(&restored_section)?.into_untyped(),
                     rtdb_value::schema::Framed::encode(&census_section)?.into_untyped(),
                 ];
-                if let Some(cover) = edep_cover {
-                    use rtdb_fold_persisted::history::edep_cover::EdepCoverSection;
-                    sections.push(rtdb_value::schema::Framed::encode(&EdepCoverSection(cover))?.into_untyped());
+                if let Some(cover) = custody_edep {
+                    use rtdb_fold_persisted::history::custody_edep::CustodyEdep;
+                    sections.push(rtdb_value::schema::Framed::encode(&CustodyEdep(cover))?.into_untyped());
                 }
                 let sections = rtdb_history::Entry::new(sections)?;
                 let mut entry = Entry {
@@ -586,9 +586,9 @@ impl Forks<'_> {
     async fn append_stamped_head(
         &mut self, log: &DatabaseLog, base: &Versioned<Head>, working: Versioned<Head>,
         parked: Option<&rtdb_fold_persisted::durable_roots::RootRef>, scope: &RestoreScopeChange,
-        cut: Version, time: Option<Timestamp>, cover: rtdb_history::edep::EdepCoverStamp,
+        cut: Version, time: Option<Timestamp>, cover: u64,
     ) -> Result<Versioned<Head>> {
-        use rtdb_fold_persisted::history::edep_cover::EdepHeadRestore;
+        use rtdb_fold_persisted::history::custody_edep::EdepHeadRestore;
 
         let Head::Cold(cold_head) = &base.value else { return Err(invalid_restore()) };
         let through = cold_head.cut.through;

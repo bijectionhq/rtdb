@@ -759,7 +759,7 @@ pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
             }
             // Genesis frames carry the Beacon as their record (SHARD-v1 §11; `rtdb_tx::log_entry::decode_body`).
             OpenedBody::Created(sections) | OpenedBody::EmptyLoss(_, sections) | OpenedBody::Forked { sections, .. } => {
-                assert!(sections.section(<rtdb_fold_persisted::history::edep_cover::EdepCoverSection as rtdb_value::schema::Schema>::NAME).is_none());
+                assert!(sections.section(<rtdb_fold_persisted::history::custody_edep::CustodyEdep as rtdb_value::schema::Schema>::NAME).is_none());
             }
 
         }

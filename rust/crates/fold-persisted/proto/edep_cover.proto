@@ -2,27 +2,25 @@ syntax = "proto3";
 
 package rtdb.fold;
 
-// Standalone owner sections for enrolled R123 writers.
+// Tombstones for the retired R123 owner section families.
 message EdepCoverStamp {
+  reserved 1, 2, 3;
+  reserved "c", "floor", "entries";
   message Floor {
-    bytes witness_digest = 1;
-    bytes signed_floor = 2;
-    bytes verifier_spki = 3;
+    reserved 1, 2, 3;
+    reserved "witness_digest", "signed_floor", "verifier_spki";
   }
   message Entry {
-    uint32 bits = 1;
-    uint32 depth = 2;
-    uint64 version = 3;
+    reserved 1, 2, 3;
+    reserved "bits", "depth", "version";
   }
-  uint64 c = 1;
-  Floor floor = 2;
-  repeated Entry entries = 3;
 }
 
 message EdepCoverRegister {
+  reserved 1;
+  reserved "increases";
   message Increase {
-    uint64 version = 1;
-    EdepCoverStamp stamp = 2;
+    reserved 1, 2;
+    reserved "version", "stamp";
   }
-  repeated Increase increases = 1;
 }

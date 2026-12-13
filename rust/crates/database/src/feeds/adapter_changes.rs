@@ -573,7 +573,7 @@ async fn read_adapter_change_window(
         seen: complete, through, touches: unique, markers, times, memory: Arc::new(budget), placements: placement.changes(after, through),
         owner_evidence: owners.iter().map(|owner| {
             let first = owner_starts.as_ref().map_or(Some(Version(0)), |starts| starts.get(&owner.shard).copied());
-            owner.head.owner_read_evidence_from(first)
+            owner.head.owner_read_evidence_from(first).at_placement(placement.mark_fold_state().placed_from())
         }).reduce(crate::read_capture::OwnerReadEvidence::join),
         through_event: frontier.map(|position| position.key),
     })

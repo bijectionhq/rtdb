@@ -543,7 +543,10 @@ fn unimplemented() -> http::Response<Body> {
 }
 
 macro_rules! unary {
-    ($service:expr, $request:expr, $handler:ident, $req:ty, $reply:ty) => {{
+    ($service:expr, $request:expr, $handler:ident, $req:ty, $reply:ty) => {
+        unary!($service, $request, $handler, $req, $reply, ProstCodec::default())
+    };
+    ($service:expr, $request:expr, $handler:ident, $req:ty, $reply:ty, $codec:expr) => {{
         struct Method(CellService);
         impl UnaryService<$req> for Method {
             type Response = $reply;
@@ -556,7 +559,7 @@ macro_rules! unary {
         let service = $service;
         let request = $request;
         Box::pin(async move {
-            let mut grpc = Grpc::new(ProstCodec::default())
+            let mut grpc = Grpc::new($codec)
                 .max_decoding_message_size(MAX_MESSAGE_BYTES)
                 .max_encoding_message_size(MAX_MESSAGE_BYTES);
             Ok(grpc.unary(Method(service), request).await)
@@ -638,12 +641,12 @@ impl Service<http::Request<Body>> for CellService {
             cell_paths::CONFIRM_SCOPES => {
                 unary!(service, request, confirm_scopes, proto::ConfirmScopesRequest, proto::ConfirmScopesReply)
             }
-            cell_paths::CREATE => unary!(service, request, create, proto::CreateRequest, proto::CreateReply),
+            cell_paths::CREATE => unary!(service, request, create, proto::CreateRequest, proto::CreateReply, crate::data::decode::CheckedRequestCodec::default()),
             cell_paths::DROP => unary!(service, request, drop_database, proto::DropRequest, proto::DropReply),
-            cell_paths::FORK => unary!(service, request, fork, proto::ForkRequest, proto::ForkReply),
-            cell_paths::DISCARD_FORK => unary!(service, request, discard_fork, proto::ForkRequest, proto::ForkDiscardReply),
+            cell_paths::FORK => unary!(service, request, fork, proto::ForkRequest, proto::ForkReply, crate::data::decode::CheckedRequestCodec::default()),
+            cell_paths::DISCARD_FORK => unary!(service, request, discard_fork, proto::ForkRequest, proto::ForkDiscardReply, crate::data::decode::CheckedRequestCodec::default()),
             cell_paths::ATTACH => unary!(service, request, attach, proto::AttachRequest, proto::AttachReply),
-            cell_paths::RESTORE => unary!(service, request, restore, proto::RestoreRequest, proto::RestoreReply),
+            cell_paths::RESTORE => unary!(service, request, restore, proto::RestoreRequest, proto::RestoreReply, crate::data::decode::CheckedRequestCodec::default()),
             cell_paths::SEAL_TERMINAL => {
                 unary!(service, request, seal_terminal, proto::SealTerminalRequest, proto::SealTerminalReply)
             }

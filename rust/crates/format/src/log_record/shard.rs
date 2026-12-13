@@ -347,8 +347,8 @@ pub enum ShardRecord {
     /// `root`, the top-page digest of `from`'s catalog root, on a merge. Idempotent, keyed by `place`.
     Adopted {
         place: u64, from: ShardId, root: Option<[u8; 32]>, tail: AdoptedTail,
-        /// R123: a merge's final giver register from its installed end, absent for an unenrolled giver.
-        giver_cover: Option<rtdb_value::schema::Framed>,
+        /// A merge's final giver dependency from its installed end, absent for an unenrolled giver.
+        giver_edep: Option<u64>,
     },
     /// Stage 2: home is about to create `shard`'s own database `database`. The first `Prepare` of a database is its first
     /// split's: from it on every write and stage registers the units it lands (SHARD-v2 §5.1 K3), for good, and home's

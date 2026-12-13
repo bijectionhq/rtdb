@@ -383,7 +383,7 @@ impl WriterCore {
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
         manifest: [u8; 32], tail: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed::submit::HistoryWindow>,
         visibility: DecisionVisibility, turn: rtdb_typed::reservation::Turn,
-        edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
+        custody_edep: Option<u64>,
         adoption: rtdb_typed::erase::binding::AdoptionEvidence,
     ) -> Result<Receipt> {
         use rtdb_tx::publication::{publish_intent, receipt_key};
@@ -391,8 +391,8 @@ impl WriterCore {
         let order = self.begin_publication(admission, id).await?;
         self.require_current_turn(&turn)?;
         let key = receipt_key(&id.principal, &id.key);
-        let intent = rtdb_tx::adapter::bind_cover_fingerprint(
-            visibility.bind_submit_fingerprint(publish_intent(manifest, tail, within)), edep_cover.as_ref(),
+        let intent = rtdb_tx::adapter::bind_custody_edep_fingerprint(
+            visibility.bind_submit_fingerprint(publish_intent(manifest, tail, within)), custody_edep,
         );
         let read = TransactState::receipt_read_key(&key, None);
         let (retry, _) = self.write_view().durable_lookup(BTreeSet::from([read]), |state, reads| {
@@ -421,7 +421,7 @@ impl WriterCore {
                 _ => None,
             };
             let op = crate::publication::PublicationOp::Publish {
-                id: id.clone(), manifest, tail: tail.cloned(), within, visibility, expiry, turn, edep_cover, adoption,
+                id: id.clone(), manifest, tail: tail.cloned(), within, visibility, expiry, turn, custody_edep, adoption,
             };
             // A Publish whose terminal part erased by unit committed one scoped erase `Xact`: it is acknowledged only once its ledger
             // entry is written and the masking mark passed it, in version order (SHARD-v2 §5.1 K7, K8).
@@ -437,7 +437,7 @@ impl WriterCore {
         let current = self.state().transactions.head();
         let holds = rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(self.buffers.object_store()), self.options.database);
         let request = directory.prepare_publish(current.meta.staging_root(), id, manifest, tail, within, visibility, current.snapshot()).await?
-            .with_edep_cover(edep_cover)?
+            .with_custody_edep(custody_edep)?
             .with_binding_adoption(adoption)
             .open_adapter_witnesses(self.options.database, self.tokens.as_ref(), &holds).await
             .with_turn(turn);

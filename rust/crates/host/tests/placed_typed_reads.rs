@@ -531,8 +531,8 @@ async fn stamped_placed_publish_and_merged_changes_use_the_selected_owners() {
     use rtdb_writer::publication::PublicationAdmission;
 
     let cover = |version| {
-        use rtdb_history::edep::{EdepCoverStamp, EdepEntry, SurvivorPrefix};
-        EdepCoverStamp::from_client(0, &[EdepEntry { prefix: SurvivorPrefix::ROOT, version }], None).unwrap()
+
+        version
     };
     let (writer, cell, clock, _) = seeded().await;
     let bind = writer.adapter_writer().await.unwrap();
@@ -588,9 +588,9 @@ async fn stamped_placed_publish_and_merged_changes_use_the_selected_owners() {
     let heads = reads.fresh(&BTreeSet::from([ShardId::HOME, ShardId(1)]), Some(*raised)).await.unwrap();
     for owner in heads.heads {
         let index = owner.head.meta.index();
-        assert_eq!(index.edep_cover_at(Version(before)), None);
-        assert_eq!(index.edep_cover_at(*published), Some(&cover(41)));
-        assert_eq!(index.edep_cover_at(*raised), Some(&cover(if owner.shard == ShardId::HOME { 41 } else { 83 })));
+        assert_eq!(index.edep_at(Version(before)), None);
+        assert_eq!(index.edep_at(*published), Some(cover(41)));
+        assert_eq!(index.edep_at(*raised), Some(cover(if owner.shard == ShardId::HOME { 41 } else { 83 })));
     }
 
     let near = place_key_range(&near).unwrap();

@@ -42,21 +42,16 @@ A catalog owned by another database has a reverse reference that names the exact
 An unflushed loss successor checks the lost child's registered birth before opening a new edge or reusing its projected catalog.
 Embedded fork and restore select admitted entries from the in-memory history map.
 
-The R123 owner erasure dependency register records the enrolled cover and its strict increases along the retained version line.
-A stamped transaction carries its stamp in the lazy `EdepCoverStamp` section alongside its batch.
-The owner's `IndexHead::edep_cover_at` reads the last increase at or below a selected version.
-A root checkpoints a nonempty register in the lazy `EdepCoverRegister` section, and a birth repeats the admission of the lazy families its root carries.
-A restore or fork caps the register with its data cut, and a raised floor keeps the value in force at that floor.
-
-The R123 shared owner register folds a coverage floor and at most four survivor-prefix requirements.
-The custody aggregator signs the installation domain, root minimum digest and floor together.
-`CoverFloorVerifier::admit` uses the caller's configured custody key and domain to admit that witness before a positive client floor can prune entries.
-The owner section records the floor, witness digest, signed floor and selected verifier key inside authenticated history so replay can check the original evidence after key rotation.
-`EdepCoverStamp::join` prunes through the admitted floor, absorbs nested prefixes and coarsens the deepest pair in prefix order until at most four requirements remain.
-The result is a commutative and idempotent upper bound of both inputs in the cover-plus-floor preorder.
-`EdepRegister::join_at` retains the first stamped value and subsequent strict increases under that order.
-The structured owner sections have a standalone descriptor for lazy enrollment at the first stamped committing write.
-The paired R123 cutover will enroll these sections and connect them to the transaction, SHARD and public stamp paths.
+Each owner folds an optional custody-sequencer version independently of the RTDB history version.
+A transaction with a qualifying committed write, erase or closure carries `rtdb.fold.CustodyEdep` as a lazy owner section.
+`IndexHead::edep_at` reads the last observation or strict increase at or below the selected version.
+Joining observations takes the maximum of present values, with zero preserved as the first observation.
+A checkpoint writes `rtdb.fold.CustodyEdepHistory` when enrolled and authenticates schema admission before it installs the retained increases.
+A fork or restore caps the selected register at its data cut, and a raised floor keeps the value in force at that floor.
+A stamped head restore binds the scalar and retry digest to one non-rewinding Beacon.
+An ordinary split carries its giver's observation at Place, and ordinary merge carries the selected giver's final installed value at Adopted.
+A family mask advances on its own authenticated line and contributes even to a read at an older data cut.
+D5 retires the R123 coverage floor, survivor prefixes, signature admission and cover history families.
 
 R84 stores tenure fences in the optional `rtdb.fold.FenceFloors` checkpoint section.
 In-place restore and replica restore retain the head's entries, seals and local enrollment bits and clear all confirmations.

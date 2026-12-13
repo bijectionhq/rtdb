@@ -228,7 +228,7 @@ impl DatabaseHandle {
         let admitted = self.admit_replica_read(None).await?;
         let current = basis.require_family_unchanged(&admitted.masks);
         if current.is_err() && let Some(report) = report {
-            report.observe_cover(rtdb_history::edep::EdepCoverStamp::join_all(admitted.masks.admitted_edep_covers())?.as_ref())?;
+            report.observe_cover(admitted.masks.admitted_custody_edeps().max())?;
         }
         current
     }

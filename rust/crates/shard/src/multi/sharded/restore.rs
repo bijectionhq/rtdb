@@ -62,7 +62,7 @@ pub(crate) struct RestoreContext {
     ///
     /// [`DbHead::birth_succession`]: rtdb_fold_persisted::history::DbHead::birth_succession
     pub predecessor: Option<Version>,
-    pub edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
+    pub custody_edep: Option<u64>,
 }
 
 /// What a restore in place of a database of shards did (SHARD-v2 R60 §4, L6, S7): what [`rtdb_writer::Forks::restore_to`] answers at
@@ -330,7 +330,7 @@ impl Sharded {
             return Ok(answer);
         }
         let home_head = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
-        if let Some(answered) = self.rewound_already(&home_head.meta, version, line_head, context.edep_cover.as_ref()).await? {
+        if let Some(answered) = self.rewound_already(&home_head.meta, version, line_head, context.custody_edep).await? {
             return Ok(answered);
         }
         // 3. The cut is the version asked, exact on the line (RC1, RC5, RC6).
@@ -356,10 +356,10 @@ impl Sharded {
         &mut self, context: &RestoreContext, cut: Version, retry_digest: [u8; 32], through: Version,
         summary: rtdb_writer::Restored,
     ) -> Result<Option<RestoredShards>> {
-        use rtdb_fold_persisted::history::edep_cover::EdepHeadRestore;
+        use rtdb_fold_persisted::history::custody_edep::EdepHeadRestore;
 
         let mut answer = RestoredShards::unchanged(summary);
-        if let Some(cover) = &context.edep_cover
+        if let Some(cover) = context.custody_edep
             && let Some(lsn) = self.stamped_head_retry(cut, retry_digest, through, cover).await?
         {
             for writer in self.writers.values_mut() {
@@ -371,12 +371,12 @@ impl Sharded {
         if cut < through {
             return Ok(None);
         }
-        if let Some(cover) = &context.edep_cover {
+        if let Some(cover) = context.custody_edep {
             if cut != through {
                 return Err(Anomaly::from_code(rtdb_writer::errors::RESTORE_CUT, "The restore target lies above the head"));
             }
             let marker = EdepHeadRestore { cut, retry_digest };
-            let bound = self.home.begin_global_after_slot(marker.entry(cover.clone())?).await?.commit().await?;
+            let bound = self.home.begin_global_after_slot(marker.entry(cover)?).await?.commit().await?;
             for writer in self.writers.values_mut() {
                 writer.catch_up().await?;
             }
@@ -387,16 +387,16 @@ impl Sharded {
 
     async fn stamped_head_retry(
         &self, cut: Version, retry_digest: [u8; 32], through: Version,
-        cover: &rtdb_history::edep::EdepCoverStamp,
+        cover: u64,
     ) -> Result<Option<logkeeper_contract::Lsn>> {
-        use rtdb_fold_persisted::history::edep_cover::EdepHeadRestore;
+        use rtdb_fold_persisted::history::custody_edep::EdepHeadRestore;
 
         if cut >= through {
             return Ok(None);
         }
         for frame in crate::own_tail(self.home_log().as_ref(), ShardId::HOME, cut, through).await? {
             let Some((marker, recorded)) = EdepHeadRestore::read(&frame.sections)? else { continue };
-            if marker == (EdepHeadRestore { cut, retry_digest }) && &recorded == cover {
+            if marker == (EdepHeadRestore { cut, retry_digest }) && recorded == cover {
                 return Ok(Some(frame.lsn));
             }
         }
@@ -408,7 +408,7 @@ impl Sharded {
     /// its `RestoreCause` naming the causes and the owners with a write in the undone interval. `None` for any other head.
     async fn rewound_already(
         &self, meta: &rtdb_fold_persisted::history::DbHead, version: Version, line_head: Version,
-        cover: Option<&rtdb_history::edep::EdepCoverStamp>,
+        cover: Option<u64>,
     ) -> Result<Option<RestoredShards>> {
         let Some(last) = meta.restores().last() else { return Ok(None) };
         let marker = Version(last.at);
@@ -421,8 +421,8 @@ impl Sharded {
                 continue;
             }
             let Some(cause) = frame.sections.decode_section::<RestoreCause>()? else { continue };
-            let recorded = frame.sections.decode_section::<rtdb_fold_persisted::history::edep_cover::EdepCoverSection>()?;
-            if recorded.as_ref().map(|section| &section.0) != cover {
+            let recorded = frame.sections.decode_section::<rtdb_fold_persisted::history::custody_edep::CustodyEdep>()?;
+            if recorded.map(|section| section.0) != cover {
                 return Ok(None);
             }
             self.home.await_restore_applied(marker, DETECTION_INTERVAL).await?;
@@ -587,9 +587,9 @@ impl Sharded {
             Framed::encode(&CensusSnapshot { entries: census })?.into_untyped(),
             Framed::encode(&cause)?.into_untyped(),
         ];
-        if let Some(cover) = &context.edep_cover {
-            use rtdb_fold_persisted::history::edep_cover::EdepCoverSection;
-            sections.push(Framed::encode(&EdepCoverSection(cover.clone()))?.into_untyped());
+        if let Some(cover) = context.custody_edep {
+            use rtdb_fold_persisted::history::custody_edep::CustodyEdep;
+            sections.push(Framed::encode(&CustodyEdep(cover))?.into_untyped());
         }
         let sections = rtdb_history::Entry::new(sections)?;
         let mut writers: Vec<_> = std::mem::take(&mut self.writers).into_values().collect();

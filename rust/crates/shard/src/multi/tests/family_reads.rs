@@ -42,42 +42,39 @@ fn reads_of(database: &Database, home: &ShardWriter, two: &ShardWriter, family: 
 }
 
 #[tokio::test]
-async fn pinned_owner_cover_uses_each_selected_cut_and_the_unrewound_mask() {
-    use rtdb_history::edep::{EdepCoverStamp, EdepEntry, SurvivorPrefix};
-    use rtdb_fold_persisted::history::edep_cover::EdepCoverSection;
+async fn pinned_owner_edep_uses_each_selected_cut_and_the_unrewound_mask() {
+
+    use rtdb_fold_persisted::history::custody_edep::CustodyEdep;
 
     let (database, mut home, mut two) = defined().await;
     let keys = two.head().snapshot().lineage_keys().clone();
     let (near, far) = (name_in(&keys, 0xC0), name_in(&keys, 0x80));
-    let stamp = |bits, depth, version| EdepCoverStamp::from_client(
-        0, &[EdepEntry { prefix: SurvivorPrefix::new(bits, depth).unwrap(), version }], None,
-    ).unwrap();
-    let install = |owner: &mut ShardWriter, cover: &EdepCoverStamp| {
+    let install = |owner: &mut ShardWriter, cover: u64| {
         let head = owner.head().clone();
-        let meta = head.meta.with_edep_cover_stamp(&EdepCoverSection(cover.clone())).unwrap();
+        let meta = head.meta.with_custody_edep(&CustodyEdep(cover.clone())).unwrap();
         owner.rebase(head.with_meta(Arc::new(meta))).unwrap();
     };
     let local = anchored(&home, typed(&home, 10, Vec::new(), vec![put_with(&near, b"home", &[], None)]));
     assert!(applied(&judged(&mut home, local).await));
-    let home_cover = stamp(0, 2, 3);
-    install(&mut home, &home_cover);
+    let home_cover = 3;
+    install(&mut home, home_cover);
     let far_write = anchored(&two, typed(&two, 11, Vec::new(), vec![put_with(&far, b"other", &[], None)]));
     assert!(applied(&judged(&mut two, far_write).await));
-    let remote_cover = stamp(0x4000_0000, 2, 9);
-    install(&mut two, &remote_cover);
+    let remote_cover = 9;
+    install(&mut two, remote_cover);
     let cut = two.applied_through();
     let later = anchored(&two, typed(&two, 12, Vec::new(), vec![put_with(&far, b"later", &[], None)]));
     assert!(applied(&judged(&mut two, later).await));
-    install(&mut two, &stamp(0, 0, 20));
-    let mask_cover = stamp(0x8000_0000, 1, 21);
+    install(&mut two, 20);
+    let mask_cover = 6;
     let mut family = rtdb_fold_core::erasure::LineageErasures::default();
-    family.record_edep_cover([7; 16], cut.0 + 1, mask_cover.clone());
+    family.record_custody_edep([7; 16], cut.0 + 1, mask_cover.clone());
     let reads = reads_of(&database, &home, &two, crate::FamilyClosure::committed(Arc::new(family)));
     let selected = BTreeSet::from([ShardId::HOME, ShardId(2)]);
     let both = reads.pin_cut(&selected, cut).await.unwrap();
-    assert_eq!(both.erasure_dependency().unwrap(), Some(home_cover.join(&remote_cover).unwrap().join(&mask_cover).unwrap()));
+    assert_eq!(both.erasure_dependency().unwrap(), Some(home_cover.max(remote_cover).max(mask_cover)));
     let home_only = reads.pin_cut(&BTreeSet::from([ShardId::HOME]), cut).await.unwrap();
-    assert_eq!(home_only.erasure_dependency().unwrap(), Some(home_cover.join(&mask_cover).unwrap()));
+    assert_eq!(home_only.erasure_dependency().unwrap(), Some(home_cover.max(mask_cover)));
 }
 
 /// R52: rows carrying a unit, written on home and on shard 2 before the family root erased the unit, read as absent at both

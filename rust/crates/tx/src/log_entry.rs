@@ -381,14 +381,14 @@ pub fn payload_body(plain: &[u8], header: &FrameHeader, at: Lsn) -> Result<(Writ
 }
 
 fn genesis_qualifier(family: &str) -> bool {
-    use rtdb_fold_persisted::history::edep_cover::{EdepCoverSection, EdepHeadRestore};
+    use rtdb_fold_persisted::history::custody_edep::{CustodyEdep, EdepHeadRestore};
     use rtdb_history::admission::SchemaAdmitted;
 
-    matches!(family, SchemaAdmitted::NAME | EdepCoverSection::NAME | EdepHeadRestore::NAME)
+    matches!(family, SchemaAdmitted::NAME | CustodyEdep::NAME | EdepHeadRestore::NAME)
 }
 
 fn genesis_qualifiers(entry: &HistoryEntry, forked: bool) -> Result<HistoryEntry> {
-    use rtdb_fold_persisted::history::edep_cover::{EdepCoverSection, EdepHeadRestore};
+    use rtdb_fold_persisted::history::custody_edep::{CustodyEdep, EdepHeadRestore};
     use rtdb_history::admission::SchemaAdmitted;
 
     if entry.sections().iter().any(|section| !genesis_qualifier(section.family())) {
@@ -397,7 +397,7 @@ fn genesis_qualifiers(entry: &HistoryEntry, forked: bool) -> Result<HistoryEntry
     if entry.decode_section::<SchemaAdmitted>()?.is_some_and(|admitted| !forked || admitted.is_empty()) {
         return Err(invalid_genesis());
     }
-    if EdepHeadRestore::read(entry)?.is_some() != entry.section(EdepCoverSection::NAME).is_some() {
+    if EdepHeadRestore::read(entry)?.is_some() != entry.section(CustodyEdep::NAME).is_some() {
         return Err(invalid_genesis());
     }
     Ok(entry.clone())
@@ -992,7 +992,7 @@ pub fn gates_shard_grants(entry: &Entry<Record>) -> Result<bool> {
     if sections_masking(&entry.sections)? {
         return Ok(true);
     }
-    if entry.sections.section(<rtdb_fold_persisted::history::edep_cover::EdepHeadRestore as Schema>::NAME).is_some() {
+    if entry.sections.section(<rtdb_fold_persisted::history::custody_edep::EdepHeadRestore as Schema>::NAME).is_some() {
         return Ok(true);
     }
     // SHARD-v2 §5, A13, A21: a history floor raise is visible-class. R1's contract is that once a raise is answered no
@@ -1249,7 +1249,7 @@ mod tests {
         let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
         let empty = AdmittedSchemas::default();
         let admitted = empty.apply(empty.lazy_admissions(&inventory)?.unwrap(), &inventory)?;
-        let admission = admitted.repeat_for_birth(&["rtdb.fold.EdepCoverStamp", "rtdb.fold.EdepCoverRegister"])?;
+        let admission = admitted.repeat_for_birth(&["rtdb.fold.CustodyEdep", "rtdb.fold.CustodyEdepHistory"])?;
         let mut sections = base.sections().to_vec();
         sections.push(Framed::encode(&admission)?.into_untyped());
         let header = FrameHeader::Genesis { segment: logkeeper_contract::SegmentId(0), birth: Birth::Forked(birth), coordinates: FrameCoordinates::default(), digest: [0; 32] };
@@ -1272,7 +1272,7 @@ mod tests {
 
     #[test]
     fn stamped_head_genesis_keeps_its_birth_and_one_cover() -> Result<()> {
-        use rtdb_fold_persisted::history::edep_cover::{EdepCoverStamp, EdepHeadRestore};
+        use rtdb_fold_persisted::history::custody_edep::{EdepHeadRestore};
 
         let database = uuid::Uuid::from_u128(17);
         let epoch = WriterEpoch(2);
@@ -1281,7 +1281,7 @@ mod tests {
             birth: Birth::Created { database: database.into(), writer_epoch: epoch }, digest: [0; 32],
         };
         let order = EdepHeadRestore { cut: Version(0), retry_digest: [7; 32] };
-        let cover = EdepCoverStamp::default();
+        let cover = 0;
         let body = decode_body(&order.entry(cover.clone())?.encode()?, &header, Lsn(1))?;
         assert!(agrees_with_header(database, 1, epoch, &body, &header, || [0; 32], |_| unreachable!())?);
         let OpenedBody::Created(sections) = body else { panic!("expected the signed birth") };
@@ -1492,7 +1492,7 @@ mod tests {
     #[test]
     fn an_adopted_tail_is_classified_unmasking_committing_beyond_erasure_and_gating_no_grant() {
         use rtdb_format::log_record::shard::{AdoptedTail, ShardId};
-        let adopted = entry_of(Record::Shard(ShardRecord::Adopted { place: 4, from: ShardId(1), root: None, giver_cover: None, tail: AdoptedTail::Reference { first: 2, last: 3 } }));
+        let adopted = entry_of(Record::Shard(ShardRecord::Adopted { place: 4, from: ShardId(1), root: None, giver_edep: None, tail: AdoptedTail::Reference { first: 2, last: 3 } }));
         assert!(!masking(&adopted.record).unwrap());
         assert!(commits_beyond_erasure(&adopted).unwrap());
         assert!(!gates_shard_grants(&adopted).unwrap());

@@ -156,7 +156,7 @@ pub struct SubjectPage {
     pub ceiling: u64,
     pub hits: Vec<SubjectHit>,
     pub next: Option<Keyset>,
-    pub edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
+    pub custody_edep: Option<u64>,
 }
 
 #[derive(Default)]
@@ -187,12 +187,12 @@ impl SubjectRows {
         page
     }
 
-    pub fn into_page(self, ceiling: u64, edep_cover: Option<rtdb_history::edep::EdepCoverStamp>) -> SubjectPage {
+    pub fn into_page(self, ceiling: u64, custody_edep: Option<u64>) -> SubjectPage {
         SubjectPage {
             ceiling,
             hits: self.rows.into_iter().map(|(_, hit)| hit).collect(),
             next: self.next,
-            edep_cover,
+            custody_edep,
         }
     }
 }

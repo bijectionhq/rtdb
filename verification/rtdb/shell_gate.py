@@ -787,8 +787,8 @@ class ShellTests(unittest.TestCase):
     def test_r103_placed_owner_edep_mutants(self):
         for shell, law, original, mutant in (
             ('edep-carried-on-place', 'R103 the receiver joins the giver register as of the handoff version',
-             'let Some(carried) = giver.edep_cover_at(place) else { return Ok(self.clone()); };',
-             'let Some(carried) = giver.edep_cover_at(Version(u64::MAX)) else { return Ok(self.clone()); };'),
+             'let Some(carried) = giver.edep_at(place) else { return Ok(self.clone()); };',
+             'let Some(carried) = giver.edep_at(Version(u64::MAX)) else { return Ok(self.clone()); };'),
             ('edep-carried-on-place', 'R103 a carried dependency requires the pre-Adopted carry publication',
              'Ok(cover || carried || clearance || staged)',
              'Ok(carried || clearance || staged)'),
@@ -7756,7 +7756,7 @@ class ShellTests(unittest.TestCase):
             (cut, "if snap_ties(heads, &context.buffers, version).await? != version {", "if false {"),
             (cut, "self.commit_restore(context, version, time,", "self.commit_restore(context, line_head, time,"),
             (repeat, "if last.position != version.0 || marker != line_head {", "if last.position != version.0 {"),
-            (cell, "self.rewind_served_shards(db, target_position, retry_digest, edep_cover.clone())", "self.rewind_served_shards(db, lsn)"),
+            (cell, "self.rewind_served_shards(db, target_position, retry_digest, custody_edep)", "self.rewind_served_shards(db, lsn)"),
             (receipt, "marker_home_lsn: restored.marker.map(|marker| rtdb_value::coord::Lsn(marker.0)),", "marker_home_lsn: None,"),
             (receipt, "            successor: scope,\n", "            successor: crate::records::ServingScope { r#ref: crate::records::ScopeRef { database_id: db, writer_epoch: writer_epoch + 1 }, ..scope },\n"),
         ):
@@ -12016,8 +12016,8 @@ class ShellTests(unittest.TestCase):
             ("hosted submit decodes the caller ticket and opaque standing once",
              "Ticket::new(database, ticket.sequence, lapse)", ("Ticket::new(database, ticket.sequence + 1, lapse)",)),
             ("the database adapter passes the turn to the writer",
-             "self.writes.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, turn, work, speculation, fences, edep_cover, descendant_reader).await?",
-             ("self.writes.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, Default::default(), work, speculation, fences, edep_cover, descendant_reader).await?",
+             "self.writes.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, turn, work, speculation, fences, custody_edep, descendant_reader).await?",
+             ("self.writes.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, Default::default(), work, speculation, fences, custody_edep, descendant_reader).await?",
               "self.writes.adapter_submit(epoch, principal, submit, seal, grant, visibility).await?")),
             ("every owner's decision that carries a turn is ordered by home's one reservation sequence (SHARD-v2 R40)",
              "Ok(TurnOrder { turn: check.turn, defer: check.defer(changes, delta) })",
@@ -13437,8 +13437,8 @@ class ShellTests(unittest.TestCase):
              'Effect::Place { .. } => owns(Place::Home),'),
             (law10, 'Ok(Self { metadata, effects, receipt_elsewhere, appended, ..self.clone() })',
              'Ok(Self { effects, receipt_elsewhere, appended, metadata: Metadata::default(), ..self.clone() })'),
-             (law10, 'metadata.scope_edep_cover(&self.metadata, &effects);',
-             'metadata.edep_cover = None;'),
+             (law10, 'metadata.scope_custody_edep(&self.metadata, &effects);',
+             'metadata.custody_edep = None;'),
             (law10, 'MetadataSections::routed(text_erase, text_writes, row_addresses)',
              'self.appended.clone().unwrap_or_default()'),
             ("a retained typed text transition counts into the partial of the shard that applies it and follows the transaction placement",
@@ -15073,11 +15073,11 @@ class ShellTests(unittest.TestCase):
             ("a tail holding a transaction at or below the head is refused before anything is applied",
              "frame.version <= applied && holds_transaction(&frame.sections)", "false"),
             ("Adopted is appended once per Place",
-             "        if self.adopted(place) {\n            return Ok(None);\n        }\n        let giver_cover = merge.map(MergeRoot::final_cover).transpose()?.flatten();",
-             "        let giver_cover = merge.map(MergeRoot::final_cover).transpose()?.flatten();"),
+             "        if self.adopted(place) {\n            return Ok(None);\n        }\n        let giver_edep = merge.map(MergeRoot::final_cover).transpose()?.flatten();",
+             "        let giver_edep = merge.map(MergeRoot::final_cover).transpose()?.flatten();"),
             ("Adopted is appended once per Place",
-             "        if self.adopted(place) {\n            return Ok(None);\n        }\n        let giver_cover = merge.map(MergeRoot::final_cover).transpose()?.flatten();",
-             "        let giver_cover = merge.map(MergeRoot::final_cover).transpose()?.flatten();"),
+             "        if self.adopted(place) {\n            return Ok(None);\n        }\n        let giver_edep = merge.map(MergeRoot::final_cover).transpose()?.flatten();",
+             "        let giver_edep = merge.map(MergeRoot::final_cover).transpose()?.flatten();"),
             ("a shard ends only once it owns no place", " || !giver.places().is_empty()", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
@@ -16533,7 +16533,7 @@ class ShellTests(unittest.TestCase):
     def test_publication_replay_binds_the_manifest_and_fence_premises(self):
         condition = (
             "|| ((manifest.is_some() || adapter.visibility.reader_scope_token().is_some() || !adapter.fences.is_empty()\n"
-            "            || submit.names_external_escrow().is_some() || submit.binding_points().next().is_some() || adapter.edep_cover.is_some()\n"
+            "            || submit.names_external_escrow().is_some() || submit.binding_points().next().is_some() || adapter.custody_edep.is_some()\n"
             "            || submit.all_ops().any(|op| matches!(op, adapter::Mutation::AddOwnerCounter(_) | adapter::Mutation::SettleOwnerCounter(_))))\n"
             "            && crate::adapter::ordered_fingerprint(adapter, submit)\n"
             "                .map(|digest| adapter.visibility.bind_submit_fingerprint(digest)).ok().as_ref() != Some(&tx.fingerprint))"
@@ -16544,7 +16544,7 @@ class ShellTests(unittest.TestCase):
                 "",
                 condition.replace("manifest.is_some() || ", ""),
                 condition.replace(" || submit.binding_points().next().is_some()", ""),
-                condition.replace(" || adapter.edep_cover.is_some()", ""),
+                condition.replace(" || adapter.custody_edep.is_some()", ""),
                 condition.replace(" | adapter::Mutation::SettleOwnerCounter(_)", ""),
             ),
         )
@@ -16552,7 +16552,7 @@ class ShellTests(unittest.TestCase):
             ("submission_fingerprint(submit, submission.publication_manifest, submission.publication_intent)",
              "submission_fingerprint(submit, None, submission.publication_intent)"),
             ("let base = bind_fence_fingerprint(base, &submission.fences);", ""),
-            ("bind_cover_fingerprint(base, submission.edep_cover.as_ref())", "base"),
+            ("bind_custody_edep_fingerprint(base, submission.custody_edep)", "base"),
         ):
             self.check_rejected_replacements(
                 "staged-publication", "ordered fingerprints bind the manifest, fences and erasure dependency", original, (mutant,),
@@ -16704,11 +16704,11 @@ class ShellTests(unittest.TestCase):
             ("hosted Publish bounds and admits the terminal part before queueing it with the manifest",
              "id, manifest, terminal.as_ref(), within", "id, manifest, None, within"),
             ("hosted Publish forwards the admitted terminal part unchanged to the writer",
-             "self.writes.publish_publication_with_edep(admission, id, manifest, terminal.cloned(), within, visibility, seal, turn, edep_cover, descendant_reader)",
-             "self.writes.publish_publication_with_edep(admission, id, manifest, None, within, visibility, seal, turn, edep_cover, descendant_reader)"),
+             "self.writes.publish_publication_with_edep(admission, id, manifest, terminal.cloned(), within, visibility, seal, turn, custody_edep, descendant_reader)",
+             "self.writes.publish_publication_with_edep(admission, id, manifest, None, within, visibility, seal, turn, custody_edep, descendant_reader)"),
             ("hosted Publish forwards the admitted terminal part unchanged through the serving attachment",
-             "self.handle.publish_publication(admission, id, manifest, terminal, within, visibility, seal, turn, edep_cover, descendant_reader)",
-             "self.handle.publish_publication(admission, id, manifest, None, within, visibility, seal, turn, edep_cover, descendant_reader)"),
+             "self.handle.publish_publication(admission, id, manifest, terminal, within, visibility, seal, turn, custody_edep, descendant_reader)",
+             "self.handle.publish_publication(admission, id, manifest, None, within, visibility, seal, turn, custody_edep, descendant_reader)"),
             ("the retained Publish intent distinguishes an absent terminal part and commits the exact body",
              "digest.update([u8::from(tail.is_some())]);", "digest.update([0]);"),
             ("the retained Publish intent distinguishes an absent terminal part and commits the exact body",
@@ -17494,7 +17494,7 @@ class ShellTests(unittest.TestCase):
             ("snap", "self.port.adopt_slots(&moved, slots.clone(), lanes.clone()).await?;", "self.port.adopt_slots(&moved, Default::default(), lanes.clone()).await?;"),
             ("note_writer", "        self.adopted.insert(place);\n        self.progress.note_adopted(place);\n", "        self.adopted.insert(place);\n"),
             ("note_writer", "        self.adopted.insert(place);\n        self.progress.note_adopted(place);\n", "        self.progress.note_adopted(place);\n"),
-            ("note_replay", "                self.fold_merge_cover(frame.version, giver_cover.as_ref())?;\n                self.note_adopted(Version(*place));\n                if *from != self.shard", "                self.fold_merge_cover(frame.version, giver_cover.as_ref())?;\n                self.adopted.insert(Version(*place));\n                if *from != self.shard"),
+            ("note_replay", "                self.fold_merge_cover(frame.version, giver_edep.as_ref())?;\n                self.note_adopted(Version(*place));\n                if *from != self.shard", "                self.fold_merge_cover(frame.version, giver_edep.as_ref())?;\n                self.adopted.insert(Version(*place));\n                if *from != self.shard"),
             ("remote", "progress.note_rooted(read.adoption.rooted);", ""),
             ("remote", "progress.note_adopted(*place);", ""),
             ("seated", "&& writer.note_listed_root(root, since)", "&& root.frontier > since"),
@@ -21809,12 +21809,12 @@ class ShellTests(unittest.TestCase):
             ("Ok(Verdict::Embedded)",))
         self.check_rejected_replacements(
             "cut-verifier", "the embedded database's read names its absent frame, judged by the one verifier (R79 §3.3, N = 1)",
-            "Ok(MemoryRead { cut, result, witnesses, recorded_answers, fuse_records, edep_cover: report.evidence().cover, evidence: CutEvidence::Embedded })",
-            ("Ok(MemoryRead { cut, result, witnesses, recorded_answers, fuse_records, edep_cover: report.evidence().cover, evidence: CutEvidence::SingleLog(Box::new(todo!())) })",))
+            "Ok(MemoryRead { cut, result, witnesses, recorded_answers, fuse_records, custody_edep: report.evidence().cover, evidence: CutEvidence::Embedded })",
+            ("Ok(MemoryRead { cut, result, witnesses, recorded_answers, fuse_records, custody_edep: report.evidence().cover, evidence: CutEvidence::SingleLog(Box::new(todo!())) })",))
         self.check_rejected_replacements(
             "cut-verifier", "the embedded database's read names its absent frame, judged by the one verifier (R79 §3.3, N = 1)",
-            "edep_cover: report.evidence().cover, evidence: CutEvidence::Embedded,",
-            ("edep_cover: report.evidence().cover, evidence: CutEvidence::SingleLog(Box::new(todo!())),",))
+            "custody_edep: report.evidence().cover, evidence: CutEvidence::Embedded,",
+            ("custody_edep: report.evidence().cover, evidence: CutEvidence::SingleLog(Box::new(todo!())),",))
 
     def test_placed_and_control_headers_follow_home_s_log_and_the_record(self):
         """R79 §3.1 and §R6.2: PLACED starts at first Place on Home and covers every other stream."""
@@ -24472,8 +24472,8 @@ class ShellTests(unittest.TestCase):
              "self.visibility.get(table).map(String::as_str).or_else(|| self.view.view.label_column(table))",
              "self.visibility.get(table).map(String::as_str)"),
             ("a typed submit places the admitted principal scope on the writer decision",
-             "self.principal.decision_visibility(self.database.name(), order.reader_scope_token), turn, work, Some(progress), fences, order.edep_cover.clone(), self.descendant_reader.clone(), &self.cancellation",
-             "ReaderScope::Unrestricted.for_decision(), turn, work, Some(progress), fences, order.edep_cover.clone(), self.descendant_reader.clone(), &self.cancellation"),
+             "self.principal.decision_visibility(self.database.name(), order.reader_scope_token), turn, work, Some(progress), fences, order.custody_edep, self.descendant_reader.clone(), &self.cancellation",
+             "ReaderScope::Unrestricted.for_decision(), turn, work, Some(progress), fences, order.custody_edep, self.descendant_reader.clone(), &self.cancellation"),
         ):
             self.check_rejected_replacements("decisions-refuse", law, original, (replacement,))
 
@@ -27193,22 +27193,22 @@ class ShellTests(unittest.TestCase):
              "reservation_turn(request.reservation_ticket.as_ref(), &request.standing)",
              ("reservation_turn(request.reservation_ticket.as_ref(), &[])", "reservation_turn(None, &request.standing)")),
             ("a hosted Publish orders under exactly its decoded ticket and opaque standing (SHARD-v2 R40)",
-             "visibility, seal, turn, request.edep_cover.clone(), self.descendant_reader.clone(), &self.cancellation,", ("visibility, seal, Default::default(), request.edep_cover.clone(), self.descendant_reader.clone(), &self.cancellation,",)),
+             "visibility, seal, turn, request.custody_edep, self.descendant_reader.clone(), &self.cancellation,", ("visibility, seal, Default::default(), request.custody_edep, self.descendant_reader.clone(), &self.cancellation,",)),
             ("the database adapter passes a Publish's turn to the writer (SHARD-v2 R40)",
-             "publish_publication_with_edep(admission, id, manifest, terminal.cloned(), within, visibility, seal, turn, edep_cover, descendant_reader)",
-             ("publish_publication_with_edep(admission, id, manifest, terminal.cloned(), within, visibility, seal, Default::default(), edep_cover, descendant_reader)",)),
+             "publish_publication_with_edep(admission, id, manifest, terminal.cloned(), within, visibility, seal, turn, custody_edep, descendant_reader)",
+             ("publish_publication_with_edep(admission, id, manifest, terminal.cloned(), within, visibility, seal, Default::default(), custody_edep, descendant_reader)",)),
             ("the writer queues a Publish with its turn and orders it again after a deferral (SHARD-v2 R40)",
-             "turn: turn.clone(), edep_cover, adoption: probes.evidence(), reply,", ("turn: Default::default(), edep_cover, adoption: probes.evidence(), reply,",)),
+             "turn: turn.clone(), custody_edep, adoption: probes.evidence(), reply,", ("turn: Default::default(), custody_edep, adoption: probes.evidence(), reply,",)),
             ("the writer queues a Publish with its turn and orders it again after a deferral (SHARD-v2 R40)",
              "Err(error) if error.code == rtdb_tx::errors::RESERVATION_DEFERRED => {\n                    let Some(until) = error.context.get(\"until-micros\").and_then(|until| until.as_i64()) else {\n                        return Err(error);\n                    };\n                    let micros = until.saturating_sub(self.wall.now().as_micros()).max(1_000) as u64;\n                    tokio::select! {\n                        result = applied.local_changed() => result?,\n                        () = self.monotonic.sleep(std::time::Duration::from_micros(micros)) => {}\n                    }\n                }\n                Ok((receipt, exact)) => match probes.after_refusal(&receipt).await? {",
              ("Ok((receipt, exact)) => match probes.after_refusal(&receipt).await? {",)),
             ("the writer decides a Publish under the turn it queued (SHARD-v2 R40)",
-             "db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, turn, edep_cover, adoption)",
-             ("db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, Default::default(), edep_cover, adoption)",)),
+             "db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, turn, custody_edep, adoption)",
+             ("db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, Default::default(), custody_edep, adoption)",)),
             ("a single-log Publish is decided under its turn, as a submission is (SHARD-v2 R40)",
              ".await\n            .with_turn(turn);", (".await;",)),
             ("a sharded Publish hands the shard runtime its turn (SHARD-v2 R40)",
-             "visibility, expiry, turn, edep_cover, adoption,", ("visibility, expiry, turn: Default::default(), edep_cover, adoption,",)),
+             "visibility, expiry, turn, custody_edep, adoption,", ("visibility, expiry, turn: Default::default(), custody_edep, adoption,",)),
             ("the assembled publication decision carries its turn to whichever owner or coordinator decides it (SHARD-v2 R40)",
              "let request = request.with_turn(turn);", ("let _ = turn;",)),
         ):
@@ -27644,9 +27644,9 @@ class ShellTests(unittest.TestCase):
         shell = "shard-generation-floor"
         self.check_rejected_replacements(
             shell, "a scoped erase's participant report carries the exact generations its authenticated copy purged (R80)",
-            "purged_generations: share.purged_generations()?, edep_cover: share.edep_cover().cloned(), ..Default::default()",
-            ("edep_cover: share.edep_cover().cloned(), ..Default::default()",
-             "purged_generations: Default::default(), edep_cover: share.edep_cover().cloned(), ..Default::default()"),
+            "purged_generations: share.purged_generations()?, custody_edep: share.custody_edep(), ..Default::default()",
+            ("custody_edep: share.custody_edep(), ..Default::default()",
+             "purged_generations: Default::default(), custody_edep: share.custody_edep(), ..Default::default()"),
         )
         self.check_rejected_replacements(
             shell, "every committed scoped erase copy reports its evidence to the ledger (R80)",
@@ -28586,62 +28586,18 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    def test_r123_edep_cover_mutants(self):
-        for shell, law, original, mutant in (
-            ("edep-join-canonical", "R123 join coarsens only above four entries",
-             "while entries.len() > MAX_EDEP_ENTRIES {", "while entries.len() > MAX_EDEP_ENTRIES + 1 {"),
-            ("edep-join-canonical", "R123 coarsening picks the first deepest common ancestor in prefix order",
-             "if ancestor.depth() > deepest.1.depth() {", "if ancestor.depth() >= deepest.1.depth() {"),
-            ("edep-join-canonical", "R123 coarsening keeps the greater version at the deepest common ancestor",
-             "entries[left].version.max(entries.remove(left + 1).version)",
-             "entries[left].version.min(entries.remove(left + 1).version)"),
-            ("edep-join-canonical", "R123 absorption keeps the ancestor with the greater version",
-             "entries[kept - 1].prefix.contains(entry.prefix)", "entry.prefix.contains(entries[kept - 1].prefix)"),
-            ("edep-join-canonical", "R123 absorption keeps the ancestor with the greater version",
-             "entries[kept - 1].version.max(entry.version)", "entries[kept - 1].version.max(entry.version) + 1"),
-            ("edep-upper-bound", "R123 join canonicalizes both input maps",
-             "self.entries.iter().chain(&other.entries).copied()", "self.entries.iter().copied()"),
-            ("edep-upper-bound", "R123 equal-floor evidence uses the digest as a commutative tie break",
-             "(floor.floor().c, floor.recorded().witness_digest)", "floor.floor().c"),
-            ("edep-upper-bound", "R123 cover-plus-floor orders both the floor and every prefix requirement",
-             "cover.version >= entry.version", "cover.version > entry.version"),
-            ("edep-upper-bound", "R123 a strict increase covers the old value without being covered by it",
-             "self.covered_by(upper) && !upper.covered_by(self)", "self.covered_by(upper)"),
-            ("edep-upper-bound", "R123 the register never falls and records only strict increases after enrollment",
-             "held.map_or_else(|| Ok(stamp.clone()), |held| held.join(stamp))?", "stamp.clone()"),
-            ("edep-upper-bound", "R123 a checkpoint contains increasing cuts and strictly greater retained values",
-             "*at >= version || !held.strictly_covered_by(&stamp)", "*at >= version"),
-            ("edep-upper-bound", "R123 the capped join is checked for both upper bounds, commutativity and idempotence",
-             "assert_eq!(&left.join(left)?, left);", ""),
-            ("edep-cover-floor", "R123 zero uses no witness and a positive client floor requires its exact admitted witness",
-             ".filter(|witness| witness.floor().c == c)", ".filter(|_| true)"),
-            ("edep-cover-floor", "R123 pruning uses only the verified floor and precedes coarsening",
-             "entries.filter(|entry| entry.version > c).collect()", "entries.filter(|entry| entry.version > 1).collect()"),
-            ("edep-cover-floor", "R123 replay refuses a positive floor without a recorded witness",
-             "(0, Some(_)) | (_, None) => return Err(floor_unwitnessed()),", "(_, None) => None, (0, Some(_)) => None,"),
-            ("edep-cover-floor", "R123 admission verifies the signature with the configured custody key and checks the installation domain",
-             "if floor.domain != self.domain {", "if false {"),
-            ("edep-cover-floor", "R123 replay checks the signed witness and its digest against the recorded verifier",
-             "witness_digest(&key, &record.signed_floor) != record.witness_digest", "false"),
-            ("edep-cover-floor", "R123 missing admitted coverage has a typed refusal",
-             "Kind::Incorrect(IncorrectKind::EdepFloorUnwitnessed).code()", "Kind::Incorrect(IncorrectKind::Invalid).code()"),
-            ("edep-cover-floor", "R123 Data renders the unwitnessed floor as its own refusal",
-             "=> Reason::EdepFloorUnwitnessed(Empty {}),", '=> invalid("Missing coverage"),'),
-        ):
-            self.check_rejected_replacements(shell, law, original, (mutant,))
-
     def test_r123_xact_share_mutants(self):
         for law, original, mutants in (
             ("R123 the Xact author writes a cover only as an optional framed owner share section",
-             "if let Some(stamp) = record.metadata.edep_cover.take() {",
-             ("if let Some(stamp) = None::<EdepCoverSection> {",)),
+             "if let Some(stamp) = record.metadata.custody_edep.take() {",
+             ("if let Some(stamp) = None::<CustodyEdep> {",)),
             ("R123 the holder and coordinator pair the authenticated cover section before folding",
-             "tx.metadata.edep_cover = entry.decode_section::<EdepCoverSection>()?;",
-             ("tx.metadata.edep_cover = None;",)),
+             "tx.metadata.custody_edep = entry.decode_section::<CustodyEdep>()?;",
+             ("tx.metadata.custody_edep = None;",)),
             ("R123 the owner applies its share stamp when its transaction folds",
-             "head = head.with_edep_cover_stamp(stamp)?;", ("",)),
+             "head = head.with_custody_edep(stamp)?;", ("",)),
             ("R123 each share retains a cover only for its own writes or erase",
-             ".filter(|_| writes_edep(effects)).cloned();", (".cloned();",)),
+             "source.custody_edep.filter(|_| writes_edep(effects));", ("source.custody_edep;",)),
             ("R123 Home puts the committed share sections on the holder terminal",
              "sections: share.sections.clone()", ("sections: Vec::new()",)),
             ("R123 the terminal and coordinator use logical Xact v to fold",
@@ -28650,20 +28606,20 @@ class ShellTests(unittest.TestCase):
             ("R123 Held has no erasure dependency field",
              "pub(super) struct Held {", ("pub(super) struct Held {\n    edep: Vec<u8>,",)),
             ("PO-1 the two cover schemas are admitted only lazily",
-             "inventory.add_lazy::<crate::history::edep_cover::EdepCoverRegister>()",
-             ("inventory.add::<crate::history::edep_cover::EdepRegister>()",)),
+             "inventory.add_lazy::<crate::history::custody_edep::CustodyEdepHistory>()",
+             ("inventory.add::<crate::history::custody_edep::CustodyEdepHistory>()",)),
             ("PO-1 an unstamped checkpoint omits the cover register",
-             "if !self.edep_cover.is_empty() {", ("if true {",)),
+             "if !self.custody_edep.is_empty() {", ("if true {",)),
             ("R123 the register joins the section at the stamped head cut",
-             "self.join_edep_cover_at(self.cut.basis.version(), &stamp.0, inventory)",
-             ("self.join_edep_cover_at(Version(1), &stamp.0, inventory)",)),
+             "self.join_edep_at(self.cut.basis.version(), stamp.0, inventory)",
+             ("self.join_edep_at(Version(1), stamp.0, inventory)",)),
         ):
             self.check_rejected_replacements("edep-xact-share", law, original, mutants)
 
     def test_r123_ordinary_handoff_mutants(self):
         for law, original, mutants in (
             ('RG-merge carries the giver register at its installed end',
-             'self.census.meta.index().edep_cover_at(Version(u64::MAX))', ('self.census.meta.index().edep_cover_at(self.root.frontier)',)),
+             'self.census.meta.index().edep_at(Version(u64::MAX))', ('self.census.meta.index().edep_at(self.root.frontier)',)),
             ('RG-merge replays the taken-over giver through its end',
              'let followed = home_writer.fold_merge_giver_end(home_log, log.as_ref(), giver, &listed).await?;', ('let followed = heads.durable_head(giver).await?.head;',)),
             ('RG-merge replays the suffix above the named root through the end',
@@ -28671,72 +28627,72 @@ class ShellTests(unittest.TestCase):
             ('RG-merge folds every suffix frame over the named root',
              'fold_exact(&mut state, buffers, &frames, &globals, through, shard).await?;', ('fold_exact(&mut state, buffers, &[], &globals, through, shard).await?;',)),
             ('PO-1 unenrolled owner checkpoints omit the register',
-             'if !self.edep_cover.is_empty() {', ('if true {',)),
+             'if !self.custody_edep.is_empty() {', ('if true {',)),
             ('RG-merge replay joins the same saved cover at Adopted after the copied rows',
-             'self.fold_adopted(Version(*place), *from, root.is_some(), tail).await?;\n                    self.transactions.fold_control(|head| head.with_merge_edep_cover(frame_version, giver_cover.as_ref()))?;', ('self.fold_adopted(Version(*place), *from, root.is_some(), tail).await?;',)),
+             'self.fold_adopted(Version(*place), *from, root.is_some(), tail).await?;\n                    self.transactions.fold_control(|head| head.with_merge_custody_edep(frame_version, *giver_edep))?;', ('self.fold_adopted(Version(*place), *from, root.is_some(), tail).await?;',)),
             ("CO-CARRY a split checkpoints the giver's cut at Place before adoption",
-             'let cover = receiver.carry_split_edep_cover(giver_head, handoff.place)?;', ('let cover = false;',)),
+             'let cover = receiver.carry_split_custody_edep(giver_head, handoff.place)?;', ('let cover = false;',)),
         ):
             self.check_rejected_replacements("edep-merge-final-register", law, original, mutants)
 
     def test_r123_pinned_cover_mutants(self):
         for law, original, mutants in (
             ('CO-EDEP takes each selected owner at the read cut',
-             'let owners = self.parts.values().filter_map(|part| part.head().meta.index().edep_cover_at(self.version));', ('let owners = self.parts.values().filter_map(|part| part.head().meta.index().edep_cover_at(Version(u64::MAX)));',)),
+             'let owners = self.parts.values().filter_map(|part| part.head().meta.index().edep_at(self.version));', ('let owners = self.parts.values().filter_map(|part| part.head().meta.index().edep_at(Version(u64::MAX)));',)),
             ('CO-EDEP joins selected owner and admitted mask contributions',
-             'EdepCoverStamp::join_all(owners.chain(masks).chain(self.family.admitted_edep_covers()))', ('EdepCoverStamp::join_all(owners)',)),
+             'owners.chain(masks).chain(self.family.admitted_custody_edeps()).max()', ('owners.max()',)),
             ('CO-EDEP keeps refusing registry-owner evidence before resolving the section',
-             'report.observe_registry_cover(part.shard().0, cover.as_ref())?;\n            let sections = part.index(source, &membership.section, &membership.range).await?;', ('let sections = part.index(source, &membership.section, &membership.range).await?;',)),
+             'report.observe_registry_cover(part.shard().0, cover)?;\n            let sections = part.index(source, &membership.section, &membership.range).await?;', ('let sections = part.index(source, &membership.section, &membership.range).await?;',)),
             ('CO-EDEP inherited masks carry the original commitments',
-             'self.edep_covers.extend(other.edep_covers.clone());', ('',)),
+             'self.record_custody_edep(issuer, version, dependency);', ('',)),
         ):
             self.check_rejected_replacements("edep-pinned-cover", law, original, mutants)
 
     def test_r123_publication_scoped_cover_mutants(self):
         for law, original, mutants in (
             ('R123 Publish binds its cover before routing to owners',
-             ').await?.with_edep_cover(edep_cover)?;', (').await?;',)),
+             ').await?.with_custody_edep(custody_edep)?;', (').await?;',)),
             ('R123 erase evidence takes the stamp from the admitted share before extracting rows',
-             'edep_cover: share.edep_cover().cloned(),', ('edep_cover: None,',)),
+             'custody_edep: share.custody_edep(),', ('custody_edep: None,',)),
             ('R123 a scoped erase joins the stamp of every granted report including empty owners',
-             'edep_cover: EdepCoverStamp::join_all(reports().filter_map(|report| report.edep_cover.as_ref()))?,', ('edep_cover: reports().find_map(|report| report.edep_cover.clone()),', 'edep_cover: EdepCoverStamp::join_all(reports().filter(|report| !report.versions.is_empty()).filter_map(|report| report.edep_cover.as_ref()))?,')),
+             'custody_edep: reports().filter_map(|report| report.custody_edep).max(),', ('custody_edep: reports().find_map(|report| report.custody_edep),', 'custody_edep: reports().filter(|report| !report.versions.is_empty()).filter_map(|report| report.custody_edep).max(),')),
             ('R123 the mask opens and stores the authenticated cover',
-             'erased.record_edep_cover(*issuer.as_bytes(), position, EdepCoverSection::try_decode(cover)?.0);', ('',)),
+             'erased.record_custody_edep(*issuer.as_bytes(), position, dependency);', ('',)),
             ('R123 a framed cover must match the admitted request after owner shaping',
-             'if self.edep_cover() != expected {', ('if false {',)),
+             'if self.custody_edep() != expected {', ('if false {',)),
             ('R123 a holder that closes the unit takes the admitted cover even when its row effects are empty',
-             'self.effects.push(Effect::Closure { units: units.to_vec() });\n        let cover = self.request.as_ref().map(CanonicalRequest::edep_cover).transpose()?.flatten();\n        self.metadata.set_edep_cover(cover.as_ref(), &self.effects);', ('self.effects.push(Effect::Closure { units: units.to_vec() });\n        let cover = self.request.as_ref().map(CanonicalRequest::edep_cover).transpose()?.flatten();',)),
+             'self.effects.push(Effect::Closure { units: units.to_vec() });\n        let cover = self.request.as_ref().map(CanonicalRequest::custody_edep).transpose()?.flatten();\n        self.metadata.set_custody_edep(cover, &self.effects);', ('self.effects.push(Effect::Closure { units: units.to_vec() });\n        let cover = self.request.as_ref().map(CanonicalRequest::custody_edep).transpose()?.flatten();',)),
         ):
             self.check_rejected_replacements("edep-publish-scoped-cover", law, original, mutants)
 
     def test_r123_cutover_preserves_source_observations(self):
         for shell, law, original, mutants in (
             ('edep-cross-owner-max', 'R103 the cut takes the maximum of every admitted selected owner at the read version',
-             'part.head().meta.index().edep_cover_at(self.version)', ('part.head().meta.index().edep_cover_at(part.head().cut().basis.version())',)),
+             'part.head().meta.index().edep_at(self.version)', ('part.head().meta.index().edep_at(part.head().cut().basis.version())',)),
             ('edep-cross-owner-max', 'R103 time-only streams contribute no register to the selected window',
              'let owners = self.parts.values().filter_map(', ('let owners = self.time_only.values().filter_map(',)),
             ('edep-mask-hit', 'R103 a scoped ledger entry carries its trusted stamp before raising the mark',
-             'ready.purged_generations, ready.edep_cover.as_ref(),', ('ready.purged_generations, None,',)),
+             'ready.purged_generations, ready.custody_edep,', ('ready.purged_generations, None,',)),
             ('edep-mask-hit', 'R103 owner archive evidence includes the admission mask as well as the versioned register',
-             'head.owner_read_evidence().edep_at(Version(version))', ('Ok(head.state().meta.index().edep_cover_at(Version(version)).cloned())',)),
+             'head.owner_read_evidence().edep_at(Version(version))', ('Ok(head.state().meta.index().edep_at(Version(version)))',)),
             ('edep-pinned-cover', 'CO-EDEP refusal exposes both the joined cover and each registry contribution',
-             'ReadRefusal { reason, cover, registry_covers }', ('ReadRefusal { reason, cover: None, registry_covers: Default::default() }',)),
+             'ReadRefusal { reason, cover, placed, registry_covers }', ('ReadRefusal { reason, cover: None, registry_covers: Default::default() }',)),
             ('placed-feed-edep', 'R103 an invalidation joins the judging pin and its family mask',
-             'report.observe_cover(pin.erasure_dependency()?.as_ref())?;', ('',)),
+             'report.observe_placed_edep(pin.erasure_dependency()?)?;', ('',)),
             ('placed-feed-edep', 'R103 an invalidation joins the judging pin and its family mask',
              'Ok((judged, report.evidence().cover))', ('Ok((judged, None))',)),
             ('placed-feed-edep', 'R103 the feed emits the stamp supplied by the invalidation judgment',
-             'id, observed: Some(reported_cut.clone()), edep_cover: cover.as_ref().map(rtdb_adapter_api::evidence::edep::encode),', ('id, observed: Some(reported_cut.clone()), edep_cover: None,',)),
+             'id, observed: Some(reported_cut.clone()), edep_evidence,', ('id, observed: Some(reported_cut.clone()), edep_evidence: None,',)),
             ('placed-publication-edep', 'R103 the writer sends the checked stamp with its placed publication',
-             'id: id.clone(), manifest, tail: tail.cloned(), within, visibility, expiry, turn, edep_cover, adoption,', ('id: id.clone(), manifest, tail: tail.cloned(), within, visibility, expiry, turn, edep_cover: None, adoption,',)),
+             'id: id.clone(), manifest, tail: tail.cloned(), within, visibility, expiry, turn, custody_edep, adoption,', ('id: id.clone(), manifest, tail: tail.cloned(), within, visibility, expiry, turn, custody_edep: None, adoption,',)),
             ('placed-publication-edep', 'R103 the placed plane passes the stamp to the request builder',
-             '&ground, &buffers, &guards, &id, manifest, tail, within, visibility, expiry, turn, edep_cover,', ('&ground, &buffers, &guards, &id, manifest, tail, within, visibility, expiry, turn, None,',)),
+             '&ground, &buffers, &guards, &id, manifest, tail, within, visibility, expiry, turn, custody_edep,', ('&ground, &buffers, &guards, &id, manifest, tail, within, visibility, expiry, turn, None,',)),
             ('placed-publication-edep', 'R103 the ordered placed publication carries the stamp before owner shaping',
-             ').await?.with_edep_cover(edep_cover)?;', (').await?;',)),
+             ').await?.with_custody_edep(custody_edep)?;', (').await?;',)),
             ('registry-discovery-edep', 'R103 discovery records the pinned owner and admitted mask before the posting section can refuse',
-             'report.observe_registry_cover(part.shard().0, cover.as_ref())?;', ('',)),
+             'report.observe_registry_cover(part.shard().0, cover)?;', ('',)),
             ('registry-discovery-edep', 'R103 discovery records the pinned owner and admitted mask before the posting section can refuse',
-             'report.observe_registry_cover(part.shard().0, cover.as_ref())?;', ('report.observe_registry_cover(ShardId::HOME.0, cover.as_ref())?;',)),
+             'report.observe_registry_cover(part.shard().0, cover)?;', ('report.observe_registry_cover(ShardId::HOME.0, cover)?;',)),
             ('registry-discovery-edep', 'R103 a registry observation updates the individual dependency and the refusal maximum',
              'evidence.cover = joined;', ('',)),
             ('registry-discovery-edep', 'R103 a registry observation updates the individual dependency and the refusal maximum',
@@ -28744,116 +28700,115 @@ class ShellTests(unittest.TestCase):
             ('registry-discovery-edep', 'R103 refusal metadata carries every observed owner and preserves relayed observations',
              'for owner in &refusal.registry_owners {', ('for owner in std::iter::empty() {',)),
             ('registry-discovery-edep', 'R103 refusal metadata carries every observed owner and preserves relayed observations',
-             'refusal.registry_owners = evidence.registry_covers.into_iter().map(|(owner, stamp)|', ('refusal.registry_owners = std::iter::empty().map(|(owner, stamp)|',)),
+             'refusal.registry_owners = evidence.registry_covers.into_iter().map(|(owner, dependency)|', ('refusal.registry_owners = std::iter::empty().map(|(owner, dependency)|',)),
             ('registry-discovery-edep', 'R103 Changes discovery refusals use the same read evidence encoder',
-             'attach_read_evidence(&mut refusal, evidence);', ('',)),
+             'attach_read_evidence(&mut refusal, evidence, verifier)', ('Ok(())',)),
             ('read-reply-edep', 'R103 the census and typed refusal declare their dependency with presence',
              'repeated RegistryOwnerEvidence registry_owners = 135;', ('',)),
             ('read-reply-edep', 'R103 every typed page and its witnesses carry the observed maximum',
-             'edep_cover: read.edep_cover.as_ref().map(rtdb_adapter_api::evidence::edep::encode),', ('edep_cover: None,',)),
+             'edep_evidence,\n    })', ('edep_evidence: None,\n    })',)),
             ('read-reply-edep', 'R103 every typed page and its witnesses carry the observed maximum',
-             'set_witness_edep(&mut wire, read.edep_cover.as_ref());', ('',)),
+             'set_witness_edep(&mut wire, edep_evidence.as_ref());', ('',)),
             ('read-reply-edep', 'R103 status refusals preserve the serving peer and local maxima',
-             'local.cover = EdepCoverStamp::join_all(local.cover.iter().chain(relayed.as_ref()))?;', ('local.cover = relayed;',)),
+             'local.cover = local.cover.max(Some(dependency));', ('local.cover = Some(dependency);',)),
             ('read-reply-edep', 'R103 census status and page carry the admitted maximum',
-             'edep_cover: edep_cover.as_ref().map(rtdb_adapter_api::evidence::edep::encode),', ('edep_cover: None,',)),
+             'edep::encode(custody_edep, edep::Opening::from_placed(placed), self.cut_verifier())', ('Ok(None)',)),
             ('read-reply-edep', 'R103 a relayed point read requires and carries its peer maximum',
-             'Some(proto::read_reply::Outcome::Refusal(refusal)) => refusal.edep_cover.as_ref(),', ('Some(proto::read_reply::Outcome::Refusal(_)) => None,',)),
+             'observe_wire_edep(&report, refusal.edep_evidence.as_ref(), None, verifier)?;', ('',)),
             ('read-reply-edep', 'R103 placed census observes its pin before reading occupancy',
              'crate::read_capture::observe_pinned_edep(report, &pinned)?;', ('',)),
             ('read-reply-edep', 'R103 a refused point read has already observed its cut and mask',
-             'work.observe_cover(cover.as_ref())?;', ('',)),
+             'work.observe_cover(cover)?;', ('',)),
             ('read-reply-edep', 'R103 the selected owner cut is recorded before checking for erased inputs',
-             'report.observe_cover(head.owner_read_evidence().edep_at(at)?.as_ref())?;', ('',)),
+             'report.observe_placed_edep(head.owner_read_evidence().edep_at(at)?)?;', ('',)),
             ('read-reply-edep', 'R103 embedded point reads and refusals observe the same retained register and mask',
-             'report.observe_cover(state.edep_cover.as_ref())?;', ('',)),
+             'report.observe_cover(state.custody_edep)?;', ('',)),
             ('read-reply-edep', 'R103 embedded point reads and refusals observe the same retained register and mask',
-             'report.observe_cover(family.mask_cover(id)?.as_ref())?;\n            }\n            (family.closed_units(id),', ('}\n            (family.closed_units(id),',)),
+             'report.observe_cover(family.mask_cover(id)?)?;\n            }\n            (family.closed_units(id),', ('}\n            (family.closed_units(id),',)),
             ('read-reply-edep', 'R103 embedded census pages and refusals use the same report',
-             'Ok(ObservedPage { page, edep_cover: report.evidence().cover })', ('Ok(ObservedPage { page, edep_cover: None })',)),
+             'Ok(ObservedPage { page, custody_edep: report.evidence().cover, placed: false })', ('Ok(ObservedPage { page, custody_edep: None })',)),
             ('read-reply-edep', 'R103 owner archives emit the observed maximum even when it is zero',
-             '                        edep_cover,', ('                        edep_cover: None,',)),
+             'edep_evidence: edep::encode(dependency, opening, verifier).map_err(archive_refusal)?,', ('edep_evidence: None,',)),
             ('read-reply-edep', 'R103 an overtaking committed mask is observed before the refusal',
-             'report.observe_cover(rtdb_history::edep::EdepCoverStamp::join_all(admitted.masks.admitted_edep_covers())?.as_ref())?;', ('',)),
+             'report.observe_cover(admitted.masks.admitted_custody_edeps().max())?;', ('',)),
             ('edep-restore-head-stamp', 'R123b a placed restore appends its admitted stamp once after the head',
-             'marker.entry(cover.clone())?', ('rtdb_history::Entry::default()',)),
+             'marker.entry(cover)?', ('rtdb_history::Entry::default()',)),
             ('edep-restore-head-stamp', 'R123b a placed restore appends its admitted stamp once after the head',
-             'if let Some(cover) = &context.edep_cover {\n            if cut != through {', ('let cover = &EdepCoverStamp::default(); {\n            if cut != through {',)),
+             'if let Some(cover) = context.custody_edep {\n            if cut != through {', ('let cover = 0; {\n            if cut != through {',)),
             ('edep-restore-head-stamp', 'R123b a parked restore appends only with an admitted stamp',
-             '&& let Some(cover) = edep_cover.as_ref() {', ('{ let cover = &EdepCoverStamp::default();',)),
+             '&& let Some(cover) = custody_edep {', ('{ let cover = 0;',)),
             ('edep-restore-head-stamp', 'R123b a parked restore appends only with an admitted stamp',
              'time, cover.clone()).await?;', ('time, Default::default()).await?;',)),
             ('edep-restore-head-stamp', 'R123b the Beacon joins the cover at the new version without rewinding',
-             'with_stamped_restore_head(frame_version, &cover, is_unwritten_birth)', ('with_stamped_restore_head(marker.cut, &cover, is_unwritten_birth)',)),
+             'with_stamped_restore_head(frame_version, cover, is_unwritten_birth)', ('with_stamped_restore_head(marker.cut, cover, is_unwritten_birth)',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    def test_r123_wire_cutover_reservations_and_floor_mutants(self):
-        for law, original, mutants in (
-            ('SubmitRequest reserves scalar tag 25',
-             '  reserved 25;\n  reserved "edep_stamp";\n  EdepStamp edep_cover = 26;', (
-                 '  reserved "edep_stamp";\n  EdepStamp edep_cover = 26;',)),
-            ('PublishRequest reserves scalar name edep_stamp',
-             '  reserved 12;\n  reserved "edep_stamp";\n  EdepStamp edep_cover = 13;', (
-                 '  reserved 12;\n  EdepStamp edep_cover = 13;',)),
-            ('Refusal retains its registry owner envelope',
-             'repeated RegistryOwnerEvidence registry_owners = 135;', ('',)),
-            ('OwnerCounterPage transports the structured cover',
-             '  reserved "erasure_dependency";\n  EdepStamp edep_cover = 9;', (
-                 '  optional uint64 erasure_dependency = 9;',)),
-            ('RestoreRequest admits an optional client cover',
-             '  rtdb.data.v1.EdepStamp edep_stamp = 7;', ('  optional uint64 edep_stamp = 7;',)),
-            ('Only a verified signed witness can admit a positive floor',
-             'Some(verifier.admit(envelope)?)', ('None',)),
+    def test_d5_wire_and_scalar_register_mutants(self):
+        for shell, law, original, mutant in (
+            ("edep-wire-cutover", "D5 SubmitRequest retires 26 and carries 27",
+             "optional uint64 custody_edep = 27;", "uint64 custody_edep = 27;"),
+            ("edep-wire-cutover", "D5 RestoreRequest retires 7 and carries 8",
+             "optional uint64 custody_edep = 8;", "optional uint64 custody_edep = 7;"),
+            ("edep-wire-cutover", "D5 admits only matching cut and dependency openings",
+             "if opening == Some(Opening::SingleLog) {", "if false {"),
+            ("edep-wire-cutover", "D5 refuses reuse of floor refusal",
+             'reserved "edep_floor_unwitnessed";', ""),
+            ("edep-upper-bound", "D5 records first presence and only strict increases",
+             "if self.0.last().is_some_and(|(_, held)| *held >= stamp) {", "if self.0.last().is_some_and(|(_, held)| *held == stamp) {"),
+            ("edep-upper-bound", "D5 checkpoint validates both coordinate and dependency order",
+             "*at >= version || *held >= stamp", "*at >= version"),
+            ("edep-upper-bound", "D5 trim retains the predecessor at the floor",
+             "drain(..through - 1);", "drain(..through);"),
         ):
-            self.check_rejected_replacements("edep-wire-cutover", law, original, mutants)
+            self.check_rejected_replacements(shell, law, original, (mutant,))
 
     def test_r123_lifecycle_cover_mutants(self):
         for law, original, mutants in (
             ("R123 a fork or a successor joins the client cover at the new stream's first version",
-             'let first = state.stream.version(first_lsn)?;\n                state.transactions.fold_control(|head| head.with_edep_cover_at(first, fork.edep_cover.as_ref()))?;', ('let first = state.stream.version(first_lsn)?;', 'state.transactions.fold_control(|head| head.with_edep_cover_at(Version(1), fork.edep_cover.as_ref()))?;')),
+             'let first = state.stream.version(first_lsn)?;\n                state.transactions.fold_control(|head| head.with_edep_at(first, fork.custody_edep))?;', ('let first = state.stream.version(first_lsn)?;', 'state.transactions.fold_control(|head| head.with_edep_at(Version(1), fork.custody_edep))?;')),
             ('R123 a created database joins the optional cover at genesis',
-             'head.meta = Arc::new(meta.with_edep_cover_at(Version(1), edep_cover.as_ref())?);', ('head.meta = Arc::new(meta);',)),
+             'head.meta = Arc::new(meta.with_edep_at(Version(1), custody_edep)?);', ('head.meta = Arc::new(meta);',)),
             ('R123 a composed birth selects every source at the certified cut',
-             'let stamps = owners.into_iter().filter_map(|owner| owner.edep_cover_at(cut));', ('let stamps = owners.into_iter().filter_map(|owner| owner.edep_cover_at(Version(u64::MAX)));',)),
+             'let stamps = owners.into_iter().filter_map(|owner| owner.edep_at(cut));', ('let stamps = owners.into_iter().filter_map(|owner| owner.edep_at(Version(u64::MAX)));',)),
             ('R123 a placed restore rewinds before it joins the client stamp',
-             'let restored = durable.head().restored_shard(restore.clone())?;\n        let restored = restored.with_restored_edep_cover(version, sections)?;', ('let restored = durable.head().restored_shard(restore.clone())?;',)),
+             'let restored = durable.head().restored_shard(restore.clone())?;\n        let restored = restored.with_restored_custody_edep(version, sections)?;', ('let restored = durable.head().restored_shard(restore.clone())?;',)),
             ('PO-1 the client-cover birth envelope is omitted when unenrolled',
-             'let Some(cover) = cover else { return Ok(bytes) };', ('let cover = cover.unwrap_or_default();',)),
+             'let Some(dependency) = dependency else { return Ok(bytes) };', ('let dependency = dependency.unwrap_or_default();',)),
         ):
             self.check_rejected_replacements("edep-birth-stamp", law, original, mutants)
 
     def test_owner_edep_binds_strict_increases_reads_and_restore(self):
         for law, original, mutant in (
             ("R103 only a strictly greater stamp raises the owner register",
-             "!held.strictly_covered_by(&joined)", "held != &joined"),
+             "if self.0.last().is_some_and(|(_, held)| *held >= stamp) {", "if self.0.last().is_some_and(|(_, held)| *held == stamp) {"),
             ("R103 a read uses the retained prefix at its cut",
              "self.0[..through].last()", "self.0.last()"),
             ("R103 restore rewinds the owner register to the data cap",
-             "index.edep_cover.rewind(rtdb_value::coord::Version(position));", ""),
+             "index.custody_edep.rewind(rtdb_value::coord::Version(position));", ""),
         ):
             self.check_rejected_replacements("owner-edep", law, original, (mutant,))
 
     def test_owner_edep_binds_transaction_and_mask(self):
         for law, original, mutant in (
             ("R103 replay requires the section to equal the ordered stamp",
-             "if self.edep_cover() != expected {", "if false {"),
+             "if self.custody_edep() != expected {", "if false {"),
             ("R103 only an admitted ledger entry contributes its stamp",
-             "erased.record_edep_cover(*issuer.as_bytes(), position, EdepCoverSection::try_decode(cover)?.0);", ""),
+             "erased.record_custody_edep(*issuer.as_bytes(), position, dependency);", ""),
         ):
             self.check_rejected_replacements("owner-edep", law, original, (mutant,))
 
     def test_owner_edep_replies_include_admission_masks_at_the_delivered_cut(self):
         for law, original, mutants in (
             ("R103 a read joins the owner value at its cut with the admitted mask",
-             ".filter_map(move |(_, owner)| owner.edep_cover_at(cut)).chain(self.mask_covers())",
-             (".filter_map(move |(_, owner)| owner.edep_cover_at(cut))",)),
+             ".filter_map(move |(_, owner)| owner.edep_at(cut)).chain(self.mask_covers())",
+             (".filter_map(move |(_, owner)| owner.edep_at(cut))",)),
             ("R103 a placed read joins the selected registers with their admitted masks",
-             "EdepCoverStamp::join_all(owners.chain(masks).chain(self.family.admitted_edep_covers()))",
-             ("EdepCoverStamp::join_all(owners)", "EdepCoverStamp::join_all(owners.chain(masks))")),
+             "owners.chain(masks).chain(self.family.admitted_custody_edeps()).max()",
+             ("owners.max()", "owners.chain(masks).max()")),
             ("R103 the changes page uses the delivered through cut and every admitted mask",
-             "owners.iter().flat_map(|owner| owner.covers_at(Version(last))).chain(mask_covers.iter())",
-             ("owners.iter().flat_map(|owner| owner.covers_at(Version(through))).chain(mask_covers.iter())",
+             "owners.iter().flat_map(|owner| owner.covers_at(Version(last))).chain(mask_covers.iter().copied())",
+             ("owners.iter().flat_map(|owner| owner.covers_at(Version(through))).chain(mask_covers.iter().copied())",
               "owners.iter().flat_map(|owner| owner.covers_at(Version(last)))")),
         ):
             self.check_rejected_replacements("owner-edep", law, original, mutants)
@@ -28861,14 +28816,14 @@ class ShellTests(unittest.TestCase):
     def test_r103_registry_discovery_rejects_refusal_without_edep(self):
         self.check_rejected_replacements(
             "registry-discovery-edep", "R103 a refused live witness carries the report of its own discovery",
-            "changes_read_refusal(refusal_of(&error), &report)",
+            "changes_read_refusal(refusal_of(&error), &report, self.opened.cut_verifier)",
             ("changes_read_refusal(refusal_of(&error), &ReadReport::default())",),
         )
 
     def test_r103_read_reply_edep_mutants(self):
         for law, original, mutant in (
             ("R103 both live refusal exits carry examined evidence",
-             "yield reply(Outcome::Refusal(read_refusal_with_work(Verb::Read, reason, &work)));\n                    break;",
+             "yield reply(Outcome::Refusal(read_refusal_with_work(Verb::Read, reason, &work, verifier)));\n                    break;",
              "yield reply(Outcome::Refusal(proto::Refusal::for_verb(Verb::Read, reason, true)));\n                    break;"),
             ("R103 sealed and live refusals encode the same report maximum",
              "attach_read_evidence(&mut refusal, work.evidence());", ""),
@@ -28889,10 +28844,10 @@ class ShellTests(unittest.TestCase):
              "message BranchTableEntry { bytes placed_stage = 98;", "PO-1 descriptor source changed"),
             ("rust/crates/fold-persisted/src/catalog/roots.rs", "inventory.add_lazy::<crate::history::FenceEdits>()",
              "inventory.add::<crate::history::FenceEdits>()", "PO-1 open admission set changed"),
-            ("rust/crates/fold-persisted/src/catalog/roots.rs", "inventory.add_lazy::<crate::history::edep_cover::EdepCoverSection>()",
-             "inventory.add::<crate::history::edep_cover::EdepCoverSection>()", "PO-1 open admission set changed"),
-            ("rust/crates/fold-persisted/src/catalog/roots.rs", "inventory.add_lazy::<crate::history::edep_cover::EdepRegister>()",
-             "inventory.add::<crate::history::edep_cover::EdepRegister>()", "PO-1 open admission set changed"),
+            ("rust/crates/fold-persisted/src/catalog/roots.rs", "inventory.add_lazy::<crate::history::custody_edep::CustodyEdep>()",
+             "inventory.add::<crate::history::custody_edep::CustodyEdep>()", "PO-1 open admission set changed"),
+            ("rust/crates/fold-persisted/src/catalog/roots.rs", "inventory.add_lazy::<crate::history::custody_edep::CustodyEdepHistory>()",
+             "inventory.add::<crate::history::custody_edep::CustodyEdepHistory>()", "PO-1 open admission set changed"),
         ):
             with self.subTest(path=path, original=original), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)

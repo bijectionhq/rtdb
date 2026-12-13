@@ -47,7 +47,7 @@ pub(crate) struct StoredReceipt {
 
 impl StoredReceipt {
     pub(super) fn of(receipt: Receipt, tx: &ResolvedTransact) -> Result<Self> {
-        let cover = tx.request.as_ref().map(super::CanonicalRequest::edep_cover).transpose()?.flatten();
+        let cover = tx.request.as_ref().map(super::CanonicalRequest::custody_edep).transpose()?.flatten();
         let publication_intent = if tx.metadata.staging().is_some() {
             tx.canonical_request().ok_or_else(invalid_record)?.decode()?.adapter
                 .ok_or_else(invalid_record)?.publication_intent
@@ -64,7 +64,7 @@ impl StoredReceipt {
         Ok(Self {
             receipt, fingerprint: tx.fingerprint.into(), receipt_namespace: tx.receipt_namespace,
             publication_intent: publication_intent.map(|intent| {
-                crate::adapter::bind_cover_fingerprint(intent, cover.as_ref())
+                crate::adapter::bind_custody_edep_fingerprint(intent, cover)
             }),
             anchor: tx.anchor(),
         })

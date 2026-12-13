@@ -20,6 +20,26 @@ use crate::proof::{
     TrailProof,
 };
 
+/// Carries a placed custody dependency for the cut that selected it.
+pub(crate) fn carry_edep(version: u64) -> PlacedEvidence {
+    rtdb_adapter_api::evidence::edep::carry_wire(&proto::PlacedEdepEvidence { version: Some(version) })
+}
+
+pub(crate) fn encode_edep(evidence: &PlacedEvidence) -> Result<proto::PlacedEdepEvidence> {
+    use prost::Message;
+    if evidence.tag() != rtdb_history::evidence::EvidenceTag::CUSTODY_EDEP {
+        return Err(Invalid::Downgrade.anomaly());
+    }
+    let wire = proto::PlacedEdepEvidence::decode(evidence.bytes()).map_err(|_| Invalid::Downgrade.anomaly())?;
+    admit_edep(&wire)?;
+    Ok(wire)
+}
+
+pub(crate) fn admit_edep(wire: &proto::PlacedEdepEvidence) -> Result<(PlacedEvidence, u64)> {
+    let version = wire.version.ok_or_else(|| Invalid::Downgrade.anomaly())?;
+    Ok((carry_edep(version), version))
+}
+
 /// The table classes of a placed opening, each with its leaf run and range proof.
 pub(crate) fn decode_table_classes(tables: &proto::TableProof) -> Result<Vec<TableClass>> {
     tables.classes.iter().map(|class| {
@@ -289,6 +309,16 @@ mod tests {
     use rtdb_history::mark_fold::TableLeaf;
 
     use super::*;
+
+    #[test]
+    fn placed_edep_preserves_zero_and_refuses_a_missing_scalar() {
+        let wire = proto::PlacedEdepEvidence { version: Some(0) };
+        let (carried, dependency) = admit_edep(&wire).unwrap();
+        assert_eq!(dependency, 0);
+        assert_eq!(carried.bytes(), [8, 0]);
+        assert_eq!(encode_edep(&carried).unwrap(), wire);
+        assert_eq!(admit_edep(&proto::PlacedEdepEvidence { version: None }).unwrap_err().code, CERTIFICATE_INVALID);
+    }
 
     #[test]
     fn wire_range_keeps_its_leaf_and_boundary_positions() {

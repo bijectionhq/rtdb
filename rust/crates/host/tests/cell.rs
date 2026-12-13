@@ -2193,7 +2193,7 @@ async fn discard_of_an_unsigned_fork_fences_the_child_root_lsn() {
 
     let child = Db(uuid::Uuid::new_v4());
     let born = node.seats().birth(child, &BirthPlan::Forked {
-        edep_cover: None,
+        custody_edep: None,
         parent, cut_position: version, filter: None, window: rtdb_history::history_pin::MAX_HISTORY_WINDOW,
     }).await.unwrap();
     assert!(born.birth_bytes.is_empty());
@@ -2263,7 +2263,7 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
         feed_key: b"filtered-fork".to_vec(),
         window: rtdb_history::history_pin::MAX_HISTORY_WINDOW,
         expires_at: now_micros().div_euclid(1_000) + 60_000,
-        edep_cover: None,
+        custody_edep: None,
     }).await.unwrap();
     let LifecycleOutcome::Forked { child: prepared_child, birth_bytes, .. } = outcome else {
         panic!("expected Forked outcome: {outcome:?}");
@@ -2461,7 +2461,7 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
 
     let filter = ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), &[1]).unwrap();
     let prepare = |child, cut, evidence| node.acts().prepare_fork(child, PreparedFork {
-        edep_cover: None,
+        custody_edep: None,
         parent,
         cut,
         evidence: ForkParentEvidence::LogSeal(evidence),
@@ -2497,7 +2497,7 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
 
     let end_child = Db(uuid::Uuid::new_v4());
     let LifecycleOutcome::Forked { child: prepared_end, birth_bytes: end_birth_bytes, .. } = node.acts().prepare_fork(end_child, PreparedFork {
-        edep_cover: None,
+        custody_edep: None,
         parent,
         cut: expected,
         evidence: ForkParentEvidence::LogSeal(end_evidence),
@@ -2536,7 +2536,7 @@ async fn a_plain_drop_cannot_supply_a_reserved_fork_even_with_exact_evidence() {
         feed_key: b"dropped-fork".to_vec(),
         window: rtdb_history::history_pin::MAX_HISTORY_WINDOW,
         expires_at: now_micros().div_euclid(1_000) + 60_000,
-        edep_cover: None,
+        custody_edep: None,
     }).await;
     assert!(refused.is_err());
     node.kill().await;

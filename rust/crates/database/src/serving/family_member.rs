@@ -65,7 +65,8 @@ pub struct MemberSubjectPage {
     pub ceiling: u64,
     pub hits: Vec<SubjectHit>,
     pub next: Option<MemberSubjectPosition>,
-    pub edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
+    pub custody_edep: Option<u64>,
+    pub placed: bool,
     pub rows_scanned: u32,
 }
 
@@ -669,8 +670,14 @@ impl HostedDatabase {
                                     }
                                     readable[index] = exists(cut.basis);
                                 }
-                                let edep_cover = head.owner_read_evidence().edep_at(cut.basis.version())?;
-                                let mut result = MemberSubjectPage { ceiling, edep_cover, ..Default::default() };
+                                let evidence = head.owner_read_evidence();
+                                let placed_opening = first_place > 0 && ceiling >= first_place;
+                                let custody_edep = if placed_opening {
+                                    evidence.mask_covers().max()
+                                } else {
+                                    evidence.edep_at(cut.basis.version())?
+                                };
+                                let mut result = MemberSubjectPage { ceiling, custody_edep, placed: placed_opening, ..Default::default() };
                                 let MemberSubjectWork::Scan { position, rows, .. } = work else { return Ok(result) };
                                 let start = position.table as usize;
                                 if start >= tables.len() { return Err(incomplete()); }
@@ -745,7 +752,7 @@ impl HostedDatabase {
                                     };
                                     result.hits = page.hits;
                                     result.rows_scanned = page.rows_scanned;
-                                    result.edep_cover = rtdb_history::edep::EdepCoverStamp::join_all(result.edep_cover.iter().chain(page.edep_cover.as_ref()))?;
+                                    result.custody_edep = result.custody_edep.max(page.custody_edep);
                                     let table = index as u32;
                                     result.next = if page.next.is_some() {
                                         Some(MemberSubjectPosition { table, part, after: page.next })

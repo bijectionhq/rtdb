@@ -438,7 +438,7 @@ impl Runner for Adapter {
         key.extend_from_slice(&[0; 8]);
         let key = Bytes::from(key);
         let request = self.request(cell::ForkRequest {
-            edep_stamp: None,
+            custody_edep: None,
             retry_key: key.clone(),
             mode: cell::LifecycleMode::Order as i32,
             parent_cut: Some(cut),

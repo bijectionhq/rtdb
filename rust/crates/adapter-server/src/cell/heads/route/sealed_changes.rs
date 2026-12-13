@@ -1,3 +1,4 @@
+use rtdb_adapter_api::evidence::{certificate::CutVerifier, edep};
 use rtdb_value::labels::ReaderScope;
 use rtdb_cell::head_access::{ArchiveOwnerCertificate, ArchiveOwnerCut, ArchiveOwnerProof, OwnerArchive, SealedChangesError, SealedChangesReader, SealedDatabase};
 use rtdb_database::feeds::{AdapterChanges, AdapterChangesRequest, LineClock, OwnerFeed, read_adapter_changes_from_floor, read_adapter_owner_changes,
@@ -102,7 +103,7 @@ impl BoundHeads {
             let cap = if request.after.checked_add(1) == Some(at) { at } else { at - 1 };
             target = target.min(cap);
         }
-        let source = SealedChanges { sealed: &sealed };
+        let source = SealedChanges { sealed: &sealed, verifier: self.cut_verifier() };
         let registry = if indexed.is_empty() {
             None
         } else {
@@ -120,9 +121,12 @@ impl BoundHeads {
                 let rows = if interests.is_empty() {
                     RowChangeResponse::Page(proto::RowChangePage {
                         after: request.after, through: Some(wire_cut(window.through)),
-                        edep_cover: sealed.head().shard_placement().is_absent()
-                            .then(|| sealed.head().owner_read_evidence().edep_at(window.through.basis.version()))
-                            .transpose().map_err(|error| refusal(&error))?.flatten().as_ref().map(rtdb_adapter_api::evidence::edep::encode),
+                        edep_evidence: edep::encode(
+                            sealed.head().shard_placement().is_absent()
+                                .then(|| sealed.head().owner_read_evidence().edep_at(window.through.basis.version()))
+                                .transpose().map_err(|error| refusal(&error))?.flatten(),
+                            source.edep_opening(window.through.basis.position()), source.cut_verifier(),
+                        ).map_err(|error| refusal(&error))?,
                         ..Default::default()
                     })
                 } else {
@@ -269,7 +273,7 @@ pub(super) async fn render_owner_page<A: Sync>(
             after: read.after,
             through: Some(proto::Cut { database_id: Bytes::copy_from_slice(&database.0), position: certificate.version, time_micros: None }),
             placement_boundary: true,
-            edep_cover: None,
+            edep_evidence: None,
             certificate: Some(certificate),
             ..Default::default()
         }))
@@ -287,14 +291,13 @@ pub(super) async fn render_owner_page<A: Sync>(
             } else {
                 archive.owner_head(&certificate, owner_id).await.map_err(archive_refusal)?
             };
-            let edep_cover = head.owner_read_evidence().edep_at(Version(version))
-                .map_err(archive_refusal)?.as_ref().map(rtdb_adapter_api::evidence::edep::encode);
+            let dependency = head.owner_read_evidence().edep_at(Version(version)).map_err(archive_refusal)?;
             let catalog = if live.is_some() { &head } else { archive.home() };
-            let cells = match certificate.proof().map_err(archive_refusal)? {
-                ArchiveOwnerProof::SingleLog { .. } => (owner.cells != CellRange::ALL).then_some(owner.cells),
-                ArchiveOwnerProof::Placed { .. } => Some(owner.cells),
+            let (cells, opening) = match certificate.proof().map_err(archive_refusal)? {
+                ArchiveOwnerProof::SingleLog { .. } => ((owner.cells != CellRange::ALL).then_some(owner.cells), edep::Opening::SingleLog),
+                ArchiveOwnerProof::Placed { .. } => (Some(owner.cells), edep::Opening::CriticalPlaced),
             };
-            let source = OwnerChanges { archive, head: &head, catalog, owner: owner_id, cells, certificate: &certificate };
+            let source = OwnerChanges { archive, head: &head, catalog, owner: owner_id, cells, certificate: &certificate, opening, verifier };
             let response = project_typed_changes(&source, database, TypedChangesRead {
                 through: Some(version), ..read
             }).await?;
@@ -321,7 +324,7 @@ pub(super) async fn render_owner_page<A: Sync>(
                         time_micros: verified.time.map(|time| time.0),
                         certificate: Some(proof.map_err(archive_refusal)?),
                         time_witness: time_witness.map_err(archive_refusal)?,
-                        edep_cover,
+                        edep_evidence: edep::encode(dependency, opening, verifier).map_err(archive_refusal)?,
                     });
                     RowChangeResponse::Page(page)
                 }
@@ -354,10 +357,17 @@ async fn exact_at(sealed: &SealedDatabase, cut: &proto::Cut) -> Reply<proto::Sea
 /// A terminally sealed history's head, read from its pinned restorable floor.
 struct SealedChanges<'a> {
     sealed: &'a SealedDatabase,
+    verifier: Option<&'static dyn CutVerifier>,
 }
 
 #[async_trait::async_trait]
 impl TypedChangeSource for SealedChanges<'_> {
+    fn edep_opening(&self, version: u64) -> edep::Opening {
+        let first = self.sealed.head().shard_placement().mark_fold_state().placed_from();
+        edep::Opening::from_placed(first > 0 && version >= first)
+    }
+    fn cut_verifier(&self) -> Option<&'static dyn CutVerifier> { self.verifier }
+
     async fn definition(&self, table: &TableName) -> crate::protocol::Outcome<Defined> {
         read_definition(self.sealed.head(), &self.sealed.files(), table).await.map_err(|error| refusal(&error))
     }
@@ -375,6 +385,8 @@ struct OwnerChanges<'a> {
     owner: ShardId,
     cells: Option<CellRange>,
     certificate: &'a ArchiveOwnerCertificate,
+    opening: edep::Opening,
+    verifier: Option<&'static dyn CutVerifier>,
 }
 
 #[async_trait::async_trait]
@@ -390,6 +402,9 @@ impl LineClock for OwnerChanges<'_> {
 
 #[async_trait::async_trait]
 impl TypedChangeSource for OwnerChanges<'_> {
+    fn edep_opening(&self, _: u64) -> edep::Opening { self.opening }
+    fn cut_verifier(&self) -> Option<&'static dyn CutVerifier> { self.verifier }
+
     async fn definition(&self, table: &TableName) -> crate::protocol::Outcome<Defined> {
         read_definition(self.catalog, &self.archive.files(), table).await.map_err(|error| refusal(&error))
     }

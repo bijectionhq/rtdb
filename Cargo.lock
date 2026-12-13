@@ -4649,7 +4649,6 @@ dependencies = [
  "prost-build",
  "prost-types",
  "protoc-bin-vendored",
- "rtdb-crypto",
  "rtdb-value",
  "serde",
  "serde_json",

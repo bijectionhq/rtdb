@@ -50,8 +50,8 @@ impl MemoryDatabase {
         let member = DatabaseId(self.id);
         let epoch = {
             let family = self.erasures.lock().expect("memory erase ledger");
-            report.observe_cover(held.edep_cover.as_ref())?;
-            report.observe_cover(family.mask_cover(member)?.as_ref())?;
+            report.observe_cover(held.custody_edep)?;
+            report.observe_cover(family.mask_cover(member)?)?;
             family.erase_epoch()
         };
         let mut parts = Vec::new();
@@ -146,8 +146,8 @@ impl MemoryDatabase {
             let family = self.erasures.lock().expect("memory erase ledger");
             let id = DatabaseId(self.id);
             if !queries.is_empty() {
-                report.observe_cover(state.edep_cover.as_ref())?;
-                report.observe_cover(family.mask_cover(id)?.as_ref())?;
+                report.observe_cover(state.custody_edep)?;
+                report.observe_cover(family.mask_cover(id)?)?;
             }
             (family.closed_units(id), family.reflect(id, state)?)
         };
@@ -178,11 +178,11 @@ impl MemoryDatabase {
             let family = self.erasures.lock().expect("memory erase ledger");
             let id = DatabaseId(self.id);
             let current = family.closed_units(id);
-            report.observe_cover(family.mask_cover(id)?.as_ref())?;
+            report.observe_cover(family.mask_cover(id)?)?;
             observation.erasure().check(|unit| current.contains(unit), |_, _| false)?;
             return Ok(MemoryRead {
                 cut, result, witnesses: vec![None], recorded_answers: vec![None], fuse_records: BTreeMap::new(),
-                edep_cover: report.evidence().cover, evidence: CutEvidence::Embedded,
+                custody_edep: report.evidence().cover, evidence: CutEvidence::Embedded,
             });
         }
         let witnesses = result.answers.iter().zip(queries).map(|(answer, query)| {
@@ -211,11 +211,11 @@ impl MemoryDatabase {
             let family = self.erasures.lock().expect("memory erase ledger");
             let id = DatabaseId(self.id);
             if family.closed_units(id) != erased {
-                report.observe_cover(family.mask_cover(id)?.as_ref())?;
+                report.observe_cover(family.mask_cover(id)?)?;
                 return Err(DerivedReadToken::invalid());
             }
         }
-        Ok(MemoryRead { cut, result, witnesses, recorded_answers, fuse_records, edep_cover: report.evidence().cover, evidence: CutEvidence::Embedded })
+        Ok(MemoryRead { cut, result, witnesses, recorded_answers, fuse_records, custody_edep: report.evidence().cover, evidence: CutEvidence::Embedded })
     }
 
     pub async fn read(

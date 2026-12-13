@@ -57,7 +57,7 @@ pub struct AdapterRows {
     /// One owner can supply complete ordered commit evidence for this cut.
     pub local_sections: bool,
     /// The selected owner registers joined with the masks captured during admission.
-    pub edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
+    pub custody_edep: Option<u64>,
     pub register: rtdb_format::census::CensusRegister,
     pub answers: Vec<TypedAnswer>,
     pub recorded_answers: Vec<Option<RecordedAnswer>>,
@@ -148,11 +148,15 @@ pub(crate) async fn read_typed_at(
     if !queries.is_empty() {
         let evidence = head.owner_read_evidence();
         let cover = if placed_database {
-            rtdb_history::edep::EdepCoverStamp::join_all(evidence.mask_covers())?
+            evidence.mask_covers().max()
         } else {
             evidence.edep_at(version)?
         };
-        work.observe_cover(cover.as_ref())?;
+        if placed_database {
+            work.observe_placed_edep(cover)?;
+        } else {
+            work.observe_cover(cover)?;
+        }
     }
     let mut redemption = match queries {
         [query @ Query { shape: rtdb_typed::query::Shape::CountContributors(request), .. }] => {
@@ -172,8 +176,12 @@ pub(crate) async fn read_typed_at(
     let indexed = routing.iter().any(|query| query.predicate.has_membership());
     let names = selection_tables(routing.iter().map(|query| &query.predicate));
     let home = names.iter().any(|name| head.row_iids(&name.table_ref()).class().is_home())
-        .then(|| head.fold().meta.index().edep_cover_at(version)).flatten();
-    work.observe_cover(home)?;
+        .then(|| head.fold().meta.index().edep_at(version)).flatten();
+    if placed_database {
+        work.observe_placed_edep(home)?;
+    } else {
+        work.observe_cover(home)?;
+    }
     let (mut source, definitions, _membership_clock) = open_typed_sections(
         head, storage, cut, scope, shard_read, &names, indexed, &mut admission,
     ).await?;
@@ -251,7 +259,7 @@ pub(crate) async fn read_typed_at(
         }
     }
     Ok(AdapterRows {
-        cut, incarnation, local_sections, edep_cover: work.evidence().cover,
+        cut, incarnation, local_sections, custody_edep: work.evidence().cover,
         register, answers: result.answers, recorded_answers, fuse_records, frame_digest: None, exact_seal: None, certificate: None, frame: None, placed_from: None, ack_roster: None, work: result.work,
         global_generations: None, read_bindings: Vec::new(), scan: None, coverage_publications,
         memory: Arc::new(admission), _ranked_pins: source.ranked_pins,
@@ -299,7 +307,7 @@ async fn open_typed_sections<'a>(
 pub(crate) struct SubjectPart {
     pub hits: Vec<rtdb_typed::erase::binding::SubjectHit>,
     pub next: Option<read::SubjectCandidatePosition>,
-    pub edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
+    pub custody_edep: Option<u64>,
     pub rows_scanned: u32,
 }
 
@@ -325,14 +333,14 @@ pub(crate) async fn family_subject_rows(
         source.owner_window = Some(window);
     }
 
-    let edep_cover = owner.owner_read_evidence().edep_at(cut.basis.version())?;
+    let custody_edep = owner.owner_read_evidence().edep_at(cut.basis.version())?;
     let (place, after) = match after {
         Some(after) if !after.suffix.is_empty() => (Some(after.place.clone()), Some(after)),
         after => (next_binding_place(&source, &query.predicate, after.as_ref().map(|after| after.place.as_slice()),
             &mut budget).await?, None),
     };
     let Some(place) = place else {
-        return Ok(SubjectPart { hits: Vec::new(), next: None, edep_cover, rows_scanned: 0 });
+        return Ok(SubjectPart { hits: Vec::new(), next: None, custody_edep, rows_scanned: 0 });
     };
     if !query.predicate.admits_place(&place) {
         return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "The binding cursor names an unselected place"));
@@ -352,7 +360,7 @@ pub(crate) async fn family_subject_rows(
     Ok(SubjectPart {
         hits,
         next: page.next.or_else(|| Some(read::SubjectCandidatePosition { suffix: Vec::new(), place })),
-        edep_cover,
+        custody_edep,
         rows_scanned: page.examined,
     })
 }
@@ -731,7 +739,7 @@ impl DurableSections<'_> {
         for part in cut.parts() {
             let head = CapturedHead::from(part.head().clone());
             let head = admission.admit_owner(&head);
-            report.observe_cover(head.owner_read_evidence().edep_at(at)?.as_ref())?;
+            report.observe_placed_edep(head.owner_read_evidence().edep_at(at)?)?;
             head.check_erasure_pending(at_owner(&head, self.cut), &tables).await?;
             heads.insert(part.shard(), head);
         }

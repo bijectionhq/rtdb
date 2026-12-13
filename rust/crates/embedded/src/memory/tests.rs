@@ -34,9 +34,9 @@ fn apply(db: &mut MemoryDatabase, time: u8, ops: Vec<Mutation>) -> Evidence {
     db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time))).unwrap()
 }
 
-fn cover(version: u64) -> EdepCoverStamp {
-    use rtdb_history::edep::{EdepEntry, SurvivorPrefix};
-    EdepCoverStamp::from_client(0, &[EdepEntry { prefix: SurvivorPrefix::ROOT, version }], None).unwrap()
+fn cover(version: u64) -> u64 {
+
+    version
 }
 
 #[test]
@@ -59,8 +59,8 @@ fn stamped_submits_bind_receipts_and_reads_to_the_erasure_dependency() {
         &request, [4; 32], &visibility, Timestamp(2), &order, Some(&survivor),
     ) else { panic!("the stamped submission must apply") };
     let committed = db.cut().basis.position();
-    assert_eq!(read(&db, before).edep_cover, None);
-    assert_eq!(read(&db, committed).edep_cover, Some(survivor.clone()));
+    assert_eq!(read(&db, before).custody_edep, None);
+    assert_eq!(read(&db, committed).custody_edep, Some(survivor.clone()));
     assert!(matches!(db.submit_ordered_with_erasure(&request, [4; 32], &visibility, Timestamp(3), &order, Some(&survivor)),
         SubmitOrder::Settled(replay) if replay == recorded));
     let inherited = cover(41);
@@ -72,8 +72,8 @@ fn stamped_submits_bind_receipts_and_reads_to_the_erasure_dependency() {
     request.ops = vec![put(2, "other", b"unit/other")];
     assert!(matches!(db.submit_ordered_with_erasure(&request, [4; 32], &visibility, Timestamp(3), &order, Some(&inherited)),
         SubmitOrder::Settled(Evidence::Applied { .. })));
-    assert_eq!(read(&db, db.cut().basis.position()).edep_cover, Some(inherited.clone()));
-    assert_eq!(read(&db, committed).edep_cover, Some(survivor.clone()));
+    assert_eq!(read(&db, db.cut().basis.position()).custody_edep, Some(inherited.clone()));
+    assert_eq!(read(&db, committed).custody_edep, Some(survivor.clone()));
 
     request.retry_key = vec![4; 16];
     request.ops = vec![Mutation::Erase(EraseUnits { units: [b"unit/subject".to_vec()].into(), permit: [1; 32], hold: None })];
@@ -81,14 +81,14 @@ fn stamped_submits_bind_receipts_and_reads_to_the_erasure_dependency() {
     assert!(matches!(db.submit_ordered_with_erasure(&request, [4; 32], &visibility, Timestamp(4), &order, Some(&erase)),
         SubmitOrder::Settled(Evidence::Applied { .. })));
     let masked = read(&db, committed);
-    assert_eq!(masked.edep_cover, Some(erase.clone()));
+    assert_eq!(masked.custody_edep, Some(erase.clone()));
     assert_eq!(masked.result.answers[0].answer, Answer::Count(0));
 
     use rtdb_typed::place_census::Start;
     let census = complete(db.place_census(rtdb_typed::place_census::Request {
         table: table(), start: Start::At(committed), limit: 1usize.try_into().unwrap(), hold: None,
     }, &ReaderScope::Unrestricted)).unwrap();
-    assert_eq!(census.edep_cover, Some(erase.clone()));
+    assert_eq!(census.custody_edep, Some(erase.clone()));
     let unknown = Query {
         predicate: Predicate { table: TableName::new("app", "missing").unwrap(), ..text().predicate },
         shape: Shape::Count, ..text()
@@ -97,7 +97,7 @@ fn stamped_submits_bind_receipts_and_reads_to_the_erasure_dependency() {
         .err().expect("unknown table");
     assert_eq!(refused.reason.code, rtdb_typed::errors::UNKNOWN_TABLE);
     assert_eq!(refused.cover, Some(erase.clone()));
-    assert_eq!(complete(db.read(&[], Some(committed), &ReaderScope::Unrestricted, 1 << 20, Timestamp(4), None)).unwrap().edep_cover, None);
+    assert_eq!(complete(db.read(&[], Some(committed), &ReaderScope::Unrestricted, 1 << 20, Timestamp(4), None)).unwrap().custody_edep, None);
 }
 
 #[test]

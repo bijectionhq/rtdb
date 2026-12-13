@@ -201,7 +201,7 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
         },
         otherwise: Effects::rows(vec![RowEffect::Delete { table, ids: vec![EntityId::String("b".into())], valid: Some(Interval::new(Timestamp(1), Timestamp(2)).unwrap().into()) }]),
         requires: Vec::new(),
-        adapter: Some(AdapterSubmission { principal: [6; 32], span: None, edep_cover: None, visibility: rtdb_value::labels::DecisionVisibility::unrestricted(),
+        adapter: Some(AdapterSubmission { principal: [6; 32], span: None, custody_edep: None, visibility: rtdb_value::labels::DecisionVisibility::unrestricted(),
             fences: FencePremises::default(), fence_gate: None, fence_admission: None, fence_read_count: None,
             work: None,
             publication_manifest: None, publication_intent: None, publication_settlement: None, publication_live_until: None,
@@ -229,18 +229,20 @@ fn a_canonical_request_decodes_to_the_request_it_encodes_and_has_one_encoding() 
 }
 
 #[test]
-fn owner_edep_cover_is_canonical_and_required_on_the_matching_record() -> Result<()> {
+fn owner_custody_edep_is_canonical_and_required_on_the_matching_record() -> Result<()> {
     let request = request_value(vec![4; 16]);
     let encoded = request.canonical_request()?;
-    let stamp = rtdb_history::edep::EdepCoverStamp::default();
-    let wrong = rtdb_history::edep::EdepCoverStamp::from_client(0, &[rtdb_history::edep::EdepEntry {
-        prefix: rtdb_history::edep::SurvivorPrefix::ROOT, version: 1,
-    }], None)?;
-    let stamped = request.clone().with_edep_cover(Some(stamp.clone()))?.canonical_request()?;
+    let stamp = 0;
+    let wrong = 1;
+    let stamped = request.clone().with_custody_edep(Some(stamp.clone()))?.canonical_request()?;
     let decoded = stamped.decode()?;
     assert_eq!(decoded.canonical_request()?, stamped);
-    assert_eq!(stamped.edep_cover()?, Some(stamp.clone()));
+    assert_eq!(stamped.custody_edep()?, Some(stamp.clone()));
     assert_eq!(stamped.payload()?, encoded.payload()?);
+    assert_eq!(stamped.as_bytes(), [b"\xffrtdb.custody-edep.v1\0".as_slice(), &0u64.to_be_bytes(), encoded.as_bytes()].concat());
+    assert!(GuardedWrite::decode_canonical_request(b"\xffrtdb.edep-cover.v1\0").is_err());
+    assert_eq!(crate::adapter::bind_custody_edep_fingerprint([9; 32], Some(0)), [0xa9, 0x06, 0xec, 0x12, 0xaa, 0xcf, 0x8c, 0x1c, 0xc9, 0xbf, 0x91, 0x0e, 0x69, 0x94, 0x68, 0x2d, 0x59, 0xea, 0x39, 0x12, 0x0a, 0x6f, 0xc1, 0x94, 0x31, 0x53, 0x0a, 0xf0, 0xc3, 0xa5, 0xde, 0x6e]);
+    assert_eq!(crate::adapter::bind_custody_edep_fingerprint([9; 32], None), [9; 32]);
     let ordinary = request.adapter.as_ref().unwrap();
     let stamped_submission = decoded.adapter.as_ref().unwrap();
     assert_ne!(
@@ -254,14 +256,14 @@ fn owner_edep_cover_is_canonical_and_required_on_the_matching_record() -> Result
         admitted_at: Timestamp(30), commit_ts: Timestamp(30), request: Some(stamped),
         adapter_frame: Some(Vec::new()), receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
-    assert!(tx.check_cover_binding().is_err());
-    tx.metadata.set_edep_cover(Some(&wrong), &tx.effects);
-    assert!(tx.check_cover_binding().is_err());
-    tx.metadata.set_edep_cover(Some(&stamp), &tx.effects);
-    tx.check_cover_binding()?;
-    assert_eq!(tx.edep_cover(), Some(&stamp));
+    assert!(tx.check_custody_edep_binding().is_err());
+    tx.metadata.set_custody_edep(Some(wrong), &tx.effects);
+    assert!(tx.check_custody_edep_binding().is_err());
+    tx.metadata.set_custody_edep(Some(stamp), &tx.effects);
+    tx.check_custody_edep_binding()?;
+    assert_eq!(tx.custody_edep(), Some(stamp));
     tx.effects.clear();
-    assert!(tx.check_cover_binding().is_err());
+    assert!(tx.check_custody_edep_binding().is_err());
     Ok(())
 }
 
@@ -1660,7 +1662,7 @@ fn fence_premises_round_trip_and_bind_the_retry_and_the_publication_part() {
 fn r123_xact_cover_folds_at_the_logical_cut_on_coordinator_and_terminal_replay() -> Result<()> {
     use crate::family::{proto, typed};
     use rtdb_typed::{model::TableName, submit::{Branch, DeleteValidTime, Mutation, Submit, Write}};
-    use rtdb_fold_persisted::history::edep_cover::{EdepCoverSection, EdepCoverStamp, EdepEntry, SurvivorPrefix};
+    use rtdb_fold_persisted::history::custody_edep::{CustodyEdep};
     use rtdb_format::log_record::{Record, shard::{CopyKind, HolderSlots, ShardRecord, ShareKind, XactOutcome}};
     use rtdb_value::{coord::{Cut, DatabaseId, LogId, TimedCut, Version}, place::row_key, schema::Schema};
 
@@ -1671,11 +1673,8 @@ fn r123_xact_cover_folds_at_the_logical_cut_on_coordinator_and_terminal_replay()
         rtdb_fold_persisted::catalog::PageCache::new(budget), rtdb_format::trie::TrieConfig::default(),
         rtdb_keys::memory::lineage_keys(),
     );
-    let stamp = |bits| EdepCoverStamp::from_client(
-        0, &[EdepEntry { prefix: SurvivorPrefix::new(bits, 1)?, version: 7 }], None,
-    );
-    let first = stamp(0)?;
-    let next = stamp(0x8000_0000)?;
+    let first = 0;
+    let next = 7;
     let log = LogId::of(DatabaseId([1; 16]));
     let table = TableName::new("app", "notes").unwrap();
     let principal = [6; 32];
@@ -1684,7 +1683,7 @@ fn r123_xact_cover_folds_at_the_logical_cut_on_coordinator_and_terminal_replay()
         database_id: log.bytes(), retry_key: retry_key.clone(), guards: Vec::new(),
         ops: vec![Mutation::Delete { table: table.clone(), place: b"home".to_vec(), id: b"a".to_vec() }],
         alternative: None, within: None,
-    }).with_edep_cover(Some(next.clone()))?;
+    }).with_custody_edep(Some(next.clone()))?;
     let submission = request.adapter.as_ref().unwrap();
     let fingerprint = crate::adapter::ordered_fingerprint(submission, &submission.submit).unwrap();
     let write = Write::Delete { table, key: row_key(b"home", b"a"), valid: DeleteValidTime::All };
@@ -1699,7 +1698,7 @@ fn r123_xact_cover_folds_at_the_logical_cut_on_coordinator_and_terminal_replay()
     }.encode_to_vec();
     let effects = vec![Effect::Delete { table: TableRef::new("app", "notes"), id: EntityId::String("a".into()), valid: Interval::ALL }];
     let mut metadata = Metadata::default();
-    metadata.set_edep_cover(Some(&next), &effects);
+    metadata.set_custody_edep(Some(next), &effects);
     let tx = TransactionRecord::Tx(ResolvedTransact {
         fingerprint, receipt: Receipt { basis: Basis::new([1; 16], 3), ..receipt(&request.key) },
         metadata, receipt_namespace: Some(principal), effects,
@@ -1728,17 +1727,17 @@ fn r123_xact_cover_folds_at_the_logical_cut_on_coordinator_and_terminal_replay()
     assert!(held.share_of().is_none());
 
     let at = |version| TimedCut { basis: Cut::new([1; 16], version), system_time: Timestamp(10 * version as i64) };
-    let base = head.meta.advance(at(1))?.with_edep_cover_stamp(&EdepCoverSection(first.clone()))?;
-    let expected = first.join(&next)?;
+    let base = head.meta.advance(at(1))?.with_custody_edep(&CustodyEdep(first.clone()))?;
+    let expected = first.max(next);
     for (owner, record) in [(ShardId::HOME, decision), (holder, terminal)] {
         let Record::Shard(replay) = Record::decode(&Record::Shard(record).encode()?)? else { panic!("expected a shard record") };
         let (version, share) = replay.share_of().unwrap();
         assert_eq!(version, 3);
-        assert!(share.sections.iter().any(|entry| entry.family() == EdepCoverSection::NAME));
+        assert!(share.sections.iter().any(|entry| entry.family() == CustodyEdep::NAME));
         let TransactionRecord::Tx(resolved) = crate::log_entry::share_for(share, &head, owner)?;
         let installed = resolved.metadata().fold(&base.advance(at(version))?, Timestamp::MIN, &head.snapshot().addresses(), owner)?;
-        assert_eq!(installed.index().edep_cover_at(Version(2)), Some(&first));
-        assert_eq!(installed.index().edep_cover_at(Version(version)), Some(&expected));
+        assert_eq!(installed.index().edep_at(Version(2)), Some(first));
+        assert_eq!(installed.index().edep_at(Version(version)), Some(expected));
     }
     Ok(())
 }

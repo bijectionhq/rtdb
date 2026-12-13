@@ -72,7 +72,7 @@ impl ChildBasis {
     fn fork(&self, cut: ForkCut, window: Duration) -> ForkRoot {
         let parent = Uuid::from_u128(self.parent.db.db.0);
         let point = &self.point;
-        ForkRoot { parent, at: point.at, root: point.root, cut, depth: point.depth, window, birth_time: self.birth_time, filtered: None, shared: None, edep_cover: None }
+        ForkRoot { parent, at: point.at, root: point.root, cut, depth: point.depth, window, birth_time: self.birth_time, filtered: None, shared: None, custody_edep: None }
     }
 }
 
@@ -614,7 +614,7 @@ impl Forks<'_> {
     /// the root whole, at N = 1, as it always did. A writer whose shard runtime runs here is the database's live home, and is refused
     /// [`RESTORE_AWAKE`](crate::errors::RESTORE_AWAKE) before any read.
     pub async fn fork_lost(
-        &mut self, lost: &rtdb_log::DatabaseLog, durable: &Checkpoint, child: Uuid, birth_time: Timestamp, edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
+        &mut self, lost: &rtdb_log::DatabaseLog, durable: &Checkpoint, child: Uuid, birth_time: Timestamp, custody_edep: Option<u64>,
     ) -> Result<(ColdImage, RootBasis, Option<super::plane::SuccessorSources>)> {
         Box::pin(async move {
             if self.database.is_sharded() {
@@ -644,11 +644,11 @@ impl Forks<'_> {
                 }
             };
             if let Some(successor) = composed {
-                return self.successor_birth(lost, durable, child, point, successor, birth_time, edep_cover).await;
+                return self.successor_birth(lost, durable, child, point, successor, birth_time, custody_edep).await;
             }
             let basis = ChildBasis { point, parent: durable.clone(), exact: None, birth_time };
             // The successor continues the lost database's history, so it keeps its window.
-            let cold = basis.child_root(ForkCut::DeclaredLoss { lost: self.database.options.database }, point.window)?.with_birth_edep_cover(edep_cover)?;
+            let cold = basis.child_root(ForkCut::DeclaredLoss { lost: self.database.options.database }, point.window)?.with_birth_custody_edep(custody_edep)?;
             let witnessed = rtdb_log::KeeperTime::new(lost).witness().await?;
             rtdb_fold_persisted::durable_roots::put_birth_root(
                 self.database.store.as_ref(), child, &cold, Some(BirthEvidence::Witnessed(witnessed)),

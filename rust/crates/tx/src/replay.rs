@@ -324,13 +324,13 @@ impl Committed {
     pub async fn from_cold(database: Uuid, catalogs: &Catalogs, receipt_retention: std::time::Duration, cold: &rtdb_fold_persisted::durable_roots::ColdRoot) -> Result<Self> {
         use rtdb_fold_persisted::durable_roots::ColdRoot;
         match cold {
-            ColdRoot::Empty { window, lost, census, edep_cover } => {
+            ColdRoot::Empty { window, lost, census, custody_edep } => {
                 let mut head = rtdb_fold_persisted::catalog::roots::empty(database, catalogs);
                 let mut meta = DbHead::clone(&head.meta).with_census_register(census.clone());
                 if let Some(lost) = lost {
                     meta = meta.succeeding_loss(*lost.as_bytes());
                 }
-                head.meta = Arc::new(meta.with_edep_cover_at(Version(1), edep_cover.as_ref())?);
+                head.meta = Arc::new(meta.with_edep_at(Version(1), custody_edep)?);
                 let mut state = Self::over(head, catalogs, receipt_retention, Lsn(1), None).await?;
                 state.born_with_window(*window)?;
                 Ok(state)
@@ -368,7 +368,7 @@ impl Committed {
                     state.stream_fixed = true;
                 }
                 let first = state.stream.version(first_lsn)?;
-                state.transactions.fold_control(|head| head.with_edep_cover_at(first, fork.edep_cover.as_ref()))?;
+                state.transactions.fold_control(|head| head.with_edep_at(first, fork.custody_edep))?;
                 state.expected_fork_filter_digest = fork.filtered_child(fork.parent, database).map(|image| image.filter_digest);
                 // The child's window is the one its fork root names, not the parent's its fold copied.
                 state.born_with_window(fork.window)?;
@@ -724,7 +724,7 @@ impl Committed {
             let TransactionRecord::Tx(tx) = record;
             let head = self.transactions.head().clone();
             crate::typed::bound_places::check_replay_bounds(&head, &tx)?;
-            let tx = tx.without_copied_edep_cover();
+            let tx = tx.without_copied_custody_edep();
             let placement = head.meta.shard_placement().clone();
             let retained = tx.retaining_places_and_routers(&head, &crate::transact::OwnedBy { placement: &placement, shard: ShardId::HOME }, crate::typed::placer::declared_place)?;
             self.transactions.apply_prefetched(&self.buffers, at.0, TransactionRecord::Tx(retained)).await?;
@@ -1181,7 +1181,7 @@ impl Committed {
                         };
                         // R79 §6: the incarnation is the marker's home log position, the one its header's control fields name.
                         let restored = self.transactions.head().restored(restore)?;
-                        let restored = restored.with_restored_edep_cover(frame_version, &entry.sections)?;
+                        let restored = restored.with_restored_custody_edep(frame_version, &entry.sections)?;
                         let meta = restored.meta.restored_at_position(frame_version.0, lsn.0);
                         self.install_restore_census(frame_version, restored.with_meta(Arc::new(meta))).await?;
                     }
@@ -1336,26 +1336,26 @@ impl Committed {
                         return Err(invalid("A transaction owner section requires its batch"));
                     }
                 }
-                <rtdb_fold_persisted::history::edep_cover::EdepHeadRestore as rtdb_value::schema::Schema>::NAME => {
-                    use rtdb_fold_persisted::history::edep_cover::EdepHeadRestore;
+                <rtdb_fold_persisted::history::custody_edep::EdepHeadRestore as rtdb_value::schema::Schema>::NAME => {
+                    use rtdb_fold_persisted::history::custody_edep::EdepHeadRestore;
                     let (marker, cover) = EdepHeadRestore::read(&entry.sections)?
                         .ok_or_else(|| invalid("A stamped restore Beacon requires a restore order"))?;
                     if entry.record != Record::Beacon || marker.cut >= frame_version {
                         return Err(invalid("A stamped restore Beacon must follow its cut"));
                     }
                     if !self.rooted(frame_version) {
-                        self.transactions.fold_control(|head| head.with_stamped_restore_head(frame_version, &cover, is_unwritten_birth))?;
+                        self.transactions.fold_control(|head| head.with_stamped_restore_head(frame_version, cover, is_unwritten_birth))?;
                     }
                 }
-                <rtdb_fold_persisted::history::edep_cover::EdepCoverSection as rtdb_value::schema::Schema>::NAME => {
+                <rtdb_fold_persisted::history::custody_edep::CustodyEdep as rtdb_value::schema::Schema>::NAME => {
                     use rtdb_value::schema::Schema;
                     let carriers = [
                         rtdb_fold_persisted::sections::TxBatch::NAME,
                         rtdb_history::lineage::Restored::NAME,
-                        rtdb_fold_persisted::history::edep_cover::EdepHeadRestore::NAME,
+                        rtdb_fold_persisted::history::custody_edep::EdepHeadRestore::NAME,
                     ];
                     if carriers.into_iter().filter(|family| entry.sections.section(family).is_some()).count() != 1 {
-                        return Err(invalid("A cover section requires one committing carrier"));
+                        return Err(invalid("A custody dependency section requires one committing carrier"));
                     }
                 }
                 <rtdb_fold_persisted::sections::TextEraseCorrections as rtdb_value::schema::Schema>::NAME => {
@@ -1400,10 +1400,10 @@ impl Committed {
                 | ShardRecord::LossBatch { .. } | ShardRecord::LossOwnerDecided { .. })) => return Err(record.unsupported()),
             // The adopted frames are copied into the record (SHARD-v1 §9 step 2). A database of one stream never writes
             // one.
-            Record::Shard(ShardRecord::Adopted { place, from, root, tail, giver_cover }) => {
+            Record::Shard(ShardRecord::Adopted { place, from, root, tail, giver_edep }) => {
                 if self.sharded && !self.rooted(frame_version) {
                     self.fold_adopted(Version(*place), *from, root.is_some(), tail).await?;
-                    self.transactions.fold_control(|head| head.with_merge_edep_cover(frame_version, giver_cover.as_ref()))?;
+                    self.transactions.fold_control(|head| head.with_merge_custody_edep(frame_version, *giver_edep))?;
                 }
             }
             // The cross-shard protocol (SHARD-v2 §4): the coordinator's `Xact` is the commit point and carries every
@@ -1718,7 +1718,7 @@ mod stream_index_tests {
         let cold = ColdRoot::Fork(ForkRoot {
             parent, at: root_lsn.0, root: root.digest, cut: ForkCut::Head,
             depth: 1, window, birth_time: Timestamp(200), filtered: None, shared: None,
-            edep_cover: None,
+            custody_edep: None,
         });
         let birth = ColdImage::of(&cold, RootBasis::Fork { parent: Box::new(checkpoint), cap: through }).unwrap();
         put_birth_root(store, child, &birth, None).await.unwrap();

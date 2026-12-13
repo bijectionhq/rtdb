@@ -1110,7 +1110,7 @@ entity OwnerCensusAppend {
     }
 }
 
--- R123 CO-EDEP and CO-CARRY: the cover register holds the retained increases for one owner.
+-- R123 CO-EDEP and CO-CARRY: the scalar register holds the retained increases for one owner.
 -- At a Place or merge, the receiving owner joins the giver's as-of stamp at the placement boundary before publishing Adopted.
 -- A read's owner contribution is the maximum of the retained values of its selected owners at the read cut.
 -- A pinned stream held only to establish the cut's clock contributes no stamp.
@@ -2352,7 +2352,7 @@ entity PendingOwnerHistoryHold {
 -- A reader's replay cannot exceed the selected prefix, including a sealed prefix or an ended member's fenced suffix.
 -- MOVED (sealed-changes): the sealed reader refreshes the current ledgers after the cutover scan and prefix installation.
 
--- R123 §10.x: a committed Xact records an optional cover stamp in each share that writes or folds an erase.
+-- R123 §10.x: a committed Xact records an optional custody dependency in each share that writes or folds an erase.
 -- The coordinator folds its own share from that decision.
 -- Each holder folds the same section from its terminal at the logical transaction version.
 -- Held, guards, refused decisions and void terminals contribute no stamp.
@@ -2361,11 +2361,11 @@ entity PendingOwnerHistoryHold {
 
 -- R123 §10.x.1: an ordinary split copies the giver's as-of-Place cover into the new owner's checkpoint before Adopted.
 -- An ordinary merge reads the named giver root and folds the suffix through the giver's installed end.
--- Adopted records the final giver cover only for an enrolled giver and joins it into the receiver exactly once at Adopted.
+-- Adopted records the final giver custody dependency only for an enrolled giver and joins it into the receiver exactly once at Adopted.
 -- Copied row frames remain capped at Place and do not replay the giver's stamp into the receiver at the original write version.
 -- The giver keeps its own register until its stream is retired.
 
--- R123 CO-EDEP joins each selected owner's cover as of the pinned cut and the admitted mask evidence.
+-- R123 CO-EDEP joins each selected owner's dependency as of the pinned cut and the admitted mask evidence.
 -- A clock-only owner contributes no cover.
 -- Registry discovery records the owner's evidence before opening its section, including on refusal.
 -- A mask from after the cut keeps its cover when earlier owner history is selected.
@@ -2378,7 +2378,7 @@ entity PendingOwnerHistoryHold {
 
 -- R123 a composed birth or loss successor inherits each certified source's cover at the cut.
 -- The authenticated birth joins a supplied cover at its first new version.
--- A restore marker rewinds each owner to the certified cut and then joins the client cover at the marker.
+-- A restore marker rewinds each owner to the certified cut and then joins the client custody dependency at the marker.
 -- Mask covers follow the admitted lineage and remain outside the restore rewind.
 -- Unstamped birth objects and restore entries omit the optional cover.
 

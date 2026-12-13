@@ -27,8 +27,6 @@ use rtdb_store::ObjectRead;
 use std::time::Duration;
 
 use bytes::{Buf, BufMut, Bytes, BytesMut};
-use rtdb_value::schema::Schema;
-use crate::history::edep_cover::{EdepCoverSection, EdepCoverStamp};
 use rtdb_format::census::CensusRegister;
 use rtdb_history::history_pin::MAX_HISTORY_WINDOW;
 use rtdb_unit_store::passthrough::Passthrough;
@@ -55,7 +53,8 @@ const OBJECT_FORMAT: u8 = 1;
 const EMPTY: u8 = 0;
 const ROOT: u8 = 1;
 const FORK: u8 = 2;
-const COVERED_BIRTH: u8 = 3;
+// Tag 3 (COVERED_BIRTH) is retired.
+const STAMPED_BIRTH: u8 = 4;
 
 /// A root: the catalog its `publish` names, exact at `through`, with `last_masking` the newest masking position at or
 /// below `through`, of a database `depth` forks deep.
@@ -95,7 +94,7 @@ pub struct ForkRoot {
     pub birth_time: Timestamp,
     pub filtered: Option<FilteredFork>,
     pub shared: Option<CappedFork>,
-    pub edep_cover: Option<EdepCoverStamp>,
+    pub custody_edep: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -178,7 +177,7 @@ impl ForkRoot {
 pub enum ColdRoot {
     /// A database created empty, keeping superseded versions for `window` from its first cut.
     /// A loss successor names the never-flushed predecessor and stays parked until its checked `End` names the successor.
-    Empty { window: Duration, lost: Option<Uuid>, census: CensusRegister, edep_cover: Option<EdepCoverStamp> },
+    Empty { window: Duration, lost: Option<Uuid>, census: CensusRegister, custody_edep: Option<u64> },
     Root(RootRef),
     Fork(ForkRoot),
 }
@@ -268,14 +267,14 @@ impl ColdImage {
     }
 
     pub fn empty_birth(window: Duration, census: CensusRegister) -> Result<Self> {
-        Self::of(&ColdRoot::Empty { window: birth_window(window)?, lost: None, census, edep_cover: None }, RootBasis::Empty)
+        Self::of(&ColdRoot::Empty { window: birth_window(window)?, lost: None, census, custody_edep: None }, RootBasis::Empty)
     }
 
     /// Includes the admitted client stamp in the authenticated birth image before it is registered.
-    pub fn with_birth_edep_cover(self, cover: Option<EdepCoverStamp>) -> Result<Self> {
+    pub fn with_birth_custody_edep(self, cover: Option<u64>) -> Result<Self> {
         let Some(cover) = cover else { return Ok(self) };
         let mut root = self.decode()?;
-        root.set_birth_edep_cover(cover)?;
+        root.set_birth_custody_edep(cover)?;
         Self::of(&root, self.basis)
     }
 
@@ -399,30 +398,27 @@ impl ColdRoot {
         }
     }
 
-    fn set_birth_edep_cover(&mut self, cover: EdepCoverStamp) -> Result<()> {
+    fn set_birth_custody_edep(&mut self, cover: u64) -> Result<()> {
         match self {
-            Self::Empty { edep_cover, .. } => *edep_cover = Some(cover),
-            Self::Fork(fork) => fork.edep_cover = Some(cover),
-            Self::Root(_) => return Err(malformed("Only a birth root carries a client cover")),
+            Self::Empty { custody_edep, .. } => *custody_edep = Some(cover),
+            Self::Fork(fork) => fork.custody_edep = Some(cover),
+            Self::Root(_) => return Err(malformed("Only a birth root carries a custody dependency")),
         }
         Ok(())
     }
 
     pub fn encode(&self) -> Result<Bytes> {
         let bytes = self.encode_bare()?;
-        let cover = match self {
-            Self::Empty { edep_cover, .. } => edep_cover.as_ref(),
-            Self::Fork(fork) => fork.edep_cover.as_ref(),
+        let dependency = match self {
+            Self::Empty { custody_edep, .. } => *custody_edep,
+            Self::Fork(fork) => fork.custody_edep,
             Self::Root(_) => None,
         };
-        let Some(cover) = cover else { return Ok(bytes) };
-        let sealed = EdepCoverSection(cover.clone()).encode()?;
-        let size = u32::try_from(sealed.len()).map_err(|_| malformed("A birth cover exceeds the encoded range"))?;
+        let Some(dependency) = dependency else { return Ok(bytes) };
         let mut encoded = BytesMut::new();
         encoded.put_u8(FORMAT);
-        encoded.put_u8(COVERED_BIRTH);
-        encoded.put_u32(size);
-        encoded.put_slice(&sealed);
+        encoded.put_u8(STAMPED_BIRTH);
+        encoded.put_u64(dependency);
         encoded.put_slice(&bytes);
         Ok(encoded.freeze())
     }
@@ -508,14 +504,14 @@ impl ColdRoot {
         require_format(&mut bytes)?;
         let tag = take_u8(&mut bytes)?;
         match tag {
-            COVERED_BIRTH if bytes.remaining() >= 4 => {
-                let size = bytes.get_u32() as usize;
-                let (cover, bare) = bytes.split_at_checked(size).ok_or_else(|| malformed("A birth cover is truncated"))?;
-                if !matches!(bare, [FORMAT, EMPTY | FORK, ..]) {
-                    return Err(malformed("A covered root requires one bare birth root"));
+            3 => Err(malformed("The covered birth root tag is retired")),
+            STAMPED_BIRTH if bytes.remaining() >= 8 => {
+                let dependency = bytes.get_u64();
+                if !matches!(bytes, [FORMAT, EMPTY | FORK, ..]) {
+                    return Err(malformed("A stamped root requires one bare birth root"));
                 }
-                let mut root = Self::decode(bare)?;
-                root.set_birth_edep_cover(EdepCoverSection::try_decode(cover)?.0)?;
+                let mut root = Self::decode(bytes)?;
+                root.set_birth_custody_edep(dependency)?;
                 Ok(root)
             }
             EMPTY if bytes.remaining() >= 9 => {
@@ -531,7 +527,7 @@ impl ColdRoot {
                 if !declaration.is_empty() {
                     return Err(malformed("bytes follow an empty birth root's census register"));
                 }
-                Ok(Self::Empty { window, lost, census, edep_cover: None })
+                Ok(Self::Empty { window, lost, census, custody_edep: None })
             }
             ROOT => RootRef::decode_body(bytes).map(Self::Root),
             FORK => {
@@ -590,7 +586,7 @@ impl ColdRoot {
                     }
                     _ => return Err(malformed("a fork root's catalog image is malformed")),
                 };
-                let fork = ForkRoot { parent: Uuid::from_bytes(parent), at, root, cut, depth, window, birth_time, filtered, shared, edep_cover: None };
+                let fork = ForkRoot { parent: Uuid::from_bytes(parent), at, root, cut, depth, window, birth_time, filtered, shared, custody_edep: None };
                 fork.check_catalog()?;
                 Ok(Self::Fork(fork))
             }
@@ -910,7 +906,7 @@ async fn require_fork_source(store: &UnitStore, fork: &ForkRoot) -> Result<()> {
         let mut inherited = birth.fork().clone();
         inherited.cut = fork.cut;
         inherited.birth_time = fork.birth_time;
-        inherited.edep_cover = fork.edep_cover.clone();
+        inherited.custody_edep = fork.custody_edep;
         if &inherited != fork {
             return Err(retained::unregistered());
         }
@@ -974,12 +970,12 @@ async fn inherited_loss_version(store: &UnitStore, lost: Uuid) -> Result<Version
 /// naming `lost` too.
 /// Either is recorded in `lost`'s manifest as born of its declared loss, and joins `lost`'s fork family.
 pub async fn put_unflushed_loss_successor(
-    store: &UnitStore, lost: Uuid, successor: Uuid, witnessed: Witnessed, edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
+    store: &UnitStore, lost: Uuid, successor: Uuid, witnessed: Witnessed, custody_edep: Option<u64>,
 ) -> Result<(ColdImage, RootBasis)> {
     let birth = object_at(store, lost, Lsn(0)).await?;
     let cold = match (birth.decode()?, &birth.basis) {
-        (ColdRoot::Empty { window, census, .. }, RootBasis::Empty) =>
-            ColdImage::of(&ColdRoot::Empty { window, lost: Some(lost), census, edep_cover: None }, RootBasis::Empty)?,
+        (ColdRoot::Empty { window, census, custody_edep: inherited, .. }, RootBasis::Empty) =>
+            ColdImage::of(&ColdRoot::Empty { window, lost: Some(lost), census, custody_edep: inherited.max(custody_edep) }, RootBasis::Empty)?,
         (ColdRoot::Fork(mut fork), RootBasis::Fork { .. }) => {
             retained::RegisteredForkBirth::require(store, lost, &fork).await?;
             if fork.filtered.is_none() {
@@ -987,12 +983,11 @@ pub async fn put_unflushed_loss_successor(
                 rtdb_unit_store::crypt::lineage::root_edge(store, fork.parent, successor, fork.at, fork.root).await?;
             }
             fork.birth_time = witnessed.upper();
-            fork.edep_cover = None;
+            fork.custody_edep = fork.custody_edep.max(custody_edep);
             ColdImage::of(&ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost }, ..fork }), birth.basis.clone())?
         }
         _ => return Err(malformed("a birth root object is not on its birth basis")),
     };
-    let cold = cold.with_birth_edep_cover(edep_cover)?;
     put_birth_root(store, successor, &cold, Some(BirthEvidence::Witnessed(witnessed))).await?;
     let basis = cold.basis.clone();
     Ok((cold, basis))
@@ -1043,7 +1038,7 @@ mod tests {
         let fork = ForkRoot {
             parent: Uuid::from_u128(2), at: 7, root: [1; 32], cut: ForkCut::Head,
             depth: 4, window: DAY, birth_time: Timestamp(42), filtered: None, shared: None,
-            edep_cover: None,
+            custody_edep: None,
         };
         let as_of = ColdRoot::Fork(ForkRoot {
             cut: ForkCut::AsOf(Timestamp(5)),
@@ -1051,7 +1046,7 @@ mod tests {
             ..fork.clone()
         });
         let loss = ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost: Uuid::from_u128(9) }, ..fork.clone() });
-        let empty_loss = ColdRoot::Empty { window: DAY, lost: Some(Uuid::from_u128(9)), census: rtdb_format::census::CensusRegister::ungrouped(), edep_cover: None };
+        let empty_loss = ColdRoot::Empty { window: DAY, lost: Some(Uuid::from_u128(9)), census: rtdb_format::census::CensusRegister::ungrouped(), custody_edep: None };
         let filtered = ColdRoot::Fork(ForkRoot {
             filtered: Some(FilteredFork {
                 owner: Uuid::from_u128(3), digest: [6; 32], position: 5, time: Timestamp(5),
@@ -1060,23 +1055,23 @@ mod tests {
             ..fork.clone()
         });
         assert_eq!(filtered.depth(), 0);
-        for cold in [ColdRoot::Empty { window: DAY, lost: None, census: rtdb_format::census::CensusRegister::ungrouped(), edep_cover: None }, empty_loss, root, ColdRoot::Fork(fork), as_of, loss, filtered] {
+        for cold in [ColdRoot::Empty { window: DAY, lost: None, census: rtdb_format::census::CensusRegister::ungrouped(), custody_edep: None }, empty_loss, root, ColdRoot::Fork(fork), as_of, loss, filtered] {
             assert_eq!(ColdRoot::decode(&cold.encode().unwrap()).unwrap(), cold);
         }
     }
 
     #[test]
-    fn edep_birth_cover_is_optional_in_the_cold_root() {
-        use crate::history::edep_cover::{EdepEntry, SurvivorPrefix};
+    fn scalar_birth_root_preserves_zero_and_refuses_the_retired_tag() {
 
         let plain = ColdImage::empty(DAY).unwrap();
-        assert_eq!(plain.clone().with_birth_edep_cover(None).unwrap(), plain);
-        let stamp = EdepCoverStamp::from_client(
-            0, &[EdepEntry { prefix: SurvivorPrefix::ROOT, version: 5 }], None,
-        ).unwrap();
-        let birth = plain.with_birth_edep_cover(Some(stamp.clone())).unwrap();
+        assert_eq!(plain.clone().with_birth_custody_edep(None).unwrap(), plain);
+        let stamp = 0;
+        let bytes = plain.root.clone();
+        let birth = plain.with_birth_custody_edep(Some(stamp)).unwrap();
+        assert_eq!(birth.root.as_ref(), [&[19, 4], &0u64.to_be_bytes()[..], bytes.as_ref()].concat());
+        assert!(ColdRoot::decode(&[19, 3, 0, 0, 0, 0]).is_err());
         let decoded = birth.decode().unwrap();
-        assert!(matches!(&decoded, ColdRoot::Empty { edep_cover: Some(cover), .. } if cover == &stamp));
+        assert!(matches!(&decoded, ColdRoot::Empty { custody_edep: Some(cover), .. } if cover == &stamp));
         assert_eq!(decoded.encode().unwrap(), birth.root);
     }
 
@@ -1084,7 +1079,7 @@ mod tests {
     fn cold_root_time_decodes_root_time_and_propagates_decode_errors() {
         let root = ColdRoot::Root(RootRef { root_publish: root_publish(9), through: Lsn(10), last_masking: Lsn(8), depth: 3 });
         assert_eq!(cold_root_time(&root.encode().unwrap()).unwrap(), Some(17));
-        let empty = ColdRoot::Empty { window: DAY, lost: None, census: rtdb_format::census::CensusRegister::ungrouped(), edep_cover: None };
+        let empty = ColdRoot::Empty { window: DAY, lost: None, census: rtdb_format::census::CensusRegister::ungrouped(), custody_edep: None };
         assert_eq!(cold_root_time(&empty.encode().unwrap()).unwrap(), None);
         assert!(cold_root_time(&[0, 1, 2]).is_err());
     }

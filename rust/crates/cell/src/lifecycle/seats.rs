@@ -673,7 +673,7 @@ impl Seats {
         target_position: Version,
         retry_digest: [u8; 32],
         kept: Option<Db>,
-        edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
+        custody_edep: Option<u64>,
     ) -> Result<SealOutcome> {
         let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
         if observed.head.version.0 != version {
@@ -699,7 +699,7 @@ impl Seats {
         };
         let log = self.log(db);
         let reader = self.databases.reader_database(DatabaseId::from(db.0)).await?;
-        let (head, restored) = reader.restore_cold_cut(&log, to, HeadVersion(version), scope_change, edep_cover).await?;
+        let (head, restored) = reader.restore_cold_cut(&log, to, HeadVersion(version), scope_change, custody_edep).await?;
         if restored.is_some() {
             self.reconcile_restored_row_deadlines(db).await?;
             self.arm_restored_row_expiry(db).await?;
@@ -1181,18 +1181,18 @@ impl Seats {
             return Err(Anomaly::from_code(crate::errors::PLANNED_ENDED, format!("{db} is disposed")));
         }
         let (root, basis, successor) = match plan {
-            BirthPlan::Created { window, census, edep_cover } => {
-                let cold = RootImage::empty_birth(*window, census.clone())?.with_birth_edep_cover(edep_cover.clone())?;
+            BirthPlan::Created { window, census, custody_edep } => {
+                let cold = RootImage::empty_birth(*window, census.clone())?.with_birth_custody_edep(*custody_edep)?;
                 // Before the head: a failover finds the birth window only in this object.
                 let buffers = self.databases.opener().buffers();
                 rtdb_fold_persisted::durable_roots::put_birth_root(buffers.object_store().as_ref(), db.0, &cold, None).await?;
                 (cold.root, RootBasis::Empty, None)
             }
-            BirthPlan::Forked { parent, cut_position, filter, window, edep_cover } => {
-                let (root, basis) = self.fork_root(*parent, db, *cut_position, filter.as_ref(), *window, edep_cover.clone()).await?;
+            BirthPlan::Forked { parent, cut_position, filter, window, custody_edep } => {
+                let (root, basis) = self.fork_root(*parent, db, *cut_position, filter.as_ref(), *window, *custody_edep).await?;
                 (root, basis, None)
             }
-            BirthPlan::LossSuccessor { lost, edep_cover, .. } => self.loss_successor_root(*lost, db, edep_cover.clone()).await?,
+            BirthPlan::LossSuccessor { lost, custody_edep, .. } => self.loss_successor_root(*lost, db, *custody_edep).await?,
         };
         let log = self.log(db);
         let created = match basis {
@@ -1270,7 +1270,7 @@ impl Seats {
     /// root. Every staged upload runs under a fork-staging attempt whose collection is armed before any write.
     async fn fork_root(
         &self, parent: Db, child: Db, cut_position: u64, filter: Option<&ForkFilter>, window: Duration,
-        edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
+        custody_edep: Option<u64>,
     ) -> Result<(Bytes, RootBasis)> {
         let selection = match filter {
             Some(filter) => {
@@ -1301,7 +1301,7 @@ impl Seats {
                 }
             }
         }).await?;
-        self.publish_birth_root(parent, child, cold.with_birth_edep_cover(edep_cover)?).await
+        self.publish_birth_root(parent, child, cold.with_birth_custody_edep(custody_edep)?).await
     }
 
     /// Writes `child`'s birth root object. A retry that finds the object a fork of `parent` published answers it.
@@ -1373,7 +1373,7 @@ impl Seats {
     /// basis. For `D′` it also answers what its deadline state is composed from at `u = C` (SHARD-v2 R60 P1 §4, seam D): the cut and
     /// every owner's root the composition flushed or listed, which home's checkpoint alone does not list.
     async fn loss_successor_root(
-        &self, lost: Db, successor: Db, edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
+        &self, lost: Db, successor: Db, custody_edep: Option<u64>,
     ) -> Result<(Bytes, RootBasis, Option<rtdb_writer::plane::SuccessorSources>)> {
         let (durable, _) = self.durable(lost).await?
             .ok_or_else(|| Anomaly::from_code(crate::errors::LOSS_DURABLE_PENDING, format!("{lost} has no durable point a successor can continue; retry")))?;
@@ -1381,7 +1381,7 @@ impl Seats {
         let witnessed = rtdb_log::KeeperTime::new(&lost_log).witness().await?;
         let (cold, basis, sources) = match &durable {
             DurablePoint::Checkpoint { checkpoint, .. } => {
-                self.databases.reader_database(DatabaseId::from(lost.0)).await?.fork_lost(&lost_log, checkpoint, successor.0, witnessed.upper(), edep_cover).await?
+                self.databases.reader_database(DatabaseId::from(lost.0)).await?.fork_lost(&lost_log, checkpoint, successor.0, witnessed.upper(), custody_edep).await?
             }
             DurablePoint::Fork { .. } | DurablePoint::Empty => {
                 // Never flushed: its durable state is its birth root, at one shard. A split after the birth is in the log past it,
@@ -1391,7 +1391,7 @@ impl Seats {
                 let born_at = match &durable { DurablePoint::Fork { cap, .. } => logkeeper_contract::Lsn(cap.0), _ => logkeeper_contract::Lsn(0) };
                 self.databases.reader_database(DatabaseId::from(lost.0)).await?.require_unplaced_since(&lost_log, born_at).await?;
                 let buffers = self.databases.opener().buffers();
-                rtdb_fold_persisted::durable_roots::put_unflushed_loss_successor(buffers.object_store().as_ref(), lost.0, successor.0, witnessed, edep_cover).await
+                rtdb_fold_persisted::durable_roots::put_unflushed_loss_successor(buffers.object_store().as_ref(), lost.0, successor.0, witnessed, custody_edep).await
                     .map(|(cold, basis)| (cold, basis, None))?
             }
         };
@@ -1481,13 +1481,13 @@ impl Seats {
     /// Rewinds `db` in place to `version` of home's line on the writer this node holds, where it runs a shard runtime (SHARD-v2 R60
     /// §4): the runtime pauses, flushes every owner, appends home's `Restored` at the version and publishes its marker. Answers the
     /// writer's epoch, which a restore in place keeps, and what the rewind did; `None` where the writer runs one shard.
-    pub async fn restore_shards(&self, db: Db, version: Version, retry_digest: [u8; 32], edep_cover: Option<rtdb_history::edep::EdepCoverStamp>) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> {
+    pub async fn restore_shards(&self, db: Db, version: Version, retry_digest: [u8; 32], custody_edep: Option<u64>) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> {
         use rtdb_shard::WriterShards as _;
         let serving = self.writer_for(db)?;
         if !serving.writer().is_sharded() {
             return Ok(None);
         }
-        let restored = serving.writer().restore_shards_to(version, retry_digest, edep_cover).await?;
+        let restored = serving.writer().restore_shards_to(version, retry_digest, custody_edep).await?;
         let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
         Ok(Some((observed.writer_epoch, restored)))
     }

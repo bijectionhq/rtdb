@@ -5,7 +5,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "R123 a fork or a successor joins the client cover at the new stream's first version": "let\\s*first\\s*=\\s*state\\.stream\\.version\\(first_lsn\\)\\?;\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*state\\.transactions\\.fold_control\\(\\|head\\|\\s*head\\.with_edep_cover_at\\(first,\\s*fork\\.edep_cover\\.as_ref\\(\\)\\)\\)\\?;"
+        "R123 a fork or a successor joins the client cover at the new stream's first version": "(?s)let\\s+first\\s+=\\s+state\\.stream\\.version\\(first_lsn\\)\\?;.*?head\\.with_edep_at\\(first,\\s+fork\\.custody_edep\\)"
       }
     },
     {
@@ -13,15 +13,15 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "R123 a created database joins the optional cover at genesis": "head\\.meta\\s*=\\s*Arc::new\\(meta\\.with_edep_cover_at\\(Version\\(1\\),\\s*edep_cover\\.as_ref\\(\\)\\)\\?\\);"
+        "R123 a created database joins the optional cover at genesis": "(?s)head\\.meta\\s+=\\s+Arc::new\\(meta\\.with_edep_at\\(Version\\(1\\),\\s+custody_edep\\)\\?\\);"
       }
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/edep_cover.rs"
+        "rust/crates/fold-persisted/src/history/custody_edep.rs"
       ],
       "require": {
-        "R123 a composed birth selects every source at the certified cut": "let\\s*stamps\\s*=\\s*owners\\.into_iter\\(\\)\\.filter_map\\(\\|owner\\|\\s*owner\\.edep_cover_at\\(cut\\)\\);"
+        "R123 a composed birth selects every source at the certified cut": "let\\s*stamps\\s*=\\s*owners\\.into_iter\\(\\)\\.filter_map\\(\\|owner\\|\\s*owner\\.edep_at\\(cut\\)\\);"
       }
     },
     {
@@ -29,7 +29,7 @@
         "rust/crates/shard/src/multi/writer/adoption.rs"
       ],
       "require": {
-        "R123 a placed restore rewinds before it joins the client stamp": "let\\s*restored\\s*=\\s*durable\\.head\\(\\)\\.restored_shard\\(restore\\.clone\\(\\)\\)\\?;\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*let\\s*restored\\s*=\\s*restored\\.with_restored_edep_cover\\(version,\\s*sections\\)\\?;"
+        "R123 a placed restore rewinds before it joins the client stamp": "let\\s*restored\\s*=\\s*durable\\.head\\(\\)\\.restored_shard\\(restore\\.clone\\(\\)\\)\\?;\\s*let\\s*restored\\s*=\\s*restored\\.with_restored_custody_edep\\(version,\\s*sections\\)\\?;"
       }
     },
     {
@@ -37,7 +37,7 @@
         "rust/crates/fold-persisted/src/durable_roots.rs"
       ],
       "require": {
-        "PO-1 the client-cover birth envelope is omitted when unenrolled": "let\\s*Some\\(cover\\)\\s*=\\s*cover\\s*else\\s*\\{\\s*return\\s*Ok\\(bytes\\)\\s*\\};"
+        "PO-1 the client-cover birth envelope is omitted when unenrolled": "(?s)let\\s+Some\\(dependency\\)\\s+=\\s+dependency\\s+else\\s+\\{\\s+return\\s+Ok\\(bytes\\)\\s+\\};"
       }
     }
   ]

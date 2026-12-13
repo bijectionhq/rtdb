@@ -56,7 +56,7 @@ where
 /// One read's replies on the route bound to `BOUND`; the stream owns `backend` until its last reply.
 fn read_replies(backend: TestBackend, request: proto::ReadRequest) -> BoxStream<'static, Result<proto::ReadReply, Status>> {
     try_stream! {
-        let mut replies = Box::pin(verbs::read(BOUND, |request| backend.read(request), DecodedRead::try_from(&request)?)?);
+        let mut replies = Box::pin(verbs::read(BOUND, |request| backend.read(request), DecodedRead::try_from(&request)?, None)?);
         while let Some(reply) = replies.next().await {
             yield reply?;
         }
@@ -73,7 +73,7 @@ where
     F: Future<Output = Outcome<ReadStream>> + Send + 'static,
 {
     try_stream! {
-        let mut replies = Box::pin(verbs::read(BOUND, reader, DecodedRead::try_from(&request)?)?);
+        let mut replies = Box::pin(verbs::read(BOUND, reader, DecodedRead::try_from(&request)?, None)?);
         while let Some(reply) = replies.next().await {
             yield reply?;
         }
@@ -1041,7 +1041,7 @@ async fn adapter_read_entry_returns_the_surviving_head_on_the_same_exchange() {
     assert_eq!(
         reply.outcome,
         Some(proto::read_reply::Outcome::Refusal(proto::Refusal {
-            edep_cover: None,
+            edep_evidence: None,
             ..proto::Refusal::new(reason, RefusalEffect::NotApplied)
         }))
     );
@@ -1333,7 +1333,7 @@ impl verbs::ChangeFeedPort for FeedBackend {
             vec![]
         };
         Ok(verbs::FeedPage::Read(RowChangeResponse::Page(proto::RowChangePage {
-            edep_cover: None,
+            edep_evidence: None,
             certificate: read.open.through.map(|_| proto::CutCertificate { version: head, ..Default::default() }),
             frame: None, frame_sealed: None, placement_boundary: false, owner_complete_through: None,
             after: read.after, through: Some(cut(head)), groups, rows: Vec::new(), sealed: None,
@@ -2021,7 +2021,7 @@ fn adapter_feed_reply_rejects_mismatched_change_coverage() {
     let open = DecodedChangesOpen::try_from(&feed_open(4)).unwrap();
     let interests = SealedInterests::decode(&[proto::Interest { id: 7, target: Some(proto::interest::Target::Selection(proto::Selection { ids_only: true, ..items_selection() })) }]).unwrap().admit(ReaderScope::Unrestricted).0;
     let mut page = proto::RowChangePage {
-        edep_cover: None,
+        edep_evidence: None,
         certificate: None, frame: None, frame_sealed: None, placement_boundary: false, owner_complete_through: None,
         after: 4,
         through: Some(cut(7)),
@@ -3023,7 +3023,7 @@ async fn adapter_read_returns_cut_retired_with_the_requested_position() {
     let mut output = read_with(move |_| async move { Err(retired) }, request);
     let reply = output.next().await.unwrap().unwrap();
     assert_eq!(reply.outcome, Some(proto::read_reply::Outcome::Refusal(proto::Refusal {
-        edep_cover: None,
+        edep_evidence: None,
         ..proto::Refusal::new(expected, RefusalEffect::NotApplied)
     })));
     assert!(output.next().await.is_none());
@@ -3041,7 +3041,7 @@ async fn undone_read_refusal_sets_not_applied_and_validates_bounds_and_head_last
     let mut output = read_with(move |_| async move { Err(undone) }, request);
     let reply = output.next().await.unwrap().unwrap();
     assert_eq!(reply.outcome, Some(proto::read_reply::Outcome::Refusal(proto::Refusal {
-        edep_cover: None,
+        edep_evidence: None,
         ..proto::Refusal::new(expected.clone(), RefusalEffect::NotApplied)
     })));
     assert!(output.next().await.is_none());
@@ -3585,7 +3585,7 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
         crate::protocol::seal_evidence::seal_evidence(genesis, Some(&batch), kind)
     };
     let page = |sealed| proto::RowChangePage {
-        edep_cover: None,
+        edep_evidence: None,
         certificate: None, frame: None, frame_sealed: None, placement_boundary: false, owner_complete_through: None,
         after: 1,
         through: Some(cut(3)),
@@ -3626,7 +3626,7 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
 
     let zero_request = SealedChangeRange { after: 0, through: Some(0), ..range };
     let zero_page = proto::RowChangePage {
-        edep_cover: None,
+        edep_evidence: None,
         certificate: None, frame: None, frame_sealed: None, placement_boundary: false, owner_complete_through: None,
         after: 0, through: Some(proto::Cut { database_id: to_wire(BOUND), position: 0, time_micros: None }),
         groups: Vec::new(), rows: Vec::new(), sealed: None,

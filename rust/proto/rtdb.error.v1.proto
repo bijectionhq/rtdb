@@ -199,7 +199,8 @@ enum ErrorKind {
   ERROR_KIND_CONFLICT_HOLD_GATED = 166;
   ERROR_KIND_INCORRECT_MEMBER_IPV4 = 167;
   ERROR_KIND_CONFLICT_FUSION_IMAGE = 168;
-  ERROR_KIND_INCORRECT_EDEP_FLOOR_UNWITNESSED = 169;
+  reserved 169;
+  reserved "ERROR_KIND_INCORRECT_EDEP_FLOOR_UNWITNESSED";
 }
 
 // The dimension of an overload refusal (Logkeeper endgame SPEC §11.1); carried only when Error.kind is

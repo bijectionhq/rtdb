@@ -27,6 +27,8 @@ impl EvidenceTag {
     pub const TIME_WITNESS: Self = Self(3);
     /// The first placed Mark a database retains beside its head (the log stores and compares its bytes only).
     pub const PLACEMENT_MARK: Self = Self(4);
+    /// A placed custody dependency at the accompanying cut.
+    pub const CUSTODY_EDEP: Self = Self(5);
 
     pub const fn get(self) -> u16 { self.0 }
 }

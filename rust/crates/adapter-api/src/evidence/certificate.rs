@@ -49,6 +49,10 @@ pub const UNSUPPORTED_CUT_EXTENSION: Code =
 /// its implementation, which `rtdb-shard-proof` owns; without one, a critical placed opening is refused typed as
 /// [`UNSUPPORTED_CUT_EXTENSION`] before any client floor rises.
 pub trait CutVerifier: Send + Sync {
+    fn carry_edep(&self, version: u64) -> PlacedEvidence;
+    fn encode_edep(&self, evidence: &PlacedEvidence) -> Result<proto::PlacedEdepEvidence>;
+    fn admit_edep(&self, wire: &proto::PlacedEdepEvidence) -> Result<(PlacedEvidence, u64)>;
+
     /// Admits a delivered first placement Mark for `database` and answers the first placed version it authenticates.
     fn admit_mark(&self, mark: &proto::HomeProof, database: [u8; 16]) -> Result<u64>;
     /// Re-admits a retained first placement Mark (the log's bytes) for `database`, answering its first placed version and
@@ -457,6 +461,10 @@ pub fn verify_read_page(
     let cut = required(&page.cut)?;
     if cut.database_id.as_ref() != database { return Err(invalid()); }
     let evidence = required(&page.evidence)?;
+    let opening = evidence.certificate.as_ref().map(super::edep::Opening::of).transpose()?
+        .unwrap_or(super::edep::Opening::SingleLog);
+    super::edep::admit(page.edep_evidence.as_ref(), Some(opening), state.verifier)?;
+    super::edep::check_footprints(page, Some(opening), state.verifier)?;
     if let Some(wire) = &evidence.certificate {
         if matches!(kind, ReadKind::Exact) {
             placed_opening(wire)?;
@@ -632,6 +640,9 @@ pub fn verify_change_page(
     } else {
         ReadKind::Feed { after }
     };
+    let opening = page.certificate.as_ref().map(super::edep::Opening::of).transpose()?
+        .unwrap_or(super::edep::Opening::SingleLog);
+    super::edep::admit(page.edep_evidence.as_ref(), Some(opening), state.verifier)?;
     if let Some(certificate) = &page.certificate {
         return verify_wire(certificate, database, cut.position, selection, &kind, state).map(Verdict::Certified).map(Some);
     }
@@ -693,6 +704,9 @@ pub fn verify_owner_change_page(
         return Err(invalid());
     }
     let certificate = required(&complete.certificate)?;
+    let opening = Some(super::edep::Opening::of(certificate)?);
+    super::edep::admit(page.edep_evidence.as_ref(), opening, state.verifier)?;
+    super::edep::admit(complete.edep_evidence.as_ref(), opening, state.verifier)?;
     let kind = match required(&certificate.opening)? {
         Opening::SingleLog(_) => {
             let witness = complete.time_witness.as_ref().map(|wire| decode_single_log_time_witness(wire, state.frames)).transpose()?;
@@ -1006,8 +1020,8 @@ mod tests {
 
     #[test]
     fn owner_complete_through_distinguishes_an_absent_dependency_from_zero() {
-        let wire = proto::OwnerCompleteThrough { edep_cover: Some(Default::default()), ..Default::default() };
-        assert_eq!(proto::OwnerCompleteThrough::decode(wire.encode_to_vec().as_slice()).unwrap().edep_cover, Some(Default::default()));
+        let wire = proto::OwnerCompleteThrough { edep_evidence: Some(Default::default()), ..Default::default() };
+        assert_eq!(proto::OwnerCompleteThrough::decode(wire.encode_to_vec().as_slice()).unwrap().custody_edep, Some(Default::default()));
         assert!(proto::OwnerCompleteThrough::default().encode_to_vec().is_empty());
     }
 

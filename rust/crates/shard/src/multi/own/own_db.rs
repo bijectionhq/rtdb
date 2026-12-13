@@ -1126,7 +1126,7 @@ mod tests {
         assert_eq!(frames.iter().map(|frame| frame.version).collect::<Vec<_>>(), vec![Version(6)]);
         let tail = copied_within(&frames, 1 << 20).unwrap();
         assert!(matches!(&tail, AdoptedTail::Copied(copies) if copies.len() == 1));
-        let adopted = Record::Shard(ShardRecord::Adopted { place: 6, from: ShardId(1), root: None, giver_cover: None, tail });
+        let adopted = Record::Shard(ShardRecord::Adopted { place: 6, from: ShardId(1), root: None, giver_edep: None, tail });
         seated.append(vec![LoggedFrame::record(receiver_coordinates, adopted.clone())]).await.unwrap();
         let reader = home.reader(receiver).await.unwrap();
         let copied = own_tail(reader.as_ref(), ShardId(2), Version(0), Version(6)).await.unwrap();

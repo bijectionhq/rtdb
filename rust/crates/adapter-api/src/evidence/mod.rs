@@ -3,9 +3,8 @@
 //! The caller supplies the pool signer for signing or the selected signer slot for verification.
 //! After verification, the caller checks the returned cell and pool against the expected scope.
 //! [`certificate`] judges a reply's cut certificate or single-log evidence (R79 §3.3).
-//! [`CoverFloorVerifier`] checks custody coverage using the installation's aggregator key and domain.
+//! Custody dependency evidence uses the opening admitted for its cut.
 
-pub use rtdb_crypto::cover_floor::{CoverDomain, CoverFloor, CoverFloorVerifier, VerifiedCoverFloor};
 
 pub mod certificate;
 pub mod floors;
@@ -16,3 +15,5 @@ pub mod read_selection;
 pub mod member_read;
 
 pub mod edep;
+
+pub mod retired_wire;

@@ -14,7 +14,7 @@ use tonic::{
     codec::Streaming,
     codegen::{Body, Bytes, StdError, http::uri::PathAndQuery},
 };
-use tonic_prost::ProstCodec;
+use crate::evidence::retired_wire::CheckedReplyCodec;
 
 use rtdb_wire::admin::v1 as admin;
 
@@ -115,7 +115,7 @@ macro_rules! unary {
         $(#[$doc])*
         pub async fn $name(&mut self, request: impl IntoRequest<$request>) -> Result<Response<$reply>, Status> {
             self.ready().await?;
-            self.inner.unary(request.into_request(), PathAndQuery::from_static($path), ProstCodec::default()).await
+            self.inner.unary(request.into_request(), PathAndQuery::from_static($path), CheckedReplyCodec::default()).await
         }
     };
 }
@@ -174,7 +174,7 @@ where
     /// One read: its pages at one admitted cut, through the terminal page, or one refusal.
     pub async fn read(&mut self, request: impl IntoRequest<data::ReadRequest>) -> Result<Response<Streaming<data::ReadReply>>, Status> {
         self.ready().await?;
-        self.inner.server_streaming(request.into_request(), PathAndQuery::from_static(data_paths::READ), ProstCodec::default()).await
+        self.inner.server_streaming(request.into_request(), PathAndQuery::from_static(data_paths::READ), CheckedReplyCodec::default()).await
     }
 
     /// One submit session in request order. Each request may first emit advisory `Decided` progress.
@@ -185,7 +185,7 @@ where
         requests: impl IntoStreamingRequest<Message = data::SubmitRequest>,
     ) -> Result<Response<Streaming<data::SubmitReply>>, Status> {
         self.ready().await?;
-        self.inner.streaming(requests.into_streaming_request(), PathAndQuery::from_static(data_paths::SUBMIT), ProstCodec::default()).await
+        self.inner.streaming(requests.into_streaming_request(), PathAndQuery::from_static(data_paths::SUBMIT), CheckedReplyCodec::default()).await
     }
 
     /// One typed change feed: its first command opens it, each later one registers, renews or unregisters one interest
@@ -196,7 +196,7 @@ where
         commands: impl IntoStreamingRequest<Message = data::ChangesCommand>,
     ) -> Result<Response<Streaming<data::ChangesReply>>, Status> {
         self.ready().await?;
-        self.inner.streaming(commands.into_streaming_request(), PathAndQuery::from_static(data_paths::CHANGES), ProstCodec::default()).await
+        self.inner.streaming(commands.into_streaming_request(), PathAndQuery::from_static(data_paths::CHANGES), CheckedReplyCodec::default()).await
     }
 
     /// Drives one family Read from the private cell ingress connection.
@@ -205,7 +205,7 @@ where
         commands: impl IntoStreamingRequest<Message = data::FamilyScanCommand>,
     ) -> Result<Response<Streaming<data::FamilyScanStep>>, Status> {
         self.ready().await?;
-        self.inner.streaming(commands.into_streaming_request(), PathAndQuery::from_static(data_paths::FAMILY_SCAN), ProstCodec::default()).await
+        self.inner.streaming(commands.into_streaming_request(), PathAndQuery::from_static(data_paths::FAMILY_SCAN), CheckedReplyCodec::default()).await
     }
 
     pub async fn subscribe_global_changes(
@@ -213,7 +213,7 @@ where
     ) -> Result<Response<Streaming<data::GlobalChangesPage>>, Status> {
         self.ready().await?;
         self.inner.server_streaming(request.into_request(), PathAndQuery::from_static(data_paths::SUBSCRIBE_GLOBAL_CHANGES),
-            ProstCodec::default()).await
+            CheckedReplyCodec::default()).await
     }
 
     unary!(read_index, data_paths::READ_INDEX, data::ReadIndexRequest, data::ReadIndexReply);
@@ -253,7 +253,7 @@ where
         &mut self, request: impl IntoRequest<data::PublishRequest>,
     ) -> Result<Response<Streaming<data::PublicationReplyPage>>, Status> {
         self.ready().await?;
-        self.inner.server_streaming(request.into_request(), PathAndQuery::from_static(data_paths::PUBLISH_PAGES), ProstCodec::default()).await
+        self.inner.server_streaming(request.into_request(), PathAndQuery::from_static(data_paths::PUBLISH_PAGES), CheckedReplyCodec::default()).await
     }
 
     unary!(abandon, data_paths::ABANDON, data::AbandonRequest, data::AbandonReply);
@@ -281,7 +281,7 @@ where
         requests: impl IntoStreamingRequest<Message = cell::WatchSessionRequest>,
     ) -> Result<Response<Streaming<cell::WatchSessionReply>>, Status> {
         self.ready().await?;
-        self.inner.streaming(requests.into_streaming_request(), PathAndQuery::from_static(cell_paths::WATCH_SESSION), ProstCodec::default()).await
+        self.inner.streaming(requests.into_streaming_request(), PathAndQuery::from_static(cell_paths::WATCH_SESSION), CheckedReplyCodec::default()).await
     }
 
     unary!(heads, cell_paths::HEADS, cell::HeadsRequest, cell::HeadsReply);

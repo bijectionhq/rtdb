@@ -372,7 +372,7 @@ mod restore_tests {
         let reference = proto::ScopeRef { database_id: database_id.clone(), writer_epoch: 7 };
         let to = proto::Cut { database_id, position: 0, time_micros: None };
         let asked = DecodedRestore::try_from(proto::RestoreRequest {
-            edep_stamp: None,
+            custody_edep: None,
             scope: Some(reference.clone()),
             to: Some(to.clone()),
             retry_key: vec![8; 16].into(),
@@ -902,7 +902,7 @@ mod suspension_tests {
         let writer = Signer::generate().unwrap();
         let parent_seal = exact(&writer, 0, 4);
         let base = |filter| proto::ForkRequest {
-            edep_stamp: None,
+            custody_edep: None,
             retry_key: [1_i64.to_be_bytes().as_slice(), &[9; 24]].concat().into(),
             mode: proto::LifecycleMode::Order.into(),
             parent_cut: Some(proto::Cut {

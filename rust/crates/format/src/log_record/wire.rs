@@ -70,7 +70,7 @@ enum Kind {
 
 impl Record {
     pub(super) fn decode_live(bytes: &[u8]) -> Result<Self> {
-        use prost::encoding::{DecodeContext, decode_key, skip_field};
+        use prost::encoding::{DecodeContext, WireType, decode_key, decode_varint, skip_field};
 
         let mut fields = bytes;
         while !fields.is_empty() {
@@ -78,7 +78,21 @@ impl Record {
             if matches!(tag, 69 | 70) {
                 return Err(invalid("The log record carries a retired C9 field"));
             }
-            skip_field(wire, tag, &mut fields, DecodeContext::default()).map_err(|error| invalid(error.to_string()))?;
+            if tag == 48 && wire == WireType::LengthDelimited {
+                let length = usize::try_from(decode_varint(&mut fields).map_err(|error| invalid(error.to_string()))?)
+                    .map_err(|_| invalid("The Adopted record is too large"))?;
+                let (mut adopted, rest) = fields.split_at_checked(length).ok_or_else(|| invalid("The Adopted record is truncated"))?;
+                while !adopted.is_empty() {
+                    let (field, wire) = decode_key(&mut adopted).map_err(|error| invalid(error.to_string()))?;
+                    if field == 7 {
+                        return Err(invalid("The Adopted record carries the retired giver cover"));
+                    }
+                    skip_field(wire, field, &mut adopted, DecodeContext::default()).map_err(|error| invalid(error.to_string()))?;
+                }
+                fields = rest;
+            } else {
+                skip_field(wire, tag, &mut fields, DecodeContext::default()).map_err(|error| invalid(error.to_string()))?;
+            }
         }
         Self::decode(bytes).map_err(|error| invalid(error.to_string()))
     }

@@ -5,7 +5,7 @@
         "rust/crates/shard/src/multi/sharded/restore.rs"
       ],
       "require": {
-        "R123b a placed restore appends its admitted stamp once after the head": "(?s)self\\.stamped_head_retry\\(cut,\\ retry_digest,\\ through,\\ cover\\)\\.await\\?.*?if\\ let\\ Some\\(cover\\)\\ =\\ \\&context\\.edep_cover\\ \\{.*?let\\ marker\\ =\\ EdepHeadRestore\\ \\{\\ cut,\\ retry_digest\\ \\};.*?self\\.home\\.begin_global_after_slot\\(marker\\.entry\\(cover\\.clone\\(\\)\\)\\?\\)\\.await\\?\\.commit\\(\\)\\.await\\?;"
+        "R123b a placed restore appends its admitted stamp once after the head": "(?s)self\\.stamped_head_retry\\(cut,\\s+retry_digest,\\s+through,\\s+cover\\)\\.await\\?.*?if\\s+let\\s+Some\\(cover\\)\\s+=\\s+context\\.custody_edep\\s+\\{.*?let\\s+marker\\s+=\\s+EdepHeadRestore\\s+\\{\\s+cut,\\s+retry_digest\\s+\\};.*?self\\.home\\.begin_global_after_slot\\(marker\\.entry\\(cover\\)\\?\\)\\.await\\?\\.commit\\(\\)\\.await\\?;"
       }
     },
     {
@@ -13,7 +13,7 @@
         "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
-        "R123b a parked restore appends only with an admitted stamp": "(?s)if\\ opened\\.is_ok\\(\\)\\ \\&\\&\\ self\\.database\\.fork_history\\(\\)\\.at_restore_head\\(Version\\(to\\.position\\)\\)\\ \\&\\&\\ let\\ Some\\(cover\\)\\ =\\ edep_cover\\.as_ref\\(\\)\\ \\{.*?self\\.append_stamped_head\\(log,\\ \\&base,\\ working,\\ opened\\?\\.as_ref\\(\\),\\ \\&scope,\\ Version\\(to\\.position\\),\\ time,\\ cover\\.clone\\(\\)\\)\\.await\\?;.*?if\\ exact\\.is_err\\(\\)\\ \\|\\|\\ unchanged\\ \\{"
+        "R123b a parked restore appends only with an admitted stamp": "(?s)\\&\\&\\s+let\\s+Some\\(cover\\)\\s+=\\s+custody_edep\\s+\\{.*?self\\.append_stamped_head\\(log,\\s+\\&base,\\s+working,\\s+opened\\?\\.as_ref\\(\\),\\s+\\&scope,\\s+Version\\(to\\.position\\),\\s+time,\\s+cover\\.clone\\(\\)\\)\\.await\\?.*?if\\s+exact\\.is_err\\(\\)\\s+\\|\\|\\s+unchanged\\s+\\{"
       }
     },
     {
@@ -21,7 +21,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "R123b the Beacon joins the cover at the new version without rewinding": "(?s)EdepHeadRestore::read\\(\\&entry\\.sections\\)\\?.*?!self\\.rooted\\(frame_version\\).*?with_stamped_restore_head\\(frame_version,\\ \\&cover,\\ is_unwritten_birth\\)"
+        "R123b the Beacon joins the cover at the new version without rewinding": "(?s)EdepHeadRestore::read\\(\\&entry\\.sections\\)\\?.*?!self\\.rooted\\(frame_version\\).*?with_stamped_restore_head\\(frame_version,\\s+cover,\\s+is_unwritten_birth\\)"
       }
     }
   ]

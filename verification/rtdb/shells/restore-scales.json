@@ -220,7 +220,7 @@
         "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
-        "the restore context carries the authenticated predecessor (SHARD-v2 R60 §4, L6)": "let\\s+predecessor\\s+=\\s+super::predecessor::resolve\\(core,\\s+\\&publication\\)\\.await\\?;\\s+Ok\\(restore::RestoreContext\\s+\\{[\\s\\S]*?commit_time:\\s+core\\.commit_time\\(\\)\\.await\\?,\\s+predecessor,\\s+edep_cover: None,\\s+\\}\\)"
+        "the restore context carries the authenticated predecessor (SHARD-v2 R60 §4, L6)": "let\\s+predecessor\\s+=\\s+super::predecessor::resolve\\(core,\\s+\\&publication\\)\\.await\\?;\\s+Ok\\(restore::RestoreContext\\s+\\{[\\s\\S]*?commit_time:\\s+core\\.commit_time\\(\\)\\.await\\?,\\s+predecessor,\\s+custody_edep: None,\\s+\\}\\)"
       }
     },
     {
@@ -269,8 +269,8 @@
         "rust/crates/cell/src/lifecycle/acts/verbs.rs"
       ],
       "require": {
-        "a database of shards served here rewinds in place to the version asked, before the one-log head check (SHARD-v2 R60 §4)": "if keep_as\\.is_none\\(\\)\\s+&& let Some\\(outcome\\) = self\\.rewind_served_shards\\(db, target_position, retry_digest, edep_cover\\.clone\\(\\)\\)\\.await\\?\\s+\\{\\s+return Ok\\(outcome\\);\\s+\\}\\s+let \\(frontier, writer_epoch\\) = self\\.heads\\.restore_frontier\\(db, logkeeper_contract::HeadVersion\\(version\\)\\)\\.await\\?;\\s+if target_position > frontier \\{",
-        "an unchanged restore and its optional kept fork use the recorded frontier version": "self\\.fork\\(db,\\s+kept,\\s+\\&name,\\s+frontier\\.0,\\s+None,\\s+window,\\s+None\\)\\.await\\?;\\s+Some\\(kept\\)\\s+\\}\\s+None\\s+=>\\s+None,\\s+\\};\\s+if\\s+target_position\\s+==\\s+frontier\\s+\\&\\&\\s+edep_cover\\.is_none\\(\\)\\s+\\{\\s+let\\s+epoch\\s+=\\s+writer_epoch\\.0;"
+        "a database of shards served here rewinds in place to the version asked, before the one-log head check (SHARD-v2 R60 §4)": "if keep_as\\.is_none\\(\\)\\s+&& let Some\\(outcome\\) = self\\.rewind_served_shards\\(db, target_position, retry_digest, custody_edep\\)\\.await\\?\\s+\\{\\s+return Ok\\(outcome\\);\\s+\\}\\s+let \\(frontier, writer_epoch\\) = self\\.heads\\.restore_frontier\\(db, logkeeper_contract::HeadVersion\\(version\\)\\)\\.await\\?;\\s+if target_position > frontier \\{",
+        "an unchanged restore and its optional kept fork use the recorded frontier version": "self\\.fork\\(db,\\s+kept,\\s+\\&name,\\s+frontier\\.0,\\s+None,\\s+window,\\s+None\\)\\.await\\?;\\s+Some\\(kept\\)\\s+\\}\\s+None\\s+=>\\s+None,\\s+\\};\\s+if\\s+target_position\\s+==\\s+frontier\\s+\\&\\&\\s+custody_edep\\.is_none\\(\\)\\s+\\{\\s+let\\s+epoch\\s+=\\s+writer_epoch\\.0;"
       }
     },
     {

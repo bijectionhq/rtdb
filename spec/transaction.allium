@@ -33,7 +33,7 @@
 -- Only an authenticated contradictory owner row or segment range is an acknowledgement integrity contradiction.
 -- Covering acknowledgements carry neither the frame nor the Xact opening.
 -- A Submit's claims and expected database incarnation enter its retry fingerprint.
--- R123 binds an optional erasure dependency cover to the same decision fingerprint.
+-- R123 binds an optional custody dependency to the same decision fingerprint.
 -- When a successful decision writes rows, each participating owner records the stamp beside the batch that reached it.
 -- Replay requires the associated section precisely where the authenticated request and the owner's effects call for it.
 -- Each PublicationPart's claims enter the authenticated part body and apply to both arms of the assembled publication.

@@ -7,37 +7,6 @@ use serde::{Deserialize, Serialize};
 use crate::lifecycle::restore_points::RestorePoints;
 pub use crate::lifecycle::shard_topology::PrefixRange;
 
-/// Requested erasure dependencies for a loss successor.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct EdepStamp {
-    pub c: u64,
-    pub entries: Vec<EdepEntry>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub floor_witness: Option<Vec<u8>>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct EdepEntry {
-    pub bits: u32,
-    pub depth: u8,
-    pub version: u64,
-}
-
-impl EdepStamp {
-    pub(crate) fn admit(self) -> rtdb_value::error::Result<rtdb_history::edep::EdepCoverStamp> {
-        use rtdb_history::edep::{EdepCoverStamp, EdepEntry, SurvivorPrefix};
-        if self.c != 0 {
-            return EdepCoverStamp::from_client(self.c, &[], None);
-        }
-        let entries = self.entries.into_iter().map(|entry| {
-            Ok(EdepEntry { prefix: SurvivorPrefix::new(entry.bits, entry.depth)?, version: entry.version })
-        }).collect::<rtdb_value::error::Result<Vec<_>>>()?;
-        EdepCoverStamp::from_client(0, &entries, None)
-    }
-}
-
 /// An operator's admin request.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
@@ -91,7 +60,7 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         shard: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        edep_stamp: Option<EdepStamp>,
+        custody_edep: Option<u64>,
     },
     /// Point `name`'s route at `pool`, which must bind it: repairs a route a crashed create or move left. Answers `Routed`.
     Route { name: String, pool: Pool },
@@ -272,5 +241,21 @@ mod tests {
             "points": {"readable_floor": {"system_time_micros": 1, "history_window_secs": 604_800},
                        "restorable": {"from_micros": 2, "through_micros": 3}},
         }));
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn declare_loss_accepts_present_zero_and_rejects_the_retired_object() {
+        let request = r#"{"operation":"declare_loss","name":"orders","keepers":[],"terminated":[],"statement":"","confirmed":true"#;
+        let decode = |field| serde_json::from_str::<Request>(&format!("{request}{field}}}"));
+        assert!(matches!(decode(r#","custody_edep":0"#).unwrap(), Request::DeclareLoss { custody_edep: Some(0), .. }));
+        assert!(matches!(decode("").unwrap(), Request::DeclareLoss { custody_edep: None, .. }));
+        assert!(decode(r#","edep_stamp":{"c":0,"entries":[]}"#).is_err());
+        assert!(decode(r#","custody_edep":-1"#).is_err());
     }
 }

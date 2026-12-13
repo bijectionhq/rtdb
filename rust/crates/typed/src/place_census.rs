@@ -57,7 +57,8 @@ pub struct Page {
 /// One sealed occupancy page and the evidence of the owners and masks that produced it.
 pub struct ObservedPage {
     pub page: Page,
-    pub edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
+    pub custody_edep: Option<u64>,
+    pub placed: bool,
 }
 
 pub enum Next {

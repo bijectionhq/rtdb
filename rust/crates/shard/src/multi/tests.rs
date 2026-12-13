@@ -1241,7 +1241,7 @@ fn a_resumed_home_reads_the_time_of_a_copied_adopted_tail() {
         cap: 9_000, position: Version(1), at: rtdb_value::coord::Lsn(1), root: [1; 32], kept: None, scope_change: None, previous_marker: None,
     }).unwrap();
     let copied = rtdb_tx::log_entry::copied_frame(Version(1), &Record::Beacon, &restored).unwrap();
-    let adopted = Record::Shard(ShardRecord::Adopted { place: 1, from: ShardId(1), root: None, giver_cover: None, tail: AdoptedTail::Copied(vec![copied]) });
+    let adopted = Record::Shard(ShardRecord::Adopted { place: 1, from: ShardId(1), root: None, giver_edep: None, tail: AdoptedTail::Copied(vec![copied]) });
     let frames = [(logkeeper_contract::Lsn(1), LoggedFrame::record(rtdb_history::frame_header::FrameCoordinates::default(), adopted))];
     let (resume, _) = HomeResume::of_frames(&frames, DbHead::genesis([1; 16])).unwrap();
     assert_eq!(resume.last_time, Some(Timestamp(9_000)), "the copied frame's time bounds the resume");

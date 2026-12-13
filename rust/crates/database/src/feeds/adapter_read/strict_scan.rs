@@ -33,9 +33,9 @@ pub(crate) async fn read_strict_scan_at(
     let cover = if shard_read.is_none() {
         evidence.edep_at(version)?
     } else {
-        rtdb_history::edep::EdepCoverStamp::join_all(evidence.mask_covers())?
+        evidence.mask_covers().max()
     };
-    report.observe_cover(cover.as_ref())?;
+    if shard_read.is_some() { report.observe_placed_edep(cover)?; } else { report.observe_cover(cover)?; };
     let context = SectionCursor::scan_context(query, scope.read_fingerprint(), head.erasure_fingerprint(),
         head.incarnation_at(head.cut().basis.position()));
     let (start, predecessor) = match &query.section_after {
@@ -83,7 +83,7 @@ pub(crate) async fn read_strict_scan_at(
             }
             _ => head.clone(),
         };
-        report.observe_cover(held.owner_read_evidence().edep_at(version)?.as_ref())?;
+        report.observe_placed_edep(held.owner_read_evidence().edep_at(version)?)?;
         let captured = OrderedRanges::open(&held, storage, at_owner(&held, cut), &tables).await?;
         let rows = captured.seek_iid_window(&table, run, target, &mut budget).await?;
         end = rows.next.or(run.end);
@@ -130,7 +130,7 @@ pub(crate) async fn read_strict_scan_at(
         uncovered_fields: BTreeSet::new(), answer, section_footprint: None, row_erasure: None, count_contributors: None,
     }];
     Ok(AdapterRows {
-        cut, incarnation: head.incarnation_at(version.0), local_sections: shard_read.is_none(), edep_cover: report.evidence().cover,
+        cut, incarnation: head.incarnation_at(version.0), local_sections: shard_read.is_none(), custody_edep: report.evidence().cover,
         register, answers, recorded_answers: Vec::new(), fuse_records: Default::default(), frame_digest: None, exact_seal: None, certificate: None,
         read_bindings: certificate_bindings(head, std::slice::from_ref(query), cut)?,
         scan: Some(ScanPage { window, predecessor }), coverage_publications: Vec::new(), frame: None,

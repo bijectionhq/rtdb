@@ -133,7 +133,7 @@ pub enum DropScope {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LifecycleRequest {
     Create {
-        edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
+        custody_edep: Option<u64>,
         name: DatabaseName,
         pool: Pool,
         history_window: Option<Duration>,
@@ -143,7 +143,7 @@ pub enum LifecycleRequest {
         census: CensusRegister,
     },
     Fork {
-        edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
+        custody_edep: Option<u64>,
         parent: DatabaseName,
         parent_db: Db,
         cut_position: u64,
@@ -156,7 +156,7 @@ pub enum LifecycleRequest {
     /// First phase of a two-phase fork (`PrepareFork` / `PrepareFilteredFork`): verifies parent cut evidence
     /// and cut time, arms reservation expiry, and prepares the unborn child without binding a pool name yet.
     PrepareFork {
-        edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
+        custody_edep: Option<u64>,
         parent: DatabaseName,
         parent_db: Db,
         child: Db,
@@ -193,7 +193,7 @@ pub enum LifecycleRequest {
         scope: DropScope,
     },
     Restore {
-        edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
+        custody_edep: Option<u64>,
         name: DatabaseName,
         pool: Pool,
         db: Db,
@@ -241,7 +241,7 @@ pub enum LifecycleRequest {
         evidence: TerminalSealEvidenceRecord,
     },
     DeclareLost {
-        edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
+        custody_edep: Option<u64>,
         name: DatabaseName,
         pool: Pool,
         db: Db,
@@ -566,15 +566,15 @@ impl LifecycleRequest {
                 json(&mut h, principals)?;
             }
         }
-        let edep_cover = match self {
-            Self::Create { edep_cover, .. } | Self::Fork { edep_cover, .. } |
-            Self::PrepareFork { edep_cover, .. } | Self::Restore { edep_cover, .. } |
-            Self::DeclareLost { edep_cover, .. } => edep_cover,
+        let custody_edep = match self {
+            Self::Create { custody_edep, .. } | Self::Fork { custody_edep, .. } |
+            Self::PrepareFork { custody_edep, .. } | Self::Restore { custody_edep, .. } |
+            Self::DeclareLost { custody_edep, .. } => custody_edep,
             _ => &None,
         };
-        if let Some(cover) = edep_cover {
-            h.update(b"rtdb.lifecycle/edep-cover/v1\0");
-            h.update(cover.commitment());
+        if let Some(cover) = custody_edep {
+            h.update(b"rtdb.lifecycle/custody-edep/v1\0");
+            h.update(cover.to_be_bytes());
         }
         Ok(h.finalize().into())
     }
@@ -592,12 +592,13 @@ pub enum IdClaim {
 
 /// Typed `Act` dispatched from [`LifecycleDesk`] to the holding node's `LifecycleActs`, over the peer channel.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum LifecycleAct {
     /// A cell register act executed locally by the control process's desk.
     RetirePool { pool: Pool, mode: PoolRetirement },
     Create {
-        #[serde(default, skip_serializing_if = "Option::is_none", with = "crate::lifecycle::cover")]
-        edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        custody_edep: Option<u64>,
         name: DatabaseName,
         db: Db,
         window: Duration,
@@ -606,12 +607,12 @@ pub enum LifecycleAct {
         claim: IdClaim,
     },
     Fork {
-        #[serde(default, skip_serializing_if = "Option::is_none", with = "crate::lifecycle::cover")]
-        edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        custody_edep: Option<u64>,
         child: DatabaseName, db: Db, parent: Db, cut_position: u64, filter: Option<ForkFilter>, window: Duration },
     PrepareFork {
-        #[serde(default, skip_serializing_if = "Option::is_none", with = "crate::lifecycle::cover")]
-        edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        custody_edep: Option<u64>,
         parent: Db,
         child: Db,
         cut: TerminalCut,
@@ -625,8 +626,8 @@ pub enum LifecycleAct {
     DiscardFork { child: Db, order: ForkDiscard, target: ForkDiscardTarget },
     Drop { name: DatabaseName, db: Db, record: DropRecord, scope: DropScope },
     Restore {
-        #[serde(default, skip_serializing_if = "Option::is_none", with = "crate::lifecycle::cover")]
-        edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        custody_edep: Option<u64>,
         name: DatabaseName,
         db: Db,
         target_position: u64,
@@ -647,8 +648,8 @@ pub enum LifecycleAct {
     ClearQuarantine { name: DatabaseName, db: Db, seal: Vec<u8> },
     SealTerminal { name: DatabaseName, db: Db, evidence: TerminalSealEvidenceRecord },
     DeclareLost {
-        #[serde(default, skip_serializing_if = "Option::is_none", with = "crate::lifecycle::cover")]
-        edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        custody_edep: Option<u64>,
         name: DatabaseName, db: Db, successor: (DatabaseName, Db), window: Duration, evidence: LossEvidence },
     EditCensusRegister { name: DatabaseName, db: Db, declaration: CensusRegister },
     /// Splits the database's shards on the node that writes it (SHARD-v2 R4): the `Place` that gives the receiver its ranges
@@ -664,8 +665,8 @@ impl LifecycleAct {
     /// This act as a retry of its receipt dispatches it: a create no longer claims its id.
     fn retried(self) -> Self {
         match self {
-            Self::Create { name, db, window, class, census, edep_cover, .. } => {
-                Self::Create { name, db, window, class, census, edep_cover, claim: IdClaim::Again }
+            Self::Create { name, db, window, class, census, custody_edep, .. } => {
+                Self::Create { name, db, window, class, census, custody_edep, claim: IdClaim::Again }
             }
             other => other,
         }
