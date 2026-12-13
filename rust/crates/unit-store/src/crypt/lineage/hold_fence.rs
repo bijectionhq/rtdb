@@ -6,7 +6,7 @@
 
 use rtdb_value::coord::HOME_OWNER;
 use super::*;
-use rtdb_format::log_record::shard::{FreezeAttempt, SLOT_WINDOW_MAX, TURN_CAP};
+use rtdb_format::log_record::scope::{FreezeAttempt, SLOT_WINDOW_MAX, TURN_CAP};
 use rtdb_store::register::DEFAULT_CAS_BUDGET;
 use rtdb_value::coord::{Lsn, Version};
 use rtdb_value::error::{BusyKind, Kind};

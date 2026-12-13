@@ -2422,9 +2422,6 @@ message CutCertificate {
   reserved "critical_placed";
 }
 
-// R79 proof interpreted by the placed-cut extension.
-
-
 message ReadSelectionBindings {
   message TableBinding {
     Table table = 1;

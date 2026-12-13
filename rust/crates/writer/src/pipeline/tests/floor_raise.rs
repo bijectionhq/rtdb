@@ -332,8 +332,8 @@ async fn retained_floor_certifies_only_after_pruning_root_release_and_key_leases
     assert_eq!(read().await.collected_before, raised.floor.position);
 }
 
-fn two_places() -> Vec<rtdb_format::log_record::shard::PlaceRange> {
-    vec![rtdb_format::log_record::shard::PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }]
+fn two_places() -> Vec<rtdb_format::log_record::scope::PlaceRange> {
+    vec![rtdb_format::log_record::scope::PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }]
 }
 
 #[tokio::test]

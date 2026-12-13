@@ -29,7 +29,7 @@
 use rtdb_value::coord::HOME_OWNER;
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_format::log_record::shard::{FreezeAttempt};
+use rtdb_format::log_record::scope::{FreezeAttempt};
 use rtdb_typed::erase::binding::{BindingPoint, BoundUnit};
 use rtdb_value::{cell::Cell, error::{Anomaly, Result}, id::Place, unit_digest::UnitAnchorKey};
 use serde::{Deserialize, Serialize};

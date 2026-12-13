@@ -1,6 +1,6 @@
 //! Ownership coordinates exchanged across the head decision and erasure ports.
 
-use rtdb_format::log_record::shard::{PlaceRange};
+use rtdb_format::log_record::scope::{PlaceRange};
 use rtdb_value::cell::{Cell, CellRange};
 use serde::{Deserialize, Serialize};
 

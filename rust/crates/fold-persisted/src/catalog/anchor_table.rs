@@ -25,7 +25,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_value::{error::{Anomaly, Result}, id::Place, unit_digest::{UnitAnchorKey, UnitDigest}};
 
 use crate::history::{Erasing, UnitAnchor};
-use rtdb_format::log_record::shard::FreezeAttempt;
+use rtdb_format::log_record::scope::FreezeAttempt;
 
 const MAGIC: &[u8; 4] = b"RAT1";
 

@@ -4,7 +4,7 @@ use rtdb_value::coord::HOME_OWNER;
 use std::sync::Arc;
 
 use {rtdb_value::object::{ObjectRef}, rtdb_value::coord::SpaceId};
-use rtdb_format::log_record::shard::{PlaceRange};
+use rtdb_format::log_record::scope::{PlaceRange};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 use sha2::{Digest as _, Sha256};
 

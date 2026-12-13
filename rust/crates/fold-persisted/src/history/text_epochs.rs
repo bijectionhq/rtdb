@@ -1147,7 +1147,7 @@ mod tests {
 
     #[test]
     fn numeric_erase_replay_accepts_an_unplaced_aggregate_checkpoint() -> Result<()> {
-        use rtdb_format::log_record::shard::{PlaceRange};
+        use rtdb_format::log_record::scope::{PlaceRange};
         use rtdb_index::text::epochs::{SampleSubtraction, StatisticsAxis};
 
         let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };

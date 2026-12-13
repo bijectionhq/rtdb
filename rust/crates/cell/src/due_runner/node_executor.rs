@@ -858,7 +858,7 @@ mod tests {
         use crate::due_queue::{Attempt, DueMarker};
         use crate::due_runner::CellDueReporter;
         use crate::test_support::hosted_cell::HostedCell;
-        use rtdb_format::log_record::shard::FreezeAttempt;
+        use rtdb_format::log_record::scope::FreezeAttempt;
         use rtdb_store::register::NodeId;
         use rtdb_unit_store::crypt::lineage::hold_fence::{HoldFence, HoldOpen, SlotRecord};
         use rtdb_value::{error::BusyKind, timestamp::Timestamp};

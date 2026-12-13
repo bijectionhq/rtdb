@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_format::log_record::shard::PlaceRange;
+use rtdb_format::log_record::scope::PlaceRange;
 use rtdb_value::{cell::CellMask, coord::Version, error::Anomaly, object::ObjectRef};
 
 use super::BoundedCatalog;

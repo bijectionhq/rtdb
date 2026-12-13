@@ -602,7 +602,7 @@ mod tests {
 
     #[test]
     fn an_inherited_expiry_carry_uses_the_original_erase_time_and_the_home_ordinal() {
-        use rtdb_format::log_record::shard::{PlaceRange};
+        use rtdb_format::log_record::scope::{PlaceRange};
         use rtdb_index::projection::{Kind, Ordered};
         use rtdb_value::cell::Cell;
 

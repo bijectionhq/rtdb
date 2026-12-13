@@ -22,7 +22,7 @@ use super::{
     census_pages::CensusPages, corrupt, decode, decode_schema, encode, encode_schema, encode_top, root_name, sha256,
     TopTail, tables::{TableBody, TopTables},
 };
-use rtdb_format::log_record::shard::PlaceRange;
+use rtdb_format::log_record::scope::PlaceRange;
 use rtdb_value::schema::Schema;
 use rtdb_history::{Entry, Section};
 use crate::catalog::NoSuccessors;

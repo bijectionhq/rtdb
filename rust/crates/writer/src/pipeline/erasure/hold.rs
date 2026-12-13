@@ -18,7 +18,7 @@ use rtdb_tx::{
     replay::{Committed, ReplayError},
     transact::{GuardedWrite, TransactState, read_until},
 };
-use rtdb_format::log_record::shard::{FreezeAttempt};
+use rtdb_format::log_record::scope::{FreezeAttempt};
 use rtdb_typed::submit::{FamilyHoldVersion, Mutation};
 use rtdb_unit_store::crypt::{
     lineage::{
@@ -615,11 +615,9 @@ pub fn hold_takeover_wait(interval: Duration) -> Duration {
 /// Who replaces a writer whose lease outlived `HOLD_ARM_WAIT` (§2.10-H.19 G6).
 #[derive(Clone, Copy)]
 pub enum StreamTakeover<'a> {
-    /// An N = 1 member's or a placed member's Home stream: the pool's failover wake seats a successor, whose seal fences
-    /// the old tenure in Logkeeper. `None` where this writer reports no dues; the settle then waits out its bound.
+    /// The pool's failover wake seats a Home successor, whose seal fences the old tenure in Logkeeper.
+    /// Without a due reporter the settle waits out its bound.
     Wake(Option<&'a dyn crate::due::DueReporter>),
-    /// A placed owner stream: the member Home's owner failover is the takeover, and nothing is asked here.
-    OwnerFailover,
 }
 
 /// A settle that outlived `HOLD_ARM_WAIT` plus its takeover: H.2.6, cause `TakeoverBlocked`, retried by the erase.

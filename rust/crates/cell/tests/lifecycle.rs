@@ -185,7 +185,7 @@ async fn a_drop_seals_end_and_reports_disposal() {
 /// founder of its own family, so its slot is keyed by its own id.
 #[tokio::test]
 async fn a_drop_waits_while_an_instance_its_database_issued_stands() {
-    use rtdb_format::log_record::shard::{FreezeAttempt};
+    use rtdb_format::log_record::scope::{FreezeAttempt};
     use rtdb_unit_store::crypt::lineage::hold_fence::{HoldFence, HoldOpen};
 
     let registers = registers();

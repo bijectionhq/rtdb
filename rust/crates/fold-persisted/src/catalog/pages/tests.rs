@@ -1,5 +1,5 @@
 use rtdb_value::coord::HOME_OWNER;
-use rtdb_format::log_record::shard::PlaceRange;
+use rtdb_format::log_record::scope::PlaceRange;
 use rtdb_store::ObjectRead;
 
 use rtdb_seal::layout::FIXED;

@@ -62,7 +62,7 @@ The application folds the maximum of the per-group minimum signed times into Hea
 An unknown outcome goes to the caller for recovery and keyed retry.
 A node samples one append round per acknowledged nonempty Logkeeper send on a seat in its own pool, from just before `Writer::send` to when the caller observes the successful `Pending`, including ordered delivery.
 The passive `AppendCapacity` shares a fixed one-minute ring of one-second completion buckets across those seats and ignores zero-duration rounds, refusals and unobserved outcomes.
-Every seat the node holds in its own pool feeds that one estimator, a shard's own-log seat (`LogShardDatabases`) as home's does (SHARD-v2 R16), so the published capacity covers every shard the node seats and each shard seat's in-flight count obeys the same effective depth.
+Every Home seat the node holds in its own pool feeds that estimator and obeys the same effective in-flight depth.
 The pool node's effective depth applies independently to each seat's in-flight count and starts at one, with configured `pipelineDepth` (Logkeeper's default when unset) as its hard ceiling.
 An acknowledged round that filled the seat's effective depth adds one slot, so an idle seat cannot probe beyond one spare slot.
 A round at least twice the smoothed acknowledged time or an Unknown outcome halves the depth, to a minimum of one.

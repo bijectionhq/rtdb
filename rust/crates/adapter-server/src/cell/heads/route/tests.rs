@@ -733,7 +733,7 @@ async fn private_restore_retry() {
     use rtdb_value::coord::TerminalCut;
     use crate::test_support::hosted_cell::HostedCell;
     use rtdb_history::lineage::restore::{RestoreCutProof, RestoreScopeChange};
-    use rtdb_format::log_record::shard::{PlaceRange};
+    use rtdb_format::log_record::scope::{PlaceRange};
     use rtdb_value::{coord::Version, timestamp::Timestamp};
     use crate::protocol::seal_evidence;
     use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};

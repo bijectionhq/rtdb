@@ -2,8 +2,6 @@
 
 use std::time::Duration;
 
-use rtdb_value::{coord::Version, timestamp::Timestamp};
-
 /// X8 bounds a coordinator's wait for participant answers.
 pub const SLOT_WINDOW_MAX: Duration = Duration::from_secs(5);
 

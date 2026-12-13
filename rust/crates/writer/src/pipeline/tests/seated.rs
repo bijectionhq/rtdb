@@ -2794,8 +2794,8 @@ fn placed_put(key: u8, id: i64, text: &str, anchor: rtdb_value::id::Place) -> rt
 }
 
 /// The range shard 1 takes in the tests below.
-fn shard_one_places() -> Vec<rtdb_format::log_record::shard::PlaceRange> {
-    vec![rtdb_format::log_record::shard::PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }]
+fn shard_one_places() -> Vec<rtdb_format::log_record::scope::PlaceRange> {
+    vec![rtdb_format::log_record::scope::PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }]
 }
 
 /// A woken writer whose log appends fail on demand.

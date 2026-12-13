@@ -174,4 +174,4 @@ pub(crate) fn invalid(message: impl Into<String>) -> Anomaly {
 mod tests;
 
 pub mod reservation;
-pub mod shard;
+pub mod scope;
