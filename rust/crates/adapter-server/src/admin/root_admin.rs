@@ -1,8 +1,7 @@
 //! Tonic gRPC operator transport on admitted mTLS control connections.
 //!
-//! Serves `rtdb.admin.v1` administration of the cell's grant root set (`ReadGrantRoots`, `RegisterGrantRoot`,
-//! `WidenGrantRoot`, `RemoveGrantRoot`) over native tonic HTTP/2 without `arrow-flight`, and opens the operator's
-//! channel to it ([`OperatorRootAdmin`]) under a certificate of the cell's control pool.
+//! Serves `rtdb.admin.v1` grant root administration and terminal principal revocation.
+//! [`OperatorRootAdmin`] opens a channel under a certificate of the cell's control pool.
 //! The same channel serves `rtdb.cell.v1.Cell` cell account reads and edits.
 
 use std::{
@@ -16,9 +15,10 @@ use std::{
 use futures::{Future, StreamExt};
 use rtdb_net::NetStream;
 use crate::admin::grant_roots::{self, GrantRootAdmin};
-use crate::protocol::status::{RefusalEffect, internal_status};
+use crate::protocol::status::{RefusalEffect, internal_status, status_from_anomaly};
 
 use rtdb_adapter_api::admin_paths;
+use rtdb_cell::control::ControlPlane;
 use rtdb_wire::admin::v1 as proto;
 use tokio::{
     io::{AsyncRead, AsyncWrite, ReadBuf},
@@ -38,7 +38,33 @@ use tower::Service;
 type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 
 #[derive(Clone)]
-struct RootAdminService(Arc<dyn GrantRootAdmin>);
+struct RootAdminService {
+    roots: Arc<dyn GrantRootAdmin>,
+    control: Option<Arc<ControlPlane>>,
+}
+
+struct RevokePrincipal(Option<Arc<ControlPlane>>);
+
+impl UnaryService<proto::RevokePrincipalRequest> for RevokePrincipal {
+    type Response = proto::PrincipalRevoked;
+    type Future = BoxFuture<Result<Response<Self::Response>, Status>>;
+
+    fn call(&mut self, request: Request<proto::RevokePrincipalRequest>) -> Self::Future {
+        let control = self.0.clone();
+        Box::pin(async move {
+            let control = control.ok_or_else(|| rtdb_grpc::status::unavailable("Cell Control is unavailable"))?;
+            let request = request.into_inner();
+            let principal = request.principal.as_slice().try_into()
+                .map_err(|_| rtdb_adapter_api::status::invalid_request_status("A terminal revocation needs a 32-byte principal"))?;
+            let revocation_id = control.revoke_principal(principal).await
+                .map_err(|error| status_from_anomaly(error, RefusalEffect::MayHaveApplied))?;
+            Ok(Response::new(proto::PrincipalRevoked {
+                principal: request.principal,
+                revocation_id: revocation_id.into_bytes().to_vec(),
+            }))
+        })
+    }
+}
 
 impl NamedService for RootAdminService {
     const NAME: &'static str = admin_paths::SERVICE;
@@ -54,7 +80,7 @@ impl Service<http::Request<Body>> for RootAdminService {
     }
 
     fn call(&mut self, req: http::Request<Body>) -> Self::Future {
-        let backend = Arc::clone(&self.0);
+        let backend = Arc::clone(&self.roots);
         match req.uri().path() {
             admin_paths::READ_GRANT_ROOTS => {
                 struct Method(Arc<dyn GrantRootAdmin>);
@@ -134,6 +160,13 @@ impl Service<http::Request<Body>> for RootAdminService {
                 Box::pin(async move {
                     let mut grpc = Grpc::new(ProstCodec::default());
                     Ok(grpc.unary(Method(backend), req).await)
+                })
+            }
+            admin_paths::REVOKE_PRINCIPAL => {
+                let method = RevokePrincipal(self.control.clone());
+                Box::pin(async move {
+                    let mut grpc = Grpc::new(ProstCodec::default()).max_decoding_message_size(1024);
+                    Ok(grpc.unary(method, req).await)
                 })
             }
             _ => Box::pin(async move {
@@ -255,7 +288,7 @@ pub async fn serve_operator(
         .http2_max_header_list_size(8192)
         .max_concurrent_streams(16)
         .concurrency_limit_per_connection(16)
-        .add_service(RootAdminService(backend))
+        .add_service(RootAdminService { roots: backend, control: fence_control.clone() })
         .add_service(super::cell_operator::CellOperatorService(cell))
         .add_service(super::operator_fences::OperatorFences(fence_control))
         .serve_with_incoming_shutdown(incoming, cancellation.cancelled_owned())

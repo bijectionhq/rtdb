@@ -827,6 +827,51 @@ async fn control_operator_sets_absolute_database_reservation_limits_over_cell_v1
 }
 
 #[tokio::test]
+async fn control_operator_repeats_a_terminal_principal_revocation_receipt() {
+    use rtdb_adapter_api::RootAdminClient;
+    use rtdb_wire::admin::v1::RevokePrincipalRequest;
+
+    let media = media();
+    let Providers::Control(operator) = media.control_providers().await.unwrap() else { panic!("expected control") };
+    let dialer = rtdb_cell::peer::Dialer::new(
+        operator.network.clone(), operator.identity.clone(), Duration::from_secs(5), operator.effects.wall().clone(),
+    ).unwrap();
+    let spec = ProcessSpec {
+        role: Role::Control(ControlSections {
+            listen: "127.0.0.1:0".parse().unwrap(), advertise_host: None, home_account: None, assignment_root: None,
+            genesis_databases: Vec::new(), legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
+        }),
+    };
+    let (handle, driver) = assemble(spec, media.control_providers().await.unwrap()).await.unwrap();
+    let mut lifecycle = handle.lifecycle();
+    let run = tokio::spawn(driver.run());
+    let address = tokio::time::timeout(Duration::from_secs(10), lifecycle.serving()).await.unwrap().unwrap().peer.unwrap();
+    let channel = rtdb_adapter_server::admin::root_admin::connect_operator(&dialer, &address.to_string()).await.unwrap();
+    let mut client = RootAdminClient::new(channel.clone());
+    let invalid = RevokePrincipalRequest { principal: vec![1; 31] };
+    assert_eq!(client.revoke_principal(invalid).await.unwrap_err().code(), tonic::Code::InvalidArgument);
+    let records = rtdb_cell::registers::Registers::new(media.registers.clone()).control_records();
+    let cell = Cell::new(MEMORY_CELL);
+    assert!(records.terminal_principal_revocations(&cell).await.unwrap().is_empty());
+
+    let request = RevokePrincipalRequest { principal: vec![1; 32] };
+    let first = client.revoke_principal(request.clone()).await.unwrap().into_inner();
+    assert_eq!(first.principal, request.principal);
+    let id = uuid::Uuid::from_slice(&first.revocation_id).unwrap();
+    assert!(!id.is_nil());
+    assert_eq!(RootAdminClient::new(channel).revoke_principal(request).await.unwrap().into_inner(), first);
+    let installed = records.terminal_principal_revocations(&cell).await.unwrap();
+    assert_eq!(installed.len(), 1);
+    assert_eq!(installed[0].principal(), [1; 32]);
+    assert_eq!(installed[0].revocation_id(), id);
+
+    drop(client);
+    handle.shutdown();
+    assert_eq!(lifecycle.stopped().await, HostExit::Drained);
+    run.await.unwrap().unwrap();
+}
+
+#[tokio::test]
 async fn control_operator_records_cell_accounts_over_cell_v1() {
     use rtdb_adapter_api::{CellClient, cell::v1 as proto};
     use rtdb_value::cell_account::AccountId;

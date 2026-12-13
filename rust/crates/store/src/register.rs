@@ -159,6 +159,8 @@ pub enum GrantClass {
     CellMutable,
     /// Cell-scoped admin-managed records (e.g. routes/named operator swaps, grant roots).
     CellAdmin,
+    /// Cell-scoped immutable trust facts created by Control and read by writers.
+    CellTrustCreateOnly,
     /// Domain-scoped CAS and deletable records (e.g. masking marks, placed reclaim).
     DomainMutable,
 }
@@ -173,6 +175,7 @@ impl GrantClass {
             Self::CellCreateOnly => "cell-create",
             Self::CellMutable => "cell-mutable",
             Self::CellAdmin => "cell-admin",
+            Self::CellTrustCreateOnly => "cell-trust-create",
             Self::DomainMutable => "domain-mutable",
         }
     }

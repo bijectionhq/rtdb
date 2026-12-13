@@ -63,7 +63,7 @@ impl Principal {
 }
 
 /// Every grant class, in the order statements are rendered.
-pub const CLASSES: [GrantClass; 8] = [
+pub const CLASSES: [GrantClass; 9] = [
     GrantClass::SelfOwned,
     GrantClass::PoolCreateOnly,
     GrantClass::PoolMutable,
@@ -71,6 +71,7 @@ pub const CLASSES: [GrantClass; 8] = [
     GrantClass::CellCreateOnly,
     GrantClass::CellMutable,
     GrantClass::CellAdmin,
+    GrantClass::CellTrustCreateOnly,
     GrantClass::DomainMutable,
 ];
 
@@ -78,7 +79,7 @@ pub const CLASSES: [GrantClass; 8] = [
 pub const fn scope_kind(class: GrantClass) -> ScopeKind {
     match class {
         GrantClass::SelfOwned | GrantClass::PoolCreateOnly | GrantClass::PoolMutable | GrantClass::PoolSeatHints => ScopeKind::Pool,
-        GrantClass::CellCreateOnly | GrantClass::CellMutable | GrantClass::CellAdmin => ScopeKind::Cell,
+        GrantClass::CellCreateOnly | GrantClass::CellMutable | GrantClass::CellAdmin | GrantClass::CellTrustCreateOnly => ScopeKind::Cell,
         GrantClass::DomainMutable => ScopeKind::Domain,
     }
 }
@@ -92,6 +93,7 @@ const fn class_sid(class: GrantClass) -> &'static str {
         GrantClass::CellCreateOnly => "CellCreate",
         GrantClass::CellMutable => "CellMutable",
         GrantClass::CellAdmin => "CellAdmin",
+        GrantClass::CellTrustCreateOnly => "CellTrustCreate",
         GrantClass::DomainMutable => "DomainMutable",
     }
 }
@@ -147,17 +149,18 @@ pub const fn grant(principal: Principal, class: GrantClass) -> Grant {
         (Node, PoolSeatHints) => Grant::write(OwnPool, Write::Conditional, OwnPool),
         (Node, CellCreateOnly) => Grant::write(Scope, Write::CreateOnly, Scope),
         (Node, CellMutable | DomainMutable) => Grant::write(Scope, Write::Conditional, Scope),
-        (Node, CellAdmin) => Grant::read(Scope),
-        (Worker, PoolCreateOnly | PoolMutable | PoolSeatHints | CellCreateOnly | CellMutable | CellAdmin | DomainMutable) => Grant::NONE,
+        (Node, CellAdmin | CellTrustCreateOnly) => Grant::read(Scope),
+        (Worker, PoolCreateOnly | PoolMutable | PoolSeatHints | CellCreateOnly | CellMutable | CellAdmin | CellTrustCreateOnly | DomainMutable) => Grant::NONE,
         (Follower, PoolCreateOnly | PoolMutable) => Grant::read(EveryPool),
         (Follower, CellCreateOnly | CellMutable | CellAdmin | DomainMutable) => Grant::read(Scope),
-        (Follower, PoolSeatHints) => Grant::NONE,
+        (Follower, PoolSeatHints | CellTrustCreateOnly) => Grant::NONE,
         (Ingress, SelfOwned | PoolSeatHints) => Grant::read(EveryPool),
         (Ingress, CellCreateOnly | CellAdmin) => Grant::read(Scope),
-        (Ingress, PoolCreateOnly | PoolMutable | CellMutable | DomainMutable) => Grant::NONE,
+        (Ingress, PoolCreateOnly | PoolMutable | CellMutable | CellTrustCreateOnly | DomainMutable) => Grant::NONE,
         (Control, SelfOwned) => Grant::read(EveryPool),
         (Control, PoolMutable | PoolSeatHints) => Grant::write(EveryPool, Write::Conditional, EveryPool),
         (Control, CellCreateOnly | CellAdmin) => Grant::write(Scope, Write::Conditional, Scope),
+        (Control, CellTrustCreateOnly) => Grant::write(Scope, Write::CreateOnly, Scope),
         (Control, PoolCreateOnly | CellMutable | DomainMutable) => Grant::NONE,
     }
 }
@@ -332,6 +335,10 @@ pub fn role_statements(principal: Principal) -> Vec<Statement> {
                 cell_fence_family(ControlFamily::FenceEnrollment),
             ])),
         ));
+        statements.push(Statement::allow(
+            "ControlTerminalPrincipalRevocationList".into(), vec!["s3:ListBucket"], vec![Resource::Bucket],
+            Some(Condition::Prefixes(vec![cell_fence_family(ControlFamily::TerminalPrincipalRevocation)])),
+        ));
     }
     statements
 }
@@ -394,11 +401,15 @@ fn issuer_statements() -> Vec<Statement> {
 
 /// The registers bucket's own policy.
 pub fn bucket_statements() -> Vec<Statement> {
+    let revocations = cell_fence_family(ControlFamily::TerminalPrincipalRevocation);
     vec![
         Statement::deny("DenyInsecureTransport", vec!["s3:*"], vec![Resource::Bucket, Resource::Root("*")], Condition::InsecureTransport),
         Statement::deny("DenyUnconditionalWrites", vec!["s3:PutObject"], vec![Resource::TypedRegisters, Resource::AllHeadObjects], Condition::Unconditional),
         Statement::deny("DenyNodeProtectedCompareAndSet", vec!["s3:PutObject"], node_protected(), Condition::NodeCompareAndSet),
         Statement::deny("DenyNodeProtectedDelete", vec!["s3:DeleteObject", "s3:DeleteObjectVersion"], node_protected(), Condition::Node),
+        Statement::deny("DenyForeignTerminalPrincipalRevocationWrites", vec!["s3:PutObject"], vec![revocations.clone()], Condition::OutsideControl),
+        Statement::deny("DenyTerminalPrincipalRevocationSwap", vec!["s3:PutObject"], vec![revocations.clone()], Condition::CompareAndSwap),
+        Statement::deny("DenyTerminalPrincipalRevocationDelete", vec!["s3:DeleteObject", "s3:DeleteObjectVersion"], vec![revocations], None),
         Statement::deny("DenyForeignMemberAccountWrites", vec!["s3:PutObject"], vec![cell_accounts()], Condition::OutsideControl),
         Statement::deny("DenyMemberAccountDelete", vec!["s3:DeleteObject", "s3:DeleteObjectVersion"], vec![cell_accounts()], None),
         Statement::deny("DenyForeignPoolDomainWrites", vec!["s3:PutObject", "s3:DeleteObject", "s3:DeleteObjectVersion"],

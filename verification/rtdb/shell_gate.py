@@ -2607,6 +2607,46 @@ class ShellTests(unittest.TestCase):
             ("    REFUSED_CONFLICT,\n];",),
         )
 
+    def test_terminal_principal_revocation_mutants(self):
+        for law, original, mutants in (
+            (
+                "only same-cell control peers can enter the operator listener",
+                "own.is_control() && peer.is_control() && own.cell == peer.cell",
+                ("own.is_control() && own.cell == peer.cell", "own.is_control() && peer.is_control()"),
+            ),
+            (
+                "conditional creation and exact conflict readback return the winning terminal row",
+                "CasOutcome::Conflict => read_revocation(&register, cell, &key).await,",
+                ("CasOutcome::Conflict => Ok(proposed),",),
+            ),
+            (
+                "both full scans must agree before reading the immutable rows",
+                "if keys != scan(&register, &prefix).await? {",
+                ("if false {",),
+            ),
+            (
+                "incomplete listings and unknown or repeated continuations cannot certify absence",
+                "if page.unreadable != 0 || page.missing_names || !page.child_prefixes.is_empty() {",
+                ("if page.unreadable != 0 || !page.child_prefixes.is_empty() {",),
+            ),
+            (
+                "only a nonzero row identity at its exact cell and principal key can enter a snapshot",
+                "row.revocation_id.is_nil() || row.cell != cell.as_str() || revocation_key(cell, row.principal)? != *key",
+                ("row.revocation_id.is_nil() || row.cell != cell.as_str()",),
+            ),
+            (
+                "writers can read and only Control can conditionally create terminal rows",
+                "(Control, CellTrustCreateOnly) => Grant::write(Scope, Write::CreateOnly, Scope),",
+                ("(Control, CellTrustCreateOnly) => Grant::write(Scope, Write::Conditional, Scope),",),
+            ),
+            (
+                "the bucket denies writes by other principals and all swaps and deletions at the revocation prefix",
+                'Statement::deny("DenyTerminalPrincipalRevocationDelete", vec!["s3:DeleteObject", "s3:DeleteObjectVersion"], vec![revocations], None),',
+                ('Statement::deny("DenyTerminalPrincipalRevocationDelete", vec!["s3:DeleteObject"], vec![revocations], None),', ""),
+            ),
+        ):
+            self.check_rejected_replacements("terminal-principal-revocations", law, original, mutants)
+
     def check_rejected_replacements(self, shell, law, original, replacements, *, source_root=ROOT, manifest=None,
                                     control_id=None, occurrences=1):
         manifest = manifest or RULES / f"{shell}.json"

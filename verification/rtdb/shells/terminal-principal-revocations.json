@@ -1,0 +1,40 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/cell/src/peer.rs"
+      ],
+      "require": {
+        "only same-cell control peers can enter the operator listener": "fn admits_operator_http2\\([^)]*\\) -> bool \\{\\s*own\\.is_control\\(\\) && peer\\.is_control\\(\\) && own\\.cell == peer\\.cell\\s*\\}[\\s\\S]+?if admits_operator_http2\\(&identity\\.scope\\(\\), &peer\\.scope\\)\\s*&& let Some\\(incoming\\) = handler\\.operator_http2\\(\\)\\s*\\{\\s*let _ = incoming\\.try_send\\(stream\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/admin/root_admin.rs"
+      ],
+      "require": {
+        "the operator validates the principal width before recording its immutable row": "impl UnaryService<proto::RevokePrincipalRequest> for RevokePrincipal[\\s\\S]+?let principal = request\\.principal\\.as_slice\\(\\)\\.try_into\\(\\)\\s*\\.map_err\\([^\\n]+\\)\\?;\\s*let revocation_id = control\\.revoke_principal\\(principal\\)\\.await\\s*\\.map_err\\([^\\n]+\\)\\?;[\\s\\S]+?revocation_id: revocation_id\\.into_bytes\\(\\)\\.to_vec\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/records/terminal_principal_revocations.rs"
+      ],
+      "require": {
+        "conditional creation and exact conflict readback return the winning terminal row": "let key = revocation_key\\(cell, principal\\)\\?;[\\s\\S]+?match register\\.create\\(&key, &proposed\\)\\.await\\? \\{\\s*CasOutcome::Applied\\(_\\) => Ok\\(proposed\\),\\s*CasOutcome::Conflict => read_revocation\\(&register, cell, &key\\)\\.await",
+        "both full scans must agree before reading the immutable rows": "let keys = scan\\(&register, &prefix\\)\\.await\\?;\\s*if keys != scan\\(&register, &prefix\\)\\.await\\? \\{\\s*return Err\\(unavailable\\(\"Terminal revocations changed during the scan\"\\)\\);\\s*\\}[\\s\\S]+?for key in keys \\{\\s*rows\\.push\\(read_revocation\\(&register, cell, &key\\)\\.await\\?\\);",
+        "incomplete listings and unknown or repeated continuations cannot certify absence": "if page\\.unreadable != 0 \\|\\| page\\.missing_names \\|\\| !page\\.child_prefixes\\.is_empty\\(\\) \\{\\s*return Err\\(unavailable\\([^\\n]+\\)\\);\\s*\\}[\\s\\S]+?ChildTail::End => return Ok\\(keys\\),\\s*ChildTail::More\\(ChildCursor::Provider\\(token\\)\\) if seen_tokens\\.insert\\(token\\.as_str\\(\\)\\.to_owned\\(\\)\\)[\\s\\S]+?ChildTail::More\\(_\\) \\| ChildTail::Unknown => \\{\\s*return Err\\(unavailable\\([^\\n]+\\)\\);",
+        "only a nonzero row identity at its exact cell and principal key can enter a snapshot": "if row\\.revocation_id\\.is_nil\\(\\) \\|\\| row\\.cell != cell\\.as_str\\(\\) \\|\\| revocation_key\\(cell, row\\.principal\\)\\? != \\*key \\{\\s*return Err\\(unavailable\\([^\\n]+\\)\\);\\s*\\}\\s*Ok\\(row\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/deploy/src/iam.rs"
+      ],
+      "require": {
+        "writers can read and only Control can conditionally create terminal rows": "\\(Node, CellAdmin \\| CellTrustCreateOnly\\) => Grant::read\\(Scope\\),[\\s\\S]+?\\(Control, CellTrustCreateOnly\\) => Grant::write\\(Scope, Write::CreateOnly, Scope\\),",
+        "the bucket denies writes by other principals and all swaps and deletions at the revocation prefix": "let revocations = cell_fence_family\\(ControlFamily::TerminalPrincipalRevocation\\);[\\s\\S]+?Statement::deny\\(\"DenyForeignTerminalPrincipalRevocationWrites\", vec!\\[\"s3:PutObject\"\\], vec!\\[revocations\\.clone\\(\\)\\], Condition::OutsideControl\\),\\s*Statement::deny\\(\"DenyTerminalPrincipalRevocationSwap\", vec!\\[\"s3:PutObject\"\\], vec!\\[revocations\\.clone\\(\\)\\], Condition::CompareAndSwap\\),\\s*Statement::deny\\(\"DenyTerminalPrincipalRevocationDelete\", vec!\\[\"s3:DeleteObject\", \"s3:DeleteObjectVersion\"\\], vec!\\[revocations\\], None\\),"
+      }
+    }
+  ]
+}

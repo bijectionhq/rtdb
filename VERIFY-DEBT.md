@@ -5547,6 +5547,19 @@ Each row names a commit whose `Verify:` trailer cites removed crates or tests; t
   Run `dev/lint-vocabulary.sh` and the shell mutation self-test on the rebound laws during the final verification pass.
 - res-base H0 and record tag 59, implementation only: run `cargo test --locked -p rtdb-fold-persisted never_placed_reservation_checkpoint_keeps_pre_h10_ids`, `cargo test --locked -p rtdb-fold-persisted history::reservation::tests`, `cargo test --locked -p rtdb-fold-persisted a_single_log_checkpoints_a_reservation_without_a_placement`, `cargo test --locked -p rtdb-format log_record::`, `cargo test --locked -p rtdb-tx a_single_log_reservation_does_not_switch_aligned_replay`, `cargo test --locked -p rtdb-writer local_reservation_defers_a_candidate_until_the_holder_settles_and_replays_its_receipt`, `cargo test --locked -p rtdb-writer n1_frames_keyring_names_and_units_equal_the_pre_shard_build`, `cargo test --locked -p rtdb-shard a_never_placed_database_with_reservations_stays_base`, `cargo test --locked -p rtdb-shard multi::tests::reservations`, `dev/lint-vocabulary.sh`, `python3 -B tools/crate-graph/persisted.py --check` with native Cargo metadata, and `python3 -B verification/rtdb/shell_gate.py --selftest`. For the moved reservation laws, run `java -cp "$TLA2TOOLS_JAR" tlc2.TLC -config "$cfg" verification/tla/ReservationBookR40.tla` for the configurations in `verification/cases/tla-ReservationBookR40.json`.
 
+## Control terminal principal revocation source
+
+The Control receipt identifies an immutable cell register row.
+The joint P9/P11 activation owes per-database ordered ingestion and database admission-cut receipts.
+
+- `cargo test --locked -p rtdb-cell --lib terminal_principal_revocations`
+- `cargo test --locked -p rtdb-cell --lib only_a_control_certificate_of_this_cell_reaches_operator_flight`
+- `cargo test --locked -p rtdb-host --features hosted --lib control_operator_repeats_a_terminal_principal_revocation_receipt`
+- `cargo test --locked -p rtdb-adapter-api --lib every_trust_admin_rpc_travels_on_its_own_path`
+- `cargo test --locked -p rtdb-deploy --lib terminal_revocations_are_cell_scoped_and_create_only_for_control`
+- `cargo test --locked -p rtdb-deploy --lib each_roots_terraform_template_is_its_rendered_policy`
+- Apply the generated cell and pool register policies in a hosted environment, verify a paginated snapshot through the writer role, and verify that both a non-Control create and a Control replacement or delete are denied.
+
 ## Named Cell extension refusal (minors I-b2-1)
 
 - `cargo test --locked -p rtdb-cell --lib an_extension_is_authorized_and_canonicalized_before_receipt_lookup`

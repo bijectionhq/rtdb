@@ -504,6 +504,12 @@ impl ControlPlane {
         Ok(())
     }
 
+    /// Records a terminal revocation at Control and returns its stable register identity.
+    pub async fn revoke_principal(&self, principal: [u8; 32]) -> Result<Uuid> {
+        let row = self.desk.records().revoke_principal(self.desk.cell(), principal).await?;
+        Ok(row.revocation_id())
+    }
+
     /// One edit of the cell's grant root set, which every pool of the cell then admits under.
     pub async fn edit_grant_root(&self, version: u64, transition: rtdb_trust::capability::RootTransition) -> Result<()> {
         self.grant_roots.apply(version, transition).await?;

@@ -2,6 +2,11 @@
 -- Trust subsystem: generic issuer, credential validation, Principal rights, capability proofs,
 -- protected-read token authority, and key-custody scoping.
 -- Contains no consumer-specific issuer topology and no Store-writer fence grant.
+-- Control may create one immutable terminal revocation for an authenticated Submit principal in its cell.
+-- The revocation is independent of credential expiry and grant-root rotation.
+-- Writers can read a complete cell snapshot of the terminal revocation prefix.
+-- Two complete scans of the create-only keys establish the snapshot when they agree.
+-- Each returned row agrees with the authenticated cell and key, and incomplete or changing scans yield Unavailable.
 
 use "./history.allium" as history
 

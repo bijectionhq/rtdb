@@ -45,6 +45,8 @@ pub use restore::{RestoreReceipt, RestoredCut};
 mod reservation_limits;
 mod routes;
 pub mod suspension;
+mod terminal_principal_revocations;
+pub use terminal_principal_revocations::TerminalPrincipalRevocation;
 pub use names::{Departure, RouteClaim};
 pub use reservation_limits::{ReservationLimitEdit, ReservationLimitRecord};
 pub use routes::{
@@ -162,6 +164,8 @@ pub enum ControlFamily {
     Suspension,
     /// The cell's grant root set: one register every pool admits chains under, written only by the control process.
     GrantRoots,
+    /// Immutable terminal trust facts, keyed by authenticated Submit principal.
+    TerminalPrincipalRevocation,
     /// A pool's activated signer slot, which only that pool trusts.
     PoolSigner,
     /// Pool-scoped lifecycle request retry receipt.
@@ -177,7 +181,7 @@ pub enum ControlFamily {
 }
 
 impl ControlFamily {
-    pub const ALL: [Self; 46] = [
+    pub const ALL: [Self; 47] = [
         Self::Route,
         Self::RouteName,
         Self::PoolClass,
@@ -218,6 +222,7 @@ impl ControlFamily {
         Self::Quarantine,
         Self::Suspension,
         Self::GrantRoots,
+        Self::TerminalPrincipalRevocation,
         Self::PoolSigner,
         Self::LifecycleRetry,
         Self::FenceEnrollment,
@@ -285,6 +290,9 @@ impl ControlFamily {
             Self::Quarantine => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "quarantine", 1),
             Self::Suspension => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "suspension", 2),
             Self::GrantRoots => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "grant-roots", 5),
+            Self::TerminalPrincipalRevocation => RegisterFamily::new(
+                ScopeKind::Cell, GrantClass::CellTrustCreateOnly, WriteDiscipline::CreateOnly, OWNER, "terminal-principal-revocation", 1,
+            ),
             Self::PoolSigner => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "pool-signer", 1),
             Self::LifecycleRetry => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "lifecycle-retry", 5),
             Self::FenceEnrollment => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "fence-enrollment", 1),

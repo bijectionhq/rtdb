@@ -25,6 +25,8 @@ service Admin {
   rpc RegisterGrantRoot(RegisterGrantRootRequest) returns (GrantRootsEdited);
   rpc RemoveGrantRoot(RemoveGrantRootRequest) returns (GrantRootsEdited);
   rpc WidenGrantRoot(WidenGrantRootRequest) returns (GrantRootsEdited);
+  // Requires the cell's control-pool client certificate and returns the winning create-only register row.
+  rpc RevokePrincipal(RevokePrincipalRequest) returns (PrincipalRevoked);
 }
 message CreateInstallationRequest {
   // Born parked under this name, at the tier's default history window.
@@ -116,4 +118,15 @@ message GrantRootsEdited {
   reserved 1;
   reserved "pool";
   uint64 version = 2;
+}
+
+// A terminal revocation of the authenticated Submit principal ID within this cell.
+message RevokePrincipalRequest {
+  bytes principal = 1;
+}
+
+message PrincipalRevoked {
+  bytes principal = 1;
+  // Identifies the terminal Control row. An individual database's admission cut has separate log evidence.
+  bytes revocation_id = 2;
 }

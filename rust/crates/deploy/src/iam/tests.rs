@@ -188,6 +188,40 @@ fn the_bucket_denies_every_unconditional_register_or_head_put() {
 }
 
 #[test]
+fn terminal_revocations_are_cell_scoped_and_create_only_for_control() {
+    let declaration = ControlFamily::TerminalPrincipalRevocation.declaration();
+    assert_eq!(declaration.write_discipline(), WriteDiscipline::CreateOnly);
+    let class = declaration.grant_class();
+    assert_eq!(grant(Principal::Control, class).write, Some((Write::CreateOnly, Reach::Scope)));
+    assert_eq!(grant(Principal::Node, class).read, Some(Reach::Scope));
+    for principal in [Principal::Node, Principal::Follower, Principal::Worker, Principal::Ingress] {
+        assert_eq!(grant(principal, class).write, None);
+    }
+
+    let scope = format!("{REGISTERS}/registers/{}*", declaration.prefix("c1", &[]).unwrap());
+    let control = section(None, "control");
+    let list = statement(&control, "ControlTerminalPrincipalRevocationList");
+    assert_eq!(strings(&list["Action"]), ["s3:ListBucket"]);
+    let bucket_prefix = format!("{REGISTERS}/");
+    assert_eq!(list["Condition"]["StringLike"]["s3:prefix"], json!([scope.strip_prefix(bucket_prefix.as_str()).unwrap()]));
+    let create = statement(&control, "ControlCellTrustCreateWrite");
+    assert_eq!(strings(&create["Action"]), ["s3:PutObject"]);
+    assert_eq!(create["Condition"]["StringEquals"]["s3:if-none-match"], "*");
+
+    let bucket = section(None, "bucket");
+    let foreign = statement(&bucket, "DenyForeignTerminalPrincipalRevocationWrites");
+    let swap = statement(&bucket, "DenyTerminalPrincipalRevocationSwap");
+    let delete = statement(&bucket, "DenyTerminalPrincipalRevocationDelete");
+    for deny in [&foreign, &swap, &delete] {
+        assert_eq!(deny["Effect"], "Deny");
+        assert_eq!(strings(&deny["Resource"]), [scope.clone()]);
+    }
+    assert_eq!(foreign["Condition"]["ArnNotEquals"]["aws:PrincipalArn"], CONTROL_ROLE);
+    assert_eq!(swap["Condition"]["Null"]["s3:if-match"], "false");
+    assert_eq!(strings(&delete["Action"]), ["s3:DeleteObject", "s3:DeleteObjectVersion"]);
+}
+
+#[test]
 fn the_issuer_can_read_cell_accounts_and_control_cannot_delete_them() {
     use rtdb_identity::accounts::account_key;
     use rtdb_value::cell_account::AccountId;
