@@ -138,6 +138,13 @@ fn parse_expr(&self, form: &Edn) -> Result<Expr> {
                     let target = if matches!(op,"cast-tstz" | "cast_tstz") { crate::cast::session_timestamp(args.get(1))? } else { crate::cast::interval_alias(args.get(1))? };
                     Expr::Cast { expr: Box::new(self.parse_expr(&args[0])?), target }
                 }
+                "single-field-interval" | "single_field_interval" | "multi-field-interval" | "multi_field_interval" => {
+                    let multiple = matches!(op, "multi-field-interval" | "multi_field_interval");
+                    match crate::cast::interval_constructor(args, multiple)? {
+                        Some(target) => Expr::Cast { expr: Box::new(self.parse_expr(&args[0])?), target },
+                        None => Expr::Literal(Value::Null),
+                    }
+                }
                 "." => {
                     if args.len() != 2 || matches!(args[0].kind,EdnKind::Nil | EdnKind::Bool(false)) || args[1].symbol().is_none() { return Err(error(crate::errors::MALFORMED_GET, "Malformed get")); }
                     Expr::Get { object: Box::new(self.parse_expr(&args[0])?), field: args[1].symbol().unwrap_or_default().into() }

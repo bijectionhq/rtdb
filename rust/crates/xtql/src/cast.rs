@@ -45,6 +45,44 @@ fn expression_target(data_type: LogicalType, options: Option<&Edn>, list_element
     Ok(target)
 }
 
+pub(crate) fn interval_constructor(args: &[Edn], multiple: bool) -> Result<Option<CastTarget>> {
+    use rtdb_plan::{IntervalField, IntervalQualifier};
+
+    let (start, leading, end, fraction) = match (multiple, args) {
+        (false, [_, start, leading, fraction]) => (start, leading, None, fraction),
+        (true, [_, start, leading, end, fraction]) => (start, leading, Some(end), fraction),
+        _ => return Err(error(crate::errors::RTDB_LANG_ARITY_ERROR, "Invalid interval constructor argument count")),
+    };
+    if matches!(start.kind, EdnKind::Nil) || matches!(leading.kind, EdnKind::Nil)
+        || end.is_some_and(|end| matches!(end.kind, EdnKind::Nil))
+    {
+        return Ok(None);
+    }
+    let nonliteral = || error(rtdb_lang::errors::NON_LITERAL_INTERVAL_METADATA, "Interval constructor metadata must be literal");
+    let field = |value: &Edn| match &value.kind {
+        EdnKind::String(name) => IntervalField::parse(name),
+        _ => Err(nonliteral()),
+    };
+    let start = field(start)?;
+    let end = end.map(field).transpose()?;
+    let EdnKind::Integer(leading) = leading.kind else { return Err(nonliteral()); };
+    let fractional_precision = if matches!(start, IntervalField::Year | IntervalField::Month) {
+        None
+    } else {
+        match fraction.kind {
+            EdnKind::Nil => return Ok(None),
+            EdnKind::Integer(value) => Some(value),
+            _ => return Err(nonliteral()),
+        }
+    };
+    if !(1..=8).contains(&leading) {
+        return Err(error(rtdb_lang::errors::INVALID_INTERVAL_PRECISION, "Leading interval precision must be between 1 and 8"));
+    }
+    let qualifier = IntervalQualifier { start, end, leading_precision: Some(leading), fractional_precision };
+    qualifier.validate_units()?;
+    Ok(Some(CastTarget::Interval(qualifier)))
+}
+
 pub(crate) fn interval_options(options: Option<&Edn>) -> Result<CastTarget> {
     interval_target(options, false)
 }

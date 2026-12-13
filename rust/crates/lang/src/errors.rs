@@ -128,6 +128,10 @@ pub const INVALID_INTERVAL_PRECISION: Code = Code::new(
     "rtdb.lang/invalid-interval-precision",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+pub const NON_LITERAL_INTERVAL_METADATA: Code = Code::new(
+    "rtdb.lang/non-literal-interval-metadata",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
 pub const INVALID_INTERVAL_UNITS: Code = Code::new(
     "rtdb.lang/invalid-interval-units",
     Kind::Incorrect(IncorrectKind::Invalid),
