@@ -66,7 +66,7 @@ A database without a tenant grant has a closed attachment by default.
 Set `openUnprovisionedAttachments: true` on each serving node and read follower only if the deployment uses unprovisioned attachments.
 This setting leaves existing tenant and hidden bindings in force.
 Ordinary Pgwire and Flight SQL listeners default to loopback and accept `host: '*'` to bind all IPv4 interfaces.
-The EDN adapter preserves configured backend tags, aliases, numeric millisecond timeouts, `#env`, authentication-rule defaults and ignored top-level keys.
+The EDN adapter preserves configured backend tags, aliases, numeric millisecond timeouts, `#env`, explicit authentication rules and ignored top-level keys.
 JVM object-valued configuration hooks require native replacements; the EDN reader accepts data and never evaluates code.
 The process listens for interrupt and termination signals and reports shutdowns that take longer than ten seconds.
 After that diagnostic deadline it continues joining the server owner, including admitted blocking I/O, before returning a failure status.

@@ -115,10 +115,9 @@ impl BoundHeads {
                 }
             }
         } else {
-            let binding = node.access.binding(database, self.principal.user_id(), |name| name.is_some_and(|name| {
-                matches!(self.principal.labels_on(name), LabelCoverage::All)
-                    && self.principal.authorize_right(name, Right::ReadFootprint).is_ok()
-            })).await.map_err(|_| Reason::Unavailable(Empty {}))?.map_err(|_| unauthorized())?;
+            let binding = node.access.binding(database, self.principal.user_id(), |name| {
+                authorize_whole_name(&self.principal, name, Right::ReadFootprint)
+            }).await.map_err(|error| refusal(&error))?.map_err(|_| unauthorized())?;
             (binding, None)
         };
         Ok(FootprintAccess { binding, capability })

@@ -281,7 +281,7 @@ impl Service {
                         .resolve_and_check(&caller.principal, name, Right::Read, &self.0.cancellation)
                         .map_err(status)?
                 } else {
-                    caller.principal.authorize_right(name, Right::Read).map_err(status)?;
+                    caller.principal.authorize_scoped(name, Right::Read).map_err(status)?;
                     match verified_attachment { Some(attachment) => attachment, None => catalog.database(name).map_err(status)? }
                 };
                 Some(SessionPlacement::catalog(attachment.name().into(), &attachment))

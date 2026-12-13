@@ -197,14 +197,14 @@ pub fn name_gone(subject: Option<(Db, &NamedRecord)>, state: Option<NameRecord>)
 }
 
 pub async fn binding(
-    registers: &Registers, cell: &Cell, db: Db, user: Option<&str>, may_read: impl FnOnce(Option<&str>) -> bool,
+    registers: &Registers, cell: &Cell, db: Db, user: Option<&str>, may_read: impl FnOnce(Option<&str>) -> Result<bool>,
 ) -> Result<std::result::Result<Binding, BindingRefusal>> {
     binding_for(registers, cell, db, |access| access.admits(user), may_read).await
 }
 
 pub(crate) async fn binding_for(
     registers: &Registers, cell: &Cell, db: Db, admits: impl FnOnce(&TenantAccess) -> bool,
-    may_read: impl FnOnce(Option<&str>) -> bool,
+    may_read: impl FnOnce(Option<&str>) -> Result<bool>,
 ) -> Result<std::result::Result<Binding, BindingRefusal>> {
     let records = registers.control_records();
     let Some(crate::records::DatabaseBinding { birth: named, access }) = records.binding(cell, db).await? else {
@@ -218,7 +218,7 @@ pub(crate) async fn binding_for(
             return Ok(Err(BindingRefusal::Unauthorized));
         }
     }
-    if !may_read(named.name.as_deref()) {
+    if !may_read(named.name.as_deref())? {
         return Ok(Err(BindingRefusal::Unauthorized));
     }
     let Some(route) = records.read_route(cell, db).await? else {

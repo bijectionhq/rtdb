@@ -83,10 +83,10 @@ impl ServiceAdmission {
             {
                 return Err(Anomaly::from_code(rtdb_auth::errors::CAPABILITY_TARGET, "The capability cannot read the enrolled replica target"));
             }
+            Ok(capability.reader_scope())
         } else {
-            principal.authorize_right(&target.database, Right::Read)?;
+            principal.authorize_scoped(&target.database, Right::Read)
         }
-        Ok(principal.reader_scope(&target.database))
     }
 
     /// Resolves a database name under the caller's authority and current attachment grant.
@@ -126,7 +126,7 @@ pub(crate) fn authorize_database_request(principal: &Principal, name: &str, righ
             if capability.rights().contains(right) { Ok(()) } else { Err(catalog_not_admitted()) }
         })
     } else {
-        principal.authorize_right(name, right)
+        principal.authorize_scoped(name, right).map(|_| ())
     };
     result.map_err(|error| {
         if error.code == rtdb_auth::errors::READ_ONLY_GRANT { error } else { catalog_not_admitted() }
@@ -138,7 +138,7 @@ pub(crate) fn authorize_principal(
     database: &Database,
     right: Right,
     now: Timestamp,
-) -> Result<()> {
+) -> Result<ReaderScope> {
     if let Some(capability) = principal.capability() {
         capability.check(WallTime::from_micros(now.0))?;
         if !capability.rights().contains(right) {
@@ -153,9 +153,9 @@ pub(crate) fn authorize_principal(
         if !covered {
             return Err(Anomaly::from_code(rtdb_auth::errors::CAPABILITY, "The capability does not cover this database"));
         }
-        Ok(())
+        Ok(capability.reader_scope())
     } else {
-        principal.authorize_right(database.name(), right)
+        principal.authorize_scoped(database.name(), right)
     }
 }
 
@@ -166,7 +166,7 @@ pub fn admit<'a>(
     node: &'a Node,
     cancellation: &'a CancellationToken,
 ) -> Result<Admitted<'a>> {
-    authorize_principal(&caller.principal, database, right, node.now())?;
+    let reader_scope = authorize_principal(&caller.principal, database, right, node.now())?;
     let principal = &caller.principal;
     let coverage = principal.labels_on(database.name());
     let receipt_namespace = match coverage {
@@ -184,7 +184,7 @@ pub fn admit<'a>(
         LabelCoverage::All => Admitted::Unscoped { ports, receipt_namespace },
         LabelCoverage::Only(labels) => {
             let mut labels = labels.clone();
-            if right == Right::Read && principal.reader_scope(database.name()) == ReaderScope::PublicOnly {
+            if right == Right::Read && reader_scope == ReaderScope::PublicOnly {
                 labels.read.clear();
             }
             Admitted::Labelled(ports, ServingScope { labels, receipt_namespace, hold: None })

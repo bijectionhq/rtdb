@@ -591,7 +591,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     assert!(auth.admit_capability_chain(&raw, rtdb_crypto::ConnectionProof::Anonymous, rtdb_auth::ChainBearer::KeyOnly, &watch.roots, wall_now).is_err());
     assert!(auth.admit_capability_chain(&raw, rtdb_crypto::ConnectionProof::Keyed([8; 32]), rtdb_auth::ChainBearer::KeyOnly, &watch.roots, wall_now).is_err());
     let principal = auth.admit_capability_chain(&raw, rtdb_crypto::ConnectionProof::Keyed([7; 32]), rtdb_auth::ChainBearer::KeyOnly, &watch.roots, wall_now).unwrap();
-    assert!(principal.authorize_right("orders", Right::Read).is_err());
+    assert!(principal.authorize_whole("orders", Right::Read).is_err());
     let route = fixture.heads.clone();
     let bound = route.bind(principal.clone(), None);
     let table = proto::Table { schema: "app".into(), name: "orders".into() };

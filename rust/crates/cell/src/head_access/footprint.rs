@@ -120,7 +120,7 @@ impl HeadAccess {
     pub async fn footprint_binding(
         &self, database: Uuid,
     ) -> Result<std::result::Result<head_evidence::Binding, BindingRefusal>> {
-        head_evidence::binding_for(&self.registers, &self.cell, Db(database), |_| true, |_| true).await
+        head_evidence::binding_for(&self.registers, &self.cell, Db(database), |_| true, |_| Ok(true)).await
     }
 
     pub async fn retained_footprint(

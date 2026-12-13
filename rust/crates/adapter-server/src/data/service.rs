@@ -602,9 +602,9 @@ impl DataService {
                 }
             }
             None => {
-                principal.authorize_right(name, needed).map_err(pre)?;
+                principal.authorize_scoped(name, needed).map_err(pre)?;
                 if self.ingress().is_none() && needed != Right::Read {
-                    principal.authorize_right(name, Right::Read).map_err(pre)?;
+                    principal.authorize_scoped(name, Right::Read).map_err(pre)?;
                 }
             }
         }
@@ -615,6 +615,14 @@ impl DataService {
             if principal.capability().is_some_and(|capability| capability.pool().as_str() != ingress.pool()) {
                 return Err(forbidden_status("The capability names another pool"));
             }
+        }
+        Ok(())
+    }
+
+    fn admit_whole(&self, admitted: &Admitted, name: &str, needed: Right) -> Result<(), Status> {
+        self.admit(admitted, name, needed)?;
+        if !admitted.principal().is_capability() {
+            rtdb_auth::require_unrestricted_read(&admitted.principal().reader_scope(name)).map_err(pre)?;
         }
         Ok(())
     }
@@ -899,7 +907,7 @@ impl DataService {
             return Err(invalid_request_status("A change feed is opened by its first command"));
         };
         if open.owner_scope.is_none() && open.cursor_pin_id.is_some() {
-            self.admit(&admitted, &open.database, Right::Write)?;
+            self.admit_whole(&admitted, &open.database, Right::Write)?;
         }
         let _charged = charge(admitted.memory(), first.encoded_len(), 32)?;
         let open = DecodedChangesOpen::try_from(open)?;
@@ -1041,6 +1049,7 @@ impl DataService {
         let (metadata, _, body) = request.into_parts();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let request = DecodedPinFeed::from(&body);
+        self.admit_whole(&admitted, &request.name, Right::Write)?;
         let (call, _held) = match self.writer(&admitted, &request.name, None, Right::Write, WriterPurpose::Serving).await? {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => {
@@ -1061,6 +1070,7 @@ impl DataService {
         let (metadata, _, body) = request.into_parts();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let request = DecodedReleaseFeedPin::from(&body);
+        self.admit_whole(&admitted, &request.name, Right::Write)?;
         let (call, _held) = match self.writer(&admitted, &request.name, None, Right::Write, WriterPurpose::Serving).await? {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => {
@@ -1080,6 +1090,7 @@ impl DataService {
         let admitted = Admitted::of(&request)?;
         let (metadata, _, body) = request.into_parts();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
+        self.admit_whole(&admitted, &body.database, Right::HandoffWriter)?;
         let (call, _held) = match self.writer(&admitted, &body.database, None, Right::HandoffWriter, WriterPurpose::Serving).await? {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => {
@@ -1107,6 +1118,7 @@ impl DataService {
         // An erase status under the database's own authority wakes a parked database for erasure; one bound to a writer
         // epoch asks the serving writer.
         let purpose = if body.writer_epoch.is_none() { WriterPurpose::Erasure } else { WriterPurpose::Serving };
+        self.admit_whole(&admitted, &body.database, Right::Write)?;
         let (call, _held) = match self.writer(&admitted, &body.database, body.writer_epoch, Right::Write, purpose).await? {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => {
@@ -1130,6 +1142,7 @@ impl DataService {
         let (metadata, _, body) = request.into_parts();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let purpose = match body.writer_epoch { None => WriterPurpose::Erasure, Some(_) => WriterPurpose::Serving };
+        self.admit_whole(&admitted, &body.database, Right::Write)?;
         let (call, _held) = match self.writer(&admitted, &body.database, body.writer_epoch, Right::Write, purpose).await? {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => {

@@ -280,7 +280,7 @@ impl HeadAccess {
     }
 
     pub async fn binding(
-        &self, database: Uuid, user: Option<&str>, may_read: impl FnOnce(Option<&str>) -> bool,
+        &self, database: Uuid, user: Option<&str>, may_read: impl FnOnce(Option<&str>) -> Result<bool>,
     ) -> Result<std::result::Result<Binding, BindingRefusal>> {
         Ok(head_evidence::binding(&self.registers, &self.cell, Db(database), user, may_read).await?.map(Binding::from))
     }
@@ -290,7 +290,7 @@ impl HeadAccess {
         &self, database: Uuid, user: Option<&str>, name: Option<&str>,
     ) -> Result<std::result::Result<(Binding, crate::records::RouteGeneration), BindingRefusal>> {
         Ok(head_evidence::binding(&self.registers, &self.cell, Db(database), user, |bound| {
-            bound.is_some_and(|bound| name.is_none_or(|name| bound == name))
+            Ok(bound.is_some_and(|bound| name.is_none_or(|name| bound == name)))
         }).await?.map(|binding| {
             let generation = binding.route_generation;
             (Binding::from(binding), generation)
@@ -302,7 +302,7 @@ impl HeadAccess {
     /// answers it; it wakes nothing and reads no log. A move whose route has not been rebound yet is
     /// `rtdb.multi/move-in-flight`.
     pub async fn route(
-        &self, database: Uuid, admits: impl FnOnce(&TenantAccess) -> bool, may_read: impl FnOnce(Option<&str>) -> bool,
+        &self, database: Uuid, admits: impl FnOnce(&TenantAccess) -> bool, may_read: impl FnOnce(Option<&str>) -> Result<bool>,
     ) -> Result<std::result::Result<(Vec<u8>, DatabaseRoute), BindingRefusal>> {
         Ok(head_evidence::binding_for(&self.registers, &self.cell, Db(database), admits, may_read).await?.map(|binding| {
             let birth_key = rtdb_log::feed_key::at_birth(&binding.feed_key, database);
@@ -343,7 +343,7 @@ impl HeadAccess {
     /// Authorizes a read of a sealed database, including after a drop during its retention hold,
     /// using the database's original pool and name recorded with its settled terminal decision.
     pub async fn sealed_binding(
-        &self, database: Uuid, user: Option<&str>, may_read: impl FnOnce(Option<&str>) -> bool,
+        &self, database: Uuid, user: Option<&str>, may_read: impl FnOnce(Option<&str>) -> Result<bool>,
     ) -> Result<std::result::Result<Binding, BindingRefusal>> {
         let db = Db(database);
         let named = self.registers.control_records().binding(&self.cell, db).await?;
@@ -362,7 +362,7 @@ impl HeadAccess {
                 Some(binding) => binding.birth.name.as_deref(),
                 None => Some(terminal.value.name.as_str()),
             };
-            if !may_read(name) {
+            if !may_read(name)? {
                 return Ok(Err(BindingRefusal::Unauthorized));
             }
             let name = name.map(str::to_owned);

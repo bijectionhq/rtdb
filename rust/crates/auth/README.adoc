@@ -26,7 +26,9 @@ Trusted embedded callers may construct principals independently of network rules
 A network login without a user can select the default root account only in insecure-local root mode from a loopback peer.
 
 GRANT and REVOKE require the primary database and a principal recognized as a superuser by the configured authenticator.
-Other database reads and writes check the authenticated `Principal`'s rights directly via `authorize_right` and `authorize_capability`.
+A site that enforces row visibility checks the configured right with `authorize_scoped` and applies the returned scope.
+A site without a row filter checks the configured right and unrestricted visibility with `authorize_whole`.
+Capability authorization checks the target coordinates with `authorize_capability`.
 Configured users and superuser flags are exposed through a charged `AuthUsers` snapshot without password material.
 
 OIDC supports password, client-credentials, device, and refresh-token grants for authentication only.

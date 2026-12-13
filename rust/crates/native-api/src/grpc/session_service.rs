@@ -288,7 +288,7 @@ impl NativeService {
         right: Right,
     ) -> Result<Arc<Database>, Status> {
         if call.caller.principal.capability().is_none() {
-            call.caller.principal.authorize_right(&call.database, right).map_err(rtdb_wire::grpc::anomaly)?;
+            call.caller.principal.authorize_scoped(&call.database, right).map_err(rtdb_wire::grpc::anomaly)?;
         }
         let database = self.node().catalog().database(&call.database).map_err(rtdb_wire::grpc::anomaly)?;
         self.admit_attached(call, &database, right)?;

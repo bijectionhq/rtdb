@@ -21,7 +21,7 @@ impl BoundHeads {
             let interval = watch.confirm_interval(&self.heads, &self.principal, id).await.map_err(|error| refusal(&error))?;
             (watch.serving_pool().to_owned(), interval.start)
         } else {
-            let Binding { database: db, pool, feed_key: key, .. } = self.heads.resolve_database(&self.principal, id, None)
+            let Binding { database: db, pool, feed_key: key, .. } = self.heads.resolve_database(&self.principal, id)
                 .await.map_err(|error| refusal(&error))??;
             (pool, feed_key::at_birth(&key, db))
         };
@@ -73,7 +73,7 @@ impl BoundHeads {
     }
 
     pub(super) async fn restore_chain_page(&self, request: DecodedRestoreChain) -> Reply<proto::RestoreChainPage> {
-        let Binding { database: db, pool, .. } = self.heads.resolve_database(&self.principal, uuid::Uuid::from_bytes(request.database.0), None)
+        let Binding { database: db, pool, .. } = self.heads.resolve_database(&self.principal, uuid::Uuid::from_bytes(request.database.0))
             .await.map_err(|error| refusal(&error))??;
         let from_marker = request.from_marker.map(std::num::NonZeroU64::get);
         let database_id = Bytes::copy_from_slice(&request.database.0);

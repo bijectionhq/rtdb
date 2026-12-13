@@ -377,12 +377,8 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
             request.metadata_mut().insert("authorization", format!("Basic {basic}").parse().unwrap());
             let error = native.query(request).await.unwrap_err();
             let detail = Error::decode(error.metadata().get_bin("rtdb-error-bin").unwrap().to_bytes().unwrap()).unwrap();
-            if user == "public-only" {
-                assert_eq!(detail.kind, ErrorKind::Unsupported as i32);
-                assert_eq!(detail.feature.as_deref(), Some("row-visibility"));
-            } else {
-                assert_eq!(detail.kind, ErrorKind::ForbiddenPermissionDenied as i32);
-            }
+            assert_eq!(detail.kind, ErrorKind::Unsupported as i32);
+            assert_eq!(detail.feature.as_deref(), Some("row-visibility"));
             assert_eq!(detail.diagnostics.unwrap().effect, OutcomeEffect::NotApplied as i32);
         }
         assert_eq!((counted.opens.load(Ordering::Relaxed), counted.tokens.load(Ordering::Relaxed)), before);
@@ -2252,43 +2248,87 @@ async fn all_label_native_receipts_are_private_to_the_authenticated_principal() 
 }
 
 #[tokio::test]
-async fn native_wire_refuses_configured_label_grants() {
-    use rtdb_auth::{Method, MethodRule, PasswordHash, PolicyGrant};
-    use rtdb_value::{error::{ForbiddenKind, Kind}, labels::LabelScope};
+async fn a_labelled_principals_tx_status_finds_its_own_write() {
+    use rtdb_auth::{LabelCoverage, Method, MethodRule, PasswordHash, PolicyGrant};
+    use rtdb_session::connection::{Caller, CallerOwner};
+    use rtdb_value::{error::{ConflictKind, Kind}, id::Place, labels::{LabelScope, ReaderScope}};
+    use tokio_util::sync::CancellationToken;
 
     let labels = LabelScope { read: [b"team".to_vec()].into(), write: [b"team".to_vec()].into() };
+    let password = PasswordHash::bcrypt("secret").unwrap();
     let authentication = AuthConfig::UserList {
-        users: [("writer".into(), PasswordHash::bcrypt("secret").unwrap())].into(),
+        users: [("owner".into(), password.clone()), ("writer".into(), password)].into(),
         rules: vec![MethodRule::any(Method::Password)],
-        grants: [("writer".into(), [(DEFAULT_DATABASE.into(), PolicyGrant::scoped(
-            RightSet::only(Right::Read).with(Right::Write), labels,
-        ))].into())].into(),
+        grants: [
+            ("owner".into(), [(DEFAULT_DATABASE.into(), PolicyGrant::rights(RightSet::ALL))].into()),
+            ("writer".into(), [(DEFAULT_DATABASE.into(), PolicyGrant::scoped(
+                RightSet::only(Right::Read).with(Right::Write), labels.clone(),
+            ))].into()),
+        ].into(),
     };
-    let grpc = support::Grpc { native: Some(support::Native::default()), auth: Some(authentication), ..Default::default() };
+    let grpc = support::Grpc { native: Some(support::Native::default()), auth: Some(authentication.clone()), ..Default::default() };
     let running = Running::start_with_grpc(None, FlightTransport::default(), FlightPorts::default(), grpc, &[]).await;
-    let channel = Channel::from_shared(format!("http://{}", running.server.address())).unwrap().connect().await.unwrap();
-    let mut writer = NativeClient::new(channel);
-    fn authenticated<T>(body: T) -> Request<T> {
-        let mut request = Request::new(body);
-        request.metadata_mut().insert("authorization", "Basic d3JpdGVyOnNlY3JldA==".parse().unwrap());
-        request
-    }
+    let mut owner = V1::connect(&running.server, Some("owner:secret")).await;
+    let mut writer = V1::connect(&running.server, Some("writer:secret")).await;
+    let table = "public.labelled_receipts";
+    owner.transact(v1::TransactRequest {
+        key: vec![1; 16],
+        ops: vec![v1::Op { op: Some(v1::op::Op::Declare(v1::Declare {
+            table: table.into(), change: Some(v1::declare::Change::Visibility(v1::Visibility { column: "label".into() })),
+        })) }],
+        ..Default::default()
+    }).await.unwrap();
+
     let key = vec![2; 16];
     let write = v1::TransactRequest {
-        database: DEFAULT_DATABASE.into(),
         key: key.clone(),
         ops: vec![v1::Op { op: Some(v1::op::Op::Put(v1::Put {
-            table: "public.labelled_receipts".into(), if_absent: false,
+            table: table.into(), if_absent: false,
             rows: vec![v1::Row { cells: [
                 ("_id".into(), integer_cell(1)),
+                ("_valid_from".into(), integer_cell(0)),
                 ("label".into(), scalar_cell(Arc::new(arrow_array::BinaryArray::from_vec(vec![b"team".as_slice()])))),
             ].into() }],
         })) }],
         ..Default::default()
     };
-    error(writer.transact(authenticated(write)).await.unwrap_err(), Kind::Forbidden(ForbiddenKind::PermissionDenied));
-    error(writer.tx_status(authenticated(v1::TxStatusRequest { key, database: DEFAULT_DATABASE.into(), ..Default::default() })).await.unwrap_err(),
-        Kind::Forbidden(ForbiddenKind::PermissionDenied));
+    let applied = writer.transact(write.clone()).await.unwrap();
+    assert!(matches!(applied.outcome, Some(v1::receipt::Outcome::Then(_))));
+    assert!(!applied.replayed);
+    let status = writer.tx_status(v1::TxStatusRequest { key: key.clone(), ..Default::default() }).await.unwrap();
+    assert_eq!(status, v1::Receipt { replayed: true, ..applied });
+    assert_eq!(writer.transact(write).await.unwrap(), status);
+
+    let guard_only = v1::TransactRequest {
+        key: key.clone(),
+        guards: vec![v1::Guard { guard: Some(v1::guard::Guard::Version(v1::Version {
+            table: table.into(), id: Some(integer_cell(2)), valid_at_micros: None,
+            expect: Some(v1::version::Expect::Absent(())),
+        })) }],
+        ..Default::default()
+    };
+    error(writer.transact(guard_only).await.unwrap_err(), Kind::Conflict(ConflictKind::KeyConflict));
+
+    let auth = Authenticator::open(authentication, Arc::clone(running.node.memory()), Arc::clone(running.node.clock()), None).await.unwrap();
+    let principal = auth.verify_password("writer", "secret").await.unwrap();
+    assert_eq!(principal.reader_scope(DEFAULT_DATABASE), ReaderScope::PublicOnly);
+    let serving = running.serving(DEFAULT_DATABASE);
+    let namespace = principal.receipt_namespace_for(
+        running.database_id(DEFAULT_DATABASE), serving.placed().feed_key().unwrap(), &LabelCoverage::Only(labels.clone()),
+    ).into_bytes();
+    let raw = serving.placed().tx_status_at(&key, Some(namespace), Place::Home).await.unwrap();
+    assert_eq!(raw.system_time.0, status.system_time_micros);
+
+    let caller = Caller { principal, owner: CallerOwner::Anonymous, mac: None };
+    let database = running.node.catalog().database(DEFAULT_DATABASE).unwrap();
+    let cancellation = CancellationToken::new();
+    let read = rtdb_session::admit(&caller, &database, Right::Read, &running.node, &cancellation).unwrap();
+    let write = rtdb_session::admit(&caller, &database, Right::Write, &running.node, &cancellation).unwrap();
+    let read = read.scope().unwrap();
+    let write = write.scope().unwrap();
+    assert!(read.labels.read.is_empty());
+    assert_eq!(write.labels, labels);
+    assert_eq!((read.receipt_namespace, write.receipt_namespace), (namespace, namespace));
     running.stop().await;
 }
 

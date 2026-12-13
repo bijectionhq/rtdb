@@ -26,8 +26,9 @@ Holder work uses that ordered fold and can continue while discovery is pending.
 `rtdb-auth` owns `Principal`, native credentials, OIDC authentication and rights-based capability admission against `rtdb-trust`.
 User-list and OIDC account logins require an explicit matching authentication rule.
 A configured account has no rights on a database unless its grants name that database or include an explicit wildcard.
-An operation that checks only a database name and right refuses a grant restricted to specific labels.
-Sealed reads admit through a separate projection that enforces the grant's reader scope.
+An operation without a row filter requires unrestricted reader scope after checking the required configured right.
+Public-only grants and selected label grants receive the same typed `Unsupported(row-visibility)` refusal at that boundary.
+Session admission, exact replicas, owner feeds and sealed reads use the admitted scope to enforce the grant's visibility.
 Client admission also checks the database attachment's tenant policy.
 The host defaults unprovisioned attachments to closed and supports explicit `openUnprovisionedAttachments: true` for installations that delegate access through their other authorization checks.
 Provisioned or hidden tenants retain their own rules even when the node opens unprovisioned attachments.

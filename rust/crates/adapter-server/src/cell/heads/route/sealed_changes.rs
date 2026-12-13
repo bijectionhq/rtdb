@@ -37,7 +37,7 @@ impl BoundHeads {
             Ok((watch.serving_pool().to_owned(), capability.reader_scope()))
         } else {
             let binding = self.heads.access.sealed_binding(id, self.principal.user_id(), |name| {
-                name.is_some_and(|name| self.principal.rights_on(name).contains(Right::Read))
+                name.map_or(Ok(false), |name| self.principal.authorize_scoped(name, Right::Read).map(|_| true))
             }).await.map_err(|error| refusal(&error))?.map_err(|failure| match failure {
                 BindingRefusal::Gone(gone) => crate::cell::heads::name_gone(gone, self.cut_verifier()),
                 BindingRefusal::Unauthorized => Reason::Unauthorized(Default::default()),

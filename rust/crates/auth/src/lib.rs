@@ -43,7 +43,8 @@ pub fn require_unrestricted_read(scope: &ReaderScope) -> Result<()> {
     if *scope == ReaderScope::Unrestricted {
         return Ok(());
     }
-    Err(Anomaly::from_code(errors::RESTRICTED_READ_PROJECTION, "The read projection requires unrestricted row visibility"))
+    Err(Anomaly::from_code(errors::RESTRICTED_READ_PROJECTION, "This operation requires unrestricted row visibility")
+        .with_context("feature", ROW_VISIBILITY.into()))
 }
 
 const DOMAIN_CAPABILITY: &[u8] = b"rtdb.auth/receipt-namespace/capability/v1\0";
@@ -1191,20 +1192,14 @@ impl Principal {
             .with_bound_authority(if write { BoundAuthority::Write } else { BoundAuthority::None })
     }
 
-    /// Authorizes an operation that cannot enforce a configured label selection.
-    pub fn authorize_right(&self, database: &str, right: Right) -> Result<()> {
+    /// Admits a configured right and returns the visibility the caller must enforce.
+    pub fn authorize_scoped(&self, database: &str, right: Right) -> Result<ReaderScope> {
         match &self.authority {
             Authority::Configured { account, policy, .. } => {
                 let grant = policy.grant_on(database);
                 let rights = grant.rights;
                 if rights.contains(right) {
-                    return match &grant.labels {
-                        LabelCoverage::All => Ok(()),
-                        LabelCoverage::Only(_) => Err(Anomaly::from_code(
-                            crate::errors::DATABASE_NOT_GRANTED,
-                            "This operation cannot enforce the configured label grant",
-                        )),
-                    };
+                    return Ok(grant.labels.reader_scope(rights));
                 }
                 let user = account.subject();
                 if right == Right::Write && rights.contains(Right::Read) {
@@ -1225,6 +1220,11 @@ impl Principal {
             }
         }
         Err(Anomaly::from_code(crate::errors::DATABASE_NOT_GRANTED, "Database control is required"))
+    }
+
+    /// Admits a configured right for an operation with no row visibility filter.
+    pub fn authorize_whole(&self, database: &str, right: Right) -> Result<()> {
+        require_unrestricted_read(&self.authorize_scoped(database, right)?)
     }
 
     pub fn authorize_capability(
@@ -1357,8 +1357,8 @@ mod tests {
         )
         .unwrap();
         assert!(principal.may_handoff_writer("tenant"));
-        assert!(principal.authorize_right("tenant", Right::Read).is_ok());
-        assert!(principal.authorize_right("tenant", Right::Write).is_err());
+        assert!(principal.authorize_scoped("tenant", Right::Read).is_ok());
+        assert!(principal.authorize_scoped("tenant", Right::Write).is_err());
         assert!(!principal.may_handoff_writer("catalog"));
         assert!(!principal.may_handoff_writer("read-only"));
     }
@@ -1433,25 +1433,35 @@ mod tests {
             &MemoryBudget::new(1 << 20),
         )
         .unwrap();
-        assert!(caller.authorize_right("open", Right::Read).is_ok());
-        assert!(caller.authorize_right("closed", Right::Read).is_err());
+        assert!(caller.authorize_scoped("open", Right::Read).is_ok());
+        assert!(caller.authorize_scoped("closed", Right::Read).is_err());
     }
 
     #[test]
-    fn right_checks_without_a_label_target_refuse_scoped_configured_grants() {
+    fn whole_database_checks_require_unrestricted_visibility_after_checking_rights() {
         let both = RightSet::only(Right::Read).with(Right::Write);
+        let protected = both.with(Right::ReadProtected);
         let labels = LabelScope { read: [b"private".to_vec()].into(), write: [b"private".to_vec()].into() };
         let policy = AccessPolicy::with_labels(
-            PolicyGrant::rights(both),
-            [("scoped".into(), PolicyGrant::scoped(both, labels))].into(),
+            PolicyGrant::rights(RightSet::NONE),
+            [
+                ("public".into(), PolicyGrant::rights(RightSet::only(Right::Read))),
+                ("scoped".into(), PolicyGrant::scoped(protected, labels.clone())),
+                ("whole".into(), PolicyGrant::rights(protected)),
+            ].into(),
         );
         let principal = Principal::configured(
             AccountIdentity::Local(UserName::new("author").unwrap()), policy, &MemoryBudget::new(1 << 20),
         ).unwrap();
-        for right in [Right::Read, Right::Write] {
-            assert_eq!(principal.authorize_right("scoped", right).unwrap_err().code, crate::errors::DATABASE_NOT_GRANTED);
-            assert!(principal.authorize_right("all-labels", right).is_ok());
+        for (database, scope) in [("scoped", ReaderScope::scoped(labels)), ("public", ReaderScope::PublicOnly)] {
+            assert_eq!(principal.authorize_scoped(database, Right::Read).unwrap(), scope);
+            let refused = principal.authorize_whole(database, Right::Read).unwrap_err();
+            assert_eq!(refused.code, crate::errors::RESTRICTED_READ_PROJECTION);
+            assert_eq!(refused.context.get("feature").and_then(|feature| feature.as_str()), Some(ROW_VISIBILITY));
         }
+        assert!(principal.authorize_whole("whole", Right::Write).is_ok());
+        assert_eq!(principal.authorize_whole("public", Right::Write).unwrap_err().code, crate::errors::READ_ONLY_GRANT);
+        assert_eq!(principal.authorize_whole("absent", Right::Read).unwrap_err().code, crate::errors::DATABASE_NOT_GRANTED);
     }
 
     #[tokio::test]

@@ -132,14 +132,14 @@ impl NodeHeads {
         let db = uuid::Uuid::from_bytes(query.database.0);
         let name = query.incarnation_name.as_ref().map(|name| name.as_str());
         let binding = if let Some(name) = name {
-            principal.authorize_right(name, Right::Read).map_err(|error| refusal(&error))?;
-            self.access.binding(db, principal.user_id(), |birth_name| birth_name.is_none_or(|birth| birth == name))
+            principal.authorize_whole(name, Right::Read).map_err(|error| refusal(&error))?;
+            self.access.binding(db, principal.user_id(), |birth_name| Ok(birth_name.is_none_or(|birth| birth == name)))
                 .await.map_err(|error| refusal(&error))?.map_err(|reason| match reason {
                     BindingRefusal::Gone(gone) => super::name_gone(gone, self.cut_verifier()),
                     BindingRefusal::Unauthorized => Reason::Unauthorized(Default::default()),
                 })?
         } else {
-            self.resolve_database(principal, db, None).await.map_err(|error| refusal(&error))??
+            self.resolve_database(principal, db).await.map_err(|error| refusal(&error))??
         };
         let Binding { database: db, pool, .. } = binding;
         let dropped = || gone(GoneCause::Dropped);
@@ -162,15 +162,18 @@ impl NodeHeads {
         Ok(reply)
     }
 
-    async fn resolve_database(&self, principal: &Principal, db: uuid::Uuid, expected_name: Option<&str>) -> Result<Reply<Binding>> {
-        Ok(self.access.binding(db, principal.user_id(), |name| match expected_name {
-            Some(expected) => name == Some(expected),
-            None => name.is_some_and(|name| principal.authorize_right(name, Right::Read).is_ok()),
+    async fn resolve_database(&self, principal: &Principal, db: uuid::Uuid) -> Result<Reply<Binding>> {
+        Ok(self.access.binding(db, principal.user_id(), |name| {
+            authorize_whole_name(principal, name, Right::Read)
         }).await?.map_err(|failure| match failure {
             BindingRefusal::Gone(gone) => super::name_gone(gone, self.cut_verifier()),
             BindingRefusal::Unauthorized => Reason::Unauthorized(Default::default()),
         }))
     }
+}
+
+fn authorize_whole_name(principal: &Principal, name: Option<&str>, right: Right) -> Result<bool> {
+    name.map_or(Ok(false), |name| principal.authorize_whole(name, right).map(|()| true))
 }
 
 fn refused(reason: Reason) -> Kind {
@@ -191,7 +194,7 @@ impl BoundHeads {
 
     pub(crate) async fn fence_ledger_name(&self, ledger: DatabaseId) -> Reply<String> {
         self.heads.access.binding(ledger.uuid(), self.principal.user_id(), |name| {
-            name.is_some_and(|name| self.principal.authorize_right(name, Right::Write).is_ok())
+            authorize_whole_name(&self.principal, name, Right::Write)
         }).await.map_err(|error| refusal(&error))?
             .map_err(|error| match error {
                 BindingRefusal::Gone(gone) => super::name_gone(gone, self.cut_verifier()),
@@ -219,7 +222,7 @@ impl BoundHeads {
             watch.confirm_fork_opening(&self.heads, &self.principal, id).await.map_err(|error| refusal(&error))?;
             Ok(watch.serving_pool().to_owned())
         } else {
-            self.heads.resolve_database(&self.principal, id, None).await.map_err(|error| refusal(&error))?
+            self.heads.resolve_database(&self.principal, id).await.map_err(|error| refusal(&error))?
                 .map(|binding| binding.pool)
         }
     }
@@ -346,7 +349,7 @@ impl BoundHeads {
                 return Err(Reason::Unauthorized(Default::default()));
             }
             // A capability's rights on the database decide below, not the tenant's principal list.
-            let found = self.heads.access.route(db, |_| true, |_| true).await.map_err(|error| refusal(&error))?;
+            let found = self.heads.access.route(db, |_| true, |_| Ok(true)).await.map_err(|error| refusal(&error))?;
             let (birth_key, route) = match found {
                 Ok(found) => found,
                 // An unknown database answers as one the capability does not cover: no existence leaks.
@@ -361,7 +364,7 @@ impl BoundHeads {
             let principal = &self.principal;
             let user = principal.user_id();
             match self.heads.access.route(db, |access| access.admits(user), |name| {
-                name.is_some_and(|name| principal.authorize_right(name, Right::Read).is_ok())
+                authorize_whole_name(principal, name, Right::Read)
             })
                 .await.map_err(|error| refusal(&error))?
             {
@@ -393,7 +396,7 @@ impl BoundHeads {
                 return Err(Reason::Unauthorized(Default::default()));
             }
         } else {
-            let Binding { database: db, pool, .. } = self.heads.resolve_database(&self.principal, db, None).await.map_err(|error| refusal(&error))??;
+            let Binding { database: db, pool, .. } = self.heads.resolve_database(&self.principal, db).await.map_err(|error| refusal(&error))??;
             (db, pool)
         };
         let epoch = match self.heads.access.serving_epoch(&pool, db).await.map_err(|error| refusal(&error))? {

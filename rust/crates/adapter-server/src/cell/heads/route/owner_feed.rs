@@ -80,9 +80,9 @@ impl OwnerAuthority {
         Reason::Moved(proto::refusal::Moved { pool: seat.pool.name.to_string(), route_generation: self.generation.0 })
     }
 
-    fn admit_reader(&self, principal: &Principal, now: WallTime) -> Reply<()> {
+    fn admit_reader(&self, principal: &Principal, now: WallTime) -> Reply<rtdb_value::labels::ReaderScope> {
         let Some(capability) = principal.capability() else {
-            return principal.authorize_right(self.name(), Right::Read).map_err(|error| refusal(&error));
+            return principal.authorize_scoped(self.name(), Right::Read).map_err(|error| refusal(&error));
         };
         // A cell root carries the same authority at Home and at the owner; the owner's own signer cannot authorize Home.
         if matches!(capability.root(), RootRef::PoolSigner { pool } if pool.as_str() != self.binding.pool) {
@@ -93,7 +93,7 @@ impl OwnerAuthority {
             id: self.database().0, birth_key: &birth_key, labels: capability.label_coverage(),
         };
         principal.authorize_capability(target, RightSet::only(Right::Read), now)
-            .map(|_| ()).map_err(|error| refusal(&error))
+            .map(|admitted| admitted.reader_scope()).map_err(|error| refusal(&error))
     }
 }
 
@@ -208,7 +208,7 @@ impl OwnerFeedPort {
         let (port, _) = Self::open_archive(heads, OwnerFeedOpen {
             database: request.database, name: None, after: request.after, scope, pin_id: request.pin_id,
         }, authorized_pool, Arc::clone(&opener), origin, None).await?;
-        let labels = opener.reader_scope(port.authority.name());
+        let labels = port.check_interest(&opener).await?;
         let (interests, _) = decoded.interests.admit(labels.clone());
         if !interests.tables().eq(std::iter::once(&port.scope.table)) {
             return Err(invalid_owner_feed());
@@ -282,7 +282,7 @@ impl OwnerFeedPort {
         Ok(())
     }
 
-    async fn check_interest(&self, principal: &Principal) -> Reply<()> {
+    async fn check_interest(&self, principal: &Principal) -> Reply<rtdb_value::labels::ReaderScope> {
         let now = self.wall.now();
         principal.revalidate(Timestamp(now.as_micros())).await.map_err(|error| refusal(&error))?;
         let binding = self.heads.owner_authority(principal, self.authority.database(), Some(self.authority.name())).await?;
@@ -357,8 +357,7 @@ impl ChangeFeedPort for OwnerFeedPort {
 
     async fn admit_authority(&self, credential: &proto::InterestAuthority) -> Reply<Admission<Self::Authority>> {
         let principal = owner_interest_principal(credential, &self.opener, self.chains.as_ref(), &self.origin, self.wall.now()).await?;
-        self.check_interest(&principal).await?;
-        let scope = principal.reader_scope(self.authority.name());
+        let scope = self.check_interest(&principal).await?;
         let lapses_at = principal.capability().map(|capability| capability.expires_at());
         Ok(Admission { authority: principal, scope, lapses_at })
     }
@@ -405,7 +404,7 @@ impl ChangeFeedPort for OwnerFeedPort {
     }
 
     async fn page(&self, read: FeedRead<'_, Self::Authority>) -> Reply<FeedPage> {
-        let lapsed = read.interests.authorities_lapsed(|principal| self.check_interest(principal)).await;
+        let lapsed = read.interests.authorities_lapsed(|principal| async move { self.check_interest(principal).await.map(|_| ()) }).await;
         if !lapsed.is_empty() { return Ok(FeedPage::AuthorityLapsed(lapsed)); }
         let snapshot = self.capture_for_time(read.after, read.open.through, read.after_event.is_some()).await?;
         let selected = self.live_read(&snapshot).await?;
@@ -416,7 +415,7 @@ impl ChangeFeedPort for OwnerFeedPort {
             tracing::debug!(%error, "The owner feed could not register with Home");
         }
         let page = self.read_page(read, &snapshot, feed).await;
-        let lapsed = read.interests.authorities_lapsed(|principal| self.check_interest(principal)).await;
+        let lapsed = read.interests.authorities_lapsed(|principal| async move { self.check_interest(principal).await.map(|_| ()) }).await;
         if !lapsed.is_empty() { return Ok(FeedPage::AuthorityLapsed(lapsed)); }
         snapshot.archive.check_family_closure().await.map_err(|error| refusal(&error))?;
         let checked = self.check_snapshot(read.after, &snapshot.seat).await?;
@@ -525,6 +524,23 @@ mod tests {
         async fn roots_for(&self, _: &str, _: RootVersions) -> Result<Arc<TrustRootFreshness>> {
             Ok(Arc::clone(&self.0))
         }
+    }
+
+    #[tokio::test]
+    async fn an_owner_feed_admits_a_configured_reader_under_its_label_scope() {
+        let labels = rtdb_value::labels::LabelScope { read: [b"team".to_vec()].into(), ..Default::default() };
+        let grant = rtdb_auth::PolicyGrant::scoped(RightSet::only(Right::Read).with(Right::ReadProtected), labels.clone());
+        let auth = Authenticator::open(
+            AuthConfig::UserList {
+                users: Default::default(),
+                rules: vec![rtdb_auth::MethodRule::any(rtdb_auth::Method::Trust)],
+                grants: [("reader".into(), [("orders".into(), grant)].into())].into(),
+            },
+            MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), None,
+        ).await.unwrap();
+        let principal = auth.authenticate_trusted("reader").unwrap();
+        assert_eq!(home().admit_reader(&principal, WallTime::from_micros(1)).unwrap(),
+            rtdb_value::labels::ReaderScope::scoped(labels));
     }
 
     #[tokio::test]
