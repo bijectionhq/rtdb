@@ -186,7 +186,7 @@ mod tests {
         let columns = unit_mask_columns(&masks, &table);
         assert_eq!(columns, [UNITS]);
         assert!(!hides_stored_event(&masks, &table, &event));
-        let masked_op = |masks| masked_event_op(masks, &table, event.header(), || {
+        let masked_op = |masks: &LineageErasures| masked_event_op(masks, &table, event.header(), || {
             crate::catalog::erasure_units_of(&table, &borrowed, &memory)
         }).unwrap();
         assert_eq!(masked_op(&masks), Some(EventOp::Put));
