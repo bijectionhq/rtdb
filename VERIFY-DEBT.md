@@ -5926,3 +5926,5 @@ Rust regressions are written and remain unrun under resume item 31.
 ## Head register H9 serving
 
 - Run `cargo test --locked -p rtdb-shard --lib feed_caps_at_the_next_placement_trail_leaf`, `cargo test --locked -p rtdb-adapter-server --lib sealed_changes`, and the cut certificate and Mark header shell mutants.
+
+- `refactor(control): retire the P9 operator command` (escrow-delete). Run `cargo test --locked -p rtdb-cell retired_operator_requests_do_not_decode` and `cargo test --locked -p rtdb-host control_operator_repeats_a_terminal_principal_revocation_receipt`. Rust unrun in the implementation lane.

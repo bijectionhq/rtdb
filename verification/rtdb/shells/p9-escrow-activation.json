@@ -92,14 +92,6 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/peer.rs"
-      ],
-      "require": {
-        "only same-cell Control may send an escrow operator order to a writer": "Request::DecideEscrow\\(_\\) => own\\.is_data\\(\\) && peer\\.scope\\.is_control\\(\\) && peer\\.scope\\.cell == own\\.cell"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
       ],
       "require": {

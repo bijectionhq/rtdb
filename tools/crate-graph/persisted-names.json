@@ -15394,6 +15394,15 @@
     "serde.variant Right::escrow-hold"
    ],
    "reason": "P9 fence-owned escrow deleted: sole consumer withdrew (Bijection round 66)"
+  },
+  {
+   "names": [
+    "serde.variant Answer::EscrowDecided",
+    "serde.variant Reply::escrow_decided",
+    "serde.variant Request::DecideEscrow",
+    "serde.variant Request::decide_escrow"
+   ],
+   "reason": "P9 fence-owned escrow deleted: sole consumer withdrew (Bijection round 66)"
   }
  ]
 }

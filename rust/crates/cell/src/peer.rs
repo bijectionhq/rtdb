@@ -122,7 +122,6 @@ pub enum Request {
     /// version `handed` and replied `last_writer` and epoch `handed + 1`; seal the head to this node expecting `handed`
     /// (`LifecycleActs::handoff`), and answer as an activation does.
     SealHandoff { db_id: DatabaseId, handed: u64, last_writer: [u8; 32] },
-    DecideEscrow(crate::admin::EscrowOrder),
     /// Operator: drain this node, as `SIGTERM` does.
     Drain,
     /// The control process's lifecycle desk: one act on this node's pool, which its `LifecycleActs` runs.
@@ -184,7 +183,6 @@ pub enum Answer {
     Done,
     Acted(crate::records::LifecycleOutcome),
     GrantRootRotated(u64),
-    EscrowDecided(crate::admin::EscrowDecision),
     Read(crate::lifecycle::desk::LifecycleReadAnswer),
     Admin(crate::admin::Reply),
     Refused(Anomaly),
@@ -226,7 +224,6 @@ pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
             && (peer.scope.is_control() || (peer.scope.same_pool(own) && act.follows_pool_writer())),
         Request::Read(_) => !own.is_control() && (peer.scope.is_control() || peer.scope.same_pool(own)),
         Request::FenceRecovery(_) => !own.is_control() && peer.scope.is_control(),
-        Request::DecideEscrow(_) => own.is_data() && peer.scope.is_control() && peer.scope.cell == own.cell,
         Request::Move { .. } | Request::Drain | Request::Admin(_) => peer.scope.is_control(),
     }
 }
@@ -631,7 +628,6 @@ pub fn unreachable(addr: &str) -> Anomaly {
 mod tests {
     use super::*;
     use rtdb_value::names::NodeId;
-    use std::num::NonZeroU64;
 
     fn certified(pool: &str) -> Certified {
         Certified {
@@ -804,23 +800,11 @@ mod tests {
     }
 
     #[test]
-    fn escrow_operator_orders_require_a_same_cell_control_member() {
-        let pool = PoolAddress::new("cell-a", "pool-b").unwrap();
-        let control = certified(CONTROL_POOL);
-        let database = DatabaseId::from_log_number(7);
-        let order = Request::DecideEscrow(crate::admin::EscrowOrder {
-            database: Db(uuid::Uuid::from_bytes(database.0)),
-            writer_epoch: NonZeroU64::MIN,
-            incarnation: rtdb_typed::fence::FenceIncarnation { database, marker: rtdb_value::coord::Version(1) },
-            retry_key: vec![1; 16],
-            action: rtdb_typed::escrow::OperatorAction::Seal(rtdb_typed::fence::FenceNamespace([2; 32])),
-        });
-        assert!(admits(&pool, &control, &order));
-        assert!(!admits(&control.scope, &control, &order));
-        assert!(!admits(&pool, &certified("pool-b"), &order));
-        assert!(!admits(&pool, &Certified { role: PoolRole::Follower, ..control.clone() }, &order));
-        let foreign = Certified { scope: PoolAddress::control("another-cell").unwrap(), ..control };
-        assert!(!admits(&pool, &foreign, &order));
+    fn retired_operator_requests_do_not_decode() {
+        let retired = r#"{"operation":"decide_escrow","name":"orders","order":{}}"#;
+        assert!(serde_json::from_str::<crate::admin::Request>(retired).unwrap_err().to_string().contains("unknown variant"));
+        let retired = r#"{"DecideEscrow":{}}"#;
+        assert!(serde_json::from_str::<Request>(retired).unwrap_err().to_string().contains("unknown variant"));
     }
 
     #[test]

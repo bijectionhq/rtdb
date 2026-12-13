@@ -2182,6 +2182,3 @@ entity ScopeDueAdvance {
 -- A peer enters a registered protocol only after the common certificate checks and the protocol's own admission checks.
 -- The fork-family hold-fence firing remains a common due operation.
 -- A forwarded owner-seat scope job carrying a hold-fence close gets a definite invalid-due-key refusal before any owner placement lookup.
-
--- A namespace seal or standalone charge abandonment enters the database writer through the same-cell Control mTLS role.
--- The writer authenticates the role independently of the revocation rows that prove terminal principals at the ordered predecessor.

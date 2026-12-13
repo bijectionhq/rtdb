@@ -554,37 +554,10 @@ impl ControlPlane {
         self.desk.retire_pool(pool, mode, &key, now.as_millis()).await
     }
 
-    /// Routes a Control-authenticated order to the writer that holds the named database.
-    async fn decide_escrow(&self, name: &str, order: crate::admin::EscrowOrder) -> Result<crate::admin::EscrowDecision> {
-        DatabaseName::parse(name)?;
-        let pool = self.edge.route(name).await?;
-        if self.bound(&pool, name).await? != Some(order.database) {
-            return Err(Anomaly::from_code(crate::errors::ACT_OUTCOME, "The escrow operator order names another database"));
-        }
-        let key = order.database.to_string();
-        let request = peer::Request::DecideEscrow(order);
-        let mut failure = Anomaly::from_code(crate::errors::NO_NODE, "No seated writer took the escrow operator order");
-        for target in self.edge.ranked_members(pool.as_str(), &key).take(CANDIDATES) {
-            let member = &target.record;
-            let Some(writer_key) = member.writer_key() else { continue; };
-            match self.dialer.request_member(member.addr(), &pool, &member.node, writer_key, &request).await {
-                Ok(Answer::EscrowDecided(decision)) => return Ok(decision),
-                Ok(Answer::Refused(error)) => match error.retry() {
-                    rtdb_value::error::Retry::Never | rtdb_value::error::Retry::ResolveFirst => return Err(error),
-                    _ => failure = error,
-                },
-                Err(error) => return Err(error),
-                Ok(other) => return Err(unexpected_control_answer(&other)),
-            }
-        }
-        Err(failure)
-    }
-
     /// Answers one admin request through [`LifecycleDesk`].
     pub async fn handle(&self, request: Request) -> Result<Reply> {
         let caller = self.admin_caller();
         match request {
-            Request::DecideEscrow { name, order } => Ok(Reply::EscrowDecided { decision: self.decide_escrow(&name, order).await? }),
             Request::RebuildFenceRegisters { namespace, rebuild } => {
                 let stamp = self.rebuild_fence_registers(namespace, rebuild).await?;
                 let issuer = stamp.issuer();
