@@ -99,9 +99,10 @@ impl<'a> NamedWindows<'a> {
     }
 
     pub(crate) fn aggregate_calls(&self, call: &ast::Expr, output: &mut Vec<(rtdb_sql_syntax::Span, ast::Expr)>) -> Result<()> {
-        let ast::ExprKind::Call { over: Some(reference), .. } = &call.kind else {
+        let ast::ExprKind::Call { name, over: Some(reference), .. } = &call.kind else {
             return Err(error("Expected a window function call"));
         };
+        grammar_window_name(name)?;
         let specification = self.specification(reference)?;
         for key in specification.partition_by.iter().chain(specification.order_by.iter().map(|order| &order.expr)) {
             crate::expression::aggregate_calls(key, output)?;
