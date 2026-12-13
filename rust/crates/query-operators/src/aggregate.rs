@@ -433,7 +433,7 @@ fn validate_collection_order(aggregate: &AggregateExpr, types: &AggregateTypes, 
     if matches!(aggregate.function, AggregateFunction::Percentile { .. }) {
         let declared = aggregate.argument.as_ref().map_or(LogicalType::Null, rtdb_plan::Expr::data_type);
         let joined = declared.join(types.input());
-        rtdb_plan::validate_comparison_types(&joined, &joined)?;
+        rtdb_lang::types::validate_percentile_order_types(&joined)?;
     }
     if !aggregate.order_by.is_empty() {
         for order in &aggregate.order_by {

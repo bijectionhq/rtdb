@@ -939,8 +939,25 @@ pub fn validate_comparison_types(left: &LogicalType, right: &LogicalType) -> Res
     validate_comparison_pairs(left, right, validate_comparable_pair)
 }
 
+fn validate_vector_order_family(ty: &LogicalType) -> Result<()> {
+    let legs = ty.legs();
+    if legs.contains(&LogicalType::Scalar(ScalarType::Utf8))
+        && legs.iter().any(|ty| matches!(ty, LogicalType::Scalar(scalar) if is_numeric_scalar(scalar)))
+    {
+        return Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "An ordered vector cannot mix text and numbers"));
+    }
+    Ok(())
+}
+
+/// Validates the percentile's declared ranking type even when the group has no rows.
+pub fn validate_percentile_order_types(ty: &LogicalType) -> Result<()> {
+    validate_vector_order_family(ty)?;
+    validate_comparison_types(ty, ty)
+}
+
 /// Validates the possible types of a sort key. URI pairs are refused only if the sort compares them.
 pub fn validate_sort_key_types(ty: &LogicalType) -> Result<()> {
+    validate_vector_order_family(ty)?;
     validate_comparison_pairs(ty, ty, |left, right| {
         if matches!((left, right), (LogicalType::Scalar(ScalarType::Uri), LogicalType::Scalar(ScalarType::Uri))) {
             Ok(())
