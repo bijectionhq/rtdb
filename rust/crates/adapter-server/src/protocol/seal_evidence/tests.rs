@@ -409,7 +409,8 @@ fn a_loss_successor_restore_chain_ends_at_its_signed_birth_at_its_first_version(
         );
     }
     assert_eq!(
-        verify_restore_chain_reply(&db_id, None, &proto::RestoreChainPage { entries: Vec::new(), end: Some(End::Succession(succession)) }, Some(&rtdb_shard_proof::PlacedCutVerifier)),
+        verify_restore_chain_reply(&db_id, None, &proto::RestoreChainPage { entries: Vec::new(), end: Some(End::Succession(succession)) },
+            Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts),
         Err(SealRefused::Discontinuous),
         "a page read from the head with no entry never ends at a successor's birth",
     );
@@ -421,7 +422,7 @@ pub(crate) fn sealed_restore_entry(
     fields: rtdb_history::frame_header::RestoredControlFields,
     record_salt: [u8; 32],
 ) -> proto::SealedRestore {
-    use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameHeader, FrameOpening, RestoredRecordOpening, restore_open_salt};
+    use rtdb_history::frame_header::{FrameHeader, FrameOpening, RestoredRecordOpening, restore_open_salt};
     use rtdb_log::{sealed_frame::{FrameProof, SealedFrames, SealedRestore}, writer_seal::WriterSeal};
 
     let opening = RestoredRecordOpening { fields, salt: restore_open_salt(&record_salt) };
@@ -432,8 +433,9 @@ pub(crate) fn sealed_restore_entry(
                 i64::try_from(fields.marker_version.0).unwrap() - i64::try_from(fields.marker_position.0).unwrap(),
             ),
             digest: [3; 32],
-            commitment: Some(rtdb_history::frame_header::HeaderCommitment::Restore(opening.digest().unwrap())),
-        }),
+            commitment: Some(rtdb_shard_proof::PlacedCommitment::Restore(opening.digest().unwrap())),
+            placed: true,
+        }.encode().unwrap()).unwrap(),
         record_leaf: [5; 32],
     };
     let pos = fields.marker_position.0;
@@ -456,13 +458,13 @@ pub(crate) fn sealed_restore_entry(
 }
 
 fn exact_floor_evidence(signer: &Signer, seg: &SegmentGenesis, floor_pos: u64) -> proto::RestorableFloor {
-    use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameHeader, FrameOpening};
+    use rtdb_history::frame_header::{FrameHeader, FrameOpening};
     use rtdb_log::{sealed_frame::SealedFrames, writer_seal::WriterSeal};
     let database_id = Bytes::copy_from_slice(&seg.db.db.0.to_be_bytes());
     let opening = FrameOpening {
         header: FrameHeader::decode(&rtdb_shard_proof::PlacedFrameHeader { segment: seg.id(),
-            time: rtdb_shard_proof::PlacedTime::Untimed, coordinates: Default::default(), digest: [3; 32], commitment: None,
-        }),
+            time: rtdb_shard_proof::PlacedTime::Untimed, coordinates: Default::default(), digest: [3; 32], commitment: None, placed: true,
+        }.encode().unwrap()).unwrap(),
         record_leaf: [5; 32],
     };
     let at = Lsn(floor_pos);
@@ -518,7 +520,7 @@ fn restore_chain_refuses_entry_after_birth_terminated_link() {
         Err(SealRefused::Discontinuous),
     );
     assert_eq!(
-        verify_restore_chain_reply(&db_id, None, &counterexample, Some(&rtdb_shard_proof::PlacedCutVerifier)),
+        verify_restore_chain_reply(&db_id, None, &counterexample, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts),
         Err(SealRefused::Discontinuous),
     );
 

@@ -3229,7 +3229,9 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
     assert_eq!(chain_markers(&chain), vec![(7, 8)]);
     let Some(proto::restore_chain_page::End::Floor(floor)) = chain.end else { panic!("the older restore is below the floor") };
     let Some(proto::restorable_floor::Evidence::Exact(sealed)) = &floor.evidence else { panic!("expected an Exact floor") };
-    let floor_address = crate::protocol::seal_evidence::exact_floor_frame(&id, 6, sealed, floor.exact_frame.as_ref().unwrap()).unwrap();
+    let floor_address = crate::protocol::seal_evidence::exact_floor_frame(
+        &id, 6, sealed, floor.exact_frame.as_ref().unwrap(), &rtdb_shard_proof::PlacedFrameFacts,
+    ).unwrap();
     assert_eq!(floor_address, Lsn(5));
     let mut against_wrong_version = floor.clone();
     against_wrong_version.cut.as_mut().unwrap().position = 5;
