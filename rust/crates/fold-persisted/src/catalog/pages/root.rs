@@ -126,6 +126,10 @@ impl RootImage {
         self.head.pages.iter().copied().chain(self.anchors.page).chain(self.schema_page.page).chain(self.stats_page.page)
     }
 
+    pub(super) fn listed_roots(&self) -> impl ExactSizeIterator<Item = ObjectRef> + '_ {
+        self.shards.iter().map(|listing| listing.root)
+    }
+
     /// A new name for a page whose bytes are unchanged.
     fn rename(&mut self, digest: Digest) -> PageRef { PageRef { name: self.next_name(), digest } }
 
@@ -457,7 +461,7 @@ impl BoundedCatalog {
                     }
                     let Some(root) = walk.roots.pop() else { return Ok(None); };
                     let image = cache.installed_image(&store, PageRef { name: root.name, digest: root.digest }).await?;
-                    walk.roots.extend(image.root.shards.iter().map(|listed| listed.root));
+                    walk.roots.extend(image.root.listed_roots());
                     walk.tables.extend(image.tables.keys().filter_map(|table| {
                         image.tables.get(table).map(|slot| (table.clone(), slot.page))
                     }));
@@ -480,7 +484,7 @@ impl BoundedCatalog {
         let mut roots = vec![root];
         while let Some(root) = roots.pop() {
             let image = cache.installed_image(&store, PageRef { name: root.name, digest: root.digest }).await?;
-            roots.extend(image.root.shards.iter().map(|listed| listed.root));
+            roots.extend(image.root.listed_roots());
             if !image.root.staging_image()?.visit_reachable_objects(&pages, &mut visit).await? { return Ok(false); }
         }
         Ok(true)

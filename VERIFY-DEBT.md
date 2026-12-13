@@ -6055,6 +6055,10 @@ Rust regressions are written and remain unrun under resume item 31.
 - Run `cargo test --locked -p rtdb-shard --lib root_listing_replay_keeps_the_home_image_and_adopts_only_the_published_owner`.
 - Run `cargo test --locked -p rtdb-shard --lib shards_flush_into_their_own_catalogs_and_home_publishes_the_root_of_roots_a_replay_opens` and the installed replay handover checks.
 
+## Seam R A1 publication root retirement
+
+- Run `cargo test --locked -p rtdb-fold-persisted --lib retirement_compares_both_digests_when_an_owner_republishes_at_the_same_position` and the existing shared-reach and merge retirement cases.
+
 ## Seam R C1 signed successor fact
 
 - Run `cargo test --locked -p rtdb-shard-proof --lib only_a_signed_loss_successor_cut_above_its_log_position_names_a_first_version`.

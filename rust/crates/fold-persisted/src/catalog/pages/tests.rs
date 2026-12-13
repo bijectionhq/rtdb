@@ -1240,6 +1240,29 @@ async fn a_file_a_split_receiver_compacts_away_is_not_retired_while_home_lists_i
     assert!(changes.retired.contains(&root_key(&entry.root, &names).unwrap()), "shard 1's superseded root is retired");
 }
 
+#[tokio::test]
+async fn retirement_compares_both_digests_when_an_owner_republishes_at_the_same_position() -> Result<()> {
+    let store = rtdb_unit_store::memory::writer();
+    let cache = PageCache::new(MemoryBudget::new(1 << 20));
+    let names = rtdb_keys::memory::object_name_key();
+    let (home, home_root, shard, listed) = split_images(&store, &names, &cache).await;
+    let mut fold = shard.fold().clone();
+    fold.history_floor = 1;
+    let republished = shard.with_fold(fold);
+    let new_owner = written(&republished, &shard, &store).await;
+    assert_eq!(new_owner.name, listed.root.name);
+    assert_ne!(new_owner.digest, listed.root.digest);
+    let next = home.with_shard_roots(vec![ShardRoot { root: new_owner, ..listed.clone() }])?;
+    let root = written(&next, &home, &store).await;
+
+    let changes = crate::catalog::retirement::root_changes(&home, &next, Some(home_root), &root, &names, store.as_ref()).await?;
+    assert!(changes.retired.contains(&root_key(&listed.root, &names)?));
+    assert!(changes.added.contains(&root_key(&new_owner, &names)?));
+    assert!(!changes.retired.contains(&data_key(100)));
+    assert!(!changes.added.contains(&data_key(100)));
+    Ok(())
+}
+
 /// SHARD-v2 §2, K11 (unrun): a merge that drops shard 1 from the root of roots while home re-admits its file retires shard
 /// 1's root and not the re-admitted file, which the record names as added.
 #[tokio::test]

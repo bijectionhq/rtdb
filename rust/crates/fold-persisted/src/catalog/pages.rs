@@ -425,7 +425,11 @@ impl TableTries {
 impl BoundedCatalog {
     /// Direct catalog-root references, in the authenticated listing order.
     pub fn listed_roots(&self) -> impl ExactSizeIterator<Item = ObjectRef> + '_ {
-        self.root.shards.iter().map(|listing| listing.root)
+        self.root.listed_roots()
+    }
+
+    pub(in crate::catalog) fn root_slots(&self) -> impl Iterator<Item = (u32, ObjectRef)> + '_ {
+        self.root.shards.iter().map(|listing| (listing.shard.0, listing.root))
     }
 
     /// `names` keys the names of the top pages this catalog writes: its lineage's [`ObjectNameKey`].

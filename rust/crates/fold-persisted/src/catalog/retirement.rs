@@ -7,14 +7,14 @@
 //! shard root's pages and files. A shard whose root is listed and then superseded therefore retires what the older listed root
 //! reached under the root of roots that lists its successor, which is when no later root reaches it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_blob::key::ObjectKey;
 use rtdb_keys::lineage::ObjectNameKey;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{error::Result, object::{ObjectName, ObjectRef, published_object_key}};
 
-use crate::catalog::{BoundedCatalog, ShardRoot, root_key};
+use crate::catalog::{BoundedCatalog, root_key};
 use crate::history::StagingPageReader;
 
 /// The object keys a root retires and adds relative to the root it supersedes.
@@ -65,15 +65,16 @@ pub async fn root_changes(
         changes.retired.insert(root_key(&previous, names)?);
     }
     changes.added.insert(root_key(root, names)?);
-    let listed = |roots: &[ShardRoot], shard| roots.iter().find(|listed| listed.shard == shard).cloned();
-    let shards: BTreeSet<_> = since.shard_roots().iter().chain(catalog.shard_roots()).map(|listed| listed.shard).collect();
-    for shard in shards {
-        let (was, is) = (listed(since.shard_roots(), shard), listed(catalog.shard_roots(), shard));
-        if was.as_ref().map(|listed| listed.root) == is.as_ref().map(|listed| listed.root) {
+    let mut listings: BTreeMap<_, _> = since.root_slots().map(|(slot, root)| (slot, (Some(root), None))).collect();
+    for (slot, root) in catalog.root_slots() {
+        listings.entry(slot).or_default().1 = Some(root);
+    }
+    for (was, is) in listings.into_values() {
+        if was == is {
             continue;
         }
-        let old = match &was { Some(listed) => Some(since.install_listed(listed.root).await?), None => None };
-        let new = match &is { Some(listed) => Some(catalog.install_listed(listed.root).await?), None => None };
+        let old = match was { Some(root) => Some(since.install_listed(root).await?), None => None };
+        let new = match is { Some(root) => Some(catalog.install_listed(root).await?), None => None };
         let (old, new) = match (old, new) {
             (Some(old), Some(new)) => (old, new),
             (Some(old), None) => { let empty = old.empty_fork_image(); (old, empty) }
@@ -81,14 +82,14 @@ pub async fn root_changes(
             (None, None) => continue,
         };
         image_changes(&old, &new, store, &mut changes).await?;
-        if let Some(listed) = &was {
-            changes.retired.insert(root_key(&listed.root, names)?);
+        if let Some(root) = &was {
+            changes.retired.insert(root_key(root, names)?);
         }
-        if let Some(listed) = &is {
-            changes.added.insert(root_key(&listed.root, names)?);
+        if let Some(root) = &is {
+            changes.added.insert(root_key(root, names)?);
         }
     }
-    if !since.shard_roots().is_empty() || !catalog.shard_roots().is_empty() {
+    if since.listed_roots().len() != 0 || catalog.listed_roots().len() != 0 {
         let reached = reached_by_every_image(catalog, store).await?;
         changes.retired.retain(|key| !reached.contains(key));
     }
@@ -104,8 +105,8 @@ pub async fn root_changes(
 async fn reached_by_every_image(catalog: &BoundedCatalog, store: &UnitStore) -> Result<BTreeSet<ObjectKey>> {
     let mut reached = RootChanges::default();
     image_changes(&catalog.empty_fork_image(), catalog, store, &mut reached).await?;
-    for listed in catalog.shard_roots() {
-        let image = catalog.install_listed(listed.root).await?;
+    for root in catalog.listed_roots() {
+        let image = catalog.install_listed(root).await?;
         image_changes(&image.empty_fork_image(), &image, store, &mut reached).await?;
     }
     Ok(reached.added)

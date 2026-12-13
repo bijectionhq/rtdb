@@ -17,8 +17,9 @@
       ],
       "require": {
         "a shard whose listed root changed retires the pages and files its older root reached (SHARD-v2 §2, K11)": "image_changes\\(&old, &new, store, &mut changes\\)\\.await\\?;",
-        "a shard whose listed root changed retires its superseded top page (SHARD-v2 §2, K11)": "changes\\.retired\\.insert\\(root_key\\(&listed\\.root, names\\)\\?\\);",
-        "a shard whose listed root is unchanged retires nothing (SHARD-v2 §2, K11)": "if was\\.as_ref\\(\\)\\.map\\(\\|listed\\| listed\\.root\\) == is\\.as_ref\\(\\)\\.map\\(\\|listed\\| listed\\.root\\) \\{\\s*continue;"
+        "a shard whose listed root changed retires its superseded top page (SHARD-v2 §2, K11)": "if let Some\\(root\\) = &was \\{\\s*changes\\.retired\\.insert\\(root_key\\(root, names\\)\\?\\);",
+        "a shard whose listed root is unchanged retires nothing (SHARD-v2 §2, K11)": "for \\(was, is\\) in listings\\.into_values\\(\\) \\{\\s*if was == is \\{\\s*continue;",
+        "retirement pairs the two exact published roots of each listing slot": "let mut listings: BTreeMap<_, _> = since\\.root_slots\\(\\)\\.map\\(\\|\\(slot, root\\)\\| \\(slot, \\(Some\\(root\\), None\\)\\)\\)\\.collect\\(\\);\\s*for \\(slot, root\\) in catalog\\.root_slots\\(\\) \\{\\s*listings\\.entry\\(slot\\)\\.or_default\\(\\)\\.1 = Some\\(root\\);\\s*\\}"
       }
     }
   ]

@@ -9,6 +9,7 @@
 -- Staging reach follows the staging directory of each authenticated root, including every owner root listed by Home.
 -- The staging walk decodes its own register while other checkpoint sections remain opaque.
 -- A retained erase walk deduplicates catalog dependencies by physical name and digest and opens each through the referring catalog.
+-- Retirement pairs root dependencies by their stable listing slot and compares both exact references, including when a publication changes the digest at the same physical position.
 -- The installed codec joins represented owners to their exact current epochs before collection can certify the history floor.
 -- Opening an image uses the installed head codec for checkpoint sections and the separate anchor page.
 -- A base checkpoint codec refuses a placed lazy family or placed head arm.

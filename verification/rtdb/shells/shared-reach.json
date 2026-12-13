@@ -5,8 +5,8 @@
         "rust/crates/fold-persisted/src/catalog/pages/root.rs"
       ],
       "require": {
-        "the one file reach of a root follows every shard root a root of roots lists (SHARD-v2 §2, K11)": "pub fn reachable_files\\([\\s\\S]*?let\\s+Some\\(root\\)\\s+=\\s+walk\\.roots\\.pop\\(\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\};\\s+let\\s+image\\s+=\\s+cache\\.installed_image\\(\\&store,\\s+PageRef\\s+\\{\\s+name:\\s+root\\.name,\\s+digest:\\s+root\\.digest\\s+\\}\\)\\.await\\?;\\s+walk\\.roots\\.extend\\(image\\.root\\.shards\\.iter\\(\\)\\.map\\(\\|listed\\|\\s+listed\\.root\\)\\);\\s+walk\\.tables\\.extend\\(image\\.tables\\.keys\\(\\)\\.filter_map\\(\\|table\\|\\s+\\{",
-        "the staging a root protects follows every shard root a root of roots lists (SHARD-v2 §2, K11)": "pub async fn visit_staging_objects<F>\\([\\s\\S]*?roots\\.extend\\(image\\.root\\.shards\\.iter\\(\\)\\.map\\(\\|listed\\| listed\\.root\\)\\);\\s*if !image\\.root\\.staging_image\\(\\)\\?\\.visit_reachable_objects\\(&pages, &mut visit\\)\\.await\\? \\{ return Ok\\(false\\); \\}"
+        "the one file reach of a root follows every shard root a root of roots lists (SHARD-v2 §2, K11)": "pub fn reachable_files\\([\\s\\S]*?let\\s+Some\\(root\\)\\s+=\\s+walk\\.roots\\.pop\\(\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\};\\s+let\\s+image\\s+=\\s+cache\\.installed_image\\(\\&store,\\s+PageRef\\s+\\{\\s+name:\\s+root\\.name,\\s+digest:\\s+root\\.digest\\s+\\}\\)\\.await\\?;\\s+walk\\.roots\\.extend\\(image\\.root\\.listed_roots\\(\\)\\);\\s+walk\\.tables\\.extend\\(image\\.tables\\.keys\\(\\)\\.filter_map\\(\\|table\\|\\s+\\{",
+        "the staging a root protects follows every shard root a root of roots lists (SHARD-v2 §2, K11)": "pub async fn visit_staging_objects<F>\\([\\s\\S]*?roots\\.extend\\(image\\.root\\.listed_roots\\(\\)\\);\\s*if !image\\.root\\.staging_image\\(\\)\\?\\.visit_reachable_objects\\(&pages, &mut visit\\)\\.await\\? \\{ return Ok\\(false\\); \\}"
       }
     },
     {
@@ -28,8 +28,8 @@
         "rust/crates/fold-persisted/src/catalog/retirement.rs"
       ],
       "require": {
-        "a root of roots retires nothing any of its images reaches (SHARD-v2 §2, K11)": "if !since\\.shard_roots\\(\\)\\.is_empty\\(\\) \\|\\| !catalog\\.shard_roots\\(\\)\\.is_empty\\(\\) \\{\\s*let reached = reached_by_every_image\\(catalog, store\\)\\.await\\?;\\s*changes\\.retired\\.retain\\(\\|key\\| !reached\\.contains\\(key\\)\\);",
-        "the reach of a root of roots covers home's image and every listed shard image (SHARD-v2 §2, K11)": "image_changes\\(&catalog\\.empty_fork_image\\(\\), catalog, store, &mut reached\\)\\.await\\?;\\s*for listed in catalog\\.shard_roots\\(\\) \\{\\s*let image = catalog\\.install_listed\\(listed\\.root\\)\\.await\\?;\\s*image_changes\\(&image\\.empty_fork_image\\(\\), &image, store, &mut reached\\)\\.await\\?;"
+        "a root of roots retires nothing any of its images reaches (SHARD-v2 §2, K11)": "if since\\.listed_roots\\(\\)\\.len\\(\\) != 0 \\|\\| catalog\\.listed_roots\\(\\)\\.len\\(\\) != 0 \\{\\s*let reached = reached_by_every_image\\(catalog, store\\)\\.await\\?;\\s*changes\\.retired\\.retain\\(\\|key\\| !reached\\.contains\\(key\\)\\);",
+        "the reach of a root of roots covers home's image and every listed shard image (SHARD-v2 §2, K11)": "image_changes\\(&catalog\\.empty_fork_image\\(\\), catalog, store, &mut reached\\)\\.await\\?;\\s*for root in catalog\\.listed_roots\\(\\) \\{\\s*let image = catalog\\.install_listed\\(root\\)\\.await\\?;\\s*image_changes\\(&image\\.empty_fork_image\\(\\), &image, store, &mut reached\\)\\.await\\?;"
       }
     },
     {
