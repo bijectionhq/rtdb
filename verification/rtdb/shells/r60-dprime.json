@@ -175,7 +175,7 @@
         "rust/crates/writer/src/pipeline/fork/placed.rs"
       ],
       "require": {
-        "D′ references every owner database and retires every prepared one before its catalog is durable (SHARD-v2 R60 §6, H5)": "reference_owners\\(store\\.as_ref\\(\\),\\s+child,\\s+owners\\.iter\\(\\)\\.copied\\(\\)\\)\\.await\\?;\\s+rtdb_unit_store::crypt::lineage::retire_lost_owners\\([^;]*;[\\s\\S]*?let\\s+\\(written,\\s+_\\)\\s+=\\s+write_root\\(",
+        "D′ references every owner database and retires every prepared one before its catalog is durable (SHARD-v2 R60 §6, H5)": "reference_owners\\(store\\.as_ref\\(\\),\\s+child,\\s+owners\\.iter\\(\\)\\.copied\\(\\)\\)\\.await\\?;[\\s\\S]*?lineage\\.register_retirements\\(store\\.as_ref\\(\\), lost_database, child, cut\\.basis\\.version\\(\\), retired\\)\\.await\\?;[\\s\\S]*?let\\s+\\(written,\\s+_\\)\\s+=\\s+write_root\\(",
         "D′'s inherited files are re-purged against every listing's predecessor before it serves (SHARD-v2 R60 RE5(b))": "let evidence = BirthEvidence::ComposedLoss \\{ witnessed, root: written\\.clone\\(\\), version: cut\\.basis\\.version\\(\\) \\};\\s*[^\\n]*put_birth_root\\(store\\.as_ref\\(\\),\\s+child,\\s+&cold, Some\\(evidence\\)\\)\\.await\\?;[\\s\\S]*?for\\s+predecessor\\s+in\\s+predecessors\\s+\\{[\\s\\S]*?self\\.database\\.options\\.reclaim\\.repurge_inherited\\(&time,\\s+&inherited\\)\\.await\\?;\\s+\\}\\s+Ok\\(\\(cold,\\s+basis,\\s+Some\\(sources\\)\\)\\)"
       }
     },
@@ -229,8 +229,8 @@
         "rust/crates/shard/src/multi/loss/home_loss/disposal.rs"
       ],
       "require": {
-        "only a successor of a lost home drives disposals, and N = 1 reads nothing (SHARD-v2 R60 §2 H5)": "if\\s+head\\.meta\\.succeeds_loss\\(\\)\\.is_none\\(\\)\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+let\\s+retired\\s+=\\s+retired_owners_of\\(",
-        "a retired owner is due only once the successor materialized and every carried hold passed its cut (SHARD-v2 R60 §2 H5)": "let\\s+materialized\\s+=\\s+head\\.meta\\.fork_edge\\(\\)\\.is_none\\(\\)\\s+&&\\s+head\\.meta\\.fork_caps\\(\\)\\.is_empty\\(\\);[\\s\\S]*?\\.filter\\(\\|\\(_,\\s+lost\\)\\|\\s+lost_owner_disposable\\(materialized,\\s+holds\\.iter\\(\\)\\.map\\(\\|after\\| after\\.map\\(\\|after\\| after\\.0\\)\\),\\s+lost\\.cut\\)\\)",
+        "only a successor of a lost home drives disposals, and N = 1 reads nothing (SHARD-v2 R60 §2 H5)": "let Some\\(lost\\) = head\\.meta\\.succeeds_loss\\(\\)\\.map\\(Uuid::from_bytes\\) else \\{ return Ok\\(\\(\\)\\); \\};\\s*let retired = retired_owners_of\\(core\\.unit_store\\(\\)\\.as_ref\\(\\), core\\.options\\(\\)\\.database, lost\\)\\.await\\?;",
+        "a retired owner is due only once the successor materialized and every carried hold passed its cut (SHARD-v2 R60 §2 H5)": "let\\s+materialized\\s+=\\s+head\\.meta\\.fork_edge\\(\\)\\.is_none\\(\\)\\s+&&\\s+head\\.meta\\.fork_caps\\(\\)\\.is_empty\\(\\);[\\s\\S]*?\\.filter\\(\\|\\(_, lost\\)\\| materialized && holds\\.iter\\(\\)\\.all\\(\\|after\\| after\\.is_some_and\\(\\|after\\| after\\.0 > lost\\.cut\\)\\)\\)",
         "every due owner is driven through the one disposal path every ended database takes (SHARD-v2 R60 §2 H5, R1)": "databases\\.drive_disposal\\(owner,\\s+reclaim\\)\\.await"
       }
     },
@@ -239,15 +239,17 @@
         "rust/crates/erasure/src/passes/collection/history_floor.rs"
       ],
       "require": {
-        "the successor's history floor receipt waits on every retired owner's published disposal receipt, its leases past (SHARD-v2 R60 §2 H5, R1)": "if\\s+!self\\.lost_owners_settled\\(db\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(true\\);\\s+\\}[\\s\\S]*?Some\\(settled\\)\\s+if\\s+settled\\.lease_deadline\\.judge\\(now\\)\\s+==\\s+rtdb_log::Verdict::Past\\s+=>\\s+\\{\\}\\s+_\\s+=>\\s+return\\s+Ok\\(false\\),"
+        "the successor's history floor receipt waits on every retired owner's published disposal receipt, its leases past (SHARD-v2 R60 §2 H5, R1)": "if\\s+meta\\.placed\\(\\)\\s+&&\\s+!self\\.lost_owners_settled\\(db, meta\\.succeeds_loss\\(\\)\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(true\\);\\s+\\}[\\s\\S]*?Some\\(settled\\)\\s+if\\s+settled\\.lease_deadline\\.judge\\(now\\)\\s+==\\s+rtdb_log::Verdict::Past\\s+=>\\s+\\{\\}\\s+_\\s+=>\\s+return\\s+Ok\\(false\\),",
+        "the selected lineage checks every retired member against the folded predecessor before disposal certification": "let Some\\(lost\\) = predecessor\\.map\\(Uuid::from_bytes\\) else \\{ return Ok\\(true\\); \\};\\s*let lineage = self\\.storage\\.head_codec\\(\\)\\.successor_lineage\\(\\)\\.ok_or_else\\([\\s\\S]*?let retired = lineage\\.retired_members\\(store, db, lost\\)\\.await\\?;[\\s\\S]*?for owner in retired \\{"
       }
     },
     {
       "paths": [
-        "rust/crates/unit-store/src/crypt/lineage.rs"
+        "rust/crates/shard/src/loss_lineage.rs"
       ],
       "require": {
-        "a retired owner is recorded under the owner and under the successor that drives it, before the catalog is durable (SHARD-v2 R60 §2 H5)": "child_entry\\(owner,\\s+LOST_OWNERS,\\s+successor\\)\\?\\.write\\(store,\\s+framed\\(FORMAT,\\s+&body\\)\\)\\.await\\?;\\s+child_entry\\(successor,\\s+RETIRED_OWNERS,\\s+owner\\)\\?\\.write\\(store,\\s+framed\\(FORMAT,\\s+&body\\)\\)\\.await\\?;"
+        "a retired owner is recorded under the owner and under the successor that drives it, before the catalog is durable (SHARD-v2 R60 §2 H5)": "LineageIndex::new\\(store, owner, LOST_OWNERS\\)\\.put\\(successor, framed\\(FORMAT, &body\\)\\)\\.await\\?;\\s*retirements\\.put\\(owner, framed\\(FORMAT, &body\\)\\)\\.await\\?;",
+        "each retired owner has a matching durable entry in both lineage indexes": "let record = read\\(&index, owner\\)\\.await\\?;\\s*if record\\.successor != successor \\|\\| record\\.lost != lost[\\s\\S]*?\\|\\| read\\(&LineageIndex::new\\(store, owner, LOST_OWNERS\\), successor\\)\\.await\\? != record\\s*\\{\\s*return Err\\(malformed\\(\\)\\);"
       }
     }
   ]

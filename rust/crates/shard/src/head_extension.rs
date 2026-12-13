@@ -42,6 +42,10 @@ impl PlacedHead {
 }
 
 impl HeadExtension for PlacedHead {
+    fn successor_lineage(&self) -> Option<&'static dyn rtdb_fold_persisted::SuccessorLineage> {
+        Some(&crate::loss_lineage::LossLineage)
+    }
+
     fn catalog_extension(&self) -> Option<&'static dyn rtdb_fold_persisted::catalog::CatalogExtension> {
         Some(&catalog_refs::PlacedCatalog)
     }

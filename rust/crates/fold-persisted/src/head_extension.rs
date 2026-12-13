@@ -23,7 +23,22 @@ pub struct ErasureCatalogRoot {
     pub through: Lsn,
 }
 
+/// The installed runtime's indexed lineage effects for a composed loss successor.
+#[async_trait::async_trait]
+pub trait SuccessorLineage: Send + Sync {
+    async fn register_retirements(
+        &self, store: &rtdb_unit_store::unit_store::UnitStore, lost: uuid::Uuid, successor: uuid::Uuid,
+        cut: Version, owners: std::collections::BTreeSet<uuid::Uuid>,
+    ) -> Result<()>;
+
+    async fn retired_members(
+        &self, store: &rtdb_unit_store::unit_store::UnitStore, successor: uuid::Uuid, lost: uuid::Uuid,
+    ) -> Result<Vec<uuid::Uuid>>;
+}
+
 pub trait HeadExtension: std::any::Any + Send + Sync {
+    fn successor_lineage(&self) -> Option<&'static dyn SuccessorLineage> { None }
+
     fn catalog_extension(&self) -> Option<&'static dyn crate::catalog::CatalogExtension> { None }
 
     fn decisions<'a>(&self, _arm: &'a PlacedArm) -> &'a dyn HeadDecisions { &BaseHead }

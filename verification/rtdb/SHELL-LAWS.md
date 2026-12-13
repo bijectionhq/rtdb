@@ -465,3 +465,11 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
 | The top's anchor table remains a checked reach dependency. | MOVED | `anchor-table-compaction` binds the top projection and the page walk. |
 | Checkpoint compaction uses the exact catalog read floor. | KEPT | `expiry-folded-total` still binds compaction before recording checkpoint sections. |
 | Format 28 masked tails and format-27 typed roster tails are readable. | GONE BY DESIGN | Revision R catalog hard cutover reserves both legacy placed layouts. The same durable facts are represented in the format-29 section. |
+
+## Revision R successor retirement indexes
+
+| Law | Disposition | Binding |
+| --- | --- | --- |
+| The composed birth references each owner and records its retirement before writing the catalog. | MOVED | `r60-dprime` follows the installed lineage call from the writer into SHARD and binds both index writes. |
+| Owner disposal requires materialization and every still-live cursor strictly past the recorded cut. | MOVED | `r60-dprime` binds the predecessor, materialized ancestry, and each strict hold comparison in `shard/src/multi/loss/home_loss/disposal.rs`. |
+| The successor's history-floor receipt waits for each required disposal receipt and its elapsed lease. | MOVED | `r60-dprime` binds the selected lineage opening and exact predecessor before waiting in Erasure. It rejects omitting the owner index or accepting a different predecessor or a missing reciprocal record. |

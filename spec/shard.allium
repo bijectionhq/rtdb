@@ -1,4 +1,7 @@
 -- allium: 3
+-- The placed loss successor records each retired owner under both the owner and successor before publishing its composed catalog.
+-- A settlement walk checks the exact durable entry in both indexes against the authenticated loss predecessor.
+-- An absent, unreadable, or inconsistent entry cannot prove a represented owner's disposal.
 -- Shard subsystem: the intra-database shard runtime (SHARD-v1 as built, SHARD-v2 laws), Lean namespace RTDB.Shard.
 -- It owns home and the shard writers, topology (split, merge, park), forks and restores across shards, catalog flush,
 -- placement policy and seat failover, and sharded reads (pinned cuts, ranked cuts, cut certificates).

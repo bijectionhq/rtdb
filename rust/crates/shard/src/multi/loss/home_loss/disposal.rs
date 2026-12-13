@@ -1,7 +1,7 @@
 //! The disposal of the retired owners of a lost home of shards (SHARD-v2 R60 §2 H5, R1), driven by the successor `D′`'s writer.
 //!
 //! D′'s birth records, under itself and under each owner, every database a `Prepare` of the lost home created
-//! ([`rtdb_unit_store::crypt::lineage::retire_lost_owners`]). Such a database is retired the moment `D′` is born: nothing serves it,
+//! ([`crate::loss_lineage::LossLineage`]). Such a database is retired the moment `D′` is born: nothing serves it,
 //! but `D′`'s catalog holds its files by reference until `D′` rewrote them (`ForkMaterialized`), and a cursor hold `D′` carried
 //! at or below `C` still reads them. So each is disposed of, through the one path every ended database takes
 //! ([`ShardDatabases::drive_disposal`]), only once
@@ -14,7 +14,7 @@
 //! databases. Nothing here runs for a database that succeeds no lost home of shards, which is every database at N = 1.
 
 use rtdb_fold_persisted::head::HeadState;
-use rtdb_unit_store::crypt::lineage::{LostOwner, lost_owner_disposable, retired_owners_of};
+use crate::loss_lineage::{LostOwner, retired_owners_of};
 use rtdb_value::{coord::Version, error::Result};
 use rtdb_writer::{WriterCore, reclaim::WriterReclaim};
 use uuid::Uuid;
@@ -27,10 +27,8 @@ use crate::{LogShardDatabases, ShardDatabases};
 /// others: the first error is answered after every due owner was tried.
 pub(crate) async fn dispose_lost_owners(core: &WriterCore, reclaim: &dyn WriterReclaim) -> Result<()> {
     let head = core.state().transactions.head();
-    if head.meta.succeeds_loss().is_none() {
-        return Ok(());
-    }
-    let retired = retired_owners_of(core.unit_store().as_ref(), core.options().database).await?;
+    let Some(lost) = head.meta.succeeds_loss().map(Uuid::from_bytes) else { return Ok(()); };
+    let retired = retired_owners_of(core.unit_store().as_ref(), core.options().database, lost).await?;
     let due = due(head, retired);
     if due.is_empty() {
         return Ok(());
@@ -59,7 +57,7 @@ fn due(head: &HeadState, retired: Vec<(Uuid, LostOwner)>) -> Vec<Uuid> {
 /// [`due`] over its two facts.
 fn disposable(materialized: bool, holds: &[Option<Version>], retired: Vec<(Uuid, LostOwner)>) -> Vec<Uuid> {
     retired.into_iter()
-        .filter(|(_, lost)| lost_owner_disposable(materialized, holds.iter().map(|after| after.map(|after| after.0)), lost.cut))
+        .filter(|(_, lost)| materialized && holds.iter().all(|after| after.is_some_and(|after| after.0 > lost.cut)))
         .map(|(owner, _)| owner)
         .collect()
 }

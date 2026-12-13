@@ -554,81 +554,30 @@ pub async fn reference_owners(store: &UnitStore, child: Uuid, owners: impl IntoI
     Ok(())
 }
 
-const LOST_OWNERS: &str = "lost-owners";
-/// The successor's side of [`LOST_OWNERS`]: under `D′`, each owner of the lost home it retired, so its disposal is driven and its
-/// history floor receipt waits on it from `D′` alone (SHARD-v2 R60 §2 H5, R1).
-const RETIRED_OWNERS: &str = "retired-owners";
-
-/// A retired owner of a lost home of a database of shards (SHARD-v2 R60 §2 H5): every database a `Prepare` of `lost` created ends
-/// as one when `successor`, `D′`, is born at `cut`. It is disposed of only once `D′` materialized its fork ancestry and every
-/// cursor hold `D′` carried passed `cut` or lapsed ([`lost_owner_disposable`]); until then `D′`'s reference keeps what it reaches.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct LostOwner {
-    pub lost: Uuid,
-    pub successor: Uuid,
-    pub cut: u64,
+/// One lineage-scoped index of immutable payloads.
+pub struct LineageIndex<'a> {
+    store: &'a UnitStore,
+    database: Uuid,
+    index: &'static str,
 }
 
-/// Records each of `owners` as a retired owner of `lost`, whose successor `successor` is born at `cut` (SHARD-v2 R60 §2 H5),
-/// under the owner, where its disposal reads it, and under `successor`, which drives it ([`retired_owners_of`]), before `D′`'s
-/// catalog is durable. Idempotent.
-pub async fn retire_lost_owners(store: &UnitStore, lost: Uuid, successor: Uuid, cut: u64, owners: impl IntoIterator<Item = Uuid>) -> Result<()> {
-    let body = serde_json::to_vec(&LostOwner { lost, successor, cut }).map_err(|_| malformed())?;
-    for owner in owners.into_iter().collect::<BTreeSet<_>>() {
-        if owner != lost && owner != successor {
-            child_entry(owner, LOST_OWNERS, successor)?.write(store, framed(FORMAT, &body)).await?;
-            child_entry(successor, RETIRED_OWNERS, owner)?.write(store, framed(FORMAT, &body)).await?;
-        }
+impl<'a> LineageIndex<'a> {
+    pub fn new(store: &'a UnitStore, database: Uuid, index: &'static str) -> Self {
+        Self { store, database, index }
     }
-    Ok(())
-}
 
-/// The retired owners of the lost home `successor` succeeds, each with its record (SHARD-v2 R60 §2 H5): what `D′`'s writer drives
-/// to disposal ([`lost_owner_disposable`]) and its history floor receipt waits on. Empty for every database but a placed lost home's
-/// successor, so N = 1 reads one empty listing.
-pub async fn retired_owners_of(store: &UnitStore, successor: Uuid) -> Result<Vec<(Uuid, LostOwner)>> {
-    let mut retired = Vec::new();
-    for owner in indexed(store, successor, RETIRED_OWNERS).await? {
-        let bytes = match store.read_object(child_entry(successor, RETIRED_OWNERS, owner)?.key(), ObjectRead::Fresh).await {
-            Ok(bytes) => bytes,
-            Err(StorageError::MissingObject(_)) => continue,
-            Err(error) => return Err(error.into()),
-        };
-        let body = unframed(&bytes, FORMAT, crate::errors::LINEAGE_MANIFEST_FORMAT, "A lost home's retired owner")?;
-        let record: LostOwner = serde_json::from_slice(body).map_err(|_| malformed())?;
-        if record.successor != successor {
-            return Err(malformed());
-        }
-        retired.push((owner, record));
+    pub async fn put(&self, member: Uuid, bytes: Bytes) -> Result<()> {
+        child_entry(self.database, self.index, member)?.write(self.store, bytes).await
     }
-    Ok(retired)
-}
 
-/// The lost homes `owner` is a retired owner of, by their successors (SHARD-v2 R60 §2 H5).
-pub async fn lost_owner_of(store: &UnitStore, owner: Uuid) -> Result<Vec<LostOwner>> {
-    let mut retired = Vec::new();
-    for successor in indexed(store, owner, LOST_OWNERS).await? {
-        let bytes = match store.read_object(child_entry(owner, LOST_OWNERS, successor)?.key(), ObjectRead::Fresh).await {
-            Ok(bytes) => bytes,
-            Err(StorageError::MissingObject(_)) => continue,
-            Err(error) => return Err(error.into()),
-        };
-        let body = unframed(&bytes, FORMAT, crate::errors::LINEAGE_MANIFEST_FORMAT, "A lost home's retired owner")?;
-        let record: LostOwner = serde_json::from_slice(body).map_err(|_| malformed())?;
-        if record.successor != successor {
-            return Err(malformed());
-        }
-        retired.push(record);
+    pub async fn members(&self) -> Result<BTreeSet<Uuid>> {
+        indexed(self.store, self.database, self.index).await
     }
-    Ok(retired)
-}
 
-/// Whether a retired owner of a lost home whose successor was born at `cut` may be disposed of (SHARD-v2 R60 §2 H5): the
-/// successor materialized its fork ancestry (`ForkMaterialized`), so no file of the owner is read through it, and every cursor
-/// hold it carried and still holds, at its position, passed `cut`. A hold that lapsed is not among `holds`.
-pub fn lost_owner_disposable(materialized: bool, holds: impl IntoIterator<Item = Option<u64>>, cut: u64) -> bool {
-    materialized && holds.into_iter().all(|after| after.is_some_and(|after| after > cut))
+    pub async fn read(&self, member: Uuid) -> Result<Bytes> {
+        let entry = child_entry(self.database, self.index, member)?;
+        Ok(self.store.read_object(entry.key(), ObjectRead::Fresh).await?)
+    }
 }
 
 /// The references to `custodian` that stand, each with the tag of its stored object, which [`retire_reference`] deletes under.
@@ -1193,25 +1142,6 @@ mod tests {
         let birth = lineage(&store, successor).await.unwrap().born_of.unwrap();
         assert_eq!((birth.database, birth.birth, birth.source_through), (lost, Birth::DeclaredLoss, 7));
         assert_eq!(loss_links(&store, [lost]).await.unwrap(), BTreeSet::from([(lost, successor)]));
-    }
-
-    /// SHARD-v2 R60 §2 H5 (unrun): every database a `Prepare` of a lost home created is recorded as its retired owner under the
-    /// owner, idempotently, and is disposable only once the successor materialized and every carried hold passed the cut.
-    #[tokio::test]
-    async fn a_lost_homes_owners_are_retired_until_its_successor_materialized_and_its_holds_passed_the_cut() {
-        let store: Arc<UnitStore> = Arc::new(crate::memory::units());
-        let [lost, successor, owner] = [1, 2, 3].map(Uuid::from_u128);
-        retire_lost_owners(store.as_ref(), lost, successor, 30, [owner, lost, successor]).await.unwrap();
-        retire_lost_owners(store.as_ref(), lost, successor, 30, [owner]).await.unwrap();
-        assert_eq!(lost_owner_of(store.as_ref(), owner).await.unwrap(), vec![LostOwner { lost, successor, cut: 30 }]);
-        assert_eq!(retired_owners_of(store.as_ref(), successor).await.unwrap(), vec![(owner, LostOwner { lost, successor, cut: 30 })],
-            "the successor names the owners it drives to disposal");
-        assert!(retired_owners_of(store.as_ref(), owner).await.unwrap().is_empty(), "N = 1 and every other database name none");
-        assert!(lost_owner_of(store.as_ref(), lost).await.unwrap().is_empty(), "the lost home and the successor are no retired owners");
-        assert!(!lost_owner_disposable(false, [], 30), "before ForkMaterialized");
-        assert!(!lost_owner_disposable(true, [Some(30)], 30), "a carried hold at C still reads the owner's files");
-        assert!(lost_owner_disposable(true, [Some(31)], 30));
-        assert!(lost_owner_disposable(true, [], 30), "every carried hold lapsed");
     }
 
     #[tokio::test]

@@ -1189,7 +1189,7 @@ mod tests {
         assert!(head.meta.birth_succession().is_some());
         assert!(head.meta.shard_placement().stream_of(ShardId(1)).is_none());
         assert_eq!(head.meta.succeeds_loss(), Some(*DATABASE.as_bytes()));
-        let retired = rtdb_unit_store::crypt::lineage::retired_owners_of(cell.store.as_ref(), CHILD).await.unwrap();
+        let retired = crate::loss_lineage::retired_owners_of(cell.store.as_ref(), CHILD, DATABASE).await.unwrap();
         assert!(retired.iter().any(|(owner, _)| *owner == prepared));
         drop(successor);
         crate::multi::tests::writer::exercise_unsized_birth(&cell, CHILD).await;

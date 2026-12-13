@@ -81,7 +81,7 @@ impl Reclamation<'_> {
             return Ok(true);
         };
         if required <= history.collected_before { return Ok(false); }
-        if !self.lost_owners_settled(db).await? {
+        if meta.placed() && !self.lost_owners_settled(db, meta.succeeds_loss()).await? {
             return Ok(true);
         }
         let archive = rtdb_unit_store::seal_archive::Archive::new(store, self.storage.domain_name(), db);
@@ -137,15 +137,20 @@ impl Reclamation<'_> {
     /// Whether every retired owner of the lost home `db` succeeds has a published disposal receipt whose key leases are past (SHARD-v2
     /// R60 §2 H5, R1): the receipt of `db`'s history floor claims no copy below it is readable, and an undisposed owner of the lost home
     /// still holds files `db`'s catalog named. True for a database that succeeds no lost home of shards.
-    pub(super) async fn lost_owners_settled(&self, db: Uuid) -> Result<bool> {
+    pub(super) async fn lost_owners_settled(&self, db: Uuid, predecessor: Option<[u8; 16]>) -> Result<bool> {
+        let Some(lost) = predecessor.map(Uuid::from_bytes) else { return Ok(true); };
+        let lineage = self.storage.head_codec().successor_lineage().ok_or_else(|| {
+            rtdb_value::error::Anomaly::from_code(rtdb_fold_persisted::errors::FORMAT_UNSUPPORTED,
+                "The collection proof requires its installed lineage interpreter")
+        })?;
         let store = self.storage.store().as_ref();
-        let retired = rtdb_unit_store::crypt::lineage::retired_owners_of(store, db).await?;
+        let retired = lineage.retired_members(store, db, lost).await?;
         if retired.is_empty() {
             return Ok(true);
         }
         let records = CollectionRecords::new(store);
         let now = self.time.witness_scope().await?;
-        for (owner, _) in retired {
+        for owner in retired {
             match records.disposal_settled(owner).await? {
                 Some(settled) if settled.lease_deadline.judge(now) == rtdb_log::Verdict::Past => {}
                 _ => return Ok(false),

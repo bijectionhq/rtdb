@@ -259,7 +259,10 @@ impl Forks<'_> {
         let (position, time) = (cut.basis.position(), cut.system_time);
         // §6, H5: the references stand, and the retired owners are recorded, before the catalog naming their files is durable.
         rtdb_unit_store::crypt::lineage::reference_owners(store.as_ref(), child, owners.iter().copied()).await?;
-        rtdb_unit_store::crypt::lineage::retire_lost_owners(store.as_ref(), lost_database, child, position, retired).await?;
+        let lineage = self.database.catalogs().head_codec().successor_lineage().ok_or_else(|| {
+            Anomaly::from_code(rtdb_fold_persisted::errors::FORMAT_UNSUPPORTED, "A composed successor requires its installed lineage interpreter")
+        })?;
+        lineage.register_retirements(store.as_ref(), lost_database, child, cut.basis.version(), retired).await?;
         self.database.erasure_work().refresh_ledgers_now().await?;
         let head = self.database.erasure().masked(&head);
         let at_cut = Cut { basis: Basis::new(*child.as_bytes(), position), system_time: time };

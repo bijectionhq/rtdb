@@ -37,6 +37,7 @@ mod errors;
 mod head_extension;
 pub use head_extension::PlacedHead;
 mod lifecycle;
+mod loss_lineage;
 pub use lifecycle::{feed_boundary, home_holds_history, placed_fork_cut_lsn, placed_from};
 mod database_runtime;
 pub use database_runtime::{OwnerFeedPorts, ShardRuntimeFactory};

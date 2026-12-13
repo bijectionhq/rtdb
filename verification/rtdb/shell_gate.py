@@ -16789,15 +16789,21 @@ class ShellTests(unittest.TestCase):
         recorded = "a retired owner is recorded under the owner and under the successor that drives it, before the catalog is durable (SHARD-v2 R60 §2 H5)"
         for law, original, replacement in (
             (driver, "        self.database.plane().dispose_lost_owners(self.database, reclaim.as_ref()).await;\n", ""),
-            (gated, "    if head.meta.succeeds_loss().is_none() {\n        return Ok(());\n    }\n", ""),
+            (gated, "let Some(lost) = head.meta.succeeds_loss().map(Uuid::from_bytes) else { return Ok(()); };", "let lost = Uuid::nil();"),
             (due, "head.meta.fork_edge().is_none() && head.meta.fork_caps().is_empty()", "head.meta.fork_edge().is_none() || head.meta.fork_caps().is_empty()"),
-            (due, ".filter(|(_, lost)| lost_owner_disposable(materialized, holds.iter().map(|after| after.map(|after| after.0)), lost.cut))", ".filter(|(_, lost)| lost.cut > 0)"),
+            (due, ".filter(|(_, lost)| materialized && holds.iter().all(|after| after.is_some_and(|after| after.0 > lost.cut)))", ".filter(|(_, lost)| lost.cut > 0)"),
             ("every due owner is driven through the one disposal path every ended database takes (SHARD-v2 R60 §2 H5, R1)",
              "databases.drive_disposal(owner, reclaim).await", "databases.dispose(owner).await.map(|()| true)"),
-            (receipt, "        if !self.lost_owners_settled(db).await? {\n            return Ok(true);\n        }\n", ""),
+            (receipt, "        if meta.placed() && !self.lost_owners_settled(db, meta.succeeds_loss()).await? {\n            return Ok(true);\n        }\n", ""),
             (receipt, "settled.lease_deadline.judge(now) == rtdb_log::Verdict::Past =>", "settled.lease_deadline.judge(now) != rtdb_log::Verdict::Unknown =>"),
             (receipt, "                _ => return Ok(false),\n", "                _ => {}\n"),
-            (recorded, "            child_entry(successor, RETIRED_OWNERS, owner)?.write(store, framed(FORMAT, &body)).await?;\n", ""),
+            (recorded, "retirements.put(owner, framed(FORMAT, &body)).await?;", ""),
+            ("each retired owner has a matching durable entry in both lineage indexes",
+             "|| read(&LineageIndex::new(store, owner, LOST_OWNERS), successor).await? != record", ""),
+            ("each retired owner has a matching durable entry in both lineage indexes",
+             "|| record.lost != lost", ""),
+            ("the selected lineage checks every retired member against the folded predecessor before disposal certification",
+             "lineage.retired_members(store, db, lost).await?", "Vec::<Uuid>::new()"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
