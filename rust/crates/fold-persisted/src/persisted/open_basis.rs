@@ -14,6 +14,14 @@ pub enum BasisHead {
     Recorded { version: Version, time: Option<Timestamp> },
 }
 
+impl BasisHead {
+    fn version(self) -> Version {
+        match self {
+            Self::Applied(version) | Self::Recorded { version, .. } => version,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub enum BasisRequest {
     Head,
@@ -27,20 +35,9 @@ pub async fn open_basis<C>(
     inherited: Option<(Version, Option<Timestamp>)>,
     coverage: C,
 ) -> Result<OpenedBasis<C>> {
-    let version = match observed {
-        BasisHead::Applied(version) | BasisHead::Recorded { version, .. } => version,
-    };
-    let restores: Vec<_> = head.meta.lineage().restore_links().filter(|link| link.marker <= version).collect();
-    let restore_links = restores.as_slice();
-    let read = move |version| async move {
-        if let BasisHead::Recorded { version: at, time } = observed && version == at {
-            return Ok(time);
-        }
-        if let Some((at, time)) = inherited && version == at {
-            return Ok(time);
-        }
-        data_time(head, buffers, restore_links, version).await
-    };
+    let version = observed.version();
+    let times = BasisTimes::new(head, buffers, observed, inherited);
+    let read = |version| times.recorded_data_time(version);
     let history = History::new(
         Cut { version, ..head.cut().basis },
         version_floor.max(Version(head.meta.raised_floor().map_or(0, |floor| floor.position))),
@@ -49,9 +46,37 @@ pub async fn open_basis<C>(
     let selector = match request {
         BasisRequest::Head => BasisSelector::Head,
         BasisRequest::Exact(target) => BasisSelector::Exact(target),
-        BasisRequest::AsOf(asked) => return history.open_as_of(asked, read(version).await?, &restores, read, coverage).await,
+        BasisRequest::AsOf(asked) => return history.open_as_of(asked, read(version).await?, &times.restores, read, coverage).await,
     };
-    history.open_basis_async(selector, restores.iter().copied(), |cut| read(cut.version()), coverage).await
+    history.open_basis_async(selector, times.restores.iter().copied(), |cut| read(cut.version()), coverage).await
+}
+
+struct BasisTimes<'a> {
+    head: &'a HeadState,
+    buffers: &'a Arc<BufferPool>,
+    observed: BasisHead,
+    inherited: Option<(Version, Option<Timestamp>)>,
+    restores: Vec<RestoreLink>,
+}
+
+impl<'a> BasisTimes<'a> {
+    fn new(
+        head: &'a HeadState, buffers: &'a Arc<BufferPool>, observed: BasisHead,
+        inherited: Option<(Version, Option<Timestamp>)>,
+    ) -> Self {
+        let restores = head.meta.lineage().restore_links().filter(|link| link.marker <= observed.version()).collect();
+        Self { head, buffers, observed, inherited, restores }
+    }
+
+    async fn recorded_data_time(&self, version: Version) -> Result<Option<Timestamp>> {
+        if let BasisHead::Recorded { version: at, time } = self.observed && version == at {
+            return Ok(time);
+        }
+        if let Some((at, time)) = self.inherited && version == at {
+            return Ok(time);
+        }
+        data_time(self.head, self.buffers, &self.restores, version).await
+    }
 }
 
 pub async fn surviving_data_time(

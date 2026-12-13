@@ -24,6 +24,11 @@ pub struct RestoreLink {
     pub marker_commit: Option<Timestamp>,
 }
 
+enum TimeSelection {
+    Surviving(Version),
+    Undone(RestoreLink),
+}
+
 /// Logical facts about the observed prefix. The adapter supplies coverage when the basis is opened.
 #[derive(Clone, Copy, Debug)]
 pub struct History {
@@ -116,7 +121,27 @@ impl History {
     where
         F: Future<Output = Result<Option<Timestamp>>> + Send,
     {
-        let mut high = self.head.version();
+        let head = self.head.version();
+        let version = match Self::select_time(head, asked, head_time, restores, &mut recorded_data_time).await? {
+            TimeSelection::Surviving(version) => version,
+            TimeSelection::Undone(link) => return Err(Anomaly::cut_undone(
+                self.head.database_id(), link.marker.0, link.cap.0, link.cap_time.map(|time| time.0),
+            )),
+        };
+        let recorded_time = if version == head { head_time } else { recorded_data_time(version).await? };
+        let mut opened = self.open_basis(BasisSelector::Exact(version), restores.iter().copied(), |_| Ok((recorded_time, coverage)))?;
+        opened.effective_cap = Some(asked);
+        Ok(opened)
+    }
+
+    async fn select_time<F>(
+        head: Version, asked: Timestamp, head_time: Option<Timestamp>, restores: &[RestoreLink],
+        mut recorded_data_time: impl FnMut(Version) -> F,
+    ) -> Result<TimeSelection>
+    where
+        F: Future<Output = Result<Option<Timestamp>>> + Send,
+    {
+        let mut high = head;
         let mut low = Version(0);
         for link in restores {
             if link.marker > high { continue; }
@@ -126,30 +151,23 @@ impl History {
                 break;
             }
             if asked > link.cap_time.unwrap_or(Timestamp::MIN) {
-                return Err(Anomaly::cut_undone(
-                    self.head.database_id(), link.marker.0, link.cap.0, link.cap_time.map(|time| time.0),
-                ));
+                return Ok(TimeSelection::Undone(*link));
             }
             high = link.cap;
         }
 
-        let version = if high == self.head.version() && head_time.is_none_or(|time| asked >= time) {
-            high
-        } else {
-            while low < high {
-                let middle = Version(low.0 + (high.0 - low.0).div_ceil(2));
-                if recorded_data_time(middle).await?.is_none_or(|time| time <= asked) {
-                    low = middle;
-                } else {
-                    high = Version(middle.0 - 1);
-                }
+        if high == head && head_time.is_none_or(|time| asked >= time) {
+            return Ok(TimeSelection::Surviving(high));
+        }
+        while low < high {
+            let middle = Version(low.0 + (high.0 - low.0).div_ceil(2));
+            if recorded_data_time(middle).await?.is_none_or(|time| time <= asked) {
+                low = middle;
+            } else {
+                high = Version(middle.0 - 1);
             }
-            low
-        };
-        let recorded_time = if version == self.head.version() { head_time } else { recorded_data_time(version).await? };
-        let mut opened = self.open_basis(BasisSelector::Exact(version), restores.iter().copied(), |_| Ok((recorded_time, coverage)))?;
-        opened.effective_cap = Some(asked);
-        Ok(opened)
+        }
+        Ok(TimeSelection::Surviving(low))
     }
 }
 
