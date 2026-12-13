@@ -1,7 +1,8 @@
 //! Public metadata authenticated by the log writer's batch seal.
 
 use sha2::{Digest as _, Sha256};
-use logkeeper_contract::{BatchSeal, IdentityVerifier, Lsn, PlainCommitmentPath, PositionState, QUORUM, SegmentGenesis, SegmentHeader, SegmentId, Stamps};
+use logkeeper_contract::{BatchSeal, IdentityVerifier, Lsn, PlainCommitmentPath, SegmentGenesis, SegmentHeader, SegmentId};
+use std::collections::BTreeMap;
 use crate::lineage::Birth;
 use crate::merkle::{MAX_LEAVES, TreeRoot};
 use crate::fork_filter::ForkFilter;
@@ -12,7 +13,9 @@ use rtdb_value::{error::{Anomaly, Result}, coord::{DatabaseId, Version}, timesta
 /// `tenancy` is the resulting edition committed by an unplaced Home frame.
 pub enum HeaderInput<'a> {
     Genesis { birth: Birth, filter: Option<&'a ForkFilter>, tenancy: Option<TenancyCommitment> },
-    Idle { time: Timestamp, rounds: Vec<IdleRound>, tenancy: Option<TenancyCommitment> },
+    Idle {
+        time: Timestamp, rounds: Vec<IdleRound>, tail: BTreeMap<SegmentId, SegmentHeader>, tenancy: Option<TenancyCommitment>,
+    },
     Continuing { time: ContinuingTime, placed: bool, control: Option<ControlCommitment>, tenancy: Option<TenancyCommitment> },
     Restored { fields: RestoredControlFields, placed: bool, tenancy: Option<TenancyCommitment> },
 }
@@ -318,7 +321,7 @@ impl FrameAddress {
     }
 }
 
-const HEADER_VERSION: u8 = 9;
+const HEADER_VERSION: u8 = 10;
 
 /// The most bytes a continuing frame header encodes to ([`FrameHeader::encode`]): the header version, the variant and the
 /// hiding digest (1 + 1 + 32), the tag byte (1), a time (8), an offset (8), a shard stream's shard, epoch and home
@@ -393,62 +396,8 @@ pub struct ContinuingHeader {
     pub commitment: Option<HeaderCommitment>,
 }
 
-/// A group of signed positions that contributed to an idle Beacon's lower bound.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct IdleRound {
-    pub through: Lsn,
-    pub segment: SegmentHeader,
-    pub stamps: Stamps,
-}
-
-impl IdleRound {
-    fn check(&self, genesis: &SegmentHeader, at: Lsn, fresh: bool, verifier: &dyn IdentityVerifier) -> bool {
-        let nonce = self.stamps.nonce.as_ref();
-        if !self.segment.db.same_database(&genesis.db) || self.segment.domain != genesis.domain || !self.segment.well_formed()
-            || self.stamps.keepers() < QUORUM || self.stamps.keepers() != self.stamps.stamps.len()
-            || !self.stamps.check(&self.segment, nonce, verifier)
-        {
-            return false;
-        }
-        if fresh {
-            self.through == at && self.segment == *genesis && nonce.is_some_and(|nonce| *nonce != [0; 32])
-                && self.stamps.stamps.iter().all(|stamp| stamp.accepted < at)
-        } else {
-            self.through < at && nonce.is_none_or(|nonce| *nonce == [0; 32])
-                && self.stamps.stamps.iter().all(|stamp|
-                    self.through <= stamp.accepted && stamp.accepted < at && stamp.nonce == [0; 32] && stamp.state == PositionState::Open)
-                && self.stamps.stamps.windows(2).all(|pair| pair[0].accepted != pair[1].accepted || pair[0].chain == pair[1].chain)
-        }
-    }
-
-    fn put(&self, out: &mut Vec<u8>) -> Result<()> {
-        out.extend(self.through.0.to_be_bytes());
-        put_sized(out, &self.segment.bytes())?;
-        let mut stamps = Vec::new();
-        self.stamps.put(&mut stamps);
-        put_sized(out, &stamps)
-    }
-
-    fn decode(bytes: &mut &[u8]) -> Result<Self> {
-        let through = Lsn(u64::from_be_bytes(take(bytes)?));
-        let segment = SegmentHeader::decode(take_sized(bytes)?).ok_or_else(malformed)?;
-        let stamps = Stamps::decode(take_sized(bytes)?).ok_or_else(malformed)?;
-        Ok(Self { through, segment, stamps })
-    }
-}
-
-fn put_sized(out: &mut Vec<u8>, bytes: &[u8]) -> Result<()> {
-    out.extend(u32::try_from(bytes.len()).map_err(|_| malformed())?.to_be_bytes());
-    out.extend(bytes);
-    Ok(())
-}
-
-fn take_sized<'a>(bytes: &mut &'a [u8]) -> Result<&'a [u8]> {
-    let len = u32::from_be_bytes(take(bytes)?) as usize;
-    let (value, rest) = bytes.split_at_checked(len).ok_or_else(malformed)?;
-    *bytes = rest;
-    Ok(value)
-}
+mod idle;
+pub use idle::IdleRound;
 
 /// The family-major tree and the fence incarnation in force at this Home frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -464,13 +413,21 @@ impl TenancyCommitment {
     }
 }
 
-/// The public commitment a control frame's header carries (R79 §3.1): never both a restore and a control commitment.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Additional evidence carried by a continuing frame's public commitment.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HeaderCommitment {
     /// `HEADER_RESTORE`: a `Restored` marker's control fields, opened through [`RestoredRecordOpening`]. Untimed only.
     Restore([u8; 32]),
     /// `HEADER_CONTROL`: a home Mark's fold digest, or a coordinator's `Xact` digest over `{v, coordinator, participants}`.
     Control(ControlCommitment),
+    /// The membership headers for earlier segments whose rounds the idle Beacon folds.
+    IdleTail(BTreeMap<SegmentId, SegmentHeader>),
+}
+
+impl HeaderCommitment {
+    pub fn idle_tail(tail: BTreeMap<SegmentId, SegmentHeader>) -> Option<Self> {
+        (!tail.is_empty()).then_some(Self::IdleTail(tail))
+    }
 }
 
 mod control;
@@ -479,9 +436,20 @@ pub use control::{ControlCommitment, ControlKind, mark_fold_digest, xact_control
 impl ContinuingHeader {
     /// The restore commitment, where the frame is a `Restored` marker's.
     pub fn restore_digest(&self) -> Option<[u8; 32]> {
-        match self.commitment {
-            Some(HeaderCommitment::Restore(digest)) => Some(digest),
-            Some(HeaderCommitment::Control(_)) | None => None,
+        match &self.commitment {
+            Some(HeaderCommitment::Restore(digest)) => Some(*digest),
+            Some(HeaderCommitment::Control(_) | HeaderCommitment::IdleTail(_)) | None => None,
+        }
+    }
+
+    pub fn idle_only_commitment(&self) -> bool {
+        matches!(&self.commitment, None | Some(HeaderCommitment::IdleTail(_)))
+    }
+
+    fn idle_tail(&self) -> Option<&BTreeMap<SegmentId, SegmentHeader>> {
+        match &self.commitment {
+            Some(HeaderCommitment::IdleTail(tail)) => Some(tail),
+            _ => None,
         }
     }
 
@@ -595,12 +563,18 @@ impl FrameHeader {
     }
 
     pub fn checked_idle_witness(&self, genesis: &SegmentHeader, at: Lsn, verifier: &dyn IdentityVerifier) -> Option<Timestamp> {
+        let Self::Continuing(next) = self else { return None };
         let lo = self.idle_witness()?;
         let (fresh, appends) = self.idle_rounds().split_last()?;
+        let tail = next.idle_tail();
         (self.segment() == genesis.id()
-            && fresh.check(genesis, at, true, verifier)
+            && fresh.check(genesis, at, verifier)
             && appends.windows(2).all(|pair| pair[0].through < pair[1].through)
-            && appends.iter().all(|round| round.check(genesis, at, false, verifier))
+            && appends.iter().all(|round| {
+                let segment = round.stamps.segment;
+                let header = if segment == genesis.id() { Some(genesis) } else { tail.and_then(|tail| tail.get(&segment)) };
+                header.is_some_and(|header| round.check_append(genesis, header, at, verifier))
+            })
             && self.idle_rounds().iter().filter_map(|round| round.stamps.earliest()).max() == Some(lo.0))
             .then_some(lo)
     }
@@ -618,10 +592,10 @@ impl FrameHeader {
                 let variant = match header.time {
                     ContinuingTime::Idle(time)
                         if !header.placed && header.coordinates.require_aligned().is_ok()
-                            && header.commitment.is_none() && !header.idle_rounds.is_empty() && time < Timestamp(i64::MAX - 1) =>
+                            && header.idle_only_commitment() && !header.idle_rounds.is_empty() && time < Timestamp(i64::MAX - 1) =>
                         CONTINUING | IDLE_BEACON,
                     ContinuingTime::Idle(_) => return Err(malformed()),
-                    _ if !header.idle_rounds.is_empty() => return Err(malformed()),
+                    _ if !header.idle_rounds.is_empty() || header.idle_tail().is_some() => return Err(malformed()),
                     _ if header.placed => CONTINUING | PLACED,
                     _ => CONTINUING,
                 };
@@ -678,17 +652,15 @@ impl FrameHeader {
             tenancy.tree.encode_into(&mut bytes);
             bytes.extend(tenancy.incarnation_marker.0.to_be_bytes());
         }
-        if matches!(time, ContinuingTime::Idle(_)) {
-            let rounds = self.idle_rounds();
-            bytes.extend(u32::try_from(rounds.len()).map_err(|_| malformed())?.to_be_bytes());
-            for round in rounds {
-                round.put(&mut bytes)?;
-            }
+        if let Self::Continuing(next) = self
+            && matches!(time, ContinuingTime::Idle(_))
+        {
+            idle::encode(&mut bytes, next.segment, next.idle_tail(), &next.idle_rounds)?;
             return Ok(bytes);
         }
         let commitment = match self {
             Self::Genesis { .. } => None,
-            Self::Continuing(header) => header.commitment,
+            Self::Continuing(header) => header.commitment.as_ref(),
         };
         match commitment {
             None => {}
@@ -697,14 +669,15 @@ impl FrameHeader {
                     return Err(malformed());
                 }
                 bytes.push(HEADER_RESTORE);
-                bytes.extend(digest);
+                bytes.extend_from_slice(digest);
                 return Ok(bytes);
             }
             Some(HeaderCommitment::Control(ControlCommitment { kind, digest })) => {
                 bytes.push(match kind { ControlKind::Mark => CONTROL_MARK, ControlKind::Xact => CONTROL_XACT });
-                bytes.extend(digest);
+                bytes.extend_from_slice(digest);
                 return Ok(bytes);
             }
+            Some(HeaderCommitment::IdleTail(_)) => return Err(malformed()),
         }
         if let Some(birth) = self.birth() {
             if let Birth::Created { database, writer_epoch } = birth
@@ -787,14 +760,12 @@ impl FrameHeader {
         }
         if idle {
             let ContinuingTime::Committed(time) = time else { return Err(malformed()); };
-            let count = u32::from_be_bytes(take(&mut bytes)?) as usize;
-            if coordinates.require_aligned().is_err() || time >= Timestamp(i64::MAX - 1) || count == 0 || count > bytes.len() / 16 {
+            if coordinates.require_aligned().is_err() || time >= Timestamp(i64::MAX - 1) {
                 return Err(malformed());
             }
-            let idle_rounds = (0..count).map(|_| IdleRound::decode(&mut bytes)).collect::<Result<Vec<_>>>()?;
-            if !bytes.is_empty() { return Err(malformed()); }
+            let (idle_rounds, tail) = idle::decode(bytes, segment)?;
             return Ok(Self::Continuing(ContinuingHeader { segment, idle_rounds, time: ContinuingTime::Idle(time),
-                coordinates, digest, placed, tenancy, commitment: None }));
+                coordinates, digest, placed, tenancy, commitment: HeaderCommitment::idle_tail(tail) }));
         }
         let commitment = match bytes.split_first() {
             None => None,

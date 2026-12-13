@@ -43,7 +43,7 @@ pub fn xact_control_digest(v: Version, coordinator: u32, participants: &[u32]) -
 
 impl ContinuingHeader {
     pub(super) fn valid_control_stream(&self) -> bool {
-        self.placed && match (self.commitment, self.time) {
+        self.placed && match (&self.commitment, self.time) {
             (None, ContinuingTime::Untimed) => true,
             (Some(HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Mark, .. })),
                 ContinuingTime::Untimed | ContinuingTime::Committed(_)) => true,
@@ -53,9 +53,9 @@ impl ContinuingHeader {
 
     /// The control commitment, where the frame is a Mark's or a coordinator's `Xact`'s.
     pub fn control(&self) -> Option<ControlCommitment> {
-        match self.commitment {
-            Some(HeaderCommitment::Control(control)) => Some(control),
-            Some(HeaderCommitment::Restore(_)) | None => None,
+        match &self.commitment {
+            Some(HeaderCommitment::Control(control)) => Some(*control),
+            Some(HeaderCommitment::Restore(_) | HeaderCommitment::IdleTail(_)) | None => None,
         }
     }
 }

@@ -22,7 +22,7 @@
       ],
       "require": {
         "a reserved keeper group updates its own acknowledged witness and checks the end": "Ok\\(ack\\)\\ =>\\ \\{\\s*self\\.seat\\.witnessed\\.committed\\(at,\\ ack\\.end\\);\\s*let\\ upper\\ =\\ ack\\.stamps\\.time_floor\\(\\)\\.map_or\\(Timestamp::MAX, Timestamp\\);\\s*self\\.seat\\.witnessed\\.witnessed\\(ack\\.end,\\ ack\\.stamps\\);\\s*if\\ ack\\.end\\ !=\\ expected\\ \\{\\s*return\\ Err\\(DeadlineAppendFailure::Unknown\\(AttemptError::SegmentLog\\(SegmentLogError::Unavailable\\)\\)\\);\\s*\\}",
-        "the upper bound of a reserved writer group covers every acknowledged keeper group": "let \\(at, upper\\) = self\\.append_group\\(frame_edits, frames, kind\\)\\.await\\s*\\.map_err\\(\\|error\\| if landed\\.is_some\\(\\) \\{ error\\.after_prefix\\(\\) \\} else \\{ error \\}\\)\\?;\\s*landed = Some\\(\\(at, upper\\)\\);"
+        "the final keeper group's quorum covers the earlier groups of the reserved append": "let \\(at, upper\\) = self\\.append_group\\(frame_edits, frames, kind\\)\\.await\\s*\\.map_err\\(\\|error\\| if landed\\.is_some\\(\\) \\{ error\\.after_prefix\\(\\) \\} else \\{ error \\}\\)\\?;\\s*landed = Some\\(\\(at, upper\\)\\);"
       }
     }
   ]

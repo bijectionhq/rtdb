@@ -5,7 +5,7 @@
         "rust/crates/history/src/frame_header.rs"
       ],
       "require": {
-        "SP7-N1 keeps version eight and assigns one coordinate tag": "const HEADER_VERSION: u8 = 9;[\\s\\S]*?const TENANCY: u8 = 0x04;",
+        "SP7-N1 uses frame header version ten and assigns one coordinate tag": "const HEADER_VERSION: u8 = 10;[\\s\\S]*?const TENANCY: u8 = 0x04;",
         "SP7-N1 refuses placed, foreign and empty commitments": "!placed && stream == FrameStream::Home && \\(1\\.\\.=MAX_LEAVES\\)\\.contains\\(&self\\.tree\\.size\\)",
         "SP7-N1 opens root and marker inside the authenticated header": "if tag & TENANCY != 0 \\{\\s*let tree = TreeRoot::take\\(&mut bytes\\)\\.ok_or_else\\(malformed\\)\\?;\\s*let incarnation_marker = Version\\(u64::from_be_bytes\\(take\\(&mut bytes\\)\\?\\)\\);",
         "SP7-N1 writes the nonempty tree and marker behind tag 0x04": "let tenancy = self\\.tenancy\\(\\);\\s*if let Some\\(tenancy\\) = tenancy \\{[\\s\\S]*?tag \\|= TENANCY;[\\s\\S]*?bytes\\.push\\(tag\\);[\\s\\S]*?tenancy\\.tree\\.encode_into\\(&mut bytes\\);\\s*bytes\\.extend\\(tenancy\\.incarnation_marker\\.0\\.to_be_bytes\\(\\)\\);"

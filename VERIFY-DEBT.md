@@ -5387,3 +5387,11 @@ Each row names a commit whose `Verify:` trailer cites removed crates or tests; t
 - No Cargo, proof, mutation, or Terraform tests were run in this implementation lane.
 
 - seam-f1b PlacedEvidence carrier switch (unrun): `cargo check --locked --workspace --all-targets`; `cargo test --locked -p rtdb-history --lib evidence` and `--lib the_opaque_carrier_holds_todays_certificate_bytes`; `cargo test --locked -p rtdb-cell --lib a_loss_record_carries_its_certificate_opaque_and_byte_exact` and `--lib records`; `cargo test --locked -p rtdb-log --lib sealed_frame` and `--lib scoped_head`; `cargo test --locked -p rtdb-adapter-server --lib seal_evidence` and `--lib heads`; `cargo test --locked -p rtdb-host --features shard,hosted --test sealed_changes --test placed_typed_reads --test shard_birth_deadlines --test shard_lifecycle_guard`; `cargo test --locked -p rtdb-writer fork_birth`; `python3 -B verification/rtdb/shell_gate.py placed-evidence-carrier cut-certificate fork-filter-opening r79-applied r79-certified-fork r79-lineage-head registered-retained-roots tenure-fences` and `--selftest`. GUESSED fixture: the loss-record test's `Db` JSON form. Wire and persisted bytes unchanged (the carrier's bytes are today's serde_json). SHARD decision 1 delta: a malformed parent certificate is refused typed (`rtdb.shard/certificate-invalid`) at fork admission, loss-receipt construction or wire rendering, not at birth decode.
+
+## Compact Logkeeper witnesses (lk-fix)
+
+- Run `cargo test --locked -p rtdb-writer --lib a_seated_grant_cannot_precede_its_seed_rounds_not_durable_before` and `cargo test --locked -p rtdb-writer --lib n1_idle_floor`.
+- Run `cargo test --locked -p rtdb-log --lib segment_log::tests`, `cargo test --locked -p rtdb-history --lib frame_header`, and `cargo test --locked -p rtdb-tx --lib log_entry`.
+- Run `cargo test --locked -p rtdb-writer --lib n1_frames_keyring_names_and_units_equal_the_pre_shard_build` for the four never-placed workloads.
+- Verify the Beacon's size with hosted certificate chains in addition to the test-certificate size assertions.
+- Run `dev/lint-vocabulary.sh` during the build pass because it invokes Cargo.

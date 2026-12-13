@@ -184,7 +184,7 @@ impl World {
     fn owner_frame(&self) -> SealedFrame {
         let stream = shard(2, self.owner_epoch, self.home_epoch);
         let header = ContinuingHeader { time: self.owner_time,
-            ..header(self.owner_version, self.owner_at, stream, true, self.owner_control) };
+            ..header(self.owner_version, self.owner_at, stream, true, self.owner_control.clone()) };
         sealed(&self.owner, self.owner_db, self.owner_at, header)
     }
 
@@ -692,7 +692,7 @@ fn a_control_mark_judges_the_same_cut_as_a_legacy_home_mark() {
     let kind = ReadKind::Pinned;
     let legacy = check(&certificate, 58, &kind, &mut ClientState::default()).unwrap();
     let control = certificate.judge.frame.opening.header.control().map(HeaderCommitment::Control);
-    certificate.judge.frame = sealed(&world.home, HOME, 63, header(60, 63, FrameStream::Control, true, control));
+    certificate.judge.frame = sealed(&world.home, HOME, 63, header(60, 63, FrameStream::Control, true, control.clone()));
     assert_eq!(check(&certificate, 58, &kind, &mut ClientState::default()).unwrap(), legacy);
     assert_eq!(single_log(&certificate.judge.frame, database(HOME), 60), Err(Invalid::SingleLog));
 

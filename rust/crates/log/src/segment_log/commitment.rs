@@ -12,8 +12,8 @@ use rtdb_history::{
 use {rtdb_value::error::{Anomaly, Result}, rtdb_history::frame_header::{ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, RestoredRecordOpening}, crate::sealed_frame::FrameProof};
 use uuid::Uuid;
 
-const MAGIC: &[u8] = b"RTDB-RECORD\x02";
-const OPENED: &[u8] = b"RTDB-OPENED\x02";
+const MAGIC: &[u8] = b"RTDB-RECORD\x03";
+const OPENED: &[u8] = b"RTDB-OPENED\x03";
 
 type EncodeContinuing<'a> = &'a (dyn Fn([u8; 32]) -> Result<FrameHeader> + Sync);
 type EncodeGenesis<'a> = &'a (dyn Fn([u8; 32], Option<FilterDigest>) -> Result<FrameHeader> + Sync);

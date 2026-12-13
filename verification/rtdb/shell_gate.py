@@ -766,8 +766,8 @@ class ShellTests(unittest.TestCase):
     def test_tenancy_single_log_reader_mutants(self):
         shell = 'tenancy-single-log'
         for law, original, mutants in (
-            ('SP7-N1 keeps version eight and assigns one coordinate tag',
-             'const HEADER_VERSION: u8 = 8;', ('const HEADER_VERSION: u8 = 9;',)),
+            ('SP7-N1 uses frame header version ten and assigns one coordinate tag',
+             'const HEADER_VERSION: u8 = 10;', ('const HEADER_VERSION: u8 = 9;',)),
             ('SP7-N1 refuses placed, foreign and empty commitments',
              '!placed && stream == FrameStream::Home && (1..=MAX_LEAVES).contains(&self.tree.size)',
              ('stream == FrameStream::Home && (1..=MAX_LEAVES).contains(&self.tree.size)',
@@ -8981,7 +8981,7 @@ class ShellTests(unittest.TestCase):
              "let upper = Timestamp(ack.witnessed.hi);", "let upper = Timestamp(ack.witnessed.lo);"),
             ("a reserved keeper group updates its own acknowledged witness and checks the end",
              "if ack.end != expected {", "if false {"),
-            ("the upper bound of a reserved writer group covers every acknowledged keeper group",
+            ("the final keeper group's quorum covers the earlier groups of the reserved append",
              "previous.max(upper)", "previous.min(upper)"),
         ):
             self.check_rejected_replacements("append-witness", law, original, (replacement,))
@@ -31522,7 +31522,7 @@ class ShellTests(unittest.TestCase):
             ("A reported idle time advances the HeadWitness and the current line time",
              ".unwrap_or(Timestamp::MIN).max(head.cut().system_time)", ".unwrap_or(Timestamp::MIN)"),
             ("the Beacon verifies its fresh segment round and the maximum of the signed minima",
-             "&& fresh.check(genesis, at, true, verifier)", ""),
+             "&& fresh.check(genesis, at, verifier)", ""),
             ("the Beacon verifies its fresh segment round and the maximum of the signed minima",
              "filter_map(|round| round.stamps.earliest())", "filter_map(|round| round.stamps.time_floor())"),
             ("a fresh idle round proves keepers have yet to accept the Beacon position",

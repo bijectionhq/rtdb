@@ -235,9 +235,7 @@ fn check_idle_witness(
     if let Some(lo) = header.idle_witness()
         && (!matches!(record, Record::Beacon) || !sections.is_empty()
             || !witnesses.last().is_some_and(|sample| sample.through == at)
-            || witnesses.iter().map(|folded| folded.interval().lo).max() != Some(lo.0)
-            || !header.idle_rounds().iter().map(|round| (round.through, &round.stamps))
-                .eq(witnesses.iter().map(|folded| (folded.through, &folded.stamps))))
+            || witnesses.iter().map(|folded| folded.interval().lo).max() != Some(lo.0))
     {
         return Err(invalid_idle_witness());
     }
@@ -371,7 +369,7 @@ fn agrees_with_shard_header(operation: &ShardRecord, next: &ContinuingHeader, at
 }
 
 pub fn payload_body(plain: &[u8], header: &FrameHeader, at: Lsn) -> Result<(WriterEpoch, OpenedBody)> {
-    let framed = rtdb_log::segment_log::unframe_payload(plain)?;
+    let framed = rtdb_log::segment_log::unframe_frame_payload(plain, header)?;
     let body = decode_body(&framed.record, header, at)?;
     if header.idle_witness().is_some() {
         let OpenedBody::Sections(sections) = &body else { return Err(invalid_idle_witness()); };
@@ -564,7 +562,7 @@ pub fn agrees_with_header(
         ),
         (OpenedBody::Sections(sections), FrameHeader::Continuing(next)) => {
             if matches!(next.time, ContinuingTime::Idle(_)) {
-                return Ok(sections.is_empty() && !next.placed && next.commitment.is_none());
+                return Ok(sections.is_empty() && !next.placed && next.idle_only_commitment());
             }
             if next.time != sections_time(sections)? { return Ok(false); }
             if let Some(fields) = restored_control_fields(Lsn(at), next.coordinates, sections)? {
@@ -1656,7 +1654,7 @@ mod tests {
         });
         let commitment = control_of(&mark).map(HeaderCommitment::Control);
         let mark_bytes = encode_continuing(&mark, &HistoryEntry::default()).unwrap();
-        assert!(decode_body(&mark_bytes, &header(FrameStream::Control, commitment), Lsn(1)).is_ok());
+        assert!(decode_body(&mark_bytes, &header(FrameStream::Control, commitment.clone()), Lsn(1)).is_ok());
         assert!(decode_body(&mark_bytes, &header(FrameStream::Control, None), Lsn(1)).is_err());
         assert!(decode_body(&lease_bytes, &header(FrameStream::Control, commitment), Lsn(1)).is_err());
 

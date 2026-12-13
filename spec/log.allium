@@ -19,6 +19,8 @@
 -- A durable loss checkpoint carries the available signed positions at its checkpoint cut and uses them to floor the successor's keeper time.
 -- Each append group folds its own signed positions and the batch reports the final group's stamps.
 -- A folded lower bound is the smallest signed time of its group and the retained bound is the maximum of those lower bounds.
+-- Ordinary entry format 3 records each group's end and time interval without its signed positions.
+-- An idle Beacon derives those same intervals from its opening, and its entry has no separate witness groups.
 -- In a cloud cell, Logkeeper reads keeper hints and conditionally updates heads through its S3 object port at the bucket root.
 -- The fence-recovery census lists and reads those same head objects.
 -- Keeper advertisements use Logkeeper keeper-hint/v9 and carry one to sixteen distinct literal IPv6 endpoints in canonical order.

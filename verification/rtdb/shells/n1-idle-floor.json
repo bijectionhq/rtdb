@@ -50,7 +50,15 @@
         "rust/crates/log/src/signed_time.rs"
       ],
       "require": {
-        "append lower bounds are group minima and fold monotonically": "TimeWitness::of\\(self\\.stamps\\.stamps\\.iter\\(\\)\\.map\\(\\|stamp\\| stamp\\.at_us\\)\\)[\\s\\S]*?let lo = state\\.latest\\.as_ref\\(\\)\\.map_or\\(witness\\.lo, \\|latest\\| latest\\.lo\\.max\\(witness\\.lo\\)\\);"
+        "append lower bounds are group minima and fold monotonically": "TimeWitness::of\\(stamps\\.stamps\\.iter\\(\\)\\.map\\(\\|stamp\\| stamp\\.at_us\\)\\)[\\s\\S]*?let lo = state\\.latest\\.as_ref\\(\\)\\.map_or\\(witness\\.lo, \\|latest\\| latest\\.lo\\.max\\(witness\\.lo\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/frame_header/idle.rs"
+      ],
+      "require": {
+        "a fresh idle round proves keepers have yet to accept the Beacon position": "self\\.through == at && self\\.stamps\\.nonce\\.is_some_and\\(\\|nonce\\| nonce != ZERO_NONCE\\)\\s*&& self\\.stamps\\.stamps\\.iter\\(\\)\\.all\\(\\|stamp\\| stamp\\.accepted < at\\)\\s*&& self\\.check_members\\(genesis, verifier\\)"
       }
     },
     {
@@ -58,8 +66,7 @@
         "rust/crates/history/src/frame_header.rs"
       ],
       "require": {
-        "a fresh idle round proves keepers have yet to accept the Beacon position": "if fresh \\{\\s*self\\.through == at && self\\.segment == \\*genesis && nonce\\.is_some_and\\(\\|nonce\\| \\*nonce != \\[0; 32\\]\\)\\s*&& self\\.stamps\\.stamps\\.iter\\(\\)\\.all\\(\\|stamp\\| stamp\\.accepted < at\\)",
-        "the Beacon verifies its fresh segment round and the maximum of the signed minima": "self\\.segment\\(\\) == genesis\\.id\\(\\)\\s*&& fresh\\.check\\(genesis, at, true, verifier\\)[\\s\\S]*?appends\\.iter\\(\\)\\.all\\(\\|round\\| round\\.check\\(genesis, at, false, verifier\\)\\)[\\s\\S]*?filter_map\\(\\|round\\| round\\.stamps\\.earliest\\(\\)\\)\\.max\\(\\) == Some\\(lo\\.0\\)"
+        "the Beacon verifies its fresh segment round and the maximum of the signed minima": "self\\.segment\\(\\) == genesis\\.id\\(\\)\\s*&& fresh\\.check\\(genesis, at, verifier\\)\\s*&& appends\\.windows\\(2\\)\\.all\\(\\|pair\\| pair\\[0\\]\\.through < pair\\[1\\]\\.through\\)\\s*&& appends\\.iter\\(\\)\\.all\\(\\|round\\| \\{\\s*let segment = round\\.stamps\\.segment;\\s*let header = if segment == genesis\\.id\\(\\) \\{ Some\\(genesis\\) \\} else \\{ tail\\.and_then\\(\\|tail\\| tail\\.get\\(&segment\\)\\) \\};\\s*header\\.is_some_and\\(\\|header\\| round\\.check_append\\(genesis, header, at, verifier\\)\\)\\s*\\}\\)[\\s\\S]*?filter_map\\(\\|round\\| round\\.stamps\\.earliest\\(\\)\\)\\.max\\(\\) == Some\\(lo\\.0\\)"
       }
     }
   ]

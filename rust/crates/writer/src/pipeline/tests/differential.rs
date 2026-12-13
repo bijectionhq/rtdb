@@ -1,8 +1,7 @@
 //! The N = 1 differential (SHARD-v1 §10 "Differential replay"): recorded workloads, run at N = 1 through today's build
 //! and through a build from before the SHARD changes, must leave
 //!
-//! - the same **plaintext** frames, apart from the header's version flag (the header is not part of the plaintext, so
-//!   only its kind and recorded time are compared);
+//! - the same application plaintext, entry framing and recorded time, subject to explicit format changes;
 //! - the same keyring unit names, modulo the naming scheme: a frame's payload was sealed as
 //!   `log-records/{db}/{lsn:016x}` and is now sealed as `log-records/{db}/{stream:08x}/{version:016x}/{ordinal:08x}`,
 //!   and at N = 1 the stream and ordinal are 0 and the version is the log position (F3);
@@ -345,18 +344,11 @@ impl DifferentialCell {
     }
 }
 
-/// Captures writer epoch, per-group positions and bounds, and the exact application bytes.
-/// Keeper signatures and the segment or nonce from a particular run are verified by the log.
+/// Captures the entry framing and exact application bytes, independent of record compression.
 fn fixture_plaintext(bytes: &[u8]) -> Result<String> {
     let entry = rtdb_log::segment_log::unframe_payload(bytes)?;
-    let mut stable = entry.epoch.0.to_be_bytes().to_vec();
-    stable.extend((entry.witnessed.len() as u32).to_be_bytes());
-    for folded in &entry.witnessed {
-        let interval = folded.interval();
-        stable.extend(folded.through.0.to_be_bytes());
-        stable.extend(interval.lo.to_be_bytes());
-        stable.extend(interval.hi.to_be_bytes());
-    }
+    let framing_bytes = 16 + entry.witnessed.len() * 24;
+    let mut stable = bytes[..framing_bytes].to_vec();
     stable.extend(entry.record);
     Ok(hex(&stable))
 }
@@ -412,7 +404,7 @@ pub async fn capture(workload: &Workload) -> Result<Json> {
         let stored = rtdb_log::segment_log::commitment::StoredFrame::decode(&record.bytes)?;
         let header = &stored.opening.header;
         let mut golden = stored.opening.record_leaf.to_vec();
-        golden.extend([9, u8::from(header.birth().is_none())]);
+        golden.extend([10, u8::from(header.birth().is_none())]);
         golden.extend(header.segment().0.to_be_bytes());
         golden.extend(header.digest());
         match header {
@@ -429,7 +421,7 @@ pub async fn capture(workload: &Workload) -> Result<Json> {
                 _ => panic!("{}: unexpected timed frame at {position}", workload.name),
             },
         }
-        let mut envelope = b"RTDB-RECORD\x02".to_vec();
+        let mut envelope = b"RTDB-RECORD\x03".to_vec();
         envelope.extend((golden.len() as u32).to_be_bytes());
         envelope.extend(golden);
         assert_eq!(&record.bytes[..record.bytes.len() - stored.ciphertext.len()], envelope.as_slice(),

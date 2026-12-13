@@ -14,7 +14,7 @@
         "rust/crates/history/src/frame_header/control.rs"
       ],
       "require": {
-        "R96-E accepts committed time on a placed Control Mark": "self\\.placed && match \\(self\\.commitment, self\\.time\\) \\{[\\s\\S]*?kind: ControlKind::Mark, \\.\\. \\}\\)\\),\\s*ContinuingTime::Untimed \\| ContinuingTime::Committed\\(_\\)\\) => true"
+        "R96-E accepts committed time on a placed Control Mark": "self\\.placed && match \\(&self\\.commitment, self\\.time\\) \\{[\\s\\S]*?kind: ControlKind::Mark, \\.\\. \\}\\)\\),\\s*ContinuingTime::Untimed \\| ContinuingTime::Committed\\(_\\)\\) => true"
       }
     }
   ]

@@ -7,18 +7,22 @@ pub struct WitnessedTime {
     state: std::sync::Mutex<State>,
 }
 
-/// A keeper witness named by a log position.
+/// The writer's folded interval for one keeper round, named by log position.
 /// Append witnesses name the last position the append committed.
 /// A Beacon's fresh keeper round names the Beacon that sealed and folded it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FoldedWitness {
     pub through: Lsn,
-    pub stamps: Stamps,
+    pub(crate) bounds: TimeWitness,
 }
 
 impl FoldedWitness {
     pub fn interval(&self) -> TimeWitness {
-        TimeWitness::of(self.stamps.stamps.iter().map(|stamp| stamp.at_us))
+        self.bounds
+    }
+
+    pub(crate) fn from_stamps(through: Lsn, stamps: &Stamps) -> Self {
+        Self { through, bounds: TimeWitness::of(stamps.stamps.iter().map(|stamp| stamp.at_us)) }
     }
 }
 
@@ -32,6 +36,8 @@ struct State {
 
 struct Unfolded {
     folded: FoldedWitness,
+    /// The idle Beacon can still attest to this round before an entry folds it.
+    stamps: Stamps,
     /// The lowest position an entry carrying it was sealed at.
     carried_at: Option<Lsn>,
 }
@@ -44,12 +50,12 @@ impl WitnessedTime {
     /// Takes `witness` from the append its quorum acknowledged through `through`. The lower bound never falls: a keeper
     /// whose clock lags a later quorum's cannot take back an instant an earlier quorum already witnessed.
     pub fn witnessed(&self, through: Lsn, stamps: Stamps) {
-        let folded = FoldedWitness { through, stamps };
+        let folded = FoldedWitness::from_stamps(through, &stamps);
         let witness = folded.interval();
         let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let lo = state.latest.as_ref().map_or(witness.lo, |latest| latest.lo.max(witness.lo));
         state.latest = Some(TimeWitness { lo, ..witness.clone() });
-        state.unfolded.push(Unfolded { folded: folded, carried_at: None });
+        state.unfolded.push(Unfolded { folded, stamps, carried_at: None });
     }
 
     /// The entries at `from..=through` committed: the witnesses one of them carried are folded.
@@ -68,10 +74,20 @@ impl WitnessedTime {
 
     /// The witnesses an entry sealed at `at` folds: every one no committed entry carries yet.
     pub fn unfolded(&self, at: Lsn) -> Vec<FoldedWitness> {
+        self.carry_unfolded(at, |unfolded| unfolded.folded.clone())
+    }
+
+    pub(crate) fn unfolded_rounds(&self, at: Lsn) -> Vec<rtdb_history::frame_header::IdleRound> {
+        self.carry_unfolded(at, |unfolded| rtdb_history::frame_header::IdleRound {
+            through: unfolded.folded.through, stamps: unfolded.stamps.clone(),
+        })
+    }
+
+    fn carry_unfolded<T>(&self, at: Lsn, carry: impl Fn(&Unfolded) -> T) -> Vec<T> {
         let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         state.unfolded.iter_mut().map(|unfolded| {
             unfolded.carried_at = Some(unfolded.carried_at.map_or(at, |carried| carried.min(at)));
-            unfolded.folded.clone()
+            carry(unfolded)
         }).collect()
     }
 
@@ -94,7 +110,7 @@ mod tests {
     #[test]
     fn a_witness_whose_entry_was_withdrawn_folds_into_the_next_and_the_lower_bound_never_falls() {
         let time = WitnessedTime::new();
-        let first = FoldedWitness { through: Lsn(4), stamps: test_stamps(Lsn(4), 1_000, 1_200) };
+        let first = FoldedWitness::from_stamps(Lsn(4), &test_stamps(Lsn(4), 1_000, 1_200));
         time.witnessed(Lsn(4), test_stamps(Lsn(4), 1_000, 1_200));
         assert_eq!(time.unfolded(Lsn(5)), vec![first.clone()]);
 
