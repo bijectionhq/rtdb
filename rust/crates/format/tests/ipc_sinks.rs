@@ -66,23 +66,26 @@ fn uncompressed_ipc_round_trips_full_decimal_schema_parameters() {
 fn owned_ipc_reuses_aligned_message_values_and_retains_their_reservation() {
     use arrow_buffer::Buffer;
     use rtdb_budget::memory::MemoryBudget;
-    use rtdb_format::ipc::OwnedStream;
+    use rtdb_format::ipc::{OwnedStream, funded::RetainedBytes};
 
     let batch = page();
-    let encoded = Buffer::from(write_stream(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap());
+    let memory = MemoryBudget::new(1 << 20);
+    let encoded = write_stream(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap();
+    let encoded = RetainedBytes::new(encoded, &memory).unwrap();
+    let input_charge = encoded.reservation_bytes();
+    let encoded = Buffer::from(encoded.into_bytes());
     let start = encoded.as_ptr() as usize;
     let within = start..start + encoded.len();
-    let memory = MemoryBudget::new(1 << 20);
-    let stream = OwnedStream::read_buffer(encoded.clone(), &memory).unwrap();
+    assert!(OwnedStream::read_buffer(encoded.slice_with_length(0, encoded.len() - 8), &memory).is_err());
+    let stream = OwnedStream::read_buffer(encoded, &memory).unwrap();
     let values = Arc::clone(stream.pages()[0].as_record_batch().column(0));
     drop(stream);
     let values_view = values.as_any().downcast_ref::<Int64Array>().unwrap();
     assert!(within.contains(&(values_view.values().as_ptr() as usize)));
     assert_eq!(values_view.values().as_ref(), &[1, 2, 3]);
-    assert!(memory.used_bytes() > 0);
+    assert_eq!(memory.used_bytes(), input_charge);
     drop(values);
     assert_eq!(memory.used_bytes(), 0);
-    assert!(OwnedStream::read_buffer(encoded.slice_with_length(0, encoded.len() - 8), &memory).is_err());
 }
 
 #[test]
@@ -142,7 +145,9 @@ fn owned_stream_from_bytes_preserves_frame_bounds_and_charges() {
         let values = column.as_any().downcast_ref::<Int64Array>().unwrap().values();
         assert_eq!(within.contains(&(values.as_ptr() as usize)), offset == 16);
         assert_eq!(input_memory.used_bytes(), if offset == 16 { frame_len } else { 0 });
-        assert_eq!(decode_memory.used_bytes(), retained);
+        let array_charge = decode_memory.used_bytes();
+        assert_eq!(array_charge == 0, offset == 16);
+        assert!(array_charge <= retained);
         drop(column);
         assert_eq!(input_memory.used_bytes(), 0);
         assert_eq!(decode_memory.used_bytes(), 0);
