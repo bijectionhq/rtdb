@@ -1093,8 +1093,8 @@ class ShellTests(unittest.TestCase):
              ('if false { continue; }', 'if mask.mark <= mark_read(0, *ancestor) { continue; }')),
             ('hold-capture-awaits-descendant-terminals', 'HX a committing decision touching a held unit never appends',
              'return Err(hold_gated());', ('return Ok(());',)),
-            ('hold-trail-floor', 'H.10.1 the base reservation checkpoint retains the pre-H.10 schema identity (seam decision 17 Q1)',
-             'const ID: SchemaId = PRE_H10_SCHEMA;', ('const ID: SchemaId = SchemaId([0; 32]);',)),
+            ('hold-trail-floor', 'the retired mixed family is refused before checkpoint family claims (seam decision 17 Q1, P11)',
+             'ReservationRegister::refuse_retired_snapshot(snapshots)?;', ('',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -1155,7 +1155,8 @@ class ShellTests(unittest.TestCase):
             ('hold-private-rewind', 'G11 a rewind is gated after its seal, and a refused one returns the register to its base (\u00a72.10-H.19 G11 steps 1 and 4)',
              'registers.cancel_fenced_empty_restore(&log.db, retry, at, end).await', ('futures::future::ready(Ok::<(), Refusal>(()))',)),
             ('hold-private-rewind', 'G11 a recovered empty rewind is gated again before it is resent, and cancelled when refused (\u00a72.10-H.19 G11 step 4)',
-             'Ok(ticket) => ticket.unsent(),', ('Ok(ticket) => drop(ticket),',)),
+             'hold_gate.as_deref() {\n            match rewind_ticket(gate, at).await {\n                Ok(ticket) => ticket.unsent(),',
+             ('hold_gate.as_deref() {\n            match rewind_ticket(gate, at).await {\n                Ok(ticket) => drop(ticket),',)),
             ('hold-stream-takeover', 'G6 the settle is bounded by HOLD_ARM_WAIT plus one takeover, then TakeoverBlocked (\u00a72.10-H.19 G6, HC3\u2032)',
              'tokio::time::timeout(hold_arm_wait(interval) + hold_takeover_wait(interval), wait)', ('Ok::<_, ()>(wait.await)',)),
             ('hold-private-rewind', 'G11 only a segment fenced empty at the rewind cancels it; a landed rewind is exposed (\u00a72.10-H.19 G11 step 4)',
@@ -1194,8 +1195,8 @@ class ShellTests(unittest.TestCase):
              'slot.advance_hold_queue(now_micros(), Some((issuer, request)))',
              ('false',)),
             ('hold-fork-issuer-commits', 'G2 a fork issues a hold as the founder does, at N = 1 (§2.10-H.19 G2)',
-             '                .registers_units()\n        {\n            return Ok(None);\n        }\n        self.require_admitted(rtdb_tx::request::RequestKind::Erasure)?;',
-             ('                .registers_units()\n            || !self.family_ancestors().is_empty()\n        {\n            return Ok(None);\n        }\n        self.require_admitted(rtdb_tx::request::RequestKind::Erasure)?;',)),
+             'self.require_admitted(rtdb_tx::request::RequestKind::Erasure)?;',
+             ('if !self.family_ancestors().is_empty() { return Ok(None); }\n        self.require_admitted(rtdb_tx::request::RequestKind::Erasure)?;',)),
             ('hold-fork-issuer-commits', "G2 a fork issuer's members are those of the family lineage the slot is keyed by (§2.10-H.17, H.19 G2)",
              'if lineage_of(store, member).await? != fence.family() {',
              ('if lineage_of(store, member).await? != database {',)),
@@ -1221,8 +1222,8 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, mutants)
         for shell, law, original, mutants in (
             ('hold-no-rest', "H.2.1 the front's hold write and its recovery hooks are gone (§2.10-H.2.1)",
-             'pub(crate) async fn shard_ordinary(',
-             ('pub(crate) async fn recover_scoped_hold() {}\npub(crate) async fn shard_ordinary(',)),
+             'pub(in crate::pipeline) async fn prepare_family_hold(',
+             ('pub(crate) async fn recover_scoped_hold() {}\npub(in crate::pipeline) async fn prepare_family_hold(',)),
         ):
             self.check_forbidden_replacements(shell, law, original, mutants)
 
@@ -1439,8 +1440,6 @@ class ShellTests(unittest.TestCase):
              'let marked = head.unit_marked(unit, *cell);', ('let marked = false;',)),
             ("an anchor and a marker are read from the owner's unit scopes at the read's head (SHARD-v2 §5.1 K2, K3)",
              'let premise = head.binding_premise(point, *carrier);', ('let premise = None;',)),
-            ("''' + law + '''",
-             '.binding_at(point, carrier.place())', ('.binding_at(point, rtdb_value::id::Place::Home)',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -2628,7 +2627,7 @@ class ShellTests(unittest.TestCase):
             ("captured-erasure", "unsharded typed and SQL change pages check the captured family mask before returning",
              "            self.handle.require_current_family(&InflightBasis::of(&head)).await?;\n            Ok(page)", ("            Ok(page)",)),
             ("captured-erasure", "a decoded redaction preserves its original event without the payload",
-             "Some(StoredEvent { operation: StoredOperation::Redacted, ..event })",
+             "EventMask::Erase => None,\n        EventMask::Delete => Some(StoredEvent { operation: StoredOperation::Delete, ..event }),\n        EventMask::Redact => Some(StoredEvent { operation: StoredOperation::Redacted, ..event })",
              ("Some(StoredEvent { operation: StoredOperation::Delete, ..event })",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
@@ -7427,21 +7426,11 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
 
-    def test_each_shard_s_flush_masks_its_files_and_home_logs_the_chain_s_punctures(self):
-        # RTDB.Multi.ShardFlushErasure laws and Controls.
+    def test_flush_merges_and_applies_home_masking_marks(self):
         shell = "shard-flush-erasure"
-        written = "a shard's files are frozen masked under the erasures last handed, and their mark is merged into the unrooted mark by its earliest"
-        rooted = "after home's root of roots the shards' unrooted mark is merged before cover_unrooted runs, and the punctures follow"
-        appended = "                self.append_home_sections(rtdb_history::Entry::new(vec![section])?).await?;\n"
-        recorded = ("                let publication = core.flush_read().publications()?.publication();\n"
-                    "                rtdb_fold_persisted::ledger::erase_ledger::record_logged_puncture(publication.store.as_ref(), &domain, issuer, erase, database).await?;\n")
         for law, original, replacement in (
-            (written, "let frozen = live.freeze(hi)?.masking_erased(&erased, &self.memory)?;", "let frozen = live.freeze(hi)?;"),
-            (written, "|held| held.earliest(&mark)", "|_| mark.clone()"),
-            (written, "        if let Some(mark) = mark {\n            let mut unrooted", "        if let Some(mark) = None::<LedgerMark> {\n            let mut unrooted"),
             ("masked_under merges a mark into the database's unrooted mark by its earliest",
              "Some(unrooted) => unrooted.earliest(mark),", "Some(_) => mark.clone(),"),
-            (rooted, "            core.masked_unrooted(&mark);\n", "        let _ = mark;\n"),
             ("earliest is the issuer-wise min of two marks, None lowest",
              "self.newest(db).min(other.newest(db))", "self.newest(db).max(other.newest(db))"),
             ("an erase needs masking past a mark iff its newest entry is above it",
@@ -8700,31 +8689,6 @@ class ShellTests(unittest.TestCase):
              "window: TimeWindow::of(request), ..Self::observed", "window: TimeWindow::OPEN, ..Self::observed"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
-
-    def test_r71_a_scoped_erase_carries_every_leg_and_names_its_guard_owners(self):
-        """SHARD-v2 §5.1 K5, R71 and X22 keep every guard in coverage."""
-        shell = "scoped-erase"
-        held = "a scoped erase names guard-only owners separately from owners that write or fold (X22, SHARD-v2 §5.1 K5, R71)"
-        reads = "a scoped erase's read owners are its typed guards' and conditions' places and its claims' footprints (SHARD-v2 §5.1 K5, R71)"
-        guards = "a guard's read owners are every owner of each place it names, and every owner holding a range where it reads places it cannot name (SHARD-v2 §5.1 K5, R71)"
-        claims = "a claim reaches the owner of each row it names, and every owner where it names a placed table, an index range of one, or no region (SHARD-v2 §5.1 K5, R71)"
-        for law, original, replacement in (
-            (held, "guards.extend(self.scoped_read_owners(ready).await);", "drop(self.scoped_read_owners(ready).await);"),
-            (reads, ".read_owners(placement))", ".owners(placement))"),
-            (reads, "owners.extend(crate::placement::footprint::footprint_owners(&*opened, ready.transact.claims(), self.head()));",
-             "owners.extend(super::super::claims::split_owners(&*opened, ready.transact.claims(), self.head()));"),
-            (guards, "self.reads.iter().flat_map(|place| placement.owner_shards(*place)).collect();",
-             "self.reads.iter().filter_map(|place| placement.sole_owner(*place)).map(|owner| owner.shard).collect();"),
-            (guards, "if self.guards_open {\n            owners.extend", "if false {\n            owners.extend"),
-            (guards, ".filter(|shard| *shard == ShardId::HOME || !placement.ranges_of(*shard).is_empty()));\n        }\n        owners",
-             ".filter(|shard| *shard == ShardId::HOME));\n        }\n        owners"),
-            (claims, "else {\n            owners.extend(every.iter().copied());\n            continue;", "else {\n            owners.insert(ShardId::HOME);\n            continue;"),
-            (claims, "owners.insert(placement.owner(cell).shard);", "owners.insert(ShardId::HOME);"),
-            (claims, "if placed(table) {\n                        owners.extend(every.iter().copied());",
-             "if placed(table) {\n                        owners.extend(placement.split_owners());"),
-        ):
-            self.check_rejected_replacements(shell, law, original, (replacement,))
-
 
     def test_a_cross_shard_transaction_shares_its_append_with_the_writes_queued_ahead_of_it(self):
         """SHARD-v2 §4 X4, X5, R56: the writes ahead are granted with it, decided below it, and appended with its Xact."""
@@ -17537,7 +17501,7 @@ class ShellTests(unittest.TestCase):
              "iid: event.iid.0, system_from: event.system_from.0, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal(),",
              "iid: event.iid.0, system_from: event.system_from.0, ordinal: 0,"),
             ("a logged folded count exactly matches its submit frame",
-             "|| !effects_match || !folds_match",
+             "|| !effects_match || folded != applied_folds",
              "|| !effects_match"),
             ("a family resolution transfers only its current expired event into the same lowered effects",
              ".filter(|event| versions.contains(&VersionAt { system_from: event.system_from, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal() }))",
@@ -17553,8 +17517,8 @@ class ShellTests(unittest.TestCase):
              "resolution_ops(view, &resolution.erase.units, cut.system_time)?",
              "resolution_ops(view, &resolution.erase.units, now)?"),
             ("the family resolution applies the carry at the assigned erase cut",
-             "candidate.execute_adapter(&ops, &key.key, scoped_attempt)?;",
-             "candidate.execute_adapter(&[], &key.key, scoped_attempt)?;"),
+             "candidate.execute_adapter(&ops)?;",
+             "candidate.execute_adapter(&[])?;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

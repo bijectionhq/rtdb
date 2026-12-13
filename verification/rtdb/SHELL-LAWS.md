@@ -5372,3 +5372,17 @@ No shared descriptor source changed in S3E.
 | `drop-deadline` · node startup does not scan drop records to restore timers | MOVED CONTROL | `cell/src/agent.rs::run` now moves the final cancellation token into the writer tick. The mutant still adds a restoration scan at startup. |
 | `erase-follow-up-dues` · the erase job does not reach the issuer's writer directly | MOVED CONTROL | `cell/src/due_runner/node_executor.rs` removed the old router helper. The negative control introduces it adjacent to the current follow-up entry point. |
 | `member-network-ipv6` · the Logkeeper module consumes the Cell's trusted IPv6 list | MOVED CONTROL | The Terraform assignment uses one space before the equals sign. The mutant still substitutes an empty list. |
+
+## Gate debt · erasure and hold
+
+| Shell and law | Classification | Live binding or retirement reason |
+| --- | --- | --- |
+| `scoped-erase` · R71 guard-only owners, owners of reads, guard ranges and claim footprints | GONE WITH MECHANISM | S3E/P7 removed multi-owner scoped erase, including the guard-only routing leg. A single Home decision still checks its ordered guards, claims and row scope. |
+| `scoped-erase` · placed carry binding by the carrier's place | GONE WITH MECHANISM | S3E/P7 retired the placed carry and its `binding_at(point, carrier.place())` lookup. The old control also used a literal placeholder as its law name. Live anchor and marker controls remain. |
+| `shard-flush-erasure` · shard file masks and root-of-roots merge before puncture | GONE WITH MECHANISM | S3E/P7 removed the extra shard flush and root-of-roots merge. Mark minima and Home ledger refresh before upload still have controls. |
+| `hold-trail-floor` · H.10.1 the base reservation checkpoint retains the pre-H.10 schema identity | GONE BY DESIGN / MOVED | P11 replaced the mixed placement snapshot with a dedicated reservation family and typed refusal for the retired snapshot. The control bypasses `ReservationRegister::refuse_retired_snapshot` in the Home checkpoint decoder. |
+| `hold-fork-issuer-commits` · a fork issues a hold as the founder does | MOVED CONTROL | `writer/src/pipeline/erasure/hold.rs::prepare_family_hold` no longer checks registration state. The strengthened binding rejects a new fork-only early return between the hold-unit check and ordinary erasure admission. |
+| `hold-no-rest` · front hold writes and recovery hooks stay removed | MOVED CONTROL | The forbidden recovery hook is injected next to `prepare_family_hold` after `shard_ordinary` disappeared. |
+| `hold-private-rewind` · a fenced-empty recovery is gated again | MOVED CONTROL | The control selects the original `hold_gate` rewind branch in `writer/src/pipeline/restore.rs` and replaces the explicit unsent cancellation. Another recovered branch now uses the same ticket expression. |
+| `expiry-folded-total` · logged folded counts match the submit and family resolution applies the carry at the assigned cut | MOVED CONTROL | Replay compares the folded lists directly and Home executes the exact resolution operations through its simplified port. Mutants drop the list comparison or execute no carry. |
+| `captured-erasure` · a decoded redaction preserves its original event without the payload | MOVED CONTROL | `fold-persisted/src/snapshot/event_masks.rs` now has two redaction branches. The binding requires both and the mutant targets the ordinary decoded-event branch. |

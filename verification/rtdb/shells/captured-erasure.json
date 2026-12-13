@@ -54,7 +54,7 @@
         "rust/crates/fold-persisted/src/snapshot/event_masks.rs"
       ],
       "require": {
-        "a decoded redaction preserves its original event without the payload": "match stored_event_mask\\(masks, table, &event\\) \\{[\\s\\S]*?EventMask::Redact => Some\\(StoredEvent \\{ operation: StoredOperation::Redacted, \\.\\.event \\}\\)"
+        "a decoded redaction preserves its original event without the payload": "(?s)pub fn masked_batch_write\\([^\\n]*\\{\\s*match stored_event_mask\\(masks, table, &event\\) \\{\\s*EventMask::Retain => Some\\(event\\),\\s*EventMask::Redact => Some\\(StoredEvent \\{ operation: StoredOperation::Redacted, \\.\\.event \\}\\),\\s*EventMask::Erase \\| EventMask::Delete => None,\\s*\\}\\s*\\}.*?pub fn masked_stored_event\\([^\\n]*\\{\\s*match stored_event_mask\\(masks, table, &event\\) \\{\\s*EventMask::Retain => Some\\(event\\),\\s*EventMask::Erase => None,\\s*EventMask::Delete => Some\\(StoredEvent \\{ operation: StoredOperation::Delete, \\.\\.event \\}\\),\\s*EventMask::Redact => Some\\(StoredEvent \\{ operation: StoredOperation::Redacted, \\.\\.event \\}\\),"
       }
     },
     {
