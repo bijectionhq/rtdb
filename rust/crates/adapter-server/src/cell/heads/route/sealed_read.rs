@@ -21,7 +21,7 @@ impl BoundHeads {
             return Err(Reason::Unauthorized(Default::default()));
         }
         let reader = self.heads.sealed_changes_reader.get().ok_or(Reason::Unavailable(Empty {}))?;
-        let sealed = self.heads.access.open_sealed_changes(reader, &pool, id).await.map_err(sealed_error(self.cut_verifier()))?;
+        let sealed = self.heads.access.open_sealed_changes(reader, &pool, id).await.map_err(sealed_error())?;
         let tokens = sealed.read_tokens();
         let queries = crate::protocol::read_cursors::open_section_cursors(queries, &tokens).await?;
         let at = request.at;
@@ -55,11 +55,11 @@ impl BoundHeads {
                 })?;
                 cut_evidence(Some(digest), Some(sealed_exactly(exact, &cut)?))
             };
-            typed_read_page(cut, &read, Some(evidence), &[], &tokens, self.cut_verifier()).await
+            typed_read_page(cut, &read, Some(evidence), &[], &tokens).await
         }.await;
         // The hold and the authority are confirmed again after the read, so a page never outlives either.
         let current = async {
-            self.heads.access.confirm_sealed_hold(reader, &pool, id).await.map_err(sealed_error(self.cut_verifier()))?;
+            self.heads.access.confirm_sealed_hold(reader, &pool, id).await.map_err(sealed_error())?;
             if self.sealed_read_scope(id).await? != (pool, scope) {
                 return Err(Reason::Unavailable(Empty {}));
             }

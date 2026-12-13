@@ -26,9 +26,10 @@
 //!
 //! A database never placed (N = 1) registers nothing: it folds no anchor and no marker, and encodes no byte of either.
 
+use rtdb_value::coord::HOME_OWNER;
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_format::log_record::shard::{FreezeAttempt, ShardId};
+use rtdb_format::log_record::shard::{FreezeAttempt};
 use rtdb_typed::erase::binding::{BindingPoint, BoundUnit};
 use rtdb_value::{cell::Cell, error::{Anomaly, Result}, id::Place, unit_digest::UnitAnchorKey};
 use serde::{Deserialize, Serialize};
@@ -253,7 +254,7 @@ pub struct ScopedGrantEntry {
 }
 
 impl ScopedGrantEntry {
-    pub fn participants(&self) -> BTreeSet<ShardId> { self.participants.iter().map(|&shard| ShardId(shard)).collect() }
+    pub fn participants(&self) -> BTreeSet<u32> { self.participants.iter().map(|&shard| shard).collect() }
 }
 
 /// What a `Place` carries of the giver's unit scopes to its receiver (K13): the anchors of the cells it moves, every marker
@@ -515,7 +516,7 @@ mod tests {
 
     fn unit(byte: u8) -> [u8; 32] { [byte; 32] }
 
-    fn test_attempt(h: u64) -> FreezeAttempt { FreezeAttempt { coordinator: ShardId::HOME, epoch: 1, h } }
+    fn test_attempt(h: u64) -> FreezeAttempt { FreezeAttempt { coordinator: HOME_OWNER, epoch: 1, h } }
 
     fn key(byte: u8) -> UnitAnchorKey { UnitAnchorKey::of(&[byte; 8]).unwrap() }
 
@@ -553,7 +554,7 @@ mod tests {
         let plan = [7; 32];
         let first = test_attempt(1);
         let fresh = test_attempt(4);
-        let other = FreezeAttempt { coordinator: ShardId(1), ..fresh };
+        let other = FreezeAttempt { coordinator: 1, ..fresh };
         let freeze = |attempt, since_micros| AnchorChange::Erasing { plan, since_micros, attempt: AnchorAttempt::Known(attempt) };
         let frozen = UnitAnchor::default().folded(&freeze(first, 5)).unwrap();
         assert_eq!(frozen.folded(&freeze(first, 7)).unwrap(), frozen);

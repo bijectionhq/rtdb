@@ -1,10 +1,11 @@
 //! Apply a verified retained log prefix to transaction and catalog state.
 
+use rtdb_value::coord::HOME_OWNER;
 use std::{collections::{BTreeMap, VecDeque}, sync::Arc};
 
 use futures::StreamExt;
 
-use rtdb_format::log_record::{ContinuingRecord as Record, shard::ShardId};
+use rtdb_format::log_record::{ContinuingRecord as Record};
 use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogEvent, FoldImage};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::history::DbHead;
@@ -712,7 +713,7 @@ impl Committed {
                     .section(<rtdb_fold_persisted::sections::CensusSnapshot as rtdb_value::schema::Schema>::NAME)
                     .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::MISSING_SNAPSHOT, "The lineage mask carries no persisted census snapshot"))?
                     .decode()?;
-                let census = self.transactions.head().load_lineage_mask_census(&snapshot.entries, ShardId::HOME).await?;
+                let census = self.transactions.head().load_lineage_mask_census(&snapshot.entries, HOME_OWNER).await?;
                 self.prepared_census = Some((version, census));
             }
         }

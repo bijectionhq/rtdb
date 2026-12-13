@@ -2,14 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/tx/src/transact/outcome.rs"
-      ],
-      "require": {
-        "R97 anchor replay requires the cell beside its digest, including a zero cell (K2, K4)": "Ok\\(UnitAnchorKey::from_parts\\(required\\(cell,\\ \"an\\ anchor's\\ R97\\ cell\"\\)\\?,\\ UnitDigest\\(digest\\(unit,\\ \"anchor\\ unit\"\\)\\?\\)\\)\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/fold-persisted/src/catalog/anchor_table.rs"
       ],
       "require": {

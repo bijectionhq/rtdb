@@ -83,7 +83,7 @@ impl DataService {
                     Some(relay),
                 )
                 .await
-                .map_err(|error| read_status(error, &report, service.cut_verifier()))?;
+                .map_err(|error| read_status(error, &report))?;
             let answer_deadline_nanos = response
                 .metadata()
                 .get(GATEWAY_ANSWER_DEADLINE_HEADER)
@@ -93,7 +93,7 @@ impl DataService {
                 .next()
                 .await
                 .ok_or_else(incomplete)?
-                .map_err(|error| read_status(error, &report, service.cut_verifier()))?;
+                .map_err(|error| read_status(error, &report))?;
             Ok(proto::FamilyScanStep {
                 step: Some(Step::Finished(proto::FamilyScanFinished {
                     reply: Some(reply),

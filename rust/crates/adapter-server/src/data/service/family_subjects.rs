@@ -557,7 +557,7 @@ impl DataService {
                     visits -= 1;
                     let page = run_member(*member, None, 0, None).await?;
                     *ceiling = page.reply.ceiling;
-                    super::observe_wire_edep(report, page.reply.edep_evidence.as_ref(), None, self.cut_verifier())?;
+                    super::observe_wire_edep(report, page.reply.edep_evidence.as_ref(), None)?;
                     cursor.intaken += 1;
                 }
                 while visits > 0 && rows > 0 && let Some(&(member, ceiling)) = cursor.members.get(cursor.current) {
@@ -565,7 +565,7 @@ impl DataService {
                     let position = cursor.position.take();
                     let page = run_member(member, Some(ceiling), rows, position.clone()).await?;
                     selection.check_member_reply(&page.reply, member, Some(ceiling), rows, position.as_ref())?;
-                    super::observe_wire_edep(report, page.reply.edep_evidence.as_ref(), None, self.cut_verifier())?;
+                    super::observe_wire_edep(report, page.reply.edep_evidence.as_ref(), None)?;
                     rows -= page.reply.rows_scanned;
                     cursor.advance(page.reply.next.clone());
                     if !page.reply.hits.is_empty() {
@@ -602,7 +602,7 @@ impl DataService {
                 complete: next.is_empty(),
                 edep_evidence: {
                     let observed = report.evidence();
-                    edep::encode(observed.cover, edep::Opening::from_placed(observed.placed), self.cut_verifier())
+                    edep::encode(observed.cover, edep::Opening::from_placed(observed.placed))
                         .map_err(super::member_edep_status)?
                 },
                 answers: vec![proto::Answer {
@@ -869,7 +869,7 @@ impl DataService {
                 ceiling: page.ceiling,
                 next: page.next.map(wire_position),
                 rows_scanned: page.rows_scanned,
-                edep_evidence: edep::encode(page.custody_edep, edep::Opening::SingleLog, self.cut_verifier())
+                edep_evidence: edep::encode(page.custody_edep, edep::Opening::SingleLog)
                     .map_err(super::member_edep_status)?,
                 hits: page.hits.into_iter().map(|hit| proto::FamilySubjectHit {
                     member_database_id: to_wire(hit.member_database_id),

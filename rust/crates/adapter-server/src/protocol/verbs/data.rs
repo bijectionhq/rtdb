@@ -46,7 +46,6 @@ pub(crate) fn submit(request: &proto::SubmitRequest, wire_bytes: usize) -> Resul
 pub(crate) fn applied(
     applied: &proto::Applied,
     database: &[u8],
-    verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
 ) -> Result<(), Status> {
     let cut = applied.cut.as_ref();
     outcome_cut(cut, database)?;
@@ -62,7 +61,7 @@ pub(crate) fn applied(
     match (exact, applied.frame.as_ref()) {
         (Some(_), Some(_)) => {
             let database = database.try_into().map_err(|_| internal("adapter commit has an invalid database"))?;
-            rtdb_adapter_api::evidence::certificate::exact_applied_frame(applied, database, verifier)
+            rtdb_adapter_api::evidence::certificate::exact_applied_frame(applied, database)
                 .map(|_| ()).map_err(|_| internal("adapter frame proof does not open its cut under its Exact seal"))
         }
         (None, None) => sealed(applied.sealed.as_ref(), cut.position),

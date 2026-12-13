@@ -274,14 +274,6 @@ impl TransactState {
                 let key = router.retry()?;
                 Some(Self::receipt_read_key(&key.key, key.namespace))
             }
-            Request::Anchors(commit) => {
-                let key = commit.retry();
-                Some(Self::receipt_read_key(&key.key, key.namespace))
-            }
-            Request::HoldCopies(commit) => {
-                let key = commit.retry();
-                Some(Self::receipt_read_key(&key.key, key.namespace))
-            }
         })
     }
 
@@ -303,14 +295,6 @@ impl TransactState {
             }
             Request::RouterCalibration(router) => {
                 let key = router.retry()?;
-                lookup_view(set, self.head(), self.record_facts(), |view| super::decide::router::retry_receipt(view, &key))
-            }
-            Request::Anchors(commit) => {
-                let key = commit.retry();
-                lookup_view(set, self.head(), self.record_facts(), |view| super::decide::router::retry_receipt(view, &key))
-            }
-            Request::HoldCopies(commit) => {
-                let key = commit.retry();
                 lookup_view(set, self.head(), self.record_facts(), |view| super::decide::router::retry_receipt(view, &key))
             }
         }

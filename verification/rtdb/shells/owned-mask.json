@@ -106,7 +106,7 @@
         "rust/crates/writer/src/pipeline/tests/differential.rs"
       ],
       "require": {
-        "the N = 1 structural law refuses a root in the critical placed format, holding a merge, or reading a file masked (SHARD-v2 R60 P1 §8, BYTES)": "if\\s*catalog\\.requires_catalog_extension\\(\\)\\s*\\|\\|\\s*!catalog\\.pending_merges\\(\\)\\.is_empty\\(\\)\\s*\\|\\|\\s*!catalog\\.composed_merges\\(\\)\\.is_empty\\(\\)\\s*\\{[\\s\\S]*?if\\s*catalog\\.masked_files\\(\\&table\\)\\s*!=\\s*0\\s*\\|\\|\\s*catalog\\.tries\\(\\&table\\)\\.await\\?\\.files\\(\\)\\.iter\\(\\)\\.any\\(\\|file\\|\\s*file\\.serving_cells\\.is_some\\(\\)\\)\\s*\\{"
+        "the aligned baseline rejects composed merges and reads of masked files": "if !catalog\\.pending_merges\\(\\)\\.is_empty\\(\\) \\|\\| !catalog\\.composed_merges\\(\\)\\.is_empty\\(\\) \\{[\\s\\S]*?if catalog\\.masked_files\\(&table\\) != 0 \\|\\| catalog\\.tries\\(&table\\)\\.await\\?\\.files\\(\\)\\.iter\\(\\)\\.any\\(\\|file\\| file\\.serving_cells\\.is_some\\(\\)\\) \\{"
       }
     }
   ]

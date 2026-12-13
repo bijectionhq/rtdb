@@ -20,7 +20,7 @@ use super::{
     masks::{MaskPage, MergeImage},
     TOP_PAGE_SEQ, TopMeta, TopPage, WireRef, decode_table,
     census_pages::CensusPages, corrupt, decode, decode_schema, encode, encode_schema, encode_top, root_name, sha256,
-    shards::ShardRoot, TopTail, tables::{TableBody, TopTables},
+    TopTail, tables::{TableBody, TopTables},
 };
 use rtdb_format::log_record::shard::PlaceRange;
 use rtdb_value::schema::Schema;
@@ -28,7 +28,7 @@ use rtdb_history::{Entry, Section};
 use crate::catalog::NoSuccessors;
 use crate::HeadExtension;
 use rtdb_history::admission::SchemaInventory;
-use crate::catalog::{AnchorTable, CatalogRefs, CatalogScope, TableCatalog, TableMeta};
+use crate::catalog::{AnchorTable, CatalogRefs, TableCatalog, TableMeta};
 use super::super::extension::{required_extension, retired_layout};
 use rtdb_value::coord::Lsn;
 use crate::history::{DbHead, IndexHead};
@@ -99,12 +99,8 @@ pub(super) struct RootImage {
     pub(super) stats_page: StatsImage,
     /// The places this catalog's shard owns, `None` for all of them (SHARD-v1 §8).
     pub(super) places: Option<Vec<PlaceRange>>,
-    /// On home's root, the root of roots: every other shard's newest root, in shard order. A database of one shard
-    /// lists none.
-    pub(super) shards: Vec<ShardRoot>,
     /// On home's root, the merges pending and composed (SHARD-v2 R60 P1 §3); none on a database that never merged.
     pub(super) merges: MergeImage,
-    pub(super) placed_admission: bool,
 }
 
 impl RootImage {
@@ -112,7 +108,7 @@ impl RootImage {
         Self {
             database_id, version_line: database_id, at: Version(0), next_page: 0, fold: FoldImage::default(),
             head: HeadImage::default(), anchors: AnchorImage::default(), census: CensusPages::default(), schema_page: SchemaImage::default(), stats_page: StatsImage::default(),
-            places: None, shards: Vec::new(), merges: MergeImage::default(), placed_admission: false,
+            places: None, merges: MergeImage::default(),
         }
     }
 
@@ -120,9 +116,6 @@ impl RootImage {
         self.head.pages.iter().copied().chain(self.anchors.page).chain(self.schema_page.page).chain(self.stats_page.page)
     }
 
-    pub(super) fn listed_roots(&self) -> impl ExactSizeIterator<Item = ObjectRef> + '_ {
-        self.shards.iter().map(|listing| listing.root)
-    }
 
     /// A new name for a page whose bytes are unchanged.
     fn rename(&mut self, digest: Digest) -> PageRef { PageRef { name: self.next_name(), digest } }
@@ -274,31 +267,18 @@ fn head_sections(head: &HeadImage, schema: &SchemaImage) -> Result<Option<Entry>
     Entry::new(valueless.sections().iter().chain(named.sections()).cloned().collect()).map(Some)
 }
 
-pub(super) fn open_catalog_refs(
-    codec: &dyn HeadExtension, scope: CatalogScope, extension_refs: Option<&[u8]>, placed_admission: bool,
-) -> Result<CatalogRefs> {
-    match (placed_admission, extension_refs) {
-        (false, None) => Ok(CatalogRefs::default()),
-        (true, None) => Err(retired_layout()),
-        (false, Some(_)) => Err(crate::catalog::extension::missing_admission()),
-        (true, Some(bytes)) => codec.catalog_extension().ok_or_else(required_extension)?.open(scope, bytes),
-    }
-}
 
 pub(super) struct CheckedTop {
     pub(super) top: TopPage,
     page: SchemaPage,
     schema_page: SchemaImage,
     head: HeadImage,
-    pub(super) refs: CatalogRefs,
-    placed_admission: bool,
     weight: usize,
 }
 
 impl PageStore {
     pub(super) async fn checked_top(&self, root: PageRef) -> Result<CheckedTop> {
         let (top, mut weight) = self.read_top(root).await?;
-        let scope = top.scope(Lsn(root.name.seq & !TOP_PAGE_SEQ));
         let schema_ref = top.schema.as_ref().map(WireRef::to_ref);
         let (schema_bytes, page) = match schema_ref {
             Some(reference) => {
@@ -324,22 +304,20 @@ impl PageStore {
             }
         };
         let sections = head_sections(&head, &schema_page)?;
-        let placed_admission = match &sections {
-            Some(sections) => {
-                let admission: rtdb_history::admission::SchemaAdmitted = sections.decode_section()?
-                    .ok_or_else(|| corrupt("The catalog checkpoint lacks schema admission"))?;
-                crate::catalog::placed(admission.schemas())
-            }
-            None => false,
-        };
-        let refs =
-            open_catalog_refs(self.codec, scope, top.extension_refs.as_deref(), placed_admission)?;
-        top.require_mask_tables(&refs.masks)?;
         if let Some(sections) = &sections {
+            let admission: rtdb_history::admission::SchemaAdmitted = sections.decode_section()?
+                .ok_or_else(|| corrupt("The catalog checkpoint lacks schema admission"))?;
+            if crate::catalog::placed(admission.schemas()) {
+                return Err(retired_layout());
+            }
             IndexHead::checkpoint_admissions(sections, &self.codec.inventory()?)?;
         }
+        if top.extension_refs.is_some() {
+            return Err(crate::catalog::extension::missing_admission());
+        }
+        top.require_distinct_table_oids()?;
         weight = weight.saturating_add(schema_page.bytes.len());
-        Ok(CheckedTop { top, page, schema_page, head, refs, placed_admission, weight })
+        Ok(CheckedTop { top, page, schema_page, head, weight })
     }
 }
 
@@ -363,7 +341,7 @@ impl InstalledImage {
     }
 
     pub(super) async fn read(store: &PageStore, root: PageRef) -> Result<(Self, usize)> {
-        let CheckedTop { top, page, schema_page, head, refs, placed_admission, mut weight } = store.checked_top(root).await?;
+        let CheckedTop { top, page, schema_page, head, mut weight } = store.checked_top(root).await?;
         let frontier = top.tail.frontier.map(Version);
         let stats_ref = top.stats.map(WireRef::into_ref);
         let (stats_bytes, counted) = match stats_ref {
@@ -414,27 +392,19 @@ impl InstalledImage {
             }
         }
         let stats_page = StatsImage { bytes: stats_bytes, page: stats_ref };
-        let CatalogRefs { places, roots: shards, pending, composed, masks } = refs;
-        tables.restore_masks(masks, &by_oid)?;
-        let merges = MergeImage { pending, composed };
         let anchors = match top.anchors.map(WireRef::into_ref) {
             Some(_) if head.bytes.is_empty() => return Err(corrupt("A top page names an anchor table but records no head")),
             Some(page) => {
                 let bytes = store.fetch(page).await?;
                 weight = weight.saturating_add(bytes.len());
-                let anchors = AnchorImage::read(page, bytes)?;
-                if places.is_some() && anchors.table.rows().keys().any(|unit| unit.cell().is_home()) {
-                    return Err(Anomaly::from_code(crate::errors::FORMAT_UNSUPPORTED, "A non-home shard's root contains a Home unit anchor")
-                        .with_context("reason", "home-anchor-off-home".into()));
-                }
-                anchors
+                AnchorImage::read(page, bytes)?
             }
             None => AnchorImage::default(),
         };
         let census = CensusPages::read(store, top.census.map(WireRef::into_ref), &mut weight).await?;
         let image = RootImage {
             database_id: SpaceId(root.name.space.bytes()), version_line: SpaceId(top.version_line), at: Version(top.at), next_page: top.next_page, fold: FoldImage { frontier, ..top.fold },
-            head, anchors, census, schema_page, stats_page, places, shards, merges, placed_admission,
+            head, anchors, census, schema_page, stats_page, places: None, merges: MergeImage::default(),
         };
         Ok((Self { root: image, schema: Arc::new(schema), tables, sketches }, weight))
     }
@@ -469,7 +439,7 @@ impl BoundedCatalog {
         root: ObjectRef, store: Arc<UnitStore>, names: ObjectNameKey, cache: Arc<PageCache>, codec: &'static dyn HeadExtension,
     ) -> impl futures::Stream<Item = Result<Arc<publication::File>>> + Send {
         let store = PageStore { objects: store, names, codec };
-        let walk = CatalogFileWalk { roots: vec![root], seen_roots: Default::default(), tables: Vec::new(), leaf_walk: None, files: Vec::new() };
+        let walk = CatalogFileWalk { root: Some(root), tables: Vec::new(), leaf_walk: None, files: Vec::new() };
         futures::stream::try_unfold(walk, move |mut walk| {
             let (store, cache) = (store.clone(), Arc::clone(&cache));
             async move {
@@ -501,10 +471,8 @@ impl BoundedCatalog {
                         });
                         continue;
                     }
-                    let Some(root) = walk.roots.pop() else { return Ok(None); };
-                    if !walk.seen_roots.insert((root.name, root.digest)) { continue; }
+                    let Some(root) = walk.root.take() else { return Ok(None); };
                     let image = cache.installed_image(&store, PageRef { name: root.name, digest: root.digest }).await?;
-                    walk.roots.extend(image.root.listed_roots());
                     walk.tables.extend(image.tables.keys().filter_map(|table| {
                         image.tables.get(table).map(|slot| (table.clone(), slot.clone()))
                     }));
@@ -524,15 +492,8 @@ impl BoundedCatalog {
     {
         let store = PageStore { objects: store, names, codec };
         let pages = crate::history::StagingPageReader::new(&store.objects);
-        let mut roots = vec![root];
-        let mut seen = std::collections::BTreeSet::new();
-        while let Some(root) = roots.pop() {
-            if !seen.insert((root.name, root.digest)) { continue; }
-            let image = cache.installed_image(&store, PageRef { name: root.name, digest: root.digest }).await?;
-            roots.extend(image.root.listed_roots());
-            if !image.root.staging_image()?.visit_reachable_objects(&pages, &mut visit).await? { return Ok(false); }
-        }
-        Ok(true)
+        let image = cache.installed_image(&store, PageRef { name: root.name, digest: root.digest }).await?;
+        image.root.staging_image()?.visit_reachable_objects(&pages, &mut visit).await
     }
 
     /// The image a fork child writes under `child`: pages it names from here on are `child`'s, and every page it leaves
@@ -661,7 +622,8 @@ impl BoundedCatalog {
         let mut next = self.clone();
         let head = head.compact_expiry_carries(next.root.fold.read_floor());
         next.store.codec = extension;
-        next.root.placed_admission = head.placed();
+        head.admitted_schemas().require_readable_by(inventory)?;
+        if head.placed() { return Err(required_extension()); }
         next.root.record_head(&head, &next.schema, extension, inventory)?;
         next.root.merges.composed.retain(|place, _| !extension.merge_finished(&head, *place));
         Ok(next)
@@ -726,7 +688,7 @@ impl BoundedCatalog {
         }
         let (top, digest) = self.top_page(through)?;
         pages.push((root_name(self.root.database_id, through), top));
-        Ok(CatalogDelta { pages, top: digest, names: self.store.names.clone(), placed_admission: self.root.placed_admission })
+        Ok(CatalogDelta { pages, top: digest, names: self.store.names.clone() })
     }
 
     /// The digest of the top page: refuses `rtdb.catalog/sketch-unsealed` for an image naming a sketch page whose
@@ -734,20 +696,14 @@ impl BoundedCatalog {
     /// [`BoundedCatalog::with_adopted_sketches`] gives it.
     pub fn top_digest(&self, through: Lsn) -> Result<Digest> { self.top_page(through).map(|(_, digest)| digest) }
 
-    /// Whether this image's authenticated schema admission requires a critical catalog section.
-    pub fn requires_catalog_extension(&self) -> bool { self.root.placed_admission }
 
     fn top_page(&self, through: Lsn) -> Result<(Bytes, Digest)> {
         let refs = CatalogRefs {
             places: self.root.places.clone(),
-            roots: self.root.shards.clone(),
             pending: self.root.merges.pending.clone(),
             composed: self.root.merges.composed.clone(),
             masks: self.tables.masks(&self.schema)?,
         };
-        if self.root.placed_admission {
-            return Err(required_extension());
-        }
         if !refs.is_empty() {
             return Err(crate::catalog::extension::missing_admission());
         }
@@ -774,8 +730,7 @@ impl BoundedCatalog {
 }
 
 struct CatalogFileWalk {
-    roots: Vec<ObjectRef>,
-    seen_roots: std::collections::BTreeSet<(ObjectName, Digest)>,
+    root: Option<ObjectRef>,
     tables: Vec<(TableRef, super::TableSlot)>,
     leaf_walk: Option<TableFileWalk>,
     files: Vec<Arc<publication::File>>,

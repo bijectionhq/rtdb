@@ -1,6 +1,7 @@
 //! The transaction's records as its log carries them: each [`Record`] encoded into a log entry, and classified masking or not.
 //! The log band frames the bytes (`SegmentLog::frame`); what a record means is the writer's.
 
+use rtdb_value::coord::HOME_OWNER;
 use rtdb_format::log_record::{AlignedRecordFacts, Record as Operation, RecordFacts, RecordProjection, ContinuingRecord as Record, record_projection, reservation::ReservationRecord, TransactionPayloadRef};
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, Entry, PreparedFrame, commitment::StoredFrame, opened_charge}};
 use logkeeper_contract::Lsn;
@@ -60,14 +61,11 @@ pub fn hold_writes(effects: &[Effect]) -> HoldWrites {
 
 /// The units put into rows and registered at a place or an anchor.
 pub fn written_units(effects: &[Effect]) -> impl Iterator<Item = [u8; 32]> + '_ {
-    use rtdb_fold_persisted::history::AnchorChange;
     use rtdb_value::unit_digest::UnitDigest;
 
     effects.iter().flat_map(|effect| match effect {
         Effect::Put { cells, .. } => crate::erased_units::row_units(cells.get(rtdb_typed::model::UNITS)).into_iter()
             .map(|unit| UnitDigest::of(&unit).0).collect::<Vec<_>>(),
-        Effect::Marker { unit, .. } => vec![*unit],
-        Effect::Anchor { unit, change: AnchorChange::Register { .. } } => vec![unit.digest().0],
         _ => Vec::new(),
     })
 }
@@ -572,11 +570,7 @@ fn effect_masks(effect: &Effect) -> bool {
         Effect::Put { .. } | Effect::Delete { .. } | Effect::CountGroup { .. } | Effect::Place { .. } | Effect::DeletePlaced { .. }
         | Effect::CensusIndex { .. } => false,
         Effect::FoldExpired { .. } => false,
-        // An anchor change or a marker changes no row a cut reads (SHARD-v2 §5.1).
-        Effect::Anchor { .. } | Effect::Marker { .. } => false,
         Effect::BindingPremise { .. } | Effect::LineageAttach(_) => false,
-        // A scoped erase's closure hides nothing of itself: its share's version erases are what mask (SHARD-v2 §5.1 K6).
-        Effect::Closure { .. } => false,
     }
 }
 
@@ -590,10 +584,6 @@ pub(crate) fn effect_commits_beyond_erasure(effect: &Effect) -> bool {
         Effect::Put { .. } | Effect::Delete { .. } => true,
         Effect::Place { .. } | Effect::DeletePlaced { .. } | Effect::CensusIndex { .. } => true,
         Effect::FoldExpired { .. } => false,
-        // A registration commits a write's place; a freeze, a clear, a closure or a compaction is the erase's own (SHARD-v2 §5.1).
-        Effect::Marker { .. } | Effect::Anchor { change: rtdb_fold_persisted::history::AnchorChange::Register { .. }
-            | rtdb_fold_persisted::history::AnchorChange::Parent { .. } | rtdb_fold_persisted::history::AnchorChange::Child { .. }, .. } => true,
-        Effect::Anchor { .. } | Effect::Closure { .. } => false,
         Effect::BindingPremise { .. } | Effect::LineageAttach(_) => true,
     }
 }
@@ -666,7 +656,7 @@ fn tx_commits_beyond_erasure(tx: &crate::transact::ResolvedTransact) -> bool {
     if !tx.effects().iter().any(effect_commits_beyond_erasure) {
         return false;
     }
-    if tx.is_router_retirement() || tx.is_hold_precopy() { return false; }
+    if tx.is_router_retirement() { return false; }
     let request = tx.canonical_request().and_then(|request| request.decode().ok());
     effects_commit_beyond_erasure(request.as_ref(), tx.effects())
 }
@@ -1019,7 +1009,7 @@ mod tests {
                 }).unwrap().into_untyped(),
                 rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::CensusSnapshot {
                     entries: vec![rtdb_fold_persisted::sections::PersistedCensus {
-                        shard: rtdb_format::log_record::shard::ShardId::HOME, digest: [1; 32],
+                        shard: HOME_OWNER, digest: [1; 32],
                     }],
                 }).unwrap().into_untyped(),
             ]).unwrap(),

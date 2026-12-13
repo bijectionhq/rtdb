@@ -1,5 +1,6 @@
 //! Read selection and the typed predecessor supplied to the judge.
 
+use rtdb_value::coord::HOME_OWNER;
 use super::*;
 
 /// The reads a first resolve round of a typed submission makes beyond its receipt: the definition registry, each row
@@ -163,9 +164,6 @@ pub(super) struct ViewPredecessor<'view, 'reads> {
     /// key): the deadlines a removal cancels.
     deadlines: BTreeMap<(TableName, Option<Vec<u8>>), Vec<HeldDeadline>>,
     has_open_ancestor: bool,
-    /// Where a row's spend of an escrowed bound is charged (SHARD-v2 R59): `None` while no shard owns a placed range, when every
-    /// row spends `Home`'s block.
-    bound_locator: Option<crate::typed::placer::Locator>,
 }
 
 impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
@@ -190,8 +188,6 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             hold_family: request.hold_family.clone(),
             coverage: BTreeMap::new(), deadlines: BTreeMap::new(),
             has_open_ancestor: !view.meta().ancestors().is_empty() && !request.closed_ancestors,
-            bound_locator: view.meta().placed_decide().has_placed_owners()
-                .then(|| crate::typed::placer::Locator::new(view.head, typed_places)),
         };
         if rtdb_typed::bound::require_fit_authority(submit, request.visibility.bound_authority()).is_err() {
             return Ok(predecessor);
@@ -380,67 +376,14 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
 
     fn now(&self) -> i64 { self.head.time.map_or(i64::MIN, |time| time.0) }
 
-    fn steady_binding(
-        &self, point: rtdb_typed::erase::binding::BindingPoint, carrier: rtdb_value::cell::Cell,
-        proposed: rtdb_typed::erase::binding::BoundUnit, before: u64,
-        coordinator: rtdb_format::log_record::shard::ShardId,
-    ) -> Result<bool> {
-        let placement = self.view.meta().placed_decide();
-        if self.view.head.snapshot().lineage_erasures().closes(&proposed.anchor().digest().0) {
-            return Ok(false);
-        }
-        let premise = if placement.owner_shard_at(carrier, before)? == coordinator {
-            placement.binding_at(&point, carrier.place())
-        } else {
-            self.view.reads.binding_premise(point, carrier)?
-        };
-        Ok(premise == Some(proposed))
-    }
 
-    /// Collect every missing W role of this selected arm in one replan, including composite carriers.
-    fn binding_roles(
-        &self, ops: &[adapter::Mutation], visibility: &DecisionVisibility,
-        locator: &crate::typed::placer::Locator, before: u64,
-        coordinator: rtdb_format::log_record::shard::ShardId,
-    ) -> Result<BTreeSet<rtdb_format::log_record::shard::ShardId>> {
-        use rtdb_typed::erase::binding;
-        use rtdb_value::cell::Cell;
-
-        let placement = self.view.meta().placed_decide();
-        let table = binding::table().table_ref();
-        let mut roles = BTreeSet::new();
-        for op in ops {
-            let adapter::Mutation::PutBound { table: target, row, bindings } = op else { continue; };
-            let carrier = locator.cell(&target.table_ref(), &rtdb_value::place::row_key(&row.place, &row.id));
-            for binding in bindings.iter().filter(|binding| visibility.admits_write_label(&binding.place)) {
-                let Cell::At(cell) = locator.cell(&table, &binding.key()) else { continue; };
-                let point = binding.point(cell);
-                let unit = binding.intent.unit();
-                let attachment = binding::attachment_table().table_ref();
-                let needs_attachment = binding.intent.descendant().is_some() && self.view.meta().table(&attachment).is_some();
-                if unit.anchor().cell_number() == cell
-                    && (needs_attachment || !self.steady_binding(point, carrier, unit, before, coordinator)?)
-                {
-                    roles.insert(placement.owner_shard_at(carrier, before)?);
-                    roles.insert(placement.owner_shard_at(Cell::At(cell), before)?);
-                    roles.insert(placement.unit_anchor_shard_at(unit.anchor(), before)?);
-                    if needs_attachment {
-                        let cell = locator.cell(&attachment, &binding.attachment_key());
-                        roles.insert(placement.owner_shard_at(cell, before)?);
-                    }
-                }
-            }
-        }
-        Ok(roles)
-    }
 
     pub(super) fn read_unit_binding(
         &mut self, binding: &rtdb_typed::erase::binding::BindingRef, carrier: &adapter::Key,
         locator: &crate::typed::placer::Locator, position: u64, time: Timestamp,
-        deciding_owner: Option<rtdb_format::log_record::shard::ShardId>, xact: Option<crate::decide::BindingXact<'_>>,
+        deciding_owner: Option<u32>, xact: Option<crate::decide::BindingXact<'_>>,
         selected: &[adapter::Mutation], visibility: &DecisionVisibility,
     ) -> Result<()> {
-        use rtdb_format::log_record::shard::ShardId;
         use rtdb_typed::erase::binding::{self, BindingEvidence, BindingState};
         use rtdb_value::cell::Cell;
 
@@ -448,12 +391,8 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         let table_ref = table.table_ref();
         let key = binding.key();
         let Cell::At(cell) = locator.cell(&table_ref, &key) else { return Err(invalid_record()); };
-        let placement = self.view.meta().placed_decide();
         let point = binding.point(cell);
         let proposed = binding.intent.unit();
-        let carrier_cell = locator.cell(&carrier.table, &carrier.bytes);
-        let before = position.saturating_sub(1);
-        let coordinator = xact.map(|xact| xact.coordinator).or(deciding_owner).unwrap_or(ShardId::HOME);
         if proposed.anchor().cell_number() != cell {
             // The common judge checks the complete proposal before it can create or use this point.
             self.bindings.insert((binding.clone(), carrier.clone()), BindingEvidence::Vacant { point });
@@ -462,40 +401,6 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         let attachment_table = binding::attachment_table();
         let attachment = binding.intent.descendant().and_then(|_| self.definitions.get(&attachment_table))
             .map(|def| (def, binding.attachment_key()));
-        if attachment.is_none()
-            && placement.registers_units() && self.view.meta().table(&carrier.table).is_some()
-            && self.steady_binding(point, carrier_cell, proposed, before, coordinator)?
-        {
-            let evidence = if placement.unit_anchor_shard_at(proposed.anchor(), before)? == coordinator {
-                match binding_unit_state(self.view, proposed)? {
-                    BindingUnitStatus::Open => BindingEvidence::Live { point, unit: proposed },
-                    BindingUnitStatus::Freezing => BindingEvidence::Freezing,
-                    BindingUnitStatus::Closed => BindingEvidence::Closed,
-                }
-            } else {
-                BindingEvidence::Live { point, unit: proposed }
-            };
-            if matches!(evidence, BindingEvidence::Live { .. }) { self.erased.insert(proposed.bytes(), false); }
-            self.bindings.insert((binding.clone(), carrier.clone()), evidence);
-            return Ok(());
-        }
-
-        let owner = placement.owner_shard_at(Cell::At(cell), before)?;
-        let anchor = placement.unit_anchor_shard_at(proposed.anchor(), before)?;
-        let carrier_owner = placement.owner_shard_at(carrier_cell, before)?;
-        let attachment_owner = attachment.as_ref().map(|(_, key)| {
-            let cell = locator.cell(&attachment_table.table_ref(), key);
-            placement.owner_shard_at(cell, before)
-        }).transpose()?;
-        if [owner, anchor, carrier_owner].into_iter().chain(attachment_owner).any(|shard| {
-            shard != coordinator && xact.is_none_or(|xact| !xact.participants.contains(&shard))
-        }) {
-            let roles = self.binding_roles(selected, visibility, locator, before, coordinator)?;
-            let roles: Vec<_> = roles.into_iter().map(|shard| shard.0).collect();
-            return Err(Anomaly::from_code(crate::errors::BINDING_PARTICIPANTS, "An ordered binding needs a fresh participant grant")
-                .with_context("participants", roles.into()));
-        }
-
         if let Some((def, key)) = attachment {
             let rows = entity_rows(self.view, def, &key)?;
             self.rows.insert((attachment_table, key), rows);
@@ -530,7 +435,6 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
     /// Reads the bound rows the judge asked for ([`Refusal::BoundUnread`]) at the same view, every one in this round, so the next
     /// judgement runs over them. `false` where it read nothing new: a row that lies at another shard and that this view cannot reach.
     pub(super) fn read_bound_rows(&mut self, view: &View<'_>, keys: Vec<(TableName, Vec<u8>)>, folding: bool) -> Result<bool> {
-        use rtdb_format::log_record::shard::ShardId;
         use rtdb_typed::bound;
 
         let fresh: Vec<(TableName, Vec<u8>)> = keys.into_iter().filter(|key| !self.rows.contains_key(key)).collect();
@@ -546,15 +450,6 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
                 }
             }
             let rows = entity_rows(view, defined, &key)?;
-            if !folding && table == bound::bounds_table().table
-                && rows.iter().filter_map(bound::read_parent).any(|parent| {
-                    parent.owners().filter_map(|owner| u32::try_from(owner).ok()).any(|owner| {
-                        view.meta().placed_decide().folding_owner(ShardId(owner))
-                    })
-                })
-            {
-                return Err(Anomaly::from_code(crate::errors::MERGE_FOLDING, "The bound still lists a merging giver's escrow block"));
-            }
             Ok(((table, key), rows))
         }))?;
         self.rows.extend(read);
@@ -572,7 +467,7 @@ impl rtdb_typed::erase::ErasedUnits for ViewPredecessor<'_, '_> {
 /// ledger holds it, or its marker row holds a version.
 pub(in crate::transact) fn erased_unit(view: &View<'_>, unit: &[u8]) -> Result<bool> {
     let digest = rtdb_value::unit_digest::UnitDigest::of(unit).0;
-    if view.head.snapshot().lineage_erasures().closes(&digest) || view.meta().placed_decide().is_unit_erased(&digest) {
+    if view.head.snapshot().lineage_erasures().closes(&digest) {
         return Ok(true);
     }
     Ok(view.reads.history(&erased_units::marker_table(), &erased_units::marker_id(unit))?.iter().any(|version| version.cells.is_some()))
@@ -734,12 +629,7 @@ impl Predecessor for ViewPredecessor<'_, '_> {
         self.deadlines.get(&(table.clone(), key.map(<[u8]>::to_vec))).cloned().ok_or(Refusal::EvidenceUnavailable)
     }
 
-    fn bound_owner(&self, table: &TableName, key: &[u8]) -> u64 {
-        let owner = self.bound_locator.as_ref().map_or(rtdb_format::log_record::shard::ShardId::HOME, |locator| {
-            self.view.meta().placed_decide().owner_shard(locator.cell(&table.table_ref(), key))
-        });
-        u64::from(owner.0)
-    }
+    fn bound_owner(&self, _: &TableName, _: &[u8]) -> u64 { u64::from(HOME_OWNER) }
 }
 
 /// Reads coverage at the decision basis for the new projections of either definition arm.

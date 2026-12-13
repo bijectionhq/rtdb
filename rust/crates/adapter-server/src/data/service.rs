@@ -17,7 +17,7 @@ mod index_coverage;
 mod reaction_lanes;
 mod family_subjects;
 
-use rtdb_adapter_api::evidence::{certificate::CutVerifier, edep};
+use rtdb_adapter_api::evidence::edep;
 use crate::protocol::status::observe_wire_edep;
 use rtdb_adapter_api::status::invalid_request_status;
 use crate::protocol::database::to_wire;
@@ -437,7 +437,7 @@ impl DataService {
 
     async fn place_census(&self, request: Request<proto::PlaceCensusRequest>) -> Result<Response<proto::PlaceCensusReply>, Status> {
         let report = ReadReport::default();
-        self.place_census_with_report(request, &report).await.map_err(|error| read_status(error, &report, self.cut_verifier()))
+        self.place_census_with_report(request, &report).await.map_err(|error| read_status(error, &report))
     }
 
     async fn place_census_with_report(
@@ -463,7 +463,7 @@ impl DataService {
                 let mut request = relayed(&metadata, body);
                 request.metadata_mut().insert(GATEWAY_ANSWER_DEADLINE_HEADER, tonic::metadata::MetadataValue::from_static("forward"));
                 let mut reply = relayed_reply(run(&admitted, client.place_census(request), RefusalEffect::NotApplied).await)?;
-                observe_wire_edep(report, reply.get_ref().edep_evidence.as_ref(), None, self.cut_verifier())?;
+                observe_wire_edep(report, reply.get_ref().edep_evidence.as_ref(), None)?;
                 let wire = reply.metadata().get(GATEWAY_ANSWER_DEADLINE_HEADER).ok_or_else(relay_read_deadline)?;
                 let serving_deadline = wire.to_str().ok().and_then(|value| value.parse().ok())
                     .and_then(|until| DeliveryCutoff::from_wire_nanos(until, Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall)))
@@ -499,7 +499,7 @@ impl DataService {
             cut: Some(proto::Cut { database_id: to_wire(database), position: page.cut.basis.position(), time_micros: Some(page.cut.system_time.0) }),
             places: page.places.into_iter().map(Into::into).collect(), next,
             range_witness,
-            edep_evidence: edep::encode(custody_edep, edep::Opening::SingleLog, self.cut_verifier()).map_err(member_edep_status)?,
+            edep_evidence: edep::encode(custody_edep, edep::Opening::SingleLog).map_err(member_edep_status)?,
         });
         let cutoff = if admitted.routed_delivery() {
             let cutoff = routed_answer_cutoff(grant.transport().transport_deadline(), true,
@@ -556,18 +556,9 @@ impl DataService {
             Arc::clone(admitted.principal()),
             admitted.cancellation().clone(),
             writer_epoch,
-            self.cut_verifier(),
         )
     }
 
-    /// The installed placed cut verifier, through the pool heads it is installed in; a catalog-only listener has none, as its
-    /// change feed port.
-    fn cut_verifier(&self) -> Option<&'static dyn CutVerifier> {
-        match &self.0.routes {
-            DataRoutes::Pool(pool) => pool.heads.cut_verifier(),
-            DataRoutes::Catalog => None,
-        }
-    }
 
     /// Opens a data client over the peer relay to the writer's node.
     async fn relay(&self, peer: rtdb_net::NetStream) -> Result<DataClient<Channel>, Status> {
@@ -582,7 +573,7 @@ impl DataService {
             }))
             .await
             .map_err(|_| unavailable_status("The writer relay did not connect", RefusalEffect::NotApplied))?;
-        Ok(DataClient::new(channel).with_cut_verifier(self.cut_verifier())
+        Ok(DataClient::new(channel)
             .max_decoding_message_size(MAX_MESSAGE_BYTES).max_encoding_message_size(MAX_MESSAGE_BYTES))
     }
 
@@ -721,10 +712,9 @@ impl DataService {
 
     async fn read(&self, request: Request<proto::ReadRequest>) -> Result<Response<Replies<proto::ReadReply>>, Status> {
         let report = ReadReport::from(request.get_ref().report_work);
-        let replies = self.read_with_report(request, &report).await.map_err(|error| read_status(error, &report, self.cut_verifier()))?;
-        let verifier = self.cut_verifier();
+        let replies = self.read_with_report(request, &report).await.map_err(|error| read_status(error, &report))?;
         Ok(replies.map(|replies| -> Replies<proto::ReadReply> {
-            Box::pin(replies.map(move |reply| reply.map_err(|error| read_status(error, &report, verifier))))
+            Box::pin(replies.map(move |reply| reply.map_err(|error| read_status(error, &report))))
         }))
     }
 
@@ -792,7 +782,7 @@ impl DataService {
                 });
                 Ok(Box::pin(chunks) as ReadStream)
             },
-            request, self.cut_verifier(),
+            request,
         )?);
         let first = next(&admitted, &mut replies, RefusalEffect::NotApplied).await?
             .ok_or_else(|| internal_status("Missing adapter read reply", RefusalEffect::NotApplied))?;
@@ -1013,17 +1003,16 @@ impl DataService {
         let mut replies = replies.into_inner();
         let fenced = wire_deadline.is_some();
         let routed = admitted.routed_delivery();
-        let verifier = self.cut_verifier();
         let replies: Replies<proto::ReadReply> = Box::pin(async_stream::try_stream! {
             while let Some(reply) = next(&admitted, &mut replies, RefusalEffect::NotApplied).await? {
                 match &reply.outcome {
                     Some(proto::read_reply::Outcome::Page(page)) => {
-                        crate::protocol::status::observe_read_edep(&report, page, verifier)?;
+                        crate::protocol::status::observe_read_edep(&report, page)?;
                     }
                     Some(proto::read_reply::Outcome::Refusal(refusal)) => {
-                        observe_wire_edep(&report, refusal.edep_evidence.as_ref(), None, verifier)?;
+                        observe_wire_edep(&report, refusal.edep_evidence.as_ref(), None)?;
                         for owner in &refusal.registry_owners {
-                            let version = edep::admit(owner.edep_evidence.as_ref(), Some(edep::Opening::CriticalPlaced), verifier)
+                            let version = edep::admit(owner.edep_evidence.as_ref(), Some(edep::Opening::CriticalPlaced)
                                 .map_err(member_edep_status)?.map(|(_, version)| version);
                             report.observe_registry_cover(owner.owner, version).map_err(member_edep_status)?;
                         }
@@ -1213,7 +1202,7 @@ impl DataService {
             Err(_) => Err(Reason::InvalidRequest(proto::Empty {})),
         };
         let database = Arc::clone(call.database());
-        let mut session = verbs::SubmitSession::new(binding, self.cut_verifier());
+        let mut session = verbs::SubmitSession::new(binding);
         let service = self.clone();
         let replies: Replies<proto::SubmitReply> = Box::pin(async_stream::try_stream! {
             let _held = held;
@@ -1330,7 +1319,7 @@ impl DataService {
 
     async fn sealed_read(&self, request: Request<proto::SealedReadRequest>) -> Result<Response<proto::SealedReadReply>, Status> {
         let report = ReadReport::from(request.get_ref().report_work);
-        self.sealed_read_with_report(request, &report).await.map_err(|error| read_status(error, &report, self.cut_verifier()))
+        self.sealed_read_with_report(request, &report).await.map_err(|error| read_status(error, &report))
     }
 
     async fn sealed_read_with_report(

@@ -60,7 +60,7 @@ impl SubmitFrame {
         submission: &crate::transact::AdapterSubmission, branch: rtdb_typed::submit::Branch,
     ) -> Result<Self> {
         if position <= predecessor.cut.through
-            || (submission.publication_settlement.is_none() && submission.owner_settlements.is_none())
+            || submission.publication_settlement.is_none()
         {
             return Err(invalid_frame());
         }

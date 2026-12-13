@@ -10,7 +10,7 @@ use bytes::Bytes;
 use prost::Message;
 use rtdb_typed::read::{ReadEvidence, ReadReport};
 use rtdb_value::error::{Anomaly, BusyKind, Kind, RouteRefusal};
-use rtdb_adapter_api::evidence::{certificate::CutVerifier, edep};
+use rtdb_adapter_api::evidence::edep;
 use tonic::{Code, Status, metadata::MetadataMap};
 
 use crate::protocol::{
@@ -280,28 +280,28 @@ pub fn status_from_refusal(refusal: Refusal, message: impl Into<String>) -> Stat
 }
 
 /// Attach the local read's examined dependency while preserving a relayed refusal's evidence.
-pub(crate) fn read_status(error: Status, report: &ReadReport, verifier: Option<&'static dyn CutVerifier>) -> Status {
+pub(crate) fn read_status(error: Status, report: &ReadReport) -> Status {
     let error = status_from_external(error, RefusalEffect::NotApplied);
     let mut refusal = decode_status_refusal(&error).expect("a normalized status carries a refusal");
-    let evidence = match relayed_read_evidence(&refusal, report.evidence(), verifier) {
+    let evidence = match relayed_read_evidence(&refusal, report.evidence()) {
         Ok(evidence) => evidence,
         Err(error) => return status_from_anomaly(error, RefusalEffect::NotApplied),
     };
-    if let Err(error) = attach_read_evidence(&mut refusal, evidence, verifier) {
+    if let Err(error) = attach_read_evidence(&mut refusal, evidence) {
         return status_from_anomaly(error, RefusalEffect::NotApplied);
     }
     status_with_metadata(error.code(), error.message(), refusal, error.metadata().clone())
 }
 
 pub(crate) fn relayed_read_evidence(
-    refusal: &Refusal, mut local: ReadEvidence, verifier: Option<&'static dyn CutVerifier>,
+    refusal: &Refusal, mut local: ReadEvidence,
 ) -> rtdb_value::error::Result<ReadEvidence> {
-    if let Some((opening, dependency)) = edep::admit(refusal.edep_evidence.as_ref(), None, verifier)? {
+    if let Some((opening, dependency)) = edep::admit(refusal.edep_evidence.as_ref(), None)? {
         local.cover = local.cover.max(Some(dependency));
         local.placed |= opening == edep::Opening::CriticalPlaced;
     }
     for owner in &refusal.registry_owners {
-        let relayed = edep::admit(owner.edep_evidence.as_ref(), Some(edep::Opening::CriticalPlaced), verifier)?
+        let relayed = edep::admit(owner.edep_evidence.as_ref(), Some(edep::Opening::CriticalPlaced))?
             .map(|(_, dependency)| dependency);
         let observed = local.registry_covers.entry(owner.owner).or_default();
         *observed = (*observed).max(relayed);
@@ -312,11 +312,11 @@ pub(crate) fn relayed_read_evidence(
 }
 
 pub(crate) fn attach_read_evidence(
-    refusal: &mut Refusal, evidence: ReadEvidence, verifier: Option<&'static dyn CutVerifier>,
+    refusal: &mut Refusal, evidence: ReadEvidence,
 ) -> rtdb_value::error::Result<()> {
-    refusal.edep_evidence = edep::encode(evidence.cover, edep::Opening::from_placed(evidence.placed), verifier)?;
+    refusal.edep_evidence = edep::encode(evidence.cover, edep::Opening::from_placed(evidence.placed))?;
     refusal.registry_owners = evidence.registry_covers.into_iter().map(|(owner, dependency)| {
-        let edep_evidence = edep::encode(dependency, edep::Opening::CriticalPlaced, verifier)?;
+        let edep_evidence = edep::encode(dependency, edep::Opening::CriticalPlaced)?;
         Ok(crate::protocol::proto::refusal::RegistryOwnerEvidence { owner, edep_evidence })
     }).collect::<rtdb_value::error::Result<_>>()?;
     Ok(())
@@ -524,23 +524,23 @@ pub fn internal_status(message: impl Into<String>, effect: RefusalEffect) -> Sta
 mod tests;
 
 pub(crate) fn observe_read_edep(
-    report: &ReadReport, page: &crate::protocol::proto::ReadPage, verifier: Option<&'static dyn CutVerifier>,
+    report: &ReadReport, page: &crate::protocol::proto::ReadPage,
 ) -> Result<(), Status> {
     let normalize = |error| status_from_anomaly(error, RefusalEffect::NotApplied);
     let opening = match page.evidence.as_ref().and_then(|evidence| evidence.certificate.as_ref()) {
         Some(certificate) => Some(edep::Opening::of(certificate).map_err(normalize)?),
         None => page.cut.as_ref().map(|_| edep::Opening::SingleLog),
     };
-    rtdb_adapter_api::evidence::edep::check_footprints(page, opening, verifier).map_err(normalize)?;
-    observe_wire_edep(report, page.edep_evidence.as_ref(), opening, verifier)
+    rtdb_adapter_api::evidence::edep::check_footprints(page, opening).map_err(normalize)?;
+    observe_wire_edep(report, page.edep_evidence.as_ref(), opening)
 }
 
 pub(crate) fn observe_wire_edep(
     report: &ReadReport, evidence: Option<&crate::protocol::proto::EdepEvidence>,
-    opening: Option<edep::Opening>, verifier: Option<&'static dyn CutVerifier>,
+    opening: Option<edep::Opening>,
 ) -> Result<(), Status> {
     let normalize = |error| status_from_anomaly(error, RefusalEffect::NotApplied);
-    match edep::admit(evidence, opening, verifier).map_err(normalize)? {
+    match edep::admit(evidence, opening).map_err(normalize)? {
         Some((edep::Opening::SingleLog, version)) => report.observe_cover(Some(version)).map_err(normalize),
         Some((edep::Opening::CriticalPlaced, version)) => report.observe_placed_edep(Some(version)).map_err(normalize),
         None => Ok(()),

@@ -103,7 +103,7 @@ pub(crate) async fn read_strict_scan_at(
         register, answers, recorded_answers: Vec::new(), fuse_records: Default::default(), frame_digest: None, exact_seal: None, certificate: None,
         read_bindings: certificate_bindings(head, std::slice::from_ref(query), cut)?,
         scan: Some(ScanPage { window, predecessor }), coverage_publications: Vec::new(), frame: None,
-        placed_from: None, ack_roster: None, work, global_generations: None,
+        work, global_generations: None,
         memory: Arc::new(budget),
     })
 }

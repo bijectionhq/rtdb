@@ -17,7 +17,6 @@
       ],
       "require": {
         "a birth's cap reaches every listing's composed files, home's image's included (SHARD-v2 R60 P1 §4)": "for\\s+\\(listing,\\s*share\\)\\s+in\\s+&listings\\s*\\{\\s*cap_floor\\s*=\\s*cap_floor\\.max\\(contributed_through\\(listing,\\s*share\\)\\);",
-        "a birth's child lists no shard root and owns every place (SHARD-v2 R60 P1 §4)": "self\\.reincarnate\\(child,\\s*basis\\)\\.with_places\\(None\\)\\?\\.with_shard_roots\\(Vec::new\\(\\)\\)\\?",
         "home's share at a birth is every cell no owner holds, and every cell of a table placed at Home (SHARD-v2 R60 P1 §4)": "let\\s+home_share\\s*=\\s*CellMask::all\\(\\)\\.minus\\(&placed\\);[\\s\\S]*?if\\s+at_home\\s*\\{\\s*CellMask::all\\(\\)\\s*\\}\\s*else\\s*\\{\\s*home_share\\.clone\\(\\)\\s*\\}"
       }
     }

@@ -106,8 +106,22 @@
         "rust/crates/fold-persisted/src/read/capture.rs"
       ],
       "require": {
-        "a statement binds against the admitted head and cut with no table resident": "(?s)pub fn unloaded\\(&self, storage: Arc<BufferPool>\\) -> Result<DatabaseCapture> \\{(?:(?!\\n    \\}).)*?statement_cap\\(super::read\\(admitted\\.head\\(\\), None, admitted\\.cut\\(\\)\\)\\?, admitted\\)\\?(?:(?!\\n    \\}).)*?statement_cap\\(super::read\\(part\\.head\\(\\), None, part\\.cut\\(\\)\\)\\?, part\\)\\?",
-        "a statement opens the tables it scans at the admitted head and cut": "(?s)pub async fn open\\(&self, tables: &\\[TableRef\\], storage: Arc<BufferPool>\\) -> Result<DatabaseCapture> \\{(?:(?!\\n    \\}).)*?statement_cap\\(super::open\\(admitted\\.head\\(\\), admitted\\.cut\\(\\), tables\\)\\.await\\?, admitted\\)\\?(?:(?!\\n    \\}).)*?let held: Vec<TableRef> = tables\\.iter\\(\\)\\.filter\\(\\|table\\| part\\.contains_table\\(table\\)\\)\\.cloned\\(\\)\\.collect\\(\\);\\s*reads\\.push\\(\\(\\*shard, statement_cap\\(super::open\\(part\\.head\\(\\), part\\.cut\\(\\), &held\\)\\.await\\?, part\\)\\?\\)\\);",
+        "The statement binds against the admitted Home cut without loading tables": "let admitted = self.catalog\\(\\);\\s*let read = statement_cap\\(super::read\\(admitted.head\\(\\), None, admitted.cut\\(\\)\\)\\?, admitted\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/read/capture.rs"
+      ],
+      "require": {
+        "The statement opens its selected stored tables at that same cut": "let admitted = self.catalog\\(\\);\\s*let read = statement_cap\\(super::open\\(admitted.head\\(\\), admitted.cut\\(\\), tables\\).await\\?, admitted\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/read/capture.rs"
+      ],
+      "require": {
         "statement residency retains a typed read at the captured cut": "fn statement_cap\\(read: Read, admitted: &AdmittedCut\\) -> Result<Read> \\{\\s*if read\\.tx_basis\\(\\)\\.is_none\\(\\) \\{\\s*return Ok\\(read\\);\\s*\\}\\s*let cut = admitted\\.cut\\(\\)\\.system_time;\\s*read\\.with_system_time_cap\\(Some\\(admitted\\.cap\\(\\)\\.map_or\\(cut, \\|cap\\| cap\\.min\\(cut\\)\\)\\)\\)\\s*\\}"
       }
     },

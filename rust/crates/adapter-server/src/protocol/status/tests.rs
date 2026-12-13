@@ -263,7 +263,7 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
 
     let database = DatabaseId([4; 16]);
     let writer = WriterBinding { database, db_log: LogId::of(database), epoch: WriterEpoch(1) };
-    let mut session = SubmitSession::new(Ok(writer), None);
+    let mut session = SubmitSession::new(Ok(writer));
     let request = proto::SubmitRequest {
         database_id: Bytes::copy_from_slice(&database.0), retry_key: Bytes::from_static(&[9; 16]), ..Default::default()
     };
@@ -815,21 +815,20 @@ fn adapter_server_production_code_constructs_status_and_refusal_only_through_pro
 #[test]
 fn read_status_preserves_and_joins_refusal_evidence() {
     use rtdb_adapter_api::evidence::edep;
-    let verifier = None;
     let status = status_from_refusal(Refusal::new(Reason::Withheld(Empty {}), RefusalEffect::NotApplied), "withheld");
     let refused = |status| decode_status_refusal(&status).unwrap();
-    assert_eq!(refused(read_status(status.clone(), &ReadReport::default(), verifier)).edep_evidence, None);
+    assert_eq!(refused(read_status(status.clone(), &ReadReport::default())).edep_evidence, None);
     let remote = ReadReport::default();
     remote.observe_registry_cover(2, Some(0)).unwrap();
-    let peer = read_status(status, &remote, verifier);
+    let peer = read_status(status, &remote);
     let local = ReadReport::default();
     local.observe_cover(Some(41)).unwrap();
     local.observe_registry_cover(3, None).unwrap();
-    let reply = refused(read_status(peer, &local, verifier));
+    let reply = refused(read_status(peer, &local));
     let placed = edep::Opening::CriticalPlaced;
-    assert_eq!(reply.edep_evidence, edep::encode(Some(41), placed, verifier).unwrap());
+    assert_eq!(reply.edep_evidence, edep::encode(Some(41), placed).unwrap());
     assert_eq!(reply.registry_owners, [
-        crate::protocol::proto::refusal::RegistryOwnerEvidence { owner: 2, edep_evidence: edep::encode(Some(0), placed, verifier).unwrap() },
+        crate::protocol::proto::refusal::RegistryOwnerEvidence { owner: 2, edep_evidence: edep::encode(Some(0), placed).unwrap() },
         crate::protocol::proto::refusal::RegistryOwnerEvidence { owner: 3, edep_evidence: None },
     ]);
 }

@@ -10,14 +10,6 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact.rs"
-      ],
-      "require": {
-        "a share and an adopted copy keep the addresses of the cells they own, each with the writer receipt the coordinator signed (fd-cursor 394d9647cf, SHARD-v2 R61)": "let\\s+row_addresses\\s+=\\s+self\\.row_addresses\\(\\)\\.and_then\\(\\|addresses\\|\\s+addresses\\.retaining\\(\\|row\\|\\s+owns\\.cell\\(row\\.cell\\)\\)\\);[\\s\\S]*?MetadataSections::routed\\(text_erase,\\s*text_writes,\\s*row_addresses\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {

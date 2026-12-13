@@ -1,11 +1,11 @@
 //! `TransactState`: decisions over a [`HeadState`] and a prefetched [`ReadSet`]
 //! (`dev/doc/bounded-writer-cutover.md` §2.7).
 
+use rtdb_value::coord::HOME_OWNER;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::catalog::{CatalogEvent, OwedNotice, Taint};
 use rtdb_fold_persisted::live::StagedWrite;
 use rtdb_fold_persisted::sections::TextEraseCorrections;
-use rtdb_format::log_record::shard::ShardId;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{coord::TimedCut as Cut, ordered::StructFields, value::Value};
 
@@ -66,8 +66,8 @@ pub struct Applied {
 
 /// The receipt route at the database's authenticated predecessor.
 pub struct ReceiptRoute {
-    pub anchor_owner: ShardId,
-    pub coordinator: Option<ShardId>,
+    pub anchor_owner: u32,
+    pub coordinator: Option<u32>,
 }
 
 pub trait ReceiptReplay: Send + Sync {
@@ -75,8 +75,8 @@ pub trait ReceiptReplay: Send + Sync {
     fn route(&self, head: &HeadState, receipt: &Receipt, anchor: Place) -> Result<ReceiptRoute>;
     /// Whether this receipt carries a copied decision that must recheck the binding predecessor.
     fn rechecks_binding_predecessor(&self, receipt: &Receipt) -> Result<bool>;
-    fn owner(&self, head: &HeadState, cell: rtdb_value::cell::Cell) -> ShardId;
-    fn block_holder(&self, head: &HeadState, holder: ShardId) -> ShardId;
+    fn owner(&self, head: &HeadState, cell: rtdb_value::cell::Cell) -> u32;
+    fn block_holder(&self, head: &HeadState, holder: u32) -> u32;
 }
 
 pub struct AlignedReceiptReplay;
@@ -88,7 +88,7 @@ impl ReceiptReplay for AlignedReceiptReplay {
         if head.meta.placed() || receipt.extension.is_some() {
             return Err(rtdb_format::log_record::extension_unsupported());
         }
-        Ok(ReceiptRoute { anchor_owner: ShardId::HOME, coordinator: None })
+        Ok(ReceiptRoute { anchor_owner: HOME_OWNER, coordinator: None })
     }
 
     fn rechecks_binding_predecessor(&self, receipt: &Receipt) -> Result<bool> {
@@ -98,8 +98,8 @@ impl ReceiptReplay for AlignedReceiptReplay {
         Ok(false)
     }
 
-    fn owner(&self, _: &HeadState, _: rtdb_value::cell::Cell) -> ShardId { ShardId::HOME }
-    fn block_holder(&self, _: &HeadState, _: ShardId) -> ShardId { ShardId::HOME }
+    fn owner(&self, _: &HeadState, _: rtdb_value::cell::Cell) -> u32 { HOME_OWNER }
+    fn block_holder(&self, _: &HeadState, _: u32) -> u32 { HOME_OWNER }
 }
 
 /// State folded from a single stream. A caller resolves at its fresh committed prefix.
@@ -267,45 +267,6 @@ impl TransactState {
         self.receipt_replay = replay;
     }
 
-    /// Authors corrections for an already routed share over this owner's pinned predecessor.
-    /// The caller authenticates the grant and owner, and carries the returned section in that owner's decision.
-    pub async fn author_owner_text_erase(
-        &self, buffers: &Arc<BufferPool>, owner: ShardId, share: &ResolvedTransact,
-    ) -> Result<Option<TextEraseCorrections>> {
-        if !self.head.meta.placed() || share.text_erase().is_some() {
-            return Err(invalid_record());
-        }
-        if !share.effects.iter().any(Effect::is_erase) || !db_writer::admits_text_erase(&self.head.meta) {
-            return Ok(None);
-        }
-        let receipt = &share.receipt;
-        let cut = Cut { basis: receipt.basis, system_time: receipt.system_time };
-        let row = if share.receipt_elsewhere() {
-            None
-        } else {
-            Some(StoredReceipt::of(receipt.clone(), share)?.row(share.receipt_namespace)?)
-        };
-        let floor = self.head.catalog().fold().read_floor();
-        let record = RecordBody {
-            metadata: &share.metadata, effects: &share.effects, text_erase: None,
-            text_writes: RecordTextWrites::AuthorOwner(owner), foreign_deadlines: &share.foreign_deadlines, kept_owner: owner,
-            row_addresses: RecordRowAddresses::Author(None), erase_by: receipt.erasure,
-        };
-        let predecessor = self.head.cut();
-        let mut held = ReadSet::empty(predecessor);
-        let mut admission = read_admission(INDEX_READ_BYTES)?;
-        loop {
-            let (staged, missing) = {
-                let reads = Reads::new(&held, &self.head, self.record_facts());
-                let staged = stage(&self.head, cut, share.commit_ts, record, row.clone(), floor, &self.memory, share.adapter_frame(), &reads);
-                (staged, reads.misses())
-            };
-            if missing.is_empty() {
-                return staged.map(|staged| staged.sections.text_erase);
-            }
-            held.merge(prefetch(&self.head, buffers, &missing, predecessor, &mut admission).await?)?;
-        }
-    }
 
     /// The reads applying `record` derives its index entries from (wave 46 I1, `dev/architecture/index.md`): the
     /// definition registry for typed declarations and writes, and the history of each row written to an indexed table.
@@ -345,8 +306,8 @@ impl TransactState {
                     })
                     && sql_indexes().any(|declaration| declaration.kind == rtdb_fold_persisted::index::sql::SEARCH_KIND) => Some(*iid),
                 Effect::EraseVersions { .. } | Effect::Place { .. } | Effect::CountGroup { .. } | Effect::CensusIndex { .. }
-                | Effect::FamilyErase { .. } | Effect::FoldExpired { .. } | Effect::Anchor { .. } | Effect::Marker { .. }
-                | Effect::Closure { .. } | Effect::BindingPremise { .. } | Effect::LineageAttach(_) => None,
+                | Effect::FamilyErase { .. } | Effect::FoldExpired { .. }
+                | Effect::BindingPremise { .. } | Effect::LineageAttach(_) => None,
             };
             if let Some(iid) = iid {
                 keys.insert(ReadKey::Point { table: table.clone(), iid });
@@ -576,18 +537,6 @@ impl TransactState {
         Ok(true)
     }
 
-    /// Folds the units `tx`, home's global record at `version`, closes into the shard's erased-units ledger (SHARD-v2
-    /// A13), as a shard other than home applies it; the cut is unchanged. Answers whether it closed any.
-    pub fn fold_erased_units(&mut self, tx: &super::ResolvedTransact, version: u64) -> Result<bool> {
-        let digests = crate::erased_units::closed_by(tx.effects());
-        if digests.is_empty() { return Ok(false); }
-        let digests: Vec<[u8; 32]> = digests.into_iter().map(|digest| digest.0).collect();
-        let meta = &self.head.meta;
-        let base = meta.close_units_base(&digests);
-        let next = meta.head_codec().close_units(base, &digests, Version(version));
-        self.head = self.head.clone().with_meta(Arc::new(next));
-        Ok(true)
-    }
 
     /// The last applied cut.
     pub fn cut(&self) -> Cut { head_cut(&self.head) }
@@ -631,7 +580,7 @@ impl TransactState {
         claims: &dyn ClaimVerifier, authority: Option<WriteAuthority<'_>>,
     ) -> Result<Resolved> {
         let visibility = authority.and_then(|authority| authority.labels).map(|labels| rtdb_value::labels::ReaderScope::scoped(labels.clone()).for_decision());
-        let input = Input { request, position, time: None, commit_ts: None, witnessed_lower: None, now, features, claims, authority, visibility: visibility.as_ref(), typed_places: crate::typed::placer::declared_place, single_shard: None, binding_xact: None, counter_epoch: None, legal_erasure_bound: self.legal_erasure_bound, answer_replays: None, committed_fence_head: Some(&self.head().meta), scoped_attempt: None };
+        let input = Input { request, position, time: None, commit_ts: None, witnessed_lower: None, now, features, claims, authority, visibility: visibility.as_ref(), typed_places: crate::typed::placer::declared_place, single_shard: None, binding_xact: None, counter_epoch: None, legal_erasure_bound: self.legal_erasure_bound, answer_replays: None, committed_fence_head: Some(&self.head().meta) };
         resolve(&self.head, &self.memory, self.adapter_receipt_retention, reads, input, self.record_facts())
     }
 
@@ -726,7 +675,7 @@ impl TransactState {
         }
         let (taints, owed) = taints(&meta, tx, &tx.effects, &write, position)?;
         let head = HeadState::new(self.head.snapshot().with_applied(&write)?, Arc::clone(self.head.catalog()), meta);
-        self.head = head.meta.head_codec().fold_owner_tables(head, Version(position));
+        self.head = head;
         self.taint(taints, owed)?;
         Ok(tx.receipt.clone())
     }
@@ -759,7 +708,7 @@ impl TransactState {
         }
         let (taints, owed) = taints(&meta, tx, &effects, &write, cut.basis.position())?;
         let head = HeadState::new(self.head.snapshot().with_applied(&write)?, Arc::clone(self.head.catalog()), meta);
-        self.head = head.meta.head_codec().fold_owner_tables(head, cut.basis.version());
+        self.head = head;
         self.taint(taints, owed)?;
         Ok(Applied { receipt: Some(receipt), effects, staged: Some(write) })
     }
@@ -799,9 +748,6 @@ fn taints(
         Effect::EraseVersions { table, iid, versions, .. } => versions.iter().map(|version| (table.clone(), *iid, *version)).collect(),
         _ => Vec::new(),
     }).collect();
-    // A scoped erase's share owes no entry of its own (SHARD-v2 §5.1 K7): home writes the erase's one entry from its `Xact`, in
-    // version order, before the acknowledgement. Its taints stand.
-    let scoped = effects.iter().any(|effect| matches!(effect, Effect::Closure { .. }));
     let t_e = after.head().system_time;
     let (mut taints, owed) = Taint::erased(at, t_e, erased);
     let (exact, owed) = OwedNotice::with_versions(owed, at, t_e, versions);
@@ -827,7 +773,7 @@ fn taints(
             })
         })
     }).collect()));
-    let owed = owed.filter(|_| !scoped).map(|notice| -> Result<_> {
+    let owed = owed.map(|notice| -> Result<_> {
         Ok(notice.with_purged_generations(tx.purged_generations()?).with_anchors(tx.erased_anchor_keys()?).with_custody_edep(tx.custody_edep()))
     }).transpose()?;
     Ok((taints.into_iter().map(|event| (at, event)).collect(), owed))
@@ -851,9 +797,8 @@ pub(crate) struct Input<'a> {
     pub(crate) visibility: Option<&'a rtdb_value::labels::DecisionVisibility>,
     pub(crate) answer_replays: Option<&'a super::answer_replay::AnswerReplays>,
     pub(crate) committed_fence_head: Option<&'a DbHead>,
-    pub(crate) scoped_attempt: Option<rtdb_format::log_record::shard::FreezeAttempt>,
     /// The shard deciding a single shard's write (SHARD-v2 R59, [`crate::decide::WriteContext::single_shard`]).
-    pub(crate) single_shard: Option<rtdb_format::log_record::shard::ShardId>,
+    pub(crate) single_shard: Option<u32>,
     pub(crate) binding_xact: Option<crate::decide::BindingXact<'a>>,
     pub(crate) counter_epoch: Option<rtdb_value::coord::WriterEpoch>,
     /// Locates a typed row's place name under its table (SHARD-v2 R33).

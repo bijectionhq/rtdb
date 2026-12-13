@@ -203,7 +203,6 @@ impl WriteCall {
 
     pub(in crate::data) async fn publish_parts(
         &self, target: PublicationTarget, request: proto::PublishRequest,
-        verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
     ) -> Result<proto::SubmitReply, Status> {
         let epoch = target.writer_epoch.ok_or_else(|| invalid_request_status("Publish requires a writer epoch"))?;
         let manifest = digest(&request.manifest)?;
@@ -245,18 +244,17 @@ impl WriteCall {
             .map_err(publish_refusal)?;
         self.publish_scope(writer.epoch.0).await?;
         self.check_reader_authority().await.map_err(publish_refusal)?;
-        publish_reply(to_wire(target.database), result, kind, verifier)
+        publish_reply(to_wire(target.database), result, kind)
             .map_err(publish_indeterminate)
     }
 
     pub(in crate::data) async fn publish_reply_pages(
         &self, target: PublicationTarget, request: proto::PublishRequest, memory: &Arc<MemoryBudget>,
-        verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
     ) -> Result<PublicationPages, Status> {
         let request_sha256 = rtdb_adapter_api::evidence::publication::request_digest(&request);
         let manifest = request.manifest.clone();
         let receipt_key = rtdb_tx::publication::receipt_key(&self.receipt_principal(), &target.key);
-        let reply = self.publish_parts(target, request, verifier).await?;
+        let reply = self.publish_parts(target, request).await?;
         let mut pages = PublicationPages::of(manifest, receipt_key.into(), request_sha256, reply, memory)
             .map_err(|error| status_from_anomaly(error, RefusalEffect::MayHaveApplied))?;
         if let Some(capability) = self.principal.capability() {
@@ -318,12 +316,11 @@ impl Iterator for PublicationPages {
 
 fn publish_reply(
     database_id: Bytes, result: SubmitResult, kind: proto::SealKind,
-    verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
 ) -> Result<proto::SubmitReply, Status> {
     let mut refusal_site = None;
     let outcome = match result {
         SubmitResult::Applied(applied) => {
-            data::applied(&applied, &database_id, verifier)?;
+            data::applied(&applied, &database_id)?;
             fields::seal_kind(applied.sealed.as_ref(), kind)?;
             submit_reply::Outcome::Applied(applied)
         }

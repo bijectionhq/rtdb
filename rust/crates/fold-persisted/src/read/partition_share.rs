@@ -1,7 +1,6 @@
-use rtdb_format::log_record::shard::ShardId;
+use rtdb_value::coord::HOME_OWNER;
 use rtdb_value::{error::Result, id::{Iid, PlacementClass}};
 
-use crate::history::HeadDecisions;
 
 /// The top of the 64-bit cell space, the exclusive end of a range that reaches it.
 const TOP: u128 = 1 << 64;
@@ -27,33 +26,6 @@ impl PartitionShare {
         }
     }
 
-    /// The partitions `shard`'s state is read as under `placement`: one per cell range it owns, and, for home, one more
-    /// for the tables placed at `Home`. Home owns every cell no other shard's range covers, the gaps between them (a
-    /// gap that ends inside a place is a slice of it, SHARD-v2 R57 §4); while no other shard owns one, home's state is read
-    /// whole.
-    pub fn shares_at(shard: ShardId, placement: &dyn HeadDecisions, cut: u64) -> Result<Vec<Self>> {
-        let mut ranges = placement.cell_ranges_at(cut)?.peekable();
-        if shard != ShardId::HOME {
-            return Ok(ranges.filter(|(_, _, owner)| *owner == shard)
-                .map(|(start, end, _)| Self::cells(start, end)).collect());
-        }
-        if ranges.peek().is_none() {
-            return Ok(vec![Self::Whole]);
-        }
-        let mut gaps = Vec::new();
-        let mut next = 0u128;
-        for (start, end, _) in ranges {
-            if next < u128::from(start) {
-                gaps.push(Self::cells(next as u64, u128::from(start)));
-            }
-            next = next.max(end);
-        }
-        if next < TOP {
-            gaps.push(Self::cells(next as u64, TOP));
-        }
-        gaps.push(Self::Shard { placed: None, home: true });
-        Ok(gaps)
-    }
 
     /// The share of the placed rows whose cells lie in `[start, end)`, `start < end <= 2^64`: the iids from `start` followed
     /// by zeros to the iids of `end - 1` followed by ones.

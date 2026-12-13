@@ -26,7 +26,6 @@ use rtdb_value::{error::{Anomaly, Result}, id::Place, unit_digest::{UnitAnchorKe
 
 use crate::history::{Erasing, UnitAnchor};
 use rtdb_format::log_record::shard::FreezeAttempt;
-use rtdb_format::log_record::shard::ShardId;
 
 const MAGIC: &[u8; 4] = b"RAT1";
 
@@ -106,7 +105,7 @@ impl AnchorTable {
                 bytes.extend_from_slice(&erasing.plan);
                 bytes.extend_from_slice(&erasing.since_micros.to_be_bytes());
                 if let Some(attempt) = erasing.attempt {
-                    bytes.extend_from_slice(&attempt.coordinator.0.to_be_bytes());
+                    bytes.extend_from_slice(&attempt.coordinator.to_be_bytes());
                     bytes.extend_from_slice(&attempt.epoch.to_be_bytes());
                     bytes.extend_from_slice(&attempt.h.to_be_bytes());
                 }
@@ -172,7 +171,7 @@ impl AnchorTable {
                 let plan = take32(&mut rest)?;
                 let since_micros = i64::from_be_bytes(take(&mut rest, 8)?.try_into().expect("eight bytes"));
                 let attempt = if flags & FREEZE_ATTEMPT != 0 {
-                    let coordinator = ShardId(u32::from_be_bytes(take(&mut rest, 4)?.try_into().expect("four bytes")));
+                    let coordinator = u32::from_be_bytes(take(&mut rest, 4)?.try_into().expect("four bytes"));
                     Some(FreezeAttempt { coordinator, epoch: read_cell(&mut rest)?, h: read_cell(&mut rest)? })
                 } else {
                     None
@@ -274,7 +273,7 @@ mod tests {
         let (retained, live) = versions();
         assert_eq!(AnchorTable::decode(&retained.encode()).unwrap(), retained);
         let frozen = AnchorTable::new(BTreeMap::from([(unit(5), UnitAnchor {
-            parent: Some(unit(6)), erasing: Some(Erasing { plan: [2; 32], since_micros: -3, attempt: Some(FreezeAttempt { coordinator: ShardId(2), epoch: 3, h: 4 }) }), plans: vec![[2; 32]], ..UnitAnchor::default()
+            parent: Some(unit(6)), erasing: Some(Erasing { plan: [2; 32], since_micros: -3, attempt: Some(FreezeAttempt { coordinator: 2, epoch: 3, h: 4 }) }), plans: vec![[2; 32]], ..UnitAnchor::default()
         })])).unwrap();
         assert_eq!(AnchorTable::decode(&frozen.encode()).unwrap(), frozen);
         let compacted = AnchorTable::new(live.anchors().clone()).unwrap();

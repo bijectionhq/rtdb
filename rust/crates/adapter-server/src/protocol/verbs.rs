@@ -57,7 +57,6 @@ pub struct Answered<R> {
 pub struct SubmitSession {
     writer: Outcome<WriterBinding>,
     carried_genesis: Option<Bytes>,
-    verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
 }
 
 /// One submit's reply, whether it was handed to the writer, and whether the session ends after it.
@@ -70,9 +69,9 @@ pub struct Submitted {
 impl SubmitSession {
     /// The session bound to the writer captured at its admission.
     pub fn new(
-        writer: Outcome<WriterBinding>, verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
+        writer: Outcome<WriterBinding>,
     ) -> Self {
-        Self { writer, carried_genesis: None, verifier }
+        Self { writer, carried_genesis: None }
     }
 
     /// Answer one submit of the session in request order. The writer confirms the binding at the ordered append.
@@ -105,7 +104,7 @@ impl SubmitSession {
         let mut outcome = (|| -> Result<Outcome, Status> {
             Ok(match resolved {
                 Ok(SubmitResult::Applied(mut applied)) => {
-                    data::applied(&applied, &database, self.verifier)?;
+                    data::applied(&applied, &database)?;
                     fields::seal_kind(applied.sealed.as_ref(), seal_kind)?;
                     if let Some(sealed) = applied.sealed.as_mut().filter(|sealed| sealed.kind() == proto::SealKind::Covering) {
                         match carried_genesis.as_ref() == Some(&sealed.segment_id) {
@@ -174,7 +173,6 @@ pub(crate) fn read<'a, F>(
     bound: DatabaseId,
     reader: impl FnOnce(DecodedRead) -> F + Send + 'a,
     request: DecodedRead,
-    verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
 ) -> Result<impl Stream<Item = Result<proto::ReadReply, Status>> + Send + 'a, Status>
 where
     F: Future<Output = Outcome<ReadStream>> + Send + 'a,
@@ -205,7 +203,7 @@ where
             Ok(responses) => responses,
             Err(reason) => {
                 data::read_refusal(&reason, Some(bound.0.as_slice()))?;
-                yield reply(Outcome::Refusal(read_refusal_with_work(Verb::Read, reason, &work, verifier)));
+                yield reply(Outcome::Refusal(read_refusal_with_work(Verb::Read, reason, &work)));
                 return;
             }
         };
@@ -217,7 +215,7 @@ where
                 Ok(chunk) => chunk,
                 Err(reason) => {
                     data::read_refusal(&reason, Some(bound.0.as_slice()))?;
-                    yield reply(Outcome::Refusal(read_refusal_with_work(Verb::Read, reason, &work, verifier)));
+                    yield reply(Outcome::Refusal(read_refusal_with_work(Verb::Read, reason, &work)));
                     break;
                 }
             };
@@ -256,7 +254,7 @@ where
                 Err(internal_status("adapter read changed its admitted cut or evidence", RefusalEffect::NotApplied))?;
             }
             let complete = page.complete;
-            super::status::observe_read_edep(&work, &page, verifier)?;
+            super::status::observe_read_edep(&work, &page)?;
             yield reply(Outcome::Page(page));
             if complete || strict_scan {
                 break;
@@ -324,12 +322,11 @@ impl FeedPage {
 
 pub(crate) fn changes_read_refusal(
     reason: proto::refusal::Reason, report: &ReadReport,
-    verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
 ) -> proto::Refusal {
     let mut refusal = proto::Refusal::for_verb(Verb::Changes, reason, true);
     let evidence = report.evidence();
     if evidence.cover.is_some() || !evidence.registry_covers.is_empty() {
-        if let Err(error) = attach_read_evidence(&mut refusal, evidence, verifier) {
+        if let Err(error) = attach_read_evidence(&mut refusal, evidence) {
             return proto::Refusal::for_verb(Verb::Changes, super::status::reason_for_anomaly(&error), true);
         }
     }
@@ -352,9 +349,6 @@ pub trait ChangeFeedPort: Send + Sync + 'static {
 
     fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic>;
 
-    /// The composition's installed placed cut verifier, which alone decodes a delivered placed certificate to reduce it;
-    /// without one a placed certificate is refused typed.
-    fn cut_verifier(&self) -> Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>;
 
     async fn update_cursor_pin(&self, id: u64, command: CursorPinCommand) -> Outcome<CursorPinGrant>;
 
@@ -499,7 +493,7 @@ pub fn change_feed<P: ChangeFeedPort>(
         handle, refusal: Some(proto::Refusal::for_verb(Verb::Changes, reason, true)),
     });
     let interest_refused = |id, reason, report: &ReadReport| Reply::InterestRefused(proto::InterestRefused {
-        id, refusal: Some(changes_read_refusal(reason, report, None)),
+        id, refusal: Some(changes_read_refusal(reason, report)),
     });
     async_stream::try_stream! {
         if let Err(rebound) = admit(bound, &open.database.0) {
@@ -1156,7 +1150,7 @@ pub async fn heads(backend: &BoundHeads, request: proto::HeadsRequest) -> Result
     let decoded = DecodedHeadsRequest::try_from(&request)?;
     let outcome = match backend.heads(decoded.queries).await {
         Ok(heads) => {
-            directory::head_evidence(&request, &heads, backend.cut_verifier(), backend.frame_facts())?;
+            directory::head_evidence(&request, &heads, backend.frame_facts())?;
             Outcome::Read(proto::HeadsRead { heads })
         }
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Heads, reason, true)),
@@ -1342,7 +1336,7 @@ pub async fn restore_chain(
     let decoded = DecodedRestoreChain::try_from(request)?;
     let outcome = match backend.restore_chain(decoded).await {
         Ok(page) => {
-            directory::restore_chain_reply(decoded, &page, backend.cut_verifier(), backend.frame_facts())?;
+            directory::restore_chain_reply(decoded, &page, backend.frame_facts())?;
             Outcome::Page(page)
         }
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RestoreChain, reason, true)),
@@ -1449,18 +1443,17 @@ pub async fn sealed_read(
     };
     let outcome = match result {
         Ok(page) => Outcome::Page(page),
-        Err(reason) => Outcome::Refusal(read_refusal_with_work(Verb::SealedRead, reason, &work, backend.cut_verifier())),
+        Err(reason) => Outcome::Refusal(read_refusal_with_work(Verb::SealedRead, reason, &work)),
     };
     Ok(proto::SealedReadReply { database_id: Bytes::copy_from_slice(&database.0), outcome: Some(outcome) })
 }
 
 fn read_refusal_with_work(
     verb: Verb, reason: proto::refusal::Reason, work: &rtdb_typed::read::ReadReport,
-    verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
 ) -> proto::Refusal {
     let mut refusal = proto::Refusal::for_verb(verb, reason, true);
     refusal.work = work.refused().iter().map(super::pages::query_work).collect();
-    if let Err(error) = attach_read_evidence(&mut refusal, work.evidence(), verifier) {
+    if let Err(error) = attach_read_evidence(&mut refusal, work.evidence()) {
         return proto::Refusal::for_verb(verb, super::status::reason_for_anomaly(&error), true);
     }
     refusal
@@ -1631,18 +1624,11 @@ pub async fn fork(backend: &BoundLifecycle, request: proto::ForkRequest) -> Resu
     use proto::fork_reply::Outcome;
     let verb = Verb::Fork;
     let post = |error| status_after_handoff(verb, error);
-    let decoded = DecodedFork::decode(&request, backend.cut_verifier())?;
+    let decoded = DecodedFork::decode(&request)?;
     let (child, parent, cut, filtered) = (decoded.child, decoded.parent, decoded.cut, decoded.filter.is_some());
-    let certified_incarnation = match &decoded.evidence {
-        rtdb_cell::lifecycle::acts::ForkParentEvidence::LogSeal(_) => None,
-        rtdb_cell::lifecycle::acts::ForkParentEvidence::Certified(cut) => Some(
-            rtdb_adapter_api::evidence::certificate::certified_incarnation(cut.certificate(), backend.cut_verifier())
-                .map_err(|_| invalid_request_status("adapter fork requires a full certificate for the requested parent version"))?,
-        ),
-    };
     let outcome = match backend.fork(decoded).await {
         Ok(forked) => {
-            lifecycle::forked(&forked, child, parent, cut, filtered, certified_incarnation, backend.cut_verifier()).map_err(post)?;
+            lifecycle::forked(&forked, child, parent, cut, filtered).map_err(post)?;
             Outcome::Forked(proto::Forked {
                 database_id: request.child_database_id.clone(),
                 at: request.parent_cut,
@@ -1659,7 +1645,7 @@ pub async fn fork(backend: &BoundLifecycle, request: proto::ForkRequest) -> Resu
 pub async fn discard_fork(backend: &BoundLifecycle, request: proto::ForkRequest) -> Result<proto::ForkDiscardReply, Status> {
     use proto::fork_discard_reply::Outcome;
     let verb = Verb::DiscardFork;
-    let decoded = DecodedFork::decode(&request, backend.cut_verifier())?;
+    let decoded = DecodedFork::decode(&request)?;
     if decoded.mode != Some(proto::LifecycleMode::Order) {
         return Err(invalid_request_status("DiscardFork takes the original fork order"));
     }
@@ -1681,7 +1667,7 @@ pub async fn attach(backend: &BoundLifecycle, request: proto::AttachRequest) -> 
             let child = decoded.child.0;
             let result = backend.attach(decoded).await;
             if let Ok(attached) = &result {
-                lifecycle::attached(attached, child.as_bytes(), backend.cut_verifier()).map_err(post)?;
+                lifecycle::attached(attached, child.as_bytes()).map_err(post)?;
             }
             (child, result)
         }
@@ -1704,7 +1690,7 @@ pub async fn restore(backend: &BoundLifecycle, request: proto::RestoreRequest) -
             let (scope, target, keeps) = (decoded.scope, decoded.target, decoded.keep_name.is_some());
             let result = backend.restore(decoded).await;
             if let Ok(done) = &result {
-                lifecycle::restore_done(done, scope, target, keeps, backend.cut_verifier(), backend.frame_facts()).map_err(post)?;
+                lifecycle::restore_done(done, scope, target, keeps, backend.frame_facts()).map_err(post)?;
             }
             (scope.database_id.0, result)
         }

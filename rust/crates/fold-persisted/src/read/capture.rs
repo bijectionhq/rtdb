@@ -6,12 +6,12 @@
 //! 2. After binding and `ScanKeys`, the cell's `open` produces a principal-free [`DatabaseCapture`] holding
 //!    `NonEmpty<Partition { read, share }>`.
 
+use rtdb_value::coord::HOME_OWNER;
 use rtdb_unit_store::unit_store::UnitStore;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use rtdb_fold_core::temporal::basis::Basis as TemporalBasis;
-use rtdb_format::log_record::shard::ShardId;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
     coord::TimedCut as Cut,
@@ -24,7 +24,7 @@ use rtdb_value::{
 use super::partition_share::PartitionShare;
 use super::{Read, check_single_log_floor, within_floor};
 use crate::HeadState;
-use crate::history::{DbHead, HeadDecisions};
+use crate::history::DbHead;
 use crate::snapshot::Snapshot;
 
 /// A non-empty sequence of items (`head` followed by `tail`), making empty-partition captures unrepresentable.
@@ -136,11 +136,11 @@ impl Partition {
             PartitionPin::Missing(_) if self.read.snapshot().placement(table).is_home() => Ok(()),
             PartitionPin::Missing(shard) => Err(Anomaly::from_code(crate::errors::PIN_MISSING,
                 "A placed table's SQL scan reads an owner whose pin at the read's cut is missing")
-                .with_context("shard", shard.0.into())),
+                .with_context("shard", shard.into())),
             PartitionPin::Owner(owner) => {
                 if self.read.cut().basis.position() > owner.cut.basis.position() {
                     return Err(Anomaly::from_code(crate::errors::PIN_MISSING, "An owner's part reads above the cut its pin holds")
-                        .with_context("shard", owner.shard.0.into()));
+                        .with_context("shard", owner.shard.into()));
                 }
                 owner.held.require_held()
             }
@@ -197,7 +197,7 @@ impl Partition {
     }
 
     /// The shard this partition's pin names, `None` for a read of one shard.
-    pub fn owner(&self) -> Option<ShardId> {
+    pub fn owner(&self) -> Option<u32> {
         match &self.pin {
             PartitionPin::Owner(owner) => Some(owner.shard),
             PartitionPin::Missing(shard) => Some(*shard),
@@ -237,7 +237,7 @@ pub trait HeldOwner: Send + Sync + std::fmt::Debug {
 /// One owner's pin of a pinned read: the shard, the global cut it was pinned at, and the proof it is still held.
 #[derive(Clone, Debug)]
 pub struct OwnerPin {
-    pub shard: ShardId,
+    pub shard: u32,
     pub cut: Cut,
     pub held: Arc<dyn HeldOwner>,
 }
@@ -250,24 +250,24 @@ pub enum PartitionPin {
     /// The owner is pinned at the read's one global cut.
     Owner(OwnerPin),
     /// A read across shards that holds no pin of this owner: a follower's, or one admitted unpinned.
-    Missing(ShardId),
+    Missing(u32),
 }
 
 /// The owner pins of a read across shards, at the one global cut (version and time) it was admitted at.
 #[derive(Clone, Debug)]
 pub struct CapturePins {
     cut: Cut,
-    owners: BTreeMap<ShardId, Arc<dyn HeldOwner>>,
+    owners: BTreeMap<u32, Arc<dyn HeldOwner>>,
 }
 
 impl CapturePins {
-    pub fn new(cut: Cut, owners: BTreeMap<ShardId, Arc<dyn HeldOwner>>) -> Self { Self { cut, owners } }
+    pub fn new(cut: Cut, owners: BTreeMap<u32, Arc<dyn HeldOwner>>) -> Self { Self { cut, owners } }
 
     /// The global cut every owner is pinned at.
     pub fn cut(&self) -> Cut { self.cut }
 
     /// The pin of `shard`'s partition: its evidence, or [`PartitionPin::Missing`] where the read holds none.
-    pub fn of(&self, shard: ShardId) -> PartitionPin {
+    pub fn of(&self, shard: u32) -> PartitionPin {
         self.owners.get(&shard)
             .map_or(PartitionPin::Missing(shard), |held| PartitionPin::Owner(OwnerPin { shard, cut: self.cut, held: Arc::clone(held) }))
     }
@@ -393,117 +393,29 @@ impl AdmittedCut {
     }
 }
 
-/// What the cell admitted for one database read, before binding names the tables a statement opens (Pass J §3.1
-/// stage 1): a cut of one head, or across shards (SHARD-v1 §4) each touched shard's cut at one version `v_r`, fixed
-/// once at admission. Binding reads its catalog through [`Self::unloaded`]; [`Self::open`] makes exactly a bound
-/// statement's stored tables resident, under the read law's erasure check over those tables.
+/// The one admitted database cut that a statement binds against and opens.
 #[derive(Clone, Debug)]
-pub enum AdmittedRead {
-    Cut(AdmittedCut),
-    Shards(AdmittedShards),
-}
-
-/// The parts of a read across shards (SHARD-v1 §4) at one version: each shard's admitted cut at its own last batch at
-/// or below it, in shard order, home's first where the read touches home.
-#[derive(Clone, Debug)]
-pub struct AdmittedShards {
-    cut: Cut,
-    placement: Arc<DbHead>,
-    parts: NonEmpty<(ShardId, AdmittedCut)>,
-    /// Every owner's pin at the global cut, `None` for a read admitted unpinned (a follower's).
-    pins: Option<CapturePins>,
-}
-
-impl AdmittedShards {
-    /// The read across shards at `cut`, the read's version with the latest system time any part reads at.
-    pub fn new(cut: Cut, placement: Arc<DbHead>, parts: NonEmpty<(ShardId, AdmittedCut)>) -> Self {
-        Self { cut, placement, parts, pins: None }
-    }
-
-    /// This read holding every owner's pin at the one global cut (SHARD-v2 ix-cut): carried through [`AdmittedRead::open`]
-    /// and [`DatabaseCapture`] into each partition a SQL scan of a placed table opens.
-    pub fn with_pins(mut self, pins: CapturePins) -> Self {
-        self.pins = Some(pins);
-        self
-    }
-
-    /// The owner pins, `None` for a read admitted unpinned.
-    pub fn pins(&self) -> Option<&CapturePins> { self.pins.as_ref() }
-
-    pub fn parts(&self) -> &NonEmpty<(ShardId, AdmittedCut)> {
-        &self.parts
-    }
-
-    /// One partition per share of each part's read, the temporal basis answered by the primary part as its catalog is.
-    fn capture(&self, reads: Vec<(ShardId, Read)>, storage: Arc<BufferPool>) -> Result<DatabaseCapture> {
-        let basis = match reads.first() {
-            Some((_, read)) => temporal_basis_for_read(read)?,
-            None => return Err(Anomaly::from_code(crate::errors::NO_PART, "A read across shards holds no part")),
-        };
-        DatabaseCapture::from_sharded(self.cut, basis, None, self.placement.placed_decide(), reads, storage, self.pins.as_ref())
-    }
-}
+pub struct AdmittedRead(AdmittedCut);
 
 impl AdmittedRead {
-    /// The read's cut: its own at one shard, the version `v_r` across shards.
-    pub fn cut(&self) -> Cut {
-        match self {
-            Self::Cut(admitted) => admitted.cut(),
-            Self::Shards(shards) => shards.cut,
-        }
-    }
+    pub fn new(cut: AdmittedCut) -> Self { Self(cut) }
 
-    /// The admitted head binding reads the catalog from: across shards the primary part's.
-    pub fn catalog(&self) -> &AdmittedCut {
-        match self {
-            Self::Cut(admitted) => admitted,
-            Self::Shards(shards) => &shards.parts.first().1,
-        }
-    }
+    pub fn cut(&self) -> Cut { self.0.cut() }
 
-    /// The parts of a read across shards; `None` at one shard.
-    pub fn shards(&self) -> Option<&AdmittedShards> {
-        match self {
-            Self::Cut(_) => None,
-            Self::Shards(shards) => Some(shards),
-        }
-    }
+    pub fn catalog(&self) -> &AdmittedCut { &self.0 }
 
-    /// The database at the cut with no table made resident: the catalog a statement binds against.
+    /// The catalog a statement binds against, with no table made resident.
     pub fn unloaded(&self, storage: Arc<BufferPool>) -> Result<DatabaseCapture> {
-        match self {
-            Self::Cut(admitted) => {
-                let read = statement_cap(super::read(admitted.head(), None, admitted.cut())?, admitted)?;
-                Ok(DatabaseCapture::new(admitted.cut(), admitted.basis(), admitted.cap(), NonEmpty::single(Partition::whole(read)), storage))
-            }
-            Self::Shards(shards) => {
-                let reads = shards.parts.iter()
-                    .map(|(shard, part)| Ok((*shard, statement_cap(super::read(part.head(), None, part.cut())?, part)?)))
-                    .collect::<Result<Vec<_>>>()?;
-                shards.capture(reads, storage)
-            }
-        }
+        let admitted = self.catalog();
+        let read = statement_cap(super::read(admitted.head(), None, admitted.cut())?, admitted)?;
+        Ok(DatabaseCapture::new(admitted.cut(), admitted.basis(), admitted.cap(), NonEmpty::single(Partition::whole(read)), storage))
     }
 
-    /// The database at the cut with the stored `tables` a bound statement scans resident (Pass J §3.1 stage 4), each
-    /// read capped at its own cut's system time, as every read of a held capture is. Across shards each part holds
-    /// those of `tables` its catalog holds: a table home created after a shard split off has no rows on that shard.
-    /// The read law refuses `rtdb/erased-since-basis` over exactly the tables opened.
+    /// Opens exactly the stored tables the bound statement scans.
     pub async fn open(&self, tables: &[TableRef], storage: Arc<BufferPool>) -> Result<DatabaseCapture> {
-        match self {
-            Self::Cut(admitted) => {
-                let read = statement_cap(super::open(admitted.head(), admitted.cut(), tables).await?, admitted)?;
-                Ok(DatabaseCapture::new(admitted.cut(), admitted.basis(), admitted.cap(), NonEmpty::single(Partition::whole(read)), storage))
-            }
-            Self::Shards(shards) => {
-                let mut reads = Vec::with_capacity(shards.parts.len());
-                for (shard, part) in shards.parts.iter() {
-                    let held: Vec<TableRef> = tables.iter().filter(|table| part.contains_table(table)).cloned().collect();
-                    reads.push((*shard, statement_cap(super::open(part.head(), part.cut(), &held).await?, part)?));
-                }
-                shards.capture(reads, storage)
-            }
-        }
+        let admitted = self.catalog();
+        let read = statement_cap(super::open(admitted.head(), admitted.cut(), tables).await?, admitted)?;
+        Ok(DatabaseCapture::new(admitted.cut(), admitted.basis(), admitted.cap(), NonEmpty::single(Partition::whole(read)), storage))
     }
 }
 
@@ -562,27 +474,6 @@ impl DatabaseCapture {
         })
     }
 
-    /// Sharded capture at `cut`: one [`Partition`] per shard share under `placement`.
-    pub fn from_sharded(
-        cut: Cut,
-        basis: TemporalBasis,
-        cap: Option<Timestamp>,
-        placement: &dyn HeadDecisions,
-        reads: Vec<(ShardId, Read)>,
-        storage: Arc<BufferPool>,
-        pins: Option<&CapturePins>,
-    ) -> Result<Self> {
-        let mut parts = Vec::new();
-        for (shard, read) in reads {
-            let pin = pins.map_or(PartitionPin::Missing(shard), |pins| pins.of(shard));
-            let shares = PartitionShare::shares_at(shard, placement, cut.basis.position())?;
-            parts.extend(shares.into_iter().map(|share| Partition::new(read.clone(), share).pinned(pin.clone())));
-        }
-        let partitions = NonEmpty::try_from_vec(parts).ok_or_else(|| {
-            Anomaly::from_code(crate::errors::NO_PART, "A sharded capture holds no partition")
-        })?;
-        Ok(Self { cut, basis, cap, partitions, storage })
-    }
 
     pub fn cut(&self) -> Cut {
         self.cut
@@ -738,7 +629,7 @@ mod tests {
     #[test]
     fn a_placed_table_scan_refuses_a_partition_with_no_owner_pin_and_a_home_table_scan_does_not() {
         let (head, _storage, table) = placed_head();
-        let missing = partition_of(&head, PartitionPin::Missing(ShardId(1)));
+        let missing = partition_of(&head, PartitionPin::Missing(1));
         let refused = missing.require_pinned(&table).unwrap_err();
         assert_eq!(refused.code.name, crate::errors::PIN_MISSING.name);
         missing.require_pinned(&TableRef::new("public", "plain")).unwrap();
@@ -749,15 +640,15 @@ mod tests {
     fn a_pinned_partition_reads_while_its_pin_is_held_and_refuses_once_it_lapsed() {
         let (head, _storage, table) = placed_head();
         let lease = Arc::new(Lease(std::sync::atomic::AtomicBool::new(true)));
-        let pins = CapturePins::new(head.cut(), BTreeMap::from([(ShardId(1), Arc::clone(&lease) as Arc<dyn HeldOwner>)]));
-        let part = partition_of(&head, pins.of(ShardId(1)));
+        let pins = CapturePins::new(head.cut(), BTreeMap::from([(1, Arc::clone(&lease) as Arc<dyn HeldOwner>)]));
+        let part = partition_of(&head, pins.of(1));
         part.require_pinned(&table).unwrap();
         let capped = part.with_system_time_cap(None).unwrap();
         capped.require_pinned(&table).unwrap();
         lease.0.store(false, std::sync::atomic::Ordering::Release);
         assert!(capped.require_pinned(&table).is_err());
-        let absent = partition_of(&head, pins.of(ShardId(2)));
-        assert!(matches!(absent.pin, PartitionPin::Missing(ShardId(2))), "an owner the read holds no pin of is missing evidence");
+        let absent = partition_of(&head, pins.of(2));
+        assert!(matches!(absent.pin, PartitionPin::Missing(2)), "an owner the read holds no pin of is missing evidence");
         assert!(absent.require_pinned(&table).is_err());
     }
 
@@ -767,10 +658,10 @@ mod tests {
         let (head, _storage, _table) = placed_head();
         let lease: Arc<dyn HeldOwner> = Arc::new(Lease(std::sync::atomic::AtomicBool::new(true)));
         let later = Cut { basis: head.cut().basis, system_time: Timestamp(head.cut().system_time.0 + 7) };
-        let pins = CapturePins::new(later, BTreeMap::from([(ShardId(1), lease)]));
-        let owner = partition_of(&head, pins.of(ShardId(1)));
+        let pins = CapturePins::new(later, BTreeMap::from([(1, lease)]));
+        let owner = partition_of(&head, pins.of(1));
         assert_eq!(owner.cut_time(), later.system_time, "an owner is judged at the pinned cut's time, not its head's");
-        assert_eq!(owner.owner(), Some(ShardId(1)));
+        assert_eq!(owner.owner(), Some(1));
         let whole = partition_of(&head, PartitionPin::Whole);
         assert_eq!(whole.cut_time(), head.cut().system_time);
         assert_eq!(whole.owner(), None);
@@ -780,25 +671,13 @@ mod tests {
     fn an_owner_partition_resolves_its_declarations_at_the_pinned_version() {
         let (head, _storage, table) = placed_head();
         let lease: Arc<dyn HeldOwner> = Arc::new(Lease(std::sync::atomic::AtomicBool::new(true)));
-        let pins = CapturePins::new(head.cut(), BTreeMap::from([(ShardId(1), lease)]));
-        let owner = partition_of(&head, pins.of(ShardId(1)));
+        let pins = CapturePins::new(head.cut(), BTreeMap::from([(1, lease)]));
+        let owner = partition_of(&head, pins.of(1));
         assert_eq!(owner.declarations(&table), crate::index::declarations_at(&head.meta, head.cut().basis.version())
             .into_iter().filter(|declaration| declaration.table == table).collect::<Vec<_>>());
         assert!(owner.declaration(&table, "absent").is_none());
     }
 
-    #[tokio::test]
-    async fn pins_carry_through_an_admitted_read_into_every_owner_partition_of_the_capture() {
-        let (head, storage, _table) = placed_head();
-        let cut = head.cut();
-        let part = AdmittedCut::from_head(head, cut, None).unwrap();
-        let lease: Arc<dyn HeldOwner> = Arc::new(Lease(std::sync::atomic::AtomicBool::new(true)));
-        let shards = AdmittedShards::new(cut, Arc::new(DbHead::genesis(cut.basis.database_id())), NonEmpty::single((ShardId::HOME, part)))
-            .with_pins(CapturePins::new(cut, BTreeMap::from([(ShardId::HOME, lease)])));
-        let capture = AdmittedRead::Shards(shards).open(&[], storage).await.unwrap();
-        assert!(capture.partitions().iter().all(|part| matches!(part.pin, PartitionPin::Owner(ref owner) if owner.cut == cut)),
-            "every partition holds its owner's pin at the read's one cut");
-    }
 
     #[test]
     fn non_empty_refuses_empty_vec_and_preserves_order() {
@@ -831,9 +710,8 @@ mod tests {
     async fn an_admitted_read_binds_unloaded_and_opens_only_its_statement_tables() {
         let (head, storage) = empty_head();
         let cut = head.cut();
-        let admitted = AdmittedRead::Cut(AdmittedCut::from_head(head, cut, None).unwrap());
+        let admitted = AdmittedRead::new(AdmittedCut::from_head(head, cut, None).unwrap());
         assert_eq!(admitted.cut(), cut);
-        assert!(admitted.shards().is_none());
         let unloaded = admitted.unloaded(Arc::clone(&storage)).unwrap();
         assert_eq!(unloaded.cut(), cut);
         assert_eq!(unloaded.partitions().len(), 1);

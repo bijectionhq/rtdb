@@ -38,14 +38,6 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/pages/root.rs"
-      ],
-      "require": {
-        "a non-home root refuses an anchor page containing Home (HP-2)": "if places\\.is_some\\(\\) && anchors\\.table\\.rows\\(\\)\\.keys\\(\\)\\.any\\(\\|unit\\| unit\\.cell\\(\\)\\.is_home\\(\\)\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FORMAT_UNSUPPORTED, [^\\n]+\\)\\s*\\.with_context\\(\"reason\", \"home-anchor-off-home\"\\.into\\(\\)\\)\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/value/src/cell.rs"
       ],
       "require": {
@@ -75,14 +67,6 @@
       "require": {
         "PlaceReply adds optional fixed64 unit_prefix at field 3 (HP-4)": "message PlaceReply \\{[^}]*optional fixed64 unit_prefix = 3;",
         "Capabilities adds optional fixed64 home_unit_prefix at field 6 (HP-4)": "message Capabilities \\{[^}]*optional fixed64 home_unit_prefix = 6;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact/candidate.rs"
-      ],
-      "require": {
-        "registration emits no effects before the first Prepare (HP-5)": "fn register_units\\(&mut self, cell: RowCell, units: &\\[Vec<u8>\\]\\) -> Result<\\(\\)> \\{\\s*if units\\.is_empty\\(\\) \\|\\| !self\\.meta\\.placed_decide\\(\\)\\.registers_units\\(\\) \\{\\s*return Ok\\(\\(\\)\\);"
       }
     },
     {

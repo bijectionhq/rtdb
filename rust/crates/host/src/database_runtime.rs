@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use rtdb_adapter_api::evidence::certificate::{ClientState, CutVerifier};
+use rtdb_adapter_api::evidence::certificate::ClientState;
 use rtdb_cell::registers::Registers;
 use rtdb_fold_persisted::{BaseHead, HeadExtension};
 use rtdb_format::log_record::AlignedRecordFacts;
@@ -20,16 +20,13 @@ pub fn install() -> Installation {
 }
 
 impl Installation {
-    pub fn cut_verifier(&self) -> Option<&'static dyn CutVerifier> {
-        None
-    }
 
     pub fn frame_facts(&self) -> &'static dyn FrameFacts {
         &AlignedFacts
     }
 
     pub fn evidence_client(&self) -> ClientState {
-        ClientState::installed(self.cut_verifier(), Default::default())
+        ClientState::default()
     }
 
     pub(crate) fn head_codec(&self) -> &'static dyn HeadExtension {
@@ -67,6 +64,5 @@ mod tests {
         assert!(ports.head_extension.is_some());
         assert!(ports.frame_facts.is_some());
         assert!(ports.record_facts.is_some());
-        assert!(runtime.cut_verifier().is_none());
     }
 }

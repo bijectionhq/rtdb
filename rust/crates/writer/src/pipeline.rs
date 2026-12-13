@@ -1,3 +1,4 @@
+use rtdb_value::coord::HOME_OWNER;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_log::AppliedWatch;
 use rtdb_log::no_writer;
@@ -468,7 +469,7 @@ impl WriterCore {
         })?.into_untyped();
         let snapshot = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::CensusSnapshot {
             entries: vec![rtdb_fold_persisted::sections::PersistedCensus {
-                shard: rtdb_format::log_record::shard::ShardId::HOME, digest,
+                shard: HOME_OWNER, digest,
             }],
         })?.into_untyped();
         self.writes().append_sections(epoch, rtdb_history::Entry::new(vec![edit, snapshot])?).await?;

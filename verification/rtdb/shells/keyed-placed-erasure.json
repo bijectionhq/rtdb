@@ -5,7 +5,7 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "placed exact erasure routes carry the row cell, owner and marker admission at the erase version": "(?s)if address_admitted \\{\\s*for \\(table, key, mut routes\\) in keyed_exact_erase_addresses\\(keys, effects\\)\\?.*?let cell = kept_event_cell\\(base, table, route\\.iid\\);\\s*let address = ChangeAddress \\{\\s*table: table\\.clone\\(\\),\\s*cell,\\s*owner: before\\.placed_decide\\(\\)\\.owner_shard\\(cell\\)\\.0,\\s*governed: meta\\.visibility\\(table\\)\\.is_some\\(\\),\\s*\\};\\s*row_addresses\\.push\\(\\(address, route\\.writer_receipt\\)\\);.*?row_addresses\\.sort_unstable_by_key\\(\\|\\(_, receipt\\)\\| \\*receipt\\).*?cut\\.basis\\.database_id\\(\\), rtdb_value::coord::Version\\(cut\\.basis\\.position\\(\\)\\), row_addresses"
+        "Exact erasure preserves its signed receipt and keyed routing coordinates": "(?s)if address_admitted \\{\\s*for \\(table, key, mut routes\\) in keyed_exact_erase_addresses\\(keys, effects\\)\\? \\{.*?columns.predecessor_coordinates\\(base, histories, table, key, routes\\[0\\].iid\\)\\?;.*?row_slots.push\\(RowSlot \\{ table: table.clone\\(\\), writer_receipt: route.writer_receipt \\}\\);\\s*keyed_rows.push\\(route\\);"
       }
     },
     {

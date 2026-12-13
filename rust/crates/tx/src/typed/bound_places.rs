@@ -5,10 +5,10 @@
 //! writes the parent, a reclaim writes every other owner's block. A spend within its owner's headroom writes only its own block,
 //! so it stays the owner's single-shard write. At N = 1 every row lies at `Home` and none of this reaches another shard.
 
+use rtdb_value::coord::HOME_OWNER;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_fold_persisted::head::HeadState;
-use rtdb_format::log_record::shard::ShardId;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_typed::{bound::{BOUND_PLACE, block_owner_of_key, bound_blocks_table, bounds_table, read_parent, read_parent_key}, model::{Defined, ID, Row, TableDef}};
 use rtdb_value::{cell::Cell, error::{Anomaly, Result}, id::{EntityId, Place, TableRef}, value::Value as Stored};
@@ -70,7 +70,7 @@ pub fn check_replay_bounds(head: &HeadState, tx: &ResolvedTransact) -> Result<()
 }
 
 /// The shard the block row `effect` writes lies at, `None` for any other effect.
-pub fn block_shard(effect: &Effect) -> Option<ShardId> {
+pub fn block_shard(effect: &Effect) -> Option<u32> {
     let (table, id) = match effect {
         Effect::Put { table, cells, .. } => (table, cells.get("_id")?.owned_entity_id().ok()?),
         Effect::Delete { table, id, .. } | Effect::Erase { table, id } => (table, id.clone()),
@@ -80,7 +80,7 @@ pub fn block_shard(effect: &Effect) -> Option<ShardId> {
         return None;
     }
     let EntityId::Binary(key) = id else { return None };
-    Some(ShardId(u32::try_from(block_owner_of_key(&key)?).ok()?))
+    Some(u32::try_from(block_owner_of_key(&key)?).ok()?)
 }
 
 /// Whether `effect` writes a bound's parent row.
@@ -105,16 +105,15 @@ fn parent_cell(head: &HeadState, effect: &Effect) -> Option<Cell> {
     Some(super::placer::declared_cell(head, table, key))
 }
 
-pub(crate) fn effect_owner(head: &HeadState, effect: &Effect) -> Option<ShardId> {
-    let placement = head.meta.placed_decide();
+pub(crate) fn effect_owner(head: &HeadState, effect: &Effect) -> Option<u32> {
     match block_shard(effect) {
-        Some(owner) => Some(placement.block_holder(owner)),
-        None => parent_cell(head, effect).map(|cell| placement.owner_shard(cell)),
+        Some(_) => Some(rtdb_value::coord::HOME_OWNER),
+        None => parent_cell(head, effect).map(|_| rtdb_value::coord::HOME_OWNER),
     }
 }
 
 /// A definition's single global record carries every ended bound delete; each owner applies only its own deletes.
-pub(crate) fn definition_delete(head: &HeadState, effect: &Effect) -> Option<ShardId> {
+pub(crate) fn definition_delete(head: &HeadState, effect: &Effect) -> Option<u32> {
     match effect {
         Effect::Delete { .. } | Effect::DeletePlaced { .. } => effect_owner(head, effect),
         _ => None,
@@ -123,7 +122,7 @@ pub(crate) fn definition_delete(head: &HeadState, effect: &Effect) -> Option<Sha
 
 /// The shards other than `own` that the bound rows of `effects` lie at by `placement`: the parent's owner for a borrow, a refill
 /// or a reclaim, and each other owner whose block a reclaim folded. Empty for a spend within its owner's own block.
-pub fn bound_shards<'a>(effects: impl IntoIterator<Item = &'a Effect>, head: &HeadState, own: ShardId) -> BTreeSet<ShardId> {
+pub fn bound_shards<'a>(effects: impl IntoIterator<Item = &'a Effect>, head: &HeadState, own: u32) -> BTreeSet<u32> {
     effects.into_iter().filter_map(|effect| effect_owner(head, effect)).filter(|&owner| owner != own).collect()
 }
 
@@ -161,103 +160,4 @@ pub fn absent_owners(parents: &[Row], live: impl Fn(u64) -> bool) -> BTreeMap<u6
         bounds.dedup();
     }
     absent
-}
-
-#[cfg(test)]
-mod tests {
-    use rtdb_fold_persisted::history::{HeadDecisions, test_head::TestRouting};
-    use rtdb_typed::{bound::BoundKey, model::TableName};
-    use rtdb_value::{ordered::StructFields, time::Interval, value::Value};
-
-    use super::*;
-    use crate::transact::{ByPlace, Owns, OwnedBy};
-
-    fn key() -> BoundKey { BoundKey { table: TableName::new("app", "seats").unwrap(), index: "charges".into(), scope: b"[]".to_vec() } }
-
-    fn put(table: &rtdb_typed::model::TableDef, key: Vec<u8>) -> Effect {
-        Effect::Put { table: table.table.table_ref(), valid: Interval::ALL, cells: StructFields::from([("_id".to_owned(), Value::Binary(key))]) }
-    }
-
-    /// Shards 3 and 5 placed, each on its own range.
-    fn placed() -> TestRouting {
-        use rtdb_format::log_record::shard::{PlaceRange};
-        [(3u32, 0x40u8), (5, 0x80)].into_iter().enumerate().fold(TestRouting::default(), |placement, (n, (shard, start))| {
-            let place = PlaceRange::Prefixes { start: [start, 0, 0, 0], end: Some([start + 0x20, 0, 0, 0]) };
-            placement.transfer(&[place], ShardId(shard), 1, 1 + n as u64)
-        })
-    }
-
-    fn head(placement: TestRouting) -> HeadState {
-        use rtdb_fold_persisted::{catalog::PageCache, history::DbHead};
-        let store = rtdb_unit_store::memory::writer();
-        let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
-        HeadState::empty(rtdb_value::coord::SpaceId([3; 32]), placement.install(&DbHead::genesis([1; 16])),
-            &store, PageCache::new(budget), rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())
-    }
-
-    #[test]
-    fn a_block_lies_at_the_shard_its_key_names_and_a_borrow_follows_the_parents_cell() {
-        use rtdb_format::log_record::shard::{PlaceRange};
-        let before = head(placed());
-        let own_block = put(&bound_blocks_table(), key().block_key(3));
-        let parent = put(&bounds_table(), key().parent_key());
-        let Some(Cell::At(cell)) = parent_cell(&before, &parent) else { panic!("a bound parent has a key cell") };
-        let placement = TestRouting::of(&before.meta).transfer(&[PlaceRange::Cells { start: cell.to_be_bytes(), end: cell.checked_add(1).map(u64::to_be_bytes) }], ShardId(6), 1, 3);
-        let after = head(placement);
-        assert_eq!(block_shard(&own_block), Some(ShardId(3)));
-        assert!(bound_shards(std::slice::from_ref(&own_block), &after, ShardId(3)).is_empty());
-        let borrow = [own_block.clone(), parent];
-        assert_eq!(bound_shards(&borrow, &after, ShardId(3)), BTreeSet::from([ShardId(6)]));
-        let reclaim = [own_block, put(&bound_blocks_table(), key().block_key(5))];
-        assert_eq!(bound_shards(&reclaim, &after, ShardId(3)), BTreeSet::from([ShardId(5)]));
-    }
-
-    #[test]
-    fn each_shard_keeps_its_own_block_of_a_shared_decision() {
-        let placement = placed();
-        let block = put(&bound_blocks_table(), key().block_key(5));
-        let shard = |id| block_shard(&block).is_some_and(|owner| OwnedBy { placement: &placement, shard: ShardId(id) }.shard_local(owner));
-        assert!(shard(5) && !shard(3) && !shard(0), "only the shard the block's key names keeps it");
-        assert!(ByPlace::new(|_| true).shard_local(ShardId(5)), "one owner of every place holds every block");
-    }
-
-    #[test]
-    fn a_block_of_an_owner_the_placement_does_not_name_lies_at_home() {
-        let unplaced = TestRouting::default();
-        assert_eq!(unplaced.block_holder(ShardId(7)), ShardId::HOME, "a fork's child inherits blocks of owners that do not exist there");
-        let inherited = put(&bound_blocks_table(), key().block_key(7));
-        assert!(bound_shards(&[inherited, put(&bounds_table(), key().parent_key())], &head(unplaced), ShardId::HOME).is_empty(),
-            "home folds an absent owner's block by its own write");
-        assert_eq!(placed().block_holder(ShardId(5)), ShardId(5));
-    }
-
-    #[test]
-    fn an_opening_refuses_an_unplaced_escrow_parent_and_accepts_the_placed_iid() {
-        let head = head(TestRouting::default());
-        let table = bounds_table().table.table_ref();
-        let key = key().parent_key();
-        let keys = head.snapshot().lineage_keys();
-        let placed = super::super::placer::row_iid(keys, head.snapshot().placement(&table), &table, &key).unwrap();
-        let legacy = keys.table(&table).of(&EntityId::Binary(key.clone()));
-        let event = StoredEvent { position: None, origin: None, entity_key: None, iid: legacy, system_from: rtdb_value::timestamp::Timestamp(1),
-            commit_position: 0, valid_time: Interval::ALL, recency: None,
-            operation: StoredOperation::Put(StructFields::from([(ID.to_owned(), Value::Binary(key))])),
-        };
-        assert_eq!(check_parent_event(&head, &table, &event).unwrap_err().code, crate::errors::FORMAT_UNSUPPORTED);
-        check_parent_event(&head, &table, &StoredEvent { iid: placed, ..event }).unwrap();
-    }
-
-    /// Fixtures are guesses (unrun): `parent_row` builds the `sys.bounds` row a parent holds.
-    #[test]
-    fn the_owners_an_opening_does_not_have_are_listed_with_the_bounds_that_list_them() {
-        use rtdb_budget::escrow::bound::BoundRow;
-        let mut parent = BoundRow::new(8);
-        parent.blocks.extend([(0, 2), (3, 2), (7, 1)]);
-        parent.asked.insert(9);
-        let rows = [rtdb_typed::bound::parent_row(&key(), &parent)];
-        let absent = absent_owners(&rows, |owner| owner == 0);
-        assert_eq!(absent.keys().copied().collect::<Vec<_>>(), [3, 7, 9], "home is live; a block and an ask of another owner are absent");
-        assert!(absent.values().all(|bounds| bounds == &vec![key().id()]));
-        assert!(absent_owners(&rows, |_| true).is_empty(), "an opening that has every owner folds nothing");
-    }
 }

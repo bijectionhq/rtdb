@@ -375,9 +375,6 @@ pub async fn write_root(
 ) -> Result<(ObjectRef, BoundedCatalog)> {
     let sealed = catalog.with_sealed_sketches(store.as_ref()).await?;
     let delta = sealed.write_delta(since, through)?;
-    if sealed.requires_catalog_extension() {
-        delta.life_edges(sealed.head_codec())?;
-    }
     for (key, bytes) in delta.objects()? {
         store.put_unit(&UnitName::new(key)?, &FIXED, bytes).await?;
     }
@@ -428,27 +425,23 @@ mod tests {
         let installed = head.catalog().with_head_image_with(&head.meta, &crate::BaseHead, &base_inventory())?;
         assert_eq!(base.top_digest(rtdb_value::coord::Lsn(0))?, installed.top_digest(rtdb_value::coord::Lsn(0))?);
 
-        let placed = crate::history::test_head::admit_for_routing(&head.meta)?;
+        let placed = crate::history::test_admission::admit_retired_family(&head.meta)?;
         let kind = Kind::Unsupported(UnsupportedKind::BehindSchema);
         assert!(catalogs.checkpoint(head.catalog(), &placed).err().unwrap().is(&kind));
-        let codec: &dyn HeadExtension = &crate::history::test_head::TestRoutingCodec;
-        let image = head.catalog().with_head_image_with(&placed, codec, &codec.inventory()?)?;
-        assert!(catalogs.open_image(&image).err().unwrap().is(&kind));
+        let codec: &dyn HeadExtension = &crate::BaseHead;
+        let refusal = head.catalog().with_head_image_with(&placed, codec, &codec.inventory()?).err().unwrap();
+        assert_eq!(refusal.code, crate::errors::FORMAT_UNSUPPORTED);
         Ok(())
     }
 
     #[test]
-    fn catalog_open_uses_the_installed_extension_only_after_placed_admission() -> Result<()> {
-        use rtdb_history::{Entry, admission::SchemaInventory};
+    fn catalog_checkpoint_refuses_placed_admission_even_with_an_interpreter() -> Result<()> {
+        use rtdb_history::admission::SchemaInventory;
 
         struct SelectedHead;
         impl HeadExtension for SelectedHead {
             fn register_schemas(&self, inventory: &mut SchemaInventory) -> Result<()> {
-                crate::HeadExtension::register_schemas(&crate::history::test_head::TestRoutingCodec, inventory)
-            }
-
-            fn open(&self, _: &Entry, _: &SchemaInventory, _: Version) -> Result<DbHead> {
-                Err(Anomaly::from_code(crate::errors::FORMAT_UNSUPPORTED, "Selected extension"))
+                crate::history::test_admission::register_retired_family(inventory)
             }
         }
 
@@ -458,10 +451,9 @@ mod tests {
         let aligned = catalogs.checkpoint(head.catalog(), &head.meta)?;
         assert!(!catalogs.open_image(&aligned)?.unwrap().placed());
 
-        let admitted = crate::history::test_head::admit_for_routing(&head.meta)?;
-        assert!(admitted.placed_arm().is_empty());
-        let image = catalogs.checkpoint(head.catalog(), &admitted)?;
-        assert_eq!(catalogs.open_image(&image).unwrap_err().code, crate::errors::FORMAT_UNSUPPORTED);
+        let admitted = crate::history::test_admission::admit_retired_family(&head.meta)?;
+        let refusal = catalogs.checkpoint(head.catalog(), &admitted).err().unwrap();
+        assert_eq!(refusal.code, crate::errors::FORMAT_UNSUPPORTED);
         Ok(())
     }
 

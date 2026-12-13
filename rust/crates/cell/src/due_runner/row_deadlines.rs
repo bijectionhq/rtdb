@@ -1,3 +1,4 @@
+use rtdb_value::coord::HOME_OWNER;
 use logkeeper_contract::{Head, Refusal, WriteError};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex, RowDeadlineTimer};
@@ -488,7 +489,7 @@ mod tests {
         let (home, shard_two, shard_three) = (Db(Uuid::from_u128(7)), Db(Uuid::from_u128(12)), Db(Uuid::from_u128(13)));
         let row = RowAddress { table: TableRef::new("public", "seats"), row_key: b"seat".to_vec() };
         let ready = RowDeadlineTimer {
-            target: rtdb_fold_persisted::row_deadlines::DueTarget::Shard(rtdb_format::log_record::shard::ShardId(2)),
+            target: rtdb_fold_persisted::row_deadlines::DueTarget::Shard(2),
             table: row.table.clone(), row_key: row.row_key.clone(), role: "ready".into(), at_micros: 0, event_id: Uuid::from_u128(8),
         };
         for holder in [shard_two, shard_three] {
@@ -553,7 +554,7 @@ mod tests {
         logs.database(shard_three.0).create(Bytes::from_static(b"root")).await.unwrap();
         let row = RowAddress { table: TableRef::new("public", "seats"), row_key: b"seat".to_vec() };
         let ready = RowDeadlineTimer {
-            target: rtdb_fold_persisted::row_deadlines::DueTarget::Shard(rtdb_format::log_record::shard::ShardId(2)),
+            target: rtdb_fold_persisted::row_deadlines::DueTarget::Shard(2),
             table: row.table.clone(), row_key: row.row_key.clone(), role: "ready".into(), at_micros: 0, event_id: Uuid::from_u128(8),
         };
         let due = crate::due::RowDeadlineDue::from(&ready);

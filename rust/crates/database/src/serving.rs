@@ -1030,7 +1030,6 @@ impl HostedDatabase {
                     control_progress || through.is_some_and(|through| local >= through)
                         || head.raised_floor().is_some_and(|floor| observed < floor.position)
                         || fold.meta.restores().last().is_some_and(|restore| restore.at > observed)
-                        || fold.meta.routing_generation().unwrap_or_default() > observed
                 ) {
                     return Ok(FeedAdvance::Applied);
                 }

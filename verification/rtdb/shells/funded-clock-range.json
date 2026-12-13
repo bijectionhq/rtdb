@@ -2,14 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/database/src/read_capture.rs"
-      ],
-      "require": {
-        "the captured write routes its first place through the shard runtime": "self\\.placement\\.placed_decide\\(\\)\\.anchor_write\\(places\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/transact/decide.rs"
       ],
       "require": {
@@ -60,8 +52,8 @@
         "rust/crates/session/src/connection/placed_write.rs"
       ],
       "require": {
-        "the attachment seals its recorded reads at the original linearizable cut": "let\\s+read\\s+=\\s+driver\\.query\\(\\)\\.write_read\\(cancellation\\)\\.await\\?;\\s*let\\s+across\\s*=\\s*read\\.shard_parts\\(\\)\\.is_some\\(\\)\\s*\\.then\\(\\|\\|\\s*Across\\s*\\{\\s*view:\\s*read\\.clone\\(\\),\\s*places:\\s*Some\\(BTreeSet::new\\(\\)\\)\\s*\\}\\);\\s*let\\s+batch\\s*=\\s*batch_at\\(database,\\s*read,\\s*now,\\s*options,\\s*visibility\\.clone\\(\\)\\)\\?;[\\s\\S]*?fn\\s+batch_at\\(database:\\s*&Database,\\s*read:\\s*DatabaseRead,\\s*now:\\s*Timestamp,\\s*options:\\s*SubmitOptions,\\s*visibility:\\s*DecisionVisibility\\)\\s*->\\s*Result<Box<dyn\\s+ResolutionBatch>>\\s*\\{\\s*if\\s+let\\s+Some\\(shards\\)\\s*=\\s*read\\.shard_base\\(\\)\\s*\\{\\s*return\\s+database\\.open_across\\(shards,\\s*now,\\s*options,\\s*visibility\\);\\s*\\}\\s*database\\.open_batch\\(read,\\s*now,\\s*options,\\s*visibility\\)\\s*\\}[\\s\\S]*?let\\s+\\(catalog_effects,\\s+row_effects,\\s+evidence\\)\\s+=\\s+database\\.finish_batch\\(batch\\)\\.await\\?\\.into_parts\\(\\);[\\s\\S]*?let\\s+claim\\s+=\\s+cancellation\\.run_until_cancelled\\(authority\\.seal_claim\\(\\&evidence\\)\\)\\.await[\\s\\S]*?Ok\\(ClaimedWrite\\s+\\{\\s+ops,\\s+claim,\\s+visibility\\s+\\}\\)",
-        "the anchor chooses only the request's place and the claim is sealed from the evidence alone": "fn\\s+anchor\\(&self\\)\\s*->\\s*Place\\s*\\{\\s*self\\.view\\.shard_parts\\(\\)\\s*\\.and_then\\(\\|parts\\|\\s*parts\\.write_anchor\\(self\\.places\\.as_ref\\(\\)\\)\\)\\s*\\.unwrap_or\\(Place::Home\\)\\s*\\}[\\s\\S]*?let\\s+anchor\\s*=\\s*across\\.as_ref\\(\\)\\.map_or\\(Place::Home,\\s*Across::anchor\\);\\s*let\\s+\\(catalog_effects,\\s+row_effects,\\s+evidence\\)\\s*=\\s*database\\.finish_batch\\(batch\\)\\.await\\?\\.into_parts\\(\\);\\s*let\\s+ops\\s*=\\s*ResolvedEffects::from\\(\\(catalog_effects,\\s+row_effects\\)\\)\\.anchored_at\\(anchor\\);\\s*let\\s+authority\\s*=\\s*database\\.serving\\(\\)\\.placed\\(\\)\\.read_tokens\\(\\);\\s*let\\s+claim\\s*=\\s*cancellation\\.run_until_cancelled\\(authority\\.seal_claim\\(&evidence\\)\\)"
+        "the attachment seals its recorded reads at the original linearizable cut": "(?s)let read = driver\\.query\\(\\).write_read\\(cancellation\\)\\.await\\?;\\s*let batch = database\\.open_batch\\(read, now, options, visibility\\.clone\\(\\)\\)\\?;.*?let \\(catalog_effects, row_effects, evidence\\) = database\\.finish_batch\\(batch\\)\\.await\\?\\.into_parts\\(\\);.*?authority\\.seal_claim\\(&evidence\\)",
+        "the claim is sealed from the recorded evidence": "let \\(catalog_effects, row_effects, evidence\\) = database\\.finish_batch\\(batch\\)\\.await\\?\\.into_parts\\(\\);\\s*let ops = ResolvedEffects::from\\(\\(catalog_effects, row_effects\\)\\);\\s*let authority = database\\.serving\\(\\).placed\\(\\).read_tokens\\(\\);\\s*let claim = cancellation\\.run_until_cancelled\\(authority\\.seal_claim\\(&evidence\\)\\)"
       }
     },
     {
@@ -69,7 +61,7 @@
         "rust/crates/session/src/node_runtime/database.rs"
       ],
       "require": {
-        "the placed resolver uses the supplied read and the attachment resources": "fn open_batch\\([^\\n]*\\) -> Result<Box<dyn ResolutionBatch>> \\{\\s*Arc::clone\\(&self\\.resolve\\)\\.open\\(read\\.into_engine_read\\(\\),\\s+now,\\s+options,\\s+visibility\\)\\s*\\}[\\s\\S]*?fn open_across\\([^\\n]*\\) -> Result<Box<dyn ResolutionBatch>> \\{\\s*Arc::clone\\(&self\\.resolve\\)\\.open_across\\(shards,\\s+now,\\s+options,\\s+visibility\\)\\s*\\}[\\s\\S]*?async fn finish_batch\\([^\\n]*\\) -> Result<ResolvedWrite> \\{\\s*batch\\.finish\\(\\)\\.await\\s*\\}"
+        "the resolver uses the supplied read and the attachment resources": "(?s)fn open_batch\\([^\\n]*\\) -> Result<Box<dyn ResolutionBatch>> \\{\\s*Arc::clone\\(&self\\.resolve\\)\\.open\\(read\\.into_engine_read\\(\\), now, options, visibility\\)\\s*\\}.*?async fn finish_batch\\([^\\n]*\\) -> Result<ResolvedWrite> \\{\\s*batch\\.finish\\(\\)\\.await\\s*\\}"
       }
     },
     {
@@ -79,8 +71,7 @@
       "require": {
         "materialization uses the resolver's attachment files and budget": "let\\s+storage\\s+=\\s+&self\\.resolve\\.context\\.storage;\\s+let\\s+memory\\s+=\\s+&self\\.resolve\\.context\\.memory;[\\s\\S]*?let\\s+mut\\s+admission\\s+=\\s+Admission::read\\(memory\\)\\?;\\s+let\\s+found\\s+=\\s+rtdb_fold_persisted::persisted::entities_ever\\(base\\.head\\(\\),\\s+storage,",
         "materialization binds the read footprint to the original batch cut": "let\\s+base\\s+=\\s+self\\.base\\(\\)\\.clone\\(\\);\\s+let\\s+reads\\s+=\\s+Arc::clone\\(self\\.claim_reads\\(\\)\\);[\\s\\S]*?let\\s+evidence\\s+=\\s+ClaimEvidence\\s+\\{\\s+basis:\\s+base\\.cut\\(\\)\\.basis,\\s+footprint:\\s+reads\\.footprint\\(\\),\\s+binding:\\s+ClaimBinding::Unbound,\\s+\\};\\s*Ok\\(ResolvedWrite::new\\(catalog_effects,\\s+row_effects,\\s+evidence\\)\\)",
-        "an across batch's base is home's part re-cut at the read's version": "fn\\s+open_across\\(self:\\s*Arc<Self>,\\s*shards:\\s*ShardBase,\\s*now:\\s*Timestamp,\\s*options:\\s*SubmitOptions,\\s*visibility:\\s*DecisionVisibility\\)\\s*->\\s*Result<Box<dyn\\s+ResolutionBatch>>\\s*\\{\\s*let\\s+home\\s*=\\s*shards\\.home\\(\\)\\.ok_or_else\\([\\s\\S]*?\\)\\?;\\s*let\\s+base\\s*=\\s*part_at\\(home,\\s*shards\\.cut\\)\\?;\\s*Ok\\(Box::new\\(WriterBatch::open\\(base,\\s*Some\\(shards\\),\\s*now,\\s*options,\\s*visibility,\\s*self\\)\\?\\)\\)\\s*\\}",
-        "materialization looks an entity up in the base and every other part holding its table, keeping the first found": "fn\\s+peers<'r>\\(shards:\\s*Option<&'r\\s+ShardBase>,\\s*table:\\s*&TableRef\\)\\s*->\\s*Vec<&'r\\s+HeadState>\\s*\\{\\s*shards\\.map_or_else\\(Vec::new,\\s*\\|shards\\|\\s*shards\\.parts\\.iter\\(\\)\\s*\\.filter\\(\\|\\(shard,\\s*part\\)\\|\\s*\\*shard\\s*!=\\s*ShardId::HOME\\s*&&\\s*part\\.contains_table\\(table\\)\\)\\.map\\(\\|\\(_,\\s*part\\)\\|\\s*part\\.head\\(\\)\\)\\.collect\\(\\)\\)\\s*\\}[\\s\\S]*?let\\s+found\\s*=\\s*rtdb_fold_persisted::persisted::entities_ever\\(base\\.head\\(\\),\\s*storage,\\s*&table,\\s*&iids,\\s*&mut\\s+admission\\)\\.await\\?;\\s*let\\s+\\(mut\\s+found,\\s*others\\)\\s*=\\s*\\(found,\\s*peers\\(shards\\.as_ref\\(\\),\\s*&table\\)\\);\\s*for\\s+head\\s+in\\s+&others\\s*\\{\\s*for\\s+\\(iid,\\s*id\\)\\s+in\\s+rtdb_fold_persisted::persisted::entities_ever\\(\\*head,\\s*storage,\\s*&table,\\s*&iids,\\s*&mut\\s+admission\\)\\.await\\?\\s*\\{\\s*found\\.entry\\(iid\\)\\.or_insert\\(id\\);\\s*\\}\\s*\\}[\\s\\S]*?for\\s+head\\s+in\\s+std::iter::once\\(base\\.head\\(\\)\\)\\.chain\\(others\\.iter\\(\\)\\.copied\\(\\)\\)\\s*\\{[\\s\\S]*?located\\.entry\\(iid\\)\\.or_insert\\(locality\\);"
+        "materialization looks an entity and its locality up in the same base capture": "(?s)let found = rtdb_fold_persisted::persisted::entities_ever\\(base\\.head\\(\\), storage, &table, &iids, &mut admission\\)\\.await\\?;.*?let entities = rtdb_fold_persisted::persisted::located_entities_ever\\(\\s*base\\.head\\(\\), storage, &table, Some\\(column\\.as_str\\(\\)\\), &iids, &mut admission,\\s*\\)\\.await\\?;"
       }
     },
     {
@@ -159,14 +150,6 @@
       "require": {
         "a decision's view cut is its head's cut": "let\\s+view\\s+=\\s+View\\s+\\{\\s+head,\\s+cut:\\s+head_cut\\(head\\),",
         "head_cut is the head's cut": "pub\\(crate\\)\\s+fn\\s+head_cut\\(head:\\s+&HeadState\\)\\s+->\\s+Cut\\s+\\{\\s+head\\.cut\\(\\)\\s+\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/fold-persisted/src/history/placed_decide.rs"
-      ],
-      "require": {
-        "a write is anchored at its first place, at home when home owns it": "fn\\s+anchor_write\\(&self,\\s*places:\\s*Option<&BTreeSet<Place>>\\)\\s*->\\s*Option<Place>\\s*\\{\\s*let\\s+place\\s*=\\s*match\\s+places\\s*\\{\\s*Some\\(places\\)\\s*=>\\s*\\*places\\.first\\(\\)\\?,\\s*None\\s*=>\\s*Place::Home,\\s*\\};\\s*(?://[^\\n]*\\n\\s*)*let\\s+shard\\s*=\\s*self\\.owner_shard\\(place\\.anchor_cell\\(\\)\\);\\s*let\\s+anchor\\s*=\\s*if\\s+shard\\s*==\\s*ShardId::HOME\\s*\\{\\s*Place::Home\\s*\\}\\s*else\\s*\\{\\s*place\\s*\\};\\s*Some\\(anchor\\)\\s*\\}"
       }
     },
     {

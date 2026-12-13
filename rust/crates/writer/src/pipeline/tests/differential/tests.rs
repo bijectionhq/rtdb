@@ -10,6 +10,7 @@
 //! then copy them in). From then on they change only in an explicit commit that names the format change it absorbs, for
 //! example "re-capture: pass B sections".
 
+use rtdb_value::coord::HOME_OWNER;
 use crate::pipeline::tests::differential::{self, WORKLOADS};
 
 #[tokio::test]
@@ -117,13 +118,12 @@ fn a_pre_shard_frame_unit_name_maps_to_stream_0_ordinal_0_at_its_log_position() 
 fn home_s_catalog_id_is_the_database_s_own_so_n1_unit_names_keep_their_bytes() {
     use rtdb_value::coord::SpaceId;
     use rtdb_fold_persisted::catalog::{catalog_id, database_id, shard_catalog_id};
-    use rtdb_format::log_record::shard::ShardId;
 
     let id = SpaceId([3; 32]);
-    assert_eq!(shard_catalog_id(id, ShardId::HOME), id);
-    assert_ne!(shard_catalog_id(id, ShardId(1)), id);
-    assert_ne!(shard_catalog_id(id, ShardId(1)), shard_catalog_id(id, ShardId(2)));
-    assert_eq!(catalog_id(differential::DATABASE, ShardId::HOME), database_id(differential::DATABASE));
+    assert_eq!(shard_catalog_id(id, HOME_OWNER), id);
+    assert_ne!(shard_catalog_id(id, 1), id);
+    assert_ne!(shard_catalog_id(id, 1), shard_catalog_id(id, 2));
+    assert_eq!(catalog_id(differential::DATABASE, HOME_OWNER), database_id(differential::DATABASE));
 }
 
 /// At N = 1 a current frame off home's stream or away from its log position is a difference, whatever the baseline.

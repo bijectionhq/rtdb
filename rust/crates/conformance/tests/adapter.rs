@@ -118,7 +118,6 @@ async fn adapter_server() -> Result<()> {
                 target.clone(),
                 metadata.clone(),
                 &[case.feature()],
-                None,
             )?;
             runner.require_revision(revision).await?;
             case.run(&mut runner, &fixture.pool).await
@@ -182,7 +181,6 @@ async fn adapter_server() -> Result<()> {
                 target.clone(),
                 metadata.clone(),
                 vector.features,
-                None,
             )?;
             runner.require_revision(revision).await?;
             runner.serving_epoch(&fixture.pool).await?;

@@ -2,38 +2,11 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold-persisted/src/head.rs"
-      ],
-      "require": {
-        "the captured owner's scope projection answers anchors, writing-cell markers and exact carrier bindings (SHARD-v2 §5.1 K2, K3)": "fn unit_anchor\\(&self, unit: &UnitAnchorKey\\) -> Option<&UnitAnchor> \\{\\s*self\\.meta\\.placed_decide\\(\\)\\.anchor\\(unit\\)\\s*\\}[\\s\\S]*?fn unit_marked\\(&self, unit: &\\[u8; 32\\], cell: Cell\\) -> bool \\{\\s*self\\.meta\\.placed_decide\\(\\)\\.unit_marked\\(unit, crate::history::registered_place\\(cell\\)\\)\\s*\\}[\\s\\S]*?fn binding_premise\\(&self, point: &BindingPoint, carrier: Cell\\) -> Option<BoundUnit> \\{\\s*self\\.meta\\.placed_decide\\(\\)\\.binding_at\\(point, carrier\\.place\\(\\)\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact/candidate.rs"
-      ],
-      "require": {
-        "every put registers each unit it lands at the owner of its cell (SHARD-v2 §5.1 K3)": "let\\s*cell\\s*=\\s*self\\.registered_cell\\(table,\\s*&row\\.id,\\s*&cells\\)\\?;\\s*self\\.register_units\\(cell,\\s*&units\\)\\?;",
-        "a unit the writing owner holds no marker of at the place attaches: its anchor registers the place and the owner takes the marker, in one record (SHARD-v2 §5.1 K3)": "if\\s*!self\\.marked\\.insert\\(\\(digest,\\s*cell\\)\\)\\s*\\|\\|\\s*self\\.view\\.reads\\.marked\\(\\&digest,\\s*cell\\)\\?\\s*\\{\\s*continue;\\s*\\}\\s*let\\s*anchor\\s*=\\s*self\\.attachable\\(\\&key,\\s*unit\\)\\?;\\s*if\\s*!anchor\\.is_some_and\\(\\|anchor\\|\\s*anchor\\.places\\.contains\\(\\&place\\)\\)\\s*\\&\\&\\s*self\\.registered\\.insert\\(\\(digest,\\s*place\\)\\)\\s*\\{\\s*self\\.effects\\.push\\(Effect::Anchor\\s*\\{\\s*unit:\\s*key,\\s*change:\\s*rtdb_fold_persisted::history::AnchorChange::Register\\s*\\{\\s*place\\s*\\},\\s*\\}\\);\\s*\\}\\s*self\\.effects\\.push\\(Effect::Marker\\s*\\{\\s*unit:\\s*digest,\\s*cell\\s*\\}\\);",
-        "an attach reads its anchor path and is refused Erased under a closure and retryably under a freeze, the run's own freeze admitting only its own pre-copy (SHARD-v2 §5.1 K2; REDESIGNED §2.10-H.19 U10: a hold's pre-copy is the run's own write)": "let own = self\\.view\\.reads\\.anchor\\(key\\)\\?;\\s*let mut path = vec!\\[own\\.clone\\(\\)\\];\\s*let mut next = own\\.as_ref\\(\\)\\.and_then\\(\\|anchor\\| anchor\\.parent\\);\\s*while let Some\\(ancestor\\) = next \\{\\s*if path\\.len\\(\\) >= MAX_ANCHOR_PATH \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::ANCHOR_INVALID, \"[^\"]+\"\\)\\);\\s*\\}\\s*let anchor = self\\.view\\.reads\\.anchor\\(&ancestor\\)\\?;\\s*next = anchor\\.as_ref\\(\\)\\.and_then\\(\\|anchor\\| anchor\\.parent\\);\\s*path\\.push\\(anchor\\);\\s*\\}\\s*(?://[^\\n]*\\n\\s*)?let frozen_by_this_run = \\|anchor: &rtdb_fold_persisted::history::UnitAnchor\\| \\{\\s*self\\.own_freeze\\.is_some_and\\(\\|\\(plan, attempt\\)\\| anchor\\.frozen_under\\(&plan, attempt\\)\\)\\s*\\};\\s*match path_refusal\\(path\\.iter\\(\\)\\.map\\(Option::as_ref\\)\\.filter\\(\\|anchor\\| !anchor\\.is_some_and\\(frozen_by_this_run\\)\\)\\)\\s*\\{\\s*Some\\(AnchorRefusal::Erasing\\)\\s*if self\\.judged_bindings\\.contains\\(&key\\.digest\\(\\)\\.0\\)\\s*=>\\s*Err\\(crate::errors::binding_replan\\(\\)\\),\\s*Some\\(AnchorRefusal::Closed\\)\\s*=>\\s*Err\\(Anomaly::erased\\(unit\\.to_vec\\(\\)\\)\\),\\s*Some\\(AnchorRefusal::Erasing\\)\\s*=>\\s*Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::UNIT_ERASING,\\s*\"[^\"]+\"\\)\\),\\s*None => Ok\\(own\\),\\s*\\}",
-        "a scoped erase decides only over its units' freeze standing at v − 1 and closes each anchor (SHARD-v2 §5.1 K5 X2, K6)": "attempt\\.filter\\(\\|attempt\\|\\s+anchor\\.frozen_under\\(\\&plan,\\s+\\*attempt\\)\\)\\.ok_or_else\\(\\|\\|\\s+Anomaly::from_code\\(rtdb_fold_persisted::errors::UNIT_ERASING,\\s+\"An\\s+erase's\\s+freeze"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/fold-persisted/src/history/unit_scope.rs"
       ],
       "require": {
         "an anchor under a freeze or a closure registers no new place, and holds at most one plan (SHARD-v2 §5.1 K2, K4)": "if\\s*self\\.refuses_attach\\(\\)\\.is_some\\(\\)\\s*\\{\\s*return\\s*refuse\\(\"An\\s*anchor\\s*under\\s*a\\s*freeze\\s*or\\s*a\\s*closure\\s*registers\\s*no\\s*place\"\\);\\s*\\}\\s*next\\.places\\.insert\\(\\*place\\);",
         "an anchor holds at most one frozen plan (SHARD-v2 §5.1 K4)": "if\\s+erasing\\.plan\\s+!=\\s+\\*plan\\s+\\|\\|\\s+!attempt\\.zip\\(erasing\\.attempt\\)\\.is_some_and\\(\\|\\(new,\\s+old\\)\\|\\s+new\\.supersedes\\(old\\)\\)\\s+\\{\\s+return\\s+refuse\\(\"A\\s+freeze\\s+rewrite\\s+requires\\s+a\\s+later\\s+attempt\\s+by\\s+the\\s+same\\s+coordinator\\s+for\\s+the\\s+same\\s+plan\"\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact.rs"
-      ],
-      "require": {
-        "an anchor change is kept at the owner of the anchor cell and a marker at the owner of the writing cell (SHARD-v2 §5.1 K2, K3)": "Effect::Anchor\\s*\\{\\s*unit,\\s*\\.\\.\\s*\\}\\s*=>\\s*owns\\.cell\\(unit\\.cell\\(\\)\\),\\s*Effect::Marker\\s*\\{\\s*cell,\\s*\\.\\.\\s*\\}\\s*=>\\s*owns\\.cell\\(\\*cell\\),"
       }
     },
     {
@@ -46,42 +19,10 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/db_writer.rs"
-      ],
-      "require": {
-        "a participant folds a scoped erase's closure at the Xact's version, with its writes (SHARD-v2 §5.1 K6, X11)": "Effect::Closure\\s*\\{\\s*units\\s*\\}\\s*=>\\s*\\{\\s*let base = meta\\.close_units_base\\(units\\);\\s*meta = meta\\.head_codec\\(\\)\\.close_units\\(base, units, cut\\.basis\\.version\\(\\)\\);\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact/state.rs"
-      ],
-      "require": {
-        "a scoped erase's share owes no entry of its own: home writes the one entry (SHARD-v2 §5.1 K7, X18)": "owed\\.filter\\(\\|_\\|\\s*!scoped\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "the units a decision lands are its puts' units and the units it registers (SHARD-v2 §5.1 K9)": "Effect::Put\\s*\\{\\s*cells,\\s*\\.\\.\\s*\\}\\s*=>\\s*crate::erased_units::row_units\\(cells\\.get\\(rtdb_typed::model::UNITS\\)\\)\\.into_iter\\(\\)\\s*\\.map\\(\\|unit\\|\\s*UnitDigest::of\\(\\&unit\\)\\.0\\)\\.collect::<Vec<_>>\\(\\),\\s*Effect::Marker\\s*\\{\\s*unit,\\s*\\.\\.\\s*\\}\\s*=>\\s*vec!\\[\\*unit\\],\\s*Effect::Anchor\\s*\\{\\s*unit,\\s*change:\\s*AnchorChange::Register\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\}\\s*=>\\s*vec!\\[unit\\.digest\\(\\)\\.0\\],"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact/decide/anchors.rs"
-      ],
-      "require": {
-        "a clear clears only the named plan's freeze, standing since before its bound, of an open unit (SHARD-v2 §5.1 K4)": "\\.filter\\(\\|erasing\\|\\s+erasing\\.plan\\s+==\\s+\\*plan\\s+\\&\\&\\s+erasing\\.attempt\\s+==\\s+\\*attempt\\s+\\&\\&\\s+erasing\\.since_micros\\s+<\\s+before\\.0\\s+\\&\\&\\s+anchor\\.closed\\.is_none\\(\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact/decide/anchors.rs"
-      ],
-      "require": {
-        "a compaction compacts only a closed unit's anchor not compacted yet (SHARD-v2 §5.1 §2)": "AnchorCommit::Compact \\{ erase, \\.\\. \\} => \\(anchor\\.closed == Some\\(\\*erase\\) && !anchor\\.compacted\\)\\.then_some\\(AnchorChange::Compact\\),"
+        "The units a decision lands are listed by its puts": "Effect::Put \\{ cells, \\.\\. \\} => crate::erased_units::row_units\\(cells.get\\(rtdb_typed::model::UNITS\\)\\).into_iter\\(\\)\\s*\\.map\\(\\|unit\\| UnitDigest::of\\(&unit\\)\\.0\\).collect::<Vec<_>>\\(\\),\\s*_ => Vec::new\\(\\),"
       }
     },
     {
@@ -90,30 +31,6 @@
       ],
       "require": {
         "a tombstone is the digest, the closure and the plan history alone: no place, parent, child or freeze (SHARD-v2 §5.1 §2)": "Self\\s*\\{\\s*closed:\\s*Some\\(closed\\),\\s*plans:\\s*self\\.plans\\.clone\\(\\),\\s*compacted:\\s*true,\\s*\\.\\.Self::default\\(\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact/decide/anchors.rs"
-      ],
-      "require": {
-        "a registration skips a unit whose anchor path is closed and refuses, retryably, one an erase froze (SHARD-v2 §5.1 K2, §6)": "Some\\(AnchorRefusal::Closed\\)\\s*=>\\s*continue,\\s*Some\\(AnchorRefusal::Erasing\\)\\s*=>\\s*return\\s*Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::UNIT_ERASING,"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact/decide/anchors.rs"
-      ],
-      "require": {
-        "a registration writes the marker with it, in one record (SHARD-v2 §5.1 K3, §6)": "effects\\.push\\(Effect::Marker\\s*\\{\\s*unit:\\s*digest,\\s*cell:\\s*attach\\.cell\\s*\\}\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact/decide/anchors.rs"
-      ],
-      "require": {
-        "an anchor change's record carries anchor changes and, for a registration, markers only (SHARD-v2 §5.1 K3, K4)": "matches!\\(effect,\\s*Effect::Anchor\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*Effect::Marker\\s*\\{\\s*\\.\\.\\s*\\}\\)"
       }
     },
     {
@@ -130,14 +47,6 @@
       ],
       "require": {
         "the adapter answers Purged by the same settlement a purge receipt is read by (SHARD-v2 §2, R1)": "let\\s+Settled\\s*\\{\\s*routers,\\s*kept_totals,\\s*purge,\\s*settlement,\\s*family_mask_digest\\s*\\}\\s*=\\s*match\\s+settled\\(&site,\\s*position,\\s*&entry\\)\\.await\\?\\s*\\{\\s*Settlement::Purged\\(settled\\)\\s*=>\\s*settled,"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/typed/spread.rs"
-      ],
-      "require": {
-        "a guard's read owners are every owner of each place it names, and every owner holding a range where it reads places it cannot name (SHARD-v2 §5.1 K5, R71)": "let\\s+mut\\s+owners:\\s*BTreeSet<ShardId>\\s*=\\s*self\\.reads\\.iter\\(\\)\\.flat_map\\(\\|place\\|\\s*placement\\.owner_shards\\(\\*place\\)\\)\\.collect\\(\\);\\s*if\\s+self\\.guards_open\\s*\\{\\s*owners\\.extend\\(placement\\.range_holders\\(\\)\\);\\s*\\}"
       }
     },
     {

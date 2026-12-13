@@ -1,5 +1,6 @@
 //! Collects a legal-hold cut while the family admission fence is open.
 
+use rtdb_value::coord::HOME_OWNER;
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use logkeeper_contract::{Head, Lsn, Refusal};
@@ -17,7 +18,7 @@ use rtdb_tx::{
     replay::{Committed, ReplayError},
     transact::{GuardedWrite, TransactState, read_until},
 };
-use rtdb_format::log_record::shard::{FreezeAttempt, ShardId};
+use rtdb_format::log_record::shard::{FreezeAttempt};
 use rtdb_typed::submit::{FamilyHoldVersion, Mutation};
 use rtdb_unit_store::crypt::{
     lineage::{
@@ -234,7 +235,7 @@ impl WriterCore {
         // §2.10-H.19 G10: at N = 1 the writer holds the database for a whole restore, so a restore waiter of its own standing now was
         // left by a restorer that died; the hold takes the family's party in its stead.
         HoldFence::release_restore_party(self.store.as_ref(), self.family_lineage(), self.options.database).await?;
-        let attempt = FreezeAttempt { coordinator: ShardId::HOME, epoch: local_writer.epoch.0, h: 0 };
+        let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch: local_writer.epoch.0, h: 0 };
         let fence = HoldFence::hold(self.family_lineage(), self.options.database, request.logical_sha256()?, attempt, captures);
         // H.8: the instance is written before any member's lease is read, and the walk below is the one
         // post-create re-scan of the registry (H.19 G7). Another hold of the family is an ordinary retry (H.19 U6).

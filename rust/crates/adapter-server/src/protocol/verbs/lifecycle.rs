@@ -7,7 +7,6 @@ use std::collections::BTreeSet;
 use logkeeper_contract::Lsn;
 use prost::Message;
 use rtdb_cell::records::{Db, ScopeRef};
-use rtdb_adapter_api::evidence::certificate::CutVerifier;
 use rtdb_history::frame_facts::FrameFacts;
 use rtdb_history::writer_evidence::VerifiedSeal;
 use rtdb_log::writer_seal::WriterSeal;
@@ -115,14 +114,12 @@ pub(crate) fn forked(
     parent: Db,
     cut: rtdb_value::coord::TerminalCut,
     filtered: bool,
-    certified_incarnation: Option<rtdb_value::coord::Lsn>,
-    verifier: Option<&'static dyn CutVerifier>,
 ) -> Result<(), Status> {
     serving_scope_reply(Some(&forked.scope), child.0.as_bytes())?;
     if forked.child != child {
         return Err(internal("adapter fork answered another decision"));
     }
-    let birth = seal_evidence::verify_fork_birth(&forked.birth, verifier).map_err(|_| internal("adapter fork has invalid birth evidence"))?;
+    let birth = seal_evidence::verify_fork_birth(&forked.birth).map_err(|_| internal("adapter fork has invalid birth evidence"))?;
     let point = birth.branch().ok_or_else(|| internal("adapter fork birth evidence has no branch point"))?;
     if birth.child().0 != *child.0.as_bytes()
         || point.cut.basis.database.0 != *parent.0.as_bytes() || point.cut.basis.version() != Version(cut.position)
@@ -130,13 +127,10 @@ pub(crate) fn forked(
     {
         return Err(internal("adapter fork birth evidence names another decision"));
     }
-    if certified_incarnation.is_some() {
-        return Err(internal("adapter fork answered with evidence of a different parent incarnation"));
-    }
     Ok(())
 }
 
-pub(crate) fn attached(attached: &proto::Created, child_id: &[u8], verifier: Option<&'static dyn CutVerifier>) -> Result<(), Status> {
+pub(crate) fn attached(attached: &proto::Created, child_id: &[u8]) -> Result<(), Status> {
     if attached.database_id.as_ref() != child_id {
         return Err(internal("adapter attach answered another child"));
     }
@@ -145,7 +139,7 @@ pub(crate) fn attached(attached: &proto::Created, child_id: &[u8], verifier: Opt
     let Some(proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Forked(evidence)) }) = &attached.birth else {
         return Err(internal("adapter attach omitted the sealed child birth"));
     };
-    let (birth, genesis) = seal_evidence::verify_fork_birth_with_genesis(evidence, verifier)
+    let (birth, genesis) = seal_evidence::verify_fork_birth_with_genesis(evidence)
         .map_err(|_| internal("adapter attach has invalid birth evidence"))?;
     if birth.child().0.as_slice() != child_id || birth.branch().is_none()
         || genesis.db.cell.as_str() != scope.cell.as_str()
@@ -209,7 +203,7 @@ pub(crate) fn standalone_seal(sealed: Option<&proto::SealEvidence>, at: u64) -> 
 }
 
 pub(crate) fn restore_done(
-    done: &proto::RestoreDone, scope: ScopeRef, to: TerminalCut, keeps: bool, verifier: Option<&'static dyn CutVerifier>,
+    done: &proto::RestoreDone, scope: ScopeRef, to: TerminalCut, keeps: bool,
     facts: &dyn FrameFacts,
 ) -> Result<(), Status> {
     let database = *scope.database_id.0.as_bytes();
@@ -234,7 +228,7 @@ pub(crate) fn restore_done(
         (Some(marker), Some(evidence), Some(marker_evidence)) if predecessor.writer_epoch < successor.writer_epoch => {
             let cut = evidence.surviving_cut.as_ref().filter(|cut| matches_target(cut)).ok_or_else(invalid)?;
             let successor = done.successor.as_ref().ok_or_else(invalid)?;
-            cold_restore_marker(marker, evidence, marker_evidence, cut, successor, &database, verifier, facts)
+            cold_restore_marker(marker, evidence, marker_evidence, cut, successor, &database, facts)
         }
         _ => Err(invalid()),
     }
@@ -247,7 +241,6 @@ fn cold_restore_marker(
     cut: &proto::Cut,
     successor: &proto::ServingScope,
     database: &[u8],
-    verifier: Option<&'static dyn CutVerifier>,
     facts: &dyn FrameFacts,
 ) -> Result<(), Status> {
     use proto::{read_cut_evidence::Anchor, restore_cut_evidence::Proof};
@@ -267,8 +260,8 @@ fn cold_restore_marker(
         (Some(Proof::Exact(exact)), None) if version == Version(0) && exact.sealed.is_none() => {
             read_provenance(cut, Some(exact), true)?;
         }
-        (Some(Proof::ForkBirth(birth)), None) if fork_birth_proves(cut, birth, verifier) => {
-            let (_, genesis) = seal_evidence::verify_fork_birth_with_genesis(birth, verifier).map_err(|_| invalid())?;
+        (Some(Proof::ForkBirth(birth)), None) if fork_birth_proves(cut, birth) => {
+            let (_, genesis) = seal_evidence::verify_fork_birth_with_genesis(birth).map_err(|_| invalid())?;
             if genesis.predecessor_end() > source_through {
                 return Err(invalid());
             }
@@ -456,7 +449,7 @@ mod restore_tests {
 
         let target = TerminalCut { position: 0, time_micros: None };
         let mut read = proto::RestoreDone::decode(wire.as_slice()).unwrap();
-        restore_done(&read, asked, target, false, None, &AlignedFacts).unwrap();
+        restore_done(&read, asked, target, false, &AlignedFacts).unwrap();
         read.marker_evidence.as_mut().unwrap().cut = Some(cut(10));
         assert!(restore_done(&read, asked, target, false, None, &AlignedFacts).is_err());
     }
@@ -471,7 +464,7 @@ mod seal_terminal_tests {
 
     /// A fork order decoded by a composition that installs the placed cut verifier.
     pub(super) fn decoded_fork(request: &proto::ForkRequest) -> Result<DecodedFork, tonic::Status> {
-        DecodedFork::decode(request, None)
+        DecodedFork::decode(request)
     }
     use crate::cell::lifecycle::ForkedChild;
     use proto::terminal_sealed::Evidence;

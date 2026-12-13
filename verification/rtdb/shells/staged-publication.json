@@ -122,7 +122,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/staged.rs"
       ],
       "require": {
-        "staging uses the typed transaction closure predicate for every staged unit": "(?s)pub fn require_staging_units_open\\(.*?lookup_view\\(reads, self\\.head\\(\\), self\\.record_facts\\(\\), \\|view\\| \\{.*?for unit in units\\.units\\(\\) \\{\\s*if view\\.meta\\(\\)\\.placed_decide\\(\\)\\.first_place\\(\\)\\.is_some\\(\\).*?units\\.binding_proposals\\.contains\\(&unit\\).*?continue;\\s*\\}\\s*if erased_unit\\(view, unit\\)\\? \\{ return Err\\(Anomaly::erased\\(unit\\.clone\\(\\)\\)\\); \\}"
+        "Stage checks every staged unit against the ordered closure predicate": "(?s)fn require_staging_units_open\\(.*?for unit in units.units\\(\\) \\{\\s*if erased_unit\\(view, unit\\)\\? \\{ return Err\\(Anomaly::erased\\(unit.clone\\(\\)\\)\\); \\}"
       }
     },
     {
@@ -321,7 +321,7 @@
         "rust/crates/writer/src/pipeline/writer/publication.rs"
       ],
       "require": {
-        "protected Stage captures the decision fold set from the admitted owner and ledger": "(?s)let lineage = self\\.erasure_reader\\.read_mark\\(\\)\\.ok_or_else\\(no_writer\\)\\?;\\s*let mark = lineage\\.newest\\(\\*self\\.options\\.database\\.as_bytes\\(\\)\\);\\s*let closures = self\\.catalogs\\.head_codec\\(\\)\\.stage_closures\\(meta\\);\\s*crate::publication::PreparedStagePart::at_attach_grant\\(part, closures, mark, lineage\\)\\?.*?directory\\.stage\\(&predecessor, id, key, expected, prepared"
+        "Protected Stage carries the database mark and lineage mask in its fold set": "let lineage = self.erasure_reader.read_mark\\(\\).ok_or_else\\(no_writer\\)\\?;\\s*let mark = lineage.newest\\(\\*self.options.database.as_bytes\\(\\)\\);\\s*let closures = std::iter::empty\\(\\);\\s*crate::publication::PreparedStagePart::at_attach_grant\\(part, closures, mark, lineage\\)\\?"
       }
     },
     {
@@ -338,14 +338,6 @@
       ],
       "require": {
         "the fold set retains the mark and exact folded copies above it": "(?s)let copies = closures\\.into_iter\\(\\)\\.filter\\(\\|&at\\| database_mark\\.is_none_or\\(\\|mark\\| at > mark\\)\\)\\.collect\\(\\);\\s*Ok\\(Self \\{ database_mark, copies, lineage \\}\\).*?self\\.database_mark\\.is_some_and\\(\\|mark\\| at <= mark\\) \\|\\| self\\.copies\\.contains\\(&at\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/publication/directory/across.rs"
-      ],
-      "require": {
-        "placed Publish keeps the unit and fold-set association of each part": "(?s)StagedUnitFoldSet \\{ units: part\\.units\\.clone\\(\\), decision_fold_set: part\\.decision_fold_set\\.clone\\(\\) \\}.*?OwnerSettlement \\{ edit, units, staged_units \\}"
       }
     },
     {
@@ -395,15 +387,6 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve/staged.rs"
-      ],
-      "require": {
-        "local Stage reads the proposed binding anchors at its checked predecessor": "(?s)pub fn staging_unit_reads\\(.*?\\.chain\\(local_staged_binding_proposals\\(head\\.meta\\.placed_decide\\(\\), units\\)\\s*\\.map\\(\\|unit\\| ReadKey::Anchor \\{ unit: unit\\.anchor\\(\\) \\}\\)\\)",
-        "an undecided staged binding freeze parks before any settled closure is returned": "(?s)pub fn require_staging_units_open\\(.*?for unit in local_staged_binding_proposals\\(view\\.meta\\(\\)\\.placed_decide\\(\\), units\\) \\{\\s*match binding_unit_state\\(view, unit\\)\\? \\{\\s*BindingUnitStatus::Open => \\{\\}\\s*BindingUnitStatus::Freezing => return Err\\(crate::errors::binding_replan\\(\\)\\),\\s*BindingUnitStatus::Closed => \\{ closed\\.get_or_insert\\(unit\\); \\}\\s*\\}\\s*\\}\\s*if let Some\\(unit\\) = closed \\{ return Err\\(Anomaly::erased\\(unit\\.bytes\\(\\)\\)\\); \\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/transact/adapter_resolve.rs",
         "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
       ],
@@ -424,7 +407,7 @@
         "rust/crates/adapter-server/src/data/adapter/publication.rs"
       ],
       "require": {
-        "paged Publish waits for the same ordered judgement as unary Publish before emitting any pages": "(?s)pub\\(in crate::data\\) async fn publish_parts\\(.*?let \\(receipt, exact\\) = self\\.attachment\\(\\)\\.adapter_publish\\(.*?pub\\(in crate::data\\) async fn publish_reply_pages\\(.*?let reply = self\\.publish_parts\\(target, request, verifier\\)\\.await\\?;\\s*let mut pages = PublicationPages::of\\("
+        "paged Publish waits for the same ordered judgement as unary Publish before emitting any pages": "(?s)pub\\(in crate::data\\) async fn publish_parts\\(.*?let \\(receipt, exact\\) = self\\.attachment\\(\\)\\.adapter_publish\\(.*?pub\\(in crate::data\\) async fn publish_reply_pages\\(.*?let reply = self\\.publish_parts\\(target, request\\)\\.await\\?;\\s*let mut pages = PublicationPages::of\\("
       }
     },
     {

@@ -1,9 +1,9 @@
 //! The section schemas, snapshot fold and root obligations installed for a database.
 
 use rtdb_history::{Entry, admission::SchemaInventory};
-use rtdb_value::{coord::{Lsn, Version}, error::Result, object::ObjectRef, schema::Schema, timestamp::Timestamp};
+use rtdb_value::{coord::{Lsn, Version}, error::Result, object::ObjectRef, timestamp::Timestamp};
 
-use crate::{catalog::{AnchorTable, BoundedCatalog, placed, roots::base_inventory}, history::{DbHead, HeadDecisions, OwnerDatabases, PlacedArm}};
+use crate::{catalog::{AnchorTable, BoundedCatalog, placed, roots::base_inventory}, history::{DbHead, OwnerDatabases}};
 
 /// The authenticated marker and cut of a restore that has just folded.
 #[derive(Clone, Copy)]
@@ -25,19 +25,7 @@ pub struct ErasureCatalogRoot {
 pub trait HeadExtension: std::any::Any + Send + Sync {
     fn catalog_extension(&self) -> Option<&'static dyn crate::catalog::CatalogExtension> { None }
 
-    fn decisions<'a>(&self, _arm: &'a PlacedArm) -> &'a dyn HeadDecisions { &BaseHead }
-
-    /// The ownership generation of the opaque register, when this extension has established one.
-    fn routing_generation(&self, _arm: &PlacedArm) -> Option<u64> { None }
-
-    fn close_units(&self, head: DbHead, _digests: &[[u8; 32]], _at: Version) -> DbHead { head }
-
-    fn fold_owner_tables(&self, head: crate::head::HeadState, _at: Version) -> crate::head::HeadState { head }
-
-
     fn restored(&self, head: DbHead, _restore: HeadRestore) -> DbHead { head }
-    /// Closing copies held at the captured Stage predecessor.
-    fn stage_closures(&self, _head: &DbHead) -> Vec<u64> { Vec::new() }
 
     /// The current or retired independent owner databases an erase reaches.
     fn erasure_owners(&self, _head: &DbHead) -> OwnerDatabases { OwnerDatabases::default() }
@@ -52,7 +40,7 @@ pub trait HeadExtension: std::any::Any + Send + Sync {
         if let Some(section) = snapshots.sections().iter().find(|section| placed([(section.family(), section.schema())])) {
             return Err(rtdb_value::schema::behind_schema(section.family(), section.schema()));
         }
-        DbHead::open_checkpoint_with(snapshots, inventory, frontier, |_| false, |_, _| Ok(Default::default()))
+        DbHead::open_checkpoint(snapshots, inventory, frontier)
     }
 
     fn checkpoint(&self, head: &DbHead, inventory: &SchemaInventory) -> Result<Entry> {
@@ -105,9 +93,6 @@ pub struct BaseHead;
 impl HeadExtension for BaseHead {
     fn checkpoint(&self, head: &DbHead, inventory: &SchemaInventory) -> Result<Entry> {
         head.admitted_schemas().require_readable_by(inventory)?;
-        if let Some((family, id)) = head.placed_arm().schema() {
-            return Err(rtdb_value::schema::behind_schema(family, id));
-        }
         Entry::new(head.base_checkpoint_sections()?)
     }
 
@@ -120,31 +105,12 @@ impl HeadExtension for BaseHead {
 mod tests {
     use super::*;
     use rtdb_history::admission::{AdmittedSchemas, SchemaAdmitted};
-    use rtdb_value::error::{Kind, UnsupportedKind};
-
-    #[test]
-    fn head_decisions_and_generation_come_from_the_installed_codec() {
-        use crate::history::test_head::TestRouting;
-        use rtdb_format::log_record::shard::{PlaceRange, ShardId};
-        use rtdb_value::cell::Cell;
-
-        let base = DbHead::genesis([1; 16]);
-        let cell = Cell::At(6);
-        assert_eq!(base.placed_decide().owner_shard(cell), ShardId::HOME);
-        assert!(base.placed_decide().uses_aligned_effects());
-        assert_eq!(base.routing_generation(), None);
-
-        let routed = TestRouting::default().transfer(
-            &[PlaceRange::Prefixes { start: [0; 4], end: Some(1u32.to_be_bytes()) }], ShardId(2), 1, 7,
-        ).install(&base);
-        assert_eq!(routed.placed_decide().owner_shard(cell), ShardId(2));
-        assert_eq!(routed.routing_generation(), Some(7));
-    }
+    use rtdb_value::{error::{Kind, UnsupportedKind}, schema::Schema};
 
     #[test]
     fn base_head_open_and_checkpoint_refuse_retired_family_sections() {
         let inventory = base_inventory();
-        let admitted = crate::history::test_head::admit_for_routing(&DbHead::genesis([1; 16])).unwrap();
+        let admitted = crate::history::test_admission::admit_retired_family(&DbHead::genesis([1; 16])).unwrap();
         let write = BaseHead.checkpoint(&admitted, &inventory).unwrap_err();
         assert!(write.is(&Kind::Unsupported(UnsupportedKind::BehindSchema)));
 

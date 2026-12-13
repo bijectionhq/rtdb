@@ -5,32 +5,7 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "a routed share stages correction authoring at its own predecessor": "(?s)pub async fn author_owner_text_erase\\(.*?let cut = Cut \\{ basis: receipt\\.basis, system_time: receipt\\.system_time \\};.*?text_writes: RecordTextWrites::AuthorOwner\\(owner\\).*?let reads = Reads::new\\(&held, &self\\.head, self\\.record_facts\\(\\)\\);.*?stage\\(&self\\.head, cut, share\\.commit_ts, record,.*?return staged\\.map\\(\\|staged\\| staged\\.sections\\.text_erase\\);",
         "exact SQL erase replay prefetches locality history only for legacy invalidation": "(?s)fn index_reads\\(.*?Effect::EraseVersions \\{ iid, \\.\\. \\} if class\\.column\\(\\)\\.is_some_and\\(\\|column\\| column != \"_id\"\\).*?tx\\.text_erase\\(\\)\\.is_none_or\\(\\|evidence\\| \\{\\s*evidence\\.has_sources\\(\\) && self\\.head\\.meta\\.has_unbacked_text_checkpoints\\(table\\)\\s*\\}\\).*?sql_indexes\\(\\)\\.any\\(\\|declaration\\| declaration\\.kind == rtdb_fold_persisted::index::sql::SEARCH_KIND\\) => Some\\(\\*iid\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact/db_writer.rs"
-      ],
-      "require": {
-        "explicit owner authoring validates its planned places and joins same-cut writes": "(?s)RecordTextWrites::AuthorOwner\\(owner\\) if admits_corrections => \\{\\s*retiring = crate::text_erase::plan\\(base, &write, effects\\)\\?;\\s*crate::text_erase::check_owner\\(base, &write, cut, owner, &retiring\\)\\?;\\s*TextPublication::Author \\{ writes: &mut authored, sql: &mut sql, erases: &mut retiring \\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/text_erase.rs"
-      ],
-      "require": {
-        "authoring refuses a place held partly or wholly by another owner": "(?s)pub\\(crate\\) fn check_owner\\(.*?for \\(\\(key, name\\), edit\\) in sources \\{.*?if placement\\.sole_owner_at\\(place, cut\\.basis\\.position\\(\\)\\)\\? != owner \\{\\s*return Err\\(invalid_record\\(\\)\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact.rs"
-      ],
-      "require": {
-        "a share accepts one source correction at its own receipt cut": "(?s)pub fn with_owner_text_erase\\(.*?if evidence\\.cut\\(\\) != cut \\|\\| !evidence\\.has_sources\\(\\)\\s*\\|\\| self\\.appended\\.as_ref\\(\\)\\.is_some_and\\(\\|sections\\| !sections\\.routed \\|\\| sections\\.text_erase\\.is_some\\(\\)\\).*?return Err\\(invalid_record\\(\\)\\);.*?sections\\.text_erase = Some\\(evidence\\);"
       }
     },
     {
@@ -89,7 +64,14 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "erasure replaces the affected text corpus before the same stage is installed": "(?s)let evidence = text_erase\\.or\\(authored_erase\\.as_ref\\(\\)\\);\\s*if let Some\\(evidence\\) = evidence \\{.*?meta = if before\\.placed_decide\\(\\)\\.uses_aligned_effects\\(\\) \\{\\s*meta\\.with_text_erase_corrections\\(evidence\\.clone\\(\\)\\)\\?\\s*\\} else \\{\\s*meta\\.settle_owner_corrections\\(kept_owner\\.0, evidence\\.clone\\(\\), floor\\)\\?\\s*\\};\\s*\\}\\s*if evidence\\.is_none_or\\(TextEraseCorrections::has_sources\\) \\{\\s*crate::typed::derive::republish_erased_corpora\\(&write, effects, histories, base, &mut meta, evidence\\)\\?;\\s*\\}\\s*sections\\.text_erase = evidence\\.cloned\\(\\);\\s*let write = write\\.with_index\\(index\\);",
+        "Replay settles exact corrections before publishing the refreshed text corpus": "(?s)meta = meta.with_text_erase_corrections\\(evidence.clone\\(\\)\\)\\?;.*?crate::typed::derive::republish_erased_corpora\\(&write, effects, histories, base, &mut meta, evidence\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/db_writer.rs"
+      ],
+      "require": {
         "the ordered writer authors numeric source evidence and validates the replayed retirement selection": "(?s)retiring = crate::text_erase::plan\\(base, &write, effects\\)\\?;.*?let authored_erase = \\(!retiring\\.is_empty\\(\\)\\)\\.then\\(\\|\\| before\\.prepare_text_erase\\(cut, retiring\\)\\)\\.transpose\\(\\)\\?;.*?if text_erase\\.is_some\\(\\) && evidence\\.has_sources\\(\\) \\{.*?planned\\.get\\(place\\)\\.is_none_or\\(\\|expected\\| expected\\.retired != edit\\.retired\\)"
       }
     },

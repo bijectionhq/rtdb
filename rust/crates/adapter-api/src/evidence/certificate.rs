@@ -1,9 +1,4 @@
-//! The one verifier of a reply's cut evidence (R79 §3.3), at the wire: RTDB's tests and Bijection decode a reply's
-//! `SealEvidence` and `FrameEvidence` here. Base evidence is judged with the verifier `rtdb_history::certificate` holds,
-//! which the embedded database judges with too; a critical placed opening is decoded, verified and reduced only by the
-//! installed [`CutVerifier`]. There is no other certificate parser.
-//!
-//! Invalid evidence answers [`CERTIFICATE_INVALID`]. An uninstalled opening answers [`UNSUPPORTED_CUT_EXTENSION`].
+//! Authenticated Home cut evidence for the adapter wire.
 
 use bytes::Bytes;
 use rtdb_typed::query::{ScanCertificateOpening, ScanPredecessor};
@@ -20,62 +15,15 @@ use rtdb_value::{cell::CellRange, coord::Lsn, error::{Anomaly, Code, Kind, Resul
 use crate::data::v1::{self as proto, cut_certificate::Opening};
 
 pub use rtdb_history::errors::CERTIFICATE_INVALID;
-use rtdb_history::evidence::{CarriedVersionCut, PlacedEvidence};
 pub use rtdb_history::certificate::{OwnerIdentity, VerifiedBoundary};
 
-/// What judging an Exact acknowledgement under a verified roster established.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AckVerdict {
-    Verified,
-    Provisional,
-    /// An authenticated owner row or segment range excludes the acknowledged frame.
-    Contradiction(Invalid),
-}
 
-/// An acknowledgement roster the installed verifier authenticated (R79 §3.5). Only it judges a placed Exact acknowledgement's
-/// actual frame; a roster that does not cover the frame answers [`AckVerdict::Provisional`].
-pub trait VerifiedRoster: Send + Sync + std::fmt::Debug {
-    fn verify_ack(
-        &self, database: [u8; 16], v: u64, frame: &PlacedEvidence, state: &mut HistoryState,
-    ) -> std::result::Result<AckVerdict, Invalid>;
-}
 
 pub const UNSUPPORTED_CUT_EXTENSION: Code =
     Code::new("rtdb.adapter/unsupported-cut-extension", Kind::Unsupported(UnsupportedKind::Unsupported));
 
-/// The placed cut verifier, installed at the composition point (host). adapter-api names only this interface and never
-/// its implementation, which `rtdb-shard-proof` owns; without one, a critical placed opening is refused typed as
-/// [`UNSUPPORTED_CUT_EXTENSION`] before any client floor rises.
-pub trait CutVerifier: Send + Sync {
-    fn frame_facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts {
-        &rtdb_history::frame_facts::AlignedFacts
-    }
 
 
-    /// The incarnation a delivered placed certificate names, unverified; the caller binds it to what it verifies next.
-    fn incarnation(&self, wire: &proto::CutCertificate) -> Result<Lsn>;
-    /// Verifies a carried placed certificate (R79 §3.3), raising `state` only on success.
-    fn verify_evidence(
-        &self, evidence: &PlacedEvidence, database: [u8; 16], v: u64, selection: &Selection, kind: &ReadKind,
-        state: &mut HistoryState,
-    ) -> Result<Verified>;
-    /// Admits a full-coverage placed certificate at the cut's logical coordinate, carried opaque.
-    fn certified_version_cut(&self, cut: rtdb_value::coord::Cut, wire: &proto::CutCertificate) -> Result<CarriedVersionCut>;
-    /// The incarnation a carried placed certificate names: its Mark's home log position.
-    fn certified_incarnation(&self, certificate: &PlacedEvidence) -> Result<Lsn>;
-    /// The server side of [`Self::decode`]: a carried certificate's authenticated wire fields.
-    fn encode(&self, evidence: &PlacedEvidence) -> Result<proto::CutCertificate>;
-    /// The sealed owner frame at a carried certificate's own version, which an Exact named cut ships beside it.
-    fn exact_owner(&self, evidence: &PlacedEvidence) -> Result<Option<SealedFrame>>;
-    /// The server side of [`Self::decode_time_witness`].
-    fn encode_time_witness(&self, witness: &PlacedEvidence) -> Result<proto::TimeWitness>;
-}
-
-
-/// The installed verifier, or the typed refusal of a composition that installs none.
-pub(crate) fn require(verifier: Option<&'static dyn CutVerifier>) -> Result<&'static dyn CutVerifier> {
-    verifier.ok_or_else(unsupported_extension)
-}
 
 pub(crate) fn unsupported_extension() -> Anomaly {
     Anomaly::from_code(UNSUPPORTED_CUT_EXTENSION, "The cut requires an installed cut verifier")
@@ -86,12 +34,11 @@ pub(crate) fn unsupported_extension() -> Anomaly {
 pub struct ClientState {
     pub history: HistoryState,
     keepers: Option<std::sync::Arc<dyn core::IdentityVerifier>>,
-    verifier: Option<&'static dyn CutVerifier>,
 }
 
 impl Default for ClientState {
     fn default() -> Self {
-        Self { history: HistoryState::default(), keepers: None, verifier: None }
+        Self { history: HistoryState::default(), keepers: None }
     }
 }
 
@@ -102,34 +49,23 @@ impl ClientState {
         self
     }
 
-    pub fn with_verifier(verifier: &'static dyn CutVerifier, history: HistoryState) -> Self {
-        Self { history, verifier: Some(verifier), ..Self::default() }
-    }
 
-    /// The client state of a composition, which installs one cut verifier or none.
-    pub fn installed(verifier: Option<&'static dyn CutVerifier>, history: HistoryState) -> Self {
-        Self { history, verifier, ..Self::default() }
-    }
 
-    fn require_verifier(&self) -> Result<&'static dyn CutVerifier> {
-        require(self.verifier)
-    }
 }
 
 
 
-/// The authenticated Exact Applied address and the optional opening for comparison with a placed roster.
+/// The authenticated Exact Applied address.
 #[derive(Debug)]
 pub struct AppliedOpening {
     pub version: u64,
     pub time: i64,
     pub owner: u32,
-    pub placed: Option<PlacedEvidence>,
 }
 
 /// Opens the frame of an Exact Applied reply and verifies that it names the cut.
 pub fn exact_applied_frame(
-    applied: &proto::Applied, database: [u8; 16], _verifier: Option<&'static dyn CutVerifier>,
+    applied: &proto::Applied, database: [u8; 16],
 ) -> Result<AppliedOpening> {
     use rtdb_history::frame_facts::{AlignedFacts, FrameClock, FrameFacts};
 
@@ -150,23 +86,18 @@ pub fn exact_applied_frame(
     {
         return Err(invalid());
     }
-    Ok(AppliedOpening { version: cut.position, time, owner: 0, placed: None })
+    Ok(AppliedOpening { version: cut.position, time, owner: 0 })
 }
 
-/// Checks an Exact acknowledgement against the current verified roster, if it covers the commit.
-/// A provisional result can be retried locally after an evidenced zero-query head read refreshes the roster.
+/// Checks an Exact acknowledgement before advancing the client watermark.
 pub fn verify_applied(
-    applied: &proto::Applied, database: [u8; 16], cache: Option<&dyn VerifiedRoster>, state: &mut ClientState,
-) -> Result<AckVerdict> {
-    let AppliedOpening { version, placed, .. } = exact_applied_frame(applied, database, state.verifier)?;
-    if let Some(frame) = placed {
-        let Some(cache) = cache else { return Ok(AckVerdict::Provisional) };
-        return cache.verify_ack(database, version, &frame, &mut state.history).map_err(Invalid::anomaly);
-    }
+    applied: &proto::Applied, database: [u8; 16], state: &mut ClientState,
+) -> Result<()> {
+    let AppliedOpening { version, .. } = exact_applied_frame(applied, database)?;
     state.history.require_single_log(version).map_err(Invalid::anomaly)?;
     state.history.single_log_high = state.history.single_log_high.max(version);
     state.history.head_watermark = state.history.head_watermark.max(version);
-    Ok(AckVerdict::Verified)
+    Ok(())
 }
 
 
@@ -215,9 +146,7 @@ pub fn verify_fork_birth(
     let frame = SealedFrame::decode_birth(
         &sealed.segment_id, &sealed.genesis, &sealed.seal, &opened.header, &opened.record_leaf, opened.batch_index, &opened.siblings,
     ).map_err(Invalid::anomaly)?;
-    let facts = parent_state.verifier.map_or(
-        &rtdb_history::frame_facts::AlignedFacts as &dyn rtdb_history::frame_facts::FrameFacts, CutVerifier::frame_facts,
-    );
+    let facts = &rtdb_history::frame_facts::AlignedFacts;
     let birth = frame.forked_birth(facts)?;
     if birth.child().0 != child { return Err(Invalid::Identity.anomaly()); }
     if birth.point().is_some_and(|point| {
@@ -246,20 +175,7 @@ pub fn verify_loss(
     }
 }
 
-/// Opens a full-coverage certificate at the cut's logical coordinate, without requiring an anchor frame at the cut. The
-/// installed verifier decodes it; a composition without one refuses typed.
-pub fn certified_version_cut(
-    cut: &proto::Cut, wire: &proto::CutCertificate, verifier: Option<&'static dyn CutVerifier>,
-) -> Result<CarriedVersionCut> {
-    let database = cut.database_id.as_ref().try_into().map_err(|_| Invalid::Identity.anomaly())?;
-    require(verifier)?.certified_version_cut(rtdb_value::coord::Cut::new(database, cut.position), wire)
-}
 
-/// The incarnation a carried placed certificate names, read by the installed verifier; a composition without one refuses
-/// typed.
-pub fn certified_incarnation(certificate: &PlacedEvidence, verifier: Option<&'static dyn CutVerifier>) -> Result<Lsn> {
-    require(verifier)?.certified_incarnation(certificate)
-}
 
 
 fn coverage() -> Selection {
@@ -340,8 +256,8 @@ pub fn verify_read_page(
     let evidence = required(&page.evidence)?;
     let opening = evidence.certificate.as_ref().map(super::edep::Opening::of).transpose()?
         .unwrap_or(super::edep::Opening::SingleLog);
-    super::edep::admit(page.edep_evidence.as_ref(), Some(opening), state.verifier)?;
-    super::edep::check_footprints(page, Some(opening), state.verifier)?;
+    super::edep::admit(page.edep_evidence.as_ref(), Some(opening))?;
+    super::edep::check_footprints(page, Some(opening))?;
     if let Some(wire) = &evidence.certificate {
         if matches!(kind, ReadKind::Exact) {
             return Err(unsupported_extension());
@@ -369,7 +285,7 @@ pub fn verify_read_page(
     if matches!(kind, ReadKind::ScanPage { .. }) {
         return Err(Invalid::ScanWindow.anomaly());
     }
-    if matches!(kind, ReadKind::OwnerPage { .. } | ReadKind::PlacedOwnerPage { .. }) {
+    if matches!(kind, ReadKind::OwnerPage { .. }) {
         return Err(Invalid::Downgrade.anomaly());
     }
     state.history.require_single_log(cut.position).map_err(Invalid::anomaly)?;
@@ -514,7 +430,7 @@ pub fn verify_change_page(
     let kind = ReadKind::Feed { after };
     let opening = page.certificate.as_ref().map(super::edep::Opening::of).transpose()?
         .unwrap_or(super::edep::Opening::SingleLog);
-    super::edep::admit(page.edep_evidence.as_ref(), Some(opening), state.verifier)?;
+    super::edep::admit(page.edep_evidence.as_ref(), Some(opening))?;
     if let Some(certificate) = &page.certificate {
         return verify_wire(certificate, database, cut.position, selection, &kind, state).map(Verdict::Certified).map(Some);
     }
@@ -526,10 +442,6 @@ pub fn verify_change_page(
     judge(&evidence, database, cut.position, selection, &kind, &mut state.history).map(Some)
 }
 
-/// Encodes the time proof attached to a placed owner page through the installed verifier, refused typed without one.
-pub fn encode_time_witness(witness: &PlacedEvidence, verifier: Option<&'static dyn CutVerifier>) -> Result<proto::TimeWitness> {
-    require(verifier)?.encode_time_witness(witness)
-}
 
 /// Encodes an aligned time witness in the existing owner-page wire envelope.
 pub fn encode_single_log_time_witness(witness: &core::SingleLogTimeWitness) -> Result<proto::TimeWitness> {
@@ -562,8 +474,8 @@ pub fn verify_owner_change_page(
     }
     let certificate = required(&complete.certificate)?;
     let opening = Some(super::edep::Opening::of(certificate)?);
-    super::edep::admit(page.edep_evidence.as_ref(), opening, state.verifier)?;
-    super::edep::admit(complete.edep_evidence.as_ref(), opening, state.verifier)?;
+    super::edep::admit(page.edep_evidence.as_ref(), opening)?;
+    super::edep::admit(complete.edep_evidence.as_ref(), opening)?;
     let witness = complete.time_witness.as_ref().map(decode_single_log_time_witness).transpose()?;
     let kind = ReadKind::OwnerPage { after, owner, witness };
     let mut next = state.clone();
@@ -640,31 +552,9 @@ pub fn encode_single_log(version: u64, frame: &SealedFrame) -> Result<proto::Cut
     })
 }
 
-/// Encodes a lifecycle receipt's opening of its cut at `version` (SHARD decision 11.1). The placed arm is encoded by the
-/// installed verifier and refused typed without one.
-pub fn encode_opening(
-    version: u64, opening: &core::CutOpening, verifier: Option<&'static dyn CutVerifier>,
-) -> Result<proto::CutCertificate> {
-    match opening {
-        core::CutOpening::SingleLog(frame) => encode_single_log(version, frame),
-        core::CutOpening::CriticalPlaced(evidence) => {
-            let wire = encode_evidence(evidence, verifier)?;
-            if wire.version != version { return Err(Invalid::Malformed.anomaly()); }
-            Ok(wire)
-        }
-    }
-}
 
-/// The sealed owner frame at a carried certificate's own version, chosen by the installed verifier and refused typed without one.
-pub fn exact_owner(evidence: &PlacedEvidence, verifier: Option<&'static dyn CutVerifier>) -> Result<Option<SealedFrame>> {
-    require(verifier)?.exact_owner(evidence)
-}
 
-/// Encodes a carried certificate for the wire through the installed verifier (the one place a base carrier's certificate is
-/// read back), refused typed without one; a malformed one is refused typed by the verifier.
-pub fn encode_evidence(evidence: &PlacedEvidence, verifier: Option<&'static dyn CutVerifier>) -> Result<proto::CutCertificate> {
-    require(verifier)?.encode(evidence)
-}
+
 
 /// Writes the page window and omits shared openings that the authenticated scan cursor has already delivered.
 pub fn reduce_scan(
@@ -681,16 +571,8 @@ pub fn scan_predecessor(wire: &proto::CutCertificate, opening: ScanCertificateOp
 
 
 
-/// Verifies carried placed evidence for a reply at `v` on `database` (R79 §3.3 steps 1–6) with the installed verifier,
-/// raising `state` only on success; a composition without one refuses typed.
-pub fn verify_evidence(
-    evidence: &PlacedEvidence, database: [u8; 16], v: u64, selection: &Selection, kind: &ReadKind, state: &mut ClientState,
-) -> Result<Verified> {
-    state.require_verifier()?.verify_evidence(evidence, database, v, selection, kind, &mut state.history)
-}
 
-/// Judges a reply's base cut evidence: single-log evidence (never `PLACED`) or the embedded database's none. Placed evidence
-/// is judged only by the installed verifier.
+/// Judges authenticated Home evidence and the embedded engine's evidence-free cut.
 pub fn judge(
     evidence: &CutEvidence, database: [u8; 16], v: u64, selection: &Selection, kind: &ReadKind, state: &mut HistoryState,
 ) -> Result<Verdict> {
@@ -719,11 +601,9 @@ mod tests {
     }
 
     #[test]
-    fn aligned_judge_witness_round_trips_and_a_placed_one_requires_the_installed_verifier() {
+    fn aligned_judge_witness_round_trips() {
         let aligned = encode_single_log_time_witness(&core::SingleLogTimeWitness::Judge).unwrap();
         assert_eq!(decode_single_log_time_witness(&aligned).unwrap(), core::SingleLogTimeWitness::Judge);
-        let placed = PlacedEvidence::framed(rtdb_history::evidence::EvidenceTag::TIME_WITNESS, b"\"Judge\"".to_vec());
-        assert_eq!(encode_time_witness(&placed, None).unwrap_err().code, UNSUPPORTED_CUT_EXTENSION);
     }
 
     #[test]

@@ -38,13 +38,7 @@ pub enum Request {
     /// A place owner's internal router lifecycle transaction.
     Router(crate::typed::routers::RouterCommit),
     RouterCalibration(crate::typed::routers::RouterCalibrationCommit),
-    /// A change of the anchor table (SHARD-v2 §5.1 K4, R56): an erase's freeze of its units, the clear of a stale freeze at the
-    /// anchor's owner, or a purged unit's compaction. A shard writer's own, never a client's.
-    Anchors(crate::anchors::AnchorCommit),
-    /// A legal hold's pre-copy batch (§2.10-H.15.7): `sys.held` copies its erase's coordinator commits inside the erase's turn,
-    /// before the allocation. A shard writer's own, never a client's.
-    HoldCopies(crate::hold_copies::HoldCopyCommit),
-}
+    }
 
 /// A fork family member's resolution of `erase` (`spec/erasure.allium` `MemberResolvesFamilyEraseInOrder`): an erase of
 /// the versions of the member's own history that carry one of the erase's units, which owes the member's own ledger
@@ -88,9 +82,6 @@ impl Request {
             Self::Resolve(_) => RequestKind::Erasure,
             Self::Router(router) if matches!(router.change, crate::typed::routers::RouterChange::Retire { .. }) => RequestKind::Erasure,
             Self::Router(_) | Self::RouterCalibration(_) => RequestKind::Write,
-            Self::Anchors(_) => RequestKind::Erasure,
-            // A hold's copies are the erasure's own: a suspension never blocks the right to erasure, a hold's copies included.
-            Self::HoldCopies(_) => RequestKind::Erasure,
         }
     }
 
@@ -101,11 +92,6 @@ impl Request {
             Self::Router(_) | Self::RouterCalibration(_) => BTreeSet::from([
                 crate::typed::routers::router_generations_table(), crate::typed::routers::router_models_table(),
             ]),
-            Self::Anchors(_) => BTreeSet::new(),
-            Self::HoldCopies(_) => {
-                let held = rtdb_typed::model::legal_hold_definition().table;
-                std::iter::once(held.table_ref()).chain(rtdb_typed::seek::Index::ALL.map(|kind| kind.of(&held))).collect()
-            }
         }
     }
 
@@ -115,8 +101,6 @@ impl Request {
             Self::Publication(_) | Self::Resolve(_) => Ok(0),
             Self::Router(request) => Ok(request.admission_bytes()),
             Self::RouterCalibration(request) => Ok(request.admission_bytes()),
-            Self::Anchors(commit) => Ok(commit.admission_bytes()),
-            Self::HoldCopies(commit) => Ok(commit.admission_bytes()),
         }
     }
 }

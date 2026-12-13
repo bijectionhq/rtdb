@@ -2,15 +2,19 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/fold-persisted/src/read/capture.rs"
+      ],
+      "require": {
+        "The admitted Home read serves one whole partition": "DatabaseCapture::new\\(admitted\\.cut\\(\\), admitted\\.basis\\(\\), admitted\\.cap\\(\\), NonEmpty::single\\(Partition::whole\\(read\\)\\), storage\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/fold-persisted/src/read/partition_share.rs"
       ],
       "require": {
         "the cell space ends at 2^64": "const\\s+TOP:\\s*u128\\s*=\\s*1\\s*<<\\s*64;",
         "a partition reads a Home table only where its share holds home, and a placed table only in its range": "Self::Whole\\s*=>\\s*Some\\(None\\),\\s*Self::Shard\\s*\\{\\s*home,\\s*\\.\\.\\s*\\}\\s*if\\s+class\\.is_home\\(\\)\\s*=>\\s*home\\.then_some\\(None\\),\\s*Self::Shard\\s*\\{\\s*placed,\\s*\\.\\.\\s*\\}\\s*=>\\s*placed\\.map\\(Some\\),",
-        "the other shards' ranges are every cell range of a shard other than home": "let mut ranges = placement\\.cell_ranges_at\\(cut\\)\\?\\.peekable\\(\\);",
-        "a shard other than home is read as one share per cell range it owns": "if shard != ShardId::HOME \\{\\s*return Ok\\(ranges\\.filter\\(\\|\\(_, _, owner\\)\\| \\*owner == shard\\)\\s*\\.map\\(\\|\\(start, end, _\\)\\| Self::cells\\(start, end\\)\\)\\.collect\\(\\)\\);\\s*\\}",
-        "home alone is read whole": "if ranges\\.peek\\(\\)\\.is_none\\(\\) \\{\\s*return Ok\\(vec!\\[Self::Whole\\]\\);\\s*\\}",
-        "home's placed shares are the gaps the other shards' sorted ranges leave, then the Home share": "let mut gaps = Vec::new\\(\\);\\s*let mut next = 0u128;\\s*for \\(start, end, _\\) in ranges \\{\\s*if next < u128::from\\(start\\) \\{\\s*gaps\\.push\\(Self::cells\\(next as u64, u128::from\\(start\\)\\)\\);\\s*\\}\\s*next = next\\.max\\(end\\);\\s*\\}\\s*if next < TOP \\{\\s*gaps\\.push\\(Self::cells\\(next as u64, TOP\\)\\);\\s*\\}\\s*gaps\\.push\\(Self::Shard \\{ placed: None, home: true \\}\\);\\s*Ok\\(gaps\\)",
         "a cell share runs from its first cell's lowest iid to its last cell's highest": "let\\s+iid\\s*=\\s*\\|cell:\\s*u64,\\s*fill:\\s*u8\\|\\s*\\{\\s*let\\s+mut\\s+bytes\\s*=\\s*\\[fill;\\s*16\\];\\s*bytes\\[\\.\\.8\\]\\.copy_from_slice\\(&cell\\.to_be_bytes\\(\\)\\);\\s*Iid\\(bytes\\)\\s*\\};\\s*Self::Shard\\s*\\{\\s*placed:\\s*Some\\(\\(iid\\(start,\\s*0\\),\\s*iid\\(\\(end\\s*-\\s*1\\)\\s*as\\s*u64,\\s*0xff\\)\\)\\),\\s*home:\\s*false\\s*\\}"
       }
     },
@@ -19,9 +23,6 @@
         "rust/crates/fold-persisted/src/read/capture.rs"
       ],
       "require": {
-        "a sharded capture reads each shard as one partition per share, each a clone of the shard's read": "for \\(shard, read\\) in reads \\{\\s*let pin = [^;]*;\\s*let shares = PartitionShare::shares_at\\(shard, placement, cut\\.basis\\.position\\(\\)\\)\\?;\\s*parts\\.extend\\(shares\\.into_iter\\(\\)\\.map\\(\\|share\\| Partition::new\\(read\\.clone\\(\\), share\\)\\.pinned\\(pin\\.clone\\(\\)\\)\\)\\);",
-        "an unloaded read across shards reads each part through the masking read": "\\.map\\(\\|\\(shard,\\s*part\\)\\|\\s*Ok\\(\\(\\*shard,\\s*statement_cap\\(super::read\\(part\\.head\\(\\),\\s*None,\\s*part\\.cut\\(\\)\\)\\?,\\s*part\\)\\?\\)\\)\\)",
-        "an opened read across shards opens each part through the masking open": "reads\\.push\\(\\(\\*shard,\\s*statement_cap\\(super::open\\(part\\.head\\(\\),\\s*part\\.cut\\(\\),\\s*&held\\)\\.await\\?,\\s*part\\)\\?\\)\\);",
         "a shared capture caps each partition at the read's cap and its own head": "Some\\(cap_time\\)\\s+if\\s+shared\\s*=>\\s*part\\.snapshot\\(\\)\\.tx_basis\\(\\)\\.map\\(\\|head\\|\\s*cap_time\\.min\\(head\\.system_time\\)\\),"
       }
     },

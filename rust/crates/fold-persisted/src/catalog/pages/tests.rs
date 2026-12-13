@@ -1,3 +1,4 @@
+use rtdb_value::coord::HOME_OWNER;
 use rtdb_format::log_record::shard::PlaceRange;
 use rtdb_store::ObjectRead;
 
@@ -14,7 +15,7 @@ use crate::catalog::TableMeta;
 fn catalog_page_and_root_keys_preserve_persisted_bytes() {
     let database = uuid::Uuid::from_bytes(std::array::from_fn(|index| index as u8));
     let space = super::database_id(database);
-    assert_eq!(hex(&shard_catalog_id(space, ShardId(7)).0),
+    assert_eq!(hex(&shard_catalog_id(space, 7).0),
         "7288396f292adede8184e7993fde6dbb39d09188e5f2cb26560bccfd1e51765f");
     let page = ObjectName { space: space.into(), seq: 5 };
     assert_eq!(page_key(&page).unwrap().as_str(),
@@ -364,7 +365,7 @@ async fn catalog_delta_life_edges_follow_each_captured_roots_live_descriptors() 
         (replaced.write_delta(&first, Lsn(2)).unwrap(), 101),
     ] {
         let root = delta.root().unwrap();
-        let graph = delta.life_edges(&crate::BaseHead).unwrap();
+        let graph = delta.life_edges().unwrap();
         let table = &graph[&root.name][0].name;
         let leaf = &graph[table][0].name;
         assert_eq!(graph[leaf], [
@@ -381,8 +382,8 @@ fn catalog_delta_life_edges_retain_fold_metadata_pages_across_deltas() {
     let catalog = empty.with_head_image_with(&DbHead::genesis([1; 16]), &crate::BaseHead, &crate::catalog::roots::base_inventory()).unwrap();
     let first = catalog.write_delta(&empty, Lsn(1)).unwrap();
     let second = catalog.write_delta(&catalog, Lsn(2)).unwrap();
-    let first_edges = first.life_edges(&crate::BaseHead).unwrap();
-    let second_edges = second.life_edges(&crate::BaseHead).unwrap();
+    let first_edges = first.life_edges().unwrap();
+    let second_edges = second.life_edges().unwrap();
     let children = &first_edges[&first.root().unwrap().name];
     assert!(!children.is_empty());
     assert_eq!(&second_edges[&second.root().unwrap().name], children);
@@ -397,14 +398,14 @@ fn catalog_delta_life_edges_refuse_a_page_with_a_different_parent_digest() {
     let empty = BoundedCatalog::empty(database_id(), registry(), store, names, PageCache::new(MemoryBudget::new(0)));
     let catalog = empty.with_head_image_with(&DbHead::genesis([1; 16]), &crate::BaseHead, &crate::catalog::roots::base_inventory()).unwrap();
     let delta = catalog.write_delta(&empty, Lsn(1)).unwrap();
-    let edges = delta.life_edges(&crate::BaseHead).unwrap();
+    let edges = delta.life_edges().unwrap();
     let root = delta.root().unwrap();
     let child = edges[&root.name][0].name;
     for changed in [root.name, child] {
         let mut delta = delta.clone();
         let (_, bytes) = delta.pages.iter_mut().find(|(name, _)| *name == changed).unwrap();
         *bytes = Bytes::from_static(b"another page");
-        assert_eq!(delta.life_edges(&crate::BaseHead).unwrap_err().code, crate::errors::CORRUPT_PAGE);
+        assert_eq!(delta.life_edges().unwrap_err().code, crate::errors::CORRUPT_PAGE);
     }
 }
 
@@ -419,7 +420,7 @@ async fn catalog_delta_and_install_refuse_valid_top_bytes_in_another_physical_sc
         let mut delta = original.clone();
         delta.pages.last_mut().unwrap().0 = wrong;
         let root = delta.root().unwrap();
-        assert_eq!(delta.life_edges(&crate::BaseHead).unwrap_err().code, crate::errors::CORRUPT_PAGE);
+        assert_eq!(delta.life_edges().unwrap_err().code, crate::errors::CORRUPT_PAGE);
         for (key, bytes) in delta.objects()? {
             store.put_unit(&rtdb_unit_store::unit_name::UnitName::new(key)?, &FIXED, bytes).await?;
         }
@@ -788,8 +789,8 @@ async fn a_catalog_of_one_shard_writes_a_top_page_that_ends_after_its_positional
     trailing.extend(bincode::serialize(&TopTail::default()).unwrap());
     assert!(decode_top(&trailing).is_err(), "an empty tail is not canonical");
     let database = uuid::Uuid::from_u128(7);
-    assert_eq!(catalog_id(database, ShardId::HOME), super::database_id(database), "home names its pages as before shards");
-    assert_ne!(catalog_id(database, ShardId(1)), super::database_id(database));
+    assert_eq!(catalog_id(database, HOME_OWNER), super::database_id(database), "home names its pages as before shards");
+    assert_ne!(catalog_id(database, 1), super::database_id(database));
 }
 
 #[test]
@@ -935,7 +936,7 @@ async fn a_birth_refuses_owners_whose_shares_overlap_or_are_empty() {
     let cache = PageCache::new(MemoryBudget::new(1 << 20));
     let home = BoundedCatalog::empty(database_id(), placed_registry(), store, rtdb_keys::memory::object_name_key(), cache)
         .step(Version(2), &flush(0, 1, 101)).unwrap();
-    let owner = home.with_catalog_id(shard_catalog_id(database_id(), ShardId(1)));
+    let owner = home.with_catalog_id(shard_catalog_id(database_id(), 1));
     let refused = home.compose_birth(SpaceId([4; 32]), Version(5), &[(&owner, upper_cells()), (&owner, upper_cells())]).await.unwrap_err();
     assert_eq!(refused.code.name, crate::errors::BIRTH_COMPOSE.name);
     assert!(home.compose_birth(SpaceId([4; 32]), Version(5), &[(&owner, CellMask::default())]).await.is_err());
@@ -959,32 +960,6 @@ async fn a_never_placed_catalog_writes_the_unmasked_format() {
 }
 
 
-/// SHARD-v2 R60 P1 §3 (unrun; GUESSED fixture: the merge's placement and stream transitions fold directly): a root's image
-/// keeps a composed merge until the head shows its procedure finished, then names none of it, and the image is the same
-/// whether the head composed it live or a replay composed it again from an older root: composed pruning keeps replay identical.
-#[tokio::test]
-async fn a_root_image_prunes_a_composed_merge_once_its_stream_ended_it() {
-    let store = rtdb_unit_store::memory::writer();
-    let cache = PageCache::new(MemoryBudget::new(1 << 20));
-    let names = rtdb_keys::memory::object_name_key();
-    let home = BoundedCatalog::empty(database_id(), placed_registry(), store.clone(), names.clone(), Arc::clone(&cache));
-    let giver = home.with_catalog_id(shard_catalog_id(database_id(), ShardId(1))).step(Version(3), &flush(0, 1, 100)).unwrap();
-    let merged = home.with_pending_merge(Version(4), CellMask::all()).compose_merge(Version(5), Version(4), &giver).unwrap();
-    let codec: &'static dyn crate::HeadExtension = &crate::history::test_head::TestRoutingCodec;
-    let inventory = codec.inventory().unwrap();
-    let merging = crate::history::test_head::admit_for_routing(&DbHead::genesis([1; 16])).unwrap();
-    let in_flight = merged.with_head_image_with(&merging, codec, &inventory).unwrap();
-    assert!(in_flight.merge_composed(Version(4)), "a merge whose Stream has not folded stays composed in the image");
-    let mut arm = crate::history::test_head::TestRouting::default();
-    arm.finished_merge = Some(Version(4));
-    let finished = arm.install(&merging);
-    let image = merged.with_head_image_with(&finished, codec, &inventory).unwrap();
-    assert!(!image.merge_composed(Version(4)) && image.pending_merges().is_empty(), "the image names no finished merge");
-    let replayed = home.with_pending_merge(Version(4), CellMask::all()).compose_merge(Version(5), Version(4), &giver).unwrap()
-        .with_head_image_with(&finished, codec, &inventory).unwrap();
-    assert_eq!(replayed.top_digest(rtdb_value::coord::Lsn(0)).unwrap(), image.top_digest(rtdb_value::coord::Lsn(0)).unwrap(), "composed pruning keeps replay identical");
-    assert_eq!(image.with_head_image_with(&finished, codec, &inventory).unwrap().top_digest(rtdb_value::coord::Lsn(0)).unwrap(), image.top_digest(rtdb_value::coord::Lsn(0)).unwrap(), "pruning again changes nothing");
-}
 
 #[tokio::test]
 async fn a_range_filtered_catalog_keeps_each_file_s_segment_unit_filter() {
@@ -1000,7 +975,7 @@ async fn a_range_filtered_catalog_keeps_each_file_s_segment_unit_filter() {
     let giver = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), cache)
         .step(Version(3), &CatalogEvent::Publish(crate::catalog::PublishRecord::new(&publication, vec![file]).unwrap())).unwrap();
     let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x60, 0, 0, 0]) }];
-    let receiver = giver.with_catalog_id(shard_catalog_id(database_id(), ShardId(2))).with_places(Some(places)).unwrap();
+    let receiver = giver.with_catalog_id(shard_catalog_id(database_id(), 2)).with_places(Some(places)).unwrap();
     let held = receiver.tries(&table()).await.unwrap();
     assert_eq!(held.files().len(), 1);
     assert_eq!(held.files()[0].descriptor.unit_filter, Some(filter), "the by-reference file keeps its filter under the receiver's places");
@@ -1076,7 +1051,7 @@ async fn a_census_update_rewrites_only_its_continuation_path() -> Result<()> {
     let next = reopened.with_head_image_with(&meta, &crate::BaseHead, &crate::catalog::roots::base_inventory())?;
     let delta = next.write_delta(&reopened, Lsn(2))?;
     assert!(delta.pages.len() < 32);
-    assert_eq!(delta.life_edges(&crate::BaseHead)?.len(), delta.pages.len());
+    assert_eq!(delta.life_edges()?.len(), delta.pages.len());
     let changes = reopened.changes_to(&next).await?;
     assert!(changes.retired_pages.len() < 32);
     assert_eq!(next.head_image_with(&crate::BaseHead, &crate::catalog::roots::base_inventory())?.unwrap().census_aggregate().ungrouped().live_keys, 4095);
@@ -1175,7 +1150,7 @@ fn a_never_placed_dedicated_turn_checkpoint_reopens_and_refuses_the_retired_form
         },
     }).unwrap();
     let snapshots = reserved.snapshots().unwrap();
-    assert!(reserved.placed_arm().is_empty());
+
     let dedicated_payload = [
         b"\x0a\x31\x08\x0c\x12\x20".as_slice(),
         &[b'1'; 32],
@@ -1689,157 +1664,10 @@ fn an_event_naming_a_table_no_transaction_registered_is_refused() {
     assert!(registered.step(Version(2), &flush(0, 1, 100)).is_ok(), "once the allocator gave it an oid, the table folds");
 }
 
-fn anchor_key(byte: u8) -> rtdb_value::unit_digest::UnitAnchorKey {
-    rtdb_value::unit_digest::UnitAnchorKey::of(&[byte, 0x02, 0x3e, 0x96, 0xab, 0xe5, 0xf6, 0x14]).unwrap()
-}
 
-/// SHARD-v2 §5.1 §2 (R56): a never-placed head names no anchor table, so its top page ends where it ended before anchors
-/// had a page; a placed head's anchors go to a page the top page names, which an install restores into the head, and an
-/// unchanged table names no new page.
-#[tokio::test]
-async fn a_root_names_its_head_s_anchor_table_and_an_install_restores_it() {
-    use crate::history::{AnchorChange, test_head::{TestRouting, TestRoutingCodec, admit_for_routing}};
-    use rtdb_value::id::Place;
 
-    let inventory = (&TestRoutingCodec as &dyn crate::HeadExtension).inventory().unwrap();
-    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
-    let keys = rtdb_keys::memory::object_name_key();
-    let cache = PageCache::new(MemoryBudget::new(1 << 20));
-    let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), keys.clone(), Arc::clone(&cache));
-    let never = DbHead::genesis([1; 16]);
-    let bare = empty.with_head_image_with(&never, &crate::BaseHead, &crate::catalog::roots::base_inventory()).unwrap();
-    assert!(bare.root.anchors.page.is_none() && bare.anchor_table().is_empty(), "a never-placed head names no anchor table");
-    let delta = bare.write_delta(&empty, Lsn(0)).unwrap();
-    let (_, top) = delta.pages.last().unwrap();
-    let decoded = decode_top(top).unwrap();
-    assert!(decoded.anchors.is_none());
-    assert_eq!(bincode::serialize(&decoded).unwrap(), top.to_vec(), "nothing follows the positional fields at N = 1");
 
-    let open = TestRouting::default().install(&admit_for_routing(&never).unwrap()).fold_anchor(&anchor_key(1), &AnchorChange::Register { place: Place::At([0x5a, 0x6b, 0x7c, 0x8d]) }).unwrap()
-        .fold_anchor(&anchor_key(2), &AnchorChange::Register { place: Place::Home }).unwrap();
-    let first = empty.with_head_image_with(&open, &TestRoutingCodec, &inventory).unwrap();
-    assert!(first.root.anchors.page.is_some());
-    assert_eq!(first.with_head_image_with(&open, &TestRoutingCodec, &inventory).unwrap().write_delta(&first, Lsn(first.at().0)).unwrap().pages.len(), 1,
-        "an unchanged anchor table names no new page");
-    let delta = first.write_delta(&empty, Lsn(first.at().0)).unwrap();
-    assert_eq!(delta.life_edges(&TestRoutingCodec).unwrap().len(), delta.pages.len(), "the anchor page is a child of the root");
-    let root = written(&first, &empty, &store).await;
-    let installed = BoundedCatalog::install(root, store.clone(), keys.clone(), Arc::clone(&cache), &TestRoutingCodec).await.unwrap();
-    assert_eq!(installed.anchor_table().rows(), TestRouting::of(&open).scopes.anchors());
-    let head = installed.head_image_with(&TestRoutingCodec, &inventory).unwrap().unwrap();
-    let recovered = &TestRouting::of(&head).scopes;
-    let key = anchor_key(1);
-    assert!(recovered.anchor(&key).is_some());
-    assert_eq!(key.cell(), rtdb_value::cell::Cell::At(0x0102_3e96_abe5_f614));
-    assert_eq!(recovered.anchors(), TestRouting::of(&open).scopes.anchors(),
-        "the install restores the anchors the snapshot does not carry");
-}
 
-#[tokio::test]
-async fn a_non_home_anchor_page_with_a_home_anchor_refuses() {
-    use crate::history::{AnchorChange, test_head::{TestRouting, TestRoutingCodec, admit_for_routing}};
-    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
-    use rtdb_value::{id::Place, unit_digest::UnitAnchorKey};
-
-    let store = rtdb_unit_store::memory::writer();
-    let keys = rtdb_keys::memory::object_name_key();
-    let cache = PageCache::new(MemoryBudget::new(1 << 20));
-    let home = BoundedCatalog::empty(database_id(), registry(), store.clone(), keys.clone(), Arc::clone(&cache));
-    let empty = home.with_catalog_id(shard_catalog_id(database_id(), ShardId(1)))
-        .with_places(Some(vec![PlaceRange::Prefixes { start: [0xff; 4], end: None }])).unwrap();
-    let inventory = (&TestRoutingCodec as &dyn crate::HeadExtension).inventory().unwrap();
-    let unit = UnitAnchorKey::of(&[0xff; 8]).unwrap();
-    let legacy = TestRouting::default().install(&admit_for_routing(&DbHead::genesis([1; 16])).unwrap())
-        .fold_anchor(&unit, &AnchorChange::Register { place: Place::At([0xff; 4]) }).unwrap();
-    let numeric = TestRouting::default().install(&admit_for_routing(&DbHead::genesis([1; 16])).unwrap())
-        .fold_anchor(&anchor_key(0xff), &AnchorChange::Register { place: Place::At([0xff; 4]) }).unwrap();
-    let numeric_root = empty.step(Version(1), &CatalogEvent::Advance).unwrap().with_head_image_with(&numeric, &TestRoutingCodec, &inventory).unwrap();
-    let root = written(&numeric_root, &empty, &store).await;
-    assert!(BoundedCatalog::install(root, store.clone(), keys.clone(), Arc::clone(&cache), &TestRoutingCodec).await.is_ok());
-    let legacy_root = numeric_root.step(Version(2), &CatalogEvent::Advance).unwrap().with_head_image_with(&legacy, &TestRoutingCodec, &inventory).unwrap();
-    let root = written(&legacy_root, &numeric_root, &store).await;
-    let refusal = BoundedCatalog::install(root, store, keys, cache, &TestRoutingCodec).await.unwrap_err();
-    assert_eq!(refusal.code, crate::errors::FORMAT_UNSUPPORTED);
-    assert_eq!(refusal.context.get("reason"), Some(&"home-anchor-off-home".into()));
-}
-
-/// SHARD-v2 §5.1 §2 (R56, fork anchor): a fork child's catalog drops the parent's anchor-table page, frozen plans and all,
-/// so the child starts with no anchors and its root names none. (Unrun; fixture guessed from the sibling test.)
-#[tokio::test]
-async fn a_fork_child_s_catalog_drops_its_parent_s_anchor_table() {
-    use crate::history::{AnchorChange, test_head::{TestRouting, TestRoutingCodec, admit_for_routing}};
-    use rtdb_value::id::Place;
-
-    let inventory = (&TestRoutingCodec as &dyn crate::HeadExtension).inventory().unwrap();
-    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
-    let keys = rtdb_keys::memory::object_name_key();
-    let cache = PageCache::new(MemoryBudget::new(1 << 20));
-    let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), keys.clone(), Arc::clone(&cache));
-    let frozen = TestRouting::default().install(&admit_for_routing(&DbHead::genesis([1; 16])).unwrap())
-        .fold_anchor(&anchor_key(1), &AnchorChange::Register { place: Place::At([0x5a, 0x6b, 0x7c, 0x8d]) }).unwrap()
-        .fold_anchor(&anchor_key(1), &AnchorChange::Erasing { plan: [7; 32], since_micros: 5, attempt: crate::history::AnchorAttempt::Unqualified }).unwrap();
-    let parent = empty.with_head_image_with(&frozen, &TestRoutingCodec, &inventory).unwrap();
-    assert!(parent.root.anchors.page.is_some());
-    let root = written(&parent, &empty, &store).await;
-    let installed = BoundedCatalog::install(root, store.clone(), keys.clone(), Arc::clone(&cache), &TestRoutingCodec).await.unwrap();
-    assert!(!installed.anchor_table().is_empty());
-
-    let child = installed.reincarnate(SpaceId([4; 32]), Version(2));
-    assert!(child.anchor_table().is_empty() && child.root.anchors.page.is_none(), "the child inherits no anchor page");
-    assert!(child.head_image_with(&TestRoutingCodec, &inventory).unwrap().is_some_and(|head| TestRouting::of(&head).scopes.anchors().is_empty()),
-        "the child's head restores no anchor");
-    let localized = child.localize_fork_pages().await.unwrap();
-    assert!(localized.root.anchors.page.is_none(), "localizing renames no anchor page");
-}
-
-/// SHARD-v2 §5.1 §2 (R56): once a purged unit's live row is its tombstone, the owner's next root names a page that holds only
-/// the tombstone `{digest, closed, plan history}` and no place id; installing it gives a head whose anchor is the tombstone,
-/// while the older root, until it retires, still names the older page, which retires with it.
-#[tokio::test]
-async fn the_next_root_after_a_purge_names_a_tombstone_only_anchor_table() {
-    use crate::history::{AnchorChange, test_head::{TestRouting, TestRoutingCodec, admit_for_routing}};
-    use rtdb_value::id::Place;
-
-    let inventory = (&TestRoutingCodec as &dyn crate::HeadExtension).inventory().unwrap();
-    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
-    let keys = rtdb_keys::memory::object_name_key();
-    let cache = PageCache::new(MemoryBudget::new(1 << 20));
-    let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), keys.clone(), Arc::clone(&cache));
-    let open = TestRouting::default().install(&admit_for_routing(&DbHead::genesis([1; 16])).unwrap())
-        .fold_anchor(&anchor_key(1), &AnchorChange::Register { place: Place::At([0x5a, 0x6b, 0x7c, 0x8d]) }).unwrap()
-        .fold_anchor(&anchor_key(2), &AnchorChange::Register { place: Place::At([0x11, 0x22, 0x33, 0x44]) }).unwrap();
-    let older = written(&empty.with_head_image_with(&open, &TestRoutingCodec, &inventory).unwrap(), &empty, &store).await;
-    let installed = BoundedCatalog::install(older, store.clone(), keys.clone(), Arc::clone(&cache), &TestRoutingCodec).await.unwrap();
-
-    let compacted = installed.head_image_with(&TestRoutingCodec, &inventory).unwrap().unwrap()
-        .fold_anchor(&anchor_key(1), &AnchorChange::Erasing { plan: [9; 32], since_micros: 1, attempt: crate::history::AnchorAttempt::Unqualified }).unwrap()
-        .fold_anchor(&anchor_key(1), &AnchorChange::Close { plan: [9; 32], at: 4, attempt: crate::history::AnchorAttempt::Unqualified }).unwrap()
-        .fold_anchor(&anchor_key(1), &AnchorChange::Compact).unwrap();
-    let tombstones = TestRouting::of(&compacted).scopes.tombstones();
-    assert_eq!(installed.anchor_table().compactable(&tombstones).count(), 1, "the root still holds the purged unit's places");
-
-    let next = installed.with_head_image_with(&compacted, &TestRoutingCodec, &inventory).unwrap();
-    let delta = next.write_delta(&installed, Lsn(5)).unwrap();
-    assert_eq!(delta.life_edges(&TestRoutingCodec).unwrap().len(), delta.pages.len());
-    for (key, bytes) in delta.objects().unwrap() { put_unit(&store, &key, bytes).await; }
-    let (_, page) = delta.pages.iter().find(|(name, _)| Some(*name) == next.root.anchors.page.map(|page| page.name)).unwrap();
-    assert!(!page.windows(4).any(|window| window == [0x5a, 0x6b, 0x7c, 0x8d]), "the purged unit's place id is gone");
-    assert!(page.windows(4).any(|window| window == [0x11, 0x22, 0x33, 0x44]), "another unit's registration stays");
-
-    let current = BoundedCatalog::install(delta.root().unwrap(), store.clone(), keys.clone(), Arc::clone(&cache), &TestRoutingCodec).await.unwrap();
-    let row = &current.anchor_table().rows()[&anchor_key(1)];
-    assert!(row.places.is_empty() && row.children.is_empty() && row.parent.is_none() && row.erasing.is_none(), "{row:?}");
-    assert_eq!((row.closed, row.plans.clone(), row.compacted), (Some(4), vec![[9; 32]], true));
-    assert_eq!(current.anchor_table().compactable(&tombstones).count(), 0, "the current root holds only the tombstone");
-    let restored = current.head_image_with(&TestRoutingCodec, &inventory).unwrap().unwrap();
-    assert_eq!(TestRouting::of(&restored).scopes.anchor(&anchor_key(1)), tombstones.get(&anchor_key(1)));
-
-    let retained = BoundedCatalog::install(older, store.clone(), keys.clone(), Arc::clone(&cache), &TestRoutingCodec).await.unwrap();
-    assert_eq!(retained.anchor_table().compactable(&tombstones).count(), 1, "an older root keeps its page until it retires");
-    let changes = installed.changes_to(&next).await.unwrap();
-    assert!(changes.retired_pages.contains(&installed.store.key(installed.root.anchors.page.unwrap()).unwrap()),
-        "the older page retires with the root that names it");
-}
 
 #[test]
 fn an_owned_table_install_would_refuse_is_never_registered() {

@@ -91,7 +91,7 @@ impl BoundedCatalog {
             placed = placed.union(share);
         }
         let home_share = CellMask::all().minus(&placed);
-        let mut next = self.reincarnate(child, basis).with_places(None)?.with_shard_roots(Vec::new())?;
+        let mut next = self.reincarnate(child, basis).with_places(None)?;
         let tables: BTreeSet<TableRef> = self.tables.keys().chain(owners.iter().flat_map(|(owner, _)| owner.tables.keys())).cloned().collect();
         next.require_registered(tables.iter())
             .map_err(|CatalogRefusal(decision)| refused(format!("A birth composes a table home does not register: {decision:?}")))?;

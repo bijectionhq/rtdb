@@ -130,14 +130,13 @@ async fn a_claimed_fire_reads_its_payload_from_the_claim_and_disposes_the_armed_
 #[tokio::test]
 async fn an_erase_follow_up_is_one_due_per_owner_and_fires_its_payload_at_the_issuer() {
     use crate::due::{AfterErase, DueTarget, OwedAfterErase};
-    use rtdb_format::log_record::shard::ShardId;
 
     let exec = Arc::new(MockExecutor::default());
     let (registers, runner) = runner(exec.clone());
     let pool = Pool::new("p");
     let issuer = Db(Uuid::from_u128(90));
     let after = AfterErase {
-        position: 0x2a, owed: OwedAfterErase::RouterRetirement, owner: DueTarget::Shard(ShardId(2)), placed: 5,
+        position: 0x2a, owed: OwedAfterErase::RouterRetirement, owner: DueTarget::Shard(2), placed: 5,
         database: Uuid::from_u128(91),
     };
     let reporter = CellDueReporter::new(registers.clone(), pool.clone(), "n");
@@ -148,7 +147,7 @@ async fn an_erase_follow_up_is_one_due_per_owner_and_fires_its_payload_at_the_is
     assert_eq!(marker.db(), Some(issuer), "the due is the issuer's, whoever owes it");
     let unsharded = AfterErase { owner: DueTarget::Unsharded, placed: 0, ..after };
     let kept = AfterErase { owed: OwedAfterErase::KeptTotals, ..after };
-    let elsewhere = AfterErase { owner: DueTarget::Shard(ShardId(3)), ..after };
+    let elsewhere = AfterErase { owner: DueTarget::Shard(3), ..after };
     for other in [unsharded, kept, elsewhere, AfterErase { placed: 6, ..after }] {
         assert_ne!(DueMarker::after_erase(pool.clone(), issuer, &other).id, marker.id, "{other:?} is its own due");
     }
@@ -673,14 +672,13 @@ async fn a_tenure_that_loses_its_shard_mid_batch_fires_nothing_more_from_it() {
 async fn a_retired_scope_job_is_refused_without_claiming_its_invitation() {
     use crate::due::{PlacedScopeJobDue, ScopeJobDue};
     use crate::due_queue::Invitation;
-    use rtdb_format::log_record::shard::ShardId;
 
     let exec = Arc::new(MockExecutor::default());
     let (registers, runner) = runner(exec.clone());
     let pool = Pool::new("p");
     let timers = registers.timers();
     let db = Db(Uuid::from_u128(8));
-    let due = ScopeJobDue::Placed(PlacedScopeJobDue::compaction(ShardId(1), Uuid::from_u128(9), 17));
+    let due = ScopeJobDue::Placed(PlacedScopeJobDue::compaction(1, Uuid::from_u128(9), 17));
     let marker = DueMarker::scope_job(pool.clone(), 42, db, &due);
     timers.advance(&marker, "n", &serde_json::to_string(&due).unwrap()).await.unwrap();
     let work = timers.due(&pool, &marker.prefix(), 42, 8).await.unwrap().pop().unwrap();

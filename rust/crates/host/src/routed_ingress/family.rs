@@ -53,7 +53,6 @@ fn answer_deadline(metadata: &MetadataMap) -> Option<u64> {
 impl RoutedIngress {
     fn data_client(&self, channel: Channel) -> DataClient<Channel> {
         DataClient::new(channel)
-            .with_cut_verifier(self.cut_verifier)
             .max_decoding_message_size(MAX_MESSAGE_BYTES)
             .max_encoding_message_size(MAX_MESSAGE_BYTES)
     }

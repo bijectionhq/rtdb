@@ -102,8 +102,7 @@ fn loss_outcome(database: Db, successor: Db, end_position: u64, born: super::Bor
     let cut = born.loss_cut.as_ref().map(|record| crate::records::LossCut {
         version: record.surviving.position, time_micros: record.surviving.time_micros,
     });
-    let certificate = born.loss_cut.and_then(|record| record.certificate);
-    LifecycleOutcome::Lost { database, successor, end_position, birth_bytes: born.birth_bytes, cut, undone: None, cause: None, certificate }
+    LifecycleOutcome::Lost { database, successor, end_position, birth_bytes: born.birth_bytes, cut, undone: None, cause: None }
 }
 
 impl LifecycleActs {

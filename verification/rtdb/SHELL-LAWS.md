@@ -4841,3 +4841,242 @@ No shared descriptor source changed in S3E.
 - `inherited-fold` · the owners the inherited fold names are every listed owner but home (SHARD-v2 R59)
 - `inherited-fold` · an owner is absent when the opening does not name it, whether it holds a block or was asked for its headroom (SHARD-v2 R59)
 - `inherited-fold` · INHERITED_FOLD_ANSWER is declared rtdb.writer/inherited-fold-answer with kind Kind::Fault(FaultKind::Internal)
+
+### C1 GONE-WITH-MECHANISM distributed transaction captures
+
+- `funded-clock-range` · the captured write routes its first place through the shard runtime
+- `funded-clock-range` · an across batch's base is home's part re-cut at the read's version
+- `placed-row-keys` · an update names the places it reads and the place of the locality value it assigns
+- `sql-pinned-capture` · a read across shards hands its pins to a session write's base (SHARD-v2 ix-cut)
+- `sql-pinned-capture` · a read across shards opens its capture under the pins it holds (SHARD-v2 ix-cut)
+- `sql-pinned-capture` · a transaction's reads across shards open every partition under the pins of its base (SHARD-v2 ix-cut)
+
+### C1 MOVED aligned transaction captures
+
+- `funded-clock-range` · the attachment seals its recorded reads at the original linearizable cut · `rust/crates/session/src/connection/placed_write.rs`
+- `funded-clock-range` · the claim is sealed from the recorded evidence · `rust/crates/session/src/connection/placed_write.rs`
+- `funded-clock-range` · the resolver uses the supplied read and the attachment resources · `rust/crates/session/src/node_runtime/database.rs`
+- `funded-clock-range` · materialization looks an entity and its locality up in the same base capture · `rust/crates/resolve/src/resolver/writer_batch.rs`
+
+### C1 GONE-WITH-MECHANISM anchor changes and placed pre-copy
+
+- `adopted-replay` · a shard root's head opens its cut at the root's frontier
+- `decision-checks-attempt` · E.9 the predecessor read checks the decision's exact freeze
+- `decision-checks-attempt` · E.9 an old clear cannot clear a newer attempt
+- `first-split-live-scan` · a scan registration skips units closed at the decision cut (R87 §8(b))
+- `held-copy-subject-erase` · a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: a held copy's units register at its source row's cell, every other put at its own row's cell (K3, R57 §6)
+- `hold-capture-large` · U10 the run's own freeze admits its pre-copy as the run's own write (§2.10-H.19 U10)
+- `hold-capture-large` · U10 only the run's own plan and freeze attempt admit an attach under a freeze (§2.10-H.19 U10, SHARD-v2 §5.1 K2)
+- `hold-capture-large` · H.15.7 a pre-copy writes the decision's own copy under its deterministic key, one copy per version (§2.10-H.15.7)
+- `home-unit-prefix` · registration emits no effects before the first Prepare (HP-5)
+- `placed-stage-binding` · An ordered Stage checks proposal anchors even when it can answer an earlier attach receipt
+- `placed-stage-binding` · Only a settled proposal closure reaches BindingClosed and a freeze parks
+- `refreeze-after-clear` · E.9 each freeze retry key covers its attempt
+- `same-plan-other-coordinator-refused` · E.9 F1 an identical attempt is idempotent
+- `scope-compaction-erase` · SJ1 separates the retry receipts of compactions of different erases
+- `scoped-erase` · every put registers each unit it lands at the owner of its cell (SHARD-v2 §5.1 K3)
+- `scoped-erase` · a unit the writing owner holds no marker of at the place attaches: its anchor registers the place and the owner takes the marker, in one record (SHARD-v2 §5.1 K3)
+- `scoped-erase` · an attach reads its anchor path and is refused Erased under a closure and retryably under a freeze, the run's own freeze admitting only its own pre-copy (SHARD-v2 §5.1 K2; REDESIGNED §2.10-H.19 U10: a hold's pre-copy is the run's own write)
+- `scoped-erase` · a scoped erase decides only over its units' freeze standing at v − 1 and closes each anchor (SHARD-v2 §5.1 K5 X2, K6)
+- `scoped-erase` · a clear clears only the named plan's freeze, standing since before its bound, of an open unit (SHARD-v2 §5.1 K4)
+- `scoped-erase` · a compaction compacts only a closed unit's anchor not compacted yet (SHARD-v2 §5.1 §2)
+- `scoped-erase` · a registration skips a unit whose anchor path is closed and refuses, retryably, one an erase froze (SHARD-v2 §5.1 K2, §6)
+- `scoped-erase` · a registration writes the marker with it, in one record (SHARD-v2 §5.1 K3, §6)
+- `scoped-erase` · an anchor change's record carries anchor changes and, for a registration, markers only (SHARD-v2 §5.1 K3, K4)
+
+### C1 MOVED base erase and unit checks
+
+- `erased-units` · an erase by unit closes each of its units in its own decision · `rust/crates/tx/src/transact/candidate.rs`
+- `expiry-folded-total` · the family resolution applies the carry at the assigned erase cut · `rust/crates/tx/src/transact/decide/resolve.rs`
+- `held-copy-subject-erase` · an ordinary write checks every unit it lands, including the units of a held row · `rust/crates/tx/src/transact/candidate.rs`
+
+### C1 GONE-WITH-MECHANISM listed catalog roots
+
+- `birth-compose` · a birth's child lists no shard root and owns every place (SHARD-v2 R60 P1 §4)
+- `erase-shards` · retained shard roots are deduplicated by physical reference and opened through their home
+- `root-of-roots-retirement` · a shard whose listed root changed retires the pages and files its older root reached (SHARD-v2 §2, K11)
+- `root-of-roots-retirement` · a shard whose listed root changed retires its superseded top page (SHARD-v2 §2, K11)
+- `root-of-roots-retirement` · a shard whose listed root is unchanged retires nothing (SHARD-v2 §2, K11)
+- `root-of-roots-retirement` · retirement pairs the two exact published roots of each listing slot
+- `shared-reach` · the one file reach of a root follows every shard root a root of roots lists (SHARD-v2 §2, K11)
+- `shared-reach` · the staging a root protects follows every shard root a root of roots lists (SHARD-v2 §2, K11)
+- `shared-reach` · a root of roots retires nothing any of its images reaches (SHARD-v2 §2, K11)
+- `shared-reach` · the reach of a root of roots covers home's image and every listed shard image (SHARD-v2 §2, K11)
+
+### C1 MOVED retained catalog bindings
+
+- `anchor-table-compaction` · the top's authenticated anchor reference is a page-walk dependency · `rust/crates/fold-persisted/src/catalog/pages/codec.rs`
+- `erase-shards` · the purge plans objects through each retained root of the member · `rust/crates/erasure/src/passes/erasure/plan.rs`
+- `sealed-changes` · an aligned head holds the full history without a retired admission · `rust/crates/fold-persisted/src/head.rs`
+
+### C1 GONE-WITH-MECHANISM catalog placement admission
+
+- `home-unit-prefix` · a non-home root refuses an anchor page containing Home (HP-2)
+- `multi-replay` · the required section and admission must agree before the placed codec opens it
+
+### C1 MOVED aligned catalog checks
+
+- `expiry-folded-total` · checkpoint compaction uses the catalog's surviving read floor · `rust/crates/fold-persisted/src/catalog/pages/root.rs`
+- `multi-replay` · catalog opening refuses retired schema admission before walking references · `rust/crates/fold-persisted/src/catalog/pages/root.rs`
+- `owned-mask` · the aligned baseline rejects composed merges and reads of masked files · `rust/crates/writer/src/pipeline/tests/differential.rs`
+
+### C1 GONE-WITH-MECHANISM placed cut interpreter and carriers
+
+- `cut-certificate` / a placed read reply that asked for evidence encodes its authenticated certificate (R79 §3.5)
+- `placed-evidence-carrier` / the carrier's one byte constructor frames the bytes without reading them (seam revision R, SHARD decision 1)
+- `placed-evidence-carrier` / the carrier's digest binds its tag and its bytes (N1)
+- `placed-evidence-carrier` / the sealed birth keeps only the length framing of the parent certificate (SHARD decision 1)
+- `placed-evidence-carrier` / base carriers hold a cut certificate or roster only as the opaque PlacedEvidence (seam revision R)
+
+### C1 MOVED aligned cut evidence
+
+- `cut-verifier` / a head observation is checked with the installed cut verifier, never a named implementation moves to A head observation uses the Home verifier.
+- `cut-verifier` / the heads, restore chain and lifecycle replies take the verifier the composition installed moves to Head, restore-chain, fork, attach and restore replies check aligned evidence.
+- The framed parent opening is now a typed refusal at `SealedBirth::decode`.
+
+### S3E GONE-WITH-MECHANISM staged owner handoff and distributed escrow
+
+- `stage-leases` / a Publish across owners takes the earliest deadline over every owner's part (SHARD-v2 R37, R71)
+- `stage-leases` / the earliest deadline of every owner's part is carried into the one decision (SHARD-v2 R37, R71)
+- `stage-leases` / a handoff carries a part's lease with its leaf, by the leaf's own encoding (SHARD-v2 R37, R71)
+- `stage-leases` / a handoff charges the receiver the lease's stock with its leaf (SHARD-v2 R37, R71)
+- `staged-handoff` / a handed part is authenticated against the giver's sealed leaf before it is charged or installed (SHARD-v2 R37, R57 §7)
+- `staged-handoff` / a leaf of the same address under another digest at the receiver is refused, never overwritten (SHARD-v2 R37)
+- `staged-handoff` / a part moves whole when any of its cells moves, and is never split (SHARD-v2 R37, R57 §7)
+- `staged-handoff` / the giver retires only the parts wholly inside the moved cells, and keeps one that straddles the boundary (SHARD-v2 R37, R57 §7 step 7)
+- `staged-handoff` / a receiver without the stock for the parts refuses the handoff before its Adopted (SHARD-v2 R37)
+- `staged-handoff` / a handed part's rows lie in its cell span under the receiver's catalog (SHARD-v2 R37, R57 §1)
+- `staged-handoff` / a handed part's body equals its unit custody (SHARD-v2 R37)
+- `staged-publication` / placed Publish keeps the unit and fold-set association of each part
+- `escrow-fold-merge-after-adopted` / merge composition admits every giver block file alongside the existing block files (R87 §2.7.3)
+- `escrow-fold-merge-after-adopted` / a borrow reaching a bound still listing a merging giver is refused Busy from durable state (R87 §2.7.3–§2.7.4)
+
+### C1 GONE-WITH-MECHANISM per-owner fold, binding and pinned capture
+
+- `owner-idle-time-floor` · R96 the live feed emits only a higher time at the same cut.
+  The retired predicate required a placed opening with a judge witness.
+- `home-mark` · no shard lane or unsharded writer runs an idle timer.
+  The placed lanes are gone. The base timer prohibition remains bound by `n1-idle-floor`.
+- `placed-row-keys` · a move across shards is neither refused nor special-cased.
+- `database-runtime` · followed serving does not choose owner history through the legacy writer facade.
+  The routed follower and its writer facade are both gone.
+- `stage-leases` · a database of shards refuses no lease at the writer: its owner enforces the cutoff at its own append.
+  The Home lease admission, lapse, renewal and publication predicates are covered in `stage-leases`.
+
+- `adopted-replay` / retaining_places keeps the transaction's metadata and every placement class
+- `adopted-replay` / retaining_places keeps a group-count effect iff Home is owned
+- `adopted-replay` / retaining_places keeps a put iff its row's cell is owned
+- `adopted-replay` / retaining_places keeps a delete or erase iff its row's cell is owned
+- `adopted-replay` / a Place effect declares its table's class for the effects after it
+- `adopted-replay` / a table's class is the one declared earlier in the transaction, else the head's
+- `adopted-replay` / a retained typed text transition counts into the partial of the shard that applies it and follows the transaction placement
+- `adopted-replay` / a retained SQL text transition follows the SQL locality and the owner's share of the place (SHARD-v2 R57 §3.1)
+- `adopted-replay` / a place's text evidence is the owner's whole where one shard owns the place and split by cell where several do (SHARD-v2 R57 §3.1)
+- `adopted-replay` / a shared place's evidence keeps the records of the rows at this owner's cells (SHARD-v2 R57 §3.1)
+- `binding-cross-owner` / UB2 the candidate receives the selected binding verdicts before executing
+- `binding-cross-owner` / UB2 a judged binding replaces the Home marker read after checking closure
+- `bound-judge` / a unique condition reaches the owners of the whole place even if its writes reach one cell
+- `bound-judge` / a selectable unique condition reaches the whole place before the arm is chosen
+- `bound-judge` / a shard keeps an escrowed bound's block only where its key names that shard, never by placement (SHARD-v2 R59)
+- `bound-judge` / a shard folding a definition deletes exactly the parents and blocks it holds (R59 and R87 §2.7.1)
+- `edep-publish-scoped-cover` / R123 a holder that closes the unit takes the admitted cover even when its row effects are empty
+- `erased-units` / steady binding reads the carrier's fold before the binding-owner path
+- `erased-units` / anchor closure gives vacancy and an undecided freeze parks
+- `erased-units` / an ordered anchor closure records a closed binding
+- `erased-units` / a shard other than home holds no marker row: it closes a unit from the ledger its erase global stamped on it (SHARD-v2 A13)
+- `erased-units` / a typed submit's judge reads a unit closed by the shard's ledger as closed (SHARD-v2 A13)
+- `erased-units` / a shard folds the units an erase global closes into its head's ledger at the record's version
+- `erased-units` / a carrier-local binding consults an anchor only when its decoded owner is local
+- `erased-units` / a binding at the numeric Home prefix needs Home anchor evidence for first attachment
+- `erased-units` / a closure deletes the positive binding premise in the same fold
+- `escrow-parent-placed` / a parent's owner is the owner of its key cell (R87 §2.7.1)
+- `funded-clock-range` / a write is anchored at its first place, at home when home owns it
+- `head-decisions` / the deciding head asks its installed codec for ownership facts
+- `hold-copy-owner-in-p` / H.15.0 a copy's owner is its source row's cell's owner, never C (§2.10-H.15.0, R33)
+- `lazy-mask-per-unit` / LF1 the committed prefix must cover the anchor closing position
+- `lazy-mask-per-unit` / LF1 the point proof uses a publisher mark covering the closing position
+- `lazy-mask-per-unit` / LF1 the anchor lookup is routed at the issuer read mark
+- `mark-fold-inputs` / a placed database folds its placed tables after every applied and every adopted record (R79 §3.1)
+- `owner-catalog-maintenance` / a shard's removal standing is the database its stream lives in, so only that shard is throttled (SHARD-v2 §5.1 K11, X20)
+- `placed-row-keys` / a share keeps a placed delete where its iid's cell lies, a home table's at Home
+- `r97-shard-anchor` / R97 anchor replay requires the cell beside its digest, including a zero cell (K2, K4)
+- `read-only-participant` / a typed submission's owners are those of the cells it writes and its anchor's, never of the places its guards read
+- `reader-refuses-below-cutover-floor` / Exact retained cuts honor the checked marker while its floor is being published
+- `receipt-handoff` / retaining_places marks the receipt elsewhere iff the applying shard does not own the anchor's first cell, keeping an earlier mark
+- `row-addresses` / an address names the owner of its cell by the placement at the cut
+- `row-addresses` / an exact erase receipt routes by its kept event cell and its original writer receipt
+- `scoped-erase` / the captured owner's scope projection answers anchors, writing-cell markers and exact carrier bindings (SHARD-v2 §5.1 K2, K3)
+- `scoped-erase` / an anchor change is kept at the owner of the anchor cell and a marker at the owner of the writing cell (SHARD-v2 §5.1 K2, K3)
+- `scoped-erase` / a participant folds a scoped erase's closure at the Xact's version, with its writes (SHARD-v2 §5.1 K6, X11)
+- `scoped-erase` / a scoped erase's share owes no entry of its own: home writes the one entry (SHARD-v2 §5.1 K7, X18)
+- `scoped-erase` / a guard's read owners are every owner of each place it names, and every owner holding a range where it reads places it cannot name (SHARD-v2 §5.1 K5, R71)
+- `shard-holder-reads` / a held copy and every index entry of it, its unit postings included, are kept together where the shard owns the cell of the copy's source row, never at their own keys' cells (SHARD-v2 R33, R57 §1, §6, R75)
+- `shard-holder-reads` / a record's held copies are keyed by their storage key and located by their own source columns (SHARD-v2 R33, R75)
+- `shard-holder-reads` / the owners of a record's holds are located through its copies, so a copy and its entries are ordered by one owner (SHARD-v2 R33, R75)
+- `shard-holder-reads` / a hold whose source place another shard than the deciding one owns at the grant is refused as a global mixed with placed writes (SHARD-v2 R33, §5)
+- `shard-holder-reads` / the owners of the held copies are the owners of their source rows' cells at the grant (SHARD-v2 R33, R57 §6)
+- `shard-holder-reads` / a hold is ordered by the decision of the owner of its source place, which for an erase, a global record, is home (SHARD-v2 R33)
+- `shard-holder-reads` / the event address of a held copy and of each of its entries names the cell of the copy's source row, where it lies (SHARD-v2 R61, R75)
+- `shard-holder-reads` / an event address takes the held source cell before its own row's cell (SHARD-v2 R61, R75)
+- `shard-holder-reads` / every routed address is given its held source cell (SHARD-v2 R61, R75)
+- `shard-placement` / the placed register replacement preserves the existing cut
+- `shard-routers` / a router lifecycle row is kept by every owner of a cell of its scope's place, never at home (SHARD-v2 ix-routers I3, R57 §3)
+- `shard-routers` / the router rows the home-class retention kept are replaced by those the logical place retains (SHARD-v2 ix-routers I3)
+- `shard-shares` / the other shards' ranges are every cell range of a shard other than home
+- `shard-shares` / a shard other than home is read as one share per cell range it owns
+- `shard-shares` / home's placed shares are the gaps the other shards' sorted ranges leave, then the Home share
+- `shard-shares` / a sharded capture reads each shard as one partition per share, each a clone of the shard's read
+- `shard-shares` / an unloaded read across shards reads each part through the masking read
+- `shard-shares` / an opened read across shards opens each part through the masking open
+- `sharded-serving` / every part of a read across shards opens the tables its catalog holds through the read law at its own cut
+- `sharded-serving` / an unbounded read touches home and every shard holding a range, a bounded read every owner of each place
+- `share-row-addresses` / a share and an adopted copy keep the addresses of the cells they own, each with the writer receipt the coordinator signed (fd-cursor 394d9647cf, SHARD-v2 R61)
+- `slice-handoff` / a hold is decided by the owner of its source row's cell at the grant (SHARD-v2 R33, R57 §6)
+- `slice-handoff` / a held copy is kept where the shard owns the cell of its source row, not the place or its own key's cell (SHARD-v2 R33, R57 §6)
+- `sql-pinned-capture` / every partition of a read across shards holds its owner's pin at the one cut, or is marked missing (SHARD-v2 ix-cut)
+- `sql-pinned-capture` / a capture of a read across shards carries the pins it was admitted with (SHARD-v2 ix-cut)
+- `sql-pinned-capture` / every partition uses its owner's prefix shares at the pinned version
+- `staged-handoff` / a handed staging root installs only over the exact predecessor the handoff read (SHARD-v2 R37)
+- `staged-publication` / local Stage reads the proposed binding anchors at its checked predecessor
+- `staged-publication` / an undecided staged binding freeze parks before any settled closure is returned
+- `text-statistics-epoch` / a routed share stages correction authoring at its own predecessor
+- `text-statistics-epoch` / explicit owner authoring validates its planned places and joins same-cut writes
+- `text-statistics-epoch` / authoring refuses a place held partly or wholly by another owner
+- `text-statistics-epoch` / a share accepts one source correction at its own receipt cut
+- `typed-place` / an erase by unit gates only where the database does not scope its erases: in one that does it is a scoped Xact that writes beside it on any owner (SHARD-v2 §5.1 K1, R71)
+- `typed-place` / a global outside R114 still refuses when its place reaches another owner (SHARD-v2 §5, §5.1 K1 and R114 §4.2)
+- `typed-place` / a submission is anchored at the least place it writes that is not Home, so its owner coordinates it (SHARD-v2 §4)
+- `typed-place` / a definition, an index preparation and a drop are always the global records (V6') of a typed submission, and an erase by unit is tracked apart (SHARD-v2 §5, §5.1 K1, R71)
+- `typed-place` / a submission reaches beyond a shard by any read of an owner it does not name while another shard holds a range (SHARD-v2 §4)
+- `unscoped-erase-mixed-unreachable` / unscoped hold copies fail closed if a source belongs to a different owner (R114 §4.2 and R33)
+
+### C1 MOVED aligned fold, binding and captures
+
+- `answer-guard` / hosted erasure checks the held subjects against both current unit closures and version masks moves to A held answer checks the live unit closures and version masks.
+- `binding-copy-vacancy` / UB5 the owner faults before applying a create with an occupied predecessor moves to Replay checks the local binding point for an unclosed incumbent.
+- `binding-cross-owner` / UB2 a never-placed candidate keeps its Home marker check moves to The Home marker remains part of the ordered erasure check.
+- `erased-units` / the carrier share folds the verdict at its named binding point moves to An inherited binding premise requires its source descendant.
+- `erased-units` / a closed proposal cannot create a new live binding moves to The candidate cannot install a closed proposal.
+- `erased-units` / the binding cell's owner is checked at the ordered predecessor before resolving a point moves to The binding point uses the declared logical cell before judging a proposal.
+- `erased-units` / a unit is closed once its marker holds a version at the decision's head or in its own writes moves to A published marker or a same-arm closure refuses the unit.
+- `erased-units` / a typed submit's judge reads a unit its fork family's erase ledgers name as closed (R5b) moves to The judge checks the committed family mask before the local marker.
+- `erasure-removal` / each database is evaluated against its own standing (K11) moves to Maintenance uses the database's own removal identity.
+- `head-decisions` / an aligned head always names Home as owner moves to The sole Home owner keeps wire ordinal zero.
+- `head-decisions` / checkpoint validation receives the ownership generation from its installed codec moves to The base checkpoint validates the aligned retained history.
+- `kept-settlement` / an inherited expiry carry uses the original erase time and settles an expiry projection at its cell owner once moves to An inherited expiry carry uses its original erase time and settles once on Home.
+- `keyed-placed-erasure` / placed exact erasure routes carry the row cell, owner and marker admission at the erase version moves to Exact erasure preserves its signed receipt and keyed routing coordinates.
+- `mark-fold-inputs` / the aligned codec leaves applied tables unchanged (R79 CR8) moves to The fold publishes the staged Home head.
+- `reservation-order` / the base restore fence uses the durable bound supplied by shard (SHARD-v2 R60 §3) moves to A restore fences the local journal through the durable issued floor.
+- `reservation-order` / the base register folds Reservation records and snapshots its own journal (SHARD-v2 R40) moves to The base register folds and snapshots the dedicated reservation journal.
+- `row-addresses` / address authoring requires admission and only a database of shards authors routing evidence (SHARD-v2 R61) moves to The Home writer consults schema admission before authoring address slots.
+- `row-addresses` / the addresses are authored in the staged sections with the commit moves to The writer publishes signed Home slots and keyed coordinates together.
+- `row-addresses` / an address keeps only its table, its cell, the owner at the cut and whether its table is governed (SHARD-v2 R61: no erased key material) moves to A Home address slot retains the table and opaque writer receipt.
+- `scoped-erase` / the units a decision lands are its puts' units and the units it registers (SHARD-v2 §5.1 K9) moves to The units a decision lands are listed by its puts.
+- `shard-holder-reads` / a kept count lies in the partial of the owner of its row's cell, and a shard that re-applies an erase without that partial never counts it again (SHARD-v2 ix-guard, R28, R57 §3.1) moves to A kept count checks its source receipt and settles once on Home.
+- `shard-holder-reads` / only a held copy or one of its index entries names a hold place: a copy and a posting by their own columns, any other entry through the copy its record writes beside it (SHARD-v2 R33, R57 §1, R75) moves to A held copy derives its logical cell from the source row.
+- `shard-shares` / home alone is read whole moves to The admitted Home read serves one whole partition.
+- `staged-publication` / staging uses the typed transaction closure predicate for every staged unit moves to Stage checks every staged unit against the ordered closure predicate.
+- `staged-publication` / protected Stage captures the decision fold set from the admitted owner and ledger moves to Protected Stage carries the database mark and lineage mask in its fold set.
+- `text-statistics-epoch` / erasure replaces the affected text corpus before the same stage is installed moves to Replay settles exact corrections before publishing the refreshed text corpus.
+- `view-cache` / a statement binds against the admitted head and cut with no table resident moves to The statement binds against the admitted Home cut without loading tables.
+- `view-cache` / a statement opens the tables it scans at the admitted head and cut moves to The statement opens its selected stored tables at that same cut.

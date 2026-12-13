@@ -11,7 +11,6 @@ use rtdb_fold_persisted::census;
 use std::{cell::RefCell, collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::event::{ChangeEventOrder, StoredEvent, StoredOperation, change_event_key};
-use rtdb_format::log_record::shard::ShardId;
 pub(crate) use rtdb_fold_persisted::history::DbHead;
 use rtdb_fold_persisted::meta::{CountRange, IndexDefinition};
 use rtdb_fold_persisted::history::{CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, group_counts_table};
@@ -472,13 +471,7 @@ pub enum Effect {
         table: rtdb_typed::model::TableName, place: Vec<u8>, projection: [u8; 32],
         events: BTreeSet<rtdb_typed::submit::ExpiredEvent>,
     },
-    /// SHARD-v2 §5.1 K2, K4, K6 (R56): a change of the anchor table row of the unit whose digest is `unit`, kept and folded at
-    /// the owner of the unit's anchor cell ([`rtdb_fold_persisted::history::anchor_cell`]). It stages no event.
-    Anchor { unit: rtdb_value::unit_digest::UnitAnchorKey, change: rtdb_fold_persisted::history::AnchorChange },
-    /// SHARD-v2 §5.1 K3 (R56): the marker of `unit` at the place of `cell`, the cell of the row whose write registered it,
-    /// kept and folded at that cell's owner, in the same record as the anchor's registration. It stages no event.
-    Marker { unit: [u8; 32], cell: rtdb_value::cell::Cell },
-    /// The binding point and verdict the carrier owner folds with its registered write.
+            /// The binding point and verdict the carrier owner folds with its registered write.
     BindingPremise {
         carrier: rtdb_value::cell::Cell,
         point: rtdb_typed::erase::binding::BindingPoint,
@@ -487,12 +480,7 @@ pub enum Effect {
     },
     /// The recorded basis of a journal attachment, with no live binding premise.
     LineageAttach(rtdb_typed::erase::binding::LineageAttach),
-    /// SHARD-v2 §5.1 K6 (R56): the closure of `units` a scoped erase's `Xact` carries to each of its participants, in that
-    /// participant's share alone, folded at the `Xact`'s version atomically with the share's writes: every later write of
-    /// the participant carrying one is refused `Erased`. Never in a decision's own effects: the coordinator adds it to each
-    /// participant's share. It stages no event and owes no ledger entry of its own: home writes the erase's one entry.
-    Closure { units: Vec<[u8; 32]> },
-}
+    }
 
 impl Effect {
     pub(crate) fn row_key(&self) -> Option<(&TableRef, EntityId)> {
@@ -534,11 +522,6 @@ pub(crate) struct ErasedRow<'a> {
     pub(crate) versions: &'a [rtdb_fold_core::erasure::EraseMark],
 }
 
-/// The cell an erased row lies at, whose owner settles its kept events (SHARD-v2 R44, R57 §3.1): `Home` for a table not
-/// placed, otherwise its iid's cell, as [`super::ResolvedTransact::retaining_places`] keeps the erase.
-pub(crate) fn kept_event_cell(base: &HeadState, table: &TableRef, iid: Iid) -> crate::transact::RowCell {
-    if base.snapshot().placement(table).is_home() { crate::transact::RowCell::Home } else { crate::transact::RowCell::At(iid.cell()) }
-}
 
 /// Refuses a kept event that does not name the event its record ends (SHARD-v2 R44).
 pub(crate) fn kept_event_forged(message: &'static str) -> Anomaly {
@@ -554,7 +537,7 @@ pub(crate) fn authenticate_kept_event(
     base: &HeadState, meta: &DbHead, cut: Cut, erased: &ErasedRow<'_>, count: &KeptCount, event: &rtdb_index::kept_total::KeptEvent,
 ) -> Result<()> {
     let generation = meta.table(erased.table).map(|definition| definition.generation);
-    let owner = base.meta.placed_decide().owner_shard(kept_event_cell(base, erased.table, erased.iid));
+    let owner = rtdb_value::coord::HOME_OWNER;
     let ended = rtdb_fold_core::erasure::EraseMark { time: Timestamp(event.version.0), version: event.version.1, ordinal: event.version.2 };
     if event.database != cut.basis.database_id() || event.ended_at != cut.basis.position() {
         return Err(kept_event_forged("A kept event names another ending record"));
@@ -565,7 +548,7 @@ pub(crate) fn authenticate_kept_event(
     if event.projection != count.projection || generation != Some(event.generation) {
         return Err(kept_event_forged("A kept event names another projection section than its count"));
     }
-    if event.owner != owner.0 {
+    if event.owner != owner {
         return Err(kept_event_forged("A kept event names another owner than the row's cell has at its cut"));
     }
     if !event.unexpired_at(cut.system_time.0) {
@@ -594,7 +577,7 @@ pub fn row_removals(cut: Cut, metadata: &super::Metadata, effects: &[Effect]) ->
             Effect::Erase { table, id } | Effect::EraseIid { table, id, .. } | Effect::EraseVersions { table, id, ends_visible: true, .. } => Some((table, id)),
             Effect::EraseVersions { ends_visible: false, .. } | Effect::FamilyErase { .. } | Effect::Put { .. }
             | Effect::CountGroup { .. } | Effect::Place { .. } | Effect::CensusIndex { .. } | Effect::FoldExpired { .. }
-            | Effect::Anchor { .. } | Effect::Marker { .. } | Effect::Closure { .. } | Effect::BindingPremise { .. } | Effect::LineageAttach(_) => None,
+            | Effect::BindingPremise { .. } | Effect::LineageAttach(_) => None,
         };
         if let Some((table, EntityId::Binary(key))) = removed && typed(table) {
             removals.rows.insert(RowAddress { table: table.clone(), row_key: key.clone() });
@@ -628,7 +611,7 @@ pub(crate) struct RecordBody<'a> {
     pub(crate) foreign_deadlines: &'a BTreeSet<RowAddress>,
     /// The shard this staging applies for (SHARD-v2 R44, R51): it settles the kept events whose row cell it owns, an event
     /// another shard owns being that owner's, and its own corrections once per decision.
-    pub(crate) kept_owner: rtdb_format::log_record::shard::ShardId,
+    pub(crate) kept_owner: u32,
     /// The legal deadline the record's receipt stated (`Receipt::erasure`), which each erase this staging records holds as its
     /// own: the bound in force at the commit, never recomputed from a configuration at replay (SHARD-v2 §5.1 K11). `None` for a
     /// record that erases nothing.
@@ -638,8 +621,7 @@ pub(crate) struct RecordBody<'a> {
 #[derive(Clone, Copy)]
 pub(crate) enum RecordTextWrites<'a> {
     Author,
-    AuthorOwner(ShardId),
-    Carried(Option<&'a TextWriteUpdates>),
+        Carried(Option<&'a TextWriteUpdates>),
 }
 
 #[derive(Clone, Copy)]
@@ -754,13 +736,10 @@ fn stage_over(
         RecordRowAddresses::Author(keys) => keys,
         RecordRowAddresses::Replay(_) => None,
     };
-    let mut row_addresses = Vec::new();
     let mut row_slots = Vec::new();
     let mut keyed_rows = Vec::new();
     let mut arm_coordinates = BTreeMap::new();
     // A held copy and its index entries are addressed at the copy's source row's cell, where they lie (SHARD-v2 R33, R57 §1, R75).
-    let held = crate::typed::hold_places::HeldSources::of(effects);
-    let held_cell = |effect: &Effect| held.source(effect).map(|(source, key)| crate::typed::placer::declared_cell(base, &source, &key));
     // The record's metadata folds ahead of its rows (Pass B §3.4): a definition takes effect at the transaction's start.
     for (table, definition) in metadata.defines() {
         buffer.declare_table(table.clone(), definition.schema.columns().into_keys())?;
@@ -826,7 +805,7 @@ fn stage_over(
                         for count in kept_counts {
                             let event = count.event.as_ref().ok_or_else(|| kept_event_forged("A kept count carries no event beside one that does"))?;
                             authenticate_kept_event(base, &meta, cut, &erased, count, event)?;
-                            if event.owner == kept_owner.0 {
+                            if event.owner == kept_owner {
                                 meta = match &count.group {
                                     Some(group) => meta.settle_erased_contribution(event, &group.contribution(event.projection, false), floor)?,
                                     None => meta.settle_kept_event(event, floor)?,
@@ -840,20 +819,9 @@ fn stage_over(
             Effect::LineageAttach(_) => {}
             // A unit's registration, freeze or closure at its anchor, and its marker at the writing owner (SHARD-v2 §5.1): fold
             // state of the owner that keeps the effect, which no event carries.
-            Effect::Anchor { unit, change } => meta = meta.fold_anchor(unit, change)?,
-            Effect::Marker { unit, cell } => meta = meta.fold_marker(unit, rtdb_fold_persisted::history::registered_place(*cell))?,
-            Effect::BindingPremise { carrier, point, decision, adopted_from } => {
-                if meta.placed_decide().registers_units() {
-                    meta = meta.fold_binding_premise(*point, decision.unit(), carrier.place())?;
-                } else if adopted_from.is_none() {
-                    return Err(super::invalid_record());
-                }
-            }
-            // A scoped erase's closure at this participant, at the `Xact`'s version (SHARD-v2 §5.1 K6).
-            Effect::Closure { units } => {
-                let base = meta.close_units_base(units);
-                meta = meta.head_codec().close_units(base, units, cut.basis.version());
-            }
+            Effect::BindingPremise { adopted_from, .. } if adopted_from.is_none() =>
+                return Err(super::invalid_record()),
+            Effect::BindingPremise { .. } => {}
             Effect::FoldExpired { table, place, projection, events } => {
                 let table = table.table_ref();
                 let generation = meta.table(&table).ok_or_else(super::invalid_record)?.generation;
@@ -869,10 +837,10 @@ fn stage_over(
                     {
                         return Err(kept_event_forged("An expiry fold names a different place, row, or expiry than its ending permits"));
                     }
-                    let owner = before.placed_decide().owner_shard(kept_event_cell(base, &table, iid));
+                    let owner = rtdb_value::coord::HOME_OWNER;
                     if owner == kept_owner {
                         let identity = rtdb_index::kept_total::KeptEvent {
-                            database: cut.basis.database_id(), ended_at: cut.basis.position(), owner: owner.0,
+                            database: cut.basis.database_id(), ended_at: cut.basis.position(), owner: owner,
                             table: table.clone(), generation, projection: *projection, place: place.clone(), row: iid.0,
                             version: (event.version.system_from, event.version.version, event.version.ordinal), deadline: Some(event.deadline),
                         };
@@ -917,15 +885,9 @@ fn stage_over(
                 }
                 keyed_rows.push(address);
             }
-            if before.placed_decide().uses_aligned_effects() {
-                row_slots.push(RowSlot { table: table.clone(), writer_receipt: receipt });
-            } else {
-                let address = routed_row_address(before, &meta, &buffer, effect, table, header, held_cell(effect));
-                row_addresses.push((address, receipt));
-            }
+            row_slots.push(RowSlot { table: table.clone(), writer_receipt: receipt });
         }
     }
-    meta.discard_binding_premises(crate::erased_units::closed_by(effects).into_iter().map(|digest| digest.0));
     super::system_tables::write_declarations(metadata.defines(), before, cut, &mut buffer)?;
     // The folded deadline table records the rows this record removes ahead of its own deadline edits, in the order the
     // writer stages both into the deadline index: a removal ends the slots armed before it, and the record's own arms
@@ -996,7 +958,7 @@ fn stage_over(
     let mut authored = TextWriteProjections::new();
     let mut sql = SqlTextWriteProjections::new();
     let mut retiring = TextEraseSources::new();
-    let authors_local_writes = before.placed_decide().uses_aligned_effects() && before.admitted_schemas().schemas()
+    let authors_local_writes = before.admitted_schemas().schemas()
         .any(|(family, id)| family == TextWriteUpdates::NAME && id == TextWriteUpdates::ID);
     let admits_corrections = admits_text_erase(before);
     let publication = match text_writes {
@@ -1006,13 +968,8 @@ fn stage_over(
             }
             TextPublication::Author { writes: &mut authored, sql: &mut sql, erases: &mut retiring }
         }
-        RecordTextWrites::AuthorOwner(owner) if admits_corrections => {
-            retiring = crate::text_erase::plan(base, &write, effects)?;
-            crate::text_erase::check_owner(base, &write, cut, owner, &retiring)?;
-            TextPublication::Author { writes: &mut authored, sql: &mut sql, erases: &mut retiring }
-        }
         RecordTextWrites::Carried(Some(updates)) => TextPublication::Replay(updates),
-        RecordTextWrites::Author | RecordTextWrites::AuthorOwner(_) | RecordTextWrites::Carried(None) => TextPublication::Derived,
+        RecordTextWrites::Author | RecordTextWrites::Carried(None) => TextPublication::Derived,
     };
     // Every owner derives the automatic-expiry delta of the rows it stages, one shard or many (SHARD-v2 R69): its own append
     // stages it under that append's reservation, and a share it folds rather than appends publishes it before any later decision.
@@ -1021,7 +978,7 @@ fn stage_over(
     sections.text_writes = match text_writes {
         RecordTextWrites::Carried(updates) => updates.cloned(),
         RecordTextWrites::Author if !authored.is_empty() || !sql.is_empty() => Some(TextWriteUpdates::new(cut, authored, sql)?),
-        RecordTextWrites::Author | RecordTextWrites::AuthorOwner(_) => None,
+        RecordTextWrites::Author => None,
     };
     if address_admitted {
         for (table, key, mut routes) in keyed_exact_erase_addresses(keys, effects)? {
@@ -1032,31 +989,15 @@ fn stage_over(
                 }
             }
             for route in routes {
-                if before.placed_decide().uses_aligned_effects() {
-                    row_slots.push(RowSlot { table: table.clone(), writer_receipt: route.writer_receipt });
-                } else {
-                    let cell = kept_event_cell(base, table, route.iid);
-                    let address = ChangeAddress {
-                        table: table.clone(),
-                        cell,
-                        owner: before.placed_decide().owner_shard(cell).0,
-                        governed: meta.visibility(table).is_some(),
-                    };
-                    row_addresses.push((address, route.writer_receipt));
-                }
+                row_slots.push(RowSlot { table: table.clone(), writer_receipt: route.writer_receipt });
                 keyed_rows.push(route);
             }
         }
         row_slots.sort_unstable_by_key(|slot| slot.writer_receipt);
-        row_addresses.sort_unstable_by_key(|(_, receipt)| *receipt);
     }
     if !row_slots.is_empty() {
         sections.row_addresses = Some(RowAddresses::from_local_slots(
             cut.basis.database_id(), rtdb_value::coord::Version(cut.basis.position()), row_slots,
-        )?.with_keyed_rows(keyed_rows)?);
-    } else if !row_addresses.is_empty() {
-        sections.row_addresses = Some(RowAddresses::from_writer(
-            cut.basis.database_id(), rtdb_value::coord::Version(cut.basis.position()), row_addresses,
         )?.with_keyed_rows(keyed_rows)?);
     }
     if let RecordRowAddresses::Replay(carried) = address_source {
@@ -1076,13 +1017,7 @@ fn stage_over(
                 return Err(super::invalid_record());
             }
         }
-        // A database of shards applies an owner's corrections once per (decision, owner) (SHARD-v2 R51), the owner being the
-        // shard this staging applies for; at N = 1 they apply as before.
-        meta = if before.placed_decide().uses_aligned_effects() {
-            meta.with_text_erase_corrections(evidence.clone())?
-        } else {
-            meta.settle_owner_corrections(kept_owner.0, evidence.clone(), floor)?
-        };
+        meta = meta.with_text_erase_corrections(evidence.clone())?;
     }
     if evidence.is_none_or(TextEraseCorrections::has_sources) {
         crate::typed::derive::republish_erased_corpora(&write, effects, histories, base, &mut meta, evidence)?;
@@ -1235,25 +1170,6 @@ fn keyed_row_address_uses_the_logical_place_and_the_r73_row_coordinate() {
     assert_ne!(position.place_digest, keys.change_place(&table, b"output"));
 }
 
-/// The payload-free address of the event `effect` wrote (SHARD-v2 R61): its row's cell, or `source`, the cell of the source row
-/// of the held copy it writes or indexes, where the copy and its entries lie (R33, R57 §1, R75), so the history of a held copy is
-/// read where the copy is.
-fn routed_row_address<S: TransactionBase>(
-    before: &DbHead, meta: &DbHead, buffer: &TransactionBuffer<S>, effect: &Effect,
-    table: &TableRef, header: rtdb_value::time::EventHeader, source: Option<super::RowCell>,
-) -> ChangeAddress {
-    let cell = if let Some(source) = source {
-        source
-    } else if matches!(effect, Effect::DeletePlaced { .. }) || !buffer.placement(table).is_home() {
-        super::RowCell::At(header.iid.cell())
-    } else {
-        super::RowCell::Home
-    };
-    ChangeAddress {
-        table: table.clone(), cell, owner: before.placed_decide().owner_shard(cell).0,
-        governed: meta.visibility(table).is_some(),
-    }
-}
 
 /// The tables `metadata` redeclares after their drop, each of which takes a fresh oid, so that what named the dropped
 /// table by its oid, a custody address or an erasure notice, names no table rather than the redeclared one.

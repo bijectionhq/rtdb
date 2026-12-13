@@ -191,7 +191,6 @@ pub fn verify(
     cell: &str,
     pool: &str,
     slot: &PoolSignerSlot,
-    _verifier: Option<&'static dyn super::certificate::CutVerifier>,
 ) -> Result<BoundSelection> {
     let invalid = || Invalid::Malformed.anomaly();
     let bindings = certificate.read_selection.as_ref().ok_or_else(invalid)?;
@@ -318,7 +317,7 @@ mod tests {
         .unwrap();
         let slot = signer.slot();
         let verify = |cut: &proto::Cut, certificate: &proto::CutCertificate, request: &[proto::Query]| {
-            super::verify(cut, certificate, request, "cell", "pool", &slot, None)
+            super::verify(cut, certificate, request, "cell", "pool", &slot)
         };
         let selected = verify(&cut, &certificate, &request).unwrap();
         assert_eq!(selected.selection().tables, [19]);

@@ -2522,7 +2522,7 @@ verification/rtdb/shells/cutover-scan-gates-every-unmarked-open.json	-	shell	ret
 verification/rtdb/shells/cutover-scoped-ledger-debt.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/db-references.json	-	shell	keep	r-w3-reclaim	a reference between databases never names its own owner (SHARD-v2 R60 P1 §6) [rtdb-reclaim, rtdb-unit-store, rtdb-erasure]	design	active
 verification/rtdb/shells/deadline-adopted.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
-verification/rtdb/shells/decision-checks-attempt.json	-	shell	keep	r-shard-xact	E.9 the predecessor read checks the decision's exact freeze [rtdb-tx]	design	active
+verification/rtdb/shells/decision-checks-attempt.json	-	shell	retire	s3e	GONE-WITH-MECHANISM · placed anchor operation	design	retired
 verification/rtdb/shells/decisions-refuse.json	-	shell	keep	r-shard-xact	typed guards and read-modify-write require the same effective visibility [rtdb-session, rtdb-typed, rtdb-adapter-server, rtdb-value, rtdb-resolve, rtdb-query-scan, rtdb-tx]	design	active
 verification/rtdb/shells/default-writer.json	-	shell	keep	r-w1-log-link	uncommitted trim on the generic log port [rtdb-log]	design	active
 verification/rtdb/shells/derived-read-footprint.json	-	shell	keep	r-shard-xact	complete groups must use a covered ordered plan and fold all prefixes before issuing value evidence [rtdb-typed, rtdb-index, rtdb-tx, rtdb-adapter-server, rtdb-database, rtdb-unit-store, rtdb-embedded]	design	active
@@ -2815,7 +2815,7 @@ verification/rtdb/shells/receiver-placed.json	-	shell	retire	s3e	GONE-WITH-MECHA
 verification/rtdb/shells/reclaim-kernel-step.json	-	shell	keep	r-w3-reclaim	removal_step keeps in order and deletes only with nothing holding the object [rtdb-reclaim]	design	active
 verification/rtdb/shells/reclaim-wiring.json	-	shell	keep	r-w3-reclaim	no production erasure code constructs Known coverage from a literal [rtdb-erasure, rtdb-log]	design	active
 verification/rtdb/shells/recovered-xact-hold.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
-verification/rtdb/shells/refreeze-after-clear.json	-	shell	keep	r-shard-xact	E.9 each freeze retry key covers its attempt [rtdb-tx]	design	active
+verification/rtdb/shells/refreeze-after-clear.json	-	shell	retire	s3e	GONE-WITH-MECHANISM · placed anchor operation	design	retired
 verification/rtdb/shells/refused-holes.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/registered-retained-roots.json	-	shell	keep	r-w2-fold	registered catalog identity stays on the beacon's physical line [rtdb-fold-persisted, rtdb-writer, rtdb-cell, rtdb-tx, rtdb-erasure, rtdb-embedded]	design	active
 verification/rtdb/shells/registry-discovery-edep.json	-	shell	keep	r-w11-adapter	R103 a refused live witness carries the report of its own discovery [rtdb-adapter-server, rtdb-typed]	design	active
@@ -2842,7 +2842,7 @@ verification/rtdb/shells/retired-history.json	-	shell	retire	s3e	GONE-WITH-MECHA
 verification/rtdb/shells/retirement-gate.json	-	shell	keep	r-w2-fold	only the checked constructor can issue retirement authority [rtdb-fold-persisted, rtdb-cell, rtdb-erasure]	design	active
 verification/rtdb/shells/reverse-birth.json	-	shell	keep	r-w3-reclaim	a sharing probe uses the birth catalog and historical erasure successors [rtdb-erasure, rtdb-unit-store, rtdb-reclaim, rtdb-writer, rtdb-log, rtdb-fold-persisted]	design	active
 verification/rtdb/shells/root-chain.json	-	shell	keep	r-shard-xact	only a group closing with a RootPublish after other records is rooted [rtdb-writer]	design	active
-verification/rtdb/shells/root-of-roots-retirement.json	-	shell	keep	r-shard-xact	a root of roots records what it retires before its RootPublish is appended (SHARD-v2 §2, K11) [rtdb-fold-persisted]	design	active
+verification/rtdb/shells/root-of-roots-retirement.json	-	shell	retire	s3e	GONE-WITH-MECHANISM · listed catalog roots	design	retired
 verification/rtdb/shells/root-publication-exclusive.json	-	shell	keep	r-w6-tenure	HG6 every mask publication adds its own Publishing instance and settles the issuer's subtree before the mark (§2.10-H.16.1) [rtdb-writer, rtdb-unit-store]	design	active
 verification/rtdb/shells/root-ranking-coordinates.json	-	shell	keep	r-w3-reclaim	root ranking admits the published version frontier with the physical root coordinates [rtdb-erasure, rtdb-reclaim]	design	active
 verification/rtdb/shells/root-sketches.json	-	shell	keep	r-shard-xact	a shard's flush folds its publications into the head it planned them at [rtdb-writer]	design	active
@@ -2858,7 +2858,7 @@ verification/rtdb/shells/same-plan-other-coordinator-refused.json	-	shell	keep	r
 verification/rtdb/shells/saturating-adds.json	-	shell	keep	r-shard-xact	a counter created from zero starts with its supplied erasure units [rtdb-typed, rtdb-tx, rtdb-adapter-server]	design	active
 verification/rtdb/shells/scan-page-window-proof.json	-	shell	keep	r-w1-log-link	R105 every scan proof starts at the covered boundary and stays within the requested cells [rtdb-history]	design	active
 verification/rtdb/shells/scan.json	-	shell	keep	r-w2-fold	a captured database is masked by the erasures its admission admits [rtdb-fold-persisted, rtdb-query-scan]	design	active
-verification/rtdb/shells/scope-compaction-erase.json	-	shell	keep	r-shard-xact	SJ1 selects the named erase from the owner's uncompacted anchors [rtdb-tx]	design	active
+verification/rtdb/shells/scope-compaction-erase.json	-	shell	retire	s3e	GONE-WITH-MECHANISM · placed anchor operation	design	retired
 verification/rtdb/shells/scope-due-pending-purge.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/scope-due-reseat.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/scope-mail-deleted.json	-	shell	keep	eg-multi-route	D4 retired scope mail has no Rust entry point [rtdb-cell, RTDB Rust workspace]	design	active

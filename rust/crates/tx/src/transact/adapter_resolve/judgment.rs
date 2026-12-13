@@ -1,5 +1,6 @@
 //! Order a typed submission against its predecessor and interpret its verdict.
 
+use rtdb_value::coord::HOME_OWNER;
 use super::*;
 
 /// An answer that records nothing: a replay, a validation or an unrecorded refusal, at the decision's head.
@@ -31,18 +32,17 @@ pub(in crate::transact) struct AdapterResolve<'a> {
     /// Locates a typed row's place name under its table, as a hold's source place is checked (SHARD-v2 R33).
     pub(in crate::transact) typed_places: crate::typed::placer::TypedPlaces,
     /// The shard deciding a single shard's write, which moves no bound row another shard holds (SHARD-v2 R59).
-    pub(in crate::transact) single_shard: Option<rtdb_format::log_record::shard::ShardId>,
+    pub(in crate::transact) single_shard: Option<u32>,
     pub(in crate::transact) binding_xact: Option<crate::decide::BindingXact<'a>>,
     pub(in crate::transact) counter_epoch: Option<rtdb_value::coord::WriterEpoch>,
     pub(in crate::transact) answer_replays: Option<&'a super::super::answer_replay::AnswerReplays>,
     pub(in crate::transact) committed_fence_head: Option<&'a rtdb_fold_persisted::history::DbHead>,
-    pub(in crate::transact) scoped_attempt: Option<rtdb_format::log_record::shard::FreezeAttempt>,
 }
 
 /// One adapter submission, decided at `view`. A submission that resolves to writes records them, and its submit frame,
 /// at `position`, at the time its grant assigned.
 pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Result<Decision> {
-    let AdapterResolve { request, principal, submit, stored, position, time, commit_ts, witnessed_lower, now, receipt_retention, typed_places, single_shard, binding_xact, counter_epoch, answer_replays, committed_fence_head, scoped_attempt, .. } = input;
+    let AdapterResolve { request, principal, submit, stored, position, time, commit_ts, witnessed_lower, now, receipt_retention, typed_places, single_shard, binding_xact, counter_epoch, answer_replays, committed_fence_head, .. } = input;
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
     if let Some(stored) = stored {
         return retry_adapter(view.cut, view.meta(), request, stored, receipt_retention).map(Decision::Answer);
@@ -63,7 +63,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
     }
     // A publication settles its staged parts: at its one owner by `publication_settlement`, or, across the owners of a database
     // of shards, by each owner's edit, which the shard runtime judges at that owner and installs in its share (SHARD-v2 R37).
-    if adapter.publication_manifest.is_some() && adapter.publication_settlement.is_none() && adapter.owner_settlements.is_none() {
+    if adapter.publication_manifest.is_some() && adapter.publication_settlement.is_none() {
         return Err(invalid_record());
     }
     if let Some(live_until) = adapter.publication_live_until
@@ -189,7 +189,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
     };
     let mut batch = match resolution {
         Resolution::Replay(_) => return Err(invalid_record()),
-        Resolution::Validated { head, branch } if adapter.publication_settlement.is_none() && adapter.owner_settlements.is_none() => {
+        Resolution::Validated { head, branch } if adapter.publication_settlement.is_none() => {
             return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Validated { head, branch, fences: None })));
         }
         Resolution::Validated { head, branch } => SubmitFrame::validated_publication(
@@ -237,9 +237,9 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
     let (outcome, Decided { metadata, effects }) = match batch.outcome() {
         BatchOutcome::Writes { branch, writes, bindings, .. } => {
             let mut then = Candidate::new(view, cut, None)?;
-            then.use_binding_verdicts(bindings);
+
             let closed = closed_units(submit, *branch)?;
-            then.execute_adapter(&lower(writes, &closed, position, cut.system_time, &placed)?, &request.key, scoped_attempt)
+            then.execute_adapter(&lower(writes, &closed, position, cut.system_time, &placed)?)
                 .map_err(|error| {
                     let resolved = error.erased_unit().is_some_and(|unit| {
                         bindings.iter().any(|verdict| verdict.verdict.unit().bytes() == unit)
@@ -253,24 +253,20 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
                         (false, _) => error,
                     }
                 })?;
-            then.record_binding_premises(bindings, binding_xact.map(|xact| xact.coordinator).or(single_shard))?;
+            then.record_binding_premises(bindings)?;
             then.check_constraints(visibility)?;
             let mut decided = then.into_decided();
             // A hold is ordered by the decision of the owner of its source place at the grant (SHARD-v2 R33). An erase is a
             // global record, which only home decides (V6'), so it holds exactly the copies lying at home's own places.
-            crate::typed::hold_places::require_owned_holds(
-                &decided.effects, view.meta().placed_decide(), Version(position),
-                &crate::typed::placer::Locator::new(view.head, typed_places), rtdb_format::log_record::shard::ShardId::HOME,
-            )?;
             let selected = submit.selected_ops(*branch).ok_or_else(invalid_record)?;
             decided.metadata.set_globals(writes);
             if let Some(decision) = counter_decision(selected, witnessed_lower)? {
                 use rtdb_fold_persisted::history::OwnerCounterEdit;
                 use rtdb_typed::owner_counter::Tenure;
                 let owner = binding_xact.map(|xact| xact.coordinator).or(single_shard)
-                    .unwrap_or(rtdb_format::log_record::shard::ShardId::HOME);
+                    .unwrap_or(HOME_OWNER);
                 let epoch = counter_epoch.filter(|epoch| epoch.0 != 0).ok_or_else(invalid_record)?;
-                let tenure = Tenure { database: cut.basis.database, owner: owner.0, epoch: epoch.0 };
+                let tenure = Tenure { database: cut.basis.database, owner: owner, epoch: epoch.0 };
                 let edit = OwnerCounterEdit { tenure, decision };
                 view.meta().check_owner_counter_edit(&edit, cut.system_time)?;
                 decided.metadata.set_owner_counter_edit(Some(edit));
@@ -307,7 +303,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
                 crate::errors::BOUND_ELSEWHERE
             };
             return Err(Anomaly::from_code(code, "A spend of an escrowed bound moves a row another shard holds")
-                .with_context("shard", shard.0.into()));
+                .with_context("shard", shard.into()));
         }
     }
     let receipt = Receipt {

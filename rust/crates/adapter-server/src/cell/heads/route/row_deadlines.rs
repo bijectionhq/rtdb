@@ -58,7 +58,7 @@ impl BoundHeads {
         rtdb_typed::submit::reaction::require_read_scope(Some(&scope)).map_err(|_| Reason::Forbidden(Empty {}))?;
         let reader = self.heads.sealed_changes_reader.get().ok_or(Reason::Unavailable(Empty {}))?;
         let read = self.heads.access.reaction_debt(reader, &pool, database, &request.place).await
-            .map_err(sealed_changes::sealed_error(self.cut_verifier()))?;
+            .map_err(sealed_changes::sealed_error())?;
         if self.sealed_read_scope(database).await? != (pool, scope) { return Err(Reason::Unavailable(Empty {})); }
         let cut = read.through;
         Ok(proto::ReactionDebtObservation {
@@ -86,7 +86,7 @@ impl BoundHeads {
             end: request.range.as_ref().and_then(|range| range.end.as_deref()),
         };
         let scope = PendingScope { rows: selection, owner: request.owner, hashes: request.place_hash, reader: &reader_scope };
-        let capture_error = |error| pending_capture_refusal(error, self.cut_verifier(), raw_progress);
+        let capture_error = |error| pending_capture_refusal(error, raw_progress);
         let capture = self.heads.access.open_pending_row_dues(reader, &pool, database, scope).await.map_err(capture_error)?;
         let tokens = capture.read_tokens();
         let selection = selection_binding(&request, &pool, self.heads.access.cell());
@@ -179,7 +179,7 @@ fn reopen_pending_dues() -> Reason {
 }
 
 fn pending_capture_refusal(
-    error: PendingRowDuesError, verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
+    error: PendingRowDuesError,
     raw_progress: bool,
 ) -> Reason {
     match error {
@@ -187,7 +187,7 @@ fn pending_capture_refusal(
             SealedChangesError::HoldExpired | SealedChangesError::Disposed | SealedChangesError::NotSealed
         ) => gone(GoneCause::Ended),
         PendingRowDuesError::Read(SealedChangesError::Gone(_)) if !raw_progress => gone(GoneCause::Ended),
-        PendingRowDuesError::Read(error) if raw_progress => sealed_changes::sealed_error(verifier)(error),
+        PendingRowDuesError::Read(error) if raw_progress => sealed_changes::sealed_error()(error),
         _ => Reason::Unavailable(Empty {}),
     }
 }

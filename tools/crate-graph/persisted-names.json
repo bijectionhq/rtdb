@@ -8686,7 +8686,6 @@
    "Coverage::key_ranges",
    "Cut::Snapshot",
    "Cut::Visible",
-   "CutOpening::CriticalPlaced",
    "CutOpening::SingleLog",
    "DatabaseClass::data",
    "DatabaseClass::ledger",
@@ -15701,6 +15700,12 @@
     "serde.variant SeatAnswer::Ready",
     "serde.variant SeatAnswer::Receipt",
     "serde.variant SeatAnswer::Refused"
+   ],
+   "reason": "S3E"
+  },
+  {
+   "names": [
+    "serde.variant CutOpening::CriticalPlaced"
    ],
    "reason": "S3E"
   }

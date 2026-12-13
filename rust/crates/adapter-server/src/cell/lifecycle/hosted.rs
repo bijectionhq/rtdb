@@ -42,23 +42,18 @@ pub(super) struct LifecycleApi {
     pool: Pool,
     wall: Arc<dyn WallClock>,
     placement: Arc<dyn rtdb_cell::control::BirthPlacement>,
-    /// The placed cut verifier the composition installs, or none: lifecycle receipts are checked with it.
-    cut_verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
+
     pub(super) frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
 }
 
 impl LifecycleApi {
     pub(super) fn new(
         desk: Arc<LifecycleDesk>, pool: Pool, wall: Arc<dyn WallClock>, placement: Arc<dyn rtdb_cell::control::BirthPlacement>,
-        cut_verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
         frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
     ) -> Arc<Self> {
-        Arc::new(Self { desk, pool, wall, placement, cut_verifier, frame_facts })
+        Arc::new(Self { desk, pool, wall, placement, frame_facts })
     }
 
-    pub(super) fn cut_verifier(&self) -> Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier> {
-        self.cut_verifier
-    }
 
     fn now_millis(&self) -> i64 {
         self.wall.now().as_millis().max(0)
@@ -212,10 +207,8 @@ impl LifecycleApi {
                 let parent_name = self.resolve_name_for_db(parent_db).await.map_err(|e| refusal(&e))?;
                 let mode = req.mode.ok_or_else(|| Reason::Unsupported(Unsupported { feature: "mode".into() }))?;
                 if mode == proto::LifecycleMode::ReplayOnly {
-                    let log_cut = match req.evidence {
-                        rtdb_cell::lifecycle::acts::ForkParentEvidence::LogSeal(seal) => Some((parent_db, req.cut, seal)),
-                        rtdb_cell::lifecycle::acts::ForkParentEvidence::Certified(_) => None,
-                    };
+                    let rtdb_cell::lifecycle::acts::ForkParentEvidence::LogSeal(seal) = req.evidence;
+                    let log_cut = Some((parent_db, req.cut, seal));
                     let read_req = LifecycleReadRequest {
                         name: parent_name,
                         pool: self.pool.clone(),
@@ -224,7 +217,7 @@ impl LifecycleApi {
                     return match self.desk.read(caller, read_req).await {
                         Ok(LifecycleReadAnswer::ForkBirth(Some(bytes))) => {
                             let birth = SealedBirth::decode(&bytes).map_err(|e| refusal(&e))?;
-                            let birth = crate::protocol::seal_evidence::fork_birth(&birth, self.cut_verifier).map_err(|e| refusal(&e))?;
+                            let birth = crate::protocol::seal_evidence::fork_birth(&birth).map_err(|e| refusal(&e))?;
                             let scope = ServingScope {
                                 r#ref: ScopeRef { database_id: child, writer_epoch: 1 },
                                 pool: self.pool.clone(),
@@ -435,7 +428,7 @@ impl LifecycleApi {
                     None
                 } else {
                     let sealed = SealedBirth::decode(birth_bytes)?;
-                    Some(crate::protocol::seal_evidence::birth_evidence(&sealed, self.cut_verifier)?)
+                    Some(crate::protocol::seal_evidence::birth_evidence(&sealed)?)
                 };
                 Done::Created(proto::Created {
                     database_id: wire(*database),
@@ -450,7 +443,7 @@ impl LifecycleApi {
                     cell: cell.clone(),
                 };
                 let sealed_birth = SealedBirth::decode(birth_bytes)?;
-                let birth = crate::protocol::seal_evidence::fork_birth(&sealed_birth, self.cut_verifier)?;
+                let birth = crate::protocol::seal_evidence::fork_birth(&sealed_birth)?;
                 Done::Forked(ForkedChild { child: *child, scope: scope_proto(&scope), birth })
             }
             LifecycleOutcome::Dropped { database, .. } => {
@@ -489,7 +482,7 @@ impl LifecycleApi {
                                 }),
                                 source_through: cut.source_through.0,
                                 source_root: Bytes::copy_from_slice(&cut.source_root),
-                                proof: Some(restore_cut_proof(&cut.proof, self.cut_verifier)?),
+                                proof: Some(restore_cut_proof(&cut.proof)?),
                                 exact_frame: match &cut.proof {
                                     rtdb_history::lineage::restore::RestoreCutProof::Exact(exact) => {
                                         let frame = rtdb_log::sealed_frame::FrameProof::decode(&exact.frame)?;
@@ -574,7 +567,7 @@ impl LifecycleApi {
                 let birth = match birth {
                     DiscardedBirth::Sealed(bytes) => {
                         let birth = SealedBirth::decode(&bytes)?;
-                        Birth::Sealed(crate::protocol::seal_evidence::fork_birth(&birth, self.cut_verifier)?)
+                        Birth::Sealed(crate::protocol::seal_evidence::fork_birth(&birth)?)
                     }
                     DiscardedBirth::EndedBeforeSeal => Birth::EndedBeforeBirthSeal(Empty {}),
                 };
@@ -757,7 +750,6 @@ fn scope_proto(scope: &ServingScope) -> proto::ServingScope {
 
 fn restore_cut_proof(
     proof: &rtdb_history::lineage::restore::RestoreCutProof,
-    verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
 ) -> Result<proto::restore_cut_evidence::Proof> {
     use proto::restore_cut_evidence::Proof;
     use rtdb_history::lineage::restore::RestoreCutProof;
@@ -770,7 +762,7 @@ fn restore_cut_proof(
         }),
         RestoreCutProof::Exact(exact) => Proof::Exact(restore_cut_anchor(&exact.seal)?),
         RestoreCutProof::ForkBirth(bytes) => {
-            Proof::ForkBirth(crate::protocol::seal_evidence::fork_birth(&SealedBirth::decode(bytes)?, verifier)?)
+            Proof::ForkBirth(crate::protocol::seal_evidence::fork_birth(&SealedBirth::decode(bytes)?)?)
         }
         RestoreCutProof::DeclaredLoss => Proof::DeclaredLossBirth(Empty {}),
     })

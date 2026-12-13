@@ -158,7 +158,7 @@ impl DataService {
                 at: Some(restore.at),
                 cap_time_micros: (restore.position != 0).then_some(restore.cap.0),
             }),
-            edep_evidence: edep::encode(held.erasure_dependency, edep::Opening::SingleLog, self.cut_verifier())
+            edep_evidence: edep::encode(held.erasure_dependency, edep::Opening::SingleLog)
                 .map_err(super::member_edep_status)?,
             counters: held
                 .page

@@ -6,6 +6,7 @@
 #[allow(dead_code)]
 mod support;
 
+use rtdb_value::coord::HOME_OWNER;
 use rtdb_store::ObjectRead;
 use support::cell::*;
 
@@ -184,7 +185,7 @@ async fn a_drop_seals_end_and_reports_disposal() {
 /// founder of its own family, so its slot is keyed by its own id.
 #[tokio::test]
 async fn a_drop_waits_while_an_instance_its_database_issued_stands() {
-    use rtdb_format::log_record::shard::{FreezeAttempt, ShardId};
+    use rtdb_format::log_record::shard::{FreezeAttempt};
     use rtdb_unit_store::crypt::lineage::hold_fence::{HoldFence, HoldOpen};
 
     let registers = registers();
@@ -195,7 +196,7 @@ async fn a_drop_waits_while_an_instance_its_database_issued_stands() {
     let db = created(&x, "n").await;
     assert_eq!(x.wake(db, false).await.expect("wake"), Outcome::Writing { db });
     let store = storage.unit_store();
-    let attempt = FreezeAttempt { coordinator: ShardId::HOME, epoch: 1, h: 0 };
+    let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch: 1, h: 0 };
     let hold = HoldFence::hold(db.0, db.0, [2; 32], attempt, Default::default());
     let HoldOpen::Opened(_) = hold.open_hold(&store, Vec::new(), None, None, || 0).await.unwrap() else { panic!("the instance opens") };
 

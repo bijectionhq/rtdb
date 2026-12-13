@@ -14,7 +14,7 @@ use tonic::{
     codec::Streaming,
     codegen::{Body, Bytes, StdError, http::uri::PathAndQuery},
 };
-use crate::evidence::{certificate::CutVerifier, retired_wire::CheckedReplyCodec};
+use crate::evidence::retired_wire::CheckedReplyCodec;
 
 use rtdb_wire::admin::v1 as admin;
 use tonic_prost::ProstCodec;
@@ -130,7 +130,6 @@ macro_rules! client {
         #[derive(Clone)]
         pub struct $client<T> {
             inner: Grpc<T>,
-            cut_verifier: Option<&'static dyn CutVerifier>,
         }
 
         impl<T: std::fmt::Debug> std::fmt::Debug for $client<T> {
@@ -147,17 +146,11 @@ macro_rules! client {
             <T::ResponseBody as Body>::Error: Into<StdError> + Send,
         {
             pub fn new(inner: T) -> Self {
-                Self { inner: Grpc::new(inner), cut_verifier: None }
+                Self { inner: Grpc::new(inner) }
             }
 
             fn reply_codec<W, R>(&self) -> $codec<W, R> {
-                ($constructor)(self.cut_verifier)
-            }
-
-            /// Installs the extension used to admit critical placed dependency observations in replies.
-            pub fn with_cut_verifier(mut self, verifier: Option<&'static dyn CutVerifier>) -> Self {
-                self.cut_verifier = verifier;
-                self
+                ($constructor)()
             }
 
             /// Limits the size of a decoded reply message.
@@ -195,7 +188,7 @@ where
     /// One read: its pages at one admitted cut, through the terminal page, or one refusal.
     pub async fn read(&mut self, request: impl IntoRequest<data::ReadRequest>) -> Result<Response<Streaming<data::ReadReply>>, Status> {
         self.ready().await?;
-        self.inner.server_streaming(request.into_request(), PathAndQuery::from_static(data_paths::READ), CheckedReplyCodec::new(self.cut_verifier)).await
+        self.inner.server_streaming(request.into_request(), PathAndQuery::from_static(data_paths::READ), CheckedReplyCodec::new()).await
     }
 
     /// One submit session in request order. Each request may first emit advisory `Decided` progress.
@@ -206,7 +199,7 @@ where
         requests: impl IntoStreamingRequest<Message = data::SubmitRequest>,
     ) -> Result<Response<Streaming<data::SubmitReply>>, Status> {
         self.ready().await?;
-        self.inner.streaming(requests.into_streaming_request(), PathAndQuery::from_static(data_paths::SUBMIT), CheckedReplyCodec::new(self.cut_verifier)).await
+        self.inner.streaming(requests.into_streaming_request(), PathAndQuery::from_static(data_paths::SUBMIT), CheckedReplyCodec::new()).await
     }
 
     /// One typed change feed: its first command opens it, each later one registers, renews or unregisters one interest
@@ -217,7 +210,7 @@ where
         commands: impl IntoStreamingRequest<Message = data::ChangesCommand>,
     ) -> Result<Response<Streaming<data::ChangesReply>>, Status> {
         self.ready().await?;
-        self.inner.streaming(commands.into_streaming_request(), PathAndQuery::from_static(data_paths::CHANGES), CheckedReplyCodec::new(self.cut_verifier)).await
+        self.inner.streaming(commands.into_streaming_request(), PathAndQuery::from_static(data_paths::CHANGES), CheckedReplyCodec::new()).await
     }
 
     /// Drives one family Read from the private cell ingress connection.
@@ -226,7 +219,7 @@ where
         commands: impl IntoStreamingRequest<Message = data::FamilyScanCommand>,
     ) -> Result<Response<Streaming<data::FamilyScanStep>>, Status> {
         self.ready().await?;
-        self.inner.streaming(commands.into_streaming_request(), PathAndQuery::from_static(data_paths::FAMILY_SCAN), CheckedReplyCodec::new(self.cut_verifier)).await
+        self.inner.streaming(commands.into_streaming_request(), PathAndQuery::from_static(data_paths::FAMILY_SCAN), CheckedReplyCodec::new()).await
     }
 
     pub async fn subscribe_global_changes(
@@ -234,7 +227,7 @@ where
     ) -> Result<Response<Streaming<data::GlobalChangesPage>>, Status> {
         self.ready().await?;
         self.inner.server_streaming(request.into_request(), PathAndQuery::from_static(data_paths::SUBSCRIBE_GLOBAL_CHANGES),
-            CheckedReplyCodec::new(self.cut_verifier)).await
+            CheckedReplyCodec::new()).await
     }
 
     unary!(read_index, data_paths::READ_INDEX, data::ReadIndexRequest, data::ReadIndexReply);
@@ -276,7 +269,7 @@ where
         &mut self, request: impl IntoRequest<data::PublishRequest>,
     ) -> Result<Response<Streaming<data::PublicationReplyPage>>, Status> {
         self.ready().await?;
-        self.inner.server_streaming(request.into_request(), PathAndQuery::from_static(data_paths::PUBLISH_PAGES), CheckedReplyCodec::new(self.cut_verifier)).await
+        self.inner.server_streaming(request.into_request(), PathAndQuery::from_static(data_paths::PUBLISH_PAGES), CheckedReplyCodec::new()).await
     }
 
     unary!(abandon, data_paths::ABANDON, data::AbandonRequest, data::AbandonReply);
@@ -304,7 +297,7 @@ where
         requests: impl IntoStreamingRequest<Message = cell::WatchSessionRequest>,
     ) -> Result<Response<Streaming<cell::WatchSessionReply>>, Status> {
         self.ready().await?;
-        self.inner.streaming(requests.into_streaming_request(), PathAndQuery::from_static(cell_paths::WATCH_SESSION), CheckedReplyCodec::new(self.cut_verifier)).await
+        self.inner.streaming(requests.into_streaming_request(), PathAndQuery::from_static(cell_paths::WATCH_SESSION), CheckedReplyCodec::new()).await
     }
 
     unary!(heads, cell_paths::HEADS, cell::HeadsRequest, cell::HeadsReply);
@@ -366,7 +359,7 @@ where
 client!(
     /// The client of `rtdb.admin.v1.Admin`'s installation administration, on a pool's listener. The grant-root reads
     /// and edits the package also declares are [`RootAdminClient`]'s.
-    AdminClient, ProstCodec, |_| ProstCodec::new()
+    AdminClient, ProstCodec, ProstCodec::new
 );
 
 impl<T> AdminClient<T>
@@ -382,7 +375,7 @@ where
 
 client!(
     /// The trust administration client, served only on connections admitted with a certificate of the cell's control pool.
-    RootAdminClient, ProstCodec, |_| ProstCodec::new()
+    RootAdminClient, ProstCodec, ProstCodec::new
 );
 
 impl<T> RootAdminClient<T>

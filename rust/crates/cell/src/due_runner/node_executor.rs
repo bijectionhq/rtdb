@@ -2,12 +2,12 @@
 //! [`PoolLog`], [`Registers`], and node-level
 //! pool maintenance work (Pass C §1.5, §3.3, T11, T11a, T34, T39a, X7-r', X12, Amendment 7).
 
+use rtdb_value::coord::HOME_OWNER;
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use logkeeper_contract::{EndCause, Head, KeeperId, KeyDigest, Member, Refusal, SegmentId, WriteError};
 use rtdb_effects::WallClock;
-use rtdb_format::log_record::shard::ShardId;
 use rtdb_log::{KeeperTime, PoolLog, log_error, write_error};
 use rtdb_log::ended::LogEnded;
 use rtdb_store::fork_upload::staging::{ForkStagingPhase, staging_pending};
@@ -906,7 +906,7 @@ mod tests {
         }));
         let writer = logs.writer(issuer, 1).await.unwrap();
         let (_, epoch) = logs.observer(issuer).head_with_epoch().await.unwrap();
-        let attempt = FreezeAttempt { coordinator: ShardId::HOME, epoch, h: 0 };
+        let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch, h: 0 };
         let held = [(b"hold".to_vec(), BTreeSet::from([[7; 32]]))].into();
         let fence = HoldFence::hold(issuer, issuer, [2; 32], attempt, held);
         let store = cell.store().as_ref();
@@ -955,7 +955,7 @@ mod tests {
     fn a_placed_erase_follow_up_refuses_before_using_its_owner() {
         let issuer = Db(Uuid::from_u128(1));
         let base = AfterErase::router_retirement(issuer.0, 9);
-        let placed = AfterErase { owner: DueTarget::Shard(ShardId(2)), placed: 7, ..base };
+        let placed = AfterErase { owner: DueTarget::Shard(2), placed: 7, ..base };
         assert!(require_base_erase_follow_up(issuer, &base).is_ok());
         assert_eq!(require_base_erase_follow_up(issuer, &placed).unwrap_err().code, crate::errors::EXTENSION_UNSUPPORTED);
     }

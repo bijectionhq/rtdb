@@ -14,8 +14,8 @@
 //! V6: home owns every global record, so its own pipeline speculates past an in-flight global record as today's
 //! writer does, and no grant to home waits on one. [`GlobalGate`] is where the gate for the other shards goes.
 
+use rtdb_value::coord::HOME_OWNER;
 use logkeeper_contract::Lsn;
-use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::coord::WriterEpoch;
 use rtdb_history::frame_header::FrameCoordinates;
 use rtdb_tx::{system_time::{self, TimeReq}, time_window::{TimeWindow, WindowFit}, transact::{Frame, GrantedTime}};
@@ -86,7 +86,7 @@ pub struct Grant {
     /// Where the granted time sits against the transaction's window (R55): `Inside` where it has none, or the grant
     /// assigned no time. Anything else is the typed refusal the decision gives: no instant of the window is possible.
     pub fit: WindowFit,
-    pub shard: ShardId,
+    pub shard: u32,
     pub epoch: u64,
     pub home_epoch: WriterEpoch,
 }
@@ -126,7 +126,7 @@ impl GlobalGate {
 /// The shard a grant goes to, under its epoch (V9).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Seat {
-    pub shard: ShardId,
+    pub shard: u32,
     pub epoch: u64,
 }
 
@@ -144,7 +144,7 @@ enum Line {
 /// The home writer's sequencer. `last` is the highest version taken; Lsns stay with the writer's own counter.
 pub struct Sequencer {
     last: Version,
-    shard: ShardId,
+    shard: u32,
     epoch: u64,
     home_epoch: WriterEpoch,
 }
@@ -153,7 +153,7 @@ impl Sequencer {
     /// Home's sequencer under the writer epoch `home_epoch`, which is also home's own shard epoch, resuming after
     /// `last`.
     pub fn home(home_epoch: WriterEpoch, last: Version) -> Self {
-        Self { last, shard: ShardId::HOME, epoch: home_epoch.0, home_epoch }
+        Self { last, shard: HOME_OWNER, epoch: home_epoch.0, home_epoch }
     }
 
     /// Grants `batch` in order, after `after`, without taking anything: a transaction takes its grant once its decision
@@ -348,7 +348,7 @@ mod tests {
                 let grants = sequencer.grant(stream, after, GlobalGate::Owner, &[ask(kind, now)]).unwrap();
                 let [grant] = grants.as_slice() else { panic!("one grant per request") };
                 assert_eq!((grant.version, grant.terminal, grant.time), expected, "seed {seed}, {kind:?} at {now}");
-                assert_eq!((grant.shard, grant.epoch, grant.home_epoch), (ShardId::HOME, epoch.0, epoch), "N = 1 epochs are constant");
+                assert_eq!((grant.shard, grant.epoch, grant.home_epoch), (HOME_OWNER, epoch.0, epoch), "N = 1 epochs are constant");
                 assert_eq!(grant.version.0 - stream.own_lsn(grant.version).unwrap().0, u64::try_from(stream.offset).unwrap(), "version − lsn == d");
                 stream.check_aligned(today.next, grant.version).unwrap();
                 // A decision that answers or fails takes nothing, and its versions are granted again.
@@ -398,12 +398,12 @@ mod tests {
         let stream = FrameCoordinates::default();
         let sequencer = Sequencer::home(WriterEpoch(2), Version(20));
         let after = Predecessor { next_lsn: Lsn(12), time: Some(Timestamp(5)) };
-        let seat = Seat { shard: ShardId(1), epoch: 4 };
+        let seat = Seat { shard: 1, epoch: 4 };
         let batch = [GrantRequest::observed(Timestamp(9), false), GrantRequest::observed(Timestamp(9), false)];
         let grants = sequencer.grant_to(seat, stream, after, GlobalGate::Shard { uncommitted: None }, &batch).unwrap();
         assert_eq!(grants.iter().map(|grant| (grant.version, grant.time)).collect::<Vec<_>>(),
             vec![(Version(21), Ok(Timestamp(9))), (Version(22), Ok(Timestamp(10)))]);
-        assert_eq!((grants[0].shard, grants[0].epoch, grants[0].home_epoch), (ShardId(1), 4, WriterEpoch(2)));
+        assert_eq!((grants[0].shard, grants[0].epoch, grants[0].home_epoch), (1, 4, WriterEpoch(2)));
         let aligned = sequencer.grant(stream, after, GlobalGate::Owner, &batch[..1]).unwrap_err();
         assert_eq!(aligned.code.name, "rtdb/stream-misaligned", "home's own one-stream grant still checks alignment");
     }
@@ -413,7 +413,7 @@ mod tests {
         let stream = FrameCoordinates::default();
         let sequencer = Sequencer::home(WriterEpoch(1), Version(9));
         let after = Predecessor { next_lsn: Lsn(10), time: None };
-        let seat = Seat { shard: ShardId(1), epoch: 1 };
+        let seat = Seat { shard: 1, epoch: 1 };
         let request = [GrantRequest::observed(Timestamp(1), false)];
         let gated = sequencer.grant_to(seat, stream, after, GlobalGate::Shard { uncommitted: Some(Version(9)) }, &request).unwrap_err();
         assert_eq!(gated.code.name, "rtdb/transaction-order");

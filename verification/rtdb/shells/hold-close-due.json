@@ -40,7 +40,7 @@
         "rust/crates/writer/src/due.rs"
       ],
       "require": {
-        "H.2.5 the hold close uses the existing scope-job payload with fixed owner and erase": "ScopeJobDue::HoldFenceClose\\(HoldFenceClose\\(issuer\\)\\) => \\{\\s*Self \\{ job: ScopeJobKind::HoldFenceClose, owner: ShardId::HOME, database: issuer, erase: 0 \\}"
+        "H.2.5 the hold close uses the existing scope-job payload with fixed owner and erase": "ScopeJobDue::HoldFenceClose\\(HoldFenceClose\\(issuer\\)\\) => \\{\\s*Self \\{ job: ScopeJobKind::HoldFenceClose, owner: HOME_OWNER, database: issuer, erase: 0 \\}"
       }
     },
     {

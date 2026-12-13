@@ -1,7 +1,5 @@
 //! One arm of a decision: its operations as effects, read back through its own writes.
 
-use rtdb_fold_persisted::history::{AnchorAttempt, AnchorChange};
-use rtdb_format::log_record::shard::FreezeAttempt;
 use rtdb_value::{coord::TimedCut as Cut, labels::DecisionVisibility};
 use super::db_writer::{Effect, DbHead, PlacedWrite, Reads, Version, visible};
 use super::state::{Rows, View, current_generation};
@@ -38,23 +36,12 @@ pub(super) struct Candidate<'a> {
     census_indexes: BTreeMap<TableRef, Vec<(rtdb_value::id::Iid, Vec<(Interval, u64)>)>>,
     /// The placement class each table this arm declared placed holds (SHARD-v1 §7).
     placements: BTreeMap<TableRef, rtdb_value::id::PlacementClass>,
-    /// Checked addresses this arm has already written, including its tombstones.
-    /// The places this arm registered a unit at its anchor (SHARD-v2 §5.1 K3): one registration per `(unit, place)`.
-    registered: BTreeSet<([u8; 32], rtdb_value::id::Place)>,
-    /// The writing cells this arm checked or marked a unit at (K3): one marker read and one marker per `(unit, cell)`.
-    marked: BTreeSet<([u8; 32], RowCell)>,
     /// The units this arm closes in a database that scopes its erases (SHARD-v2 §5.1 K1): the scoped `Xact` carries their
     /// closure to every participant, so no marker row is written, and every later put of this arm carrying one is refused.
     closing: BTreeSet<[u8; 32]>,
     /// Binding units whose selected verdict established vacancy or liveness at this predecessor.
-    judged_bindings: BTreeSet<[u8; 32]>,
-    /// The erase run whose own writes this arm is (§2.10-H.19 U10): its plan and freeze attempt, whose freeze admits this arm's
-    /// attaches as the run's own. `None` for every other arm, which any freeze refuses.
-    own_freeze: Option<([u8; 32], FreezeAttempt)>,
 }
 
-/// The longest anchor path an attach reads (SHARD-v2 §5.1 K2): a deeper one is refused as no decision of this engine made it.
-const MAX_ANCHOR_PATH: usize = 64;
 
 /// What one arm decided: its metadata, and its effects in the order its record carries them.
 #[derive(Default)]
@@ -129,17 +116,8 @@ impl rtdb_typed::erase::ErasedUnits for Candidate<'_> {
         if self.view.head.snapshot().lineage_erasures().closes(&digest) {
             return Ok(true);
         }
-        // A shard other than home holds no marker row (the table is home's): it learns an erase from the global record
-        // at its stamped version, which its ledger holds before any later decision (SHARD-v2 A13).
-        if self.meta.placed_decide().is_unit_erased(&digest) {
-            return Ok(true);
-        }
-        // An erase by unit this arm decides in a database that scopes its erases closes the unit here (SHARD-v2 §5.1 K13).
         if self.closing.contains(&digest) {
             return Ok(true);
-        }
-        if self.judged_bindings.contains(&digest) {
-            return Ok(false);
         }
         Ok(self.history(&erased_units::marker_table(), &erased_units::marker_id(unit))?.iter().any(|version| version.cells.is_some()))
     }
@@ -153,53 +131,13 @@ impl<'a> Candidate<'a> {
             cut, metadata: Metadata::default(), effects: Vec::new(), own: BTreeMap::new(),
             touched: BTreeSet::new(), declared: BTreeSet::new(), scope,
             affected_labels: BTreeSet::new(), single_label: false, before: BTreeMap::new(), counts: BTreeMap::new(),
-            census_indexes: BTreeMap::new(), placements: BTreeMap::new(), registered: BTreeSet::new(), marked: BTreeSet::new(),
-            closing: BTreeSet::new(), judged_bindings: BTreeSet::new(), own_freeze: None,
+            census_indexes: BTreeMap::new(), placements: BTreeMap::new(),
+            closing: BTreeSet::new(),
         })
     }
 
-    /// §2.10-H.19 U10: this arm is a write of the erase run frozen under `plan` by `attempt` (a pre-copy of its legal hold), so an
-    /// anchor that run froze admits its attaches; a freeze of any other plan or attempt still refuses them.
-    pub(super) fn admit_own_freeze(&mut self, plan: [u8; 32], attempt: FreezeAttempt) {
-        self.own_freeze = Some((plan, attempt));
-    }
 
-    pub(super) fn use_binding_verdicts(&mut self, verdicts: &[rtdb_typed::erase::binding::CarrierBinding]) {
-        if self.meta.placed_decide().registers_units() {
-            self.judged_bindings.extend(verdicts.iter().map(|verdict| verdict.verdict.unit().anchor().digest().0));
-        }
-    }
 
-    /// Registers each of `units` a put of this arm lands at `cell` (SHARD-v2 §5.1 K3), in a database that registers units: a
-    /// unit the owner of `cell` holds no marker of at `cell`'s place, read at this decision's predecessor, attaches here, in
-    /// this decision: its anchor registers the place where it does not hold it yet ([`AnchorChange::Register`], at the owner of
-    /// the anchor's cell), and the owner of `cell` takes the marker ([`Effect::Marker`]), both in this one record, so a marker
-    /// never exists without its registration. An attach reads the unit's anchor path at the predecessor and is refused where
-    /// any anchor of it is frozen by an erase ([`rtdb_fold_persisted::errors::UNIT_ERASING`], retryable) or closed (`Erased`).
-    /// Inert where the database registers nothing: a database never placed, which no first split has prepared (N = 1).
-    ///
-    /// [`AnchorChange::Register`]: rtdb_fold_persisted::history::AnchorChange::Register
-    fn register_units(&mut self, cell: RowCell, units: &[Vec<u8>]) -> Result<()> {
-        if units.is_empty() || !self.meta.placed_decide().registers_units() {
-            return Ok(());
-        }
-        let place = rtdb_fold_persisted::history::registered_place(cell);
-        for unit in units {
-            let key = rtdb_value::unit_digest::UnitAnchorKey::of(unit)?;
-            let digest = key.digest().0;
-            if !self.marked.insert((digest, cell)) || self.view.reads.marked(&digest, cell)? {
-                continue;
-            }
-            let anchor = self.attachable(&key, unit)?;
-            if !anchor.is_some_and(|anchor| anchor.places.contains(&place)) && self.registered.insert((digest, place)) {
-                self.effects.push(Effect::Anchor {
-                    unit: key, change: rtdb_fold_persisted::history::AnchorChange::Register { place },
-                });
-            }
-            self.effects.push(Effect::Marker { unit: digest, cell });
-        }
-        Ok(())
-    }
 
     /// The cell a put of `table`'s row `id` registers its units at (SHARD-v2 §5.1 K3): the cell of the row, except a held copy's,
     /// which lies at its source row's cell (R33, R57 §6), where its index entries and its owner's decision lie. A copy registers its
@@ -215,36 +153,6 @@ impl<'a> Candidate<'a> {
         row_cell(self.view.head.snapshot().lineage_keys(), table, &self.placement(table), id, Some(cells))
     }
 
-    /// The anchor of the unit with `digest` (whose plaintext is `unit`) at this decision's predecessor, once its whole anchor
-    /// path, the unit and each ancestor its parent links name, admits an attach (SHARD-v2 §5.1 K2): refused `Erased` where an
-    /// anchor of the path is closed, [`rtdb_fold_persisted::errors::UNIT_ERASING`] where one is frozen by an erase.
-    /// A bound unit under either verdict re-enters the binding judge at a new predecessor.
-    fn attachable(&self, key: &rtdb_value::unit_digest::UnitAnchorKey, unit: &[u8]) -> Result<Option<rtdb_fold_persisted::history::UnitAnchor>> {
-        use rtdb_fold_persisted::history::{AnchorRefusal, path_refusal};
-        let own = self.view.reads.anchor(key)?;
-        let mut path = vec![own.clone()];
-        let mut next = own.as_ref().and_then(|anchor| anchor.parent);
-        while let Some(ancestor) = next {
-            if path.len() >= MAX_ANCHOR_PATH {
-                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ANCHOR_INVALID, "A unit's anchor path is longer than any attach reads"));
-            }
-            let anchor = self.view.reads.anchor(&ancestor)?;
-            next = anchor.as_ref().and_then(|anchor| anchor.parent);
-            path.push(anchor);
-        }
-        // §2.10-H.19 U10: the run's own freeze admits the run's own write; a closed anchor, or another freeze, still refuses it.
-        let frozen_by_this_run = |anchor: &rtdb_fold_persisted::history::UnitAnchor| {
-            self.own_freeze.is_some_and(|(plan, attempt)| anchor.frozen_under(&plan, attempt))
-        };
-        match path_refusal(path.iter().map(Option::as_ref).filter(|anchor| !anchor.is_some_and(frozen_by_this_run))) {
-            Some(AnchorRefusal::Erasing) if self.judged_bindings.contains(&key.digest().0) =>
-                Err(crate::errors::binding_replan()),
-            Some(AnchorRefusal::Closed) => Err(Anomaly::erased(unit.to_vec())),
-            Some(AnchorRefusal::Erasing) => Err(Anomaly::from_code(rtdb_fold_persisted::errors::UNIT_ERASING,
-                "A unit an erase froze attaches to no new place until the erase closes it or its freeze is cleared")),
-            None => Ok(own),
-        }
-    }
 
     /// `table`'s placement class: the one this arm declared, else the head's.
     fn placement(&self, table: &TableRef) -> rtdb_value::id::PlacementClass {
@@ -382,7 +290,7 @@ impl<'a> Candidate<'a> {
         self.fold_tallies()
     }
 
-    pub(super) fn execute_adapter(&mut self, ops: &[super::adapter_resolve::LoweredOp], request_key: &[u8], attempt: Option<FreezeAttempt>) -> Result<()> {
+    pub(super) fn execute_adapter(&mut self, ops: &[super::adapter_resolve::LoweredOp]) -> Result<()> {
         let cut = self.terms();
         for op in ops {
             match op {
@@ -417,7 +325,7 @@ impl<'a> Candidate<'a> {
                 }
                 super::adapter_resolve::LoweredOp::CloseUnits(units) => {
                     for unit in units {
-                        self.close_unit(unit, request_key, attempt)?;
+                        self.close_unit(unit)?;
                     }
                 }
                 super::adapter_resolve::LoweredOp::FoldExpired { table, place, projection, events } => {
@@ -435,19 +343,16 @@ impl<'a> Candidate<'a> {
 
     pub(super) fn record_binding_premises(
         &mut self, verdicts: &[rtdb_typed::erase::binding::CarrierBinding],
-        local: Option<rtdb_format::log_record::shard::ShardId>,
     ) -> Result<()> {
         use rtdb_typed::erase::binding::CarrierBindingVerdict;
 
         let mut lineage = Vec::new();
-        let placement = self.meta.placed_decide();
-        let placed = placement.registers_units();
         let verdicts: Vec<_> = verdicts.iter().filter_map(|verdict| match &verdict.verdict {
             CarrierBindingVerdict::LineageAttach(attach) => {
                 if !lineage.contains(&attach) { lineage.push(attach); }
                 None
             }
-            CarrierBindingVerdict::Binding { decision, adopted_from } if placed || adopted_from.is_some() =>
+            CarrierBindingVerdict::Binding { decision, adopted_from } if adopted_from.is_some() =>
                 Some((verdict, *decision, *adopted_from)),
             CarrierBindingVerdict::Binding { .. } => None,
         }).collect();
@@ -468,14 +373,7 @@ impl<'a> Candidate<'a> {
         for (verdict, decision, adopted_from) in verdicts {
             let carrier = *cells_by_key.get(&verdict.carrier).ok_or_else(super::invalid_record)?;
             let point = verdict.point;
-            let premise = if !placed || adopted_from.is_some() {
-                None
-            } else if local.is_some_and(|local| placement.owner_shard(carrier) == local) {
-                placement.binding_at(&point, carrier.place())
-            } else {
-                self.view.reads.binding_premise(point, carrier)?
-            };
-            if premise != Some(decision.unit()) && recorded.insert((carrier, point, adopted_from)) {
+            if recorded.insert((carrier, point, adopted_from)) {
                 self.effects.push(Effect::BindingPremise { carrier, point, decision, adopted_from });
             }
         }
@@ -505,7 +403,6 @@ impl<'a> Candidate<'a> {
         let forged = || super::db_writer::kept_event_forged("A kept transfer could not identify its erased predecessor");
         let EntityId::Binary(key) = row_id else { return Err(forged()); };
         let (place, _) = rtdb_value::place::split_key(key).ok_or_else(forged)?;
-        let placement = self.meta.placed_decide();
         let events = self.view.reads.point(table, iid)?;
         let source = events.iter().find(|source| source.system_from == visible.system_from && source.valid_time == visible.valid
             && super::db_writer::event_version(source) == visible.position
@@ -520,7 +417,7 @@ impl<'a> Candidate<'a> {
             let group = index_projection::kept_group(&defined, &projection, &image.project(added))?;
             let event = Some(KeptEvent {
                 database: self.cut.basis.database_id(), ended_at: self.cut.basis.position(),
-                owner: placement.owner_shard(super::db_writer::kept_event_cell(self.view.head, table, iid)).0,
+                owner: rtdb_value::coord::HOME_OWNER,
                 table: table.clone(), generation, projection: section.identity, place: place.to_vec(), row: iid.0,
                 version: (version.system_from, version.version, version.ordinal), deadline,
             });
@@ -528,48 +425,17 @@ impl<'a> Candidate<'a> {
         }).collect()
     }
 
-    /// Records that this decision is a fork family member's resolution of `erase`: the record owes the member's own
-    /// ledger entry naming the erase it resolves, with the versions its `EraseVersions` name.
-    ///
-    /// In a member that scopes its erases the resolution is its derived erase (SHARD-v2 §5.1 K12): a write-free scoped `Xact`
-    /// whose units' anchors stand frozen under its plan at the predecessor and close in it, as an erase by unit's do.
-    pub(super) fn resolve_family(&mut self, erase: &rtdb_fold_core::erasure::FamilyErase, request_key: &[u8],
-        attempt: Option<FreezeAttempt>,
-    ) -> Result<()> {
-        if self.meta.placed_decide().scopes_erasure() {
-            for unit in erase.anchor_keys()? {
-                self.close_scoped_anchor(unit, request_key, attempt)?;
-            }
-        }
-        self.effects.push(Effect::FamilyErase { issuer: erase.issuer, position: erase.position, units: erase.units.iter().copied().collect() });
-        Ok(())
+    /// Records the family erase for which this member owes a ledger entry.
+    pub(super) fn resolve_family(&mut self, erase: &rtdb_fold_core::erasure::FamilyErase) {
+        self.effects.push(Effect::FamilyErase {
+            issuer: erase.issuer,
+            position: erase.position,
+            units: erase.units.iter().copied().collect(),
+        });
     }
 
-    fn close_scoped_anchor(&mut self, unit: rtdb_value::unit_digest::UnitAnchorKey, request_key: &[u8],
-        attempt: Option<FreezeAttempt>,
-    ) -> Result<()> {
-        let digest = unit.digest().0;
-        let anchor = self.view.reads.anchor(&unit)?.unwrap_or_default();
-        if anchor.closed.is_none() && !self.view.head.snapshot().lineage_erasures().closes_on_member(&digest)
-            && !self.meta.placed_decide().is_unit_erased(&digest)
-        {
-            let plan = crate::anchors::scoped_plan(request_key);
-            let attempt = attempt.filter(|attempt| anchor.frozen_under(&plan, *attempt)).ok_or_else(||
-                Anomaly::from_code(rtdb_fold_persisted::errors::UNIT_ERASING,
-                    "An erase's freeze no longer stands under its attempt; the erase must freeze again"))?;
-            self.effects.push(Effect::Anchor {
-                unit, change: AnchorChange::Close { plan, at: self.cut.basis.position(), attempt: AnchorAttempt::Known(attempt) },
-            });
-        }
-        self.closing.insert(digest);
-        Ok(())
-    }
-
-    /// Closes a unit at this decision, at its anchor for a placed member or in the one writer's marker table.
-    fn close_unit(&mut self, unit: &[u8], request_key: &[u8], attempt: Option<FreezeAttempt>) -> Result<()> {
-        if self.meta.placed_decide().scopes_erasure() {
-            return self.close_scoped_anchor(rtdb_value::unit_digest::UnitAnchorKey::of(unit)?, request_key, attempt);
-        }
+    /// Closes a unit at this decision in the marker table.
+    fn close_unit(&mut self, unit: &[u8]) -> Result<()> {
         let id = erased_units::marker_id(unit);
         let cells = StructFields::from([("_id".to_owned(), id.as_value())]);
         self.write(&erased_units::marker_table(), id, Interval::ALL, Some((cells, None)))
@@ -585,9 +451,6 @@ impl<'a> Candidate<'a> {
                     // No write lands a row carrying a unit an erase ordered at or before this decision closed.
                     let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));
                     rtdb_typed::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;
-                    // The first write of a unit into a place at the owner of the row's cell attaches it (SHARD-v2 §5.1 K3).
-                    let cell = self.registered_cell(table, &row.id, &cells)?;
-                    self.register_units(cell, &units)?;
                     if *if_absent && self.present(table, &row.id, valid, visibility)? {
                         return Err(Anomaly::from_code(crate::errors::ALREADY_PRESENT, "The put overlaps an existing row"));
                     }
@@ -1190,34 +1053,18 @@ fn labelled_time_error() -> Anomaly {
 mod registration_tests {
     use std::sync::Arc;
 
-    use rtdb_fold_persisted::{history::AnchorChange, persisted::{ReadKey, prefetch}};
-    use rtdb_format::log_record::shard::{ShardId};
     use rtdb_unit_store::unit_store::UnitStore;
     use rtdb_fold_persisted::head::HeadState;
-    use rtdb_value::{cell::Cell, unit_digest::UnitDigest};
 
     use super::*;
 
-    const CELL: Cell = Cell::At(0x0102_0304_0000_0005);
 
-    fn key() -> rtdb_value::unit_digest::UnitAnchorKey { rtdb_value::unit_digest::UnitAnchorKey::of(b"subject-1").unwrap() }
 
-    fn digest() -> [u8; 32] { UnitDigest::of(b"subject-1").0 }
 
-    fn head(registering: bool, anchor: &[AnchorChange], marked: bool) -> HeadState {
+    fn head() -> HeadState {
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
-        let mut meta = DbHead::genesis([1; 16]);
-        if registering {
-            // The first split's `Prepare` turns registration on, for good (SHARD-v2 §5.1 K3).
-            meta = rtdb_fold_persisted::history::test_head::TestRouting::scanning().install(&meta);
-        }
-        for change in anchor {
-            meta = meta.fold_anchor(&key(), change).unwrap();
-        }
-        if marked {
-            meta = meta.fold_marker(&digest(), CELL.place()).unwrap();
-        }
+        let meta = DbHead::genesis([1; 16]);
         HeadState::empty(
             rtdb_value::coord::SpaceId([3; 32]), meta, &store,
             rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
@@ -1227,7 +1074,7 @@ mod registration_tests {
 
     #[test]
     fn a_native_arm_cannot_write_or_redeclare_legal_hold_storage() {
-        let head = head(false, &[], false);
+        let head = head();
         let set = rtdb_fold_persisted::persisted::ReadSet::empty(head.cut());
         let reads = Reads::new(&set, &head, &rtdb_format::log_record::AlignedRecordFacts);
         let view = View { head: &head, cut: head.cut(), reads: &reads };
@@ -1248,91 +1095,24 @@ mod registration_tests {
     }
 
     #[test]
-    fn only_a_selected_placed_binding_verdict_replaces_the_home_marker_read() {
-        use rtdb_typed::erase::{ErasedUnits, binding::{BindingDecision, BindingPoint, BoundUnit, CarrierBinding, CarrierBindingVerdict}};
+    fn a_same_arm_closure_masks_a_unit_before_a_marker_is_available() {
+        use rtdb_typed::erase::{ErasedUnits, binding::BoundUnit};
 
+        let head = head();
         let unit = BoundUnit::new_dated(0x0102_0304_0000_0005, 0, [8; 10]).unwrap();
-        let verdict = CarrierBinding {
-            carrier: rtdb_typed::submit::Key { table: TableRef::new("app", "carrier"), bytes: vec![1].into() },
-            point: BindingPoint { cell: unit.anchor().cell_number(), subject: [2; 32] },
-            verdict: CarrierBindingVerdict::Binding { decision: BindingDecision::Existing(unit), adopted_from: None },
-        };
-        for placed in [false, true] {
-            let head = head(placed, &[], false);
-            let set = rtdb_fold_persisted::persisted::ReadSet::empty(head.cut());
-            let reads = Reads::new(&set, &head, &rtdb_format::log_record::AlignedRecordFacts);
-            let view = View { head: &head, cut: head.cut(), reads: &reads };
-            let mut candidate = Candidate::new(&view, head.cut(), None).unwrap();
-            assert!(candidate.is_erased(&unit.bytes()).is_err());
-            candidate.use_binding_verdicts(std::slice::from_ref(&verdict));
-            if placed {
-                assert!(!candidate.is_erased(&unit.bytes()).unwrap());
-            } else {
-                assert!(candidate.is_erased(&unit.bytes()).is_err());
-            }
-            candidate.closing.insert(unit.anchor().digest().0);
-            assert!(candidate.is_erased(&unit.bytes()).unwrap());
-        }
-    }
-
-    /// The effects `head`'s registration of the unit at [`CELL`] decides, its reads fetched at the head first.
-    async fn register(head: &HeadState) -> Result<Vec<Effect>> {
-        let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
-        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
-        let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
-        let keys = BTreeSet::from([ReadKey::Anchor { unit: key() }, ReadKey::Marker { unit: digest(), cell: CELL }]);
-        let mut admission = rtdb_fold_persisted::catalog::Admission::read(&budget).unwrap();
-        let set = prefetch(head, &storage, &keys, head.cut(), &mut admission).await?;
-        let reads = Reads::new(&set, head, &rtdb_format::log_record::AlignedRecordFacts);
-        let view = View { head, cut: head.cut(), reads: &reads };
-        let mut candidate = Candidate::new(&view, head.cut(), None)?;
-        candidate.register_units(CELL, &[b"subject-1".to_vec()])?;
-        Ok(candidate.effects)
-    }
-
-    #[tokio::test]
-    async fn k3_a_gated_database_registers_nothing() {
-        assert!(register(&head(false, &[], false)).await.unwrap().is_empty());
-    }
-
-    #[tokio::test]
-    async fn k3_a_first_write_of_a_unit_into_a_place_registers_it_at_its_anchor_and_marks_it_at_the_writing_owner() {
-        let effects = register(&head(true, &[], false)).await.unwrap();
-        assert_eq!(effects, vec![
-            Effect::Anchor { unit: key(), change: AnchorChange::Register { place: CELL.place() } },
-            Effect::Marker { unit: digest(), cell: CELL },
-        ]);
-    }
-
-    #[tokio::test]
-    async fn k3_a_unit_this_owner_marked_at_the_place_attaches_nothing() {
-        assert!(register(&head(true, &[AnchorChange::Register { place: CELL.place() }], true)).await.unwrap().is_empty());
-    }
-
-    #[tokio::test]
-    async fn k3_a_place_another_owner_registered_takes_only_this_owner_s_marker() {
-        let effects = register(&head(true, &[AnchorChange::Register { place: CELL.place() }], false)).await.unwrap();
-        assert_eq!(effects, vec![Effect::Marker { unit: digest(), cell: CELL }]);
-    }
-
-    #[tokio::test]
-    async fn k2_an_attach_under_a_freeze_is_refused_retryably_and_after_a_closure_as_erased() {
-        let frozen = [AnchorChange::Erasing { plan: [7; 32], since_micros: 1, attempt: rtdb_fold_persisted::history::AnchorAttempt::Unqualified }];
-        let refused = register(&head(true, &frozen, false)).await.unwrap_err();
-        assert_eq!(refused.code, rtdb_fold_persisted::errors::UNIT_ERASING);
-        let closed = [frozen[0].clone(), AnchorChange::Close { plan: [7; 32], at: 3, attempt: rtdb_fold_persisted::history::AnchorAttempt::Unqualified }];
-        let refused = register(&head(true, &closed, false)).await.unwrap_err();
-        assert_eq!(refused.erased_unit(), Some(&b"subject-1"[..]));
-    }
-
-    #[tokio::test]
-    async fn k3_registration_reads_the_marker_and_the_anchor_or_asks_for_them() {
-        let head = head(true, &[], false);
         let set = rtdb_fold_persisted::persisted::ReadSet::empty(head.cut());
         let reads = Reads::new(&set, &head, &rtdb_format::log_record::AlignedRecordFacts);
         let view = View { head: &head, cut: head.cut(), reads: &reads };
         let mut candidate = Candidate::new(&view, head.cut(), None).unwrap();
-        assert!(candidate.register_units(CELL, &[b"subject-1".to_vec()]).is_err());
-        assert_eq!(reads.misses(), BTreeSet::from([ReadKey::Marker { unit: digest(), cell: CELL }]));
+        assert!(candidate.is_erased(&unit.bytes()).is_err());
+        candidate.closing.insert(unit.anchor().digest().0);
+        assert!(candidate.is_erased(&unit.bytes()).unwrap());
     }
+
+
+
+
+
+
+
 }

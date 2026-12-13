@@ -634,57 +634,6 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn a_shard_names_its_placed_tables_level_0_files_by_its_places_and_one_shard_names_none() {
-        use rtdb_fold_persisted::HeadState;
-        use rtdb_fold_persisted::live::TransactionBuffer;
-        use rtdb_fold_persisted::catalog::PageCache;
-        use rtdb_fold_persisted::history::DbHead;
-        use rtdb_format::log_record::shard::PlaceRange;
-        use {rtdb_value::{id::{PlacementClass, TableRef}, timestamp::Timestamp, position::TransactionKey}, rtdb_value::coord::SpaceId};
-
-        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
-        let memory = MemoryBudget::new(1 << 24);
-        let head = HeadState::empty(
-            SpaceId([3; 32]),
-            DbHead::genesis([2; 16]),
-            &store,
-            PageCache::new(Arc::clone(&memory)),
-            TrieConfig::default(),
-            rtdb_keys::memory::lineage_keys(),
-        );
-        let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
-        let (placed, home) = (TableRef::new("a", "accounts"), TableRef::new("a", "documents"));
-        let mut tx = TransactionBuffer::new(head.snapshot().clone(), key, Arc::clone(&memory)).unwrap();
-        for table in [&placed, &home] {
-            tx.put(table.clone(), StructFields::from([("_id".into(), Value::I64(1))]), Interval::ALL).unwrap();
-        }
-        let staged = tx.stage().unwrap();
-        let frozen = head.live().apply(&staged).unwrap().freeze(key).unwrap();
-        let tables = staged.register_tables(head.snapshot().table_catalog()).unwrap()
-            .with_placement(&placed, &PlacementClass::PlaceBy { column: "_id".into() }).unwrap();
-        let one = head.catalog().with_allocations_of(&tables).unwrap();
-        let stores = |_: &TableRef| Arc::clone(&store);
-        let parts = |records: &[PublishRecord], catalog: &BoundedCatalog| records.iter().map(|record| {
-            let key = record.wire().outputs[0].trie_key.as_deref().unwrap().parse::<TrieKey>().unwrap();
-            (catalog.published_table(record).unwrap().clone(), key.part().to_vec())
-        }).collect::<BTreeMap<_, _>>();
-
-        let records = flush_cut(&frozen, Version(1), &one, &stores, &memory, head.snapshot().stats_seed()).await.unwrap();
-        assert!(one.publication_partition().is_empty());
-        assert!(parts(&records, &one).values().all(Vec::is_empty), "a catalog owning every place names no partition");
-
-        use rtdb_fold_persisted::{HeadExtension, history::test_head::{TestRoutingCodec, admit_for_routing}};
-        let placed_meta = admit_for_routing(&head.meta).unwrap();
-        let shard = one.with_head_image_with(&placed_meta, &TestRoutingCodec, &TestRoutingCodec.inventory().unwrap()).unwrap()
-            .with_places(Some(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x50, 0, 0, 0]) }])).unwrap();
-        assert_eq!(shard.publication_partition(), vec![1, 0]);
-        let records = flush_cut(&frozen, Version(1), &shard, &stores, &memory, head.snapshot().stats_seed()).await.unwrap();
-        let parts = parts(&records, &shard);
-        assert_eq!(parts[&placed], vec![1, 0]);
-        assert!(parts[&home].is_empty(), "a table not placed keeps the empty partition");
-        assert!(parts[&batches_table()].is_empty(), "the stream-local batch table is never placed");
-    }
 
     #[test]
     fn a_fresh_name_resolves_to_the_key_it_was_written_under() {

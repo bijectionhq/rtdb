@@ -3,7 +3,6 @@ mod control;
 mod open_write;
 mod attached_connection;
 mod attached_session;
-mod placed_route;
 mod placed_write;
 mod write_retry;
 

@@ -10,7 +10,7 @@ use rtdb_fold_persisted::{
     persisted::history::ForkFrom,
 };
 use rtdb_history::{
-    evidence::{CarriedVersionCut, PlacedEvidence}, fork_filter::ForkFilter, frame_header::FrameCoordinates,
+    fork_filter::ForkFilter, frame_header::FrameCoordinates,
 };
 use rtdb_log::{AppliedWatch, DatabaseLog, log_error, scoped_head::HeadObservation, sealed_frame::SealedFrame};
 use rtdb_store::fork_upload::staging::WritingForkStaging;
@@ -558,7 +558,7 @@ mod tests {
             let admitted = head.admit_schemas(SchemaAdmitted::from_single(family, id), &inventory).unwrap();
             assert!(runtimes.select(&AuthenticatedOpening::from_head(database, &admitted)).is_none(), "{family}");
         }
-        let birth = rtdb_fold_persisted::history::test_head::admit_for_routing(&head).unwrap();
+        let birth = rtdb_fold_persisted::history::test_admission::admit_retired_family(&head).unwrap();
         assert!(runtimes.select(&AuthenticatedOpening::from_head(database, &birth)).is_some());
     }
 
@@ -571,7 +571,7 @@ mod tests {
         let stream = Arc::new(WriterHandle::new(cell.writer(DATABASE, 1).await));
         let aligned = stream.authenticated_runtime_opening().await.unwrap();
         assert!(!aligned.admits_placed_family());
-        let placed_birth = rtdb_fold_persisted::history::test_head::admit_for_routing(&DbHead::genesis(aligned.database())).unwrap();
+        let placed_birth = rtdb_fold_persisted::history::test_admission::admit_retired_family(&DbHead::genesis(aligned.database())).unwrap();
         let placed = AuthenticatedOpening::from_head(aligned.database(), &placed_birth);
         let runtimes = DatabaseRuntimes::with_extension_factory(Arc::new(Installed));
         let mut slot = RuntimeSlot::default();
@@ -594,7 +594,7 @@ mod tests {
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let stream = Arc::new(WriterHandle::new(cell.writer(DATABASE, 1).await));
-        let admitted = rtdb_fold_persisted::history::test_head::admit_for_routing(&DbHead::genesis(DATABASE.into_bytes())).unwrap();
+        let admitted = rtdb_fold_persisted::history::test_admission::admit_retired_family(&DbHead::genesis(DATABASE.into_bytes())).unwrap();
         let opening = AuthenticatedOpening::from_head(DATABASE.into_bytes(), &admitted);
         let result = DatabaseRuntimes::default().open(BaseCapabilities { opening, stream, reader: None });
         assert_eq!(result.err().unwrap().code, rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED);

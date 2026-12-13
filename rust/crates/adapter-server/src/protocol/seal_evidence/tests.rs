@@ -253,7 +253,7 @@ pub(crate) fn birth_evidence(
     let root = logkeeper_contract::plain_root(Lsn(1), [opening.commitment().unwrap()].into_iter()).unwrap();
     let seal = BatchSeal::sign_batch(&signer, genesis.id(), Lsn(1), Lsn(0), chain_base(genesis.id()), [8; 32], root, Lsn(1));
     let witness = WriterSeal { genesis, seal: Some(seal) };
-    fork_birth(&SealedBirth::from_batch(SealedFrames::open(witness, vec![opening]).unwrap()).unwrap(), None).unwrap()
+    fork_birth(&SealedBirth::from_batch(SealedFrames::open(witness, vec![opening]).unwrap()).unwrap()).unwrap()
 }
 
 #[test]
@@ -278,7 +278,7 @@ fn a_fork_of_a_known_placed_cut_cannot_strip_the_parent_certificate() {
 fn a_created_birth_evidence_binds_database_epoch_and_scope() {
     let created = created_birth_evidence([6; 16], 2, "p", "c");
     let wrapped = proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Created(created.clone())) };
-    let (birth, genesis) = verify_birth(&wrapped, None).unwrap();
+    let (birth, genesis) = verify_birth(&wrapped).unwrap();
     let opened = birth.created().unwrap();
     assert_eq!(opened, (DatabaseId([6; 16]), WriterEpoch(2)));
     assert_eq!((genesis.db.pool.name.as_str(), genesis.db.cell.as_str()), ("p", "c"));
@@ -294,7 +294,7 @@ fn a_created_birth_evidence_binds_database_epoch_and_scope() {
 #[test]
 fn a_birth_header_verifies_without_the_record_key_or_salt() {
     let receipt = birth_evidence([6; 16], [8; 16], 21, Some(77), Some(rtdb_history::fork_filter::ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"orders/").unwrap()));
-    let opened = verify_fork_birth(&receipt, None).unwrap();
+    let opened = verify_fork_birth(&receipt).unwrap();
     let cut = opened.branch().unwrap();
     assert_eq!((opened.child().0, cut.cut.basis.database.0, cut.cut.basis.version.0, cut.time_micros()), ([6; 16], [8; 16], 21, Some(77)));
     let mut edited = receipt.clone();
@@ -334,7 +334,6 @@ fn a_fork_filter_opens_only_with_its_record_salt_and_canonical_selection() {
 fn seal_succession_birth(
     child: [u8; 16],
     header: impl FnOnce(ForkedBirth, SegmentId) -> rtdb_history::frame_header::FrameHeader,
-    verifier: Option<&'static dyn CutVerifier>,
 ) -> proto::ForkBirthEvidence {
     use rtdb_history::frame_header::FrameOpening;
     use rtdb_history::lineage::{ForkOrigin, ForkPoint, LossStart};
@@ -355,7 +354,7 @@ fn seal_succession_birth(
     let root = logkeeper_contract::plain_root(Lsn(1), [opening.commitment().unwrap()].into_iter()).unwrap();
     let seal = BatchSeal::sign_batch(&signer, genesis.id(), Lsn(1), Lsn(0), chain_base(genesis.id()), [8; 32], root, Lsn(1));
     let witness = WriterSeal { genesis, seal: Some(seal) };
-    fork_birth(&SealedBirth::from_batch(SealedFrames::open(witness, vec![opening]).unwrap()).unwrap(), verifier).unwrap()
+    fork_birth(&SealedBirth::from_batch(SealedFrames::open(witness, vec![opening]).unwrap()).unwrap()).unwrap()
 }
 
 #[test]
@@ -370,7 +369,7 @@ fn an_aligned_loss_successor_restore_chain_opens_its_exact_birth_without_an_exte
     let birth = seal_succession_birth(child, |birth, segment| FrameHeader::Genesis {
         segment, birth: Birth::Forked(birth),
         coordinates: FrameCoordinates::aligned_at(Lsn(1), Version(4)).unwrap(), digest: [3; 32],
-    }, None);
+    });
     let fields = RestoredControlFields {
         marker_position: Lsn(6), marker_version: Version(9), cap_position: Version(6),
         cap_time_micros: Some(6), previous_marker: Some(Version(4)), restore_time_micros: Some(6),

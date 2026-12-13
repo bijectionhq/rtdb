@@ -4,6 +4,7 @@
 //! history after the restore's time reads as never written from the `Restored` record on.
 //! A restore cannot be undone; a fork of the head before it, which `keep_undone` takes, can be read afterwards.
 
+use rtdb_value::coord::HOME_OWNER;
 use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot};
 use rtdb_fold_persisted::durable_roots::retained::RegisteredRetainedRoot;
 use rtdb_log::{checked_head, fenced_end, log_anomaly, restorable_floor::RestorableFloor, write_anomaly};
@@ -163,7 +164,7 @@ impl Forks<'_> {
             };
             let census_section = rtdb_fold_persisted::sections::CensusSnapshot {
                 entries: vec![rtdb_fold_persisted::sections::PersistedCensus {
-                    shard: rtdb_format::log_record::shard::ShardId::HOME, digest,
+                    shard: HOME_OWNER, digest,
                 }],
             };
             let sections = rtdb_history::Entry::new(vec![
@@ -432,7 +433,7 @@ impl Forks<'_> {
                 };
                 let census_section = rtdb_fold_persisted::sections::CensusSnapshot {
                     entries: vec![rtdb_fold_persisted::sections::PersistedCensus {
-                        shard: rtdb_format::log_record::shard::ShardId::HOME, digest,
+                        shard: HOME_OWNER, digest,
                     }],
                 };
                 let mut sections = vec![
@@ -1232,7 +1233,7 @@ impl ForkHistory<'_> {
         use rtdb_unit_store::seal_archive::Archive;
         let options = &self.database.options;
         if let Some((frame, witness)) = Archive::new(self.database.store.as_ref(), &options.domain, options.database).birth().await? {
-            let birth = SealedBirth { witness, frame, parent_certificate: None };
+            let birth = SealedBirth { witness, frame };
             birth.verify()?;
             return Ok(birth);
         }

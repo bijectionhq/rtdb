@@ -581,10 +581,9 @@ pub(crate) struct DecodedFork {
 }
 
 impl DecodedFork {
-    /// Decodes a fork order. A certified parent cut is decoded by the composition's installed placed cut verifier and
-    /// refused without one.
+    /// Decodes a fork order and its Exact parent seal.
     pub(crate) fn decode(
-        request: &proto::ForkRequest, _verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
+        request: &proto::ForkRequest,
     ) -> Result<Self, Status> {
         use crate::protocol::verbs::lifecycle::{exact_writer_seal, reserved_uuid};
         use rtdb_cell::lifecycle::acts::ForkParentEvidence;
@@ -993,7 +992,7 @@ mod tests {
                 ids: None,
             }],
         };
-        let decoded = DecodedFork::decode(&request, None).unwrap();
+        let decoded = DecodedFork::decode(&request).unwrap();
         assert_eq!(decoded.child, Db(uuid::Uuid::from_u128(12)));
         assert_eq!(decoded.parent, Db(uuid::Uuid::from_u128(7)));
         assert_eq!(decoded.cut, TerminalCut { position: 2, time_micros: Some(23) });
@@ -1001,14 +1000,14 @@ mod tests {
         assert_eq!(decoded.retry_key.wire_bytes().as_slice(), request.retry_key.as_ref());
         assert_eq!(decoded.feed_key, b"fork-feed");
         assert_eq!(decoded.filter.unwrap().entries().len(), 1);
-        let rtdb_cell::lifecycle::acts::ForkParentEvidence::LogSeal(seal) = decoded.evidence else { panic!("log seal") };
+        let rtdb_cell::lifecycle::acts::ForkParentEvidence::LogSeal(seal) = decoded.evidence;
         assert_eq!(rtdb_log::writer_seal::WriterSeal::decode(&seal).unwrap().seal, Some(batch));
 
         request.parent_cut.as_mut().unwrap().database_id = vec![3; 16].into();
         assert!(DecodedFork::decode(&request, None).is_err_and(|error| error.code() == tonic::Code::InvalidArgument));
         request.parent_cut.as_mut().unwrap().database_id = Bytes::copy_from_slice(&7_u128.to_be_bytes());
         request.filter.resize(rtdb_history::fork_filter::MAX_FORK_FILTER_ENTRIES + 1, request.filter[0].clone());
-        let error = DecodedFork::decode(&request, None).unwrap_err();
+        let error = DecodedFork::decode(&request).unwrap_err();
         assert_eq!(error.code(), tonic::Code::InvalidArgument);
         assert_eq!(error.message(), "adapter fork filter admits at most 64 entries");
     }

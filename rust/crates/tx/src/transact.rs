@@ -1,3 +1,4 @@
+use rtdb_value::coord::HOME_OWNER;
 use rtdb_typed::summary_witness::SummaryWitness;
 use rtdb_typed::filter::WitnessSelection;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
@@ -61,7 +62,7 @@ mod publication;
 pub(crate) mod receipts;
 use receipts::{StoredReceipt, replay, unknown_receipt, validate_key};
 pub use receipts::{Lookup, ReceiptMatch, read_until};
-pub use adapter_resolve::{probe_descendant_binding_at_owner, probe_single_log_descendant_bindings};
+pub use adapter_resolve::probe_single_log_descendant_bindings;
 pub(crate) mod state;
 pub use state::{
     AlignedReceiptReplay, Applied, PreparedAppend, ReceiptReplay, ReceiptRoute, Resolved, TransactState, read_keys_for_write,
@@ -163,7 +164,6 @@ pub struct AdapterSubmission {
     /// at its owner's state at the granted predecessor and installs each in that owner's share of the one `Xact`. Request-local,
     /// excluded from canonical bytes; `None` at N = 1 and on a single owner's publication, which settles by
     /// [`Self::publication_settlement`].
-    pub(crate) owner_settlements: Option<std::collections::BTreeMap<rtdb_format::log_record::shard::ShardId, OwnerSettlement>>,
     /// Request-local authority, excluded from its canonical bytes.
     pub(crate) visibility: rtdb_value::labels::DecisionVisibility,
     /// Opened by the writer's token key port. Canonical request bytes contain
@@ -201,16 +201,6 @@ pub struct AdapterSubmission {
     pub(crate) hold_family: Option<Arc<[rtdb_typed::submit::FamilyHoldVersion]>>,
 }
 
-/// What one owner of a database of shards releases when a staged publication commits (SHARD-v2 R37, R57 §7): the edit of its own
-/// staging root, built at the root it held from the parts it holds of the publication, and the units those parts carry, which
-/// its install judges against the closures folded at the granted predecessor (R56 K9, K10).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OwnerSettlement {
-    pub edit: rtdb_fold_persisted::history::StagingRootEdit,
-    pub units: std::collections::BTreeSet<rtdb_value::unit_digest::UnitDigest>,
-    /// Keep each protected part's own evidence when the held parts have different decision predecessors.
-    pub staged_units: Vec<StagedUnitFoldSet>,
-}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StagedUnitFoldSet {
@@ -326,7 +316,7 @@ pub fn reservation_deferred(until: Timestamp) -> Anomaly {
 /// head as the pin collected it, and which places it answers for there.
 #[derive(Clone)]
 pub struct AnswerOwner {
-    pub shard: rtdb_format::log_record::shard::ShardId,
+    pub shard: u32,
     pub head: rtdb_fold_persisted::head::HeadState,
     /// Whether the owner holds cells of the place at the pin: its signed entries and rows of any other place are kept out of the
     /// merge (R30, filtered before any union).
@@ -603,42 +593,8 @@ impl GuardedWrite {
         Ok(self)
     }
 
-    /// This publication settled by each owner that holds parts of it, `settlements` naming every one (SHARD-v2 R37, R57 §7):
-    /// the one `Xact` of a database of shards installs each owner's edit in that owner's share. Each edit releases stock.
-    pub fn settle_publication_across(
-        mut self, settlements: std::collections::BTreeMap<rtdb_format::log_record::shard::ShardId, OwnerSettlement>,
-    ) -> Result<Self> {
-        let submission = self.adapter.as_mut()
-            .filter(|submission| submission.publication_manifest.is_some() && submission.publication_settlement.is_none())
-            .ok_or_else(invalid_record)?;
-        if settlements.is_empty()
-            || settlements.values().any(|owner| owner.edit.next.charged_bytes() >= owner.edit.predecessor.charged_bytes())
-        {
-            return Err(invalid_record());
-        }
-        submission.owner_settlements = Some(settlements);
-        Ok(self)
-    }
 
-    /// This publication, prepared across owners, settled by `owner` alone: every part it publishes lives at `owner`, which also
-    /// decides it, so its one settlement is the deciding owner's own, judged at the decision's view as at N = 1 (SHARD-v2 R37).
-    pub fn settle_at_owner(mut self, owner: rtdb_format::log_record::shard::ShardId) -> Result<Self> {
-        let submission = self.adapter.as_mut().ok_or_else(invalid_record)?;
-        let settlements = submission.owner_settlements.take().ok_or_else(invalid_record)?;
-        let mut owners = settlements.into_iter();
-        let (Some((held, settlement)), None) = (owners.next(), owners.next()) else { return Err(invalid_record()) };
-        if held != owner {
-            return Err(invalid_record());
-        }
-        submission.publication_settlement = Some(settlement.edit);
-        Ok(self)
-    }
 
-    /// Each owner's settlement of the publication this request publishes across the owners of a database of shards, `None`
-    /// where it settles at one owner or publishes nothing staged ([`Self::settle_publication_across`]).
-    pub fn owner_settlements(&self) -> Option<&std::collections::BTreeMap<rtdb_format::log_record::shard::ShardId, OwnerSettlement>> {
-        self.adapter.as_ref().and_then(|adapter| adapter.owner_settlements.as_ref())
-    }
 
     fn typed_request(
         principal: [u8; 32], mut submit: rtdb_typed::submit::Submit,
@@ -657,7 +613,7 @@ impl GuardedWrite {
             adapter: Some(AdapterSubmission {
                 principal, span: None, submit, custody_edep: None, work: None, publication_manifest, publication_intent, publication_settlement: None,
                 fences: FencePremises::default(), fence_gate: None, fence_admission: None, fence_read_count: None,
-                publication_live_until: None, owner_settlements: None,
+                publication_live_until: None,
                 staged_unchanged: Default::default(), staged_absent: Default::default(), visibility,
                 guard_opening: None, witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_indexed_guards: Default::default(), owner_kept: None,
                 turn: Default::default(), unique_claims: None, closed_ancestors: false, binding_retirement: None, binding_adoption: None, hold_family: None,
@@ -1276,12 +1232,6 @@ pub enum TransactionRecord {
     Tx(ResolvedTransact),
 }
 
-/// `table`'s placement class: the one the transaction declared, else `head`'s.
-fn class_of(
-    declared: &BTreeMap<TableRef, rtdb_value::id::PlacementClass>, head: &HeadState, table: &TableRef,
-) -> rtdb_value::id::PlacementClass {
-    declared.get(table).cloned().unwrap_or_else(|| head.snapshot().placement(table).clone())
-}
 
 /// The cell of `id`'s row of `table`, whose placement class is `class` (SHARD-v1 §7, SHARD-v2 R57 §1): `RowCell::Home` for a
 /// table not placed, otherwise the first eight bytes of its iid, from its locality value, which `cells` holds for a put.
@@ -1295,75 +1245,9 @@ fn row_cell(
     Ok(RowCell::At(rtdb_fold_persisted::live::row_iid(keys, table, class, id, cells)?.cell()))
 }
 
-/// What a shard keeps of a transaction it re-applies (SHARD-v2 R57 §3): a row is kept by its cell, which one owner holds at
-/// a cut; the aggregate deltas a row's erase counts follow the row's cell, into the partial of the shard that owns it; copies of
-/// a logical place's state (its router generations) are kept by every owner of the place, each its own (§3).
-pub trait Owns {
-    /// Whether the row at `cell` is kept.
-    fn cell(&self, cell: RowCell) -> bool;
 
-    /// Whether this shard keeps its copy of the state of `place`: it owns a cell of it. Every owner of a place keeps a copy
-    /// of each router generation of it (SHARD-v2 R57 §3: a router is per (table, place, owner)).
-    fn copy(&self, place: Place) -> bool;
 
-    /// Whether evidence for a place aggregate is in this shard's partial of `place`.
-    fn partial_place(&self, place: Place) -> bool;
 
-    /// Whether the aggregate delta the row at `cell` counts (a kept count) is this shard's partial: the shard that owns the row's
-    /// cell, so an owner's delta is counted once, in its own partial (SHARD-v2 R57 §3.1).
-    fn partial(&self, cell: RowCell) -> bool { self.cell(cell) }
-
-    /// Whether a row local to `shard`, which no placement routes, is kept: an escrowed bound's block (SHARD-v2 R59), which lies at the
-    /// shard its key names ([`crate::typed::bound_places`]).
-    fn shard_local(&self, shard: rtdb_format::log_record::shard::ShardId) -> bool;
-}
-
-/// The cells `shard` owns by `placement` at its version.
-pub struct OwnedBy<'a> {
-    pub placement: &'a dyn rtdb_fold_persisted::history::HeadDecisions,
-    pub shard: rtdb_format::log_record::shard::ShardId,
-}
-
-impl Owns for OwnedBy<'_> {
-    fn cell(&self, cell: RowCell) -> bool { self.placement.owner_shard(cell) == self.shard }
-
-    fn copy(&self, place: Place) -> bool { self.placement.owner_shards(place).contains(&self.shard) }
-
-    fn partial_place(&self, place: Place) -> bool { self.copy(place) }
-
-    fn shard_local(&self, shard: rtdb_format::log_record::shard::ShardId) -> bool {
-        self.placement.block_holder(shard) == self.shard
-    }
-}
-
-/// An [`Owns`] over places alone, for a placement in which no place is split: a row is kept where its place is.
-pub struct ByPlace<F>(F);
-
-impl<F: Fn(Place) -> bool> ByPlace<F> {
-    pub fn new(owns: F) -> Self { Self(owns) }
-}
-
-impl<F: Fn(Place) -> bool> Owns for ByPlace<F> {
-    fn cell(&self, cell: RowCell) -> bool { (self.0)(cell.place()) }
-
-    fn copy(&self, place: Place) -> bool { (self.0)(place) }
-
-    fn partial_place(&self, place: Place) -> bool { (self.0)(place) }
-
-    /// A placement of whole places names no shard: the owner of `Home` holds the rows local to any, as one owner holds them all.
-    fn shard_local(&self, _: rtdb_format::log_record::shard::ShardId) -> bool { (self.0)(Place::Home) }
-}
-
-/// What `owns` keeps of the text evidence of `place` (SHARD-v2 R57 §3.1): none where it holds no partial of the place, the
-/// whole evidence where one shard owns the place, and, where several do, the records of the rows at its own cells, which fold
-/// into its own partial.
-fn keep_text_evidence(
-    placement: &dyn rtdb_fold_persisted::history::HeadDecisions, owns: &impl Owns, place: Place,
-) -> rtdb_fold_persisted::sections::TextEvidenceShare {
-    use rtdb_fold_persisted::sections::TextEvidenceShare;
-    if !owns.partial_place(place) { return TextEvidenceShare::Nothing; }
-    if placement.is_split(place) { TextEvidenceShare::Cells } else { TextEvidenceShare::Whole }
-}
 
 #[derive(Clone, Debug)]
 pub struct ResolvedTransact {
@@ -1391,7 +1275,7 @@ pub struct ResolvedTransact {
     /// The shard applying it, whose partial settles the kept events it carries (SHARD-v2 R44): an event is settled only by
     /// the shard it names as the owner of its row's cell. `None` is home, or an unplaced database's writer. Set only by
     /// [`ResolvedTransact::with_kept_owner`] where a shard folds a share or a global; absent from every record a log holds.
-    kept_owner: Option<rtdb_format::log_record::shard::ShardId>,
+    kept_owner: Option<u32>,
     /// The metadata sections of the entry this record was read from, which staging it again must build alike (Pass B
     /// §3.4): set only by [`TransactionRecord::from_entry`]; absent from a record decided here or carried whole by a
     /// cross-shard share.
@@ -1425,31 +1309,7 @@ impl ResolvedTransact {
         self.appended.as_ref()?.text_erase.as_ref()
     }
 
-    /// Attaches the correction authenticated by this owner's ordered share before replay.
-    /// This share with the closure of `units` a scoped erase carries to its participant (SHARD-v2 §5.1 K6): folded at the
-    /// share's version, atomically with its writes. A share that already carries a closure is refused: a coordinator closes
-    /// once, in each participant's share.
-    pub fn with_closure(mut self, units: &[[u8; 32]]) -> Result<Self> {
-        if units.is_empty() || self.effects.iter().any(|effect| matches!(effect, Effect::Closure { .. })) {
-            return Err(invalid_record());
-        }
-        self.effects.push(Effect::Closure { units: units.to_vec() });
-        let cover = self.request.as_ref().map(CanonicalRequest::custody_edep).transpose()?.flatten();
-        self.metadata.set_custody_edep(cover, &self.effects);
-        Ok(self)
-    }
 
-    pub fn with_owner_text_erase(mut self, evidence: rtdb_fold_persisted::sections::TextEraseCorrections) -> Result<Self> {
-        let cut = Cut { basis: self.receipt.basis, system_time: self.receipt.system_time };
-        if evidence.cut() != cut || !evidence.has_sources()
-            || self.appended.as_ref().is_some_and(|sections| !sections.routed || sections.text_erase.is_some())
-        {
-            return Err(invalid_record());
-        }
-        let sections = self.appended.get_or_insert_with(|| MetadataSections::routed(None, None, None));
-        sections.text_erase = Some(evidence);
-        Ok(self)
-    }
 
     pub(crate) fn text_writes(&self) -> Option<&rtdb_fold_persisted::sections::TextWriteUpdates> {
         self.appended.as_ref()?.text_writes.as_ref()
@@ -1470,169 +1330,7 @@ impl ResolvedTransact {
         db_writer::row_removals(cut, &self.metadata, &self.effects)
     }
 
-    /// This transaction as a shard taking over cells from another stream applies it (SHARD-v1 V8, §9 step 2): each row
-    /// effect whose row lies at a cell `owns` holds, its metadata and every placement class, which every shard applies,
-    /// and the Store and erase-scope effects only where `owns` holds `Home`, where every Store and the erase ledger
-    /// are. A row's cell is its iid's first eight bytes for a placed table and `RowCell::Home` otherwise, its class read from
-    /// `head`, or from the transaction's own `Place` effect where it declares one. Its receipt row moves with its anchor's
-    /// cell: applied only where `owns` holds [`ResolvedTransact::anchor`]'s first cell, so a home-anchored receipt stays with home's
-    /// owner and a receipt anchored at a moved place moves with it. A transaction whose rows and receipt all lie in
-    /// `owns` is unchanged. A kept contribution from erase or expiry follows the ended row's cell into that owner's
-    /// partial of the place (SHARD-v2 R57 §3.1).
-    pub fn retaining_places(&self, head: &HeadState, owns: &impl Owns) -> Result<Self> {
-        if self.text_erase().is_some_and(|evidence| !evidence.has_sources()) {
-            return Err(invalid_record());
-        }
-        let keys = head.snapshot().lineage_keys();
-        let mut declared: BTreeMap<TableRef, rtdb_value::id::PlacementClass> = BTreeMap::new();
-        let mut effects = Vec::with_capacity(self.effects.len());
-        for effect in &self.effects {
-            let class = |table: &TableRef| class_of(&declared, head, table);
-            // An escrowed bound's block lies at the shard its key names, routed by no placement (SHARD-v2 R59).
-            if let Some(shard) = crate::typed::bound_places::block_shard(effect) {
-                if owns.shard_local(shard) {
-                    effects.push(effect.clone());
-                }
-                continue;
-            }
-            let keep = match effect {
-                Effect::Place { .. } => true,
-                Effect::Put { table, cells, .. } => {
-                    let id = cells.get("_id")
-                        .ok_or_else(|| Anomaly::from_code(crate::errors::TRANSACTION_ROW, "A put has no _id"))?.owned_entity_id()?;
-                    owns.cell(row_cell(keys, table, &class(table), &id, Some(cells))?)
-                }
-                Effect::Delete { table, id, .. } | Effect::Erase { table, id } => {
-                    owns.cell(row_cell(keys, table, &class(table), id, None)?)
-                }
-                // A version erase names the iid it keyed the row at, which a table placed by a column other than `_id`
-                // cannot recompute from the id alone: its place is that iid's prefix (SHARD-v2 typed places).
-                Effect::EraseIid { table, iid, .. } | Effect::DeletePlaced { table, iid, .. } | Effect::EraseVersions { table, iid, .. } => owns.cell(if class(table).is_home() {
-                    RowCell::Home
-                } else {
-                    RowCell::At(iid.cell())
-                }),
-                Effect::CountGroup { .. } | Effect::FamilyErase { .. } => owns.cell(RowCell::Home),
-                // A unit's anchor row lies at the owner of its anchor cell, its marker at the owner of the writing cell (SHARD-v2
-                // §5.1 K2, K3): one `Xact` carries both, and each owner keeps its own.
-                Effect::Anchor { unit, .. } => owns.cell(unit.cell()),
-                Effect::Marker { cell, .. } => owns.cell(*cell),
-                Effect::BindingPremise { carrier, .. } => owns.cell(*carrier),
-                Effect::LineageAttach(attach) => owns.cell(attach.unit.anchor().cell()),
-                // The coordinator puts a scoped erase's closure in each participant's share alone (SHARD-v2 §5.1 K6): whoever
-                // re-applies that share, a receiver of the participant's tail included, folds it.
-                Effect::Closure { .. } => true,
-                Effect::FoldExpired { table, place, projection, events } => {
-                    let home = class(&table.table_ref()).is_home();
-                    let events: BTreeSet<_> = events.iter().filter(|event| {
-                        let cell = if home { RowCell::Home } else { RowCell::At(rtdb_value::id::Iid(event.version.iid).cell()) };
-                        owns.partial(cell)
-                    }).cloned().collect();
-                    if !events.is_empty() {
-                        effects.push(Effect::FoldExpired { table: table.clone(), place: place.clone(), projection: *projection, events });
-                    }
-                    continue;
-                }
-                Effect::CensusIndex { table, rows } => {
-                    if class(table).is_home() {
-                        if owns.cell(RowCell::Home) {
-                            effects.push(effect.clone());
-                        }
-                    } else {
-                        let kept: Vec<_> = rows.iter().filter(|(iid, _)| owns.cell(RowCell::At(iid.cell()))).cloned().collect();
-                        if !kept.is_empty() {
-                            effects.push(Effect::CensusIndex { table: table.clone(), rows: kept });
-                        }
-                    }
-                    continue;
-                }
-            };
-            if keep {
-                effects.push(match effect {
-                    // The kept count an erase counts lies in the partial of the owner of the row's cell, which a shard that
-                    // re-applies the erase without owning that partial (it took the cell by handoff, and the giver's partial
-                    // moves only whole, by its carry) never counts again.
-                    Effect::EraseVersions { table, id, iid, versions, ends_visible, kept_counts }
-                        if !kept_counts.is_empty() && !owns.partial(if class(table).is_home() { RowCell::Home } else { RowCell::At(iid.cell()) }) =>
-                    {
-                        Effect::EraseVersions {
-                            table: table.clone(), id: id.clone(), iid: *iid, versions: versions.clone(), ends_visible: *ends_visible,
-                            kept_counts: Default::default(),
-                        }
-                    }
-                    _ => effect.clone(),
-                });
-            }
-            if let Effect::Place { table, placement } = effect {
-                declared.insert(table.clone(), placement.clone());
-            }
-        }
-        let placement = head.meta.placed_decide();
-        let keep_text_place = |key: &rtdb_index::section::SectionKey, place: &[u8]| {
-            let place = crate::typed::placer::place_in(keys, &class_of(&declared, head, &key.table), place);
-            Ok(keep_text_evidence(placement, owns, place))
-        };
-        let keep_sql_text_place = |key: &rtdb_index::section::SectionKey, place: &[u8]| {
-            let class = class_of(&declared, head, &key.table);
-            let place = rtdb_fold_persisted::live::sql_place(keys, &class, place);
-            Ok(keep_text_evidence(placement, owns, place))
-        };
-        // A shared place's evidence is split by the cell of each source row: this owner keeps its own rows' records.
-        let row = |iid: [u8; 16]| owns.cell(RowCell::At(rtdb_value::id::Iid(iid).cell()));
-        let text_writes = self.text_writes().map(|updates| {
-            updates.retaining_places(keep_text_place, keep_sql_text_place, &row)
-        }).transpose()?.flatten();
-        let text_erase = self.text_erase().map(|erase| erase.retaining_places(|key, place| {
-            if rtdb_typed::model::typed_table(&key.table.schema, &key.table.table) {
-                keep_text_place(key, place)
-            } else {
-                keep_sql_text_place(key, place)
-            }
-        }, &row)).transpose()?.flatten();
-        // The row addresses keep the events whose cell `owns` holds, each with the writer receipt signed at the decision over the whole
-        // commit (SHARD-v2 R61): a share and an adopted copy hold the original positions, never receipts a partial staging re-derives.
-        let row_addresses = self.row_addresses().and_then(|addresses| addresses.retaining(|row| owns.cell(row.cell)));
-        // The text section retains only complete places. Other sections are rebuilt over the receiving stream's catalog.
-        let appended = (text_writes.is_some() || text_erase.is_some() || row_addresses.is_some())
-            .then(|| MetadataSections::routed(text_erase, text_writes, row_addresses));
-        // The receipt row lies at its anchor's cell: the first cell of its anchor place (SHARD-v2 R57 §3).
-        let receipt_elsewhere = self.receipt_elsewhere || !owns.cell(self.anchor().anchor_cell());
-        let mut metadata = self.metadata.clone();
-        metadata.scope_custody_edep(&self.metadata, &effects);
-        Ok(Self { metadata, effects, receipt_elsewhere, appended, ..self.clone() })
-    }
 
-    /// [`Self::retaining_places`], with each router lifecycle row (SHARD-v2 ix-routers) kept where `owns` holds the typed
-    /// place its generation's scope names, `places` locating that name under the scope's table at a [`Place`], instead
-    /// of at `Home`: a router generation follows its logical place across a split, a merge and a seat transfer. A held
-    /// copy and every index entry of it, its unit postings included, follow its source row's cell together (SHARD-v2 R33,
-    /// R57 §1, R75), and a kept-total carry its row's place. Every other effect is retained exactly as
-    /// [`Self::retaining_places`] retains it.
-    pub fn retaining_places_and_routers(
-        &self, head: &HeadState, owns: &impl Owns, places: crate::typed::placer::TypedPlaces,
-    ) -> Result<Self> {
-        use crate::typed::{hold_places::HeldSources, router_places::router_place};
-        // A router row lies at its generation's place (SHARD-v2 ix-routers), never the key's iid prefix; every owner of a cell of
-        // the place keeps its own copy of it (R57 §3). A kept count follows its row's cell, in [`Self::retaining_places`]. A held
-        // copy lies at its source row's cell (SHARD-v2 R33, R57 §6), and its index entries with it (R57 §1, R75): each is kept
-        // where `owns` holds the cell of the copy's source row, so no owner holds a copy without its entries or an entry
-        // without its copy.
-        let logical = |effect: &Effect| router_place(effect);
-        let held = HeldSources::of(&self.effects);
-        let locator = crate::typed::placer::Locator::new(head, places);
-        let mut retained = self.retaining_places(head, owns)?;
-        retained.effects.retain(|effect| logical(effect).is_none() && held.source(effect).is_none());
-        for effect in &self.effects {
-            if let Some((table, place)) = logical(effect) && owns.copy(places(head, &table, &place)) {
-                retained.effects.push(effect.clone());
-            }
-            if let Some((table, key)) = held.source(effect) && owns.cell(locator.cell(&table, &key)) {
-                retained.effects.push(effect.clone());
-            }
-        }
-        retained.metadata.scope_custody_edep(&self.metadata, &retained.effects);
-        Ok(retained)
-    }
 
     /// One owner's share of a publication settled across the owners of a database of shards (SHARD-v2 R37, R57 §7): its
     /// metadata settles `edit`, that owner's own staging-root edit, or nothing where the owner holds no part of it.
@@ -1642,8 +1340,8 @@ impl ResolvedTransact {
     }
 
     /// The deciding owner alone retains the counter effects of the whole decision.
-    pub fn retain_owner_counter_edit(mut self, owner: rtdb_format::log_record::shard::ShardId) -> Self {
-        if self.metadata.owner_counter_edit().is_some_and(|edit| edit.tenure.owner != owner.0) {
+    pub fn retain_owner_counter_edit(mut self, owner: u32) -> Self {
+        if self.metadata.owner_counter_edit().is_some_and(|edit| edit.tenure.owner != owner) {
             self.metadata.set_owner_counter_edit(None);
         }
         self
@@ -1677,34 +1375,19 @@ impl ResolvedTransact {
         self
     }
 
-    /// The bound rows `own` deletes while folding a global definition (R59 and R87 §2.7.1).
-    /// Home's record authenticates every delete. This local fold carries only the owned effects.
-    pub fn bound_deletes_at(&self, head: &HeadState, own: rtdb_format::log_record::shard::ShardId) -> Option<Self> {
-        if self.metadata.defines().is_empty() { return None; }
-        let effects: Vec<Effect> = self.effects.iter()
-            .filter(|effect| crate::typed::bound_places::definition_delete(head, effect) == Some(own))
-            .cloned().collect();
-        if effects.is_empty() { return None; }
-        let mut receipt = self.receipt.clone();
-        receipt.adapter = None;
-        receipt.erasure = None;
-        receipt.cancelled_deadlines.clear();
-        Some(Self { receipt, metadata: Metadata::default(), effects, foreign_deadlines: BTreeSet::new(),
-            appended: None, adapter_frame: None, request: None, ..self.clone() }.with_receipt_elsewhere(true))
-    }
 
     /// Whether applying it writes no receipt row, its anchor place lying outside the shard that applies it.
     pub fn receipt_elsewhere(&self) -> bool { self.receipt_elsewhere }
 
     /// This record applied by shard `owner`, which settles only the kept events whose row's cell it owns (SHARD-v2 R44).
-    pub fn with_kept_owner(mut self, owner: rtdb_format::log_record::shard::ShardId) -> Self {
+    pub fn with_kept_owner(mut self, owner: u32) -> Self {
         self.kept_owner = Some(owner);
         self
     }
 
     /// The shard whose partial the kept events this record carries settle into when it applies them: home where unset.
-    pub(crate) fn kept_owner(&self) -> rtdb_format::log_record::shard::ShardId {
-        self.kept_owner.unwrap_or(rtdb_format::log_record::shard::ShardId::HOME)
+    pub(crate) fn kept_owner(&self) -> u32 {
+        self.kept_owner.unwrap_or(HOME_OWNER)
     }
 
     /// The rows its puts and deletes write; a put without an `_id` is refused.
@@ -1718,7 +1401,7 @@ impl ResolvedTransact {
             Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseVersions { .. }
             | Effect::CountGroup { .. } | Effect::Place { .. }
             | Effect::CensusIndex { .. } | Effect::FamilyErase { .. } | Effect::FoldExpired { .. }
-            | Effect::Anchor { .. } | Effect::Marker { .. } | Effect::Closure { .. } | Effect::BindingPremise { .. } | Effect::LineageAttach(_) => None,
+            | Effect::BindingPremise { .. } | Effect::LineageAttach(_) => None,
         }).collect()
     }
 
@@ -1726,8 +1409,8 @@ impl ResolvedTransact {
     pub fn has_non_row_writes(&self) -> bool {
         !self.metadata.is_empty()
             || self.effects.iter().any(|effect| matches!(effect, Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseVersions { .. }
-                | Effect::FamilyErase { .. } | Effect::Place { .. } | Effect::Anchor { .. } | Effect::Marker { .. }
-                | Effect::Closure { .. } | Effect::BindingPremise { .. } | Effect::LineageAttach(_)))
+                | Effect::FamilyErase { .. } | Effect::Place { .. }
+                | Effect::BindingPremise { .. } | Effect::LineageAttach(_)))
     }
 
     pub fn erases(&self) -> bool { self.effects.iter().any(Effect::is_erase) }

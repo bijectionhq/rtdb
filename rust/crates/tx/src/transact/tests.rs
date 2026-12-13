@@ -1,4 +1,4 @@
-use rtdb_format::log_record::shard::ShardId;
+use rtdb_value::coord::HOME_OWNER;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_fold_core::temporal::time_map::{RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAMESPACE, receipt_id, receipts_columns};
 
@@ -99,15 +99,14 @@ fn hex_bytes(hex: &str) -> Vec<u8> {
 
 #[test]
 fn transaction_entries_use_one_schema_and_refuse_a_retired_descriptor() -> Result<()> {
-    use rtdb_fold_persisted::{history::AnchorChange, sections::TxBatch};
+    use rtdb_fold_persisted::sections::TxBatch;
     use rtdb_history::Entry;
-    use rtdb_value::{schema::{Framed, Schema, SchemaId}, unit_digest::UnitAnchorKey};
+    use rtdb_value::schema::{Framed, Schema, SchemaId};
 
     // The TxBatch descriptor immediately preceding the joint P9 and P11 cutover.
     let retired = SchemaId(hex_bytes("cbaad68599c979eca83d87810b36a3e6d9212cba88d06d5bc51e111a42cb7264").try_into().unwrap());
-    let unit = UnitAnchorKey::of(&[1; 8]).unwrap();
-    let anchor = Effect::Anchor { unit, change: AnchorChange::Register { place: Place::Home } };
-    for effects in [vec![], vec![anchor]] {
+    let put = Effect::Delete { table: TableRef::new("app", "rows"), id: EntityId::Integer(1), valid: Interval::ALL };
+    for effects in [vec![], vec![put]] {
         let tx = ResolvedTransact {
             fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), receipt_namespace: None,
             effects: effects.clone(), admitted_at: Timestamp(30), commit_ts: Timestamp(30),
@@ -229,7 +228,7 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
             fences: FencePremises::default(), fence_gate: None, fence_admission: None, fence_read_count: None,
             work: None,
             publication_manifest: None, publication_intent: None, publication_settlement: None, publication_live_until: None,
-            owner_settlements: None, staged_unchanged: Default::default(),
+            staged_unchanged: Default::default(),
             staged_absent: Default::default(),
             guard_opening: None, witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_indexed_guards: Default::default(), owner_kept: None, turn: Default::default(), unique_claims: None, closed_ancestors: false, binding_retirement: None, binding_adoption: None, hold_family: None, submit: Submit {
             database_id: [3; 32], retry_key: vec![5; 16], guards: Vec::new(),
@@ -504,58 +503,6 @@ fn only_erasure_effects_leave_a_suspension_unbroken() {
     }));
 }
 
-/// SHARD-v2 §5.1 K2, K3 (R56): an attach's anchor registration is kept, and folded, only at the owner of the unit's anchor
-/// cell, and its marker only at the owner of the writing cell: one record carries both, each owner keeps its own.
-#[tokio::test]
-async fn k3_an_attach_s_registration_and_marker_are_each_kept_and_folded_at_their_own_owner() -> Result<()> {
-    use rtdb_fold_persisted::history::{AnchorChange};
-    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
-
-    let idempotency_key = b"attach-replay-key";
-    let receipt = Receipt { erasure: None, ..receipt(idempotency_key) };
-    let before = Cut { basis: Basis::new(receipt.basis.database_id(), 2), system_time: Timestamp(20) };
-    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
-    let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
-    let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
-    // Shard 1 owns the places [0x40.., 0x80..): the unit's anchor lies there, the writing cell at 0x10.. is home's.
-    let meta = rtdb_fold_persisted::history::test_head::transfer(&DbHead::genesis(before.basis.database_id()).advance(before)?,
-        &[PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1, 1)?;
-    let head = HeadState::empty(
-        rtdb_value::coord::SpaceId([3; 32]), meta, &store,
-        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), rtdb_format::trie::TrieConfig::default(),
-        rtdb_keys::memory::lineage_keys(),
-    );
-    let unit = rtdb_value::unit_digest::UnitAnchorKey::of(b"Placement-key").unwrap();
-    let digest = unit.digest().0;
-    let cell = RowCell::At(0x1000_0000_0000_0001);
-    let place = cell.place();
-    let tx = ResolvedTransact {
-        fingerprint: [9; 32], receipt, metadata: Metadata::default(), receipt_namespace: None,
-        effects: vec![
-            Effect::Anchor { unit, change: AnchorChange::Register { place } },
-            Effect::Marker { unit: digest, cell },
-        ],
-        admitted_at: Timestamp(30), commit_ts: Timestamp(30), request: Some(request(idempotency_key)),
-        adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
-    };
-    assert_eq!(head.meta.placed_decide().owner_shard(unit.cell()), ShardId(1));
-    let placement = head.meta.placed_decide();
-    let at_home = tx.retaining_places(&head, &OwnedBy { placement, shard: ShardId::HOME })?;
-    let at_anchor = tx.retaining_places(&head, &OwnedBy { placement, shard: ShardId(1) })?;
-    assert_eq!(at_home.effects(), &[Effect::Marker { unit: digest, cell }][..]);
-    assert_eq!(at_anchor.effects(), &[Effect::Anchor { unit, change: AnchorChange::Register { place } }][..]);
-
-    let mut anchor_owner = TransactState::new(head.clone(), Arc::clone(&memory));
-    anchor_owner.apply_prefetched(&buffers, 3, TransactionRecord::Tx(at_anchor)).await?;
-    let scopes = rtdb_fold_persisted::history::test_head::TestRouting::of(&anchor_owner.head().meta).scopes.clone();
-    assert!(scopes.anchor(&unit).is_some_and(|anchor| anchor.places.contains(&place)));
-    assert!(!scopes.is_marked(&digest, place), "the anchor's owner holds no marker of a write it did not make");
-    let mut writer = TransactState::new(head, memory);
-    writer.apply_prefetched(&buffers, 3, TransactionRecord::Tx(at_home)).await?;
-    let scopes = rtdb_fold_persisted::history::test_head::TestRouting::of(&writer.head().meta).scopes.clone();
-    assert!(scopes.is_marked(&digest, place) && scopes.anchor(&unit).is_none());
-    Ok(())
-}
 
 /// SHARD-v1 §13 A4: a claim's basis above the head is refused unless the reads span shards, and then only at or below
 /// the version below the decision's, of this database. `exact` itself still refuses every basis above the head, though
@@ -625,82 +572,7 @@ async fn a_claim_basis_above_the_head_needs_reads_across_shards_below_the_decisi
     assert_eq!(state::claim_cut(&restored, &reads, cut, basis(5))?.basis, basis(5), "5 itself is not undone");
     Ok(())
 }
-/// `retaining_places` marks a share's receipt elsewhere exactly when the applying shard does not own the transaction's
-/// anchor, and never otherwise: on every effect path it keeps (a placement declaration, a row erase, an erase scope, a
-/// census index over a home table) the flag is false while the anchor is owned, whatever else the share drops; a mark the
-/// transaction already carried survives; and the flag is not encoded, so a decoded record holds it clear.
-#[test]
-fn retaining_places_marks_the_receipt_elsewhere_only_where_the_anchor_is_not_owned() -> Result<()> {
-    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
-    let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
-    let head = HeadState::empty(
-        rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
-        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
-        rtdb_keys::memory::lineage_keys(),
-    );
-    let table = TableRef::new("public", "docs");
-    let tx = |effects: Vec<Effect>| ResolvedTransact {
-        fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects, receipt_namespace: None, admitted_at: Timestamp(30),
-        commit_ts: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
-    };
-    let paths = [
-        Effect::Place { table: table.clone(), placement: rtdb_value::id::PlacementClass::default() },
-        Effect::Erase { table: table.clone(), id: EntityId::String("a".into()) },
-        Effect::CensusIndex { table: table.clone(), rows: Vec::new() },
-    ];
-    assert_eq!(tx(Vec::new()).anchor(), Place::Home);
-    for effect in paths {
-        let whole = tx(vec![effect.clone()]);
-        assert!(!whole.receipt_elsewhere(), "a record as a log holds it carries no mark: {effect:?}");
-        // Owning everything, and owning the anchor but nothing else the effect names: the receipt stays here.
-        assert!(!whole.retaining_places(&head, &crate::transact::ByPlace::new(|_| true))?.receipt_elsewhere(), "owns all: {effect:?}");
-        assert!(!whole.retaining_places(&head, &crate::transact::ByPlace::new(|place| place == Place::Home))?.receipt_elsewhere(), "owns the anchor: {effect:?}");
-        // Owning nothing, the anchor included, moves the receipt with it; an earlier mark is never cleared.
-        assert!(whole.retaining_places(&head, &crate::transact::ByPlace::new(|_| false))?.receipt_elsewhere(), "owns none: {effect:?}");
-        let marked = whole.clone().with_receipt_elsewhere(true);
-        assert!(marked.retaining_places(&head, &crate::transact::ByPlace::new(|_| true))?.receipt_elsewhere(), "an earlier mark survives: {effect:?}");
-    }
-    // The flag is not encoded: a decoded record holds it clear.
-    let marked = tx(Vec::new()).with_receipt_elsewhere(true);
-    assert!(marked.receipt_elsewhere());
-    let TransactionRecord::Tx(decoded) = TransactionRecord::decode(&TransactionRecord::Tx(marked).encode()?, &rtdb_format::log_record::AlignedRecordFacts)?;
-    assert!(!decoded.receipt_elsewhere());
-    Ok(())
-}
 
-#[test]
-fn a_shard_folds_only_its_bound_deletes_from_a_definition() -> Result<()> {
-    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
-    let store = rtdb_unit_store::memory::writer();
-    let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
-    let head = HeadState::empty(rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
-        rtdb_fold_persisted::catalog::PageCache::new(memory), rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys());
-    let key = rtdb_typed::bound::BoundKey { table: rtdb_typed::model::TableName::new("app", "seats").unwrap(), index: "charges".into(), scope: b"[]".to_vec() };
-    let blocks = rtdb_typed::bound::bound_blocks_table().table.table_ref();
-    let parents = rtdb_typed::bound::bounds_table().table.table_ref();
-    let RowCell::At(cell) = crate::typed::placer::declared_cell(&head, &parents, &key.parent_key()) else { panic!("a parent's key cell") };
-    let placement = rtdb_fold_persisted::history::test_head::TestRouting::of(&head.meta).transfer(&[PlaceRange::Cells { start: cell.to_be_bytes(), end: cell.checked_add(1).map(u64::to_be_bytes) }], ShardId(5), 1, 1);
-    let meta = Arc::new(placement.install(&head.meta));
-    let head = head.with_meta(meta);
-    let delete = |table: &TableRef, key: Vec<u8>| Effect::Delete { table: table.clone(), id: EntityId::Binary(key), valid: Interval::ALL };
-    let parent = Effect::DeletePlaced { table: parents.clone(), id: EntityId::Binary(key.parent_key()), valid: Interval::ALL,
-        iid: crate::typed::placer::row_iid(head.snapshot().lineage_keys(), head.snapshot().placement(&parents), &parents, &key.parent_key())? };
-    let effects = vec![parent.clone(), delete(&blocks, key.block_key(0)), delete(&blocks, key.block_key(5)),
-        delete(&TableRef::new("app", "seats"), b"row".to_vec())];
-    let mut metadata = Metadata::default();
-    metadata.define(key.table.table_ref(), BranchTable { dropped: true, ..BranchTable::default() });
-    let tx = ResolvedTransact {
-        fingerprint: [9; 32], receipt: receipt(b"key"), metadata, effects, receipt_namespace: None, admitted_at: Timestamp(30),
-        commit_ts: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, receipt_elsewhere: false,
-        foreign_deadlines: Default::default(), kept_owner: None, appended: None,
-    };
-    let at_five = tx.bound_deletes_at(&head, ShardId(5)).unwrap();
-    assert_eq!(at_five.effects(), [parent, delete(&blocks, key.block_key(5))].as_slice());
-    assert!(at_five.receipt_elsewhere() && at_five.metadata().is_empty());
-    assert_eq!(tx.bound_deletes_at(&head, ShardId::HOME).unwrap().effects(), [delete(&blocks, key.block_key(0))].as_slice());
-    assert!(tx.bound_deletes_at(&head, ShardId(3)).is_none());
-    Ok(())
-}
 
 #[test]
 fn replay_requires_the_authored_placed_iid_for_a_bound_parent_put() -> Result<()> {
@@ -730,124 +602,8 @@ fn replay_requires_the_authored_placed_iid_for_a_bound_parent_put() -> Result<()
     crate::typed::bound_places::check_replay_bounds(&head, &tx(placed)?)
 }
 
-/// A version erase of a row of a table placed by a column other than `_id` follows the iid it was keyed at, as an erase by
-/// iid does (SHARD-v2 typed places): its id alone names no locality value, so the retention never recomputes the place.
-#[test]
-fn retaining_places_keeps_a_version_erase_of_a_placed_table_where_its_iid_lies() -> Result<()> {
-    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
-    let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
-    let head = HeadState::empty(
-        rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
-        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
-        rtdb_keys::memory::lineage_keys(),
-    );
-    let table = TableRef::new("app", "rows");
-    let at = Place::At([7, 7, 7, 7]);
-    let mut iid = [0u8; 16];
-    iid[..4].copy_from_slice(&[7, 7, 7, 7]);
-    let tx = |effects: Vec<Effect>| ResolvedTransact {
-        fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects, receipt_namespace: None, admitted_at: Timestamp(30),
-        commit_ts: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
-    };
-    let erase = Effect::EraseVersions {
-        table: table.clone(), id: EntityId::Binary(b"key".to_vec()), iid: rtdb_value::id::Iid(iid), versions: Vec::new(),
-        ends_visible: false, kept_counts: Default::default(),
-    };
-    let placed = Effect::Place { table: table.clone(), placement: rtdb_value::id::PlacementClass::PlaceBy { column: "place".into() } };
-    let both = tx(vec![placed, erase]);
-    let kept_at = |owned: Place| -> Result<usize> {
-        Ok(both.retaining_places(&head, &crate::transact::ByPlace::new(|place| place == owned))?.effects().len())
-    };
-    assert_eq!(kept_at(at)?, 2, "the owner of the iid's place keeps the erase and the declaration");
-    assert_eq!(kept_at(Place::Home)?, 1, "another shard keeps the declaration only");
-    Ok(())
-}
 
-/// `retaining_places_and_routers` keeps a router lifecycle row where the typed place its generation's scope names lies, the
-/// way a replay of an `Adopted` at home (home locating every typed place at `Home`) and the shards' tails retain it, and
-/// never where plain `retaining_places` would put it (SHARD-v2 ix-routers).
-#[test]
-fn a_router_row_is_retained_where_its_generation_s_place_lies() -> Result<()> {
-    use rtdb_index::generation::{RouterGenerationId, RouterScope};
-    use crate::typed::routers::{router_generations_table, router_row_id};
-    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
-    let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
-    let head = HeadState::empty(
-        rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
-        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
-        rtdb_keys::memory::lineage_keys(),
-    );
-    let row = |place: &[u8]| {
-        let id = RouterGenerationId {
-            scope: RouterScope { table: TableRef::new("app", "items"), projection: [1; 32], table_generation: 0, place: place.to_vec() },
-            staged_at: rtdb_value::coord::Version(3),
-        };
-        let EntityId::String(key) = router_row_id(&id).unwrap() else { panic!("a router row is keyed by a string") };
-        Effect::Put {
-            table: router_generations_table(), valid: Interval::ALL,
-            cells: StructFields::from([("_id".into(), Value::Utf8(key))]),
-        }
-    };
-    let (alpha, beta) = (row(b"alpha"), row(b"beta"));
-    let tx = ResolvedTransact {
-        fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects: vec![alpha.clone(), beta.clone()],
-        receipt_namespace: None, admitted_at: Timestamp(30), commit_ts: Timestamp(30), request: Some(request(b"key")),
-        adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
-    };
-    let elsewhere = Place::At([1; 4]);
-    let places: crate::typed::placer::TypedPlaces = |_, _, name| if name == b"alpha" { Place::At([1; 4]) } else { Place::Home };
-    let held = |owned: Place| -> Result<Vec<Effect>> {
-        Ok(tx.retaining_places_and_routers(&head, &crate::transact::ByPlace::new(|place| place == owned), places)?.effects().to_vec())
-    };
-    let kept = |effects: &[Effect], effect: &Effect| effects.iter().any(|held| held == effect);
-    let there = held(elsewhere)?;
-    assert!(kept(&there, &alpha) && !kept(&there, &beta), "the owner of alpha's place keeps alpha's row only");
-    let home = held(Place::Home)?;
-    assert!(kept(&home, &beta) && !kept(&home, &alpha), "home keeps the rows of the places it locates at Home only");
-    Ok(())
-}
 
-/// A held copy of a source-place hold is retained where its source place lies, so a split that moves the place moves the
-/// copy with it, and the giver keeps none (SHARD-v2 R33).
-#[test]
-fn a_held_copy_is_retained_where_its_source_place_lies() -> Result<()> {
-    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
-    let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
-    let head = HeadState::empty(
-        rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
-        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
-        rtdb_keys::memory::lineage_keys(),
-    );
-    let copy = |place: &[u8], id: &[u8]| Effect::Put {
-        table: rtdb_typed::model::legal_hold_definition().table.table_ref(), valid: Interval::ALL,
-        cells: StructFields::from([
-            ("_id".into(), Value::Binary(id.to_vec())), ("source_table".into(), Value::Utf8("app.items".into())),
-            ("source_place".into(), Value::Binary(place.to_vec())), ("source_id".into(), Value::Binary(b"r1".to_vec())),
-        ]),
-    };
-    let (alpha, beta) = (copy(b"alpha", b"1"), copy(b"beta", b"2"));
-    let tx = ResolvedTransact {
-        fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects: vec![alpha.clone(), beta.clone()],
-        receipt_namespace: None, admitted_at: Timestamp(30), commit_ts: Timestamp(30), request: Some(request(b"key")),
-        adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
-    };
-    let two = Place::At([2; 4]);
-    let places: crate::typed::placer::TypedPlaces = |_, _, name| if name == b"alpha" { Place::At([2; 4]) } else { Place::Home };
-    let held = |owned: Place| -> Result<Vec<Effect>> {
-        Ok(tx.retaining_places_and_routers(&head, &crate::transact::ByPlace::new(|place| place == owned), places)?.effects().to_vec())
-    };
-    let (shard_two, home) = (held(two)?, held(Place::Home)?);
-    assert!(shard_two.contains(&alpha) && !shard_two.contains(&beta), "shard 2 holds the copy at its place only");
-    assert!(home.contains(&beta) && !home.contains(&alpha), "home holds the copies of places it locates at Home only");
-    // After a split moves alpha's place from shard 2 to shard 3, the copy follows it.
-    let three = Place::At([3; 4]);
-    let moved: crate::typed::placer::TypedPlaces = |_, _, name| if name == b"alpha" { Place::At([3; 4]) } else { Place::Home };
-    let receiver = tx.retaining_places_and_routers(&head, &crate::transact::ByPlace::new(|place| place == three), moved)?;
-    assert!(receiver.effects().contains(&alpha));
-    let giver = tx.retaining_places_and_routers(&head, &crate::transact::ByPlace::new(|place| place == two), moved)?;
-    assert!(!giver.effects().contains(&alpha));
-    Ok(())
-}
 
 /// One record's held copy of the row `r1` at `place`, keyed `key`, with its unit posting (its own source columns), its changes
 /// and places entries (naming the copy by their `row` cell alone) and the payload-free address of each, authored at `cell`.
@@ -886,139 +642,8 @@ fn held_record(place: &[u8], key: &[u8], cell: rtdb_value::cell::Cell) -> Result
     Ok((tx, effects))
 }
 
-/// SHARD-v2 R33, R57 §1, §6, R75 (unrun; fixture guessed): a held copy and every index entry of it, its unit posting included,
-/// are retained together where the copy's source row lies, never at their own keys' cells: a split hands all of them to the
-/// receiver and leaves the giver none, a merge brings all of them back, and a handoff repeated over what it retained keeps the
-/// same. The addresses authored at the source row's cell travel with them.
-#[test]
-fn a_held_copy_and_its_entries_hand_off_together_by_the_source_row_s_cell() -> Result<()> {
-    use rtdb_value::cell::Cell;
-    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
-    let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
-    let head = HeadState::empty(
-        rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
-        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
-        rtdb_keys::memory::lineage_keys(),
-    );
-    let (two, three) = (Place::At([2; 4]), Place::At([3; 4]));
-    let before: crate::typed::placer::TypedPlaces = |_, _, name| if name == b"alpha" { Place::At([2; 4]) } else { Place::Home };
-    let after: crate::typed::placer::TypedPlaces = |_, _, name| if name == b"alpha" { Place::At([3; 4]) } else { Place::Home };
-    let source = crate::typed::placer::Locator::new(&head, after).cell(&TableRef::new("app", "items"), &rtdb_value::place::row_key(b"alpha", b"r1"));
-    let (tx, effects) = held_record(b"alpha", b"held-key", source)?;
-    let kept = |owned: Place, places: crate::typed::placer::TypedPlaces| -> Result<ResolvedTransact> {
-        tx.retaining_places_and_routers(&head, &crate::transact::ByPlace::new(|place| place == owned), places)
-    };
-    let holds_all = |retained: &ResolvedTransact| effects.iter().all(|effect| retained.effects().contains(effect));
-    let holds_none = |retained: &ResolvedTransact| effects.iter().all(|effect| !retained.effects().contains(effect));
 
-    // Before the split the owner of the source row's place holds the copy and every entry, home none of them.
-    assert!(holds_all(&kept(two, before)?), "the source row's owner holds the copy with its posting and entries");
-    assert!(holds_none(&kept(Place::Home, before)?), "no entry lies at its own key's cell, Home");
-    // A split moves the source row's place from shard 2 to shard 3: the receiver takes them all, the giver keeps none.
-    let receiver = kept(three, after)?;
-    assert!(holds_all(&receiver), "the receiver adopts the copy and every entry of it in one step");
-    assert!(holds_none(&kept(two, after)?), "the giver keeps neither the copy nor any entry");
-    let addresses = receiver.row_addresses().expect("the receiver carries the addresses of what it holds");
-    assert_eq!(addresses.rows().len(), 4, "the copy's and its three entries' addresses travel with them");
-    assert!(addresses.rows().iter().all(|row| row.cell == source));
-    // A handoff repeated over what it retained retains the same (an adopted copy replayed, a retried Adopted).
-    let again = receiver.retaining_places_and_routers(&head, &crate::transact::ByPlace::new(|place| place == three), after)?;
-    assert_eq!(again.effects(), receiver.effects(), "a repeated handoff is idempotent");
-    assert_eq!(again.row_addresses(), receiver.row_addresses());
-    // A merge gives every place back to one owner, which holds them all.
-    let merged = tx.retaining_places_and_routers(&head, &crate::transact::ByPlace::new(|_| true), after)?;
-    assert!(holds_all(&merged), "a merge brings the copy and its entries back together");
-    assert_eq!(merged.effects().iter().filter(|effect| effects.contains(effect)).count(), effects.len(), "each once");
-    // An entry whose copy the record does not write keeps its own key's cell: no record splits a copy from its entries.
-    let (_, lone) = held_record(b"alpha", b"other-key", Cell::Home)?;
-    let stray = ResolvedTransact { effects: vec![lone[2].clone()], appended: None, ..tx.clone() };
-    let home = stray.retaining_places_and_routers(&head, &crate::transact::ByPlace::new(|place| place == Place::Home), after)?;
-    assert!(home.effects().contains(&lone[2]), "an entry alone stays where its key lies");
-    Ok(())
-}
 
-/// A kept-total carry counts into the partial of the owner of its erased row's cell (SHARD-v2 R57 §3.1, ix-guard R28): a shard
-/// keeps the count of the rows at the cells it owns, and one that re-applies the erase without owning that partial (it took
-/// the cell by handoff; the giver's partial moves only whole, by its carry) keeps the erase and never counts it again.
-#[test]
-fn a_kept_total_carry_follows_its_row_s_cell_and_is_not_counted_again_by_a_shard_that_took_the_cell() -> Result<()> {
-    use crate::transact::{Owns, RowCell, db_writer::KeptCount};
-    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
-    let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
-    let head = HeadState::empty(
-        rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
-        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
-        rtdb_keys::memory::lineage_keys(),
-    ).with_declared_placements(&BTreeMap::from([
-        (TableRef::new("app", "items"), rtdb_value::id::PlacementClass::PlaceBy {
-            column: rtdb_value::id::KEY_PLACE_COLUMN.into(),
-        }),
-    ]))?;
-    let erase = |place: &[u8], iid: [u8; 16]| Effect::EraseVersions {
-        table: TableRef::new("app", "items"), id: EntityId::Binary(rtdb_value::place::row_key(place, b"r1")),
-        iid: rtdb_value::id::Iid(iid), versions: Vec::new(), ends_visible: true,
-        kept_counts: std::collections::BTreeSet::from([KeptCount { index: "total".into(), projection: [1; 32], event: None, group: None }]),
-    };
-    let (alpha, beta) = (erase(b"alpha", [2; 16]), erase(b"beta", [3; 16]));
-    let tx = ResolvedTransact {
-        fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects: vec![alpha.clone(), beta.clone()],
-        receipt_namespace: None, admitted_at: Timestamp(30), commit_ts: Timestamp(30), request: Some(request(b"key")),
-        adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
-    };
-    let held = |owned: Place| -> Result<Vec<Effect>> {
-        Ok(tx.retaining_places(&head, &crate::transact::ByPlace::new(|place| place == owned))?.effects().to_vec())
-    };
-    let (shard_two, shard_three) = (held(Place::At([2; 4]))?, held(Place::At([3; 4]))?);
-    assert!(shard_two.contains(&alpha) && !shard_two.contains(&beta), "the owner keeps the carry of its own cells only");
-    assert!(shard_three.contains(&beta) && !shard_three.contains(&alpha));
-
-    /// A receiver of a handoff: it owns the cells, and holds no partial of the giver's.
-    struct Took;
-    impl Owns for Took {
-        fn cell(&self, _: RowCell) -> bool { true }
-        fn copy(&self, _: Place) -> bool { true }
-        fn partial_place(&self, _: Place) -> bool { false }
-        fn partial(&self, _: RowCell) -> bool { false }
-        fn shard_local(&self, _: rtdb_format::log_record::shard::ShardId) -> bool { true }
-    }
-    let took = tx.retaining_places(&head, &Took)?;
-    assert_eq!(took.effects().len(), 2, "the erase of each row is kept: a row is the cell owner's");
-    for effect in took.effects() {
-        let Effect::EraseVersions { kept_counts, .. } = effect else { panic!("an erase stays an erase") };
-        assert!(kept_counts.is_empty(), "its kept count lies in the giver's partial, which moves by its carry");
-    }
-    Ok(())
-}
-
-/// An expiry fold counts into the partial of the shard that swept the rows, and into no other owner's (SHARD-v2 R57 §3.1).
-#[test]
-fn an_expiry_fold_is_kept_by_the_owner_that_swept_and_not_replayed_by_a_receiver_of_its_cells() -> Result<()> {
-    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
-    let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
-    let head = HeadState::empty(
-        rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
-        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
-        rtdb_keys::memory::lineage_keys(),
-    );
-    let event = rtdb_typed::submit::ExpiredEvent {
-        key: rtdb_value::place::row_key(b"alpha", b"event"),
-        version: rtdb_index::projection::VersionId { iid: [9; 16], system_from: 3, version: 0, ordinal: 7 },
-        deadline: 8,
-        group: None,
-    };
-    let fold = Effect::FoldExpired { table: rtdb_typed::model::TableName::try_from("app.items".to_owned()).unwrap(),
-        place: b"alpha".to_vec(), projection: [1; 32], events: [event].into() };
-    let tx = ResolvedTransact {
-        fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects: vec![fold.clone()],
-        receipt_namespace: None, admitted_at: Timestamp(30), commit_ts: Timestamp(30), request: Some(request(b"key")),
-        adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
-    };
-    let at_home = tx.retaining_places(&head, &crate::transact::ByPlace::new(|place| place == Place::Home))?;
-    assert!(at_home.effects().contains(&fold));
-    let elsewhere = tx.retaining_places(&head, &crate::transact::ByPlace::new(|place| place != Place::Home))?;
-    assert!(!elsewhere.effects().contains(&fold));
-    Ok(())
-}
 
 #[test]
 fn a_record_declaring_or_writing_a_typed_table_reads_the_registry_and_each_written_row_s_history() -> Result<()> {
@@ -1058,101 +683,7 @@ fn a_record_declaring_or_writing_a_typed_table_reads_the_registry_and_each_writt
     Ok(())
 }
 
-#[test]
-fn text_evidence_tracks_the_cells_each_owner_holds() -> Result<()> {
-    use rtdb_fold_persisted::{history::test_head::TestRouting, sections::TextEvidenceShare};
-    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
 
-    let place = Place::At(9u32.to_be_bytes());
-    let placement = TestRouting::default().transfer(&[PlaceRange::Cells { start: (9u64 << 32).to_be_bytes(), end: Some(((9u64 << 32) + 10).to_be_bytes()) }], ShardId(1), 1, 1);
-    for shard in [ShardId::HOME, ShardId(1)] {
-        let owns = OwnedBy { placement: &placement, shard };
-        assert_eq!(keep_text_evidence(&placement, &owns, place), TextEvidenceShare::Cells);
-    }
-    let outsider = OwnedBy { placement: &placement, shard: ShardId(2) };
-    assert_eq!(keep_text_evidence(&placement, &outsider, place), TextEvidenceShare::Nothing);
-    let home = OwnedBy { placement: &placement, shard: ShardId::HOME };
-    assert_eq!(keep_text_evidence(&placement, &home, Place::Home), TextEvidenceShare::Whole);
-    Ok(())
-}
-
-#[tokio::test]
-async fn placed_owner_authors_and_replays_its_own_text_erase() -> Result<()> {
-    use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
-    use rtdb_fold_persisted::{live::sql_placed, sections::TextEraseCorrections};
-    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
-    use rtdb_history::admission::SchemaAdmitted;
-    use rtdb_index::{projection::VersionId, section::SectionKey, text::epochs::{CorpusDelta, PartitionDelta, PlaceEpochs}};
-    use rtdb_value::{id::PlacementClass, schema::Schema};
-
-    let idempotency_key = b"placed-erase-replay";
-    let receipt = receipt(idempotency_key);
-    let before = Cut { basis: Basis::new(receipt.basis.database_id(), 2), system_time: Timestamp(20) };
-    let erase = Cut { basis: receipt.basis, system_time: receipt.system_time };
-    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
-    let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
-    let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
-    let table = TableRef::new("public", "docs");
-    let class = PlacementClass::PlaceBy { column: "_id".to_owned() };
-    let id = EntityId::String("erased".into());
-    let keys = rtdb_keys::memory::lineage_keys();
-    let (place, cell) = sql_placed(&keys, &table, &class, &id, None)?;
-    let Place::At(prefix) = cell.place() else { panic!("expected a placed row") };
-    let iid = rtdb_fold_persisted::live::row_iid(&keys, &table, &class, &id, None)?;
-    let mark = EraseMark { time: Timestamp(19), version: 0, ordinal: 1 };
-    let source = VersionId { iid: iid.0, system_from: mark.time.0, version: mark.version, ordinal: mark.ordinal };
-    let key = SectionKey { table: table.clone(), identity: [2; 32], generation: 1 };
-    let owner = ShardId(1);
-    let place_end = u32::from_be_bytes(prefix).checked_add(1).map(u32::to_be_bytes);
-    let mut meta = rtdb_fold_persisted::history::test_head::transfer(&DbHead::genesis(before.basis.database_id()).advance(before)?,
-        &[PlaceRange::Prefixes { start: prefix, end: place_end }], owner, 1, 1)?
-        .admit_schemas(
-            SchemaAdmitted::from_single(TextEraseCorrections::NAME, TextEraseCorrections::ID),
-            &rtdb_fold_persisted::catalog::roots::base_inventory(),
-        )?;
-    meta.install_text_epochs(key.clone(), place.clone(), PlaceEpochs::from_sources(before, None, BTreeMap::from([
-        (source, (None, PartitionDelta {
-            corpus: CorpusDelta { documents: 1, length: 3, frequencies: BTreeMap::new() },
-            expiries: BTreeMap::new(),
-        })),
-    ]))?);
-    let head = HeadState::empty(
-        rtdb_value::coord::SpaceId([3; 32]), meta, &store,
-        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), rtdb_format::trie::TrieConfig::default(),
-        keys,
-    ).with_declared_placements(&BTreeMap::from([(table.clone(), class)]))?;
-    let tx = ResolvedTransact {
-        fingerprint: [9; 32], receipt, metadata: Metadata::default(), receipt_namespace: None,
-        effects: vec![Effect::EraseVersions {
-            table: table.clone(), id, iid, versions: vec![mark], ends_visible: false, kept_counts: Default::default(),
-        }],
-        admitted_at: erase.system_time, commit_ts: erase.system_time, request: Some(request(idempotency_key)),
-        adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
-    };
-    let placement = head.meta.placed_decide();
-    let elsewhere = tx.retaining_places(&head, &OwnedBy { placement, shard: ShardId::HOME })?;
-    let share = tx.retaining_places(&head, &OwnedBy { placement, shard: owner })?;
-    let state = TransactState::new(head.clone(), Arc::clone(&memory));
-    assert!(state.author_owner_text_erase(&buffers, ShardId::HOME, &elsewhere).await?.is_none());
-    assert!(state.author_owner_text_erase(&buffers, ShardId::HOME, &share).await.is_err());
-    let evidence = state.author_owner_text_erase(&buffers, owner, &share).await?.unwrap();
-    assert_eq!(evidence.cut(), erase);
-    assert_eq!(evidence.source_transitions()[&(key.clone(), place.clone())].retired, BTreeSet::from([source]));
-    assert_eq!(state.cut(), before);
-    assert!(state.head().meta.text_epochs(&key, &place).unwrap().contains_source_version(source));
-
-    let encoded = evidence.encode()?;
-    let share = share.with_owner_text_erase(TextEraseCorrections::try_decode(&encoded)?)?;
-    assert!(share.clone().with_owner_text_erase(evidence).is_err());
-    let mut masks = LineageErasures::default();
-    masks.erase_version(&table, iid, mark, (erase.system_time, erase.basis.position()));
-    let mut replay = TransactState::new(head.with_lineage_erasures(Arc::new(masks)), memory);
-    replay.apply_prefetched(&buffers, erase.basis.position(), TransactionRecord::Tx(share)).await?;
-    let corrected = replay.head().meta.text_epochs(&key, &place).unwrap();
-    assert!(!corrected.contains_source_version(source));
-    assert_eq!(corrected.statistics(before.basis.version(), &[]).unwrap().1.documents, 0);
-    Ok(())
-}
 
 #[test]
 fn ordered_typed_erase_authors_and_replays_numeric_corrections_without_a_corpus_read() -> Result<()> {
@@ -1551,49 +1082,6 @@ fn an_uncleared_constraint_domain_is_refused_from_the_definitions_alone() {
     assert!(turned.turn().is_some() && turned.unique_claims().is_some());
 }
 
-/// SHARD-v2 R61 (unrun; fixture guessed): a share and an adopted copy keep the addresses of the events whose cell the holder owns,
-/// each with the writer receipt the coordinator signed over the whole decision, never a re-derived one; an owner of none of the
-/// cells carries none.
-#[test]
-fn retaining_places_carries_the_decisions_original_writer_receipts_to_each_owner() -> Result<()> {
-    use rtdb_fold_persisted::sections::{RowAddress, RowAddresses};
-    use rtdb_value::cell::Cell;
-
-    struct Cells(Cell);
-    impl Owns for Cells {
-        fn cell(&self, cell: RowCell) -> bool { cell == self.0 }
-        fn copy(&self, _: Place) -> bool { false }
-        fn partial_place(&self, _: Place) -> bool { false }
-        fn shard_local(&self, _: rtdb_format::log_record::shard::ShardId) -> bool { false }
-    }
-    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
-    let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
-    let head = HeadState::empty(
-        rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
-        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
-        rtdb_keys::memory::lineage_keys(),
-    );
-    let address = |cell| RowAddress { table: TableRef::new("public", "docs"), cell, owner: 1, governed: false };
-    let whole = RowAddresses::from_writer([1; 16], rtdb_value::coord::Version(3), vec![
-        (address(Cell::At(1)), [1; 32]), (address(Cell::At(2)), [2; 32]), (address(Cell::At(1)), [3; 32]),
-    ])?;
-    let mut appended = MetadataSections::default();
-    appended.row_addresses = Some(whole);
-    let tx = ResolvedTransact {
-        fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects: Vec::new(), receipt_namespace: None,
-        admitted_at: Timestamp(30), commit_ts: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, receipt_elsewhere: false,
-        foreign_deadlines: Default::default(), kept_owner: None,
-        appended: Some(appended),
-    };
-    let share = tx.retaining_places(&head, &Cells(Cell::At(1)))?;
-    let kept: Vec<_> = share.row_addresses().expect("an owner of two of the events keeps their addresses").positioned_rows().unwrap()
-        .map(|(row, receipt)| (row.cell, receipt)).collect();
-    assert_eq!(kept, vec![(Cell::At(1), [1; 32]), (Cell::At(1), [3; 32])], "the coordinator's receipts, in the coordinator's order");
-    assert!(tx.retaining_places(&head, &Cells(Cell::At(9)))?.row_addresses().is_none(), "an owner of none of them carries none");
-    // An adopted copy retains the share again and keeps what the first retained.
-    assert_eq!(share.retaining_places(&head, &Cells(Cell::At(1)))?.row_addresses(), share.row_addresses());
-    Ok(())
-}
 
 #[test]
 fn a_disabled_reservation_authority_refuses_with_a_definite_typed_kind() {
@@ -1711,14 +1199,14 @@ fn r123_xact_cover_folds_at_the_logical_cut_on_coordinator_and_terminal_replay()
         admitted_at: Timestamp(30), commit_ts: Timestamp(30), request: Some(request.canonical_request()?),
         adapter_frame: Some(frame), receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     });
-    let holder = ShardId(1);
+    let holder = 1;
     let payload = tx.carried_payload()?;
     assert_eq!(TransactionRecord::from_share(payload.as_ref(), &rtdb_format::log_record::AlignedRecordFacts)?.carried_payload()?, payload);
 
     let at = |version| TimedCut { basis: Cut::new([1; 16], version), system_time: Timestamp(10 * version as i64) };
     let base = head.meta.advance(at(1))?.with_custody_edep(&CustodyEdep(first.clone()))?;
     let expected = first.max(next);
-    for owner in [ShardId::HOME, holder] {
+    for owner in [HOME_OWNER, holder] {
         let version = 3;
         let share = payload.as_ref();
         assert!(share.sections.iter().any(|entry| entry.family() == CustodyEdep::NAME));

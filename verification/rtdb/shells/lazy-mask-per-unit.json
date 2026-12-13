@@ -2,14 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold-persisted/src/ledger/erase_ledger.rs"
-      ],
-      "require": {
-        "LF1 the committed prefix must cover the anchor closing position": "if\\s+mark\\.newest\\(\\*self\\.database\\.as_bytes\\(\\)\\)\\.is_none_or\\(\\|through\\|\\s+through\\s+<\\s+position\\)\\s+\\{"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/fold-persisted/src/ledger/bulk.rs"
       ],
       "require": {
@@ -21,23 +13,7 @@
         "rust/crates/fold-persisted/src/ledger/erase_ledger.rs"
       ],
       "require": {
-        "LF1 the point proof uses a publisher mark covering the closing position": "current\\.as_ref\\(\\)\\.is_none_or\\(\\|record\\| record\\.covers_publisher\\(publisher, position\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/fold-persisted/src/ledger/erase_ledger.rs"
-      ],
-      "require": {
         "LF1 a fenced append opens only the selected publisher and candidate pages": "pages\\.for_publisher\\(publisher\\)\\.intersects\\(&self\\.store, set, units\\)\\.await\\?"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/fold-persisted/src/ledger/erase_ledger.rs"
-      ],
-      "require": {
-        "LF1 the anchor lookup is routed at the issuer read mark": "let owner = trail\\.anchor_owner_at\\(anchor, at\\)\\?;\\s*let Some\\(position\\) = read_anchor\\(owner, anchor, at\\)\\.await\\?"
       }
     }
   ]

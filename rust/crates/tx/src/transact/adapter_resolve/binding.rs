@@ -31,9 +31,6 @@ pub async fn probe_single_log_descendant_bindings(
     }) {
         return Err(rtdb_value::labels::ProtectedRowUnreadable.into());
     }
-    if head.meta.placed_decide().registers_units() {
-        return Err(invalid_record());
-    }
     let table = binding::table().table_ref();
     let def = Defined::fresh(binding::definition());
     let (results, _) = super::super::read_until(head, buffers, admission, BTreeSet::new(), |reads| {
@@ -51,42 +48,6 @@ pub async fn probe_single_log_descendant_bindings(
     Ok(results)
 }
 
-/// Reads the binding and unit anchor on an already admitted owner fold bounded by the certified ceiling.
-pub async fn probe_descendant_binding_at_owner(
-    head: &HeadState, buffers: &std::sync::Arc<rtdb_unit_store::cache::BufferPool>,
-    admission: &mut rtdb_fold_persisted::catalog::Admission,
-    binding: &rtdb_typed::erase::binding::BindingRef, key: &[u8], cell: u64,
-    birth: Version, ceiling: Version, basis: &ProbeBasis,
-) -> Result<rtdb_typed::erase::binding::DescendantBindingProbe> {
-    use rtdb_typed::erase::binding::DescendantBindingProbe;
-    use rtdb_value::cell::Cell;
-
-    let table = rtdb_typed::erase::binding::table().table_ref();
-    if head.cut().basis.version() > ceiling || head.catalog().frontier() > ceiling || head.meta.table(&table).is_none()
-        || !head.meta.placed_decide().registers_units()
-        || crate::typed::placer::declared_cell(head, &table, key) != Cell::At(cell)
-    {
-        return Err(invalid_record());
-    }
-    let def = Defined::fresh(rtdb_typed::erase::binding::definition());
-    let first = BTreeSet::from([ReadKey::Anchor { unit: binding.intent.unit().anchor() }]);
-    let (result, _) = super::super::read_until(head, buffers, admission, first, |reads| {
-        super::super::receipts::lookup_view(reads, head, &rtdb_format::log_record::AlignedRecordFacts, |view| {
-            let verdict = read_binding_probe(view, &def, binding, key, cell, birth, basis)?;
-            if let DescendantBindingProbe::Live { unit, issued, .. } = &verdict {
-                if *issued > ceiling {
-                    return Err(invalid_record());
-                }
-                if view.reads.anchor(&unit.anchor())?.is_none() {
-                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::BASIS_UNRETAINED,
-                        "The placed binding has no retained anchor at the member cut"));
-                }
-            }
-            Ok(verdict)
-        })
-    }).await?;
-    Ok(result)
-}
 
 fn read_binding_probe(
     view: &View<'_>, def: &Defined, binding: &rtdb_typed::erase::binding::BindingRef, key: &[u8], cell: u64,
@@ -102,19 +63,7 @@ fn read_binding_probe(
 pub(super) enum BindingUnitStatus { Open, Freezing, Closed }
 
 pub(super) fn binding_unit_state(view: &View<'_>, unit: rtdb_typed::erase::binding::BoundUnit) -> Result<BindingUnitStatus> {
-    let placement = view.meta().placed_decide();
-    if placement.registers_units() {
-        let key = unit.anchor();
-        let digest = key.digest().0;
-        let family = view.head.snapshot().lineage_erasures();
-        if family.closes(&digest) || placement.is_unit_erased(&digest) {
-            return Ok(BindingUnitStatus::Closed);
-        }
-        if let Some(anchor) = view.reads.anchor(&key)? {
-            if anchor.closed.is_some() { return Ok(BindingUnitStatus::Closed); }
-            if anchor.erasing.is_some() { return Ok(BindingUnitStatus::Freezing); }
-        }
-    } else if erased_unit(view, &unit.bytes())? {
+    if erased_unit(view, &unit.bytes())? {
         return Ok(BindingUnitStatus::Closed);
     }
     Ok(BindingUnitStatus::Open)
@@ -145,9 +94,8 @@ pub(in crate::transact) fn check_binding_copy(view: &View<'_>, effects: &[Effect
         }
         let def = Defined::fresh(def);
         let rows = entity_rows(view, &def, key)?;
-        let placement = view.meta().placed_decide();
         let family = view.head.snapshot().lineage_erasures();
-        check_binding_copy_vacancy(&rows, time, |digest| placement.is_unit_erased(digest) || family.closes(digest))?;
+        check_binding_copy_vacancy(&rows, time, |digest| family.closes(digest))?;
     }
     Ok(())
 }

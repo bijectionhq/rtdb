@@ -9,8 +9,6 @@ pub struct LossRecord {
     pub successor: Db,
     pub surviving: SurvivingCut,
     pub stage: LossStage,
-    #[serde(default, skip_serializing_if = "Option::is_none", with = "rtdb_history::evidence::cut_certificate::optional")]
-    pub certificate: Option<rtdb_history::evidence::PlacedEvidence>,
 }
 
 /// Whether the `End{successor, lost}` that decides a [`LossRecord`] is known to be sealed.

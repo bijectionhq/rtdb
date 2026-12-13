@@ -3,7 +3,6 @@
 use std::sync::{Arc, Mutex, Weak};
 
 use async_trait::async_trait;
-use rtdb_history::evidence::PlacedEvidence;
 use rtdb_value::{coord::Version, error::Result};
 
 use crate::turns::TurnAuthority;
@@ -14,7 +13,6 @@ pub type HomeReceipt<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Re
 #[async_trait]
 pub trait SeatedRead: OwnerFeed {
     fn applied_head(&self) -> Result<rtdb_fold_persisted::head::HeadState>;
-    async fn fork_certificate(&self, cut: Version) -> Result<Option<PlacedEvidence>>;
     async fn anchored_receipt(&self, query: AnchoredReceipt<'_>, home: HomeReceipt<'_>) -> Result<Option<rtdb_tx::transact::Receipt>>;
 }
 
@@ -84,18 +82,17 @@ mod tests {
     impl OwnerFeed for WaitingRead {
         async fn register(&self) -> Result<Box<dyn crate::runtime::OwnerFeedLease>> { unreachable!() }
 
-        async fn request_mark(&self, through: Version, _: Option<[u8; 32]>) -> Result<Version> { Ok(through) }
+        async fn request_mark(&self, through: Version, _: Option<[u8; 32]>) -> Result<Version> {
+            self.entered.notify_one();
+            self.release.notified().await;
+            Ok(through)
+        }
     }
 
     #[async_trait]
     impl SeatedRead for WaitingRead {
         fn applied_head(&self) -> Result<rtdb_fold_persisted::head::HeadState> { unreachable!() }
 
-        async fn fork_certificate(&self, _: Version) -> Result<Option<PlacedEvidence>> {
-            self.entered.notify_one();
-            self.release.notified().await;
-            Ok(None)
-        }
 
         async fn anchored_receipt(&self, _: AnchoredReceipt<'_>, home: HomeReceipt<'_>) -> Result<Option<rtdb_tx::transact::Receipt>> {
             home.await
@@ -103,13 +100,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_seated_fork_cannot_answer_after_the_owner_binding_ends() {
+    async fn an_idle_page_rechecks_its_owner_binding_after_the_mark_returns() {
         let reads = SeatedAccess::default();
         let reader = Arc::new(WaitingRead { entered: Notify::new(), release: Notify::new() });
         let owned = reads.bind(reader.clone(), turns());
         let capture = reads.capture().unwrap();
         let pending = tokio::spawn(async move {
-            capture.reader().fork_certificate(Version(1)).await.unwrap();
+            capture.reader().request_mark(Version(1), None).await.unwrap();
             capture.is_current()
         });
         reader.entered.notified().await;

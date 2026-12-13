@@ -38,7 +38,6 @@ impl RowSelector<'_> {
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize, ops::Range, sync::{Arc, atomic::{AtomicU64, Ordering}}};
 
 use bytes::Bytes;
-use rtdb_format::log_record::shard::ShardId;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::object::PhysicalObjectName;
 use rtdb_format::cow_page::{PageDescriptor, PageDigest, RootRef, Row, digest};
@@ -113,7 +112,7 @@ pub enum DueTarget {
     #[default]
     Unsharded,
     /// The slot was armed by this shard of a database of shards; the owner of the row's place at fire time decides.
-    Shard(ShardId),
+    Shard(u32),
 }
 
 impl DueTarget {

@@ -8,12 +8,10 @@
 //! ([`CutEvidence::Embedded`]) rather than skipping a check.
 //!
 
-//! the installed cut verifier; this module carries it opaque ([`crate::evidence::PlacedEvidence`]) and never opens it.
 //!
 //! Single-log evidence (CR5) is the anchor frame at `v` under its Exact seal, which must not carry `PLACED`: a placed
 //! database's answer never reaches a client as single-log evidence.
 
-use std::sync::Arc;
 
 pub use logkeeper_contract::IdentityVerifier;
 
@@ -22,7 +20,6 @@ use rtdb_value::{cell::CellRange, coord::{Lsn as HomeLsn, Version}, error::Anoma
 
 use crate::frame_header::{FrameHeader, FrameOpening};
 use crate::mark_fold::{PlacementLeaf, TrailKind, UndoneLeaf};
-use crate::evidence::PlacedEvidence;
 use crate::writer_evidence::{authenticate_frame, segment_genesis_digest};
 
 /// The step a certificate or single-log evidence failed. The extension refusal identifies a frame that needs its installed interpreter.
@@ -267,10 +264,7 @@ pub enum ReadKind {
     Feed { after: u64 },
     /// A page on the aligned version line.
     OwnerPage { after: u64, owner: u32, witness: Option<SingleLogTimeWitness> },
-    /// A page of a single owner, across no boundary that changes its selected cells. Its time witness is carried opaque
-
-    PlacedOwnerPage { after: u64, owner: u32, witness: Option<PlacedEvidence> },
-    Ack(AckCommit),
+        Ack(AckCommit),
 }
 
 /// A declared owner loss the client knows: its bound `c0` and the version of its declaration.
@@ -294,26 +288,9 @@ pub struct ClientState {
     /// Greatest version admitted as single-log evidence.
     pub single_log_high: u64,
     /// The last verified page certificate of this cursor, discarded at a boundary.
-    pub page_certificate: Option<Arc<CachedPage>>,
 }
 
-/// The read sequence an adjacent page continues.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum PageSequence {
-    Scan(CellRange),
-    Feed,
-    OwnerFeed(u32),
-}
 
-/// The verified opening an adjacent page can cite by digest. Its certificate is carried opaque: only the installed placed
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CachedPage {
-    pub digest: [u8; 32],
-    pub database: [u8; 16],
-    pub sequence: PageSequence,
-    pub certificate: PlacedEvidence,
-}
 
 impl ClientState {
     pub fn require_single_log(&self, v: u64) -> Result<(), Invalid> {
@@ -388,20 +365,17 @@ pub struct VerifiedOwnerPage {
 }
 
 
-/// The opening a durable lifecycle receipt certifies its cut `C` with, chosen by the topology AT `C` (SHARD decision 11.1):
-/// Home's own frame at `C` while Home was the sole stream there, the R79 certificate from the first Place on.
+
+/// The base evidence a reply carries of its cut. A placed certificate is judged only by the installed cut verifier
+
+/// The signed Home opening of a retained cut.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum CutOpening {
-    /// `C` precedes the first Place: Home's frame at `C` under its Exact seal, judged as single-log evidence.
     SingleLog(
         #[serde(serialize_with = "sealed_frame_serde::serialize", deserialize_with = "sealed_frame_serde::deserialize_boxed")]
         Box<SealedFrame>,
     ),
-
-    CriticalPlaced(#[serde(with = "crate::evidence::cut_certificate")] PlacedEvidence),
 }
-
-/// The base evidence a reply carries of its cut. A placed certificate is judged only by the installed cut verifier
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CutEvidence {
@@ -428,7 +402,7 @@ pub fn judge(
     match evidence {
         CutEvidence::SingleLog { frame } => {
             state.require_single_log(v)?;
-            if matches!(kind, ReadKind::OwnerPage { .. } | ReadKind::PlacedOwnerPage { .. }) {
+            if matches!(kind, ReadKind::OwnerPage { .. }) {
                 return verify_single_log_owner_cut(frame, database, v, selection, kind, state, keepers)
                     .map(Verdict::Certified);
             }
@@ -437,10 +411,9 @@ pub fn judge(
             }
             let at = single_log(frame, database, v)?;
             state.single_log_high = state.single_log_high.max(v);
-            state.page_certificate = None;
             Ok(Verdict::SingleLog { at })
         }
-        CutEvidence::Embedded if matches!(kind, ReadKind::OwnerPage { .. } | ReadKind::PlacedOwnerPage { .. } | ReadKind::FeedBoundary { .. } | ReadKind::ScanPage { .. }) =>
+        CutEvidence::Embedded if matches!(kind, ReadKind::OwnerPage { .. } | ReadKind::FeedBoundary { .. } | ReadKind::ScanPage { .. }) =>
             Err(Invalid::Downgrade),
         CutEvidence::Embedded => Ok(Verdict::Embedded),
     }
@@ -504,7 +477,6 @@ pub fn verify_single_log_owner_cut(
         _ => return Err(Invalid::Downgrade),
     };
     state.single_log_high = state.single_log_high.max(v);
-    state.page_certificate = None;
     Ok(Verified {
         database, version: v, placed_from: 0, incarnation_lsn: state.incarnation_lsn, undone: Vec::new(), feed_after, boundary: None,
         rows: vec![OwnerIdentity { shard: SINGLE_LOG_TILE.shard, database, epoch: 0, epoch_from: 0, fenced_through: 0 }],

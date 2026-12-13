@@ -80,7 +80,7 @@ async fn installed_head() -> HeadState {
 
 fn admitted(head: HeadState) -> AdmittedRead {
     let cut = head.cut();
-    AdmittedRead::Cut(admit_cut(&head.into(), cut).unwrap())
+    AdmittedRead::new(admit_cut(&head.into(), cut).unwrap())
 }
 
 fn buffers() -> Arc<BufferPool> {

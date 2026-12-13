@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use logkeeper_contract::Lsn;
 use rtdb_effects::Monotonic;
 use rtdb_fold_persisted::{head::HeadState, ledger::erase_ledger::ErasureReader};
-use rtdb_format::log_record::{ContinuingRecord, shard::ShardId};
+use rtdb_format::log_record::{ContinuingRecord};
 use rtdb_log::segment_log::SegmentLog;
 use rtdb_tx::follower::Follower;
 use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, Result}};

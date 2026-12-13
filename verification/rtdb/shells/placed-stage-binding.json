@@ -2,15 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/tx/src/transact/decide/anchors.rs"
-      ],
-      "require": {
-        "An ordered Stage checks proposal anchors even when it can answer an earlier attach receipt": "(?s)fn decide_anchors.*?if let Some\\(bindings\\) = commit\\.stage_bindings\\(\\) \\{\\s*require_stage_bindings_open\\(view, bindings\\)\\?;\\s*\\}.*?retry_receipt",
-        "Only a settled proposal closure reaches BindingClosed and a freeze parks": "(?s)fn require_stage_bindings_open.*?let masked = view\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.closes\\(&digest\\) \\|\\| view\\.meta\\(\\)\\.placed_decide\\(\\)\\.is_unit_erased\\(&digest\\);\\s*if !masked \\{.*?match path_refusal\\(path\\.iter\\(\\)\\.map\\(Option::as_ref\\)\\) \\{\\s*Some\\(AnchorRefusal::Erasing\\) => return Err\\(crate::errors::binding_replan\\(\\)\\),\\s*Some\\(AnchorRefusal::Closed\\) => \\{\\}\\s*None => continue,\\s*\\}\\s*\\}\\s*closed = Some\\(closed\\.map_or\\(\\*location, \\|old\\| old\\.min\\(\\*location\\)\\)\\);.*?closed\\.map_or\\(Ok\\(\\(\\)\\), \\|location\\| Err\\(crate::errors::staged_binding_closed\\(location\\)\\)\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {

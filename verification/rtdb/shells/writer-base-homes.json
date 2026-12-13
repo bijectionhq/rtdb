@@ -5,7 +5,7 @@
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
-        "A single log's retirement owner comes from its published job root (S3-R9 R6)": "vec!\\[self\\.job_root\\(\\)\\.map_or\\(RetirementOwner::Unavailable\\(ShardId::HOME\\),\\s+RetirementOwner::Local\\)\\]"
+        "A single log's retirement owner comes from its published job root (S3-R9 R6)": "vec!\\[self\\.job_root\\(\\)\\.map_or\\(RetirementOwner::Unavailable\\(HOME_OWNER\\),\\s+RetirementOwner::Local\\)\\]"
       }
     },
     {

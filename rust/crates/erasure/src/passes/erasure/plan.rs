@@ -438,7 +438,7 @@ impl<'a> ErasePlan<'a> {
             let successors = Arc::new(LineageSuccessors::resolved(Arc::clone(self.storage.store()), self.storage.units().clone(), member.database, &member.chain));
             catalogs.push(Arc::new(installed.with_successors(successors)));
         }
-        include_listed_shards(catalogs).await
+        Ok(catalogs)
     }
 
     /// Which of the objects the erase might change are read outside its scope.
@@ -514,21 +514,6 @@ impl<'a> ErasePlan<'a> {
     }
 }
 
-/// Follow the immutable root references from each retained home image.
-/// A retired or reused shard id does not change the catalog an earlier image names.
-async fn include_listed_shards(mut catalogs: Vec<Arc<BoundedCatalog>>) -> Result<Vec<Arc<BoundedCatalog>>> {
-    let mut seen = BTreeSet::new();
-    let mut shards = Vec::new();
-    for home in &catalogs {
-        for root in home.listed_roots() {
-            if seen.insert((root.name, root.digest)) {
-                shards.push(Arc::new(home.install_listed(root).await?));
-            }
-        }
-    }
-    catalogs.extend(shards);
-    Ok(catalogs)
-}
 
 async fn reach_tables(catalog: &BoundedCatalog, tables: &[TableRef], reached: &mut BTreeSet<ObjectKey>) -> Result<()> {
     for table in tables {

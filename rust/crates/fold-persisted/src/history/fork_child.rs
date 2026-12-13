@@ -414,29 +414,6 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn a_fork_child_inherits_home_anchors_and_registers_its_own_placed_rows() -> Result<()> {
-        use crate::{HeadExtension, history::{AnchorChange, test_head::{TestRouting, TestRoutingCodec}}};
-        use rtdb_value::{id::Place, unit_digest::UnitAnchorKey};
-        let home = UnitAnchorKey::of(&[0xff; 8])?;
-        let placed = UnitAnchorKey::of(&[1; 8])?;
-        let child_placed = UnitAnchorKey::of(&[2; 8])?;
-        let parent = TestRouting::default().install(&parent()?)
-            .fold_anchor(&home, &AnchorChange::Register { place: Place::Home })?
-            .fold_anchor(&placed, &AnchorChange::Register { place: Place::At([1; 4]) })?
-            .fold_anchor(&placed, &AnchorChange::Erasing { plan: [7; 32], since_micros: 5, attempt: crate::history::AnchorAttempt::Unqualified })?;
-        let parent_anchors = TestRouting::of(&parent).scopes.anchors();
-        assert!(parent_anchors.contains_key(&placed));
-        let child = DbHead::fork_child(&parent, PARENT, CHILD, 3, None, lineage(3), HeadLimits::default())?;
-        let child = TestRoutingCodec.inherit_birth_anchors(&parent, child)?;
-        let child_anchors = TestRouting::of(&child).scopes.anchors();
-        assert_eq!(child_anchors.keys().copied().collect::<Vec<_>>(), [home]);
-        assert_eq!(child_anchors.get(&home), parent_anchors.get(&home));
-
-        let child = child.fold_anchor(&child_placed, &AnchorChange::Register { place: Place::At([2; 4]) })?;
-        assert_eq!(TestRouting::of(&child).scopes.anchors().keys().copied().collect::<Vec<_>>(), [child_placed, home]);
-        Ok(())
-    }
 
     #[test]
     fn a_fork_child_holds_none_of_its_parents_feed_holds() -> Result<()> {

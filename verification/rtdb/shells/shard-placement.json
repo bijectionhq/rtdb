@@ -15,14 +15,6 @@
       "require": {
         "ABSENT_SNAPSHOT is declared rtdb.history/absent-snapshot with kind Kind::Incorrect(IncorrectKind::Invalid)": "pub\\s+const\\s+ABSENT_SNAPSHOT:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.history/absent\\-snapshot\",\\s*Kind::Incorrect\\(IncorrectKind::Invalid\\),?\\s*\\);"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/fold-persisted/src/history.rs"
-      ],
-      "require": {
-        "the placed register replacement preserves the existing cut": "pub fn with_placed_arm\\(&self, arm: PlacedArm\\) -> Self \\{\\s*let mut next = self\\.clone\\(\\);\\s*next\\.rest\\.1 = arm;\\s*next\\s*\\}"
-      }
     }
   ]
 }

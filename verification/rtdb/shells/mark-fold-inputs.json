@@ -18,14 +18,6 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/state.rs"
-      ],
-      "require": {
-        "a placed database folds its placed tables after every applied and every adopted record (R79 §3.1)": "let\\s+head\\s+=\\s+HeadState::new\\(self\\.head\\.snapshot\\(\\)\\.with_applied\\(\\&write\\)\\?,\\s+Arc::clone\\(self\\.head\\.catalog\\(\\)\\),\\s+meta\\);\\s*self\\.head\\s+=\\s+head\\.meta\\.head_codec\\(\\)\\.fold_owner_tables\\(head, Version\\(position\\)\\);[\\s\\S]*?let\\s+head\\s+=\\s+HeadState::new\\(self\\.head\\.snapshot\\(\\)\\.with_applied\\(\\&write\\)\\?,\\s+Arc::clone\\(self\\.head\\.catalog\\(\\)\\),\\s+meta\\);\\s*self\\.head\\s+=\\s+head\\.meta\\.head_codec\\(\\)\\.fold_owner_tables\\(head, cut\\.basis\\.version\\(\\)\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/fold-persisted/src/history.rs"
       ],
       "require": {
@@ -42,10 +34,10 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/head_extension.rs"
+        "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "the aligned codec leaves applied tables unchanged (R79 CR8)": "fn fold_owner_tables\\(&self, head: crate::head::HeadState, _at: Version\\) -> crate::head::HeadState \\{ head \\}"
+        "The fold publishes the staged Home head": "self.head = head;"
       }
     }
   ]

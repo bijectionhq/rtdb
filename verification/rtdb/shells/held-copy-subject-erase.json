@@ -22,7 +22,7 @@
         "rust/crates/tx/src/transact/candidate.rs"
       ],
       "require": {
-        "no subject erase masks, purges or refuses a held copy: a decision checks and registers every unit a held copy lands, none exempted by the erase that writes it (R75, SHARD-v2 §5.1 K3)": "let units = erased_units::row_units\\(cells\\.get\\(rtdb_typed::model::UNITS\\)\\);\\s*rtdb_typed::erase::check_units\\(&\\*self, units\\.iter\\(\\)\\.map\\(Vec::as_slice\\)\\)\\?;[\\s\\S]*?self\\.register_units\\(cell, &units\\)\\?;"
+        "an ordinary write checks every unit it lands, including the units of a held row": "let units = erased_units::row_units\\(cells\\.get\\(rtdb_typed::model::UNITS\\)\\);\\s*rtdb_typed::erase::check_units\\(&\\*self, units\\.iter\\(\\)\\.map\\(Vec::as_slice\\)\\)\\?;"
       },
       "forbid": {
         "no subject erase masks, purges or refuses a held copy: no decision exempts a held copy's units by its own erase (R75)": "fn erases_now\\b|is_held_row\\(table\\)\\s*\\|\\|\\s*!self\\.|filter\\(\\|unit\\| !self\\.closing\\.contains"
@@ -51,7 +51,6 @@
       ],
       "require": {
         "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: the source row's cell is the placer's cell of the source table and key the copy's source columns name (R57 §6)": "if table\\.is_legal_hold\\(\\)\\s*&&\\s*let Some\\(\\(source, key\\)\\) = crate::typed::hold_places::hold_source_cells\\(cells\\)\\s*\\{\\s*return Ok\\(crate::typed::placer::declared_cell\\(self\\.view\\.head, &source, &key\\)\\);",
-        "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: a held copy's units register at its source row's cell, every other put at its own row's cell (K3, R57 §6)": "let cell = self\\.registered_cell\\(table, &row\\.id, &cells\\)\\?;\\s*self\\.register_units\\(cell, &units\\)\\?;",
         "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: every other put registers at its table's own row cell (K3)": "row_cell\\(self\\.view\\.head\\.snapshot\\(\\)\\.lineage_keys\\(\\), table, &self\\.placement\\(table\\), id, Some\\(cells\\)\\)\\s*\\}"
       }
     },

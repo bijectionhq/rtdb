@@ -68,8 +68,7 @@
       ],
       "require": {
         "checkpoint opening selects the installed placed interpreter from admitted schema families only": "let Some\\(snapshots\\) = self\\.head_sections\\(\\)\\? else \\{ return Ok\\(None\\) \\};[\\s\\S]*?let admitted = IndexHead::checkpoint_admissions\\(&snapshots, inventory\\)\\?;\\s*let extension = if crate::catalog::placed\\(admitted\\.schemas\\(\\)\\) \\{ extension \\} else \\{ &crate::BaseHead \\};\\s*let mut head = extension\\.open\\(&snapshots, inventory, frontier\\)\\?;",
-        "the authenticated admission selects the catalog reference interpreter": "let \\(top, mut weight\\) = self\\.read_top\\(root\\)\\.await\\?;[\\s\\S]*?let sections = head_sections\\(&head, &schema_page\\)\\?;[\\s\\S]*?crate::catalog::placed\\(admission\\.schemas\\(\\)\\)[\\s\\S]*?open_catalog_refs\\(self\\.codec, scope, top\\.extension_refs\\.as_deref\\(\\), placed_admission\\)\\?;",
-        "the required section and admission must agree before the placed codec opens it": "\\(false, None\\) => Ok\\(CatalogRefs::default\\(\\)\\),\\s*\\(true, None\\) => Err\\(retired_layout\\(\\)\\),\\s*\\(false, Some\\(_\\)\\) => Err\\(crate::catalog::extension::missing_admission\\(\\)\\),\\s*\\(true, Some\\(bytes\\)\\) => codec\\.catalog_extension\\(\\)\\.ok_or_else\\(required_extension\\)\\?\\.open\\(scope, bytes\\)"
+        "catalog opening refuses retired schema admission before walking references": "let sections = head_sections\\(&head, &schema_page\\)\\?;\\s*if let Some\\(sections\\) = &sections \\{[\\s\\S]*?if crate::catalog::placed\\(admission\\.schemas\\(\\)\\) \\{\\s*return Err\\(retired_layout\\(\\)\\);"
       }
     },
     {

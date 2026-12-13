@@ -1,5 +1,6 @@
 pub mod reactions;
 
+use rtdb_value::coord::HOME_OWNER;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use logkeeper_contract::{Head, Lsn, Record as KeeperRecord, Refusal, SegmentId, Versioned, WriteError};
@@ -129,7 +130,7 @@ impl DeadlineEdits {
     }
 
     /// These edits as `shard`'s frame decided them: the deadlines they arm name it as their hint (SHARD-v2 R4).
-    pub fn by_shard(self, shard: rtdb_format::log_record::shard::ShardId) -> Self {
+    pub fn by_shard(self, shard: u32) -> Self {
         Self { target: DueTarget::Shard(shard), ..self }
     }
 
@@ -1577,7 +1578,6 @@ impl MemoryDeadlines {
 mod tests {
     use super::*;
     use rtdb_value::id::TableRef;
-    use rtdb_format::log_record::shard::ShardId;
 
     fn edits() -> DeadlineEdits {
         DeadlineEdits::transaction(RowRemovals::default(), Vec::new())
@@ -1606,22 +1606,22 @@ mod tests {
         deadlines.checkpoints.lock().unwrap().insert(Version(7), MemoryReactions::default());
         assert_eq!(deadlines.reaction_restore_basis(Version(4)), Some(ReactionBasis { checkpoint: Some(Version(3)), unrecorded: false }));
 
-        let rearmed = deadlines.restore_reactions(Version(4), Timestamp(10), Version(9), DueTarget::Shard(ShardId(1)));
+        let rearmed = deadlines.restore_reactions(Version(4), Timestamp(10), Version(9), DueTarget::Shard(1));
 
         let rekeyed = rtdb_history::row_deadline::restored_deadline_event_id(event, 9, 4);
-        assert_eq!(rearmed.iter().map(|due| (due.event_id, due.target)).collect::<Vec<_>>(), vec![(rekeyed, DueTarget::Shard(ShardId(1)))]);
+        assert_eq!(rearmed.iter().map(|due| (due.event_id, due.target)).collect::<Vec<_>>(), vec![(rekeyed, DueTarget::Shard(1))]);
         assert_eq!(deadlines.reaction_enrollments(), vec![enrollment], "the enrollment and its stock are the checkpoint's");
         assert!(matches!(deadlines.reaction_slots()[&row].get(REACTION_PURPOSE), Some(Slot::Armed(armed)) if armed.event_id == rekeyed));
         let restored = deadlines.reaction_slots();
-        assert!(deadlines.restore_reactions(Version(4), Timestamp(10), Version(9), DueTarget::Shard(ShardId(1))).is_empty());
+        assert!(deadlines.restore_reactions(Version(4), Timestamp(10), Version(9), DueTarget::Shard(1)).is_empty());
         assert_eq!(deadlines.reaction_slots(), restored, "a restore is done once per marker");
     }
 
     #[test]
     fn the_deadlines_of_a_shard_s_frame_name_that_shard_as_their_hint_and_a_database_of_one_shard_names_none() {
         assert_eq!(edits().target, DueTarget::Unsharded);
-        assert_eq!(edits().by_shard(ShardId(2)).target, DueTarget::Shard(ShardId(2)));
-        assert_eq!(edits().by_shard(ShardId::HOME).target, DueTarget::Shard(ShardId::HOME));
+        assert_eq!(edits().by_shard(2).target, DueTarget::Shard(2));
+        assert_eq!(edits().by_shard(HOME_OWNER).target, DueTarget::Shard(HOME_OWNER));
     }
 
     #[test]
@@ -1671,7 +1671,7 @@ mod tests {
         let mut cursor = ReactionDecision::new(Version(11));
         cursor.consume(address.clone(), first.event_id, Version(10)).unwrap();
         cursor.observe(address.clone());
-        let cursor_frame = DeadlineEdits::with_reactions(None, cursor).unwrap().by_shard(ShardId(2));
+        let cursor_frame = DeadlineEdits::with_reactions(None, cursor).unwrap().by_shard(2);
         let next = cursor_frame.stage(&index, roots, &mut timers, &mut ended).await.unwrap();
         assert_eq!(ended.len(), 1);
         assert_eq!(ended[0].event_id, first.event_id);
@@ -1680,7 +1680,7 @@ mod tests {
         let second = timers.into_values().next().unwrap();
         assert_ne!(second.event_id, first.event_id);
         assert_eq!(second.at_micros, 0);
-        assert_eq!(second.target, DueTarget::Shard(ShardId(2)));
+        assert_eq!(second.target, DueTarget::Shard(2));
         assert!(matches!(index.slots(next, address.row()).await.unwrap().get(REACTION_PURPOSE), Some(Slot::Armed(_))));
         assert!(matches!(index.slots(roots, address.row()).await.unwrap().get(REACTION_PURPOSE), Some(Slot::FiredPending(_))));
     }
@@ -1779,17 +1779,17 @@ mod tests {
         assert!(!erased.is_empty());
         assert_eq!(erased.at(), Version(9));
 
-        let armed = deadlines.observe_erased(&erased, &keys, DueTarget::Shard(ShardId(1))).unwrap();
+        let armed = deadlines.observe_erased(&erased, &keys, DueTarget::Shard(1)).unwrap();
         let woken = ReactionAddress::new(jobs.table_ref(), b"a\0one", place_a.interest.id).unwrap();
         assert_eq!(armed.len(), 1, "one wake, for the one interest whose selection holds the erased row");
         assert_eq!(armed[0].row_key, woken.row().row_key);
-        assert_eq!(armed[0].target, DueTarget::Shard(ShardId(1)));
+        assert_eq!(armed[0].target, DueTarget::Shard(1));
         let slots = deadlines.reaction_slots();
         assert!(slots[woken.row()].get(REACTION_PURPOSE).is_some(), "the custody slot holds the erase's wake");
         assert!(slots.keys().all(|row| ReactionAddress::parts(&row.row_key).is_some_and(|(_, id)| id == place_a.interest.id)),
             "another place's, another table's and a later enrollment's interests observe nothing");
 
-        let again = deadlines.observe_erased(&erased, &keys, DueTarget::Shard(ShardId(1))).unwrap();
+        let again = deadlines.observe_erased(&erased, &keys, DueTarget::Shard(1)).unwrap();
         assert!(again.is_empty(), "an erase observed again (a replay, a successor) arms no second wake");
         assert_eq!(deadlines.reaction_slots(), slots);
         assert!(ErasedReactions::new(Version(9), Vec::new()).decision(&[place_a], &keys).unwrap().is_none(), "no row, no decision");

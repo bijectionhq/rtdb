@@ -141,8 +141,7 @@ pub(super) struct PoolWatch {
     pub(super) monotonic: Arc<dyn Monotonic>,
     pub(super) wall: Arc<dyn WallClock>,
     pub(super) roots: Arc<TrustRootFreshness>,
-    /// The node's installed placed cut verifier, which encodes a forked child's parent certificate.
-    pub(super) cut_verifier: Option<&'static dyn CutVerifier>,
+
 }
 
 impl NodeHeads {
@@ -153,7 +152,7 @@ impl NodeHeads {
         wall: Arc<dyn WallClock>,
         roots: Arc<TrustRootFreshness>,
     ) {
-        let _ = self.pool_watch.set(PoolWatch { pool, monotonic, wall, roots, cut_verifier: self.cut_verifier });
+        let _ = self.pool_watch.set(PoolWatch { pool, monotonic, wall, roots });
     }
 }
 
@@ -466,7 +465,7 @@ impl PoolWatch {
         {
             return Err(incomplete());
         }
-        let head = wire_head(&observed, &change.db, &id, self.cut_verifier)?;
+        let head = wire_head(&observed, &change.db, &id)?;
         let is_lost = matches!(change.kind, FeedChangeKind::Ended(TerminalDecision::Lost { .. }));
 
         if state.head.as_ref().is_none_or(|before| head.version > before.version) {
@@ -537,7 +536,7 @@ impl PoolWatch {
                 return Err(incomplete());
             }
             if birth.is_forked() {
-                let birth = crate::protocol::seal_evidence::fork_birth(&birth, self.cut_verifier).map_err(|_| incomplete())?;
+                let birth = crate::protocol::seal_evidence::fork_birth(&birth).map_err(|_| incomplete())?;
                 Some(proto::pool_watch_lifecycle::Detail::Forked(birth))
             } else {
                 None
@@ -613,7 +612,7 @@ fn wire_change_kind(kind: &FeedChangeKind, forked: bool) -> proto::pool_watch_li
 }
 
 pub(super) fn wire_head(
-    observed: &HeadObservation, db: &DbRef, id: &Bytes, verifier: Option<&'static dyn CutVerifier>,
+    observed: &HeadObservation, db: &DbRef, id: &Bytes,
 ) -> Reply<proto::PoolWatchHead> {
     use proto::{
         pool_watch_ended::{Cause, Destination, Loss, Split, Terminal, split},

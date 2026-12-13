@@ -1,13 +1,17 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/fold-persisted/proto/addresses.proto"],
+      "paths": [
+        "rust/crates/fold-persisted/proto/addresses.proto"
+      ],
       "require": {
         "a local slot carries only its table and receipt": "message RowSlot \\{\\s*optional string table_schema = 1;\\s*optional string table_name = 2;\\s*optional bytes writer_receipt = 3;\\s*\\}"
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/history/address_history.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/history/address_history.rs"
+      ],
       "require": {
         "the checkpoint folds local slots as well as positioned routes": "(?s)pub\\(crate\\) fn record\\(&mut self, addresses: RowAddresses\\) \\{\\s*let version = addresses\\.version\\(\\);.*?self\\.commits\\.insert\\(version, Arc::new\\(addresses\\)\\);.*?fn decode\\(bytes: &\\[u8\\]\\) -> Result<Self> \\{.*?for commit in frame\\.commits \\{\\s*let addresses = RowAddresses::from_proto\\(commit\\)\\?;\\s*let version = addresses\\.version\\(\\);\\s*if version <= previous \\{[^{}]*\\}\\s*history\\.record\\(addresses\\);\\s*previous = version;"
       }
@@ -17,11 +21,30 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "address authoring requires admission and only a database of shards authors routing evidence (SHARD-v2 R61)": "(?s)let address_admitted = matches!\\(address_source, RecordRowAddresses::Author\\(_\\)\\)\\s*&& before\\.admitted_schemas\\(\\).*?if address_admitted && let Some\\(\\(table, header\\)\\) = addressed_event\\(&buffer, effect\\)\\?.*?if before\\.placed_decide\\(\\)\\.uses_aligned_effects\\(\\) \\{\\s*row_slots\\.push\\(RowSlot \\{ table: table\\.clone\\(\\), writer_receipt: receipt \\}\\);\\s*\\} else \\{\\s*let address = routed_row_address",
-        "an address names the owner of its cell by the placement at the cut": "table: table\\.clone\\(\\), cell, owner: before\\.placed_decide\\(\\)\\.owner_shard\\(cell\\)\\.0",
-        "an exact erase receipt routes by its kept event cell and its original writer receipt": "let cell = kept_event_cell\\(base, table, route\\.iid\\);\\s*let address = ChangeAddress \\{\\s*table: table\\.clone\\(\\),\\s*cell,\\s*owner: before\\.placed_decide\\(\\)\\.owner_shard\\(cell\\)\\.0,\\s*governed: meta\\.visibility\\(table\\)\\.is_some\\(\\),\\s*};\\s*row_addresses\\.push\\(\\(address, route\\.writer_receipt\\)\\);",
-        "the addresses are authored in the staged sections with the commit": "(?s)row_addresses\\.push\\(\\(address, receipt\\)\\);.*?sections\\.row_addresses = Some\\(RowAddresses::from_writer\\(\\s*cut\\.basis\\.database_id\\(\\), rtdb_value::coord::Version\\(cut\\.basis\\.position\\(\\)\\), row_addresses,",
-        "an address keeps only its table, its cell, the owner at the cut and whether its table is governed (SHARD-v2 R61: no erased key material)": "ChangeAddress \\{\\s*table: table\\.clone\\(\\), cell, owner: before\\.placed_decide\\(\\)\\.owner_shard\\(cell\\)\\.0,\\s*governed: meta\\.visibility\\(table\\)\\.is_some\\(\\),\\s*\\}",
+        "The Home writer consults schema admission before authoring address slots": "(?s)let address_admitted = .*?RowAddresses::NAME.*?if address_admitted && let Some\\(\\(table, header\\)\\) = addressed_event\\(&buffer, effect\\)\\?.*?row_slots.push\\(RowSlot \\{ table: table.clone\\(\\), writer_receipt: receipt \\}\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/db_writer.rs"
+      ],
+      "require": {
+        "The writer publishes signed Home slots and keyed coordinates together": "(?s)if !row_slots.is_empty\\(\\) \\{\\s*sections.row_addresses = Some\\(RowAddresses::from_local_slots\\(\\s*cut.basis.database_id\\(\\), rtdb_value::coord::Version\\(cut.basis.position\\(\\)\\), row_slots,\\s*\\)\\?\\.with_keyed_rows\\(keyed_rows\\)\\?\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/sections/addresses.rs"
+      ],
+      "require": {
+        "A Home address slot retains the table and opaque writer receipt": "pub struct RowSlot \\{\\s*pub table: TableRef,\\s*pub writer_receipt: \\[u8; 32\\],\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/db_writer.rs"
+      ],
+      "require": {
         "an address receipt is derived from the header actually assigned by the writer": "(?s)if address_admitted && let Some\\(\\(table, header\\)\\) = addressed_event\\(&buffer, effect\\)\\?.*?let receipt = rtdb_format::event::writer_change_key\\(table, header\\);.*?let header = buffer\\.last_buffered_event\\(table\\)\\.ok_or_else\\(super::invalid_record\\)\\?;\\s*Ok\\(Some\\(\\(table, header\\)\\)\\)"
       },
       "forbid": {

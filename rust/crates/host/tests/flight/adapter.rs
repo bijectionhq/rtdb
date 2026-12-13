@@ -591,7 +591,7 @@ fn unread_heads() -> Arc<rtdb_adapter_server::cell::heads::route::NodeHeads> {
 
     rtdb_adapter_server::cell::heads::route::NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
         rtdb_cell::registers::Registers::in_memory(), Arc::new(NoPoolLogs), None, rtdb_store::register::Cell::new("cell"),
-    ), rtdb_host::database_runtime::install().cut_verifier(), rtdb_host::database_runtime::install().frame_facts())
+    ), rtdb_host::database_runtime::install().frame_facts())
 }
 
 #[tokio::test]
@@ -631,7 +631,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     records.create_named(&cell, db, &NamedRecord::new("tenant")).await.unwrap();
     records.claim_route(&cell, "tenant", &pool, db, true).await.unwrap();
     records.put_name(&pool, "tenant", None, &NameRecord::bound(db)).await.unwrap();
-    let heads = NodeHeads::new(HeadAccess::new(registers, Arc::new(OwnerLogs(writer.cell.logs().clone())), None, cell), rtdb_host::database_runtime::install().cut_verifier(), rtdb_host::database_runtime::install().frame_facts());
+    let heads = NodeHeads::new(HeadAccess::new(registers, Arc::new(OwnerLogs(writer.cell.logs().clone())), None, cell), rtdb_host::database_runtime::install().frame_facts());
     let monotonic = rtdb_effects::system::monotonic();
     let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
     heads.attach_pool_watch("pool".into(), monotonic, rtdb_effects::system::wall(), roots);
@@ -656,7 +656,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     }}).await.unwrap().0;
     let through = receipt.basis.position();
     let head = handle.current_head().await.unwrap();
-    assert!(head.placed_arm().is_empty());
+
     let oid = head.state().snapshot().table_entry(&table.table_ref()).unwrap().oid;
     let selection = Selection { tables: vec![oid], windows: vec![CellRange::ALL] };
     let mut read_client = Data::connect(&writer.server, Some("rtdb:secret")).await;
@@ -1251,7 +1251,7 @@ mod pool_desk {
             rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
         ));
         let placement = Arc::new(TestPlacement(desk.clone()));
-        (Arc::new(PoolLifecycle::new(desk, Pool::new("p"), rtdb_effects::system::wall(), placement, rtdb_host::database_runtime::install().cut_verifier(), rtdb_host::database_runtime::install().frame_facts())), access, pool)
+        (Arc::new(PoolLifecycle::new(desk, Pool::new("p"), rtdb_effects::system::wall(), placement, rtdb_host::database_runtime::install().frame_facts())), access, pool)
     }
 
     /// The sealed birth of `database`, created at writer epoch 1 in the pool `p` of the cell `c`.
@@ -2459,7 +2459,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let reply = pages.message().await.unwrap().unwrap();
         let commitment = reply.commitment.unwrap();
         rtdb_adapter_api::evidence::publication::check_request(&commitment, &publish).unwrap();
-        let decoded = rtdb_adapter_api::evidence::publication::open(&commitment, reply.payload, None).unwrap();
+        let decoded = rtdb_adapter_api::evidence::publication::open(&commitment, reply.payload).unwrap();
         let Some(submit_reply::Outcome::Applied(applied)) = decoded.outcome else { panic!("expected an applied paged publication"); };
         let paged_cut = applied.cut.unwrap();
         let request = client.request(lookup());
@@ -2579,7 +2579,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         assert_eq!(first.offset, 0);
         assert_eq!(commitment.manifest, manifest);
         rtdb_adapter_api::evidence::publication::check_request(&commitment, &publish).unwrap();
-        let reply = rtdb_adapter_api::evidence::publication::open(&commitment, first.payload, None).unwrap();
+        let reply = rtdb_adapter_api::evidence::publication::open(&commitment, first.payload).unwrap();
         assert!(matches!(reply.outcome, Some(submit_reply::Outcome::Applied(applied))
             if applied.cut.as_ref() == Some(&cuts[0])));
         assert!(pages.message().await.unwrap().is_none());
@@ -2675,7 +2675,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             let commitment = page.commitment.unwrap();
             rtdb_adapter_api::evidence::publication::check_request(&commitment, &body).unwrap();
             assert!(pages.message().await?.is_none());
-            Ok(rtdb_adapter_api::evidence::publication::open(&commitment, page.payload, None).unwrap())
+            Ok(rtdb_adapter_api::evidence::publication::open(&commitment, page.payload).unwrap())
         };
         let vacant = proto::PublishRequest { target: Some(target(7)), ..ticketed.clone() };
         let stale_epoch = |body: &proto::PublishRequest| {
@@ -3240,7 +3240,7 @@ async fn publish_verbs_replay_on_the_serving_scope_at_the_writers_grant_boundary
     let commitment = page.commitment.unwrap();
     assert!(!commitment.seal.is_empty());
     rtdb_adapter_api::evidence::publication::check_request(&commitment, &publish).unwrap();
-    let replayed = rtdb_adapter_api::evidence::publication::open(&commitment, page.payload, None).unwrap();
+    let replayed = rtdb_adapter_api::evidence::publication::open(&commitment, page.payload).unwrap();
     assert!(matches!(replayed.outcome, Some(Outcome::Applied(applied)) if applied.cut.as_ref() == Some(&cut)));
     assert!(pages.message().await.unwrap().is_none());
 

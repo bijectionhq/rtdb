@@ -5,7 +5,7 @@ use rtdb_tx::publication::{Part, PartKey, PublicationId};
 use rtdb_value::{hash::Digest, labels::DecisionVisibility};
 
 mod directory;
-pub use directory::{Directory, Holding, PreparedStagePart, Reach, StagedPart, StagedUnitRemoval, manifest_across};
+pub use directory::{Directory, PreparedStagePart, StagedPart, StagedUnitRemoval};
 
 /// Where staged pages are allocated during one ordered staging edit, and how their keyring is published before any edit that
 /// references them is ordered: the writer's own allocated-page port at N = 1, and the one the writer supplies through

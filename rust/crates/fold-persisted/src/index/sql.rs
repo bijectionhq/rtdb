@@ -469,7 +469,6 @@ mod tests {
     async fn captured_sql_places_follow_the_admitted_owners_even_with_retained_foreign_rows() {
         use crate::{HeadState, catalog::PageCache, live::TransactionBuffer, meta::BranchTable,
             read::{self, HeldOwner, OwnerPin, PartitionPin, partition_share::PartitionShare}};
-        use rtdb_format::log_record::shard::ShardId;
         use rtdb_value::{coord::{Cut, SpaceId, TimedCut}, id::EntityId};
 
         #[derive(Debug)]
@@ -521,7 +520,7 @@ mod tests {
             iid[..4].copy_from_slice(&east_prefix);
             Iid(iid)
         };
-        let shard = ShardId(1);
+        let shard = 1;
         let share = PartitionShare::Shard { placed: Some((bound(0), bound(u8::MAX))), home: false };
         let east_owner = Partition::new(read.clone(), share).pinned(PartitionPin::Missing(shard));
         let missing = captured_sections(&east_owner, &storage, &memory, &declaration, 0, &range).await;

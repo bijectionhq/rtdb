@@ -10,19 +10,11 @@ pub const SLOT_WINDOW_MAX: Duration = Duration::from_secs(5);
 /// The maximum duration of a scoped erase turn (§2.10-E).
 pub const TURN_CAP: Duration = SLOT_WINDOW_MAX.saturating_mul(2);
 
-/// A shard of one database: a serial writer and its version-monotone stream.
-/// Home, whose head is the database's identity, is shard 0, the stream tag a frame elides.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
-pub struct ShardId(pub u32);
-
-impl ShardId {
-    pub const HOME: Self = Self(0);
-}
 
 /// The coordinator's identity and durable head when it starts a scoped erase attempt.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub struct FreezeAttempt {
-    pub coordinator: ShardId,
+    pub coordinator: u32,
     pub epoch: u64,
     pub h: u64,
 }

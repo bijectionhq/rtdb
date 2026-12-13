@@ -1,3 +1,4 @@
+use rtdb_value::coord::HOME_OWNER;
 use logkeeper_proto::{Bucket, Condition, Objects, RegisterError, Tag, Versioning};
 use rtdb_unit_store::unit_store::UnitStore;
 use futures::TryStreamExt;
@@ -3540,14 +3541,13 @@ async fn a_first_open_refuses_a_placed_schema_admitted_only_in_the_tail() {
 
 #[tokio::test]
 async fn a_single_log_reports_its_retirement_owner_before_and_after_root_publication() {
-    use rtdb_format::log_record::shard::ShardId;
     use rtdb_maintenance::jobs::{JobWriter as _, RetirementOwner};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let writer = WriterHandle::new(cell.writer(DATABASE, 1).await);
     assert!(matches!(writer.retirement_owners().await.unwrap().as_slice(),
-        [RetirementOwner::Unavailable(ShardId::HOME)]));
+        [RetirementOwner::Unavailable(HOME_OWNER)]));
 
     writer.transact(put(1, 1, "rooted")).await.unwrap();
     writer.flush().await.unwrap();

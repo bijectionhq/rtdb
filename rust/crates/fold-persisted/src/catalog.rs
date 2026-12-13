@@ -18,13 +18,13 @@ mod trie_catalog;
 mod unit_filter;
 mod unit_set;
 
-pub use extension::{CatalogExtension, CatalogMasks, CatalogRefs, CatalogScope};
+pub use extension::{CatalogExtension, CatalogMasks, CatalogRefs};
 pub use page_view::{page_overlay, page_view};
 pub use placed::{placed, selects_placed};
 pub(crate) use placed::RETIRED_RESTORE_CAUSE;
 pub use pages::{
     AbsorbedSketches, BoundedCatalog, CatalogChanges, ComposedBirth, CatalogDelta, FoldImage, OutputSketches,
-    CatalogFile, ShardRoot, TableTries, catalog_id, database_id, exact_read_root, page_key, root_key,
+    CatalogFile, TableTries, catalog_id, database_id, page_key, root_key,
     root_name, root_ref, shard_catalog_id, write_census_snapshot,
 };
 pub use pages::read::{DEFAULT_SKETCH_FETCHES, PageCache, reachable_index_pages, reachable_pages};

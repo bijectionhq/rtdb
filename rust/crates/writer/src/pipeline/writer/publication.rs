@@ -292,7 +292,7 @@ impl WriterCore {
         } else {
             let lineage = self.erasure_reader.read_mark().ok_or_else(no_writer)?;
             let mark = lineage.newest(*self.options.database.as_bytes());
-            let closures = self.catalogs.head_codec().stage_closures(meta);
+            let closures = std::iter::empty();
             crate::publication::PreparedStagePart::at_attach_grant(part, closures, mark, lineage)?
         };
         prepared.unchanged_prefix = unchanged_prefix;

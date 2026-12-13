@@ -5,6 +5,7 @@
 //! whose newest declaration the live rows are not yet counted under refuses to snapshot, and a snapshot restored over
 //! live rows counted under another declaration is refused.
 
+use rtdb_value::coord::HOME_OWNER;
 use std::sync::Arc;
 
 use prost::Message;
@@ -229,7 +230,7 @@ mod tests {
             position: 3, time: Timestamp(4), aggregate: Aggregate::empty(CensusRegister::ungrouped()),
         });
         let register = CensusHostRegister {
-            persisted: vec![PersistedCensus { shard: rtdb_format::log_record::shard::ShardId::HOME, digest: [9; 32] }],
+            persisted: vec![PersistedCensus { shard: HOME_OWNER, digest: [9; 32] }],
             ..register
         };
         assert_eq!(CensusHostRegister::try_decode(&register.encode().unwrap()).unwrap(), register);

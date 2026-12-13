@@ -495,16 +495,9 @@ impl LifecycleRequest {
                 h.update(parent_db.0.as_bytes());
                 h.update(child.0.as_bytes());
                 json(&mut h, cut)?;
-                match evidence {
-                    super::acts::ForkParentEvidence::LogSeal(seal) => {
-                        h.update((seal.len() as u64).to_be_bytes());
-                        h.update(seal);
-                    }
-                    super::acts::ForkParentEvidence::Certified(cut) => {
-                        h.update(u64::MAX.to_be_bytes());
-                        json(&mut h, cut)?;
-                    }
-                }
+                let super::acts::ForkParentEvidence::LogSeal(seal) = evidence;
+                h.update((seal.len() as u64).to_be_bytes());
+                h.update(seal);
                 json(&mut h, filter)?;
                 h.update((feed_key.len() as u64).to_be_bytes());
                 h.update(feed_key);

@@ -202,12 +202,12 @@ pub(crate) fn derive_write<'a>(
 /// published history of it already, which it keeps so once it owns the whole place again. Never at N = 1, where no place is
 /// split and no owner holds a partial: every place keeps its one set, as it always did.
 pub(crate) fn shared_text_place(meta: &DbHead, key: &SectionKey, name: &[u8], place: rtdb_value::id::Place) -> bool {
-    meta.placed_decide().is_split(place) || meta.holds_text_partials(key, name)
+    meta.holds_text_partials(key, name)
 }
 
 /// [`shared_text_place`] under any projection of `table`.
 pub(crate) fn shared_text_table_place(meta: &DbHead, table: &TableRef, name: &[u8], place: rtdb_value::id::Place) -> bool {
-    meta.placed_decide().is_split(place) || meta.holds_text_place_partials(table, name)
+    meta.holds_text_place_partials(table, name)
 }
 
 fn publish_sql_edit(

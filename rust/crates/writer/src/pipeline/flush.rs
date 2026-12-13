@@ -3,6 +3,7 @@
 //! A cut appends `FlushCut` through the newest completed transaction, which seals the live index there, and uploads one L0 file per table written since its last flush while later writes go on committing.
 //! It then appends one `Publish` per table, which the live index absorbs once every table has, writes the catalog pages, appends an `RootPublish` through the tip the `FlushCut` follows, and drops each rolled log segment the newest root's checkpoint covers (IDEAL §0.1).
 
+use rtdb_value::coord::HOME_OWNER;
 use rtdb_unit_store::unit_store::UnitStore;
 use futures::StreamExt;
 use logkeeper_contract::{Head, Versioned};
@@ -933,9 +934,8 @@ impl FlushRead<'_> {
 
     /// The single log's retirement owner, including an unavailable Home before it has a seated job root.
     pub fn retirement_owners(&self) -> Vec<RetirementOwner> {
-        use rtdb_format::log_record::shard::ShardId;
 
-        vec![self.job_root().map_or(RetirementOwner::Unavailable(ShardId::HOME), RetirementOwner::Local)]
+        vec![self.job_root().map_or(RetirementOwner::Unavailable(HOME_OWNER), RetirementOwner::Local)]
     }
 
     /// The root a writer plans jobs at: its newest published one.

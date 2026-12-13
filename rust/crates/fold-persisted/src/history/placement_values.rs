@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+use rtdb_format::log_record::shard::{PlaceRange};
 use rtdb_value::cell::{Cell, CellRange};
 use serde::{Deserialize, Serialize};
 
@@ -91,7 +91,7 @@ impl PlacedRange {
 /// which the map never holds, so it is `None` there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PlaceOwner {
-    pub shard: ShardId,
+    pub shard: u32,
     pub epoch: Option<u64>,
 }
 

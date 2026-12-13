@@ -5,6 +5,7 @@ use super::*;
 /// Cell-owned sealed lifecycle outcome persisted directly in receipts (Pass C §3.5, I09-48).
 /// Replaces hex-encoded protobuf bytes, `ReceiptFormat`, `WireReplies::encode` and `admits_fork`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum LifecycleOutcome {
     PoolRetired { pool: Pool, position: RoutePosition },
     PoolDraining { pool: Pool, position: RoutePosition },
@@ -88,8 +89,6 @@ pub enum LifecycleOutcome {
         undone: Option<UndoneInterval>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cause: Option<LostHome>,
-        #[serde(default, skip_serializing_if = "Option::is_none", with = "rtdb_history::evidence::cut_certificate::optional")]
-        certificate: Option<rtdb_history::evidence::PlacedEvidence>,
     },
     HistoryWindowEdited {
         database: Db,

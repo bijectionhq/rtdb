@@ -12,7 +12,8 @@ CRATES = ROOT / "rust/crates"
 GEOMETRY = CRATES / "geometry/src/topology/relation.rs"
 REMOVED = re.compile(
     r"\brtdb_shard\w*\b|\b(?:Plane|NoPlane|PlaneRequest|PlaneAnswer|WriterShards|ShardPlane|"
-    r"FollowerHome|OwnerFeedHome|home_port|plane_state|is_sharded|PlacedHead)\b"
+    r"FollowerHome|OwnerFeedHome|home_port|plane_state|is_sharded|PlacedHead|ShardId|"
+    r"HeadArm|PlacedArm|HeadDecisions|CutVerifier|PlacedEvidence|ShardRoot|ShardBase)\b"
 )
 REMOVED_CRATES = ("shard", "shard-api", "shard-proof")
 

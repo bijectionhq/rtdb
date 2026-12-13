@@ -1272,7 +1272,6 @@ async fn node_due_executor_runs_pool_purposes_pin_expiry_fork_expiry_and_unbound
 async fn a_row_deadline_a_shard_armed_is_homes_and_is_resolved_to_its_owner_at_every_fire() {
     use rtdb_cell::due::{DuePurpose, DueTarget, RowDeadlineDue};
     use rtdb_cell::due_runner::FireOutcome;
-    use rtdb_format::log_record::shard::ShardId;
 
     let (_records, heads, _acts, work, _executor, runner) = due_harness();
     let home = Db(Uuid::from_u128(801));
@@ -1286,7 +1285,7 @@ async fn a_row_deadline_a_shard_armed_is_homes_and_is_resolved_to_its_owner_at_e
 
     // The due is home's: gated by home's head, its slot resolved by home's writer at the fire. Shard 2 holds it first.
     work.holders.lock().insert(home, shard_two);
-    let armed_by_two = DuePurpose::RowDeadline(row(DueTarget::Shard(ShardId(2))));
+    let armed_by_two = DuePurpose::RowDeadline(row(DueTarget::Shard(2)));
     let _ = runner.fire_purpose(home, &armed_by_two).await;
     assert_eq!(*work.ops.lock(), vec![format!("deadline_holder:{home}")]);
 

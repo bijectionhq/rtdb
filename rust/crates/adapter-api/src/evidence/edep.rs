@@ -2,7 +2,7 @@
 
 use rtdb_value::error::{Anomaly, Result};
 
-use super::certificate::{CERTIFICATE_INVALID, CutVerifier, unsupported_extension};
+use super::certificate::{CERTIFICATE_INVALID, unsupported_extension};
 use crate::data::v1::{self as wire, CutCertificate, EdepEvidence, cut_certificate, edep_evidence};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -27,7 +27,7 @@ impl Opening {
 
 /// Opens the envelope after the caller has bound its cut and selection to the reply.
 pub fn admit(
-    evidence: Option<&EdepEvidence>, opening: Option<Opening>, _verifier: Option<&'static dyn CutVerifier>,
+    evidence: Option<&EdepEvidence>, opening: Option<Opening>,
 ) -> Result<Option<(Opening, u64)>> {
     let Some(evidence) = evidence else { return Ok(None) };
     let (actual, version) = match evidence.observation.as_ref() {
@@ -42,10 +42,10 @@ pub fn admit(
 
 impl wire::Refusal {
     /// Admits the refusal's dependency evidence and all examined registry owners before use.
-    pub fn admitted_edep(&self, verifier: Option<&'static dyn CutVerifier>) -> Result<Option<(Opening, u64)>> {
-        let observation = admit(self.edep_evidence.as_ref(), None, verifier)?;
+    pub fn admitted_edep(&self) -> Result<Option<(Opening, u64)>> {
+        let observation = admit(self.edep_evidence.as_ref(), None)?;
         for owner in &self.registry_owners {
-            owner.admitted_edep(verifier)?;
+            owner.admitted_edep()?;
         }
         Ok(observation)
     }
@@ -53,8 +53,8 @@ impl wire::Refusal {
 
 impl wire::refusal::RegistryOwnerEvidence {
     /// Admits the observation of a placed registry owner.
-    pub fn admitted_edep(&self, verifier: Option<&'static dyn CutVerifier>) -> Result<Option<(Opening, u64)>> {
-        admit(self.edep_evidence.as_ref(), Some(Opening::CriticalPlaced), verifier)
+    pub fn admitted_edep(&self) -> Result<Option<(Opening, u64)>> {
+        admit(self.edep_evidence.as_ref(), Some(Opening::CriticalPlaced))
     }
 }
 
@@ -62,8 +62,8 @@ macro_rules! admit_coordinate_evidence {
     ($($carrier:ty),+ $(,)?) => {$(
         impl $carrier {
             /// Admits the dependency at the reported coordinate, whose opening is carried by the observation.
-            pub fn admitted_edep(&self, verifier: Option<&'static dyn CutVerifier>) -> Result<Option<(Opening, u64)>> {
-                admit(self.edep_evidence.as_ref(), None, verifier)
+            pub fn admitted_edep(&self) -> Result<Option<(Opening, u64)>> {
+                admit(self.edep_evidence.as_ref(), None)
             }
         }
     )+};
@@ -78,7 +78,7 @@ admit_coordinate_evidence!(
 
 /// Renders the version observed by the cut's authenticated runtime.
 pub fn encode(
-    dependency: Option<u64>, opening: Opening, _verifier: Option<&'static dyn CutVerifier>,
+    dependency: Option<u64>, opening: Opening,
 ) -> Result<Option<EdepEvidence>> {
     let Some(version) = dependency else { return Ok(None) };
     if opening != Opening::SingleLog { return Err(unsupported_extension()); }
@@ -87,7 +87,7 @@ pub fn encode(
 
 /// A read's dependency-bearing footprints belong to its own opening.
 pub fn check_footprints(
-    page: &crate::data::v1::ReadPage, opening: Option<Opening>, verifier: Option<&'static dyn CutVerifier>,
+    page: &crate::data::v1::ReadPage, opening: Option<Opening>,
 ) -> Result<()> {
     use crate::data::v1::answer::{Answer, section_page::Fragment};
     for answer in &page.answers {
@@ -96,7 +96,7 @@ pub fn check_footprints(
             Some(Answer::Nearest(rows)) => rows.footprint.as_ref(),
             Some(Answer::Fused(rows)) => {
                 for component in &rows.components {
-                    admit(component.footprint.as_ref().and_then(|f| f.edep_evidence.as_ref()), opening, verifier)?;
+                    admit(component.footprint.as_ref().and_then(|f| f.edep_evidence.as_ref()), opening)?;
                 }
                 rows.footprint.as_ref()
             }
@@ -107,7 +107,7 @@ pub fn check_footprints(
             _ => None,
         };
         for footprint in footprint.into_iter().chain(answer.summary_footprint.as_ref()) {
-            admit(footprint.edep_evidence.as_ref(), opening, verifier)?;
+            admit(footprint.edep_evidence.as_ref(), opening)?;
         }
     }
     Ok(())
@@ -140,7 +140,7 @@ mod tests {
         stamped!(cell, ForkRequest, [0x80, 1, 0]);
         stamped!(cell, RestoreRequest, [0x40, 0]);
 
-        let base = encode(Some(0), Opening::SingleLog, None).unwrap();
+        let base = encode(Some(0), Opening::SingleLog).unwrap();
         macro_rules! observed {
             ($module:ident, $ty:ident, $key:expr) => {{
                 let value = $module::$ty { edep_evidence: base.clone(), ..Default::default() };
@@ -165,13 +165,13 @@ mod tests {
 
     #[test]
     fn zero_envelope_is_distinct_from_absence_and_requires_its_cut_arm() {
-        let wire = encode(Some(0), Opening::SingleLog, None).unwrap().unwrap();
+        let wire = encode(Some(0), Opening::SingleLog).unwrap().unwrap();
         assert_eq!(wire.encode_to_vec(), [8, 0]);
-        assert_eq!(admit(Some(&wire), Some(Opening::SingleLog), None).unwrap(), Some((Opening::SingleLog, 0)));
-        assert_eq!(admit(None, Some(Opening::SingleLog), None).unwrap(), None);
-        assert_eq!(admit(Some(&wire), Some(Opening::CriticalPlaced), None).unwrap_err().code, CERTIFICATE_INVALID);
-        assert_eq!(admit(Some(&EdepEvidence::default()), None, None).unwrap_err().code, CERTIFICATE_INVALID);
-        let refusal = encode(Some(0), Opening::CriticalPlaced, None).unwrap_err();
+        assert_eq!(admit(Some(&wire), Some(Opening::SingleLog)).unwrap(), Some((Opening::SingleLog, 0)));
+        assert_eq!(admit(None, Some(Opening::SingleLog)).unwrap(), None);
+        assert_eq!(admit(Some(&wire), Some(Opening::CriticalPlaced)).unwrap_err().code, CERTIFICATE_INVALID);
+        assert_eq!(admit(Some(&EdepEvidence::default()), None).unwrap_err().code, CERTIFICATE_INVALID);
+        let refusal = encode(Some(0), Opening::CriticalPlaced).unwrap_err();
         assert_eq!(refusal.code, super::super::certificate::UNSUPPORTED_CUT_EXTENSION);
     }
 }

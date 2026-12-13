@@ -5,7 +5,6 @@
 //! version byte: the family's schema identity is the `TxBatch` section's derived `SchemaId`, which a leader admits
 //! through `SchemaAdmitted` before it writes the family.
 
-use rtdb_value::unit_digest::{UnitAnchorKey, UnitDigest};
 use prost::Message;
 use rtdb_format::log_record::RecordFacts;
 use rtdb_value::{coord::{DatabaseId, LogCut, LogId, Version as LogVersion}, id::Iid};
@@ -50,6 +49,8 @@ impl TransactionRecord {
         let message: proto::TransactionRecord = family::decode(bytes)?;
         use proto::effect::Kind;
         if message.text_erase.is_some() || message.row_addresses.is_some()
+            || message.receipt_namespace.as_deref() == Some(crate::anchors::anchor_namespace().as_slice())
+            || message.receipt_namespace.as_deref() == Some(crate::hold_copies::hold_copy_namespace().as_slice())
             || message.effects.iter().any(|effect| matches!(effect.kind, Some(Kind::Anchor(_) | Kind::Marker(_) | Kind::Closure(_))))
         {
             return Err(rtdb_format::log_record::extension_unsupported());
@@ -113,10 +114,6 @@ impl ResolvedTransact {
                     matches!(generation.state(), RouterGenerationState::Retired { .. })))
     }
 
-    /// Whether it is a legal hold's pre-copy (§2.10-H.15.7): erasure-derived copies, never more than erasure.
-    pub(crate) fn is_hold_precopy(&self) -> bool {
-        self.receipt_namespace == Some(crate::hold_copies::hold_copy_namespace()) && self.validate_admission().is_ok()
-    }
 
     pub(super) fn validate_admission(&self) -> Result<()> {
         if self.receipt_namespace == Some(crate::request::resolution_namespace()) {
@@ -126,10 +123,10 @@ impl ResolvedTransact {
             return super::decide::router::validate_admission(self);
         }
         if self.receipt_namespace == Some(crate::anchors::anchor_namespace()) {
-            return super::decide::anchors::validate_admission(self);
+            return Err(rtdb_format::log_record::extension_unsupported());
         }
         if self.receipt_namespace == Some(crate::hold_copies::hold_copy_namespace()) {
-            return super::decide::hold_copies::validate_admission(self);
+            return Err(rtdb_format::log_record::extension_unsupported());
         }
         if let Some(request) = &self.request {
             // The request's key alone: `RequestKey` names `GuardedWrite.key`'s field and skips every other.
@@ -512,72 +509,9 @@ fn kept_event_of(
     Ok(decoded)
 }
 
-/// A place as an anchor change carries it (SHARD-v2 §5.1): no bytes for `Home`, its 4-byte iid prefix otherwise.
-fn place_bytes(place: rtdb_value::id::Place) -> Vec<u8> {
-    match place {
-        rtdb_value::id::Place::Home => Vec::new(),
-        rtdb_value::id::Place::At(prefix) => prefix.to_vec(),
-    }
-}
 
-fn place_of(bytes: Vec<u8>) -> Result<rtdb_value::id::Place> {
-    match bytes.len() {
-        0 => Ok(rtdb_value::id::Place::Home),
-        _ => Ok(rtdb_value::id::Place::At(crate::family::array(bytes, "registered place")?)),
-    }
-}
 
-fn anchor_message(unit: &UnitAnchorKey, change: &rtdb_fold_persisted::history::AnchorChange) -> proto::effect::Anchor {
-    use proto::effect::anchor::{self as message, Change};
-    use rtdb_fold_persisted::history::AnchorChange;
-    let change = match change {
-        AnchorChange::Register { place } => Change::Register(place_bytes(*place)),
-        AnchorChange::Erasing { plan, since_micros, .. } => Change::Erasing(message::Erasing { plan: Some(plan.to_vec()), since: Some(*since_micros) }),
-        AnchorChange::Clear { plan, .. } => Change::Clear(plan.to_vec()),
-        AnchorChange::Close { plan, at, .. } => Change::Close(message::Close { plan: Some(plan.to_vec()), at: Some(*at) }),
-        AnchorChange::Compact => Change::Compact(proto::Empty {}),
-        AnchorChange::Parent { parent } => Change::Parent(message::Parent { parent: parent.map(|parent| parent.digest().0.to_vec()), cell: parent.map(UnitAnchorKey::cell_number) }),
-        AnchorChange::Child { child, present } => Change::Child(message::Child { child: Some(child.digest().0.to_vec()), present: Some(*present), cell: Some(child.cell_number()) }),
-    };
-    proto::effect::Anchor { unit: Some(unit.digest().0.to_vec()), cell: Some(unit.cell_number()), change: Some(change) }
-}
 
-fn anchor_of(anchor: proto::effect::Anchor) -> Result<Effect> {
-    use proto::effect::anchor::Change;
-    use rtdb_fold_persisted::history::AnchorChange;
-    let digest = |bytes: Vec<u8>, name: &str| crate::family::array::<32>(bytes, name);
-    let key = |unit: Vec<u8>, cell: Option<u64>| -> Result<UnitAnchorKey> {
-        Ok(UnitAnchorKey::from_parts(required(cell, "an anchor's R97 cell")?, UnitDigest(digest(unit, "anchor unit")?)))
-    };
-    let unit = key(required(anchor.unit, "an anchor's unit")?, anchor.cell)?;
-    let change = match required(anchor.change, "an anchor's change")? {
-        Change::Register(place) => AnchorChange::Register { place: place_of(place)? },
-        Change::Erasing(erasing) => AnchorChange::Erasing {
-            attempt: rtdb_fold_persisted::history::AnchorAttempt::Unqualified,
-            plan: digest(required(erasing.plan, "a freeze's plan")?, "freeze plan")?,
-            since_micros: required(erasing.since, "a freeze's time")?,
-        },
-        Change::Clear(plan) => AnchorChange::Clear { plan: digest(plan, "cleared plan")?, attempt: rtdb_fold_persisted::history::AnchorAttempt::Unqualified },
-        Change::Close(close) => AnchorChange::Close {
-            attempt: rtdb_fold_persisted::history::AnchorAttempt::Unqualified,
-            plan: digest(required(close.plan, "a closure's plan")?, "closure plan")?,
-            at: required(close.at, "a closure's version")?,
-        },
-        Change::Compact(_) => AnchorChange::Compact,
-        Change::Parent(parent) => AnchorChange::Parent {
-            parent: match (parent.parent, parent.cell) {
-                (None, None) => None,
-                (Some(unit), cell) => Some(key(unit, cell)?),
-                (None, Some(_)) => return Err(invalid_record()),
-            },
-        },
-        Change::Child(child) => AnchorChange::Child {
-            child: key(required(child.child, "a child's unit")?, child.cell)?,
-            present: required(child.present, "whether a child is present")?,
-        },
-    };
-    Ok(Effect::Anchor { unit, change })
-}
 
 /// `effect` as the family carries it.
 pub(super) fn effect(effect: &Effect) -> proto::Effect {
@@ -617,11 +551,6 @@ pub(super) fn effect(effect: &Effect) -> proto::Effect {
         Effect::FamilyErase { issuer, position, units } => Kind::FamilyErase(message::FamilyErase {
             issuer: Some(issuer.to_vec()), position: Some(*position), units: units.iter().map(|unit| unit.to_vec()).collect(),
         }),
-        Effect::Anchor { unit, change } => Kind::Anchor(anchor_message(unit, change)),
-        Effect::Marker { unit, cell } => Kind::Marker(message::Marker {
-            unit: Some(unit.to_vec()),
-            cell: match cell { rtdb_value::cell::Cell::Home => None, rtdb_value::cell::Cell::At(cell) => Some(*cell) },
-        }),
         Effect::BindingPremise { carrier, point, decision, adopted_from } => Kind::BindingPremise(message::BindingPremise {
             binding_cell: Some(point.cell),
             subject: Some(point.subject.to_vec()),
@@ -649,7 +578,6 @@ pub(super) fn effect(effect: &Effect) -> proto::Effect {
                 }).collect(),
             })
         }
-        Effect::Closure { units } => Kind::Closure(message::Closure { units: units.iter().map(|unit| unit.to_vec()).collect() }),
         Effect::FoldExpired { table, place, projection, events } =>
             Kind::FoldedExpiry(family::typed::folded_expiry(table, place, projection, events)),
         Effect::CensusIndex { table, rows } => Kind::CensusIndex(message::CensusIndex {
@@ -712,11 +640,7 @@ pub(super) fn effect_of(effect: proto::Effect) -> Result<Effect> {
             position: required(family.position, "a family erase's position")?,
             units: family.units.into_iter().map(|unit| array(unit, "family erase unit")).collect::<Result<_>>()?,
         },
-        Kind::Anchor(anchor) => anchor_of(anchor)?,
-        Kind::Marker(marker) => Effect::Marker {
-            unit: array(required(marker.unit, "a marker's unit")?, "marker unit")?,
-            cell: marker.cell.map_or(rtdb_value::cell::Cell::Home, rtdb_value::cell::Cell::At),
-        },
+        Kind::Anchor(_) | Kind::Marker(_) | Kind::Closure(_) => return Err(rtdb_format::log_record::extension_unsupported()),
         Kind::BindingPremise(premise) => {
             use rtdb_typed::erase::binding::{BindingDecision, BindingPoint, BoundUnit};
             use rtdb_value::cell::Cell;
@@ -758,9 +682,6 @@ pub(super) fn effect_of(effect: proto::Effect) -> Result<Effect> {
             };
             Effect::LineageAttach(LineageAttach { unit, descendant, witness })
         }
-        Kind::Closure(closure) => Effect::Closure {
-            units: closure.units.into_iter().map(|unit| array(unit, "closed unit")).collect::<Result<_>>()?,
-        },
         Kind::FoldedExpiry(fold) => {
             let (table, place, projection, events) = family::typed::folded_expiry_of(fold)?;
             Effect::FoldExpired { table, place, projection, events }
@@ -807,7 +728,6 @@ mod tests {
     }
 
     fn every_effect() -> Vec<Effect> {
-        use rtdb_fold_persisted::history::AnchorChange;
         let table = TableRef::new("public", "docs");
         let valid = Interval::new(Timestamp(1), Timestamp(9)).unwrap();
         vec![
@@ -829,19 +749,6 @@ mod tests {
             Effect::DeletePlaced { table: table.clone(), id: EntityId::Binary(vec![1]), iid: Iid([8; 16]), valid: Interval::ALL },
             Effect::CensusIndex { table, rows: vec![(Iid([9; 16]), vec![(valid, 24)])] },
             Effect::FamilyErase { issuer: [3; 16], position: 11, units: vec![[0xaa; 32], [0xbb; 32]] },
-            // SHARD-v2 §5.1 (R56): every anchor change and a marker at a placed and at home's cell.
-            Effect::Anchor { unit: UnitAnchorKey::from_parts(0x11, UnitDigest([0x11; 32])), change: AnchorChange::Register { place: rtdb_value::id::Place::At([1, 2, 3, 4]) } },
-            Effect::Anchor { unit: UnitAnchorKey::from_parts(0x11, UnitDigest([0x11; 32])), change: AnchorChange::Register { place: rtdb_value::id::Place::Home } },
-            Effect::Anchor { unit: UnitAnchorKey::from_parts(0x11, UnitDigest([0x11; 32])), change: AnchorChange::Erasing { plan: [0x22; 32], since_micros: -5, attempt: rtdb_fold_persisted::history::AnchorAttempt::Unqualified } },
-            Effect::Anchor { unit: UnitAnchorKey::from_parts(0x11, UnitDigest([0x11; 32])), change: AnchorChange::Clear { plan: [0x22; 32], attempt: rtdb_fold_persisted::history::AnchorAttempt::Unqualified } },
-            Effect::Anchor { unit: UnitAnchorKey::from_parts(0x11, UnitDigest([0x11; 32])), change: AnchorChange::Close { plan: [0x22; 32], at: 40, attempt: rtdb_fold_persisted::history::AnchorAttempt::Unqualified } },
-            Effect::Anchor { unit: UnitAnchorKey::from_parts(0x11, UnitDigest([0x11; 32])), change: AnchorChange::Compact },
-            Effect::Anchor { unit: UnitAnchorKey::from_parts(0x11, UnitDigest([0x11; 32])), change: AnchorChange::Parent { parent: Some(UnitAnchorKey::from_parts(0x33, UnitDigest([0x33; 32]))) } },
-            Effect::Anchor { unit: UnitAnchorKey::from_parts(0x11, UnitDigest([0x11; 32])), change: AnchorChange::Parent { parent: None } },
-            Effect::Anchor { unit: UnitAnchorKey::from_parts(0x11, UnitDigest([0x11; 32])), change: AnchorChange::Child { child: UnitAnchorKey::from_parts(0x44, UnitDigest([0x44; 32])), present: false } },
-            Effect::Marker { unit: [0x11; 32], cell: rtdb_value::cell::Cell::At(0x0102_0304_0000_0009) },
-            Effect::Marker { unit: [0x11; 32], cell: rtdb_value::cell::Cell::Home },
-            Effect::Closure { units: vec![[0x11; 32], [0x12; 32]] },
         ]
     }
 
@@ -944,7 +851,7 @@ mod tests {
     }
 
     #[test]
-    fn a_record_round_trips_every_effect_its_receipt_and_its_admission() {
+    fn an_aligned_record_round_trips_its_effects_receipt_and_admission() {
         let tx = record(every_effect(), Metadata::default());
         let TransactionRecord::Tx(decoded) = TransactionRecord::decode(&TransactionRecord::Tx(tx.clone()).encode().unwrap(), &rtdb_format::log_record::AlignedRecordFacts).unwrap();
         assert_eq!(decoded.effects(), tx.effects());
@@ -1154,5 +1061,19 @@ mod retired_wire {
             &wire.encode_to_vec(), &rtdb_format::log_record::AlignedRecordFacts,
         ).err().unwrap();
         assert_eq!(refused.code, rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED);
+    }
+
+    #[test]
+    fn retired_anchor_and_hold_receipt_namespaces_are_refused_without_placed_effects() {
+        for namespace in [crate::anchors::anchor_namespace(), crate::hold_copies::hold_copy_namespace()] {
+            let wire = proto::TransactionRecord {
+                receipt_namespace: Some(namespace.to_vec()),
+                ..Default::default()
+            };
+            let refusal = TransactionRecord::decode(
+                &wire.encode_to_vec(), &rtdb_format::log_record::AlignedRecordFacts,
+            ).err().unwrap();
+            assert_eq!(refusal.code, rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED);
+        }
     }
 }

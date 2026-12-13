@@ -5,7 +5,7 @@
         "rust/crates/conformance/src/adapter.rs"
       ],
       "require": {
-        "conformance checks the neutral owner of the verified opening": "let opening = exact_applied_frame\\(&applied, self\\.target\\.id, self\\.verifier\\)\\?;\\s+let settled = opening\\.version;\\s+if opening\\.owner != address\\.owner"
+        "conformance checks the neutral owner of the verified opening": "let opening = exact_applied_frame\\(&applied, self\\.target\\.id\\)\\?;\\s+let settled = opening\\.version;\\s+if opening\\.owner != address\\.owner"
       }
     },
     {
@@ -13,7 +13,7 @@
         "rust/crates/adapter-server/src/protocol/verbs/data.rs"
       ],
       "require": {
-        "the server requires its Exact Applied frame to open through its verifier": "exact_applied_frame\\(applied, database, verifier\\)\\s+\\.map\\(\\|_\\| \\(\\)\\)\\.map_err"
+        "the server requires its Exact Applied frame to open through its verifier": "exact_applied_frame\\(applied, database\\)\\s+\\.map\\(\\|_\\| \\(\\)\\)\\.map_err"
       }
     }
   ]

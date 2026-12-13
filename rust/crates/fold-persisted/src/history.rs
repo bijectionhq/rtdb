@@ -5,6 +5,7 @@
 
 mod address_history;
 mod clearance;
+use rtdb_value::coord::HOME_OWNER;
 use clearance::TotalClearance;
 mod addresses;
 mod definitions;
@@ -26,8 +27,6 @@ mod missing_key;
 mod pins;
 mod principal_revocations;
 pub use principal_revocations::{PrincipalRevocationCheckpoint, TrustRevocations};
-mod placed_decide;
-pub use placed_decide::HeadDecisions;
 mod reservation;
 mod restore;
 mod retention;
@@ -35,11 +34,9 @@ mod schema;
 mod scoped_hold;
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
-pub mod test_head;
+pub mod test_admission;
 mod placement_values;
 pub use placement_values::{OwnerDatabases, PlaceOwner, PlacedRange};
-mod head_arm;
-pub use head_arm::{HeadArm, PlacedArm};
 mod snapshots;
 mod staging;
 mod text_epochs;
@@ -789,11 +786,11 @@ fn require_admitted_family<T: Schema>(admitted: &AdmittedSchemas) -> Result<()> 
 
 /// The host-root tuple of control registers folded outside [`IndexHead`] (Pass B §3.4, TB-30): the census (pass D), the SHARD-v1 placement map and the base reservation journal.
 #[derive(Clone, Debug, Default)]
-pub struct HostRegisters(CensusHostRegister, PlacedArm, ReservationRegister);
+pub struct HostRegisters(CensusHostRegister, ReservationRegister);
 
 impl PartialEq for HostRegisters {
     fn eq(&self, other: &Self) -> bool {
-        self.0 == other.0 && self.2 == other.2 && self.1 == other.1
+        self.0 == other.0 && self.1 == other.1
     }
 }
 
@@ -812,37 +809,34 @@ impl RegisterSet<IndexHead> for HostRegisters {
 
     fn fold(&self, section: &Section, index: &IndexHead) -> Result<Option<Self>> {
         if CensusHostRegister::FAMILIES.contains(&section.family()) {
-            Ok(Some(Self(self.0.fold(section, index)?, self.1.clone(), self.2.clone())))
+            Ok(Some(Self(self.0.fold(section, index)?, self.1.clone())))
         } else {
             Ok(None)
         }
     }
 
     fn snapshots(&self, index: &IndexHead) -> Result<Vec<Section>> {
-        let mut sections = self.base_snapshots(index)?;
-        sections.extend(self.1.checkpoint_sections(index.retention.raised.map_or(0, |raised| raised.position))?);
-        Ok(sections)
+        self.base_snapshots(index)
     }
 
     fn restore(snapshots: &Entry, index: &IndexHead) -> Result<Self> {
-        Self::open(snapshots, index, |_, _| Ok(Default::default()))
+        Self::open(snapshots, index)
     }
 }
 
 impl HostRegisters {
     fn base_snapshots(&self, index: &IndexHead) -> Result<Vec<Section>> {
         let mut sections = vec![self.0.snapshot(index)?];
-        sections.extend(self.2.snapshot()?);
+        sections.extend(self.1.snapshot()?);
         Ok(sections)
     }
 
     fn open(
-        snapshots: &Entry, index: &IndexHead, placement: impl FnOnce(&Entry, u64) -> Result<PlacedArm>,
+        snapshots: &Entry, index: &IndexHead,
     ) -> Result<Self> {
         let (census,) = <(CensusHostRegister,) as RegisterSet<IndexHead>>::restore(snapshots, index)?;
         let reservations = ReservationRegister::restore(snapshots)?;
-        let placement = placement(snapshots, index.retention.raised.map_or(0, |raised| raised.position))?;
-        Ok(Self(census, placement, reservations))
+        Ok(Self(census, reservations))
     }
 }
 
@@ -877,15 +871,9 @@ impl Head<HostRegisters> {
         Ok(sections)
     }
 
-    /// Opens the common registers and lets the head codec restore its placement state.
-    pub fn open_checkpoint_with(
-        snapshots: &Entry, inventory: &SchemaInventory, frontier: Version,
-        claims_extension: impl Fn(&str) -> bool, placement: impl FnOnce(&Entry, u64) -> Result<PlacedArm>,
-    ) -> Result<Self> {
-        Self::restore_with(snapshots, inventory, frontier, claims_extension, |snapshots, index| {
-            let rest = HostRegisters::open(snapshots, index, placement)?;
-            let epoch = rest.1.codec().routing_generation(&rest.1);
-            Ok((rest, epoch))
+    pub(crate) fn open_checkpoint(snapshots: &Entry, inventory: &SchemaInventory, frontier: Version) -> Result<Self> {
+        Self::restore_with(snapshots, inventory, frontier, |_| false, |snapshots, index| {
+            Ok((HostRegisters::open(snapshots, index)?, None))
         })
     }
 
@@ -898,8 +886,6 @@ impl Head<HostRegisters> {
         crate::HeadExtension::open(&crate::BaseHead, snapshots, inventory, frontier)
     }
 
-    /// The epoch at which an owner-dependent register was folded.
-    pub fn routing_generation(&self) -> Option<u64> { self.head_codec().routing_generation(self.placed_arm()) }
 
     /// Repeats the lazy families the birth root carries in the new log's genesis.
     pub fn inherited_birth_admission(&self, extension: &dyn crate::HeadExtension) -> Result<Option<SchemaAdmitted>> {
@@ -931,56 +917,19 @@ impl Head<HostRegisters> {
     pub fn staging_root(&self) -> &StagingRoot { &self.index.staging }
 
 
-    /// This head with no open publication and no retained abandonment: what a shard split off a giver starts from, whose
-    /// staged parts reach it only by the range-filtered handoff of the `Place` that gave it its cells (SHARD-v2 R37, R57 §7).
-    pub fn without_staging(&self) -> Self {
-        if self.index.staging == StagingRoot::EMPTY {
-            return self.clone();
-        }
-        let mut next = self.clone();
-        Arc::make_mut(&mut next.index).staging = StagingRoot::EMPTY;
-        next
-    }
 
-    /// This head holding `next` as its staging root, once a range-filtered handoff built it over exactly `predecessor`
-    /// (SHARD-v2 R37, R57 §7 step 3). Not a control record: the root reaches the receiver's own checkpoint with the flush that
-    /// precedes its `Adopted`, as its other carries do. A root that is no longer `predecessor` is refused, so a repeated
-    /// handoff recomputes its edit from the root it finds.
-    pub fn with_handed_staging(&self, predecessor: &StagingRoot, next: StagingRoot) -> Result<Self> {
-        if &self.index.staging != predecessor {
-            return Err(invalid("The staging root moved under the handoff that edits it"));
-        }
-        let mut head = self.clone();
-        Arc::make_mut(&mut head.index).staging = next;
-        Ok(head)
-    }
 
     pub fn census(&self) -> &CensusHostRegister { &self.rest.0 }
 
     pub(crate) fn census_mut(&mut self) -> &mut CensusHostRegister { &mut self.rest.0 }
 
     /// The durable journal of reservation turns, redemptions and restore fences.
-    pub fn reservation_register(&self) -> &ReservationRegister { &self.rest.2 }
+    pub fn reservation_register(&self) -> &ReservationRegister { &self.rest.1 }
 
-    /// The decisions shared by the aligned and placed transaction folds.
-    pub fn placed_decide(&self) -> &dyn HeadDecisions { self.head_codec().decisions(self.placed_arm()) }
 
-    pub fn head_codec(&self) -> &'static dyn crate::HeadExtension { self.placed_arm().codec() }
 
-    pub fn placed_arm(&self) -> &PlacedArm { &self.rest.1 }
 
-    pub fn with_placed_arm(&self, arm: PlacedArm) -> Self {
-        let mut next = self.clone();
-        next.rest.1 = arm;
-        next
-    }
 
-    /// Installs the checkpoint's Home registers together for a survivor replay (SHARD-v2 R60 §2 H2).
-    pub fn with_shard_checkpoint(&self, home: &Self) -> Self {
-        let mut next = self.with_placed_arm(home.rest.1.clone());
-        next.rest.2 = home.reservation_register().clone();
-        next
-    }
 
     /// The census recount hook: this head counting `census`, the live rows its fold driver recounted from the
     /// persisted census pages an entry names (a declaration edit, a lineage mask, a restore) or carried through a
@@ -1008,44 +957,20 @@ impl Head<HostRegisters> {
     /// Folds the durable reservation event without changing the cut or placement.
     pub fn fold_reservation(&self, record: &ReservationRecord) -> Result<Self> {
         let mut next = self.clone();
-        next.rest.2.fold(record)?;
+        next.rest.1.fold(record)?;
         Ok(next)
     }
 
     /// Fences the base reservation journal through the runtime's durable issuance bound (SHARD-v2 R60 §3).
     pub fn fence_reservations(mut self, restore: crate::HeadRestore, issued_floor: u64) -> Self {
-        self.rest.2.fence(restore.marker.0, restore.cap.0, Some(restore.cap_time.0), issued_floor);
+        self.rest.1.fence(restore.marker.0, restore.cap.0, Some(restore.cap_time.0), issued_floor);
         self
     }
 
-    /// Removes contributions of closed units from the base clearance register.
-    pub fn close_units_base(&self, digests: &[[u8; 32]]) -> Self {
-        let mut next = self.clone();
-        for unit in digests {
-            next.total_clearance_mut().close_unit(unit).expect("a closure removes an existing clearance contribution");
-        }
-        next
-    }
 
-    /// A legacy global or a family resolution invalidates local positive premises.
-    pub fn discard_binding_premises(&mut self, digests: impl IntoIterator<Item = [u8; 32]>) {
-        self.rest.1.discard_binding_premises(&mut digests.into_iter());
-    }
 
-    pub fn fold_anchor(&self, unit: &rtdb_value::unit_digest::UnitAnchorKey, change: &AnchorChange) -> Result<Self> {
-        Ok(self.with_placed_arm(self.rest.1.fold_anchor(unit, change)?))
-    }
 
-    pub fn fold_binding_premise(
-        &self, point: rtdb_typed::erase::binding::BindingPoint, unit: rtdb_typed::erase::binding::BoundUnit,
-        carrier: rtdb_value::id::Place,
-    ) -> Result<Self> {
-        Ok(self.with_placed_arm(self.rest.1.fold_binding_premise(point, unit, carrier)?))
-    }
 
-    pub fn fold_marker(&self, unit: &[u8; 32], place: rtdb_value::id::Place) -> Result<Self> {
-        Ok(self.with_placed_arm(self.rest.1.fold_marker(unit, place)?))
-    }
 
     /// Folds a keeper witness whose lower bound on now is `lo`, carried by a frame the head folds at its cut: the bound
     /// never falls, and the pins it passes expire.
@@ -1433,7 +1358,7 @@ mod tests {
             declaration: rtdb_format::census::CensusRegister::with_counters(2, Vec::new(), Vec::new()).unwrap(),
         };
         let census = crate::sections::CensusSnapshot {
-            entries: vec![crate::sections::PersistedCensus { shard: rtdb_format::log_record::shard::ShardId::HOME, digest: [7; 32] }],
+            entries: vec![crate::sections::PersistedCensus { shard: HOME_OWNER, digest: [7; 32] }],
         };
         let entry = Entry::new(vec![
             Framed::encode(&admission).unwrap().into_untyped(),
@@ -1576,8 +1501,6 @@ mod tests {
         let inventory = crate::catalog::roots::base_inventory();
         let head = DbHead::new(TimedCut { basis: Cut::new([1; 16], 0), system_time: Timestamp(10) }, HostRegisters::default()).unwrap();
         let snapshots = head.snapshots().unwrap();
-        assert!(head.placed_arm().is_empty(), "an empty ordering register records no placement snapshot");
-        assert!(DbHead::restore(&snapshots, &inventory).unwrap().placed_arm().is_empty());
     }
 
     #[test]
@@ -1603,7 +1526,6 @@ mod tests {
         let reopened = DbHead::restore(&held.snapshots().unwrap(), &inventory).unwrap();
         let reservations = reopened.reservation_register();
         assert!(!reopened.placed());
-        assert!(reopened.placed_arm().is_empty());
         let ticket = Ticket::new([1; 16], 12, Timestamp(90));
         assert_eq!(reservations.reopen_local_book(Timestamp(20), 0).unwrap().admit([1; 16], [1; 32], Some(&ticket), Timestamp(20)), Ok(Some(12)));
         let forged = Ticket::new([1; 16], 12, Timestamp(91));
@@ -1645,31 +1567,6 @@ mod tests {
         assert_eq!(restored.raised_floor(), head.raised_floor(), "a root image carries the raised floor");
     }
 
-    #[test]
-    fn a_checkpoint_keeps_routed_receipts_below_the_placements_epoch() {
-        use crate::sections::RowAddress;
-        use rtdb_format::log_record::shard::ShardId;
-        use rtdb_value::cell::Cell;
-
-        let mut head = DbHead::genesis([1; 16]);
-        use crate::history::test_head::TestRouting;
-        use rtdb_format::log_record::shard::PlaceRange;
-        let placement = TestRouting::default().transfer(
-            &[PlaceRange::Prefixes { start: 1u32.to_be_bytes(), end: Some(2u32.to_be_bytes()) }],
-            ShardId(2), 1, 5,
-        );
-        let address = RowAddress {
-            table: TableRef::new("public", "notes"), cell: Cell::At(9), owner: 2, governed: true,
-        };
-        let carried = RowAddresses::from_writer([1; 16], Version(3), vec![(address, [7; 32])]).unwrap();
-        head.index_mut().row_addresses.record(carried.clone());
-        let inventory = crate::catalog::roots::base_inventory();
-        assert!(DbHead::restore(&head.snapshots().unwrap(), &inventory).is_err());
-        let reopened = DbHead::open_checkpoint_with(&head.snapshots().unwrap(), &inventory, Version(0),
-            |_| false, |_, _| Ok(PlacedArm::new(placement))).unwrap();
-        assert_eq!(reopened.routing_generation(), Some(5));
-        assert_eq!(reopened.index().row_addresses(Version(3)..=Version(3)).next(), Some(&carried));
-    }
 
     #[test]
     fn signed_row_addresses_survive_checkpoint_without_the_entry_and_trim_below_the_floor() {

@@ -5,19 +5,10 @@
         "rust/crates/tx/src/typed/hold_places.rs"
       ],
       "require": {
-        "a hold is decided by the owner of its source row's cell at the grant (SHARD-v2 R33, R57 \u00a76)": "placement\\.owner_shard_at\\(places\\.cell\\(&table, &key\\), grant\\.0\\)",
         "the source row's key is the source place and the source id the copy already carries: no column is added": "rtdb_value::place::row_key\\(place, id\\)"
       },
       "forbid": {
         "no hold asks one owner of a whole place": "require_sole_owner_at|sole_owner_at"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact.rs"
-      ],
-      "require": {
-        "a held copy is kept where the shard owns the cell of its source row, not the place or its own key's cell (SHARD-v2 R33, R57 \u00a76)": "held\\.source\\(effect\\)\\s*&&\\s*owns\\.cell\\(locator\\.cell\\(&table, &key\\)\\)"
       }
     }
   ]

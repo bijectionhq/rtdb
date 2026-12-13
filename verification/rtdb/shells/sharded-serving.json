@@ -2,26 +2,10 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold-persisted/src/read/capture.rs"
-      ],
-      "require": {
-        "every part of a read across shards opens the tables its catalog holds through the read law at its own cut": "Self::Shards\\(shards\\)\\s*=>\\s*\\{\\s*let\\s+mut\\s+reads\\s*=\\s*Vec::with_capacity\\(shards\\.parts\\.len\\(\\)\\);\\s*for\\s+\\(shard,\\s*part\\)\\s+in\\s+shards\\.parts\\.iter\\(\\)\\s*\\{\\s*let\\s+held:\\s*Vec<TableRef>\\s*=\\s*tables\\.iter\\(\\)\\.filter\\(\\|table\\|\\s*part\\.contains_table\\(table\\)\\)\\.cloned\\(\\)\\.collect\\(\\);\\s*reads\\.push\\(\\(\\*shard,\\s*statement_cap\\(super::open\\(part\\.head\\(\\),\\s*part\\.cut\\(\\),\\s*&held\\)\\.await\\?,\\s*part\\)\\?\\)\\);\\s*\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/fold-persisted/src/read.rs"
       ],
       "require": {
         "the read law checks pending erasures before it opens a table": "pub\\s+async\\s+fn\\s+open\\(head:\\s*&HeadState,\\s*cut:\\s*Cut,\\s*tables:\\s*&\\[TableRef\\]\\)\\s*->\\s*Result<Read>\\s*\\{\\s*check_erasure_pending\\(head,\\s*cut,\\s*tables\\)\\.await\\?;\\s*read\\(&head\\.make_resident\\(tables\\)\\.await\\?,\\s*None,\\s*cut\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/fold-persisted/src/history/placed_decide.rs"
-      ],
-      "require": {
-        "an unbounded read touches home and every shard holding a range, a bounded read every owner of each place": "fn\\s+read_shards\\(&self,\\s*places:\\s*Option<&BTreeSet<Place>>\\)\\s*->\\s*BTreeSet<ShardId>\\s*\\{\\s*match\\s+places\\s*\\{\\s*None\\s*=>\\s*self\\.range_holders\\(\\),\\s*Some\\(places\\)\\s*if\\s+places\\.is_empty\\(\\)\\s*=>\\s*BTreeSet::from\\(\\[ShardId::HOME\\]\\),\\s*(?://[^\\n]*\\n\\s*)?Some\\(places\\)\\s*=>\\s*places\\.iter\\(\\)\\.flat_map\\(\\|&place\\|\\s*self\\.owner_shards\\(place\\)\\)\\.collect\\(\\),\\s*\\}"
       }
     },
     {

@@ -15,14 +15,6 @@
       "require": {
         "R123 a framed cover must match the admitted request after owner shaping": "if\\s*self\\.custody_edep\\(\\)\\s*!=\\s*expected\\s*\\{"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact.rs"
-      ],
-      "require": {
-        "R123 a holder that closes the unit takes the admitted cover even when its row effects are empty": "(?s)self\\.effects\\.push\\(Effect::Closure\\s+\\{\\s+units:\\s+units\\.to_vec\\(\\)\\s+\\}\\);.*?let\\s+cover\\s+=\\s+self\\.request\\.as_ref\\(\\)\\.map\\(CanonicalRequest::custody_edep\\)\\.transpose\\(\\)\\?\\.flatten\\(\\);.*?self\\.metadata\\.set_custody_edep\\(cover,\\s+\\&self\\.effects\\);"
-      }
     }
   ]
 }

@@ -35,7 +35,7 @@ where
     F: Future<Output = Outcome<SubmitResult>> + Send + 'static,
 {
     let requests = requests.into_iter().collect::<Vec<_>>();
-    let mut session = verbs::SubmitSession::new(writer, None);
+    let mut session = verbs::SubmitSession::new(writer);
     try_stream! {
         for request in requests {
             let wire_bytes = request.encoded_len();
@@ -1096,7 +1096,7 @@ async fn adapter_submit_reply_carries_the_refusal_site_with_its_original_reason(
     let writer = WriterBinding {
         database: BOUND, db_log: LogId::of(BOUND), epoch: WriterEpoch(1),
     };
-    let mut session = SubmitSession::new(Ok(writer), None);
+    let mut session = SubmitSession::new(Ok(writer));
     for (site, wire) in [
         (SubmitSite::Condition, proto::SubmitSite::Condition),
         (SubmitSite::Primary, proto::SubmitSite::Primary),
@@ -1215,9 +1215,6 @@ impl verbs::ChangeFeedPort for FeedBackend {
 
     fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { Arc::new(rtdb_effects::system::SystemEffects::new()) }
 
-    fn cut_verifier(&self) -> Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier> {
-        None
-    }
 
     async fn update_cursor_pin(
         &self, id: u64, command: rtdb_history::history_pin::CursorPinCommand,

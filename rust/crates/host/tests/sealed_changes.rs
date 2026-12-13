@@ -6,6 +6,7 @@ mod fixtures;
 #[path = "flight_support/multi.rs"]
 mod serving_fixture;
 
+use rtdb_value::coord::HOME_OWNER;
 use rtdb_trust::rights::{Right, RightSet};
 use rtdb_value::labels::DecisionVisibility;
 use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
@@ -384,7 +385,7 @@ async fn never_placed_sealed_changes_certifies_home_from_the_retained_single_log
     let logs = Arc::new(CellLogs(cell.logs().clone()));
     cell.logs().set_time(125);
     seal_with_hold(&logs, &registers, "orders", db, Db(Uuid::from_u128(0x4e32)), None, Some(Timestamp(1_000))).await;
-    let route = NodeHeads::new(HeadAccess::new(registers, logs, None, Cell::new("cell")), rtdb_host::database_runtime::install().cut_verifier(), rtdb_host::database_runtime::install().frame_facts());
+    let route = NodeHeads::new(HeadAccess::new(registers, logs, None, Cell::new("cell")), rtdb_host::database_runtime::install().frame_facts());
     route.attach_sealed_changes_reader(SealedChangesReader::new(Pool::new("pool"), cell.storage().clone()));
     let authorized = route.bind(reader(&["orders"]).await, None);
     let mut request = sealed_request(db, after, Some(through), 10);
@@ -424,7 +425,7 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
         Arc::clone(&logs) as Arc<dyn PoolLogs>,
         None,
         Cell::new("cell"),
-    ), rtdb_host::database_runtime::install().cut_verifier(), rtdb_host::database_runtime::install().frame_facts());
+    ), rtdb_host::database_runtime::install().frame_facts());
     heads.attach_sealed_changes_reader(SealedChangesReader::new(Pool::new("pool"), cell.storage().clone()));
     let route = heads;
 
@@ -653,7 +654,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
         Arc::clone(&logs) as Arc<dyn PoolLogs>,
         None,
         Cell::new("cell"),
-    ), rtdb_host::database_runtime::install().cut_verifier(), rtdb_host::database_runtime::install().frame_facts());
+    ), rtdb_host::database_runtime::install().frame_facts());
     heads.attach_sealed_changes_reader(SealedChangesReader::new(Pool::new("pool"), cell.storage().clone()));
     let route = heads;
 
@@ -909,7 +910,7 @@ async fn configured_read_cannot_open_governed_census_or_footprint_evidence() {
     let logs = Arc::new(CellLogs(cell.logs().clone()));
     let current = logs.of(&pool).await.unwrap().database(db.0).head().await.unwrap().version.0;
     let runtime = rtdb_host::database_runtime::install();
-    let heads = NodeHeads::new(HeadAccess::new(registers, logs, None, Cell::new("cell")), runtime.cut_verifier(), runtime.frame_facts());
+    let heads = NodeHeads::new(HeadAccess::new(registers, logs, None, Cell::new("cell")), runtime.frame_facts());
     let grant = rtdb_auth::PolicyGrant::scoped(RightSet::only(Right::Read), LabelScope::default());
     let (running, mut client) = serve_directory(heads, &[("reader", grant)]).await;
     let id = Bytes::copy_from_slice(db.0.as_bytes());
@@ -993,7 +994,7 @@ async fn reaction_debt_observes_the_armed_successor_at_the_conversion_root() {
     let observed = log.compare_row_deadline_roots(log.head().await.unwrap(), roots).await.unwrap();
 
     let runtime = rtdb_host::database_runtime::install();
-    let heads = NodeHeads::new(HeadAccess::new(registers.clone(), logs, None, Cell::new("cell")), runtime.cut_verifier(), runtime.frame_facts());
+    let heads = NodeHeads::new(HeadAccess::new(registers.clone(), logs, None, Cell::new("cell")), runtime.frame_facts());
     heads.attach_sealed_changes_reader(SealedChangesReader::new(pool.clone(), cell.storage().clone()));
     let read = RightSet::only(Right::Read);
     let (running, mut client) = serve_directory(heads, &[
@@ -1072,7 +1073,7 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
         Arc::clone(&logs) as Arc<dyn PoolLogs>,
         None,
         Cell::new("cell"),
-    ), rtdb_host::database_runtime::install().cut_verifier(), rtdb_host::database_runtime::install().frame_facts());
+    ), rtdb_host::database_runtime::install().frame_facts());
     heads.attach_sealed_changes_reader(SealedChangesReader::new(Pool::new("pool"), cell.storage().clone()));
     let route = heads;
 
@@ -1235,7 +1236,7 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
     });
     let registers = Registers::in_memory();
     let logs = Arc::new(CellLogs(cell.logs().clone()));
-    let route = NodeHeads::new(HeadAccess::new(registers.clone(), logs.clone(), None, Cell::new("cell")), rtdb_host::database_runtime::install().cut_verifier(), rtdb_host::database_runtime::install().frame_facts());
+    let route = NodeHeads::new(HeadAccess::new(registers.clone(), logs.clone(), None, Cell::new("cell")), rtdb_host::database_runtime::install().frame_facts());
     route.attach_sealed_changes_reader(SealedChangesReader::new(Pool::new("pool"), cell.storage().clone()));
     let db = Db(Uuid::from_u128(61));
     let successor = Db(Uuid::from_u128(62));
@@ -1343,17 +1344,10 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
 
 #[tokio::test]
 async fn family_subject_scan_finds_a_parked_child_binding_for_root_erasure() {
-    erase_descendant_bindings_by_name(false).await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-
-async fn erase_descendant_bindings_by_name(placed: bool) {
     use rtdb_cell::pool_reads::{FamilyMember, FamilyRoster, PoolReads, PoolReadsParts};
-    use rtdb_database::{DatabaseHandle, serving::{FamilyPointGrant, FamilySubjectGrant, MemberRead, MemberSubjectWork, HostedDatabase}};
-    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+    use rtdb_database::{DatabaseHandle, serving::{FamilySubjectGrant, MemberRead, MemberSubjectWork, HostedDatabase}};
     use rtdb_typed::{
-        erase::binding::{self, BindingIntent, BindingRef, BoundUnit, DescendantBindingProbe, SubjectHit},
+        erase::binding::{self, BindingIntent, BindingRef, BoundUnit, SubjectHit},
         filter::{Predicate, ValidSelect},
     };
     use rtdb_value::{cell::Cell as RowCell, coord::{DatabaseId, LogId}, labels::{ProtectedRowUnreadable, ReaderScope, Visibility}};
@@ -1366,18 +1360,6 @@ async fn erase_descendant_bindings_by_name(placed: bool) {
         fn reader_scope(&self) -> ReaderScope { self.0.clone() }
         fn mark_principal(&self) -> Option<[u8; 32]> { Some([4; 32]) }
         async fn check(&self) -> Result<()> { Ok(()) }
-    }
-
-    struct ProbeGrant { denied: Option<usize> }
-
-    #[async_trait::async_trait]
-    impl FamilyPointGrant for ProbeGrant {
-        fn mark_principal(&self) -> [u8; 32] { [4; 32] }
-
-        async fn check_write(&self, ordinal: usize, _: &BindingRef) -> Result<()> {
-            if self.denied == Some(ordinal) { return Err(ProtectedRowUnreadable.into()); }
-            Ok(())
-        }
     }
 
     let clock = Arc::new(AtomicI64::new(100));
@@ -1417,9 +1399,6 @@ async fn erase_descendant_bindings_by_name(placed: bool) {
     let cell_number = binding_cell(&place, subject);
     let unit = BoundUnit::new_dated(cell_number, 0, [19; 10]).unwrap();
     let binding = BindingRef { place: place.clone(), subject, intent: BindingIntent::Propose(unit) };
-    let home_place = b"bindings\x00b0000000".to_vec();
-    let home_cell = binding_cell(&home_place, subject);
-    let home_unit = BoundUnit::new_dated(home_cell, 0, [20; 10]).unwrap();
     let adapter::Mutation::Put { table, mut row } = put(b"child-row", b"value", b"fixture") else { unreachable!() };
     row.units.clear();
     clock.store(105, Ordering::SeqCst);
@@ -1427,17 +1406,7 @@ async fn erase_descendant_bindings_by_name(placed: bool) {
         adapter::Mutation::PutBound { table, row, bindings: vec![binding] },
     ]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
     let member_database_id = DatabaseId::from(child_id);
-    let mut expected = vec![SubjectHit { member_database_id, unit, place: place.clone() }];
-    if placed {
-        let adapter::Mutation::Put { table, mut row } = put(b"home-row", b"value", b"fixture") else { unreachable!() };
-        row.units.clear();
-        let binding = BindingRef { place: home_place.clone(), subject, intent: BindingIntent::Propose(home_unit) };
-        clock.store(125, Ordering::SeqCst);
-        child.adapter_submit(child_epoch, [4; 32], batch(child_id, 2, vec![
-            adapter::Mutation::PutBound { table, row, bindings: vec![binding] },
-        ]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
-        expected.insert(0, SubjectHit { member_database_id, unit: home_unit, place: home_place });
-    }
+    let expected = vec![SubjectHit { member_database_id, unit, place: place.clone() }];
     let pool = Pool::new("pool");
     let logs = CellLogs(cell.logs().clone()).of(&pool).await.unwrap();
     let reads = PoolReads::new(PoolReadsParts {
@@ -1454,52 +1423,6 @@ async fn erase_descendant_bindings_by_name(placed: bool) {
     };
     let cancel = CancellationToken::new();
     let grant = Grant(ReaderScope::Unrestricted);
-    let placed_points = if placed {
-        let other_subject = [43; 32];
-        let other_cell = binding_cell(&place, other_subject);
-        let placement = child.confirmed_head().await.unwrap();
-        assert_eq!(RowCell::At(cell_number).place(), RowCell::At(other_cell).place());
-        assert_eq!(placement.meta.placed_decide().owner_shard(RowCell::At(other_cell)), ShardId::HOME);
-        let other_unit = BoundUnit::new_dated(other_cell, 0, [21; 10]).unwrap();
-        let carrier = BindingRef { place: place.clone(), subject: other_subject, intent: BindingIntent::Propose(other_unit) };
-        let adapter::Mutation::Put { table, mut row } = put(b"other-half", b"value", b"fixture") else { unreachable!() };
-        row.units.clear();
-        clock.store(126, Ordering::SeqCst);
-        child.adapter_submit(child_epoch, [4; 32], batch(child_id, 3, vec![
-            adapter::Mutation::PutBound { table, row, bindings: vec![carrier] },
-        ]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
-
-        let adopt = |subject, unit| BindingRef {
-            place: place.clone(), subject, intent: BindingIntent::Adopt { unit, descendant: DatabaseId::from(child_id) },
-        };
-        let absent_subject = [44; 32];
-        let points = [
-            adopt(subject, unit),
-            adopt(other_subject, other_unit),
-            adopt(absent_subject, BoundUnit::new_dated(binding_cell(&place, absent_subject), 0, [22; 10]).unwrap()),
-            adopt(subject, BoundUnit::new_dated(cell_number, 0, [23; 10]).unwrap()),
-        ];
-        let visibility = DecisionVisibility::unrestricted();
-        let (verdicts, _) = child_attachment.descendant_binding_probe(
-            MemberRead::Writer, &child_history, &ProbeGrant { denied: None }, &visibility, &points, &cancel,
-        ).await.unwrap();
-        assert!(matches!(verdicts.as_slice(), [
-            DescendantBindingProbe::Live { unit: upper, issued: a, basis: first },
-            DescendantBindingProbe::Live { unit: lower, issued: b, basis: second },
-            DescendantBindingProbe::NotLive,
-            DescendantBindingProbe::NotLive,
-        ] if *upper == unit && *lower == other_unit && a < b && first == second));
-
-        let denied = child_attachment.descendant_binding_probe(
-            MemberRead::Writer, &child_history, &ProbeGrant { denied: Some(0) }, &visibility, &points, &cancel,
-        ).await.err().expect("The non-Home owner's delegation must be admitted");
-        assert!(denied.is(&rtdb_value::error::Kind::Forbidden(
-            rtdb_value::error::ForbiddenKind::ProtectedRowUnreadable,
-        )));
-        Some((points, verdicts))
-    } else {
-        None
-    };
     let root_attachment = HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&parent))), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open);
     let (root_intake, _) = root_attachment.family_subject_page(MemberRead::Writer, &root_history, &grant, &routes,
         subject, MemberSubjectWork::Intake, 10, &cancel).await.unwrap();
@@ -1525,15 +1448,6 @@ async fn erase_descendant_bindings_by_name(placed: bool) {
         roster = FamilyRoster::decode(&roster.encode().unwrap(), family_root).unwrap();
     }
     assert_eq!(members.unwrap(), [family_root, child].into());
-    if let Some((points, hot_verdicts)) = placed_points {
-        let FamilyMember::Dormant(handle) = reads.family_member(child).await.unwrap() else { panic!("child must stay parked") };
-        let attachment = HostedDatabase::new(handle, Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open);
-        let (cold_verdicts, _) = attachment.descendant_binding_probe(
-            MemberRead::Dormant, &child_history, &ProbeGrant { denied: None }, &DecisionVisibility::unrestricted(),
-            &points, &cancel,
-        ).await.unwrap();
-        assert_eq!(cold_verdicts, hot_verdicts);
-    }
     let root_only = rtdb_trust::capability::Coverage::Database {
         id: DatabaseId::from(parent_id).0, birth_key: Vec::new(), labels: rtdb_trust::capability::LabelCoverage::All,
     };

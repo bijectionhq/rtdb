@@ -6,7 +6,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/binding.rs"
       ],
       "require": {
-        "UB5 the owner faults before applying a create with an occupied predecessor": "(?s)let rows = entity_rows\\(view, &def, key\\)\\?;.*?check_binding_copy_vacancy\\(&rows, time, \\|digest\\| placement.is_unit_erased\\(digest\\) \\|\\| family.closes\\(digest\\)\\)\\?;.*?if incumbent\\.is_some_and\\(\\|unit\\| !closes\\(&unit\\.anchor\\(\\)\\.digest\\(\\)\\.0\\)\\) \\{\\s*return Err\\(binding_copy_conflict\\(\\)\\);"
+        "Replay checks the local binding point for an unclosed incumbent": "let rows = entity_rows\\(view, &def, key\\)\\?;\\s*let family = view.head.snapshot\\(\\).lineage_erasures\\(\\);\\s*check_binding_copy_vacancy\\(&rows, time, \\|digest\\| family.closes\\(digest\\)\\)\\?;"
       }
     },
     {

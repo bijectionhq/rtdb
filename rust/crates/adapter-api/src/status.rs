@@ -5,7 +5,7 @@ use rtdb_value::error::{Anomaly, Kind};
 use tonic::{Code, Status};
 
 use crate::data::v1::{Empty, Refusal, RefusalEffect, refusal::{self, Reason}};
-use crate::evidence::{certificate::CutVerifier, retired_wire};
+use crate::evidence::retired_wire;
 
 pub fn invalid_request_status(message: impl Into<String>) -> Status {
     let refusal = Refusal::new(Reason::InvalidRequest(Empty {}), RefusalEffect::NotApplied);
@@ -13,12 +13,12 @@ pub fn invalid_request_status(message: impl Into<String>) -> Status {
 }
 
 /// Decodes and admits a status's refusal details before exposing them to a client.
-pub fn decode_refusal(status: &Status, verifier: Option<&'static dyn CutVerifier>) -> Result<Option<Refusal>, Status> {
+pub fn decode_refusal(status: &Status) -> Result<Option<Refusal>, Status> {
     if status.details().is_empty() {
         return Ok(None);
     }
     let refusal = retired_wire::decode_refusal(status.details())?;
-    refusal.admitted_edep(verifier).map_err(edep_refusal)?;
+    refusal.admitted_edep().map_err(edep_refusal)?;
     Ok((refusal.reason.is_some() && refusal.effect() != refusal::Effect::Unspecified).then_some(refusal))
 }
 

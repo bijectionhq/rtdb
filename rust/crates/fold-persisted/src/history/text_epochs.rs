@@ -1147,7 +1147,7 @@ mod tests {
 
     #[test]
     fn numeric_erase_replay_accepts_an_unplaced_aggregate_checkpoint() -> Result<()> {
-        use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+        use rtdb_format::log_record::shard::{PlaceRange};
         use rtdb_index::text::epochs::{SampleSubtraction, StatisticsAxis};
 
         let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
@@ -1172,11 +1172,6 @@ mod tests {
             })]),
         )]))?;
 
-        use crate::history::test_head::{admit_for_routing, transfer};
-        let placed = transfer(&admit_for_routing(&head)?, &[PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: None }],
-            ShardId(1), 1, erase.basis.position())?.advance(erase)?;
-        assert!(placed.with_text_erase_corrections(evidence.clone()).is_err());
-        assert!(placed.with_owner_text_erase_corrections(1, evidence.clone()).is_err());
         let staged = head.advance(erase)?;
         assert!(staged.with_owner_text_erase_corrections(1, evidence.clone()).is_err());
         let applied = staged.with_text_erase_corrections(evidence)?;

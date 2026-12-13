@@ -90,10 +90,10 @@ impl BoundHeads {
             rtdb_cell::seal_history::ChainEnd::More(next) => proto::restore_chain_page::End::NextMarker(next.0),
             rtdb_cell::seal_history::ChainEnd::Birth => proto::restore_chain_page::End::Birth(Empty {}),
             rtdb_cell::seal_history::ChainEnd::Floor(floor) => proto::restore_chain_page::End::Floor(
-                crate::cell::heads::floor_evidence(&database_id, floor, self.cut_verifier()).map_err(|_| Reason::Unavailable(Empty {}))?,
+                crate::cell::heads::floor_evidence(&database_id, floor).map_err(|_| Reason::Unavailable(Empty {}))?,
             ),
             rtdb_cell::seal_history::ChainEnd::Succession(birth) => proto::restore_chain_page::End::Succession(
-                crate::protocol::seal_evidence::fork_birth(&birth, self.cut_verifier()).map_err(|error| refusal(&error))?,
+                crate::protocol::seal_evidence::fork_birth(&birth).map_err(|error| refusal(&error))?,
             ),
         };
         Ok(proto::RestoreChainPage { entries, end: Some(end) })

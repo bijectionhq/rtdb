@@ -5,8 +5,8 @@
         "rust/crates/adapter-server/src/protocol/verbs.rs"
       ],
       "require": {
-        "R103 both live refusal exits carry examined evidence": "(?s)let\\s+mut\\s+responses\\s+=\\s+match\\s+started\\s+\\{.*?yield\\s+reply\\(Outcome::Refusal\\(read_refusal_with_work\\(Verb::Read,\\s+reason,\\s+\\&work,\\s+verifier\\)\\)\\);.*?let\\s+page\\s+=\\s+match\\s+response\\s+\\{.*?yield\\s+reply\\(Outcome::Refusal\\(read_refusal_with_work\\(Verb::Read,\\s+reason,\\s+\\&work,\\s+verifier\\)\\)\\);",
-        "R103 sealed and live refusals encode the same report maximum": "(?s)Outcome::Refusal\\(read_refusal_with_work\\(Verb::SealedRead,\\s+reason,\\s+\\&work,\\s+backend\\.cut_verifier\\(\\)\\)\\).*?fn\\s+read_refusal_with_work\\(.*?attach_read_evidence\\(\\&mut\\s+refusal,\\s+work\\.evidence\\(\\),\\s+verifier\\)"
+        "R103 both live refusal exits carry examined evidence": "(?s)let\\s+mut\\s+responses\\s+=\\s+match\\s+started\\s+\\{.*?yield\\s+reply\\(Outcome::Refusal\\(read_refusal_with_work\\(Verb::Read,\\s+reason,\\s+\\&work\\)\\)\\);.*?let\\s+page\\s+=\\s+match\\s+response\\s+\\{.*?yield\\s+reply\\(Outcome::Refusal\\(read_refusal_with_work\\(Verb::Read,\\s+reason,\\s+\\&work\\)\\)\\);",
+        "R103 sealed and live refusals encode the same report maximum": "(?s)Outcome::Refusal\\(read_refusal_with_work\\(Verb::SealedRead,\\s+reason,\\s+\\&work\\)\\).*?fn\\s+read_refusal_with_work\\(.*?attach_read_evidence\\(\\&mut\\s+refusal,\\s+work\\.evidence\\(\\)\\)"
       }
     },
     {
@@ -22,7 +22,7 @@
         "rust/crates/adapter-server/src/protocol/pages.rs"
       ],
       "require": {
-        "R103 every typed page and its witnesses carry the observed maximum": "(?s)let\\s+edep_evidence\\s+=\\s+edep::encode\\(read\\.custody_edep,\\s+opening,\\s+verifier\\).*?set_witness_edep\\(\\&mut\\s+wire,\\s+edep_evidence\\.as_ref\\(\\)\\);.*?Ok\\(proto::ReadPage\\s+\\{.*?edep_evidence,"
+        "R103 every typed page and its witnesses carry the observed maximum": "(?s)let\\s+edep_evidence\\s+=\\s+edep::encode\\(read\\.custody_edep,\\s+opening\\).*?set_witness_edep\\(\\&mut\\s+wire,\\s+edep_evidence\\.as_ref\\(\\)\\);.*?Ok\\(proto::ReadPage\\s+\\{.*?edep_evidence,"
       }
     },
     {
@@ -30,7 +30,7 @@
         "rust/crates/adapter-server/src/protocol/status.rs"
       ],
       "require": {
-        "R103 status refusals preserve the serving peer and local maxima": "(?s)relayed_read_evidence\\(\\&refusal,\\s+report\\.evidence\\(\\),\\s+verifier\\).*?attach_read_evidence\\(\\&mut\\s+refusal,\\s+evidence,\\s+verifier\\).*?edep::admit\\(refusal\\.edep_evidence\\.as_ref\\(\\),\\s+None,\\s+verifier\\)\\?.*?local\\.cover\\s+=\\s+local\\.cover\\.max\\(Some\\(dependency\\)\\);"
+        "R103 status refusals preserve the serving peer and local maxima": "(?s)relayed_read_evidence\\(\\&refusal,\\s+report\\.evidence\\(\\)\\).*?attach_read_evidence\\(\\&mut\\s+refusal,\\s+evidence\\).*?edep::admit\\(refusal\\.edep_evidence\\.as_ref\\(\\),\\s+None\\)\\?.*?local\\.cover\\s+=\\s+local\\.cover\\.max\\(Some\\(dependency\\)\\);"
       }
     },
     {
@@ -38,7 +38,7 @@
         "rust/crates/adapter-server/src/data/service.rs"
       ],
       "require": {
-        "R103 a relayed point read requires and carries its peer maximum": "(?s)Some\\(proto::read_reply::Outcome::Page\\(page\\)\\)\\s+=>\\s+\\{.*?observe_read_edep\\(\\&report,\\s+page,\\s+verifier\\)\\?;.*?Some\\(proto::read_reply::Outcome::Refusal\\(refusal\\)\\)\\s+=>\\s+\\{.*?observe_wire_edep\\(\\&report,\\s+refusal\\.edep_evidence\\.as_ref\\(\\),\\s+None,\\s+verifier\\)\\?;.*?yield\\s+reply;"
+        "R103 a relayed point read requires and carries its peer maximum": "(?s)Some\\(proto::read_reply::Outcome::Page\\(page\\)\\)\\s+=>\\s+\\{.*?observe_read_edep\\(\\&report,\\s+page\\)\\?;.*?Some\\(proto::read_reply::Outcome::Refusal\\(refusal\\)\\)\\s+=>\\s+\\{.*?observe_wire_edep\\(\\&report,\\s+refusal\\.edep_evidence\\.as_ref\\(\\),\\s+None\\)\\?;.*?yield\\s+reply;"
       }
     },
     {
@@ -54,7 +54,7 @@
         "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
       ],
       "require": {
-        "R103 owner archives emit the observed maximum even when it is zero": "(?s)let\\s+dependency\\s+=\\s+head\\.owner_read_evidence\\(\\)\\.edep_at\\(Version\\(version\\)\\)\\.map_err\\(archive_refusal\\)\\?;.*?page\\.owner_complete_through\\s+=\\s+Some\\(proto::OwnerCompleteThrough\\s+\\{.*?edep_evidence:\\s+edep::encode\\(dependency,\\s+opening,\\s+verifier\\)\\.map_err\\(archive_refusal\\)\\?,"
+        "R103 owner archives emit the observed maximum even when it is zero": "(?s)let\\s+dependency\\s+=\\s+head\\.owner_read_evidence\\(\\)\\.edep_at\\(Version\\(version\\)\\)\\.map_err\\(archive_refusal\\)\\?;.*?page\\.owner_complete_through\\s+=\\s+Some\\(proto::OwnerCompleteThrough\\s+\\{.*?edep_evidence:\\s+edep::encode\\(dependency,\\s+opening\\)\\.map_err\\(archive_refusal\\)\\?,"
       }
     },
     {
@@ -78,7 +78,7 @@
         "rust/crates/adapter-server/src/data/service.rs"
       ],
       "require": {
-        "R103 census status and page carry the admitted maximum": "(?s)self\\.place_census_with_report\\(request, &report\\)\\.await\\.map_err\\(\\|error\\| read_status\\(error, &report, self\\.cut_verifier\\(\\)\\)\\).*?let \\(ObservedPage \\{ page, custody_edep \\}, delivery\\).*?Response::new\\(proto::PlaceCensusReply \\{.*?edep::encode\\(custody_edep, edep::Opening::SingleLog, self\\.cut_verifier\\(\\)\\)"
+        "R103 census status and page carry the admitted maximum": "(?s)self\\.place_census_with_report\\(request, &report\\)\\.await\\.map_err\\(\\|error\\| read_status\\(error, &report\\)\\).*?let \\(ObservedPage \\{ page, custody_edep \\}, delivery\\).*?Response::new\\(proto::PlaceCensusReply \\{.*?edep::encode\\(custody_edep, edep::Opening::SingleLog\\)"
       }
     },
     {

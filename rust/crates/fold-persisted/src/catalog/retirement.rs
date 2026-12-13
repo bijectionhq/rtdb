@@ -1,13 +1,9 @@
-//! What a root retires and adds relative to the root it supersedes (IDEAL §5 GC step 1, SHARD-v2 §2 K11).
+//! What a root retires and adds relative to the root it supersedes.
 //!
-//! A writer records it, create-only, before the `RootPublish` that names the root, so collection deletes the pages and files
-//! the older root alone reached once no retained root, pin or lease reaches them. One function answers it for every root a
-//! database publishes: a database of one shard publishes its own image, and a root of roots publishes its own image and, for
-//! every shard whose listed root changed, the difference of the two shard images, since the root of roots is what reaches each
-//! shard root's pages and files. A shard whose root is listed and then superseded therefore retires what the older listed root
-//! reached under the root of roots that lists its successor, which is when no later root reaches it.
+//! The writer records the difference before publishing the root.
+//! Collection deletes a retired page or file once no retained root, pin or lease reaches it.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use rtdb_blob::key::ObjectKey;
 use rtdb_keys::lineage::ObjectNameKey;
@@ -47,14 +43,7 @@ async fn image_changes(since: &BoundedCatalog, next: &BoundedCatalog, store: &Un
     Ok(())
 }
 
-/// What `root`, the top page of `catalog`, retires and adds relative to `since`, the image of `previous`, the root it supersedes.
-///
-/// Pages and files go by [`BoundedCatalog::changes_to`], the staging objects by what each head's staging root reaches, and the
-/// superseded top page is retired. For every shard `since` and `catalog` list under another root, the two shard images are
-/// compared the same way and the two shard top pages are retired and added; a shard listed by one image alone is compared
-/// against the empty image of its catalog id. A catalog that lists no shard root is compared as a database of one shard always
-/// was, so its records are those they were. Where either image lists a shard root, nothing any image of `catalog` reaches is
-/// retired (`reached_by_every_image`).
+/// The pages, files and staging objects this catalog adds or retires relative to its previous root.
 pub async fn root_changes(
     since: &BoundedCatalog, catalog: &BoundedCatalog, previous: Option<ObjectRef>, root: &ObjectRef, names: &ObjectNameKey,
     store: &UnitStore,
@@ -65,49 +54,5 @@ pub async fn root_changes(
         changes.retired.insert(root_key(&previous, names)?);
     }
     changes.added.insert(root_key(root, names)?);
-    let mut listings: BTreeMap<_, _> = since.root_slots().map(|(slot, root)| (slot, (Some(root), None))).collect();
-    for (slot, root) in catalog.root_slots() {
-        listings.entry(slot).or_default().1 = Some(root);
-    }
-    for (was, is) in listings.into_values() {
-        if was == is {
-            continue;
-        }
-        let old = match was { Some(root) => Some(since.install_listed(root).await?), None => None };
-        let new = match is { Some(root) => Some(catalog.install_listed(root).await?), None => None };
-        let (old, new) = match (old, new) {
-            (Some(old), Some(new)) => (old, new),
-            (Some(old), None) => { let empty = old.empty_fork_image(); (old, empty) }
-            (None, Some(new)) => (new.empty_fork_image(), new),
-            (None, None) => continue,
-        };
-        image_changes(&old, &new, store, &mut changes).await?;
-        if let Some(root) = &was {
-            changes.retired.insert(root_key(root, names)?);
-        }
-        if let Some(root) = &is {
-            changes.added.insert(root_key(root, names)?);
-        }
-    }
-    if since.listed_roots().len() != 0 || catalog.listed_roots().len() != 0 {
-        let reached = reached_by_every_image(catalog, store).await?;
-        changes.retired.retain(|key| !reached.contains(key));
-    }
     Ok(changes)
-}
-
-/// Everything `catalog`, a root of roots, reaches across home's image and every shard image it lists, without the top pages.
-///
-/// Each image is diffed on its own above, but the images of one root of roots share objects: a shard split off another lists
-/// the giver's files and pages by reference, and a merge re-admits the merged shard's files at home. An object one image
-/// dropped is retired only where no image of the new root of roots still reaches it (SHARD-v2 §2, K11); the root whose
-/// images all stop reaching it retires it.
-async fn reached_by_every_image(catalog: &BoundedCatalog, store: &UnitStore) -> Result<BTreeSet<ObjectKey>> {
-    let mut reached = RootChanges::default();
-    image_changes(&catalog.empty_fork_image(), catalog, store, &mut reached).await?;
-    for root in catalog.listed_roots() {
-        let image = catalog.install_listed(root).await?;
-        image_changes(&image.empty_fork_image(), &image, store, &mut reached).await?;
-    }
-    Ok(reached.added)
 }

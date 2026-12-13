@@ -184,17 +184,17 @@ impl FeedPort {
                 match self.opened.attachment().adapter_live_witness(head, witness, scope, now, &report).await {
                     Ok((LiveWitness::Invalidated, dependency)) => {
                         let opening = edep::Opening::SingleLog;
-                        match edep::encode(dependency, opening, self.opened.cut_verifier) {
+                        match edep::encode(dependency, opening) {
                             Ok(edep_evidence) => advances.invalidated.push(proto::WitnessInvalidated {
                                 id, observed: Some(reported_cut.clone()), edep_evidence,
                             }),
-                            Err(error) => invalid.push((id, changes_read_refusal(refusal_of(&error), &report, self.opened.cut_verifier))),
+                            Err(error) => invalid.push((id, changes_read_refusal(refusal_of(&error), &report))),
                         }
                     }
                     Ok((LiveWitness::Stable { expiry }, _)) => {
                         advances.stable.push((id, expiry.map(|expiry| WallTime::from_micros(expiry.0))));
                     }
-                    Err(error) => invalid.push((id, changes_read_refusal(refusal_of(&error), &report, self.opened.cut_verifier))),
+                    Err(error) => invalid.push((id, changes_read_refusal(refusal_of(&error), &report))),
                 }
             }
         }
@@ -258,10 +258,6 @@ impl ReadCall {
 impl ChangeFeedPort for FeedPort {
     fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { Arc::clone(&self.opened.monotonic) }
 
-    /// A pool listener's installed verifier, through the heads its floors are read with; a catalog-only listener has none.
-    fn cut_verifier(&self) -> Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier> {
-        self.floors.as_ref().and_then(|(heads, _)| heads.cut_verifier())
-    }
 
     async fn update_cursor_pin(&self, id: u64, command: CursorPinCommand) -> Outcome<CursorPinGrant> {
         self.opened.bound_scope().await?;
@@ -287,7 +283,6 @@ impl ChangeFeedPort for FeedPort {
         let principal = self.interest_principal(&authority.capability_chain).await?;
         let call = Call::unbound(
             Arc::clone(&opened.monotonic), Arc::clone(&opened.wall), principal, opened.cancellation.clone(), authority.writer_epoch,
-            self.cut_verifier(),
         ).bind(opened.database.clone(), Right::Read).map_err(|error| refusal_of(&error))?;
         call.interest_scope().await?;
         let scope = call.principal.reader_scope(call.database.name());
@@ -457,7 +452,6 @@ impl ChangeFeedPort for FeedPort {
 
 /// The attached database's head, as the typed change projection reads it.
 pub(super) struct AttachedChanges<'a> {
-    pub(super) verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
     pub(super) attachment: &'a HostedDatabase,
     pub(super) database: DatabaseId,
     pub(super) cancellation: &'a CancellationToken,
@@ -465,7 +459,6 @@ pub(super) struct AttachedChanges<'a> {
 
 #[async_trait::async_trait]
 impl TypedChangeSource for AttachedChanges<'_> {
-    fn cut_verifier(&self) -> Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier> { self.verifier }
 
     async fn definition(&self, table: &rtdb_typed::model::TableName) -> Outcome<rtdb_typed::model::Defined> {
         self.attachment.adapter_definition(table, self.cancellation).await

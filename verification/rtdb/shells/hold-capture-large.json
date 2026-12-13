@@ -11,30 +11,6 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/decide/hold_copies.rs"
-      ],
-      "require": {
-        "U10 the run's own freeze admits its pre-copy as the run's own write (§2.10-H.19 U10)": "candidate\\.admit_own_freeze\\(commit\\.plan\\(\\),\\s*commit\\.attempt\\(\\)\\);\\s*let\\s+ops\\s*="
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact/candidate.rs"
-      ],
-      "require": {
-        "U10 only the run's own plan and freeze attempt admit an attach under a freeze (§2.10-H.19 U10, SHARD-v2 §5.1 K2)": "self\\.own_freeze\\.is_some_and\\(\\|\\(plan,\\s*attempt\\)\\|\\s*anchor\\.frozen_under\\(&plan,\\s*attempt\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/hold_copies.rs"
-      ],
-      "require": {
-        "H.15.7 a pre-copy writes the decision's own copy under its deterministic key, one copy per version (§2.10-H.15.7)": "if\\s*!seen\\.insert\\(\\(copy\\.database\\.0,\\s*table\\.clone\\(\\),\\s*key,\\s*version\\)\\)\\s*\\{\\s*continue;\\s*\\}\\s*for\\s*held\\s*in\\s*self\\.holds\\.iter\\(\\)\\.filter\\(\\|held\\|\\s*!copy\\.source\\.row\\.units\\.is_disjoint\\(&held\\.units\\)\\)\\s*\\{\\s*rows\\.push\\(rtdb_typed::judge::held_copy\\(&held\\.hold,\\s*&copy\\.source,\\s*&self\\.closing,\\s*Some\\(copy\\.database\\)\\)\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
       ],
       "require": {

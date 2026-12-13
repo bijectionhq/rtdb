@@ -2,14 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/adapter.rs"
-      ],
-      "require": {
-        "a placed read reply that asked for evidence encodes its authenticated certificate (R79 §3.5)": "\\(asked, Some\\(certificate\\)\\) => \\{\\s*let exact = asked == AdapterReadEvidence::Exact && at\\.exact\\(\\)\\.is_some\\(\\)\\s*&& !rtdb_typed::read::ReadBinding::all_cell_bound\\(&read\\.read_bindings\\);\\s*Some\\(certified_cut_evidence\\(certificate, exact, self\\.cut_verifier\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/history/src/mark_fold.rs"
       ],
       "require": {

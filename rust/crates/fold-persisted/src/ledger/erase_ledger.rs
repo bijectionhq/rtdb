@@ -12,6 +12,7 @@
 //! by reference; the issuer's erase job reads its own to find what each erase reached in it and in every descendant.
 //! What the erase job records of its own progress beside the ledger is `erase_progress`'s.
 
+use rtdb_value::coord::HOME_OWNER;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
@@ -808,45 +809,6 @@ impl EraseLedger {
         ).await
     }
 
-    /// Reads the anchor on the issuer's placement at the read mark before opening its historical partition.
-    pub async fn scoped_unit_closed<F, Fut>(
-        &self, mark: &LedgerMark, trail: &dyn crate::history::HeadDecisions, at: u64,
-        anchor: rtdb_value::unit_digest::UnitAnchorKey, read_anchor: F,
-    ) -> Result<bool>
-    where
-        F: FnOnce(crate::history::PlaceOwner, rtdb_value::unit_digest::UnitAnchorKey, u64) -> Fut,
-        Fut: std::future::Future<Output = Result<Option<u64>>>,
-    {
-        let owner = trail.anchor_owner_at(anchor, at)?;
-        let Some(position) = read_anchor(owner, anchor, at).await? else { return Ok(false); };
-        if position > at {
-            return Err(corrupt("The anchor closure lies above its placement read mark"));
-        }
-        if mark.newest(*self.database.as_bytes()).is_none_or(|through| through < position) {
-            return Ok(false);
-        }
-        let predecessor = position.checked_sub(1).ok_or_else(|| corrupt("A closing entry has no predecessor"))?;
-        let publisher = trail.anchor_owner_at(anchor, predecessor)?.shard.0;
-        let entry = entry(&self.store, &self.domain, self.database, position).await?;
-        if !entry.anchors.contains(&anchor) {
-            return Ok(false);
-        }
-        if !entry.scoped_partitions.contains_key(&publisher) {
-            return Err(corrupt("The scoped erase has no entry in its named publisher partition"));
-        }
-        let current = match &self.marks {
-            Some(marks) => Some(marks.record(self.database).await?),
-            None => None,
-        };
-        let publishers = std::iter::once(publisher).chain(entry.scoped_partitions.keys().copied().filter(|&other| other != publisher));
-        let Some(published) = publishers.into_iter().find(|&publisher| {
-            current.as_ref().is_none_or(|record| record.covers_publisher(publisher, position))
-        }) else {
-            return Err(corrupt("No publisher mark covers the anchor closure in the captured prefix"));
-        };
-        DigestPages::new(&self.domain, self.database, position)
-            .for_publisher(published).contains(&self.store, entry.scoped_partitions[&published], &anchor.digest().0).await
-    }
 
     /// Stages a bulk closure. Only publishing its keys and raising the masking mark makes it visible.
     pub async fn write_bulk(&self, sealing: &UnitStore, bulk: BulkImport<'_>) -> Result<BulkClosure> {
@@ -1469,59 +1431,6 @@ mod tests {
         assert_eq!(standing.receipt_kept_totals().cloned().collect::<Vec<_>>(), vec![confirmation]);
     }
 
-    #[tokio::test]
-    async fn a_closed_anchor_reads_its_historical_partition_at_the_captured_mark() {
-        use crate::history::{PlaceOwner, HeadDecisions, UnitAnchor, test_head::TestRouting};
-        use rtdb_format::log_record::shard::{PlaceRange, ShardId};
-        use rtdb_value::unit_digest::{UnitAnchorKey, UnitDigest};
-
-        let (raw, units) = sealed_store().await;
-        let issuer = Uuid::from_u128(65);
-        let (keys, sealing) = sealing_handle(&units, issuer).await;
-        let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
-        let ledger = EraseLedger::new(Arc::clone(&units), units.as_ref().clone(), "test".into(), issuer, Some(marks.clone()));
-        let key = UnitAnchorKey::from_parts(12, UnitDigest([3; 32]));
-        let places = [PlaceRange::of_cells(10, 30)];
-        let before = TestRouting::default().transfer(&places, ShardId(1), 1, 5);
-        let trail = before.transfer(&places, ShardId::HOME, 0, 11);
-        let row = UnitAnchor { closed: Some(9), ..Default::default() };
-
-        ledger.write_with_confirmed_kept_totals(sealing.as_ref(), OwedEntry {
-            position: 9, t_e: Timestamp(60), erase_by: Timestamp(95), erased: &[], versions: &[],
-            units: &[[3; 32], [4; 32]], anchors: BTreeSet::from([key]), resolves: &[], scope: vec![issuer],
-            shards: Vec::new(), inflight: EraseInflight::DEFAULT,
-        }, BTreeSet::new(), Default::default(), None, BTreeSet::from([1, 2])).await.unwrap();
-        let captured = |through| LedgerMark(vec![(*issuer.as_bytes(), Some(through))]);
-        let open = |owner: PlaceOwner, anchor, at| {
-            assert_eq!((owner.shard, owner.epoch, anchor, at), (ShardId(1), Some(1), key, 8));
-            std::future::ready(Ok(None))
-        };
-        assert!(!ledger.scoped_unit_closed(&captured(8), &trail, 8, key, open).await.unwrap());
-        keys.publish().await.unwrap();
-        ledger.publish_and_mark(9).await.unwrap();
-        let reader = ErasureReader::new(Arc::clone(&units), "test".into(), issuer, Some(marks.clone()));
-        let mark = marks.record(issuer).await.unwrap();
-        assert!(mark.covers_publisher(1, 9) && mark.covers_publisher(2, 9));
-        assert!(!mark.covers_publisher(0, 9));
-
-        let standing = entry(units.as_ref(), "test", issuer, 9).await.unwrap();
-        let pages = DigestPages::new("test", issuer, 9);
-        let other = pages.for_publisher(2);
-        let object = other.keys(units.as_ref(), standing.scoped_partitions[&2]).await.unwrap().pop().unwrap();
-        raw.remove(&object).await;
-        let moved = |owner: PlaceOwner, anchor, at| {
-            assert_eq!((owner.shard, owner.epoch, anchor, at), (ShardId::HOME, None, key, 11));
-            std::future::ready(Ok(row.closed))
-        };
-        assert!(ledger.scoped_unit_closed(&captured(9), &trail, 11, key, moved).await.unwrap());
-        assert!(reader.closes_any(issuer, &BTreeSet::from([[4; 32]]), SUBJECT_BYTES).await.unwrap());
-        assert!(!reader.closes_any(issuer, &BTreeSet::from([[5; 32]]), SUBJECT_BYTES).await.unwrap());
-        assert_eq!(trail.anchor_owner_at(key, 11).unwrap().shard, ShardId::HOME);
-
-        let selected = pages.for_publisher(1).keys(&units, standing.scoped_partitions[&1]).await.unwrap().pop().unwrap();
-        raw.remove(&selected).await;
-        assert!(reader.closes_any(issuer, &BTreeSet::from([[4; 32]]), SUBJECT_BYTES).await.is_err());
-    }
 
     #[tokio::test]
     async fn unlogged_punctures_rejects_a_plaintext_plant_at_the_asking_databases_sibling() {

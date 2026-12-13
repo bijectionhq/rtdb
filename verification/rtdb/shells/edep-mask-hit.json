@@ -5,7 +5,7 @@
         "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
       ],
       "require": {
-        "R103 owner archive evidence includes the admission mask as well as the versioned register": "(?s)let\\s+dependency\\s+=\\s+head\\.owner_read_evidence\\(\\)\\.edep_at\\(Version\\(version\\)\\)\\.map_err\\(archive_refusal\\)\\?;.*?page\\.owner_complete_through\\s+=\\s+Some\\(proto::OwnerCompleteThrough\\s+\\{.*?edep_evidence:\\s+edep::encode\\(dependency,\\s+opening,\\s+verifier\\)\\.map_err\\(archive_refusal\\)\\?,"
+        "R103 owner archive evidence includes the admission mask as well as the versioned register": "(?s)let\\s+dependency\\s+=\\s+head\\.owner_read_evidence\\(\\)\\.edep_at\\(Version\\(version\\)\\)\\.map_err\\(archive_refusal\\)\\?;.*?page\\.owner_complete_through\\s+=\\s+Some\\(proto::OwnerCompleteThrough\\s+\\{.*?edep_evidence:\\s+edep::encode\\(dependency,\\s+opening\\)\\.map_err\\(archive_refusal\\)\\?,"
       }
     }
   ]

@@ -32,7 +32,7 @@
         "rust/crates/fold-persisted/src/history/erasure.rs"
       ],
       "require": {
-        "an inherited expiry carry uses the original erase time and settles an expiry projection at its cell owner once": "(?s)pub fn settle_inherited_expiry\\(.*?row\\.deadline\\.is_none_or\\(\\|deadline\\| deadline > erased_at\\.0\\).*?owner_shard_at\\(row\\.cell, ending\\)\\?.*?if owner != shard.*?Projection::is_expiry_folded_count\\(projection\\).*?next = next\\.settle_kept_event_at\\(&event, applying, floor\\)\\?;"
+        "An inherited expiry carry uses its original erase time and settles once on Home": "(?s)pub fn settle_inherited_expiry\\(.*?row\\.deadline\\.is_none_or\\(\\|deadline\\| deadline > erased_at\\.0\\).*?let owner = HOME_OWNER;\\s*if owner != shard \\{ return Ok\\(self.clone\\(\\)\\); \\}.*?Projection::is_expiry_folded_count\\(projection\\).*?row.event\\(database, ending, owner, projection\\).*?next.settle_kept_event_at\\(&event, applying, floor\\)\\?;"
       }
     },
     {
@@ -56,9 +56,9 @@
       "require": {
         "every kept event is authenticated against its sealed record and the applying head before anything settles (SHARD-v2 R44)": "authenticate_kept_event\\(base, &meta, cut, &erased, count, event\\)\\?;",
         "a kept event names the record that ends it": "if event\\.database != cut\\.basis\\.database_id\\(\\) \\|\\| event\\.ended_at != cut\\.basis\\.position\\(\\) \\{",
-        "a kept event names the shard owning its row's cell at the cut": "if event\\.owner != owner\\.0 \\{",
+        "a kept event names the shard owning its row's cell at the cut": "if event\\.owner != owner \\{",
         "the expiry evidence admits only a row unexpired at the ending cut": "if !event\\.unexpired_at\\(cut\\.system_time\\.0\\) \\{",
-        "only the owner of the erased row's cell settles the event, into its own partial": "(?s)if event\\.owner == kept_owner\\.0 \\{\\s*meta = match &count\\.group \\{\\s*Some\\(group\\) => meta\\.settle_erased_contribution\\(event, &group\\.contribution\\(event\\.projection, false\\), floor\\)\\?,\\s*None => meta\\.settle_kept_event\\(event, floor\\)\\?,"
+        "only the owner of the erased row's cell settles the event, into its own partial": "(?s)if event\\.owner == kept_owner \\{\\s*meta = match &count\\.group \\{\\s*Some\\(group\\) => meta\\.settle_erased_contribution\\(event, &group\\.contribution\\(event\\.projection, false\\), floor\\)\\?,\\s*None => meta\\.settle_kept_event\\(event, floor\\)\\?,"
       }
     },
     {

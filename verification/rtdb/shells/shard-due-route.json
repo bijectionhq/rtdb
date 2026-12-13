@@ -22,7 +22,7 @@
         "rust/crates/fold-persisted/src/row_deadlines.rs"
       ],
       "require": {
-        "a due's target is typed: unsharded, or a shard of a database of shards, never a shard number (SHARD-v2 R4)": "pub enum DueTarget\\s*\\{(?:\\s*///[^\\n]*)*\\s*#\\[default\\]\\s*Unsharded,(?:\\s*///[^\\n]*)*\\s*Shard\\(ShardId\\),\\s*\\}",
+        "a due's target is typed: unsharded, or a shard of a database of shards, never a shard number (SHARD-v2 R4)": "pub enum DueTarget\\s*\\{(?:\\s*///[^\\n]*)*\\s*#\\[default\\]\\s*Unsharded,(?:\\s*///[^\\n]*)*\\s*Shard\\(u32\\),\\s*\\}",
         "a timer of a database of one shard encodes without a target, so its bytes are today's (SHARD-v2 R4)": "#\\[serde\\(default,\\s*skip_serializing_if\\s*=\\s*\"DueTarget::is_unsharded\"\\)\\]\\s*pub target:\\s*DueTarget,"
       }
     },

@@ -91,7 +91,6 @@
         "rust/crates/tx/src/transact.rs"
       ],
       "require": {
-        "a share keeps a placed delete where its iid's cell lies, a home table's at Home": "Effect::EraseIid\\s+\\{\\s+table,\\s+iid,\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::DeletePlaced\\s+\\{\\s+table,\\s+iid,\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::EraseVersions\\s+\\{\\s+table,\\s+iid,\\s+\\.\\.\\s+\\}\\s+=>\\s+owns\\.cell\\(if\\s+class\\(table\\)\\.is_home\\(\\)\\s+\\{\\s+RowCell::Home\\s+\\}\\s+else\\s+\\{\\s+RowCell::At\\(iid\\.cell\\(\\)\\)\\s+\\}\\),",
         "a placed delete's row is a row the transaction writes": "Effect::Delete\\s+\\{\\s+table,\\s+id,\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::DeletePlaced\\s+\\{\\s+table,\\s+id,\\s+\\.\\.\\s+\\}\\s+=>\\s+Some\\(Ok\\(\\(table\\.clone\\(\\),\\s+id\\.clone\\(\\)\\)\\)\\),"
       }
     },
@@ -135,22 +134,6 @@
       ],
       "require": {
         "an update's put keeps the iid each row was read at": "Dml::Insert\\s+\\{ table, input, returning \\}\\s+=>\\s+\\{[\\s\\S]*?let \\(input, _\\) = put_columns\\(input, false, returning\\.as_ref\\(\\)\\)\\?;\\s+rows\\(table, input, RowKind::Put \\{ read_at: None \\}, returning\\.map\\(\\|output\\| output\\.schema\\)\\)\\s+\\}\\s+Dml::Update\\s+\\{ table, input, returning, \\.\\. \\}\\s+=>\\s+\\{\\s+let \\(input, read_at\\) = put_columns\\(input, true, returning\\.as_ref\\(\\)\\)\\?;\\s+rows\\(table, input, RowKind::Put \\{ read_at \\}, returning\\.map\\(\\|output\\| output\\.schema\\)\\)\\s+\\}[\\s\\S]*?let\\s+find\\s*=\\s*\\|name:\\s*\\&str\\|\\s*input\\.schema\\(\\)\\.fields\\(\\)\\.iter\\(\\)\\s*\\.find\\(\\|field\\|\\s*field\\.name\\s*==\\s*name\\s*&&\\s*is_write_column\\(field, returning\\)\\)\\.map\\(Field::expression\\);[\\s\\S]*?let\\s+read_at\\s+=\\s+match\\s+find\\(\\\"_iid\\\"\\)\\.filter\\(\\|_\\|\\s+read_at\\)\\s+\\{\\s+Some\\(iid\\)\\s+=>\\s+\\{\\s+let\\s+field\\s+=\\s+allocator\\.field\\(\\\"read_at\\\",\\s+None,\\s+iid\\.data_type\\(\\)\\)\\?;\\s+let\\s+id\\s+=\\s+field\\.id;\\s+expressions\\.push\\(NamedExpr\\s+\\{\\s+field,\\s+expr:\\s+iid\\s+\\}\\);\\s+Some\\(id\\)\\s*\\}\\s*None\\s*=>\\s*None,\\s*\\};\\s*expressions\\.extend\\(returned_expressions\\(returning\\)\\);\\s*Ok\\(\\(Arc::new\\(input\\.project\\(expressions\\)\\?\\), read_at\\)\\)[\\s\\S]*?fn\\s+is_write_column\\(field:\\s*\\&Field, returning:\\s*Option<\\&Returning>\\)\\s*->\\s*bool\\s*\\{\\s*returning\\.is_none_or\\(\\|output\\|\\s*output\\.source_columns\\.contains\\(\\&field\\.id\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/session/src/connection/placed_route.rs"
-      ],
-      "require": {
-        "an update names the places it reads and the place of the locality value it assigns": "Dml::Update\\s+\\{\\s+table,\\s+input,\\s+assignments,\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+Ok\\(combine_places\\(relation_places\\(input,\\s+parameters,\\s+rows\\)\\?,\\s+assigned_places\\(&rows\\(&table\\.table\\),\\s+assignments,\\s+parameters\\)\\)\\)[\\s\\S]*?fn\\s+assigned_places\\([\\s\\S]*?\\)\\s+->\\s+Option<BTreeSet<Place>>\\s+\\{\\s+let\\s+Some\\(column\\)\\s+=\\s+rows\\.class\\(\\)\\.column\\(\\)\\s+else\\s+\\{\\s+return\\s+Some\\(BTreeSet::new\\(\\)\\)\\s+\\};\\s+let\\s+mut\\s+places\\s+=\\s+BTreeSet::new\\(\\);\\s+for\\s+\\(_,\\s+expr\\)\\s+in\\s+assignments\\.iter\\(\\)\\.filter\\(\\|\\(assigned,\\s+_\\)\\|\\s+assigned\\s+==\\s+column\\)\\s+\\{\\s+places\\.insert\\(rows\\.place\\(&constant\\(expr,\\s+parameters\\)\\?\\)\\);\\s+\\}\\s+Some\\(places\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/session/src/connection/placed_route.rs"
-      ],
-      "forbid": {
-        "a move across shards is neither refused nor special-cased": "fn\\s+(refuse_cross_move|cross_move)\\b"
       }
     },
     {

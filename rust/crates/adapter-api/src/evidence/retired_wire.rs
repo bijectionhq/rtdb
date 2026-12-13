@@ -13,10 +13,9 @@ use prost_types::{
 use tonic::{Status, codec::{Codec, DecodeBuf, Decoder}};
 use tonic_prost::{ProstCodec, ProstEncoder};
 
-use super::certificate::CutVerifier;
 use crate::data::v1 as data;
 
-type AdmitReply = fn(&[u8], Option<&'static dyn CutVerifier>) -> Result<(), Status>;
+type AdmitReply = fn(&[u8]) -> Result<(), Status>;
 
 struct MessageSchema {
     critical: Vec<u32>,
@@ -30,9 +29,9 @@ macro_rules! reply_admission {
         HashMap::<String, AdmitReply>::from([
             $((
                 format!(".{}", <$message as Name>::full_name()),
-                (|bytes, verifier| {
+                (|bytes| {
                     let reply = <$message>::decode(bytes).map_err(malformed_reply)?;
-                    reply.admitted_edep(verifier).map(drop).map_err(crate::status::edep_refusal)
+                    reply.admitted_edep().map(drop).map_err(crate::status::edep_refusal)
                 }) as AdmitReply,
             )),+
         ])
@@ -101,7 +100,7 @@ fn schema<M: Name>() -> Result<&'static MessageSchema, Status> {
 #[derive(Clone, Copy)]
 enum Check {
     RetiredFields,
-    Reply(Option<&'static dyn CutVerifier>),
+    Reply,
 }
 
 // Bound this traversal before Prost's own recursion checks run.
@@ -136,8 +135,8 @@ fn check(bytes: &[u8], schema: &MessageSchema, mode: Check, depth: usize) -> Res
             skip_field(wire, tag, &mut fields, DecodeContext::default()).map_err(malformed_reply)?;
         }
     }
-    if let (Check::Reply(verifier), Some(admit)) = (mode, schema.admit) {
-        admit(bytes, verifier)?;
+    if let (Check::Reply, Some(admit)) = (mode, schema.admit) {
+        admit(bytes)?;
     }
     Ok(())
 }
@@ -155,12 +154,11 @@ pub fn decode_refusal(bytes: &[u8]) -> Result<data::Refusal, Status> {
 
 pub(crate) struct CheckedReplyCodec<W, R> {
     prost: ProstCodec<W, R>,
-    verifier: Option<&'static dyn CutVerifier>,
 }
 
 impl<W, R> CheckedReplyCodec<W, R> {
-    pub(crate) fn new(verifier: Option<&'static dyn CutVerifier>) -> Self {
-        Self { prost: ProstCodec::new(), verifier }
+    pub(crate) fn new() -> Self {
+        Self { prost: ProstCodec::new() }
     }
 }
 
@@ -175,7 +173,6 @@ impl<W: Message + Send + 'static, R: Name + Default + Send + 'static> Codec for 
     fn decoder(&mut self) -> Self::Decoder {
         CheckedReply {
             schema: schema::<R>(),
-            verifier: self.verifier,
             message: PhantomData,
         }
     }
@@ -183,7 +180,6 @@ impl<W: Message + Send + 'static, R: Name + Default + Send + 'static> Codec for 
 
 pub(crate) struct CheckedReply<R> {
     schema: Result<&'static MessageSchema, Status>,
-    verifier: Option<&'static dyn CutVerifier>,
     message: PhantomData<R>,
 }
 
@@ -194,7 +190,7 @@ impl<R: Message + Default> Decoder for CheckedReply<R> {
     fn decode(&mut self, frame: &mut DecodeBuf<'_>) -> Result<Option<R>, Status> {
         let bytes = frame.copy_to_bytes(frame.remaining());
         let schema = self.schema.as_ref().map_err(Clone::clone)?;
-        check(&bytes, schema, Check::Reply(self.verifier), PROTO_RECURSION_LIMIT)?;
+        check(&bytes, schema, Check::Reply, PROTO_RECURSION_LIMIT)?;
         R::decode(bytes).map(Some).map_err(malformed_reply)
     }
 }
@@ -207,7 +203,7 @@ mod tests {
     use prost::encoding::bytes::encode;
 
     fn check_reply<R: Name>(reply: R) -> Result<(), Status> {
-        check(&reply.encode_to_vec(), schema::<R>()?, Check::Reply(None), PROTO_RECURSION_LIMIT)
+        check(&reply.encode_to_vec(), schema::<R>()?, Check::Reply, PROTO_RECURSION_LIMIT)
     }
 
     fn assert_unsupported_cut(status: Status) {
@@ -275,7 +271,7 @@ mod tests {
         encode(2, &bytes, &mut reply);
         assert_unsupported_cut(check_request_fields::<data::ReadReply>(&reply).unwrap_err());
         let details = Status::with_details(tonic::Code::InvalidArgument, "Refused", bytes.into());
-        assert_unsupported_cut(status::decode_refusal(&details, None).unwrap_err());
+        assert_unsupported_cut(status::decode_refusal(&details).unwrap_err());
     }
 
     #[test]
@@ -350,7 +346,7 @@ mod placed_wire_tests {
         prost::encoding::bytes::encode(tag, &Vec::new(), &mut bytes);
         let refused = check_request_fields::<M>(&bytes).unwrap_err();
         assert_eq!(refused.code(), tonic::Code::Unimplemented);
-        let reason = crate::status::decode_refusal(&refused, None).unwrap().unwrap().reason;
+        let reason = crate::status::decode_refusal(&refused).unwrap().unwrap().reason;
         assert_eq!(reason, Some(data::refusal::Reason::Unsupported(data::refusal::Unsupported {
             feature: super::super::certificate::UNSUPPORTED_CUT_EXTENSION.name.to_owned(),
         })));

@@ -43,52 +43,11 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/publication/directory/across.rs"
-      ],
-      "require": {
-        "a Publish across owners takes the earliest deadline over every owner's part (SHARD-v2 R37, R71)": "let live_until = super::manifest_lease\\(&whole\\)\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/publication/directory/across.rs"
-      ],
-      "require": {
-        "the earliest deadline of every owner's part is carried into the one decision (SHARD-v2 R37, R71)": "\\.with_publication_lease\\(live_until\\)\\?;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/transact/adapter_resolve.rs",
         "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
       ],
       "require": {
         "a decision is refused unless its grant lies strictly before the earliest deadline of its staged parts, and a grant with no time is refused (SHARD-v2 R71)": "&& commit_ts\\.is_none_or\\(\\|at\\| at >= live_until\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/publication/directory/handoff.rs"
-      ],
-      "require": {
-        "a handoff carries a part's lease with its leaf, by the leaf's own encoding (SHARD-v2 R37, R71)": "puts\\.push\\(Edit::Put\\(Row \\{ key: held\\.key, value: held\\.part\\.encode\\(\\) \\}\\)\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/publication/directory/handoff.rs"
-      ],
-      "require": {
-        "a handoff charges the receiver the lease's stock with its leaf (SHARD-v2 R37, R71)": "self\\.part\\.units\\.len\\(\\), self\\.part\\.extension_bytes\\(\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/pipeline/writer.rs",
-        "rust/crates/writer/src/pipeline/writer/publication.rs"
-      ],
-      "forbid": {
-        "a database of shards refuses no lease at the writer: its owner enforces the cutoff at its own append (SHARD-v2 R37, R71)": "The stage owner must support lease admission"
       }
     }
   ]

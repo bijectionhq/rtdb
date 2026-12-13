@@ -5,7 +5,6 @@ pub mod certificate;
 mod entry;
 pub mod erasure_time;
 pub mod errors;
-pub mod evidence;
 pub mod fence_evidence;
 pub mod fork_filter;
 pub mod frame_facts;

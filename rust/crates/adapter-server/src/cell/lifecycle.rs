@@ -129,10 +129,6 @@ pub struct BoundLifecycle {
 }
 
 impl BoundLifecycle {
-    /// The placed cut verifier installed for this pool, or none.
-    pub(crate) fn cut_verifier(&self) -> Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier> {
-        self.api.cut_verifier()
-    }
 
     pub(crate) fn frame_facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts {
         self.api.frame_facts
@@ -252,10 +248,9 @@ pub struct PoolLifecycle {
 impl PoolLifecycle {
     pub fn new(
         desk: Arc<LifecycleDesk>, pool: Pool, wall: Arc<dyn WallClock>, placement: Arc<dyn BirthPlacement>,
-        cut_verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
         frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
     ) -> Self {
-        Self { api: LifecycleApi::new(desk, pool.clone(), Arc::clone(&wall), placement, cut_verifier, frame_facts), pool, wall }
+        Self { api: LifecycleApi::new(desk, pool.clone(), Arc::clone(&wall), placement, frame_facts), pool, wall }
     }
 }
 

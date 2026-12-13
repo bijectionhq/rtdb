@@ -113,17 +113,6 @@ impl TopTables {
         ))).collect()
     }
 
-    pub(super) fn restore_masks(
-        &mut self, masks: BTreeMap<u32, CatalogMasks>, tables_by_oid: &BTreeMap<u32, TableRef>,
-    ) -> Result<()> {
-        for (oid, masks) in masks {
-            let slot = tables_by_oid.get(&oid).and_then(|table| self.get_mut(table))
-                .ok_or_else(|| corrupt("A mask projection names no catalog table"))?;
-            slot.scalars.masked = masks.count;
-            slot.masks = Arc::new(masks.pages);
-        }
-        Ok(())
-    }
 
     pub(super) fn clear_pruning_frontiers(&mut self) {
         let pruned: Vec<_> = self.0.iter().filter_map(|(table, slot)| {

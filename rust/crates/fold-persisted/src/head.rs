@@ -1,3 +1,4 @@
+use rtdb_value::coord::HOME_OWNER;
 use rtdb_unit_store::unit_store::UnitStore;
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -81,7 +82,7 @@ impl HeadState {
 
     /// Whether this aligned head and its catalog hold the whole history.
     pub fn holds_full_history(&self) -> bool {
-        !self.meta.placed() && self.catalog().shard_roots().is_empty()
+        !self.meta.placed()
     }
 
     /// This head reading `snapshot` instead, over the same catalog and metadata.
@@ -129,23 +130,8 @@ impl HeadState {
         Ok(Self::new(snapshot, Arc::new(catalog), meta))
     }
 
-    /// The state of another shard of this head's database at its root `root`, as the root of roots lists it (SHARD-v1
-    /// §8): its catalog installed through this head's store, page cache and lineage keys, the head its image records,
-    /// and an empty live index whose flushed position is the root's version frontier. The shard's stream
-    /// suffix above the root continues it.
-    pub async fn shard_root_head(&self, root: &crate::catalog::ShardRoot, codec: &dyn crate::HeadExtension) -> Result<Self> {
-        let catalog = self.catalog().install_listed(root.root).await?;
-        let meta = catalog.head_image_with(codec, &codec.inventory()?)?
-            .ok_or_else(|| Anomaly::from_code(crate::errors::HEAD_INSTALL, "A shard's root records no head"))?;
-        let tx_id = i64::try_from(root.frontier.0).map(TxId)
-            .map_err(|_| Anomaly::from_code(crate::errors::HEAD_INSTALL, "A shard root's frontier exceeds the transaction id range"))?;
-        let flushed = TransactionKey { tx_id, system_time: meta.head().system_time };
-        Self::from_parts(catalog, Arc::new(meta), LiveIndex::new(Some(flushed), TrieConfig::default()), self.snapshot().lineage_keys().clone())
-    }
-
     /// This head's flushed image: its catalog, the files and fold metadata its newest root names, with an empty live index
-    /// whose flushed position is the catalog's frontier, as [`Self::shard_root_head`] reads a shard's listed root. `None`
-    /// where the catalog records no head image yet, which is a shard that never flushed.
+    /// whose flushed position is the catalog's frontier. A catalog without a head image has never flushed.
     pub fn flushed_image(&self, codec: &dyn crate::HeadExtension) -> Result<Option<Self>> {
         let catalog = self.catalog().as_ref().clone();
         let Some(meta) = catalog.head_image_with(codec, &codec.inventory()?)? else { return Ok(None) };
@@ -394,9 +380,8 @@ impl HeadState {
         Ok(self.clone().with_meta(Arc::new(meta)))
     }
 
-    pub fn census_for_shard(&self, shard: rtdb_format::log_record::shard::ShardId) -> Result<Self> {
-        let placement = self.meta.placed_decide();
-        self.census_for_places(|cell| placement.owner_shard(cell) == shard)
+    pub fn census_for_shard(&self, shard: u32) -> Result<Self> {
+        self.census_for_places(|_| shard == HOME_OWNER)
     }
 
     pub fn census_for_split_receiver(&self, keep: impl Fn(rtdb_value::cell::Cell) -> bool) -> Result<Self> {
@@ -441,9 +426,9 @@ impl HeadState {
 
     pub async fn load_restore_census(
         &self, restore: &RestoreRecord, persisted: &[crate::sections::PersistedCensus],
-        shard: Option<rtdb_format::log_record::shard::ShardId>,
+        shard: Option<u32>,
     ) -> Result<crate::census::CensusFold> {
-        let own = shard.unwrap_or(rtdb_format::log_record::shard::ShardId::HOME);
+        let own = shard.unwrap_or(HOME_OWNER);
         let entry = persisted.iter().find(|entry| entry.shard == own)
             .ok_or_else(|| Anomaly::from_code(crate::errors::MISSING_SNAPSHOT, "The restore record carries no persisted census for this shard"))?;
         let census = self.read_census_snapshot(entry.digest).await?;
@@ -456,12 +441,12 @@ impl HeadState {
     pub async fn load_edited_census(
         &self, previous: u32, declaration: &rtdb_format::census::CensusRegister,
         persisted: &[crate::sections::PersistedCensus],
-        shard: Option<rtdb_format::log_record::shard::ShardId>,
+        shard: Option<u32>,
     ) -> Result<crate::census::CensusFold> {
         if self.meta.census_register().version() != previous || declaration.version() <= previous {
             return Err(Anomaly::from_code(crate::errors::REGISTER_VERSION, "A census edit must advance the active register version"));
         }
-        let own = shard.unwrap_or(rtdb_format::log_record::shard::ShardId::HOME);
+        let own = shard.unwrap_or(HOME_OWNER);
         let entry = persisted.iter().find(|entry| entry.shard == own)
             .ok_or_else(|| Anomaly::from_code(crate::errors::MISSING_SNAPSHOT, "The census register edit carries no persisted census for this shard"))?;
         let census = self.read_census_snapshot(entry.digest).await?;
@@ -501,7 +486,7 @@ impl HeadState {
     }
 
     pub async fn load_lineage_mask_census(
-        &self, persisted: &[crate::sections::PersistedCensus], shard: rtdb_format::log_record::shard::ShardId,
+        &self, persisted: &[crate::sections::PersistedCensus], shard: u32,
     ) -> Result<crate::census::CensusFold> {
         let entry = persisted.iter().find(|entry| entry.shard == shard)
             .ok_or_else(|| Anomaly::from_code(crate::errors::MISSING_SNAPSHOT, "The lineage mask carries no persisted census for this shard"))?;
@@ -537,7 +522,7 @@ impl HeadState {
     pub async fn rebuild_census_register(
         &self, previous: u32, declaration: rtdb_format::census::CensusRegister, at: Timestamp,
         buffers: &Arc<rtdb_unit_store::cache::BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
-        shard: Option<rtdb_format::log_record::shard::ShardId>,
+        shard: Option<u32>,
     ) -> Result<crate::census::CensusFold> {
         if self.meta.census_register().version() != previous || declaration.version() <= previous {
             return Err(Anomaly::from_code(crate::errors::REGISTER_VERSION, "A census edit must advance the active register version"));
@@ -762,16 +747,16 @@ impl crate::snapshot::ReadBasis for HeadState {
         HeadState::unresident(self, tables)
     }
 
-    fn unit_anchor(&self, unit: &UnitAnchorKey) -> Option<&UnitAnchor> {
-        self.meta.placed_decide().anchor(unit)
+    fn unit_anchor(&self, _: &UnitAnchorKey) -> Option<&UnitAnchor> {
+        None
     }
 
-    fn unit_marked(&self, unit: &[u8; 32], cell: Cell) -> bool {
-        self.meta.placed_decide().unit_marked(unit, crate::history::registered_place(cell))
+    fn unit_marked(&self, _: &[u8; 32], _: Cell) -> bool {
+        false
     }
 
-    fn binding_premise(&self, point: &BindingPoint, carrier: Cell) -> Option<BoundUnit> {
-        self.meta.placed_decide().binding_at(point, carrier.place())
+    fn binding_premise(&self, _: &BindingPoint, _: Cell) -> Option<BoundUnit> {
+        None
     }
 
     async fn make_resident(&self, tables: &[TableRef]) -> Result<Self> {
@@ -784,7 +769,7 @@ impl HeadState {
     pub fn check_answer_erasure(&self, erasure: &rtdb_typed::recorded_answer::AnswerErasure) -> Result<()> {
         let masks = self.snapshot().lineage_erasures();
         erasure.check(
-            |unit| masks.closes(&unit.0) || self.meta.placed_decide().is_unit_erased(&unit.0),
+            |unit| masks.closes(&unit.0),
             |table, version| crate::index::hidden(masks, table, version),
         )
     }
@@ -1233,105 +1218,5 @@ mod tests {
         assert_eq!(HeadState::birth_census(&[]).unwrap_err().code.name, crate::errors::BIRTH_COMPOSE.name);
     }
 
-    #[tokio::test]
-    async fn merge_adoption_reopens_signed_keyed_receipts_from_both_owners() -> Result<()> {
-        use crate::sections::{KeyedRowAddress, RowAddress, RowAddresses};
-        use rtdb_format::log_record::shard::{PlaceRange, ShardId};
-        use rtdb_typed::changes::KeySelector;
-        use rtdb_value::cell::{Cell, CellMask, CellRange, KeyHashRange};
-        use rtdb_value::coord::{Cut as Basis, TimedCut};
-        use rtdb_value::id::Iid;
 
-        let store = rtdb_unit_store::memory::writer();
-        let base = empty(&store);
-        let table = docs();
-        let moved = CellMask::of([CellRange::new(10, Some(20))?]);
-        let ranges = vec![PlaceRange::Cells { start: 10u64.to_be_bytes(), end: Some(20u64.to_be_bytes()) }];
-        let positioned = |at, rows: &[(u32, u64, u8)]| {
-            let addresses = rows.iter().map(|&(owner, cell, id)| (
-                RowAddress { table: table.clone(), cell: Cell::At(cell), owner, governed: owner != 0 }, [id; 32],
-            )).collect();
-            let keyed = rows.iter().map(|&(_, _, id)| KeyedRowAddress {
-                writer_receipt: [id; 32], iid: Iid([id; 16]), place_digest: Iid([7; 16]),
-                row_hash: u32::from(id), column_coordinates: [("tenant".to_owned(), u32::from(id))].into(),
-            }).collect();
-            RowAddresses::from_writer([1; 16], Version(at), addresses)?.with_keyed_rows(keyed)
-        };
-        let at = |version| TimedCut { basis: Basis::new([1; 16], version), system_time: Timestamp(version as i64) };
-        let owner = |shard, at, meta: &DbHead| crate::history::test_head::transfer(meta, &ranges, shard, 1, at);
-        // Unrun fixture assumes the in-memory catalog composes a merge with signed receipt stock and no files.
-        let mut own = owner(ShardId(1), 1, &base.meta)?.advance(at(2))?;
-        own.record_row_addresses(positioned(2, &[(0, 9, 1)])?)?;
-        let own = owner(ShardId::HOME, 5, &own)?;
-        let mut given = base.meta.advance(at(2))?;
-        given.record_row_addresses(positioned(2, &[(1, 11, 2), (1, 21, 3)])?)?;
-        let mut given = given.advance(at(3))?;
-        let late_route = positioned(3, &[(1, 12, 4)])?;
-        given.record_row_addresses(late_route.clone())?;
-        let giver = base.clone().with_meta(Arc::new(given));
-        let receiver = base.with_meta(Arc::new(own)).with_pending_merge(Version(5), moved);
-        let composed = receiver.composed(Version(5), Version(6), &giver).await?;
-        let repeated = composed.composed(Version(5), Version(7), &giver).await?;
-        let reopened = DbHead::open_checkpoint_with(&repeated.meta.snapshots()?, &crate::catalog::roots::base_inventory(),
-            Version(0), |_| false, |_, _| Ok(repeated.meta.placed_arm().clone()))?;
-        assert_eq!(reopened.head().basis.version(), Version(2));
-        assert_eq!(reopened.index().row_addresses(Version(3)..=Version(3)).next(), Some(&late_route));
-        let range = KeyHashRange::new(1, 5).unwrap();
-        let receipts: Vec<_> = reopened.index().keyed_row_addresses(
-            &table, Iid([7; 16]), range, &KeySelector::DeclaredColumn("tenant".to_owned()), std::ops::Bound::Unbounded, Version(5),
-        ).map(|(at, row)| (at, row.writer_receipt)).collect();
-        assert_eq!(receipts, [(Version(2), [1; 32]), (Version(2), [2; 32]), (Version(3), [4; 32])]);
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn composition_registers_staged_and_giver_tables_without_unregistered_refusal() {
-        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
-        let memory = MemoryBudget::new(1 << 24);
-        let mut receiver = empty(&store);
-        let batch = IndexBatch::copy_events(&[event(&docs(), 1)], &StructFields::new(), &memory).unwrap();
-        let staged = StagedWrite::new(
-            TransactionKey { tx_id: TxId(1), system_time: Timestamp(1) },
-            None,
-            BTreeMap::from([(docs(), TableWrite::new(StructFields::new(), Some(batch)))]),
-        ).unwrap();
-        let applied = receiver.snapshot().with_applied(&staged).unwrap();
-        receiver = receiver.with_snapshot(applied);
-        let staged_oid = receiver.snapshot().table_catalog().entry(&docs()).unwrap().oid;
-        assert!(receiver.catalog().table_catalog().entry(&docs()).is_none());
-
-        let (taints, _) = crate::catalog::Taint::erased(Version(2), Timestamp(2), vec![(docs(), event(&docs(), 1).iid, 0)]);
-        let giver_tainted = receiver.step(Version(2), &taints[0]).unwrap();
-        let mut expected_census = crate::census::CensusFold::empty(rtdb_format::census::CensusRegister::ungrouped());
-        expected_census.advance(Timestamp(35_000)).unwrap();
-
-        let all = rtdb_value::cell::CellMask::all();
-        let unpending = receiver.composed_with_census(Version(4), Version(5), &giver_tainted, expected_census.clone()).await.err().expect("no merge is pending");
-        assert_eq!(unpending.code.name, crate::errors::MERGE_COMPOSE.name, "an Adopted composes only a merge whose Place folded");
-        let pending = receiver.with_pending_merge(Version(4), all.clone()).with_pending_merge(Version(6), all);
-        let after_taint = pending.composed_with_census(Version(4), Version(5), &giver_tainted, expected_census.clone()).await.unwrap();
-        assert_eq!(after_taint.catalog().table_catalog().entry(&docs()).unwrap().oid, staged_oid);
-        assert_eq!(after_taint.meta.census_fold().moment_time(), Timestamp(35_000));
-        assert!(after_taint.catalog().merge_composed(Version(4)));
-        let again = after_taint.composed(Version(4), Version(7), &giver_tainted).await.unwrap();
-        let checkpoint = |head: &HeadState| {
-            use crate::history::test_head::{TestRoutingCodec, admit_for_routing};
-            let codec: &'static dyn crate::HeadExtension = &TestRoutingCodec;
-            let meta = admit_for_routing(&head.meta).unwrap();
-            head.catalog().with_head_image_with(&meta, codec, &codec.inventory().unwrap()).unwrap()
-                .top_digest(rtdb_value::coord::Lsn(5)).unwrap()
-        };
-        assert_eq!(checkpoint(&again), checkpoint(&after_taint), "a composed merge folds once");
-
-        let (_, giver_flushed) = flushed_head(&store);
-        let renamed = Arc::new(giver_flushed.catalog().with_catalog_id(SpaceId([4; 32])));
-        let giver = giver_flushed.with_catalog(renamed);
-        let after_flush = after_taint.composed_with_census(Version(6), Version(7), &giver, expected_census).await.unwrap();
-        assert_eq!(after_flush.catalog().table_catalog().entry(&docs()).unwrap().oid, staged_oid);
-        assert!(after_flush.catalog().table_catalog().entry(&other()).is_some());
-        assert!(after_flush.snapshot().table_catalog().entry(&other()).is_some());
-        assert!(after_flush.snapshot().trie_entries(&docs()).is_empty() && after_flush.snapshot().trie_entries(&other()).is_empty(),
-            "a table placed at Home has no cells to move: the giver's stale copy of it is never read");
-        assert!(after_flush.with_staged_allocations().is_ok());
-    }
 }

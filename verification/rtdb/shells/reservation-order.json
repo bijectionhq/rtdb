@@ -344,7 +344,7 @@
         "rust/crates/fold-persisted/src/history.rs"
       ],
       "require": {
-        "the base restore fence uses the durable bound supplied by shard (SHARD-v2 R60 §3)": "self\\.rest\\.2\\.fence\\(restore\\.marker\\.0,\\s*restore\\.cap\\.0,\\s*Some\\(restore\\.cap_time\\.0\\),\\s*issued_floor\\);"
+        "A restore fences the local journal through the durable issued floor": "self.rest.1.fence\\(restore.marker.0, restore.cap.0, Some\\(restore.cap_time.0\\), issued_floor\\);"
       }
     },
     {
@@ -352,7 +352,7 @@
         "rust/crates/fold-persisted/src/history.rs"
       ],
       "require": {
-        "the base register folds Reservation records and snapshots its own journal (SHARD-v2 R40)": "(?s)sections\\.extend\\(self\\.2\\.snapshot\\(\\)\\?\\);.*?let reservations = ReservationRegister::restore\\(snapshots\\)\\?;.*?Record::Reservation\\(record\\) => self\\.fold\\(cut, system_time, witness, entry, inventory\\)\\?\\.fold_reservation\\(record\\),.*?pub fn fold_reservation\\(&self, record: &ReservationRecord\\) -> Result<Self> \\{\\s*let mut next = self\\.clone\\(\\);\\s*next\\.rest\\.2\\.fold\\(record\\)\\?;\\s*Ok\\(next\\)"
+        "The base register folds and snapshots the dedicated reservation journal": "(?s)sections.extend\\(self.1.snapshot\\(\\)\\?\\);.*?Record::Reservation\\(record\\) => self.fold\\(cut, system_time, witness, entry, inventory\\)\\?\\.fold_reservation\\(record\\).*?next.rest.1.fold\\(record\\)\\?;"
       }
     },
     {

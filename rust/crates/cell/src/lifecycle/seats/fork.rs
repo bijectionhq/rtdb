@@ -60,12 +60,7 @@ impl Seats {
             return Err(Anomaly::from_code(crate::errors::FORK, "A fork requires a distinct child database"));
         }
         let version = Version(fork.cut.position);
-        let seal = match &fork.evidence {
-            ForkParentEvidence::LogSeal(seal) => seal,
-            ForkParentEvidence::Certified(_) => return Err(Anomaly::from_code(
-                rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED, "This process has no verifier for a placed cut",
-            )),
-        };
+        let ForkParentEvidence::LogSeal(seal) = &fork.evidence;
         let selection = fork
             .filter
             .as_ref()

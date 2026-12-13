@@ -63,16 +63,11 @@ pub struct AdapterRows {
     pub fuse_records: BTreeMap<usize, Vec<Option<RecordedAnswer>>>,
     pub frame_digest: Option<[u8; 32]>,
     pub exact_seal: Option<rtdb_log::writer_seal::WriterSeal>,
-    /// The placed cut's certificate, carried opaque to the transport edge.
-    pub certificate: Option<rtdb_history::evidence::PlacedEvidence>,
     pub read_bindings: Vec<rtdb_typed::read::ReadBinding>,
     pub scan: Option<ScanPage>,
     /// Catalog publications captured for Describe, including all held placed owners.
     pub coverage_publications: Vec<(u32, rtdb_value::coord::Version)>,
     pub frame: Option<rtdb_log::sealed_frame::FrameProof>,
-    pub placed_from: Option<u64>,
-    /// The evidenced head refresh's roster, carried opaque to the transport edge.
-    pub ack_roster: Option<rtdb_history::evidence::PlacedEvidence>,
     pub work: Vec<QueryWork>,
     pub global_generations: Option<rtdb_typed::submit::GlobalGenerationsAt>,
     /// Holds the read's memory admission through response projection.
@@ -207,7 +202,7 @@ pub(crate) async fn read_typed_at(
     }
     Ok(AdapterRows {
         cut, incarnation, local_sections: true, custody_edep: work.evidence().cover,
-        register, answers: result.answers, recorded_answers, fuse_records, frame_digest: None, exact_seal: None, certificate: None, frame: None, placed_from: None, ack_roster: None, work: result.work,
+        register, answers: result.answers, recorded_answers, fuse_records, frame_digest: None, exact_seal: None, frame: None, work: result.work,
         global_generations: None, read_bindings: Vec::new(), scan: None, coverage_publications,
         memory: Arc::new(admission),
     })

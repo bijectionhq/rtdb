@@ -4,8 +4,9 @@
 //! only by one CAS on the whole record. It is keyed by the family lineage, whatever member issues (H.17), and is never
 //! deleted while the lineage exists, so its `gating_gen` is monotonic for the family's life (H.19.0).
 
+use rtdb_value::coord::HOME_OWNER;
 use super::*;
-use rtdb_format::log_record::shard::{FreezeAttempt, SLOT_WINDOW_MAX, ShardId, TURN_CAP};
+use rtdb_format::log_record::shard::{FreezeAttempt, SLOT_WINDOW_MAX, TURN_CAP};
 use rtdb_store::register::DEFAULT_CAS_BUDGET;
 use rtdb_value::coord::{Lsn, Version};
 use rtdb_value::error::{BusyKind, Kind};
@@ -59,7 +60,7 @@ pub struct FenceInstance {
     /// The eraser's settle-and-capture worklist only; gating follows each member's own ancestry (H.17.1, H.19 G2).
     pub subtree: Vec<Uuid>,
     /// `None` at N = 1 (H.15.8).
-    pub coordinator: Option<(ShardId, u64)>,
+    pub coordinator: Option<(u32, u64)>,
     pub ticket: Option<(u64, u64)>,
 }
 
@@ -325,7 +326,7 @@ impl HoldFence {
 
     /// The publication of `issuer`'s masks through ledger position `mark`, gating every unit (H.16.1).
     pub fn publication(family: Uuid, issuer: Uuid, mark: u64) -> Self {
-        let attempt = FreezeAttempt { coordinator: ShardId::HOME, epoch: 0, h: mark };
+        let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch: 0, h: mark };
         Self { family, identity: fresh_identity(issuer, [0; 32], attempt), held: HeldUnits::All }
     }
 
@@ -349,7 +350,7 @@ impl HoldFence {
     ///
     /// Publications never stand in the way.
     pub async fn open_hold(
-        &self, store: &UnitStore, subtree: Vec<Uuid>, coordinator: Option<(ShardId, u64)>, ticket: Option<(u64, u64)>,
+        &self, store: &UnitStore, subtree: Vec<Uuid>, coordinator: Option<(u32, u64)>, ticket: Option<(u64, u64)>,
         now_micros: impl Fn() -> i64,
     ) -> Result<HoldOpen> {
         let issuer = self.identity.issuer;
@@ -748,7 +749,7 @@ mod tests {
     use super::*;
 
     fn instance(added_at: u64) -> FenceInstance {
-        let fence = HoldFence::hold(Uuid::nil(), Uuid::nil(), [2; 32], FreezeAttempt { coordinator: ShardId::HOME, epoch: 1, h: 0 }, BTreeSet::new());
+        let fence = HoldFence::hold(Uuid::nil(), Uuid::nil(), [2; 32], FreezeAttempt { coordinator: HOME_OWNER, epoch: 1, h: 0 }, BTreeSet::new());
         FenceInstance {
             identity: fence.identity(), added_at, phase: FencePhase::Arming, held: HeldUnits::Units(BTreeSet::new()),
             subtree: Vec::new(), coordinator: None, ticket: None,
@@ -806,7 +807,7 @@ mod tests {
     async fn the_slot_generation_moves_only_when_its_instance_set_changes() {
         let store = crate::memory::units();
         let family = Uuid::from_u128(1);
-        let attempt = FreezeAttempt { coordinator: ShardId::HOME, epoch: 1, h: 0 };
+        let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch: 1, h: 0 };
         let hold = HoldFence::hold(family, family, [2; 32], attempt, [(b"hold".to_vec(), [[7; 32]].into())].into());
         let HoldOpen::Opened(held) = hold.open_hold(&store, Vec::new(), None, None, || 0).await.unwrap() else { panic!("opened") };
         assert_eq!(held.added_at, 1);
@@ -842,22 +843,22 @@ mod tests {
     async fn an_issuer_restore_takes_the_hold_party_in_the_queue() {
         let store = crate::memory::units();
         let family = Uuid::from_u128(1);
-        let attempt = FreezeAttempt { coordinator: ShardId(1), epoch: 1, h: 0 };
+        let attempt = FreezeAttempt { coordinator: 1, epoch: 1, h: 0 };
         let hold = HoldFence::hold(family, family, [2; 32], attempt, [(b"hold".to_vec(), [[7; 32]].into())].into());
-        let HoldOpen::Opened(_) = hold.open_hold(&store, Vec::new(), Some((ShardId(1), 1)), Some((1, 1)), || 0).await.unwrap() else { panic!() };
+        let HoldOpen::Opened(_) = hold.open_hold(&store, Vec::new(), Some((1, 1)), Some((1, 1)), || 0).await.unwrap() else { panic!() };
         assert_eq!(HoldFence::take_restore_party(&store, family, family, || 0).await.unwrap(), RestoreParty::Busy { issuer: family },
             "an issuer restore requested during a hold turn waits in the FIFO");
         hold.close_ungranted(&store).await.unwrap();
         assert_eq!(HoldFence::take_restore_party(&store, family, family, || 0).await.unwrap(), RestoreParty::Taken);
         let next = HoldFence::hold(family, family, [3; 32], attempt, BTreeSet::new());
-        assert_eq!(next.open_hold(&store, Vec::new(), Some((ShardId(1), 1)), Some((1, 2)), || 0).await.unwrap(),
+        assert_eq!(next.open_hold(&store, Vec::new(), Some((1, 1)), Some((1, 2)), || 0).await.unwrap(),
             HoldOpen::Busy { issuer: family, foreign: false }, "no hold snapshots while the restore runs");
         assert_eq!(
-            next.open_hold(&store, Vec::new(), Some((ShardId(1), 1)), Some((1, 2)), || i64::MAX).await.unwrap(),
+            next.open_hold(&store, Vec::new(), Some((1, 1)), Some((1, 2)), || i64::MAX).await.unwrap(),
             HoldOpen::Busy { issuer: family, foreign: false },
         );
         HoldFence::release_restore_party(&store, family, family).await.unwrap();
-        let HoldOpen::Opened(_) = next.open_hold(&store, Vec::new(), Some((ShardId(1), 1)), Some((1, 2)), || 0).await.unwrap() else {
+        let HoldOpen::Opened(_) = next.open_hold(&store, Vec::new(), Some((1, 1)), Some((1, 2)), || 0).await.unwrap() else {
             panic!("the queued hold opens once the restore released")
         };
     }
@@ -865,11 +866,11 @@ mod tests {
     #[tokio::test]
     async fn either_writer_can_expire_an_abandoned_ordinary_head() {
         let store = crate::memory::units();
-        let attempt = FreezeAttempt { coordinator: ShardId::HOME, epoch: 1, h: 0 };
+        let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch: 1, h: 0 };
         for placed in [false, true] {
             let family = Uuid::new_v4();
             let abandoned_issuer = Uuid::new_v4();
-            let coordinator = placed.then_some((ShardId(1), 1));
+            let coordinator = placed.then_some((1, 1));
             let ticket = placed.then_some((1, 1));
             let hold = HoldFence::hold(family, family, [1; 32], attempt, BTreeSet::new());
             let abandoned = HoldFence::hold(family, abandoned_issuer, [2; 32], attempt, BTreeSet::new());
@@ -909,9 +910,9 @@ mod tests {
     async fn a_hold_is_bound_to_its_decision_and_replaced_by_its_publication() {
         let store = crate::memory::units();
         let family = Uuid::from_u128(1);
-        let attempt = FreezeAttempt { coordinator: ShardId(1), epoch: 1, h: 0 };
+        let attempt = FreezeAttempt { coordinator: 1, epoch: 1, h: 0 };
         let hold = HoldFence::hold(family, family, [2; 32], attempt, [(b"hold".to_vec(), [[7; 32]].into())].into());
-        let HoldOpen::Opened(_) = hold.open_hold(&store, Vec::new(), Some((ShardId(1), 1)), Some((1, 1)), || 0).await.unwrap() else { panic!() };
+        let HoldOpen::Opened(_) = hold.open_hold(&store, Vec::new(), Some((1, 1)), Some((1, 1)), || 0).await.unwrap() else { panic!() };
         assert!(hold.follow_ticket(&store, (2, 7)).await.unwrap(), "a home failover's new ticket is recorded (H.15.4)");
         assert_eq!(hold.grant(&store, Version(9)).await.unwrap_err().code, fenced().code, "only a Captured instance is granted");
         hold.seal_capture(&store).await.unwrap();
@@ -941,7 +942,7 @@ mod tests {
 
     #[test]
     fn instances_differ_by_nonce_even_for_one_request_and_attempt() {
-        let attempt = FreezeAttempt { coordinator: ShardId::HOME, epoch: 1, h: 0 };
+        let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch: 1, h: 0 };
         let first = HoldFence::hold(Uuid::nil(), Uuid::nil(), [2; 32], attempt, BTreeSet::new());
         let second = HoldFence::hold(Uuid::nil(), Uuid::nil(), [2; 32], attempt, BTreeSet::new());
         assert_ne!(first.identity(), second.identity());

@@ -1,5 +1,6 @@
 //! Validate a resolved record against its authenticated typed submit frame.
 
+use rtdb_value::coord::HOME_OWNER;
 use super::*;
 /// The checks a follower makes of an adapter record against the submit frame it carries, with no prior rows: the
 /// frame decodes and binds the request, the receipt is the frame's, and the record writes exactly the frame's keys.
@@ -222,7 +223,7 @@ pub(in crate::transact) fn check_record(
             use rtdb_fold_persisted::history::CounterDecision;
             let owner = request.owner_counter_settlement().map_or_else(
                 || route.coordinator.unwrap_or(route.anchor_owner),
-                |settlement| rtdb_format::log_record::shard::ShardId(settlement.serving_owner),
+                |settlement| settlement.serving_owner,
             );
             let edit = tx.metadata.owner_counter_edit();
             if tx.kept_owner() == owner {
@@ -235,7 +236,7 @@ pub(in crate::transact) fn check_record(
                     return Err(invalid_record());
                 }
                 if let Some(edit) = edit {
-                    if edit.tenure.owner != owner.0 || edit.tenure.database != receipt.basis.database {
+                    if edit.tenure.owner != owner || edit.tenure.database != receipt.basis.database {
                         return Err(invalid_record());
                     }
                     meta.check_owner_counter_edit(edit, receipt.system_time)?;
@@ -269,7 +270,7 @@ pub(in crate::transact) fn check_record(
             }
             for write in writes {
                 if let adapter::Write::Define { def, uncovered_fields, .. } = write
-                    && (!global_share || !partial || tx.kept_owner == Some(rtdb_format::log_record::shard::ShardId::HOME))
+                    && (!global_share || !partial || tx.kept_owner == Some(HOME_OWNER))
                 {
                     let id = cells::definition_id(&def.table);
                     let ground = tx.effects.iter().find_map(|effect| match effect {
@@ -298,11 +299,10 @@ pub(in crate::transact) fn check_record(
                 let snapshot = view.snapshot();
                 let class = share_placements.get(table).unwrap_or_else(|| snapshot.placement(table));
                 if bound_blocks.as_ref() == Some(table) {
-                    use rtdb_format::log_record::shard::ShardId;
                     let EntityId::Binary(key) = id else { return Err(invalid_record()); };
                     let holder = rtdb_typed::bound::block_owner_of_key(key).and_then(|owner| u32::try_from(owner).ok())
                         .ok_or_else(invalid_record)?;
-                    return Ok(runtime.block_holder(view, ShardId(holder)) == owner);
+                    return Ok(runtime.block_holder(view, holder) == owner);
                 }
                 let cell = super::super::row_cell(snapshot.lineage_keys(), table, class, id, cells)?;
                 Ok(runtime.owner(view, cell) == owner)
@@ -376,8 +376,8 @@ pub(in crate::transact) fn check_record(
                 }
             }
             let effected = tx.effects.iter().filter(|effect| !effect.is_tally() && !matches!(effect,
-                Effect::Place { .. } | Effect::Marker { .. } | Effect::BindingPremise { .. } | Effect::LineageAttach(_)
-                | Effect::Anchor { change: rtdb_fold_persisted::history::AnchorChange::Register { .. }, .. }
+                Effect::Place { .. } | Effect::BindingPremise { .. } | Effect::LineageAttach(_)
+
             )).map(|effect| match effect {
                 Effect::Put { table, cells, .. } => match cells.get("_id") {
                     Some(Value::Binary(key)) => Ok((table.clone(), entity_id(key), 0, None)),
@@ -541,7 +541,7 @@ fn replay_delete_span(valid: Option<ValidTime>, from_commit: rtdb_value::time::I
 fn check_binding_writes(
     ops: &[adapter::Mutation], writes: &[adapter::Write], effects: &[Effect], position: Version,
     head: &rtdb_fold_persisted::head::HeadState, runtime: &dyn super::super::ReceiptReplay, partial: bool,
-    owner: Option<rtdb_format::log_record::shard::ShardId>,
+    owner: Option<u32>,
 ) -> Result<()> {
     use rtdb_typed::erase::binding::{self, BindingDecision, BoundUnit};
     let table = binding::table();

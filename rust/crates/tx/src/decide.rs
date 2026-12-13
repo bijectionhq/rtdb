@@ -49,7 +49,7 @@ pub struct WriteContext<'a> {
     pub typed_places: crate::typed::placer::TypedPlaces,
     /// The shard deciding a single shard's write, which writes no row another shard holds (SHARD-v2 R59: an escrowed bound's parent or
     /// another owner's block); `None` for a database with one writer and for a cross-shard transaction, whose shares split by owner.
-    pub single_shard: Option<rtdb_format::log_record::shard::ShardId>,
+    pub single_shard: Option<u32>,
     counter_epoch: Option<rtdb_value::coord::WriterEpoch>,
     binding_xact: Option<BindingXact<'a>>,
     answer_replays: Option<&'a crate::transact::answer_replay::AnswerReplays>,
@@ -59,8 +59,8 @@ pub struct WriteContext<'a> {
 /// The coordinator and the participants named by the grant before any path W observation.
 #[derive(Clone, Copy)]
 pub(crate) struct BindingXact<'a> {
-    pub(crate) coordinator: rtdb_format::log_record::shard::ShardId,
-    pub(crate) participants: &'a BTreeSet<rtdb_format::log_record::shard::ShardId>,
+    pub(crate) coordinator: u32,
+    pub(crate) participants: &'a BTreeSet<u32>,
 }
 
 impl<'a> WriteContext<'a> {
@@ -97,7 +97,7 @@ impl<'a> WriteContext<'a> {
 
     /// This context, deciding a single shard's write at `shard` (SHARD-v2 R59): a decision that moves a bound row another shard holds is
     /// refused [`crate::errors::BOUND_ELSEWHERE`], before anything is staged, for the writer to re-plan as an `Xact`.
-    pub fn with_single_shard(mut self, shard: rtdb_format::log_record::shard::ShardId) -> Self {
+    pub fn with_single_shard(mut self, shard: u32) -> Self {
         self.single_shard = Some(shard);
         self
     }
@@ -108,8 +108,8 @@ impl<'a> WriteContext<'a> {
     }
 
     pub fn with_binding_xact(
-        mut self, coordinator: rtdb_format::log_record::shard::ShardId,
-        participants: &'a BTreeSet<rtdb_format::log_record::shard::ShardId>,
+        mut self, coordinator: u32,
+        participants: &'a BTreeSet<u32>,
     ) -> Self {
         self.binding_xact = Some(BindingXact { coordinator, participants });
         self
@@ -129,7 +129,6 @@ pub struct DecisionContext<'a> {
     pub now: Timestamp,
     pub write: WriteContext<'a>,
     pub compaction_horizon: Timestamp,
-    pub scoped_attempt: Option<rtdb_format::log_record::shard::FreezeAttempt>,
 }
 
 impl<'a> DecisionContext<'a> {
@@ -138,18 +137,12 @@ impl<'a> DecisionContext<'a> {
         DecisionContext { write: WriteContext { committed_fence_head: Some(head), ..self.write }, ..self }
     }
 
-    pub fn with_scoped_attempt(mut self, attempt: Option<rtdb_format::log_record::shard::FreezeAttempt>) -> Self {
-        self.scoped_attempt = attempt;
-        self
-    }
-
     pub fn for_write(frame: Frame, now: Timestamp, write: WriteContext<'a>) -> Self {
         Self {
             frame,
             now,
             write,
             compaction_horizon: Timestamp::MIN,
-            scoped_attempt: None,
         }
     }
 
@@ -159,7 +152,6 @@ impl<'a> DecisionContext<'a> {
             now,
             write: WriteContext::new(&[], claims, None),
             compaction_horizon,
-            scoped_attempt: None,
         }
     }
 }
@@ -212,17 +204,6 @@ pub fn read_keys(
         }
         Request::RouterCalibration(router) => {
             let key = router.retry()?;
-            Ok(BTreeSet::from([crate::transact::TransactState::receipt_read_key(&key.key, key.namespace)]))
-        }
-        // The receipt of a retry, and each unit's anchor at the predecessor (SHARD-v2 §5.1 K4).
-        Request::Anchors(commit) => {
-            let key = commit.retry();
-            Ok(std::iter::once(crate::transact::TransactState::receipt_read_key(&key.key, key.namespace))
-                .chain(commit.units().iter().map(|unit| ReadKey::Anchor { unit: *unit })).collect())
-        }
-        // The receipt of a retry; the copies' histories, anchors and markers are asked for by the decision's own rounds.
-        Request::HoldCopies(commit) => {
-            let key = commit.retry();
             Ok(BTreeSet::from([crate::transact::TransactState::receipt_read_key(&key.key, key.namespace)]))
         }
     }
@@ -295,13 +276,12 @@ pub(crate) fn dispatch(
                 binding_xact: context.write.binding_xact,
                 counter_epoch: context.write.counter_epoch,
                 legal_erasure_bound: context.write.legal_erasure_bound,
-                scoped_attempt: context.scoped_attempt,
             };
             decide_request(view, input, context.write.adapter_receipt_retention)
                 .map(DispatchOutcome::Transaction)
         }
         Request::Resolve(resolution) => {
-            crate::transact::decide::resolve::decide_resolution(view, resolution, context.frame, context.now, context.write.legal_erasure_bound, context.scoped_attempt)
+            crate::transact::decide::resolve::decide_resolution(view, resolution, context.frame, context.now, context.write.legal_erasure_bound)
                 .map(DispatchOutcome::Transaction)
         }
         Request::Router(router) => {
@@ -310,14 +290,6 @@ pub(crate) fn dispatch(
         }
         Request::RouterCalibration(router) => {
             crate::transact::decide::router::decide_calibration(view, router, context.frame, context.now)
-                .map(DispatchOutcome::Transaction)
-        }
-        Request::Anchors(commit) => {
-            crate::transact::decide::anchors::decide_anchors(view, commit, context.frame, context.now)
-                .map(DispatchOutcome::Transaction)
-        }
-        Request::HoldCopies(commit) => {
-            crate::transact::decide::hold_copies::decide_hold_copies(view, commit, context.frame, context.now)
                 .map(DispatchOutcome::Transaction)
         }
         Request::Publication(publication) => {

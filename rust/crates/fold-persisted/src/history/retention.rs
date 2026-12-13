@@ -37,12 +37,6 @@ impl DbHead {
             return Err(Anomaly::from_code(crate::errors::CUT_RETIRED, "The read cut is below the raised history floor")
                 .with_context("position", version.0.into()).with_context("floor", floor.position.into()));
         }
-        if let Some((marker, _)) = self.placed_decide().xact_cutover()
-            && version < marker
-        {
-            return Err(Anomaly::from_code(crate::errors::CUT_RETIRED, "The read cut is below the checked Xact cutover")
-                .with_context("position", version.0.into()).with_context("floor", marker.0.into()));
-        }
         Ok(())
     }
 }

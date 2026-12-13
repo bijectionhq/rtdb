@@ -13,10 +13,10 @@
 //! Each frame is a big-endian `u32` length and that many bytes of JSON. A connection carries any number of
 //! request/reply pairs, one at a time.
 
+use rtdb_value::coord::HOME_OWNER;
 use async_trait::async_trait;
 use rtdb_value::schema::Schema;
 use rtdb_fold_persisted::catalog::PublishRecord;
-use rtdb_format::log_record::shard::ShardId;
 use rtdb_index::section::SectionKey;
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
@@ -71,12 +71,12 @@ impl JobRoot {
     }
 
     /// Addresses this publication at the catalog of its admitted owner.
-    pub fn for_owner(self, owner: ShardId) -> Self {
-        Self { owner: (owner != ShardId::HOME).then_some(owner.0), ..self }
+    pub fn for_owner(self, owner: u32) -> Self {
+        Self { owner: (owner != HOME_OWNER).then_some(owner), ..self }
     }
 
     /// The shard whose own catalog the root lies in: home for a root that names none.
-    pub fn owner(&self) -> ShardId { self.owner.map_or(ShardId::HOME, ShardId) }
+    pub fn owner(&self) -> u32 { self.owner.unwrap_or(HOME_OWNER) }
 
     /// The top page this root names in the database `db_id`: under the catalog id of its owner, which is the database's own for
     /// home ([`rtdb_fold_persisted::catalog::catalog_id`]).
@@ -92,12 +92,12 @@ impl JobRoot {
 pub enum RetirementOwner {
     Local(JobRoot),
     Seated(CatalogSeat),
-    Unavailable(ShardId),
+    Unavailable(u32),
 }
 
 #[derive(Clone, Debug)]
 pub struct CatalogSeat {
-    pub shard: ShardId,
+    pub shard: u32,
     pub epoch: u64,
     pub node: String,
 }
@@ -303,17 +303,17 @@ use std::sync::Mutex;
         use rtdb_fold_persisted::catalog::{catalog_id, database_id, root_name};
         let db = uuid::Uuid::from_bytes([5; 16]);
         let home = JobRoot::covering(9, 9, [2; 32], Timestamp::MIN, 1);
-        assert_eq!((home.owner, home.owner()), (None, ShardId::HOME));
+        assert_eq!((home.owner, home.owner()), (None, HOME_OWNER));
         assert_eq!(home.top_page(db), root_name(database_id(db), rtdb_value::coord::Lsn(9)));
-        let owned = JobRoot::covering(40, 7, [3; 32], Timestamp(5), 3).for_owner(ShardId(2));
+        let owned = JobRoot::covering(40, 7, [3; 32], Timestamp(5), 3).for_owner(2);
         assert_eq!((owned.owner, owned.through, owned.frontier(), owned.digest, owned.epoch), (Some(2), 7, 40, [3; 32], 3));
-        assert_eq!(owned.top_page(db), root_name(catalog_id(db, ShardId(2)), rtdb_value::coord::Lsn(7)));
+        assert_eq!(owned.top_page(db), root_name(catalog_id(db, 2), rtdb_value::coord::Lsn(7)));
         assert_ne!(owned.top_page(db), JobRoot { owner: None, ..owned }.top_page(db));
         assert_eq!(serde_json::from_slice::<JobRoot>(&serde_json::to_vec(&owned).unwrap()).unwrap(), owned);
         let mut legacy = serde_json::to_value(home).unwrap();
         legacy.as_object_mut().unwrap().remove("owner");
         assert_eq!(serde_json::from_value::<JobRoot>(legacy).unwrap(), home, "a request without an owner reads as home's");
-        assert_eq!(owned.for_owner(ShardId::HOME).owner, None);
+        assert_eq!(owned.for_owner(HOME_OWNER).owner, None);
     }
 
     #[test]

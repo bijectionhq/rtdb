@@ -10,7 +10,6 @@ use futures::{StreamExt, stream};
 use logkeeper_contract::Refusal;
 use crate::protocol::proto::{self, Empty, head_evidence::Head as Kind, refusal::{GoneCause, Reason}};
 use crate::protocol::{Outcome as Reply, gone, seal_evidence::seal_evidence};
-use rtdb_adapter_api::evidence::certificate::CutVerifier;
 use rtdb_auth::{AccessTarget, LabelCoverage, Principal, Right, TrustRootLookup};
 use rtdb_cell::head_access::{Binding, ForkFilterReader, HeadAccess, SealedChangesReader, ServingEpoch};
 use rtdb_cell::{head_evidence::BindingRefusal, records::Pool};
@@ -48,16 +47,13 @@ pub struct NodeHeads {
     sealed_changes_reader: OnceLock<SealedChangesReader>,
     footprint_inventory: OnceLock<rtdb_cell::head_access::FootprintInventory>,
     pool_envelope: OnceLock<rtdb_cell::pool_envelope::PoolEnvelopeSource>,
-    /// The placed cut verifier the composition installs, or none: the heads and restore chain replies are checked with it.
-    cut_verifier: Option<&'static dyn CutVerifier>,
+
     frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
 }
 
 impl NodeHeads {
     pub fn access(&self) -> &HeadAccess { &self.access }
 
-    /// The placed cut verifier installed for this node, or none.
-    pub(crate) fn cut_verifier(&self) -> Option<&'static dyn CutVerifier> { self.cut_verifier }
     pub(crate) fn frame_facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts { self.frame_facts }
 
     pub fn route_view_follower(&self) -> rtdb_cell::head_access::RouteViewFollower {
@@ -65,7 +61,7 @@ impl NodeHeads {
     }
 
     pub fn new(
-        access: HeadAccess, cut_verifier: Option<&'static dyn CutVerifier>,
+        access: HeadAccess,
         frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
     ) -> Arc<Self> {
         Arc::new(Self {
@@ -76,7 +72,6 @@ impl NodeHeads {
             sealed_changes_reader: OnceLock::new(),
             footprint_inventory: OnceLock::new(),
             pool_envelope: OnceLock::new(),
-            cut_verifier,
             frame_facts,
         })
     }
@@ -135,7 +130,7 @@ impl NodeHeads {
             principal.authorize_whole(name, Right::Read).map_err(|error| refusal(&error))?;
             self.access.binding(db, principal.user_id(), |birth_name| Ok(birth_name.is_none_or(|birth| birth == name)))
                 .await.map_err(|error| refusal(&error))?.map_err(|reason| match reason {
-                    BindingRefusal::Gone(gone) => super::name_gone(gone, self.cut_verifier()),
+                    BindingRefusal::Gone(gone) => super::name_gone(gone),
                     BindingRefusal::Unauthorized => Reason::Unauthorized(Default::default()),
                 })?
         } else {
@@ -150,7 +145,7 @@ impl NodeHeads {
         };
         let confirmed = self.access.read(&pool, db, writer_epoch, self.seal_history.get())
             .await.map_err(|error| refusal(&error))?;
-        let mut reply = super::confirmed(database_id, &pool, self.access.cell(), confirmed, self.cut_verifier)?;
+        let mut reply = super::confirmed(database_id, &pool, self.access.cell(), confirmed)?;
         if let Some((name, birth)) = name.zip(birth) {
             if self.access.name_birth_generation(name, &pool, db).await.map_err(|error| refusal(&error))? != Some(birth) {
                 return Err(dropped());
@@ -166,7 +161,7 @@ impl NodeHeads {
         Ok(self.access.binding(db, principal.user_id(), |name| {
             authorize_whole_name(principal, name, Right::Read)
         }).await?.map_err(|failure| match failure {
-            BindingRefusal::Gone(gone) => super::name_gone(gone, self.cut_verifier()),
+            BindingRefusal::Gone(gone) => super::name_gone(gone),
             BindingRefusal::Unauthorized => Reason::Unauthorized(Default::default()),
         }))
     }
@@ -188,8 +183,6 @@ pub struct BoundHeads {
 }
 
 impl BoundHeads {
-    /// The placed cut verifier installed for this node, or none.
-    pub(crate) fn cut_verifier(&self) -> Option<&'static dyn CutVerifier> { self.heads.cut_verifier() }
     pub(crate) fn frame_facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts { self.heads.frame_facts() }
 
     pub(crate) async fn fence_ledger_name(&self, ledger: DatabaseId) -> Reply<String> {
@@ -197,7 +190,7 @@ impl BoundHeads {
             authorize_whole_name(&self.principal, name, Right::Write)
         }).await.map_err(|error| refusal(&error))?
             .map_err(|error| match error {
-                BindingRefusal::Gone(gone) => super::name_gone(gone, self.cut_verifier()),
+                BindingRefusal::Gone(gone) => super::name_gone(gone),
                 BindingRefusal::Unauthorized => Reason::Unauthorized(Default::default()),
             })?.name.ok_or(Reason::Forbidden(Empty {}))
     }
@@ -369,7 +362,7 @@ impl BoundHeads {
                 .await.map_err(|error| refusal(&error))?
             {
                 Ok((_, route)) => route,
-                Err(BindingRefusal::Gone(gone)) => return Err(super::name_gone(gone, self.cut_verifier())),
+                Err(BindingRefusal::Gone(gone)) => return Err(super::name_gone(gone)),
                 Err(BindingRefusal::Unauthorized) => return Err(Reason::Unauthorized(Default::default())),
             }
         };

@@ -2,19 +2,10 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs",
-        "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
-      ],
-      "require": {
-        "steady binding reads the carrier's fold before the binding-owner path": "(?s)let premise = if placement\\.owner_shard_at\\(carrier, before\\)\\? == coordinator \\{\\s*placement\\.binding_at\\(&point, carrier\\.place\\(\\)\\)\\s*\\} else \\{\\s*self\\.view\\.reads\\.binding_premise\\(point, carrier\\)\\?\\s*\\};\\s*Ok\\(premise == Some\\(proposed\\)\\).*?self\\.steady_binding\\(point, carrier_cell, proposed, before, coordinator\\)\\?.*?return Ok\\(\\(\\)\\);.*?let owner = placement\\.owner_shard_at\\(Cell::At\\(cell\\), before\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "the carrier share folds the verdict at its named binding point": "Effect::BindingPremise \\{ carrier, point, decision, adopted_from \\} => \\{\\s*if meta\\.placed_decide\\(\\)\\.registers_units\\(\\) \\{\\s*meta = meta\\.fold_binding_premise\\(\\*point, decision\\.unit\\(\\), carrier\\.place\\(\\)\\)\\?;"
+        "An inherited binding premise requires its source descendant": "Effect::BindingPremise \\{ adopted_from, \\.\\. \\} if adopted_from.is_none\\(\\) =>\\s*return Err\\(super::invalid_record\\(\\)\\)"
       }
     },
     {
@@ -33,11 +24,19 @@
         "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
       ],
       "require": {
-        "anchor closure gives vacancy and an undecided freeze parks": "(?s)BindingUnitStatus::Closed => Ok\\(BindingState::Vacant\\),\\s*BindingUnitStatus::Freezing => Ok\\(BindingState::Freezing\\),.*?if anchor\\.closed\\.is_some\\(\\) \\{ return Ok\\(BindingUnitStatus::Closed\\); \\}\\s*if anchor\\.erasing\\.is_some\\(\\) \\{ return Ok\\(BindingUnitStatus::Freezing\\); \\}",
+        "The candidate cannot install a closed proposal": "let evidence = if matches!\\(state, BindingState::Vacant \\| BindingState::Live\\(_\\)\\) && state != BindingState::Live\\(proposed\\) \\{\\s*match binding_unit_state\\(self.view, proposed\\)\\? \\{\\s*BindingUnitStatus::Open => current,\\s*BindingUnitStatus::Freezing => BindingEvidence::Freezing,\\s*BindingUnitStatus::Closed => BindingEvidence::Closed,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/binding.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/judgment.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
+      ],
+      "require": {
         "a selected binding park does not produce an ordered refusal": "Err\\(Refusal::BindingParked\\) => return Err\\(crate::errors::binding_replan\\(\\)\\),",
-        "a frozen incumbent parks before a different proposal can disclose it": "(?s)BindingState::Live\\(unit\\) => BindingEvidence::Live \\{ point, unit \\},\\s*BindingState::Freezing => BindingEvidence::Freezing,.*?let evidence = if matches!\\(state, BindingState::Vacant \\| BindingState::Live\\(_\\)\\) && state != BindingState::Live\\(proposed\\).*?BindingUnitStatus::Freezing => BindingEvidence::Freezing,",
-        "a closed proposal cannot create a new live binding": "(?s)let evidence = if placement\\.unit_anchor_shard_at\\(proposed\\.anchor\\(\\), before\\)\\? == coordinator \\{\\s*match binding_unit_state\\(self\\.view, proposed\\)\\? \\{[^}]*\\}[^}]*BindingUnitStatus::Freezing => BindingEvidence::Freezing,\\s*BindingUnitStatus::Closed => BindingEvidence::Closed,.*?let evidence = if matches!\\(state, BindingState::Vacant \\| BindingState::Live\\(_\\)\\) && state != BindingState::Live\\(proposed\\) \\{\\s*match binding_unit_state\\(self\\.view, proposed\\)\\? \\{\\s*BindingUnitStatus::Open => current,\\s*BindingUnitStatus::Freezing => BindingEvidence::Freezing,\\s*BindingUnitStatus::Closed => BindingEvidence::Closed,",
-        "an ordered anchor closure records a closed binding": "(?s)if anchor\\.closed\\.is_some\\(\\) \\{ return Ok\\(BindingUnitStatus::Closed\\); \\}.*?else if erased_unit\\(view, &unit\\.bytes\\(\\)\\)\\? \\{\\s*return Ok\\(BindingUnitStatus::Closed\\);"
+        "a frozen incumbent parks before a different proposal can disclose it": "(?s)BindingState::Live\\(unit\\) => BindingEvidence::Live \\{ point, unit \\},\\s*BindingState::Freezing => BindingEvidence::Freezing,.*?let evidence = if matches!\\(state, BindingState::Vacant \\| BindingState::Live\\(_\\)\\) && state != BindingState::Live\\(proposed\\).*?BindingUnitStatus::Freezing => BindingEvidence::Freezing,"
       }
     },
     {
@@ -83,10 +82,19 @@
         "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
       ],
       "require": {
+        "The binding point uses the declared logical cell before judging a proposal": "let Cell::At\\(cell\\) = locator.cell\\(&table_ref, &key\\) else \\{ return Err\\(invalid_record\\(\\)\\); \\};\\s*let point = binding.point\\(cell\\);\\s*let proposed = binding.intent.unit\\(\\);\\s*if proposed.anchor\\(\\).cell_number\\(\\) != cell \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/judge.rs",
+        "rust/crates/tx/src/transact/adapter_resolve.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
+      ],
+      "require": {
         "binding write authority is checked before observing the point": "(?s)if !overlay\\.view\\.visibility\\.admits_write_label\\(&binding\\.place\\) \\{\\s*return Err\\(Refusal::ProtectedRowUnreadable\\);\\s*\\}(?:(?!\\n\\}).)*?let evidence = overlay\\.view\\.view\\.unit_binding\\(binding, &carrier_key\\)\\?;",
         "a selected carrier attaches its resolved unit and may create its live binding in the same arm": "(?s)if let Mutation::PutBound \\{ bindings, \\.\\. \\} = op && !defer_bindings \\{.*?bind_carrier\\(&overlay, table, bindings, &mut issued_bindings, &closing, &mut row, &mut emitted, &mut binding_verdicts, mutation, identity\\.position\\)\\?;\\s*\\}\\s*emitted\\.push\\(Write::Put \\{ table: table\\.clone\\(\\), row \\}\\);",
-        "a bound put neither creates twice in its overlay nor attaches a unit the same arm closes": "(?s)evidence\\.decide\\(intent, issued\\.get\\(&key\\)\\.copied\\(\\)\\).*?if closing\\.contains\\(&bytes\\) \\{ return Err\\(closed\\(\\)\\); \\}.*?issued\\.insert\\(key, unit\\);\\s*emitted\\.push\\(Write::Put \\{ table: table\\.clone\\(\\), row: binding\\.live_row\\(unit, issued_at\\) \\}\\);.*?carrier\\.units\\.insert\\(bytes\\);",
-        "the binding cell's owner is checked at the ordered predecessor before resolving a point": "(?s)let owner = placement\\.owner_shard_at\\(Cell::At\\(cell\\), before\\)\\?;.*?\\[owner, anchor, carrier_owner\\]\\.into_iter\\(\\)\\.chain\\(attachment_owner\\)\\.any\\(\\|shard\\| \\{\\s*shard != coordinator && xact\\.is_none_or\\(\\|xact\\| !xact\\.participants\\.contains\\(&shard\\)\\).*?let rows = entity_rows\\(self\\.view, def, &key\\)\\?;"
+        "a bound put neither creates twice in its overlay nor attaches a unit the same arm closes": "(?s)evidence\\.decide\\(intent, issued\\.get\\(&key\\)\\.copied\\(\\)\\).*?if closing\\.contains\\(&bytes\\) \\{ return Err\\(closed\\(\\)\\); \\}.*?issued\\.insert\\(key, unit\\);\\s*emitted\\.push\\(Write::Put \\{ table: table\\.clone\\(\\), row: binding\\.live_row\\(unit, issued_at\\) \\}\\);.*?carrier\\.units\\.insert\\(bytes\\);"
       }
     },
     {
@@ -158,11 +166,17 @@
         "rust/crates/tx/src/transact/candidate.rs"
       ],
       "require": {
+        "A published marker or a same-arm closure refuses the unit": "if self.closing.contains\\(&digest\\) \\{\\s*return Ok\\(true\\);\\s*\\}\\s*Ok\\(self.history\\(&erased_units::marker_table\\(\\), &erased_units::marker_id\\(unit\\)\\)\\?\\.iter\\(\\)\\.any\\(\\|version\\| version.cells.is_some\\(\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/candidate.rs"
+      ],
+      "require": {
         "every row a decision puts is checked against the units closed at its head before it is written": "self\\.key_placed\\(table,\\s*&row\\.id,\\s*Some\\(&cells\\)\\)\\?;(?:\\s*//[^\\n]*)*\\s*let units = erased_units::row_units\\(cells\\.get\\(rtdb_typed::model::UNITS\\)\\);\\s*rtdb_typed::erase::check_units\\(&\\*self, units\\.iter\\(\\)\\.map\\(Vec::as_slice\\)\\)\\?;",
-        "a unit is closed once its marker holds a version at the decision's head or in its own writes": "impl\\s+rtdb_typed::erase::ErasedUnits\\s+for\\s+Candidate<'_>\\s*\\{\\s*fn\\s+is_erased\\(&self,\\s*unit:\\s*&\\[u8\\]\\)\\s*->\\s*Result<bool>\\s*\\{\\s*let\\s+digest\\s*=\\s*rtdb_value::unit_digest::UnitDigest::of\\(unit\\)\\.0;(?:\\s*//[^\\n]*)*\\s*if\\s+self\\.view\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.closes\\(&digest\\)\\s*\\{\\s*return\\s+Ok\\(true\\);\\s*\\}(?:\\s*//[^\\n]*)*\\s*if\\s+self\\.meta\\.placed_decide\\(\\)\\.is_unit_erased\\(&digest\\)\\s*\\{\\s*return\\s+Ok\\(true\\);\\s*\\}(?:\\s*//[^\\n]*)*\\s*if\\s+self\\.closing\\.contains\\(&digest\\)\\s*\\{\\s*return\\s+Ok\\(true\\);\\s*\\}\\s*if\\s+self\\.judged_bindings\\.contains\\(&digest\\)\\s*\\{\\s*return\\s+Ok\\(false\\);\\s*\\}\\s*Ok\\(self\\.history\\(&erased_units::marker_table\\(\\),\\s*&erased_units::marker_id\\(unit\\)\\)\\?\\.iter\\(\\)\\.any\\(\\|version\\|\\s*version\\.cells\\.is_some\\(\\)\\)\\)",
-        "an erase by unit closes each of its units in its own decision": "LoweredOp::CloseUnits\\(units\\)\\s*=>\\s*\\{\\s*for\\s+unit\\s+in\\s+units\\s*\\{\\s*self\\.close_unit\\(unit, request_key, attempt\\)\\?;\\s*\\}\\s*\\}",
-        "a shard other than home holds no marker row: it closes a unit from the ledger its erase global stamped on it (SHARD-v2 A13)": "impl\\s+rtdb_typed::erase::ErasedUnits\\s+for\\s+Candidate<'_>\\s*\\{\\s*fn\\s+is_erased\\(&self,\\s*unit:\\s*&\\[u8\\]\\)\\s*->\\s*Result<bool>\\s*\\{\\s*let\\s+digest\\s*=\\s*rtdb_value::unit_digest::UnitDigest::of\\(unit\\)\\.0;(?:\\s*//[^\\n]*)*\\s*if\\s+self\\.view\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.closes\\(&digest\\)\\s*\\{\\s*return\\s+Ok\\(true\\);\\s*\\}(?:\\s*//[^\\n]*)*\\s*if\\s+self\\.meta\\.placed_decide\\(\\)\\.is_unit_erased\\(&digest\\)\\s*\\{\\s*return\\s+Ok\\(true\\);\\s*\\}",
-        "a fork-family member closes a unit its chain's erase ledgers name, whenever it was forked or restored (R5b)": "let\\s+digest\\s*=\\s*rtdb_value::unit_digest::UnitDigest::of\\(unit\\)\\.0;(?:\\s*//[^\\n]*)*\\s*if\\s+self\\.view\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.closes\\(&digest\\)\\s*\\{\\s*return\\s+Ok\\(true\\);\\s*\\}"
+        "a fork-family member closes a unit its chain's erase ledgers name, whenever it was forked or restored (R5b)": "let\\s+digest\\s*=\\s*rtdb_value::unit_digest::UnitDigest::of\\(unit\\)\\.0;(?:\\s*//[^\\n]*)*\\s*if\\s+self\\.view\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.closes\\(&digest\\)\\s*\\{\\s*return\\s+Ok\\(true\\);\\s*\\}",
+        "an erase by unit closes each of its units in its own decision": "LoweredOp::CloseUnits\\(units\\) => \\{\\s*for unit in units \\{\\s*self\\.close_unit\\(unit\\)\\?;\\s*\\}\\s*\\}"
       }
     },
     {
@@ -208,8 +222,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
       ],
       "require": {
-        "a typed submit's judge reads a unit closed by the shard's ledger as closed (SHARD-v2 A13)": "pub\\(in crate::transact\\)\\s+fn\\s+erased_unit\\(view:\\s*&View<'_>,\\s*unit:\\s*&\\[u8\\]\\)\\s*->\\s*Result<bool>\\s*\\{\\s*let\\s+digest\\s*=\\s*rtdb_value::unit_digest::UnitDigest::of\\(unit\\)\\.0;\\s*if\\s+view\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.closes\\(&digest\\)\\s*\\|\\|\\s*view\\.meta\\(\\)\\.placed_decide\\(\\)\\.is_unit_erased\\(&digest\\)\\s*\\{\\s*return\\s+Ok\\(true\\);\\s*\\}",
-        "a typed submit's judge reads a unit its fork family's erase ledgers name as closed (R5b)": "pub\\(in crate::transact\\)\\s+fn\\s+erased_unit\\(view:\\s*&View<'_>,\\s*unit:\\s*&\\[u8\\]\\)\\s*->\\s*Result<bool>\\s*\\{\\s*let\\s+digest\\s*=\\s*rtdb_value::unit_digest::UnitDigest::of\\(unit\\)\\.0;\\s*if\\s+view\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.closes\\(&digest\\)\\s*\\|\\|"
+        "The judge checks the committed family mask before the local marker": "(?s)fn erased_unit\\(view: &View.*?let digest = .*?if view.head.snapshot\\(\\).lineage_erasures\\(\\).closes\\(&digest\\) \\{\\s*return Ok\\(true\\);\\s*\\}"
       }
     },
     {
@@ -227,14 +240,6 @@
       "require": {
         "an erase's units travel and rest as digests of the unit, one shape for the marker row, the global record and the ledger": "pub\\s+fn\\s+marker_id\\(unit:\\s*&\\[u8\\]\\)\\s*->\\s*EntityId\\s*\\{\\s*EntityId::Binary\\(UnitDigest::of\\(unit\\)\\.0\\.to_vec\\(\\)\\)\\s*\\}",
         "a record closes the units whose marker rows it puts into the marker table": "Effect::Put\\s*\\{\\s*table:\\s*put,\\s*\\.\\.\\s*\\}\\s*if\\s*\\*put\\s*==\\s*table\\s*=>\\s*\\{\\s*effect\\.row_key\\(\\)\\.and_then\\(\\|\\(_,\\s*id\\)\\|\\s*UnitDigest::of_marker_id\\(&id\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact/state.rs"
-      ],
-      "require": {
-        "a shard folds the units an erase global closes into its head's ledger at the record's version": "pub\\s+fn\\s+fold_erased_units\\(&mut\\s+self,\\s*tx:\\s*&super::ResolvedTransact,\\s*version:\\s*u64\\)\\s*->\\s*Result<bool>\\s*\\{\\s*let\\s+digests\\s*=\\s*crate::erased_units::closed_by\\(tx\\.effects\\(\\)\\);\\s*if\\s+digests\\.is_empty\\(\\)\\s*\\{\\s*return\\s+Ok\\(false\\);\\s*\\}\\s*let\\s+digests:\\s*Vec<\\[u8;\\s*32\\]>\\s*=\\s*digests\\.into_iter\\(\\)\\.map\\(\\|digest\\|\\s*digest\\.0\\)\\.collect\\(\\);[\\s\\S]*?let base = meta\\.close_units_base\\(&digests\\);\\s*let next = meta\\.head_codec\\(\\)\\.close_units\\(base, &digests, Version\\(version\\)\\);"
       }
     },
     {
@@ -341,16 +346,6 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs",
-        "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
-      ],
-      "require": {
-        "a carrier-local binding consults an anchor only when its decoded owner is local": "let evidence = if placement\\.unit_anchor_shard_at\\(proposed\\.anchor\\(\\), before\\)\\? == coordinator \\{",
-        "a binding at the numeric Home prefix needs Home anchor evidence for first attachment": "(?s)let owner = placement\\.owner_shard_at\\(Cell::At\\(cell\\), before\\)\\?;\\s*let anchor = placement\\.unit_anchor_shard_at\\(proposed\\.anchor\\(\\), before\\)\\?;.*?\\[owner, anchor, carrier_owner\\]"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/pipeline/erasure.rs"
       ],
       "require": {
@@ -363,14 +358,6 @@
       ],
       "require": {
         "opening the minting cell reads only the captured catalog": "(?s)pub\\(crate\\) async fn place_row\\(.*?self\\.bound_scope\\(\\)\\.await\\?;\\s*let head = self\\.attachment\\(\\)\\.current_head\\(\\)\\.await\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*let cell = rtdb_tx::typed::placer::place_row\\(head\\.state\\(\\), table, key\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact/db_writer.rs"
-      ],
-      "require": {
-        "a closure deletes the positive binding premise in the same fold": "meta\\.discard_binding_premises\\(crate::erased_units::closed_by\\(effects\\)\\.into_iter\\(\\).map\\(\\|digest\\| digest\\.0\\)\\);"
       }
     }
   ]

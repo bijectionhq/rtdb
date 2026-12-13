@@ -91,16 +91,6 @@ impl SectionPlan {
     }
 }
 
-/// The database whose removal standing the files of `catalog`, which `root` of `db_id` names, are judged under (SHARD-v2 §5.1 K11,
-/// X20): `db_id` for home's root, and for a shard's own root the database its stream lives in as the root's placement names it,
-/// home's where the shard's stream is still home's.
-fn standing_database(db_id: Uuid, root: JobRoot, catalog: &BoundedCatalog, codec: &dyn rtdb_fold_persisted::HeadExtension) -> Result<Uuid> {
-    if root.owner.is_none() {
-        return Ok(db_id);
-    }
-    let stream = catalog.head_image_with(codec, &codec.inventory()?)?.and_then(|meta| meta.placed_decide().stream_database(root.owner()));
-    Ok(stream.unwrap_or(db_id))
-}
 
 /// `db_id` followed by its lineage chain through `ancestors`, nearest first, declared losses included, from the birth
 /// records `store` holds.
@@ -281,7 +271,7 @@ impl DomainJobs {
         &self, db_id: Uuid, root: JobRoot, catalog: &BoundedCatalog, erased: &LineageErasures, evaluate: bool,
     ) -> Result<(UnitHits, bool)> {
         let Some((registry, time)) = &self.removal.standing else { return Ok((UnitHits::none(), false)) };
-        let database = standing_database(db_id, root, catalog, self.head_codec)?;
+        let database = db_id;
         let behind = registry.of(database);
         let witnessed = time.witnessed_lower(database).await;
         let hits = self.removal.purge.scan(catalog, erased, &self.store, &self.memory, witnessed).await?;

@@ -48,7 +48,7 @@
         "rust/crates/adapter-server/src/protocol/verbs/directory.rs"
       ],
       "require": {
-        "a head observation is checked with the installed cut verifier, never a named implementation": "let mut state = ClientState::installed\\(verifier, Default::default\\(\\)\\);\\s*verify_head_observation\\(evidence, database, &mut state\\)"
+        "A head observation uses the Home verifier": "let mut state = ClientState::default\\(\\);\\s*verify_head_observation\\(evidence, database, &mut state\\)"
       }
     },
     {
@@ -56,7 +56,7 @@
         "rust/crates/adapter-server/src/protocol/verbs.rs"
       ],
       "require": {
-        "the heads, restore chain and lifecycle replies take the verifier the composition installed": "directory::head_evidence\\(&request, &heads, backend\\.cut_verifier\\(\\), backend\\.frame_facts\\(\\)\\)[\\s\\S]*?directory::restore_chain_reply\\(decoded, &page, backend\\.cut_verifier\\(\\), backend\\.frame_facts\\(\\)\\)[\\s\\S]*?lifecycle::forked\\([^;]*backend\\.cut_verifier\\(\\)\\)[\\s\\S]*?lifecycle::attached\\([^;]*backend\\.cut_verifier\\(\\)\\)[\\s\\S]*?lifecycle::restore_done\\([^;]*backend\\.cut_verifier\\(\\), backend\\.frame_facts\\(\\)\\)"
+        "Head, restore-chain, fork, attach and restore replies check aligned evidence": "directory::head_evidence\\(&request, &heads, backend\\.frame_facts\\(\\)\\)[\\s\\S]*?directory::restore_chain_reply\\(decoded, &page, backend\\.frame_facts\\(\\)\\)[\\s\\S]*?lifecycle::forked\\(&forked, child, parent, cut, filtered\\)[\\s\\S]*?lifecycle::attached\\(attached, child\\.as_bytes\\(\\)\\)[\\s\\S]*?lifecycle::restore_done\\([^;]*backend\\.frame_facts\\(\\)\\)"
       }
     },
     {

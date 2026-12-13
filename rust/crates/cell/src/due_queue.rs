@@ -204,7 +204,7 @@ impl DueMarker {
         let owed = match after.owed {
             OwedAfterErase::RouterRetirement => 'r', OwedAfterErase::KeptTotals => 'k', OwedAfterErase::OwnerFence => 'f', OwedAfterErase::PurgeLog => 'p',
         };
-        let owner = match after.owner { DueTarget::Unsharded => "u".to_owned(), DueTarget::Shard(shard) => format!("s{:08x}", shard.0) };
+        let owner = match after.owner { DueTarget::Unsharded => "u".to_owned(), DueTarget::Shard(shard) => format!("s{shard:08x}") };
         Self { pool, at: 0, kind: DueKind::AfterErase, id: format!("{issuer}.{:016x}-{owed}-{owner}-{:016x}", after.position, after.placed) }
     }
 
@@ -235,7 +235,7 @@ impl DueMarker {
                     OwedScope::FreezeClear => 'z',
                     OwedScope::Compaction => 'c',
                 };
-                format!("{issuer}.{job}{:016x}-s{:08x}-{}", scope.erase, scope.owner.0, scope.database.simple())
+                format!("{issuer}.{job}{:016x}-s{:08x}-{}", scope.erase, scope.owner, scope.database.simple())
             }
         };
         Self { pool, at, kind: DueKind::ScopeJob, id }
@@ -1883,7 +1883,7 @@ mod tests {
         let issuer = db(3);
         let node = NodeId::new("n");
         let timers = registers.timers();
-        let shard = rtdb_format::log_record::shard::ShardId(1);
+        let shard = 1;
         let job = ScopeJobDue::Placed(PlacedScopeJobDue::compaction(shard, db(4).0, 5));
         let marker = DueMarker::scope_job(pool.clone(), 20, issuer, &job);
         timers.advance(&marker, node.as_str(), &serde_json::to_string(&job).unwrap()).await.unwrap();
@@ -1936,7 +1936,6 @@ mod tests {
     #[tokio::test]
     async fn an_after_erase_claim_binds_its_full_owner_payload() {
         use crate::due::{AfterErase, DueTarget, OwedAfterErase};
-        use rtdb_format::log_record::shard::ShardId;
 
         let registers = Registers::in_memory();
         let pool = Pool::new("p");
@@ -1944,7 +1943,7 @@ mod tests {
         let node = NodeId::new("n");
         let timers = registers.timers();
         let after = AfterErase {
-            position: 5, owed: OwedAfterErase::OwnerFence, owner: DueTarget::Shard(ShardId(1)),
+            position: 5, owed: OwedAfterErase::OwnerFence, owner: DueTarget::Shard(1),
             placed: 2, database: db(4).0,
         };
         let marker = DueMarker::after_erase(pool.clone(), issuer, &after);
@@ -2124,15 +2123,14 @@ mod tests {
 
     #[tokio::test]
     async fn compaction_rearming_lists_predecessor_and_successor_keys_under_the_issuer() {
-        use rtdb_format::log_record::shard::ShardId;
 
         let registers = Registers::in_memory();
         let pool = Pool::new("p");
         let timers = registers.timers();
         let issuer = db(8);
-        let giver = PlacedScopeJobDue::compaction(ShardId(1), db(9).0, 17);
-        let receiver = PlacedScopeJobDue::compaction(ShardId(2), db(10).0, 17);
-        let freeze = PlacedScopeJobDue::freeze_clear(ShardId(2), db(10).0);
+        let giver = PlacedScopeJobDue::compaction(1, db(9).0, 17);
+        let receiver = PlacedScopeJobDue::compaction(2, db(10).0, 17);
+        let freeze = PlacedScopeJobDue::freeze_clear(2, db(10).0);
         for (issuing_database, due) in [(issuer, giver), (issuer, receiver), (issuer, freeze), (db(99), giver)] {
             let due = ScopeJobDue::Placed(due);
             let marker = DueMarker::scope_job(pool.clone(), 500, issuing_database, &due);
@@ -2150,7 +2148,7 @@ mod tests {
         let pool = Pool::new("p");
         let issuer = db(7);
         let owner_db = db(8);
-        let due = PlacedScopeJobDue::compaction(rtdb_format::log_record::shard::ShardId(1), owner_db.0, 9);
+        let due = PlacedScopeJobDue::compaction(1, owner_db.0, 9);
         let payload = ScopeJobDue::Placed(due);
         let current = DueMarker::scope_job(pool.clone(), 20, issuer, &payload);
         let legacy = DueMarker { at: 10, id: format!("{issuer}.c0000000000000009-s00000001-0000000000000002-{owner_db}"), ..current.clone() };
@@ -2171,13 +2169,12 @@ mod tests {
 
     #[tokio::test]
     async fn a_scope_advance_beats_a_pending_purge_retime_without_resetting_failures() {
-        use rtdb_format::log_record::shard::ShardId;
 
         let registers = Registers::in_memory();
         let pool = Pool::new("p");
         let timers = registers.timers();
         let issuer = db(8);
-        let due = ScopeJobDue::Placed(PlacedScopeJobDue::compaction(ShardId(1), db(9).0, 17));
+        let due = ScopeJobDue::Placed(PlacedScopeJobDue::compaction(1, db(9).0, 17));
         let payload = serde_json::to_string(&due).unwrap();
         let marker = DueMarker::scope_job(pool.clone(), 500, issuer, &due);
         timers.advance(&marker, "close", &payload).await.unwrap();

@@ -14,7 +14,7 @@
 use rtdb_unit_store::unit_store::UnitStore;
 pub mod capture;
 pub mod partition_share;
-pub use capture::{AdmittedCut, AdmittedRead, AdmittedShards, CapturePins, DatabaseCapture, HeldOwner, NonEmpty, OwnerPin, Partition, PartitionPin, basis_for_window, temporal_basis_for, temporal_basis_for_read};
+pub use capture::{AdmittedCut, AdmittedRead, CapturePins, DatabaseCapture, HeldOwner, NonEmpty, OwnerPin, Partition, PartitionPin, basis_for_window, temporal_basis_for, temporal_basis_for_read};
 
 use std::{ops::Deref, sync::Arc};
 
@@ -360,25 +360,6 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn a_placed_part_can_use_a_local_batch_older_than_the_admitted_global_floor() -> Result<()> {
-        use crate::sections::HistoryFloorRaised;
-        use rtdb_format::log_record::shard::{PlaceRange, ShardId};
-        use rtdb_value::{coord::Version, schema::Framed};
-
-        let cut = Cut { basis: Basis::new([7; 16], 1), system_time: Timestamp(100) };
-        let raise = Framed::encode(&HistoryFloorRaised { position: Version(2), time: 100 })?.into_untyped();
-        let meta = crate::history::test_head::transfer(&DbHead::genesis([7; 16]).advance(cut)?,
-            &[PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: None }], ShardId(1), 1, 1)?.fold_control(&raise, 3)?;
-        assert!(meta.check_retained_version(cut.basis.version()).is_err());
-        let root = head();
-        let catalog = Arc::new(root.catalog().with_floor_raised(Timestamp(100)));
-        let root = root.with_meta(Arc::new(meta)).with_catalog(catalog);
-
-        assert!(read(&root, None, cut).is_ok());
-        assert!(AdmittedCut::from_head(root, cut, None).is_ok());
-        Ok(())
-    }
 
     #[test]
     fn a_system_time_cap_below_the_floor_is_refused_history_window() {

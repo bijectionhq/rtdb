@@ -4,7 +4,6 @@
 //! FenceBacked evidence checks the certified cut under trusted keeper identities.
 
 use bytes::Bytes;
-use rtdb_adapter_api::evidence::certificate::CutVerifier;
 use rtdb_history::frame_facts::{FrameFacts, LineKind, LinePosition, VerifiedOpening};
 use rtdb_history::lineage::{Birth, ForkedBirth};
 use rtdb_value::coord::{DatabaseId, WriterEpoch};
@@ -169,19 +168,12 @@ pub fn created_birth(birth: &rtdb_log::sealed_frame::SealedBirth) -> rtdb_value:
     })
 }
 
-/// A fork birth's evidence. Its parent certificate, when carried, is encoded by the installed verifier and refused typed
-/// without one.
+/// The singleton Exact birth proof of a fork.
 pub fn fork_birth(
-    birth: &rtdb_log::sealed_frame::SealedBirth, verifier: Option<&'static dyn CutVerifier>,
+    birth: &rtdb_log::sealed_frame::SealedBirth,
 ) -> rtdb_value::error::Result<proto::ForkBirthEvidence> {
-    let facts = verifier.map_or(&rtdb_history::frame_facts::AlignedFacts as &dyn FrameFacts, CutVerifier::frame_facts);
+    let facts = &rtdb_history::frame_facts::AlignedFacts;
     if birth.forked(facts)?.is_none() { return Err(rtdb_log::seal_pack::malformed()); }
-    if birth.parent_certificate.is_some() {
-        return Err(rtdb_value::error::Anomaly::from_code(
-            rtdb_adapter_api::evidence::certificate::UNSUPPORTED_CUT_EXTENSION,
-            "The cut requires an installed cut verifier",
-        ));
-    }
     Ok(proto::ForkBirthEvidence {
         sealed: Some(seal_evidence(&birth.witness.genesis, birth.witness.seal.as_ref(), proto::SealKind::Exact)),
         frame: Some(frame_evidence(&birth.frame)?),
@@ -189,13 +181,13 @@ pub fn fork_birth(
 }
 
 pub fn birth_evidence(
-    birth: &rtdb_log::sealed_frame::SealedBirth, verifier: Option<&'static dyn CutVerifier>,
+    birth: &rtdb_log::sealed_frame::SealedBirth,
 ) -> rtdb_value::error::Result<proto::BirthEvidence> {
     use proto::birth_evidence::Birth as WireBirth;
     let birth = if birth.is_created() {
         WireBirth::Created(created_birth(birth)?)
     } else {
-        WireBirth::Forked(fork_birth(birth, verifier)?)
+        WireBirth::Forked(fork_birth(birth)?)
     };
     Ok(proto::BirthEvidence { birth: Some(birth) })
 }
@@ -270,14 +262,14 @@ pub fn verify_created_birth(
 }
 
 pub fn verify_fork_birth(
-    evidence: &proto::ForkBirthEvidence, verifier: Option<&'static dyn CutVerifier>,
+    evidence: &proto::ForkBirthEvidence,
 ) -> Result<ForkedBirth, SealRefused> {
-    let (birth, _) = verify_fork_birth_with_genesis(evidence, verifier)?;
+    let (birth, _) = verify_fork_birth_with_genesis(evidence)?;
     Ok(birth)
 }
 
 pub fn verify_fork_birth_with_genesis(
-    evidence: &proto::ForkBirthEvidence, verifier: Option<&'static dyn CutVerifier>,
+    evidence: &proto::ForkBirthEvidence,
 ) -> Result<(ForkedBirth, SegmentGenesis), SealRefused> {
     let sealed = evidence.sealed.as_ref().ok_or(SealRefused::Malformed)?;
     let frame = evidence.frame.as_ref().ok_or(SealRefused::Malformed)?;
@@ -287,7 +279,7 @@ pub fn verify_fork_birth_with_genesis(
         return Err(SealRefused::Discontinuous);
     }
     let header = verify_frame(frame, sealed, genesis.base)?;
-    let facts = verifier.map_or(&rtdb_history::frame_facts::AlignedFacts as &dyn FrameFacts, CutVerifier::frame_facts);
+    let facts = &rtdb_history::frame_facts::AlignedFacts;
     let birth = facts.birth(&header).map_err(|error| frame_fact_error(error, SealRefused::Malformed))?
         .and_then(Birth::forked).ok_or(SealRefused::Malformed)?;
     if birth.child().0 != genesis.db.db.0.to_be_bytes() { return Err(SealRefused::Discontinuous); }
@@ -318,24 +310,24 @@ pub fn verify_succession_birth(database_id: &[u8], evidence: &proto::ForkBirthEv
 }
 
 pub fn verify_birth(
-    evidence: &proto::BirthEvidence, verifier: Option<&'static dyn CutVerifier>,
+    evidence: &proto::BirthEvidence,
 ) -> Result<(Birth, SegmentGenesis), SealRefused> {
     use proto::birth_evidence::Birth as WireBirth;
     match evidence.birth.as_ref().ok_or(SealRefused::Malformed)? {
         WireBirth::Created(created) => verify_created_birth(created)
             .map(|((database, writer_epoch), genesis)| (Birth::Created { database, writer_epoch }, genesis)),
-        WireBirth::Forked(forked) => verify_fork_birth_with_genesis(forked, verifier)
+        WireBirth::Forked(forked) => verify_fork_birth_with_genesis(forked)
             .map(|(birth, genesis)| (Birth::Forked(birth), genesis)),
     }
 }
 
 pub fn verify_fork_filter_opening(
-    evidence: &proto::ForkBirthEvidence, opening: &proto::ForkFilterOpening, verifier: Option<&'static dyn CutVerifier>,
+    evidence: &proto::ForkBirthEvidence, opening: &proto::ForkFilterOpening,
 ) -> Result<rtdb_history::fork_filter::ForkFilter, SealRefused> {
     use rtdb_history::lineage::{ForkFilterOpening};
     use rtdb_history::fork_filter::ForkFilter;
 
-    let birth = verify_fork_birth(evidence, verifier)?;
+    let birth = verify_fork_birth(evidence)?;
     let digest = birth.point().and_then(|point| point.filter).ok_or(SealRefused::Malformed)?;
     let filter = ForkFilter::from_split_bytes(&opening.canonical_filter).map_err(|_| SealRefused::Malformed)?;
     let salt = opening.salt.as_ref().try_into().map_err(|_| SealRefused::Malformed)?;
@@ -495,7 +487,6 @@ pub fn verify_restore_chain_page(
     database_id: &[u8],
     start: RestoreChainStart<'_>,
     page: &proto::RestoreChainPage,
-    verifier: Option<&'static dyn CutVerifier>,
     facts: &dyn FrameFacts,
 ) -> Result<(Vec<rtdb_history::frame_header::RestoredControlFields>, VerifiedChainEnd), SealRefused> {
     let expected = match start {
@@ -503,7 +494,7 @@ pub fn verify_restore_chain_page(
         RestoreChainStart::FromHead(None) => ExpectedLink::Birth,
         RestoreChainStart::FromMarker(marker) => ExpectedLink::Marker(marker),
     };
-    verify_restore_chain_page_with(database_id, expected, page, verifier, facts)
+    verify_restore_chain_page_with(database_id, expected, page, facts)
 }
 
 /// Server-side reply self-check for `RestoreChainRequest` -> `RestoreChainPage`, where no separate
@@ -513,21 +504,19 @@ pub(super) fn verify_restore_chain_reply(
     database_id: &[u8],
     from_marker: Option<u64>,
     page: &proto::RestoreChainPage,
-    verifier: Option<&'static dyn CutVerifier>,
     facts: &dyn FrameFacts,
 ) -> Result<(Vec<rtdb_history::frame_header::RestoredControlFields>, VerifiedChainEnd), SealRefused> {
     let expected = match from_marker {
         Some(marker) => ExpectedLink::Marker(marker),
         None => ExpectedLink::UnanchoredFirst,
     };
-    verify_restore_chain_page_with(database_id, expected, page, verifier, facts)
+    verify_restore_chain_page_with(database_id, expected, page, facts)
 }
 
 fn verify_restore_chain_page_with(
     database_id: &[u8],
     mut expected: ExpectedLink<'_>,
     page: &proto::RestoreChainPage,
-    verifier: Option<&'static dyn CutVerifier>,
     facts: &dyn FrameFacts,
 ) -> Result<(Vec<rtdb_history::frame_header::RestoredControlFields>, VerifiedChainEnd), SealRefused> {
     use proto::restore_chain_page::End;
@@ -576,7 +565,7 @@ fn verify_restore_chain_page_with(
             VerifiedChainEnd::Succession(first)
         }
         End::Floor(floor) => {
-            let floor_pos = verify_restorable_floor(database_id, floor, verifier, facts)?;
+            let floor_pos = verify_restorable_floor(database_id, floor, facts)?;
             match expected {
                 ExpectedLink::Marker(stopped_at) if stopped_at < floor_pos => {}
                 ExpectedLink::Head(head) if head.marker_version.0 < floor_pos => {}
@@ -590,7 +579,7 @@ fn verify_restore_chain_page_with(
 }
 
 pub fn verify_restorable_floor(
-    database_id: &[u8], floor: &proto::RestorableFloor, verifier: Option<&'static dyn CutVerifier>, facts: &dyn FrameFacts,
+    database_id: &[u8], floor: &proto::RestorableFloor, facts: &dyn FrameFacts,
 ) -> Result<u64, SealRefused> {
     use proto::restorable_floor::Evidence;
 
@@ -611,7 +600,7 @@ pub fn verify_restorable_floor(
             }
         }
         (Evidence::ForkBirth(proof), None) => {
-            let birth = verify_fork_birth(proof, verifier)?;
+            let birth = verify_fork_birth(proof)?;
             let (position, time_micros) = birth.point()
                 .map_or((0, None), |point| (point.cut.basis.version.0, point.time_micros()));
             if birth.child().0.as_slice() != database_id

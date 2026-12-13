@@ -5,6 +5,7 @@ pub mod rows;
 mod addresses;
 mod text_erase;
 mod text_writes;
+use rtdb_value::coord::HOME_OWNER;
 pub use catalog::{BATCH_SEAL_BYTES, CatalogPublish, FlushCut, Removed, RootPublish, SketchesDropped};
 pub use addresses::{KeyedRowAddress, RowAddress, RowAddresses, RowSlot};
 pub use rows::TxBatch;
@@ -457,7 +458,7 @@ impl TryFrom<proto::CensusRegisterEdit> for CensusRegisterEdit {
 /// The persisted census snapshot digest for one shard, written before appending the entry that installs it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PersistedCensus {
-    pub shard: rtdb_format::log_record::shard::ShardId,
+    pub shard: u32,
     pub digest: [u8; 32],
 }
 
@@ -501,7 +502,7 @@ pub(crate) fn persisted_to_proto(entries: &[PersistedCensus]) -> Result<Vec<prot
         if !seen.insert(entry.shard) {
             return Err(invalid("A census snapshot names a shard more than once"));
         }
-        Ok(proto::PersistedCensusEntry { shard: Some(entry.shard.0), digest: Some(entry.digest.to_vec()) })
+        Ok(proto::PersistedCensusEntry { shard: Some(entry.shard), digest: Some(entry.digest.to_vec()) })
     }).collect()
 }
 
@@ -509,9 +510,7 @@ pub(crate) fn persisted_to_proto(entries: &[PersistedCensus]) -> Result<Vec<prot
 pub(crate) fn persisted_from_proto(entries: Vec<proto::PersistedCensusEntry>) -> Result<Vec<PersistedCensus>> {
     let mut seen = BTreeSet::new();
     entries.into_iter().map(|entry| {
-        let shard = rtdb_format::log_record::shard::ShardId(
-            entry.shard.ok_or_else(|| invalid("A persisted census entry requires its shard id"))?,
-        );
+        let shard = entry.shard.ok_or_else(|| invalid("A persisted census entry requires its shard id"))?;
         if !seen.insert(shard) {
             return Err(invalid("A census snapshot names a shard more than once"));
         }
@@ -633,7 +632,7 @@ mod tests {
         }.encode_to_vec()).is_err());
 
         let snapshot = CensusSnapshot {
-            entries: vec![PersistedCensus { shard: rtdb_format::log_record::shard::ShardId::HOME, digest: [13; 32] }],
+            entries: vec![PersistedCensus { shard: HOME_OWNER, digest: [13; 32] }],
         };
         assert_eq!(CensusSnapshot::try_decode(&snapshot.encode().unwrap()).unwrap(), snapshot);
         assert!(CensusSnapshot { entries: Vec::new() }.encode().is_err());

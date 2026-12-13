@@ -103,7 +103,7 @@
         "rust/crates/tx/src/transact/decide/resolve.rs"
       ],
       "require": {
-        "the family resolution applies the carry at the assigned erase cut": "(?s)let ops = super::super::adapter_resolve::erasure::resolution_ops\\(view, &resolution\\.erase\\.units, cut\\.system_time\\)\\?;\\s*candidate\\.execute_adapter\\(&ops, &key\\.key, scoped_attempt\\)\\?;\\s*candidate\\.resolve_family\\(&resolution\\.erase, &key\\.key, scoped_attempt\\)\\?;"
+        "the family resolution applies the carry at the assigned erase cut": "let ops = super::super::adapter_resolve::erasure::resolution_ops\\(view, &resolution\\.erase\\.units, cut\\.system_time\\)\\?;\\s*candidate\\.execute_adapter\\(&ops\\)\\?;\\s*candidate\\.resolve_family\\(&resolution\\.erase\\);"
       }
     },
     {
@@ -119,7 +119,7 @@
         "rust/crates/fold-persisted/src/catalog/pages/root.rs"
       ],
       "require": {
-        "checkpoint compaction uses the catalog's surviving read floor": "let head = head\\.compact_expiry_carries\\(next\\.root\\.fold\\.read_floor\\(\\)\\);\\s*next\\.store\\.codec = extension;\\s*next\\.root\\.placed_admission = head\\.placed\\(\\);\\s*next\\.root\\.record_head\\(&head, &next\\.schema, extension, inventory\\)\\?;"
+        "checkpoint compaction uses the catalog's surviving read floor": "let head = head\\.compact_expiry_carries\\(next\\.root\\.fold\\.read_floor\\(\\)\\);\\s*next\\.store\\.codec = extension;[\\s\\S]*?next\\.root\\.record_head\\(&head, &next\\.schema, extension, inventory\\)\\?;"
       }
     },
     {

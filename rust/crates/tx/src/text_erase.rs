@@ -4,7 +4,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_fold_core::erasure::EraseMark;
 use rtdb_fold_persisted::{head::HeadState, live::{StagedWrite, row_iid, sql_place, sql_place_key}, sections::TextEraseSources};
-use rtdb_format::log_record::shard::ShardId;
 use rtdb_index::{projection::VersionId, text::epochs::SourceErase};
 use rtdb_value::{coord::TimedCut, error::Result, id::Iid, timestamp::Timestamp};
 
@@ -84,37 +83,4 @@ pub(crate) fn plan(base: &HeadState, write: &StagedWrite, effects: &[Effect]) ->
         }
     }
     Ok(corrections)
-}
-
-/// Complete-place corrections cover only a place held in full by this author at the granted cut. A shared place's correction
-/// covers only rows at cells this author owns at the cut: it is charged to the partial of the erased rows' cell owner
-/// (SHARD-v2 R57 §3.1, R51).
-pub(crate) fn check_owner(
-    base: &HeadState, write: &StagedWrite, cut: TimedCut, owner: ShardId, sources: &TextEraseSources,
-) -> Result<()> {
-    let snapshot = base.snapshot();
-    let placement = base.meta.placed_decide();
-    for ((key, name), edit) in sources {
-        let table = &key.table;
-        if base.meta.holds_text_partials(key, name) {
-            for version in edit.retired.iter().chain(edit.changes.keys()) {
-                let cell = rtdb_value::cell::Cell::At(Iid(version.iid).cell());
-                if placement.owner_shard_at(cell, cut.basis.position())? != owner {
-                    return Err(invalid_record());
-                }
-            }
-            continue;
-        }
-        let class = write.tables().get(table).map_or_else(|| snapshot.placement(table), |written| written.placement());
-        let keys = snapshot.lineage_keys();
-        let place = if rtdb_typed::model::typed_table(&table.schema, &table.table) {
-            crate::typed::placer::place_in(keys, class, name)
-        } else {
-            sql_place(keys, class, name)
-        };
-        if placement.sole_owner_at(place, cut.basis.position())? != owner {
-            return Err(invalid_record());
-        }
-    }
-    Ok(())
 }

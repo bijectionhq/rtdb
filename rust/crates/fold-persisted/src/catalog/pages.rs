@@ -37,7 +37,6 @@ use imbl::OrdMap;
 use rtdb_fold_core::intake::Watermarks;
 use crate::catalog::{PublishRecord, proto::publication};
 use rtdb_blob::key::ObjectKey;
-use rtdb_format::log_record::shard::ShardId;
 use rtdb_format::trie::FileMeta;
 use {
     rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, ordered::StructFields, id::TableRef, timestamp::Timestamp, coord::{Lsn, Version}},
@@ -62,7 +61,7 @@ mod shards;
 mod sketch_images;
 mod tables;
 
-pub use shards::{ShardRoot, exact_read_root, shard_catalog_id};
+pub use shards::shard_catalog_id;
 
 use read::{PageCache, PageStore};
 use root::RootImage;
@@ -112,7 +111,7 @@ pub fn database_id(database: uuid::Uuid) -> SpaceId {
 
 /// The id `shard`'s catalog pages and roots are named under in `database`: [`database_id`] for home, so a database of
 /// one shard names every page as it always did, and [`shard_catalog_id`] of it for every other shard.
-pub fn catalog_id(database: uuid::Uuid, shard: ShardId) -> SpaceId { shard_catalog_id(database_id(database), shard) }
+pub fn catalog_id(database: uuid::Uuid, shard: u32) -> SpaceId { shard_catalog_id(database_id(database), shard) }
 
 /// The top page address and digest recorded for a database root.
 pub fn root_ref(db_id: uuid::Uuid, through: Lsn, digest: [u8; 32]) -> ObjectRef {
@@ -161,7 +160,6 @@ pub struct CatalogDelta {
     pub pages: Vec<(ObjectName, Bytes)>,
     pub top: Digest,
     names: ObjectNameKey,
-    placed_admission: bool,
 }
 
 impl CatalogDelta {
@@ -174,7 +172,7 @@ impl CatalogDelta {
     }
 
     /// Direct edges of the pages written by this delta, authenticated by their recorded parent references.
-    pub fn life_edges(&self, codec: &dyn crate::HeadExtension) -> Result<BTreeMap<ObjectName, Vec<ObjectRef>>> {
+    pub fn life_edges(&self) -> Result<BTreeMap<ObjectName, Vec<ObjectRef>>> {
         let Some(root) = self.root() else { return Ok(BTreeMap::new()) };
         let pages: BTreeMap<_, _> = self.pages.iter().map(|(name, bytes)| (*name, bytes)).collect();
         if pages.len() != self.pages.len() {
@@ -182,14 +180,14 @@ impl CatalogDelta {
         }
         let top = delta_top(&pages, PageRef { name: root.name, digest: root.digest })?
             .ok_or_else(|| corrupt("A catalog delta does not contain its root"))?;
-        let scope = top.scope(Lsn(root.name.seq & !TOP_PAGE_SEQ));
-        let super::CatalogRefs { roots, masks, .. } = root::open_catalog_refs(codec, scope, top.extension_refs.as_deref(), self.placed_admission)?;
-        top.require_mask_tables(&masks)?;
-        let TopDependencies { roots, meta, census, schema, stats, anchors, sketches, tables } =
-            top.dependencies(roots.into_iter().map(|listed| listed.root).collect());
+        if top.extension_refs.is_some() {
+            return Err(crate::catalog::extension::missing_admission());
+        }
+        top.require_distinct_table_oids()?;
+        let TopDependencies { meta, census, schema, stats, anchors, sketches, tables } = top.dependencies();
         let mut edges = BTreeMap::new();
         let root_children = tables.iter().map(|(_, page)| page).chain(&meta).chain(&census).chain(&schema).chain(&stats).chain(&anchors)
-            .chain(&sketches).copied().map(PageRef::edge).chain(roots).collect();
+            .chain(&sketches).copied().map(PageRef::edge).collect();
         edges.insert(root.name, root_children);
         if let Some(census) = census {
             census_pages::CensusPages::life_edges(census, &pages, &mut edges)?;
@@ -428,14 +426,7 @@ impl TableTries {
 }
 
 impl BoundedCatalog {
-    /// Direct catalog-root references, in the authenticated listing order.
-    pub fn listed_roots(&self) -> impl ExactSizeIterator<Item = ObjectRef> + '_ {
-        self.root.listed_roots()
-    }
 
-    pub(in crate::catalog) fn root_slots(&self) -> impl Iterator<Item = (u32, ObjectRef)> + '_ {
-        self.root.shards.iter().map(|listing| (listing.shard.0, listing.root))
-    }
 
     /// Partition for new files of a locally partitioned table.
     pub fn publication_partition(&self) -> Vec<u8> {

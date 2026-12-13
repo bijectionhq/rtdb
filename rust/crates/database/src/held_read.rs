@@ -38,13 +38,13 @@ impl HeldRead {
 
     /// One partition: the catalog part's read at its own cut, with no table resident, over `storage`'s files.
     pub fn catalog_capture(&self, storage: &DatabaseFiles) -> Result<DatabaseCapture> {
-        AdmittedRead::Cut(self.0.catalog().clone()).unloaded(Arc::clone(storage.engine_files()))
+        AdmittedRead::new(self.0.catalog().clone()).unloaded(Arc::clone(storage.engine_files()))
     }
 }
 
 impl From<AdmittedCut> for HeldRead {
     fn from(cut: AdmittedCut) -> Self {
-        Self(AdmittedRead::Cut(cut))
+        Self(AdmittedRead::new(cut))
     }
 }
 

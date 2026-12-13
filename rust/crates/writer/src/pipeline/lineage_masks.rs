@@ -2,6 +2,7 @@
 //! inherited erase is recorded as an ordered `LineageMask` effect. The ledgers themselves are read through
 //! `ErasureReader` and written only through `rtdb_fold_persisted::ledger::erase_ledger::EraseLedger`.
 
+use rtdb_value::coord::HOME_OWNER;
 use std::sync::Arc;
 
 use rtdb_fold_core::erasure::LedgerMark;
@@ -76,7 +77,6 @@ impl WriterCore {
         if !erases.is_empty() {
             let masks = self.erasure_reader.current();
             use rtdb_fold_persisted::sections::{CensusSnapshot, LineageMask, PersistedCensus, TextEraseCorrections};
-            use rtdb_format::log_record::shard::ShardId;
             use rtdb_value::schema::{Framed, Schema};
             use rtdb_value::coord::{Cut, DatabaseId, TimedCut, Version};
 
@@ -107,7 +107,7 @@ impl WriterCore {
                 subjects: Default::default(),
             })?.into_untyped();
             let census_section = Framed::encode(&CensusSnapshot {
-                entries: vec![PersistedCensus { shard: ShardId::HOME, digest }],
+                entries: vec![PersistedCensus { shard: HOME_OWNER, digest }],
             })?.into_untyped();
             sections.extend([mask_section, census_section]);
             let sections = rtdb_history::Entry::new(sections)?;

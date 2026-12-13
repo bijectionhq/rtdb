@@ -4,6 +4,9 @@ use crate::{error::{Anomaly, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
+/// Ordinal of the sole owner on the aligned Home log.
+pub const HOME_OWNER: u32 = 0;
+
 /// A place on a database's version line (SHARD-v1 §1): logical. Every transaction and control record has one, a
 /// transaction's id is its version, and bases, receipts and feed cursors are versions. A stream's map turns the log
 /// position of a record of the stream into its version.

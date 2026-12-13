@@ -558,7 +558,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
         registers.clone(), logs.clone(), Some((pool, logs.pool_feed())),
         cell,
     );
-    let heads = rtdb_adapter_server::cell::heads::route::NodeHeads::new(access, runtime.cut_verifier(), runtime.frame_facts());
+    let heads = rtdb_adapter_server::cell::heads::route::NodeHeads::new(access, runtime.frame_facts());
     configuration = configuration.with_adapter_heads(Arc::clone(&heads));
     configuration.trust_roots = Some(heads.clone());
     let pool_limits = rtdb_cell::pool_envelope::PoolLimits {
@@ -658,7 +658,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         Arc::clone(effects.wall()),
     ));
     let lifecycle = Arc::new(PoolLifecycle::new(
-        desk, pool.clone(), Arc::clone(effects.wall()), control_lifecycle.clone(), settings.runtime.cut_verifier(), settings.runtime.frame_facts(),
+        desk, pool.clone(), Arc::clone(effects.wall()), control_lifecycle.clone(), settings.runtime.frame_facts(),
     ));
     settings.configuration = settings.configuration.with_adapter_lifecycle(lifecycle.clone());
     let placed = HostedOptions { pool_data: Some(pool_data), control_lifecycle: Some(control_lifecycle), key_home: Some(Arc::clone(&domain.storage.key_home)), ..Default::default() };
@@ -844,8 +844,7 @@ pub(crate) async fn start_ingress(sections: IngressSections, providers: IngressP
             }
             let tls = routed.identity.ingress_listener_config(&routed.clients)?;
             let dialer = rtdb_cell::peer::Dialer::new(network.clone(), routed.identity, options.node_within, wall.clone())?;
-            let verifier = crate::database_runtime::install().cut_verifier();
-            let ingress = crate::routed_ingress::RoutedIngress::new(router, dialer, routed.clients, effects, options.k, verifier);
+            let ingress = crate::routed_ingress::RoutedIngress::new(router, dialer, routed.clients, effects, options.k);
             let listening = network.bind(addr.into()).await?;
             bound.push(listening.local_addr());
             driver.spawn(ingress.serve(splice.http2_listener(listening, tls, cancellation.clone())));

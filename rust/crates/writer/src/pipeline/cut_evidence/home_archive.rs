@@ -181,7 +181,7 @@ pub fn owner_certificate_required(version: Version) -> Anomaly {
 }
 
 /// The ordinal authenticated by the single-log certificate.
-pub const HOME_OWNER: u32 = certificate::SINGLE_LOG_TILE.shard;
+pub use rtdb_value::coord::HOME_OWNER;
 
 /// Home owns the entire address space.
 pub fn single_log_scope_owner(window: &CellRange, hint: Option<u32>) -> Result<u32> {

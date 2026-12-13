@@ -59,31 +59,22 @@ impl TopTail {
 }
 
 impl TopPage {
-    pub(super) fn scope(&self, through: Lsn) -> super::super::CatalogScope {
-        super::super::CatalogScope {
-            space: SpaceId(self.database_id),
-            version_line: SpaceId(self.version_line),
-            through,
-            frontier: Version(self.tail.frontier.unwrap_or(self.at)),
-        }
-    }
 
-    pub(super) fn require_mask_tables(&self, masks: &BTreeMap<u32, super::super::CatalogMasks>) -> Result<()> {
+    pub(super) fn require_distinct_table_oids(&self) -> Result<()> {
         let oids: BTreeSet<_> = self.tables.iter().map(|table| table.oid).collect();
-        if oids.len() != self.tables.len() || masks.keys().any(|oid| !oids.contains(oid)) {
+        if oids.len() != self.tables.len() {
             return Err(corrupt("The catalog repeats a table or names masks for an absent table"));
         }
         Ok(())
     }
 
     /// The checked neutral references needed for the page and delta walks.
-    pub(super) fn dependencies(self, roots: Vec<ObjectRef>) -> TopDependencies {
+    pub(super) fn dependencies(self) -> TopDependencies {
         let meta = match self.head {
             TopMeta::Inline(_) => Vec::new(),
             TopMeta::Paged(pages) => pages.into_iter().map(WireRef::into_ref).collect(),
         };
         TopDependencies {
-            roots,
             meta,
             census: self.census.map(WireRef::into_ref),
             schema: self.schema.map(WireRef::into_ref),
@@ -96,7 +87,6 @@ impl TopPage {
 }
 
 pub(super) struct TopDependencies {
-    pub(super) roots: Vec<ObjectRef>,
     pub(super) meta: Vec<PageRef>,
     pub(super) census: Option<PageRef>,
     pub(super) schema: Option<PageRef>,
