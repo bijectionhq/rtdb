@@ -168,6 +168,64 @@ pub enum StagePayload {
     File(PathBuf),
 }
 
+impl StagePayload {
+    /// Reads an owned payload for providers whose upload request takes a whole buffer.
+    async fn into_bytes(self) -> Result<Bytes> {
+        match self {
+            Self::Bytes(bytes) => Ok(bytes),
+            Self::File(path) => tokio::fs::read(&path).await
+                .map(Bytes::from)
+                .map_err(|error| Error::io(&path, error)),
+        }
+    }
+
+    pub async fn into_verified_bytes(self, key: &ObjectKey, expected: ExpectedObject) -> Result<Bytes> {
+        let bytes = self.into_bytes().await?;
+        expected.check(key, sha256(&bytes), bytes.len() as u64)?;
+        Ok(bytes)
+    }
+}
+
+/// Identity of one upload within a due-armed fork attempt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct ForkUploadId(pub uuid::Uuid);
+
+/// Payload-free native handle for one admitted fork upload.
+/// Only the provider that minted the handle interprets its opaque bytes.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForkUploadToken {
+    id: ForkUploadId,
+    native: UploadToken,
+}
+
+impl ForkUploadToken {
+    pub fn mint(id: ForkUploadId, namespace: NamespaceId, key: ObjectKey, opaque: Vec<u8>) -> Self {
+        Self { id, native: UploadToken::mint(namespace, key, opaque) }
+    }
+
+    pub fn id(&self) -> ForkUploadId { self.id }
+    pub fn key(&self) -> &ObjectKey { self.native.key() }
+    pub fn opaque(&self) -> &[u8] { self.native.opaque() }
+
+    pub fn verify_namespace(&self, expected: &NamespaceId) -> Result<()> {
+        self.native.verify_namespace(expected)
+    }
+}
+
+impl std::fmt::Debug for ForkUploadToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ForkUploadToken").field("id", &self.id).field("key", self.key()).finish()
+    }
+}
+
+/// Evidence returned by a cancellation of an attached native handle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ForkCancellation {
+    Fenced,
+    Unconfirmed,
+}
+
 /// Opaque, namespace-bound fence token minted privately by a provider leaf on `stage`
 /// (Pass L §3.1, invariant 8).
 /// Generic code treats `opaque` as bytes and never branches on provider names.
@@ -231,6 +289,18 @@ pub enum EraseOutcome {
 pub struct ExpectedObject {
     pub sha256: [u8; 32],
     pub length: Option<u64>,
+}
+
+impl ExpectedObject {
+    pub fn check(self, key: &ObjectKey, digest: [u8; 32], size: u64) -> Result<()> {
+        if self.sha256 != digest || self.length.is_some_and(|length| length != size) {
+            return Err(Error::CorruptUnit {
+                key: key.to_string(),
+                reason: "payload differs from its expected digest or size".into(),
+            });
+        }
+        Ok(())
+    }
 }
 
 /// A frame range within an object for aligned reads.

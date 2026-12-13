@@ -6348,3 +6348,13 @@ Implementation only under owner items 31 and 33. The following commands and reca
 - Written and unrun: `cargo test --locked -p rtdb-fold-persisted placed_references_without_authenticated_admission_are_refused` covers direct publication and a digest-authenticated installation with a placed section and a base checkpoint.
 - Updated and unrun: `cargo test --locked -p rtdb-writer a_shard_names_its_placed_tables_level_0_files_by_its_places_and_one_shard_names_none` exercises the installed test codec.
 - Owner qualification also owes prepared Home replay with an empty listing, signed history floors and placed collection, and maintenance pruning for local and owner catalogs.
+
+## PC-D23 first fork payload admission
+
+- Written and unrun: `cargo test --locked -p rtdb-unit-store --test fork_staging` exercises both sealed publication entry points, a failed and an applied-but-unacknowledged attach CAS, closure while allocation is paused, an exact attached success, a lost payload reply and the due drain.
+- Written and unrun: `cargo test --locked -p rtdb-store fork_upload::staging` includes the old-format refusal and expiry controls.
+- Written and unrun: `cargo test --locked -p rtdb-s3 --lib fork_allocation_sends_no_s3_upload_part` and `cargo test --locked -p rtdb-azure --lib fork_allocation_sends_no_azure_put_block` use injected transports and check the first requests carrying payload.
+- Owed at owner qualification: `cargo test --locked -p rtdb-gcs --lib gcs_open_probes_configured_endpoint_and_handles_resumable_stage_and_abort` and `cargo test --locked -p rtdb-store-fs --lib blob_store::tests` qualify the affected leaf code.
+- Format 5 activation is the approved zero-user hard cut.
+  Account for old attempts with format 4 and drain old workers before enabling format 5.
+  Post-close S3 multipart and Azure block cancellation can remain pending and retain the attached entry until native evidence establishes an outcome.

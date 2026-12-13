@@ -18,7 +18,8 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use http::{Method, Request};
 use rtdb_blob::{
-    BlobMeta, BlobRetirement, BlobStore, ChildCursor, ChildPage, ChildRequest, ChildTail, CreateOutcome, Durability, EraseOutcome, Holds, IoRegion,
+    BlobMeta, BlobRetirement, BlobStore, ChildCursor, ChildPage, ChildRequest, ChildTail, CreateOutcome, Durability, EraseOutcome,
+    ExpectedObject, ForkCancellation, ForkUploadId, ForkUploadToken, Holds, IoRegion,
     ListContinuation, ListPage, Locality, NamespaceId, ObjectKey, OpenedProvider, ProviderProfile,
     ReadContext, ReplaceOutcome, RetentionHolds, RetirementHandle, StageExpiry, StagePayload,
     StorageRoot, Tag, UploadToken, VersionEntry, VersionInventory, VersionPage, Versioning,
@@ -126,14 +127,14 @@ impl GcsBlobStore {
             .map_err(|error| Error::Remote { key: key.to_string(), message: error.to_string() })
     }
 
-    fn session_url(&self, token: &UploadToken, raw: &str) -> Result<Url> {
+    fn session_url(&self, key: &ObjectKey, raw: &str) -> Result<Url> {
         let url = Url::parse(raw).map_err(|_| Error::Remote {
-            key: token.key().to_string(),
+            key: key.to_string(),
             message: "GCS upload token carries an invalid session URL".into(),
         })?;
         if url.origin() != self.endpoint.origin() {
             return Err(Error::Remote {
-                key: token.key().to_string(),
+                key: key.to_string(),
                 message: "GCS resumable session URL does not match configured endpoint origin".into(),
             });
         }
@@ -734,7 +735,6 @@ impl BlobStore for GcsBlobStore {
     /// Initiates a create-only GCS resumable upload session (`ifGenerationMatch=0`), returning an
     /// opaque namespace-bound [`UploadToken`] while keeping bytes invisible until [`Self::complete`].
     async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> {
-        let physical = self.physical_key(key)?;
         let bytes = match payload {
             StagePayload::Bytes(b) => b.to_vec(),
             StagePayload::File(path) => {
@@ -747,28 +747,7 @@ impl BlobStore for GcsBlobStore {
         let digest = sha256(&bytes);
         let size = bytes.len() as u64;
 
-        let mut url = self.upload_url()?;
-        url.query_pairs_mut()
-            .append_pair("uploadType", "resumable")
-            .append_pair("name", physical.as_str())
-            .append_pair("ifGenerationMatch", "0");
-        let response = self
-            .send_authed(key, Method::POST, &url, Bytes::new(), &[("x-upload-content-length", &size.to_string())])
-            .await?;
-        let status = response.status().as_u16();
-        if !response.status().is_success() {
-            let text = response.text().await.unwrap_or_default();
-            return Err(map_status(key, status, &text));
-        }
-        let session_url = response
-            .headers()
-            .get("location")
-            .and_then(|v| v.to_str().ok())
-            .map(str::to_owned)
-            .ok_or_else(|| Error::Remote {
-                key: key.to_string(),
-                message: "GCS resumable initiation returned no Location header".into(),
-            })?;
+        let session_url = self.begin_resumable(key, size).await?;
         let opaque = serde_json::to_vec(&GcsUploadTokenPayload {
             session_url,
             digest,
@@ -781,52 +760,13 @@ impl BlobStore for GcsBlobStore {
 
     async fn complete(&self, token: &UploadToken) -> Result<CreateOutcome> {
         let payload = self.decode_token(token)?;
-        let url = self.session_url(token, &payload.session_url)?;
-        let range = if payload.size == 0 {
-            "bytes */0".to_owned()
-        } else {
-            format!("bytes 0-{}/{}", payload.size - 1, payload.size)
-        };
-        let response = self
-            .send_authed(
-                token.key(),
-                Method::PUT,
-                &url,
-                Bytes::from(payload.payload),
-                &[("content-range", &range)],
-            )
-            .await?;
-        let status = response.status().as_u16();
-        if status == 412 {
-            return Ok(CreateOutcome::Occupied);
-        }
-        if !response.status().is_success() {
-            let text = response.text().await.unwrap_or_default();
-            return Err(map_status(token.key(), status, &text));
-        }
-        let meta: GcsObjectMeta = response.json().await.map_err(|error| Error::Remote {
-            key: token.key().to_string(),
-            message: error.to_string(),
-        })?;
-        Ok(CreateOutcome::Created(gcs_tag(&meta, token.key())?))
+        self.complete_resumable(token.key(), &payload.session_url, Bytes::from(payload.payload), payload.size).await
     }
 
     /// Cancels or confirms the end of the exact GCS resumable session via `DELETE` (`499 | 404 | 410`).
     async fn abort(&self, token: &UploadToken) -> Result<()> {
         let payload = self.decode_token(token)?;
-        let url = self.session_url(token, &payload.session_url)?;
-        let response = self.send_authed(token.key(), Method::DELETE, &url, Bytes::new(), &[]).await?;
-        match response.status().as_u16() {
-            499 | 404 | 410 => Ok(()),
-            status if response.status().is_success() => {
-                let _ = status;
-                Ok(())
-            }
-            status => {
-                let text = response.text().await.unwrap_or_default();
-                Err(map_status(token.key(), status, &text))
-            }
-        }
+        self.cancel_resumable(token.key(), &payload.session_url).await
     }
 
     async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> {
@@ -843,6 +783,116 @@ impl BlobStore for GcsBlobStore {
         let bytes = self.read(token.key(), None, &ctx).await?;
         Ok((sha256(&bytes) == payload.digest).then_some(meta))
     }
+    async fn allocate_fork(&self, key: &ObjectKey, id: ForkUploadId, size: u64) -> Result<ForkUploadToken> {
+        let session_url = self.begin_resumable(key, size).await
+            .map_err(|_| fork_session_error(key, "fork resumable allocation did not return a usable reply"))?;
+        self.session_url(key, &session_url)?;
+        Ok(ForkUploadToken::mint(id, self.namespace.clone(), key.clone(), session_url.into_bytes()))
+    }
+
+    async fn transfer_fork(
+        &self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject,
+    ) -> Result<CreateOutcome> {
+        let session_url = self.fork_session(token)?;
+        let key = token.key();
+        let bytes = payload.into_verified_bytes(key, expected).await?;
+        let size = bytes.len() as u64;
+        self.complete_resumable(key, session_url, bytes, size).await
+            .map_err(|_| fork_session_error(key, "fork resumable transfer did not return a usable reply"))
+    }
+
+    async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkCancellation> {
+        let session_url = self.fork_session(token)?;
+        let key = token.key();
+        self.cancel_resumable(key, session_url).await
+            .map_err(|_| fork_session_error(key, "fork resumable cancellation did not return a usable reply"))?;
+        Ok(ForkCancellation::Fenced)
+    }
+}
+
+impl GcsBlobStore {
+    fn fork_session<'a>(&self, token: &'a ForkUploadToken) -> Result<&'a str> {
+        token.verify_namespace(&self.namespace)?;
+        std::str::from_utf8(token.opaque())
+            .map_err(|_| fork_session_error(token.key(), "invalid fork resumable handle"))
+    }
+
+    async fn begin_resumable(&self, key: &ObjectKey, size: u64) -> Result<String> {
+        let physical = self.physical_key(key)?;
+        let mut url = self.upload_url()?;
+        url.query_pairs_mut()
+            .append_pair("uploadType", "resumable")
+            .append_pair("name", physical.as_str())
+            .append_pair("ifGenerationMatch", "0");
+        let response = self
+            .send_authed(key, Method::POST, &url, Bytes::new(), &[("x-upload-content-length", &size.to_string())])
+            .await?;
+        let status = response.status().as_u16();
+        if !response.status().is_success() {
+            let text = response.text().await.unwrap_or_default();
+            return Err(map_status(key, status, &text));
+        }
+        response
+            .headers()
+            .get("location")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned)
+            .ok_or_else(|| Error::Remote {
+                key: key.to_string(),
+                message: "GCS resumable initiation returned no Location header".into(),
+            })
+    }
+
+    async fn complete_resumable(&self, key: &ObjectKey, session_url: &str, bytes: Bytes, size: u64) -> Result<CreateOutcome> {
+        let url = self.session_url(key, session_url)?;
+        let range = if size == 0 {
+            "bytes */0".to_owned()
+        } else {
+            format!("bytes 0-{}/{}", size - 1, size)
+        };
+        let response = self
+            .send_authed(
+                key,
+                Method::PUT,
+                &url,
+                bytes,
+                &[("content-range", &range)],
+            )
+            .await?;
+        let status = response.status().as_u16();
+        if status == 412 {
+            return Ok(CreateOutcome::Occupied);
+        }
+        if !response.status().is_success() {
+            let text = response.text().await.unwrap_or_default();
+            return Err(map_status(key, status, &text));
+        }
+        let meta: GcsObjectMeta = response.json().await.map_err(|error| Error::Remote {
+            key: key.to_string(),
+            message: error.to_string(),
+        })?;
+        Ok(CreateOutcome::Created(gcs_tag(&meta, key)?))
+    }
+
+    async fn cancel_resumable(&self, key: &ObjectKey, session_url: &str) -> Result<()> {
+        let url = self.session_url(key, session_url)?;
+        let response = self.send_authed(key, Method::DELETE, &url, Bytes::new(), &[]).await?;
+        match response.status().as_u16() {
+            499 | 404 | 410 => Ok(()),
+            status if response.status().is_success() => {
+                let _ = status;
+                Ok(())
+            }
+            status => {
+                let text = response.text().await.unwrap_or_default();
+                Err(map_status(key, status, &text))
+            }
+        }
+    }
+}
+
+fn fork_session_error(key: &ObjectKey, message: &str) -> Error {
+    Error::Remote { key: key.to_string(), message: message.to_owned() }
 }
 
 #[async_trait]

@@ -9699,8 +9699,8 @@
    "ForkStagingPhase::Finished",
    "ForkStagingPhase::Preparing",
    "ForkStagingPhase::Writing",
-   "ForkUploadFence::Intent",
-   "ForkUploadFence::LocalLock",
+   "ForkUploadFence::Attached",
+   "ForkUploadFence::Unarmed",
    "GenerationFloor::AtLeast",
    "GenerationFloor::Exhausted",
    "GeneratorRequest::chart",
@@ -15470,6 +15470,13 @@
     "serde.variant WirePlace::Prefixes"
    ],
    "reason": "Revision R: format 29 retires the format-27 typed places and root tails and the format-28 masked top; the placed codec owns the canonical reference section."
+  },
+  {
+   "names": [
+    "serde.variant ForkUploadFence::Intent",
+    "serde.variant ForkUploadFence::LocalLock"
+   ],
+   "reason": "PC-D23 format 5 hard cut: drain format 4 before activation; due-armed fork staging now holds unarmed uploads and privately attached native handles."
   }
  ]
 }

@@ -4,16 +4,16 @@ use std::{ops::Range, path::Path, sync::Arc};
 use bytes::Bytes;
 
 use crate::{
-    error::Result,
+    error::{Error, Result},
     io_region::ReadContext,
     key::{ObjectKey, StorageRoot},
     namespace::NamespaceId,
     object::{
         BlobMeta, ChildPage, ChildRequest, CreateOutcome, EraseOutcome, ListContinuation, ListPage, ReplaceOutcome,
-        StagePayload, UploadToken,
+        ExpectedObject, ForkCancellation, ForkUploadId, ForkUploadToken, StagePayload, UploadToken,
     },
     profile::ProviderProfile,
-    publish::{Published, publish, publish_file, publish_staged},
+    publish::{Published, publish, publish_file, publish_staged, verify_occupied},
     store::{BlobRetirement, BlobStore, DEFAULT_LIST_PAGE_LIMIT, list_all},
 };
 
@@ -96,6 +96,46 @@ impl UnitSpace {
             return Ok(None);
         };
         Ok(unqualify_meta(&self.prefix, meta))
+    }
+
+    pub async fn allocate_fork(&self, key: &ObjectKey, id: ForkUploadId, size: u64) -> Result<ForkUploadToken> {
+        let full = self.qualify(key)?;
+        let token = self.store.allocate_fork(&full, id, size).await?;
+        self.check_fork_token(key, id, &token)?;
+        Ok(token)
+    }
+
+    pub async fn transfer_fork(
+        &self, key: &ObjectKey, id: ForkUploadId, token: &ForkUploadToken, payload: StagePayload,
+        digest: [u8; 32], size: u64,
+    ) -> Result<Published> {
+        self.check_fork_token(key, id, token)?;
+        let expected = ExpectedObject { sha256: digest, length: Some(size) };
+        match self.store.transfer_fork(token, payload, expected).await? {
+            CreateOutcome::Created(tag) => Ok(Published { digest, size, tag, version: None }),
+            CreateOutcome::Occupied => {
+                if self.store.cancel_fork(token).await? != ForkCancellation::Fenced {
+                    return Err(Error::Closed("fork upload remains pending after a create conflict".into()));
+                }
+                verify_occupied(self.store.as_ref(), token.key(), digest, size).await
+            }
+        }
+    }
+
+    pub async fn cancel_fork(&self, key: &ObjectKey, id: ForkUploadId, token: &ForkUploadToken) -> Result<ForkCancellation> {
+        self.check_fork_token(key, id, token)?;
+        self.store.cancel_fork(token).await
+    }
+
+    fn check_fork_token(&self, key: &ObjectKey, id: ForkUploadId, token: &ForkUploadToken) -> Result<()> {
+        token.verify_namespace(self.namespace())?;
+        if token.id() != id || token.key() != &self.qualify(key)? {
+            return Err(Error::CorruptUnit {
+                key: key.to_string(),
+                reason: "fork upload handle does not match the admitted upload".into(),
+            });
+        }
+        Ok(())
     }
 
     pub async fn read(

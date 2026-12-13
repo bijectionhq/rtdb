@@ -95,6 +95,15 @@ entity PublicationReceipt {
 -- Destroying a lineage settles a create-only destruction marker before deleting its key from both buckets under the existing delete-only authority.
 -- Each HTTPS exchange requires an Infrastructure grant for the exact origin and authenticates the server with the grant's pinned trust anchors.
 -- A region change or an SDK endpoint override can reach only another origin already admitted by the grant.
+-- A reserved fork uses its due-armed staging register as the upload intent.
+-- Before any native allocation, the register admits the exact upload identity, target, sealed size and digest as an unarmed entry.
+-- Native allocation carries no payload.
+-- The first payload request requires the exact native handle to be attached by a tagged transition on the same entry while the attempt is open.
+-- An uncertain attachment authorizes payload only after a fresh tagged read of that exact attachment in the open attempt.
+-- Closing admission prohibits late attachment, and an unarmed entry can account only for a payload-free allocation.
+-- The staging register is the only durable home of a fork upload's native handle.
+-- An attached upload keeps its custody during drain until the provider outcome is established.
+-- Activation of staging register format 5 requires stopping the old workers and accounting for their attempts under format 4 before enabling the new workers.
 -- Provider metadata and inventory carry exact nonnegative byte sizes for objects.
 -- An inventory page fails if an in-scope entry lacks a valid name, size, or required tag or version identity.
 -- A direct-child key listing reads names without requiring object inventory metadata.

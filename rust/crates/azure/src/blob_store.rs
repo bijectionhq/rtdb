@@ -22,7 +22,8 @@ use chrono::Utc;
 use http::{Method, Request, header::HeaderMap};
 use rtdb_crypto::symmetric::HmacSha256;
 use rtdb_blob::{
-    BlobMeta, BlobRetirement, BlobStore, ChildCursor, ChildPage, ChildRequest, ChildTail, CreateOutcome, Durability, EraseOutcome, Holds, IoRegion,
+    BlobMeta, BlobRetirement, BlobStore, ChildCursor, ChildPage, ChildRequest, ChildTail, CreateOutcome, Durability, EraseOutcome,
+    ExpectedObject, ForkCancellation, ForkUploadId, ForkUploadToken, Holds, IoRegion,
     ListContinuation, ListPage, Locality, NamespaceId, ObjectKey, OpenedProvider, ProviderProfile,
     ReadContext, ReplaceOutcome, RetentionHolds, RetirementHandle, StageExpiry, StagePayload,
     StorageRoot, Tag, UploadToken, VersionEntry, VersionInventory, VersionPage, Versioning,
@@ -845,42 +846,8 @@ impl BlobStore for AzureBlobStore {
         };
         let digest = sha256(&bytes);
         let size = bytes.len() as u64;
-        let run_id = Uuid::new_v4();
-        let mut block_ids = Vec::new();
-
-        if bytes.is_empty() {
-            let block_id = base64::engine::general_purpose::STANDARD
-                .encode(format!("{}-00000000", run_id.simple()));
-            let mut url = self.blob_url(&physical)?;
-            url.query_pairs_mut()
-                .append_pair("comp", "block")
-                .append_pair("blockid", &block_id);
-            let response = self.send_authed(key, Method::PUT, &url, Bytes::new(), &[]).await?;
-            let status = response.status().as_u16();
-            if !response.status().is_success() {
-                let text = response.text().await.unwrap_or_default();
-                return Err(map_status(key, status, &text));
-            }
-            block_ids.push(block_id);
-        } else {
-            for (idx, chunk) in bytes.chunks(AZURE_BLOCK_BYTES).enumerate() {
-                let block_id = base64::engine::general_purpose::STANDARD
-                    .encode(format!("{}-{idx:08}", run_id.simple()));
-                let mut url = self.blob_url(&physical)?;
-                url.query_pairs_mut()
-                    .append_pair("comp", "block")
-                    .append_pair("blockid", &block_id);
-                let response = self
-                    .send_authed(key, Method::PUT, &url, bytes.slice_ref(chunk), &[])
-                    .await?;
-                let status = response.status().as_u16();
-                if !response.status().is_success() {
-                    let text = response.text().await.unwrap_or_default();
-                    return Err(map_status(key, status, &text));
-                }
-                block_ids.push(block_id);
-            }
-        }
+        let block_ids = azure_block_ids(Uuid::new_v4(), bytes.len());
+        self.put_blocks(key, &physical, &bytes, &block_ids).await?;
 
         let opaque = serde_json::to_vec(&AzureUploadTokenPayload { block_ids, digest, size })
             .map_err(|error| Error::Task(error.to_string()))?;
@@ -890,57 +857,13 @@ impl BlobStore for AzureBlobStore {
     /// Commits staged blocks create-only via `Put Block List` (`comp=blocklist`, `if-none-match: *`).
     async fn complete(&self, token: &UploadToken) -> Result<CreateOutcome> {
         let payload = self.decode_token(token)?;
-        let physical = self.physical_key(token.key())?;
-        let mut blocks = String::from("<?xml version=\"1.0\" encoding=\"utf-8\"?><BlockList>");
-        for id in &payload.block_ids {
-            blocks.push_str("<Uncommitted>");
-            blocks.push_str(id);
-            blocks.push_str("</Uncommitted>");
-        }
-        blocks.push_str("</BlockList>");
-        let mut url = self.blob_url(&physical)?;
-        url.query_pairs_mut().append_pair("comp", "blocklist");
-        let response = self
-            .send_authed(
-                token.key(),
-                Method::PUT,
-                &url,
-                Bytes::from(blocks),
-                &[("if-none-match", "*"), ("content-type", "application/xml")],
-            )
-            .await?;
-        let status = response.status().as_u16();
-        if status == 409 || status == 412 {
-            return Ok(CreateOutcome::Occupied);
-        }
-        if !response.status().is_success() {
-            let text = response.text().await.unwrap_or_default();
-            return Err(map_status(token.key(), status, &text));
-        }
-        Ok(CreateOutcome::Created(require_etag(token.key(), response.headers())?))
+        self.commit_blocks(token.key(), &payload.block_ids).await
     }
 
     /// Deletes only an uncommitted staged blob name via `DELETE` with `if-none-match: *`.
     async fn abort(&self, token: &UploadToken) -> Result<()> {
         let _payload = self.decode_token(token)?;
-        let physical = self.physical_key(token.key())?;
-        let url = self.blob_url(&physical)?;
-        let response = self
-            .send_authed(
-                token.key(),
-                Method::DELETE,
-                &url,
-                Bytes::new(),
-                &[("if-none-match", "*")],
-            )
-            .await?;
-        match response.status().as_u16() {
-            200 | 202 | 204 | 404 | 409 | 412 => Ok(()),
-            status => {
-                let text = response.text().await.unwrap_or_default();
-                Err(map_status(token.key(), status, &text))
-            }
-        }
+        self.delete_uncommitted(token.key()).await
     }
 
     async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> {
@@ -957,6 +880,121 @@ impl BlobStore for AzureBlobStore {
         let bytes = self.read(token.key(), None, &ctx).await?;
         Ok((sha256(&bytes) == payload.digest).then_some(meta))
     }
+    async fn allocate_fork(&self, key: &ObjectKey, id: ForkUploadId, _size: u64) -> Result<ForkUploadToken> {
+        self.physical_key(key)?;
+        let run_id = Uuid::new_v4();
+        Ok(ForkUploadToken::mint(id, self.namespace.clone(), key.clone(), run_id.as_bytes().to_vec()))
+    }
+
+    async fn transfer_fork(
+        &self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject,
+    ) -> Result<CreateOutcome> {
+        let run_id = self.fork_block_run(token)?;
+        let key = token.key();
+        let physical = self.physical_key(key)?;
+        let bytes = payload.into_verified_bytes(key, expected).await?;
+        let block_ids = azure_block_ids(run_id, bytes.len());
+        self.put_blocks(key, &physical, &bytes, &block_ids).await
+            .map_err(|_| fork_block_error(key, "fork block transfer did not return a usable reply"))?;
+        self.commit_blocks(key, &block_ids).await
+            .map_err(|_| fork_block_error(key, "fork block completion did not return a usable reply"))
+    }
+
+    async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkCancellation> {
+        self.fork_block_run(token)?;
+        self.delete_uncommitted(token.key()).await
+            .map_err(|_| fork_block_error(token.key(), "fork block cancellation did not return a usable reply"))?;
+        // A name delete can race a delayed block request and does not fence its block identity.
+        Ok(ForkCancellation::Unconfirmed)
+    }
+}
+
+impl AzureBlobStore {
+    fn fork_block_run(&self, token: &ForkUploadToken) -> Result<Uuid> {
+        token.verify_namespace(&self.namespace)?;
+        Uuid::from_slice(token.opaque()).map_err(|_| Error::Task("invalid Azure fork handle".into()))
+    }
+
+    async fn put_blocks(
+        &self, key: &ObjectKey, physical: &ObjectKey, bytes: &Bytes, block_ids: &[String],
+    ) -> Result<()> {
+        for (index, block_id) in block_ids.iter().enumerate() {
+            let start = index * AZURE_BLOCK_BYTES;
+            let end = (start + AZURE_BLOCK_BYTES).min(bytes.len());
+            let mut url = self.blob_url(physical)?;
+            url.query_pairs_mut().append_pair("comp", "block").append_pair("blockid", block_id);
+            let response = self.send_authed(key, Method::PUT, &url, bytes.slice(start..end), &[]).await?;
+            let status = response.status().as_u16();
+            if !response.status().is_success() {
+                let text = response.text().await.unwrap_or_default();
+                return Err(map_status(key, status, &text));
+            }
+        }
+        Ok(())
+    }
+
+    async fn commit_blocks(&self, key: &ObjectKey, block_ids: &[String]) -> Result<CreateOutcome> {
+        let physical = self.physical_key(key)?;
+        let mut blocks = String::from("<?xml version=\"1.0\" encoding=\"utf-8\"?><BlockList>");
+        for id in block_ids {
+            blocks.push_str("<Uncommitted>");
+            blocks.push_str(id);
+            blocks.push_str("</Uncommitted>");
+        }
+        blocks.push_str("</BlockList>");
+        let mut url = self.blob_url(&physical)?;
+        url.query_pairs_mut().append_pair("comp", "blocklist");
+        let response = self
+            .send_authed(
+                key,
+                Method::PUT,
+                &url,
+                Bytes::from(blocks),
+                &[("if-none-match", "*"), ("content-type", "application/xml")],
+            )
+            .await?;
+        let status = response.status().as_u16();
+        if status == 409 || status == 412 {
+            return Ok(CreateOutcome::Occupied);
+        }
+        if !response.status().is_success() {
+            let text = response.text().await.unwrap_or_default();
+            return Err(map_status(key, status, &text));
+        }
+        Ok(CreateOutcome::Created(require_etag(key, response.headers())?))
+    }
+
+    async fn delete_uncommitted(&self, key: &ObjectKey) -> Result<()> {
+        let physical = self.physical_key(key)?;
+        let url = self.blob_url(&physical)?;
+        let response = self
+            .send_authed(
+                key,
+                Method::DELETE,
+                &url,
+                Bytes::new(),
+                &[("if-none-match", "*")],
+            )
+            .await?;
+        match response.status().as_u16() {
+            200 | 202 | 204 | 404 | 409 | 412 => Ok(()),
+            status => {
+                let text = response.text().await.unwrap_or_default();
+                Err(map_status(key, status, &text))
+            }
+        }
+    }
+
+}
+
+fn azure_block_ids(run_id: Uuid, size: usize) -> Vec<String> {
+    (0..size.max(1).div_ceil(AZURE_BLOCK_BYTES))
+        .map(|idx| base64::engine::general_purpose::STANDARD.encode(format!("{}-{idx:08}", run_id.simple())))
+        .collect()
+}
+
+fn fork_block_error(key: &ObjectKey, message: &str) -> Error {
+    Error::Remote { key: key.to_string(), message: message.to_owned() }
 }
 
 #[async_trait]
@@ -1284,6 +1322,42 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn fork_allocation_sends_no_azure_put_block() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let blocks = AtomicUsize::new(0);
+        let serve = async {
+            let probe = respond(&listener, "200 OK", "x-ms-has-immutability-policy: true\r\n", "").await;
+            assert!(probe.starts_with("get ") && probe.contains("restype=container"));
+            let put_block = fixture_request(&listener).await;
+            assert!(put_block.request.contains("comp=block&blockid="));
+            blocks.fetch_add(1, Ordering::SeqCst);
+            put_block.reply("201 Created", "", "").await;
+            let commit = respond(&listener, "201 Created", "ETag: \"az-fork\"\r\n", "").await;
+            assert!(commit.contains("comp=blocklist") && commit.contains("if-none-match: *"));
+        };
+        let exercise = async {
+            let mut cfg = AzureConfig::new("acct", "cont");
+            let network = Arc::new(rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic()));
+            let origin = rtdb_outbound::InfrastructureEndpoint::new(&endpoint, None).unwrap();
+            let grant = Infrastructure::new(network, vec![origin], None).unwrap();
+            let http = HttpClient::new(grant, rtdb_budget::memory::MemoryBudget::new(1 << 20));
+            cfg.storage_account_endpoint = Some(endpoint);
+            let (store, _) = open_probed(&cfg, http, Arc::new(StaticAzurePort), IoRegion::new()).await.unwrap();
+            let key = ObjectKey::new("fork").unwrap();
+            let token = store.allocate_fork(&key, ForkUploadId(Uuid::new_v4()), 4).await.unwrap();
+            assert_eq!(blocks.load(Ordering::SeqCst), 0);
+            let expected = ExpectedObject { sha256: sha256(b"data"), length: Some(4) };
+            let result = store.transfer_fork(&token, StagePayload::Bytes(Bytes::from_static(b"data")), expected).await.unwrap();
+            assert!(matches!(result, CreateOutcome::Created(_)));
+            assert_eq!(blocks.load(Ordering::SeqCst), 1);
+        };
+        tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
+    }
+
+    #[tokio::test]
     async fn azure_open_refuses_missing_container_and_handles_staged_blocklist_and_abort() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let endpoint = format!("http://{}", listener.local_addr().unwrap());
@@ -1336,7 +1410,12 @@ mod tests {
         server.await.unwrap();
     }
 
-    async fn respond(listener: &TcpListener, status: &str, extra: &str, body: &str) -> String {
+    struct FixtureRequest {
+        reader: BufReader<tokio::net::TcpStream>,
+        request: String,
+    }
+
+    async fn fixture_request(listener: &TcpListener) -> FixtureRequest {
         let (stream, _) = listener.accept().await.unwrap();
         let mut reader = BufReader::new(stream);
         let mut req_text = String::new();
@@ -1357,11 +1436,21 @@ mod tests {
             let mut buf = vec![0u8; content_len];
             reader.read_exact(&mut buf).await.unwrap();
         }
-        let reply = format!(
-            "HTTP/1.1 {status}\r\nContent-Length: {}\r\n{extra}Connection: close\r\n\r\n{body}",
-            body.len()
-        );
-        reader.get_mut().write_all(reply.as_bytes()).await.unwrap();
-        req_text
+        FixtureRequest { reader, request: req_text }
+    }
+
+    impl FixtureRequest {
+        async fn reply(mut self, status: &str, extra: &str, body: &str) -> String {
+            let reply = format!(
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\n{extra}Connection: close\r\n\r\n{body}",
+                body.len()
+            );
+            self.reader.get_mut().write_all(reply.as_bytes()).await.unwrap();
+            self.request
+        }
+    }
+
+    async fn respond(listener: &TcpListener, status: &str, extra: &str, body: &str) -> String {
+        fixture_request(listener).await.reply(status, extra, body).await
     }
 }

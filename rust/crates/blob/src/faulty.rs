@@ -15,7 +15,7 @@ use crate::{
     namespace::NamespaceId,
     object::{
         BlobMeta, ChildPage, ChildRequest, CreateOutcome, ListContinuation, ListPage, ReplaceOutcome, StagePayload,
-        UploadToken,
+        ExpectedObject, ForkCancellation, ForkUploadId, ForkUploadToken, UploadToken,
     },
     store::BlobStore,
 };
@@ -188,6 +188,35 @@ impl<B: BlobStore + Send + Sync> BlobStore for Faulty<B> {
         let out = self.inner.completed(token).await?;
         if lose_ack {
             return Err(Self::lost_ack("completed", token.key().to_string()));
+        }
+        Ok(out)
+    }
+
+    async fn allocate_fork(&self, key: &ObjectKey, id: ForkUploadId, size: u64) -> Result<ForkUploadToken> {
+        let lose_ack = self.before("allocate_fork", key.to_string()).await?;
+        let out = self.inner.allocate_fork(key, id, size).await?;
+        if lose_ack {
+            return Err(Self::lost_ack("allocate_fork", key.to_string()));
+        }
+        Ok(out)
+    }
+
+    async fn transfer_fork(
+        &self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject,
+    ) -> Result<CreateOutcome> {
+        let lose_ack = self.before("transfer_fork", token.key().to_string()).await?;
+        let out = self.inner.transfer_fork(token, payload, expected).await?;
+        if lose_ack {
+            return Err(Self::lost_ack("transfer_fork", token.key().to_string()));
+        }
+        Ok(out)
+    }
+
+    async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkCancellation> {
+        let lose_ack = self.before("cancel_fork", token.key().to_string()).await?;
+        let out = self.inner.cancel_fork(token).await?;
+        if lose_ack {
+            return Err(Self::lost_ack("cancel_fork", token.key().to_string()));
         }
         Ok(out)
     }

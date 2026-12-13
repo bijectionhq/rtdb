@@ -512,3 +512,14 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
 | A reader with restricted row authority resolves a redaction as ordinary delete coverage. | MOVED | `captured-erasure` binds the shared event projection and SQL's effective row access before the temporal resolver. |
 | Point and ordered histories apply the same disclosure before returning or resolving their slices. | NEW | `captured-erasure` binds the declaration at the admitted point cut, in-place point projection, ordered history projection, and typed version consumption. |
 | The receipt and before-image paths enforce restricted disclosure while retaining opaque receipt order and slice coverage. | MOVED | `captured-erasure`, `change-feed`, `sealed-changes`, `carried-delete-before-image` and `keyed-changes` bind governed receipt access, ordinary delete coverage and the original writer receipt. |
+
+## PC-D23 fork upload admission
+
+| Law | Disposition | Binding |
+| --- | --- | --- |
+| The upload intent and current attempt admission precede provider publication. | STRENGTHENED | `staging-disposal` binds unarmed admission before allocation, exact attachment before the first payload request, and the same path for sealed bytes and files. Mutants allocate before admission, transfer before attachment, and bypass the file gate. |
+| A raced or uncertain attachment cannot authorize a late payload. | ADDED | `staging-disposal` binds the open tagged update, exact entry comparison, and tagged read of the same open attachment after an uncertain reply. Mutants omit the exact entry comparisons. |
+| Recovery fences a submitted upload and checks the recorded content before removing its custody. | MOVED | `staging-disposal` guards provider absence with the attached cancellation result and preserves pending entries in the drain. The independent ordinary intent checks still apply. |
+| Azure commits only its recorded blocks and cancellation only targets an uncommitted name. | MOVED | `staging-disposal` follows both operations into their shared native helpers. The fork allocation check binds a local block identity before any Put Block. The create-only block list control remains. |
+| GCS transfers and cancels through the scoped exact resumable session. | MOVED | `staging-disposal` follows ordinary and fork submissions into their shared helpers, retaining the generation-zero precondition and same-session URL check. |
+| The due arm, witnessed deadline, exact-state removal, and Logkeeper and disposal ordering rules remain in force. | KEPT | The existing bindings and controls in `staging-disposal` are unchanged. |

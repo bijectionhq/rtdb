@@ -6251,10 +6251,49 @@ class ShellTests(unittest.TestCase):
             shell, "a writing attempt closes only after the witnessed deadline",
             "if witnessed_lower > *deadline", ("", "if witnessed_lower >= *deadline",),
         )
+        admission = "fork.admit(&upload).await.map_err(staging_error)?;"
+        allocation = "let token = units.allocate_fork(key, upload.id, size).await?;"
+        attach = "let attached = fork.attach(&upload, token.clone()).await.map_err(staging_error)?;"
+        transfer = "let published = units.transfer_fork(key, upload.id, &token, payload, digest, size).await?;"
         self.check_rejected_replacements(
             shell, "the upload is recorded before the provider may receive its bytes",
-            "if let Err(error) = fork.admit(&upload).await {\n                units.abort(&token).await?;\n                return Err(Error::Remote { key: key.to_string(), message: error.to_string() });\n            }",
-            ("",),
+            f"{admission}\n    {allocation}", (f"{allocation}\n    {admission}",),
+        )
+        self.check_rejected_replacements(
+            shell, "the upload is recorded before the provider may receive its bytes",
+            f"{attach}\n    {transfer}", ("", f"{transfer}\n    {attach}"),
+        )
+        self.check_rejected_replacements(
+            shell, "the file upload uses the same durable publication as byte uploads",
+            "publish_fork_staged(units, key, StagePayload::File(source.to_path_buf()), digest, size, fork).await",
+            ("units.publish_file(key, source).await",),
+        )
+        self.check_rejected_replacements(
+            shell, "a fork attachment replaces the exact unarmed entry only in a writing attempt",
+            "if &*recorded != upload { return Err(staging_pending()); }", ("",),
+        )
+        self.check_rejected_replacements(
+            shell, "an uncertain attach authorizes transfer only after reading the exact open attachment",
+            "if uploads.get(&upload.id) == Some(&attached)", ("",),
+        )
+        self.check_rejected_replacements(
+            shell, "a drain preserves each attached upload with an unproved outcome",
+            "UploadOutcome::Pending => {}", ("UploadOutcome::Pending => self.resolve(attempt, &upload).await?,",),
+        )
+        self.check_rejected_replacements(
+            shell, "fork recovery fences the attached provider handle before using object absence",
+            "return Ok(UploadOutcome::Pending);", ("return Ok(UploadOutcome::Abandoned);",),
+        )
+        self.check_rejected_replacements(
+            shell, "S3 allocation records only an upload ID before the parts worker runs",
+            "let upload_id = fork_multipart_id(token, &self.namespace)?.to_owned();\n        let key = token.key().clone();",
+            ("let upload_id = String::new();\n        let key = token.key().clone();",),
+            occurrences=2,
+        )
+        self.check_rejected_replacements(
+            shell, "Azure allocates a block identity without submitting a block",
+            "self.physical_key(key)?;\n        let run_id = Uuid::new_v4();",
+            ("self.physical_key(key)?;\n        self.send_block().await?;\n        let run_id = Uuid::new_v4();",),
         )
         self.check_rejected_replacements(
             shell, "the provider is fenced before absence can be used",
@@ -6267,13 +6306,18 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "the final GCS request needs a live staging attachment",
-            "let url = self.session_url(token, &payload.session_url)?;\n        let range =",
+            "let url = self.session_url(key, session_url)?;\n        let range =",
             ("let range =",),
         )
         self.check_rejected_replacements(
             shell, "GCS recovery cancels or confirms the end of the exact resumable session",
-            "self.send_authed(token.key(), Method::DELETE, &url, Bytes::new(), &[])",
-            ("self.send_authed(token.key(), Method::GET, &url, Bytes::new(), &[])",),
+            "let url = self.session_url(key, session_url)?;\n        let response = self.send_authed(key, Method::DELETE, &url, Bytes::new(), &[])",
+            ("let url = self.session_url(key, session_url)?;\n        let response = self.send_authed(key, Method::GET, &url, Bytes::new(), &[])",),
+        )
+        self.check_rejected_replacements(
+            shell, "GCS fork allocation opens a payload-free session and persists only its URL",
+            '.send_authed(key, Method::POST, &url, Bytes::new(), &[("x-upload-content-length", &size.to_string())])',
+            ('.send_authed(key, Method::POST, &url, payload, &[("x-upload-content-length", &size.to_string())])',),
         )
         self.check_rejected_replacements(
             shell, "the unborn fence is built from the matching Logkeeper CAS reply",

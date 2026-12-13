@@ -18,7 +18,7 @@ use crate::{
     io_region::ReadContext,
     key::ObjectKey,
     namespace::NamespaceId,
-    object::{BlobMeta, ChildPage, ChildRequest, CreateOutcome, ListContinuation, ListPage, ReplaceOutcome, StagePayload, UploadToken},
+    object::{BlobMeta, ChildPage, ChildRequest, CreateOutcome, ExpectedObject, ForkCancellation, ForkUploadId, ForkUploadToken, ListContinuation, ListPage, ReplaceOutcome, StagePayload, UploadToken},
     store::BlobStore,
 };
 
@@ -152,6 +152,22 @@ impl BlobStore for Probed {
     async fn abort(&self, token: &UploadToken) -> Result<()> { self.inner.abort(token).await }
 
     async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> { self.inner.completed(token).await }
+
+    async fn allocate_fork(&self, key: &ObjectKey, id: ForkUploadId, size: u64) -> Result<ForkUploadToken> {
+        self.probe.write(key)?;
+        self.inner.allocate_fork(key, id, size).await
+    }
+
+    async fn transfer_fork(
+        &self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject,
+    ) -> Result<CreateOutcome> {
+        self.probe.write(token.key())?;
+        self.inner.transfer_fork(token, payload, expected).await
+    }
+
+    async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkCancellation> {
+        self.inner.cancel_fork(token).await
+    }
 }
 
 #[cfg(test)]

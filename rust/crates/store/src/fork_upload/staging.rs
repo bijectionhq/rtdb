@@ -3,11 +3,12 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{fork_upload::{ForkUpload, ForkUploadSettler}, register::{CasOutcome, Db, Millis, RegisterStore, Tagged, check_component, decode_envelope, encode_envelope}};
-use rtdb_blob::Tag;
+use crate::{fork_upload::{ForkUpload, ForkUploadFence, ForkUploadSettler, UploadOutcome}, register::{CasOutcome, Db, Millis, RegisterStore, Tagged, check_component, decode_envelope, encode_envelope}};
+use rtdb_blob::{ForkUploadId, ForkUploadToken, Tag};
 use rtdb_value::error::{Anomaly, Result};
 
-const FORMAT: u32 = 4;
+// Activation requires drained format-4 workers and attempts.
+const FORMAT: u32 = 5;
 
 async fn read_at(store: &RegisterStore, key: &str, format: u32) -> Result<Option<Tagged<ForkStagingPhase>>> {
     match store.get_tagged(key).await? {
@@ -30,8 +31,8 @@ fn component(what: &str, value: &str) -> Result<()> {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ForkStagingPhase {
     Preparing { deadline: Millis },
-    Writing { deadline: Millis, uploads: BTreeMap<Uuid, ForkUpload> },
-    Draining { uploads: BTreeMap<Uuid, ForkUpload> },
+    Writing { deadline: Millis, uploads: BTreeMap<ForkUploadId, ForkUpload> },
+    Draining { uploads: BTreeMap<ForkUploadId, ForkUpload> },
     Finished,
 }
 
@@ -77,13 +78,9 @@ pub struct WritingForkStaging {
 }
 
 impl WritingForkStaging {
-    /// The reserved fork child database this staging attempt writes for.
-    pub fn child(&self) -> Db {
-        self.staging.child
-    }
-
-    /// The provider reserves a fence before this CAS and sends no bytes until it succeeds.
+    /// Commits the payload-free intent before any provider allocation.
     pub async fn admit(&self, upload: &ForkUpload) -> Result<()> {
+        if upload.fence != ForkUploadFence::Unarmed { return Err(staging_pending()); }
         self.staging.update(self.attempt, |phase| {
             let ForkStagingPhase::Writing { uploads, .. } = phase else { return Err(staging_pending()); };
             if let Some(recorded) = uploads.get(&upload.id) {
@@ -94,8 +91,37 @@ impl WritingForkStaging {
         }).await
     }
 
+    /// Attaches one native handle to the exact admitted upload while the attempt is open.
+    pub async fn attach(&self, upload: &ForkUpload, token: ForkUploadToken) -> Result<ForkUpload> {
+        if upload.fence != ForkUploadFence::Unarmed || token.id() != upload.id {
+            return Err(staging_pending());
+        }
+        let attached = ForkUpload { fence: ForkUploadFence::Attached(token), ..upload.clone() };
+        let result = self.staging.update(self.attempt, |phase| {
+            let ForkStagingPhase::Writing { uploads, .. } = phase else { return Err(staging_pending()); };
+            let recorded = uploads.get_mut(&upload.id).ok_or_else(staging_pending)?;
+            if &*recorded == &attached { return Ok(false); }
+            if &*recorded != upload { return Err(staging_pending()); }
+            *recorded = attached.clone();
+            Ok(true)
+        }).await;
+        if let Err(error) = result {
+            // A lost CAS reply authorizes transfer only if a fresh tagged read sees this exact
+            // attachment in the open attempt. Closed or unreadable rows cannot authorize transfer.
+            if !matches!(
+                self.staging.observe(self.attempt).await?,
+                Some(Tagged { value: ForkStagingPhase::Writing { uploads, .. }, .. })
+                    if uploads.get(&upload.id) == Some(&attached)
+            ) {
+                return Err(error);
+            }
+        }
+        Ok(attached)
+    }
+
     /// Removes a publication only after a provider success or an observed and fenced outcome.
     pub async fn resolved(&self, upload: &ForkUpload) -> Result<()> {
+        if !matches!(&upload.fence, ForkUploadFence::Attached(_)) { return Err(staging_pending()); }
         self.staging.resolve(self.attempt, upload).await
     }
 
@@ -113,14 +139,13 @@ impl WritingForkStaging {
 #[derive(Clone)]
 pub struct ForkStaging {
     store: RegisterStore,
-    child: Db,
     prefix: String,
 }
 
 impl ForkStaging {
     pub fn new(store: &RegisterStore, domain: &str, child: Db) -> Result<Self> {
         component("domain", domain)?;
-        Ok(Self { store: store.clone(), child, prefix: format!("placed-reclaim/{domain}/fork-staging/{child}/") })
+        Ok(Self { store: store.clone(), prefix: format!("placed-reclaim/{domain}/fork-staging/{child}/") })
     }
 
     fn key(&self, attempt: Uuid) -> String { format!("{}{}", self.prefix, attempt.simple()) }
@@ -189,10 +214,13 @@ impl ForkStaging {
             ForkStagingPhase::Preparing { .. } | ForkStagingPhase::Writing { .. } => return Err(staging_pending()),
         };
         for upload in uploads.into_values() {
-            match provider.settle_fork_upload(&upload).await? {
-                crate::fork_upload::UploadOutcome::Written | crate::fork_upload::UploadOutcome::Abandoned => {
-                    self.resolve(attempt, &upload).await?;
-                }
+            let outcome = match &upload.fence {
+                ForkUploadFence::Unarmed => UploadOutcome::Abandoned,
+                ForkUploadFence::Attached(_) => provider.settle_fork_upload(&upload).await?,
+            };
+            match outcome {
+                UploadOutcome::Written | UploadOutcome::Abandoned => self.resolve(attempt, &upload).await?,
+                UploadOutcome::Pending => {}
             }
         }
         self.update(attempt, |phase| match phase {
@@ -256,6 +284,18 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn format_four_attempts_are_refused_at_the_cutover() {
+        let registers = registers();
+        let staging = ForkStaging::new(&registers, "domain", db(1)).unwrap();
+        let attempt = Uuid::from_u128(2);
+        let old_phase = ForkStagingPhase::Writing { deadline: 50, uploads: BTreeMap::new() };
+        let old = cas_at(&registers, &staging.key(attempt), None, &old_phase, 4).await.unwrap();
+        assert!(matches!(old, CasOutcome::Applied(_)));
+        assert!(staging.observe(attempt).await.is_err());
+        assert!(staging.has_writers().await.is_err());
+    }
+
+    #[tokio::test]
     async fn expiry_fences_new_uploads_and_keeps_unresolved_uploads() {
         let registers = registers();
         let staging = ForkStaging::new(&registers, "domain", db(1)).unwrap();
@@ -263,8 +303,8 @@ mod tests {
         let prepared = staging.prepare(attempt, 50).await.unwrap();
         let writer = staging.start(prepared).await.unwrap();
         let physical = |id| ForkUpload {
-            id: Uuid::from_u128(id), key: ObjectKey::new("collection/fork-test").unwrap(),
-            length: 1, digest: [0; 32], fence: crate::fork_upload::ForkUploadFence::LocalLock,
+            id: ForkUploadId(Uuid::from_u128(id)), key: ObjectKey::new("collection/fork-test").unwrap(),
+            length: 1, digest: [0; 32], fence: ForkUploadFence::Unarmed,
         };
         writer.admit(&physical(3)).await.unwrap();
         assert!(staging.close_expired(attempt, 50).await.is_err());

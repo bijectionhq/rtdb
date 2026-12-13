@@ -1,9 +1,10 @@
 //! Unit publication policy, create-only `UploadIntent` records, and passive intent settlement
 //! (Pass L §3.2, Decisions 17, 27, 27r, invariants 10–12).
 //!
-//! Log entry and upload tag are ONE create-only [`UploadIntent`] per submission in [`ImmutableSpace`].
+//! Ordinary logged submissions record the log entry and upload tag in one create-only [`UploadIntent`] in [`ImmutableSpace`].
 //! Order for staged submissions: `stage` returns an opaque namespace-bound [`UploadToken`],
 //! the intent is written create-only, then `complete_staged` publishes the bytes.
+//! Fork uploads use the due-armed register as their intent before any payload transfer.
 //! Settlement fences the token through the leaf (`abort`) before absence can be trusted, and verifies
 //! the stored bytes' SHA-256 digest against the intent.
 
@@ -12,13 +13,12 @@ use std::{path::Path, sync::Arc};
 
 use bytes::Bytes;
 use rtdb_blob::{
-    ImmutableSpace, ObjectKey, Published, ReadContext, StagePayload, UploadToken, UnitSpace,
+    ForkUploadId, ImmutableSpace, ObjectKey, Published, ReadContext, StagePayload, UploadToken, UnitSpace,
     error::{Error, Result},
     file_sha256, sha256,
 };
 use rtdb_keys::names::KeyringId;
 use rtdb_store::{
-    UploadStaging,
     fork_upload::{ForkUpload, ForkUploadFence, staging::WritingForkStaging},
 };
 use serde::{Deserialize, Serialize};
@@ -272,25 +272,19 @@ pub async fn publish_staged_bytes(
     let digest = sha256(&bytes);
     let size = bytes.len() as u64;
     let token = units.stage(key, StagePayload::Bytes(bytes)).await?;
-    publish_staged_with_token(units, immutable, database, origin, keyring, key, digest, size, token, UploadStaging::Plain).await
+    publish_staged_with_token(units, immutable, database, origin, keyring, key, digest, size, token).await
 }
 
-/// Stages bytes under a reserved fork-staging attempt, recording both the [`UploadIntent`] and
-/// the [`ForkUpload`] fence before completing, then marking the upload resolved (Pass L §3.2).
+/// Publishes sealed bytes through the due-armed fork attempt.
 pub async fn publish_fork_staged_bytes(
     units: &UnitSpace,
-    immutable: &ImmutableSpace,
-    database: Uuid,
-    origin: TagOrigin,
-    keyring: Option<KeyringId>,
     key: &ObjectKey,
     bytes: Bytes,
     fork: &WritingForkStaging,
-) -> Result<(Published, ObjectKey)> {
+) -> Result<Published> {
     let digest = sha256(&bytes);
     let size = bytes.len() as u64;
-    let token = units.stage(key, StagePayload::Bytes(bytes)).await?;
-    publish_staged_with_token(units, immutable, database, origin, keyring, key, digest, size, token, UploadStaging::Fork(fork)).await
+    publish_fork_staged(units, key, StagePayload::Bytes(bytes), digest, size, fork).await
 }
 
 /// Stages a file into `units` through the same durable intent-before-complete publication path.
@@ -308,26 +302,44 @@ pub async fn publish_staged_file(
         .await
         .map_err(|error| Error::Task(error.to_string()))??;
     let token = units.stage(key, StagePayload::File(source.to_path_buf())).await?;
-    publish_staged_with_token(units, immutable, database, origin, keyring, key, digest, size, token, UploadStaging::Plain).await
+    publish_staged_with_token(units, immutable, database, origin, keyring, key, digest, size, token).await
 }
 
-/// Stages a file under a reserved fork-staging attempt through the same durable intent-before-complete path.
+/// Publishes a sealed file through the same admission and transfer as sealed bytes.
 pub async fn publish_fork_staged_file(
     units: &UnitSpace,
-    immutable: &ImmutableSpace,
-    database: Uuid,
-    origin: TagOrigin,
-    keyring: Option<KeyringId>,
     key: &ObjectKey,
     source: &Path,
     fork: &WritingForkStaging,
-) -> Result<(Published, ObjectKey)> {
+) -> Result<Published> {
     let path = source.to_path_buf();
     let (digest, size) = tokio::task::spawn_blocking(move || file_sha256(&path))
         .await
         .map_err(|error| Error::Task(error.to_string()))??;
-    let token = units.stage(key, StagePayload::File(source.to_path_buf())).await?;
-    publish_staged_with_token(units, immutable, database, origin, keyring, key, digest, size, token, UploadStaging::Fork(fork)).await
+    publish_fork_staged(units, key, StagePayload::File(source.to_path_buf()), digest, size, fork).await
+}
+
+async fn publish_fork_staged(
+    units: &UnitSpace, key: &ObjectKey, payload: StagePayload, digest: [u8; 32], size: u64,
+    fork: &WritingForkStaging,
+) -> Result<Published> {
+    let upload = ForkUpload {
+        id: ForkUploadId(Uuid::new_v4()),
+        key: key.clone(),
+        length: size,
+        digest,
+        fence: ForkUploadFence::Unarmed,
+    };
+    let staging_error = |error: rtdb_value::error::Anomaly| Error::Remote {
+        key: key.to_string(),
+        message: error.to_string(),
+    };
+    fork.admit(&upload).await.map_err(staging_error)?;
+    let token = units.allocate_fork(key, upload.id, size).await?;
+    let attached = fork.attach(&upload, token.clone()).await.map_err(staging_error)?;
+    let published = units.transfer_fork(key, upload.id, &token, payload, digest, size).await?;
+    fork.resolved(&attached).await.map_err(staging_error)?;
+    Ok(published)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -341,7 +353,6 @@ async fn publish_staged_with_token(
     digest: [u8; 32],
     size: u64,
     token: UploadToken,
-    staging: UploadStaging<'_>,
 ) -> Result<(Published, ObjectKey)> {
     let intent = UploadIntent {
         database,
@@ -359,29 +370,7 @@ async fn publish_staged_with_token(
             return Err(error);
         }
     };
-    let fork_upload = match staging {
-        UploadStaging::Plain => None,
-        UploadStaging::Fork(fork) => {
-            let upload = ForkUpload {
-                id: Uuid::new_v4(),
-                key: key.clone(),
-                length: size,
-                digest,
-                fence: ForkUploadFence::Intent(intent_object.clone()),
-            };
-            if let Err(error) = fork.admit(&upload).await {
-                units.abort(&token).await?;
-                return Err(Error::Remote { key: key.to_string(), message: error.to_string() });
-            }
-            Some((fork, upload))
-        }
-    };
     let published = units.complete_staged(&token, digest, size).await?;
-    if let Some((fork, upload)) = fork_upload {
-        fork.resolved(&upload)
-            .await
-            .map_err(|error| Error::Remote { key: key.to_string(), message: error.to_string() })?;
-    }
     Ok((published, intent_object))
 }
 
@@ -390,7 +379,7 @@ async fn publish_staged_with_token(
 ///    absence can be observed or acted on.
 /// 2. Reads back / inspects the target unit object and compares both length and SHA-256 against
 ///    `intent.size` and `intent.digest`.
-/// Stores nothing; pass D or fork-staging drain decides when to call this and removes the intent
+/// Stores nothing; pass D decides when to call this and removes the intent
 /// through its retirement handle.
 pub async fn settle_intent(
     intent: &UploadIntent,

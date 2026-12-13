@@ -22,7 +22,10 @@
       ],
       "require": {
         "a staging sweep can only remove the version that it observed settled": "if\\s+observed\\.value\\.has_writers\\(\\)\\s*\\{\\s*return\\s+Err\\(staging_pending\\(\\)\\);\\s*\\}\\s*if\\s+!self\\.store\\.delete_tagged\\(&self\\.key\\(attempt\\),\\s*&observed\\.tag\\)\\.await\\?",
-        "a writing attempt closes only after the witnessed deadline": "ForkStagingPhase::Writing\\s*\\{\\s*deadline,\\s*uploads\\s*\\}\\s*if\\s+witnessed_lower\\s*>\\s*\\*deadline\\s*=>\\s*\\{\\s*\\*phase\\s*=\\s*ForkStagingPhase::Draining\\s*\\{\\s*uploads:\\s*std::mem::take\\(uploads\\)\\s*\\}"
+        "a writing attempt closes only after the witnessed deadline": "ForkStagingPhase::Writing\\s*\\{\\s*deadline,\\s*uploads\\s*\\}\\s*if\\s+witnessed_lower\\s*>\\s*\\*deadline\\s*=>\\s*\\{\\s*\\*phase\\s*=\\s*ForkStagingPhase::Draining\\s*\\{\\s*uploads:\\s*std::mem::take\\(uploads\\)\\s*\\}",
+        "a fork attachment replaces the exact unarmed entry only in a writing attempt": "pub async fn attach\\([\\s\\S]*?let result = self\\.staging\\.update\\(self\\.attempt, \\|phase\\| \\{\\s*let ForkStagingPhase::Writing \\{ uploads, \\.\\. \\} = phase else \\{ return Err\\(staging_pending\\(\\)\\); \\};\\s*let recorded = uploads\\.get_mut\\(&upload\\.id\\)\\.ok_or_else\\(staging_pending\\)\\?;\\s*if &\\*recorded == &attached \\{ return Ok\\(false\\); \\}\\s*if &\\*recorded != upload \\{ return Err\\(staging_pending\\(\\)\\); \\}\\s*\\*recorded = attached\\.clone\\(\\);",
+        "an uncertain attach authorizes transfer only after reading the exact open attachment": "if let Err\\(error\\) = result \\{\\s*//[^\\n]*\\n\\s*//[^\\n]*\\n\\s*if !matches!\\(\\s*self\\.staging\\.observe\\(self\\.attempt\\)\\.await\\?,\\s*Some\\(Tagged \\{ value: ForkStagingPhase::Writing \\{ uploads, \\.\\. \\}, \\.\\. \\}\\)\\s*if uploads\\.get\\(&upload\\.id\\) == Some\\(&attached\\)\\s*\\) \\{\\s*return Err\\(error\\);",
+        "a drain preserves each attached upload with an unproved outcome": "let outcome = match &upload\\.fence \\{\\s*ForkUploadFence::Unarmed => UploadOutcome::Abandoned,\\s*ForkUploadFence::Attached\\(_\\) => provider\\.settle_fork_upload\\(&upload\\)\\.await\\?,\\s*\\};\\s*match outcome \\{\\s*UploadOutcome::Written \\| UploadOutcome::Abandoned => self\\.resolve\\(attempt, &upload\\)\\.await\\?,\\s*UploadOutcome::Pending => \\{\\}"
       }
     },
     {
@@ -38,10 +41,28 @@
         "rust/crates/unit-store/src/publication.rs"
       ],
       "require": {
-        "the upload is recorded before the provider may receive its bytes": "let\\s+intent_object\\s*=\\s*match\\s+write_intent\\(immutable,\\s*&intent\\)\\.await\\s*\\{\\s*Ok\\(recorded\\)\\s*=>\\s*recorded,\\s*Err\\(error\\)\\s*=>\\s*\\{\\s*units\\.abort\\(&token\\)\\.await\\?;\\s*return\\s+Err\\(error\\);\\s*\\}\\s*\\};\\s*let\\s+fork_upload\\s*=\\s*match\\s+staging\\s*\\{\\s*UploadStaging::Plain\\s*=>\\s*None,\\s*UploadStaging::Fork\\(fork\\)\\s*=>\\s*\\{[\\s\\S]*?if\\s+let\\s+Err\\(error\\)\\s*=\\s*fork\\.admit\\(&upload\\)\\.await\\s*\\{\\s*units\\.abort\\(&token\\)\\.await\\?;\\s*return\\s+Err\\(Error::Remote\\s*\\{[^}]*\\}\\);\\s*\\}\\s*Some\\(\\(fork,\\s*upload\\)\\)\\s*\\}\\s*\\};\\s*let\\s+published\\s*=\\s*units\\.complete_staged\\(&token,\\s*digest,\\s*size\\)\\.await\\?;",
-        "the file upload uses the same durable publication as byte uploads": "let\\s+token\\s*=\\s*units\\.stage\\(key,\\s*StagePayload::File\\(source\\.to_path_buf\\(\\)\\)\\)\\.await\\?;\\s*publish_staged_with_token\\(units,\\s*immutable,\\s*database,\\s*origin,\\s*keyring,\\s*key,\\s*digest,\\s*size,\\s*token,\\s*UploadStaging::Plain\\)\\.await",
+        "the upload is recorded before the provider may receive its bytes": "fork\\.admit\\(&upload\\)\\.await\\.map_err\\(staging_error\\)\\?;\\s*let token = units\\.allocate_fork\\(key, upload\\.id, size\\)\\.await\\?;\\s*let attached = fork\\.attach\\(&upload, token\\.clone\\(\\)\\)\\.await\\.map_err\\(staging_error\\)\\?;\\s*let published = units\\.transfer_fork\\(key, upload\\.id, &token, payload, digest, size\\)\\.await\\?;\\s*fork\\.resolved\\(&attached\\)\\.await\\.map_err\\(staging_error\\)\\?;",
+        "the file upload uses the same durable publication as byte uploads": "pub async fn publish_fork_staged_bytes\\([\\s\\S]*?publish_fork_staged\\(units, key, StagePayload::Bytes\\(bytes\\), digest, size, fork\\)\\.await\\s*\\}[\\s\\S]*?pub async fn publish_fork_staged_file\\([\\s\\S]*?publish_fork_staged\\(units, key, StagePayload::File\\(source\\.to_path_buf\\(\\)\\), digest, size, fork\\)\\.await",
         "the provider is fenced before absence can be used": "if\\s+let\\s+Submission::Staged\\(token\\)\\s*=\\s*&intent\\.submission\\s*\\{\\s*units\\.abort\\(token\\)\\.await\\?;\\s*\\}\\s*let\\s+meta\\s*=\\s*match\\s+units\\.head\\(&intent\\.key,\\s*ctx\\)\\.await\\s*\\{\\s*Ok\\(meta\\)\\s*=>\\s*meta,\\s*Err\\(Error::MissingObject\\(_\\)\\)\\s*=>\\s*return\\s+Ok\\(Settlement::Abandoned\\),",
-        "a written outcome checks the provider bytes against the recorded digest": "if\\s+meta\\.size\\s*==\\s*intent\\.size\\s*&&\\s*actual_digest\\s*==\\s*intent\\.digest\\s*\\{\\s*Ok\\(Settlement::Written\\)"
+        "a written outcome checks the provider bytes against the recorded digest": "if\\s+meta\\.size\\s*==\\s*intent\\.size\\s*&&\\s*actual_digest\\s*==\\s*intent\\.digest\\s*\\{\\s*Ok\\(Settlement::Written\\)",
+        "ordinary file staging keeps its durable completion intent": "let\\s+token\\s*=\\s*units\\.stage\\(key,\\s*StagePayload::File\\(source\\.to_path_buf\\(\\)\\)\\)\\.await\\?;\\s*publish_staged_with_token\\(units,\\s*immutable,\\s*database,\\s*origin,\\s*keyring,\\s*key,\\s*digest,\\s*size,\\s*token\\)\\.await",
+        "ordinary staging writes its durable intent before completing": "let intent_object = match write_intent\\(immutable, &intent\\)\\.await \\{\\s*Ok\\(recorded\\) => recorded,\\s*Err\\(error\\) => \\{\\s*units\\.abort\\(&token\\)\\.await\\?;\\s*return Err\\(error\\);\\s*\\}\\s*\\};\\s*let published = units\\.complete_staged\\(&token, digest, size\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/unit_store.rs"
+      ],
+      "require": {
+        "fork recovery fences the attached provider handle before using object absence": "if self\\.units\\.cancel_fork\\(&upload\\.key, upload\\.id, token\\)\\.await\\? != rtdb_blob::ForkCancellation::Fenced \\{\\s*return Ok\\(UploadOutcome::Pending\\);\\s*\\}\\s*let ctx = ReadContext::foreground\\(\\);\\s*let meta = match self\\.units\\.head\\(&upload\\.key, &ctx\\)\\.await \\{\\s*Ok\\(meta\\) => meta,\\s*Err\\(Error::MissingObject\\(_\\)\\) => return Ok\\(UploadOutcome::Abandoned\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/s3/src/blob_store.rs"
+      ],
+      "require": {
+        "S3 allocation records only an upload ID before the parts worker runs": "async fn allocate_fork\\([^{]*\\{[^{}]*self\\.io\\.run_async\\(&ctx, async move \\{\\s*let upload_id = allocate_multipart\\(&client, &bucket, &physical, &key\\)\\.await[\\s\\S]*?Ok\\(ForkUploadToken::mint\\(id, namespace, key, upload_id\\.into_bytes\\(\\)\\)\\)\\s*\\}\\)\\.await\\s*\\}\\s*async fn transfer_fork\\([^{]*\\{\\s*let upload_id = fork_multipart_id\\(token, &self\\.namespace\\)\\?\\.to_owned\\(\\);[^{}]*async move \\{\\s*let \\(parts, digest, size\\) = upload_parts\\(&client, &bucket, &physical, &key, &upload_id, payload\\)"
       }
     },
     {
@@ -49,8 +70,9 @@
         "rust/crates/azure/src/blob_store.rs"
       ],
       "require": {
-        "Azure must arm its block-list publication before sending it": "let\\s+payload\\s*=\\s*self\\.decode_token\\(token\\)\\?;[\\s\\S]*?blocks\\.push_str\\(\"</BlockList>\"\\);[\\s\\S]*?append_pair\\(\"comp\",\\s*\"blocklist\"\\);[\\s\\S]*?self\\s*\\.send_authed\\(\\s*token\\.key\\(\\),\\s*Method::PUT,\\s*&url,\\s*Bytes::from\\(blocks\\),\\s*&\\[\\(\"if-none-match\",\\s*\"\\*\"\\),\\s*\\(\"content-type\",\\s*\"application/xml\"\\)\\]",
-        "Azure cancellation can delete only an uncommitted name": "let\\s+_payload\\s*=\\s*self\\.decode_token\\(token\\)\\?;[\\s\\S]*?Method::DELETE,[\\s\\S]*?\\(\"if-none-match\",\\s*\"\\*\"\\)"
+        "Azure must arm its block-list publication before sending it": "let payload = self\\.decode_token\\(token\\)\\?;\\s*self\\.commit_blocks\\(token\\.key\\(\\), &payload\\.block_ids\\)\\.await[\\s\\S]*?async fn commit_blocks\\([\\s\\S]*?for id in block_ids \\{\\s*blocks\\.push_str\\(\"<Uncommitted>\"\\);\\s*blocks\\.push_str\\(id\\);\\s*blocks\\.push_str\\(\"</Uncommitted>\"\\);\\s*\\}\\s*blocks\\.push_str\\(\"</BlockList>\"\\);[\\s\\S]*?append_pair\\(\"comp\",\\s*\"blocklist\"\\);[\\s\\S]*?self\\s*\\.send_authed\\(\\s*key,\\s*Method::PUT,\\s*&url,\\s*Bytes::from\\(blocks\\),\\s*&\\[\\(\"if-none-match\",\\s*\"\\*\"\\),\\s*\\(\"content-type\",\\s*\"application/xml\"\\)\\]",
+        "Azure cancellation can delete only an uncommitted name": "let _payload = self\\.decode_token\\(token\\)\\?;\\s*self\\.delete_uncommitted\\(token\\.key\\(\\)\\)\\.await[\\s\\S]*?async fn delete_uncommitted\\([\\s\\S]*?\\.send_authed\\(\\s*key,\\s*Method::DELETE,\\s*&url,\\s*Bytes::new\\(\\),\\s*&\\[\\(\"if-none-match\",\\s*\"\\*\"\\)\\]",
+        "Azure allocates a block identity without submitting a block": "async fn allocate_fork\\([^{]*\\{\\s*self\\.physical_key\\(key\\)\\?;\\s*let run_id = Uuid::new_v4\\(\\);\\s*Ok\\(ForkUploadToken::mint\\(id, self\\.namespace\\.clone\\(\\), key\\.clone\\(\\), run_id\\.as_bytes\\(\\)\\.to_vec\\(\\)\\)\\)\\s*\\}[\\s\\S]*?async fn transfer_fork\\([\\s\\S]*?let run_id = self\\.fork_block_run\\(token\\)\\?;[\\s\\S]*?let block_ids = azure_block_ids\\(run_id, bytes\\.len\\(\\)\\);\\s*self\\.put_blocks\\(key, &physical, &bytes, &block_ids\\)\\.await"
       }
     },
     {
@@ -59,8 +81,9 @@
       ],
       "require": {
         "the GCS resumable upload is create-only": "append_pair\\(\"name\",\\s*physical\\.as_str\\(\\)\\)\\s*\\.append_pair\\(\"ifGenerationMatch\",\\s*\"0\"\\)",
-        "the final GCS request needs a live staging attachment": "let\\s+payload\\s*=\\s*self\\.decode_token\\(token\\)\\?;\\s*let\\s+url\\s*=\\s*self\\.session_url\\(token,\\s*&payload\\.session_url\\)\\?;\\s*let\\s+range\\s*=",
-        "GCS recovery cancels or confirms the end of the exact resumable session": "let\\s+payload\\s*=\\s*self\\.decode_token\\(token\\)\\?;\\s*let\\s+url\\s*=\\s*self\\.session_url\\(token,\\s*&payload\\.session_url\\)\\?;\\s*let\\s+response\\s*=\\s*self\\.send_authed\\(token\\.key\\(\\),\\s*Method::DELETE,\\s*&url,\\s*Bytes::new\\(\\),\\s*&\\[\\]\\)\\.await\\?;\\s*match\\s+response\\.status\\(\\)\\.as_u16\\(\\)\\s*\\{\\s*499\\s*\\|\\s*404\\s*\\|\\s*410\\s*=>\\s*Ok\\(\\(\\)\\),"
+        "the final GCS request needs a live staging attachment": "async fn complete\\([^{]*\\{\\s*let payload = self\\.decode_token\\(token\\)\\?;\\s*self\\.complete_resumable\\(token\\.key\\(\\), &payload\\.session_url, Bytes::from\\(payload\\.payload\\), payload\\.size\\)\\.await[\\s\\S]*?async fn transfer_fork\\([\\s\\S]*?let session_url = self\\.fork_session\\(token\\)\\?;\\s*let key = token\\.key\\(\\);[\\s\\S]*?self\\.complete_resumable\\(key, session_url, bytes, size\\)\\.await[\\s\\S]*?async fn complete_resumable\\([^{]*\\{\\s*let url = self\\.session_url\\(key, session_url\\)\\?;\\s*let range =",
+        "GCS recovery cancels or confirms the end of the exact resumable session": "let payload = self\\.decode_token\\(token\\)\\?;\\s*self\\.cancel_resumable\\(token\\.key\\(\\), &payload\\.session_url\\)\\.await[\\s\\S]*?async fn cancel_fork\\([^{]*\\{\\s*let session_url = self\\.fork_session\\(token\\)\\?;\\s*let key = token\\.key\\(\\);\\s*self\\.cancel_resumable\\(key, session_url\\)\\.await[\\s\\S]*?async fn cancel_resumable\\([^{]*\\{\\s*let url = self\\.session_url\\(key, session_url\\)\\?;\\s*let response = self\\.send_authed\\(key, Method::DELETE, &url, Bytes::new\\(\\), &\\[\\]\\)\\.await\\?;\\s*match response\\.status\\(\\)\\.as_u16\\(\\) \\{\\s*499 \\| 404 \\| 410 => Ok\\(\\(\\)\\),",
+        "GCS fork allocation opens a payload-free session and persists only its URL": "async fn allocate_fork\\([^{]*\\{\\s*let session_url = self\\.begin_resumable\\(key, size\\)\\.await[\\s\\S]*?self\\.session_url\\(key, &session_url\\)\\?;\\s*Ok\\(ForkUploadToken::mint\\(id, self\\.namespace\\.clone\\(\\), key\\.clone\\(\\), session_url\\.into_bytes\\(\\)\\)\\)\\s*\\}[\\s\\S]*?async fn begin_resumable\\([\\s\\S]*?\\.send_authed\\(key, Method::POST, &url, Bytes::new\\(\\), &\\[\\(\"x-upload-content-length\", &size\\.to_string\\(\\)\\)\\]\\)"
       }
     },
     {

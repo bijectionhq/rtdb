@@ -18,12 +18,13 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use parking_lot::Mutex;
 use rtdb_blob::{
-    BlobMeta, BlobRetirement, BlobStore, ChildCursor, ChildPage, ChildRequest, ChildTail, CreateOutcome, EraseOutcome, Holds, IoRegion,
+    BlobMeta, BlobRetirement, BlobStore, ChildCursor, ChildPage, ChildRequest, ChildTail, CreateOutcome, EraseOutcome,
+    ExpectedObject, ForkCancellation, ForkUploadId, ForkUploadToken, Holds, IoRegion,
     ListContinuation, ListPage, LocalFile, LocalFiles, Locality, NamespaceId, ObjectKey,
     OpenedProvider, ProviderProfile, ReadContext, ReplaceOutcome, RetirementHandle, StageExpiry,
     StagePayload, StorageRoot, Tag, UploadToken, Versioning,
     error::{Error, Result},
-    file_sha256, sha256,
+    file_sha256, reader_sha256, sha256,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -214,6 +215,22 @@ fn link_create_only(root: &Path, stage_path: &Path, dest: &Path, apple_sync: App
         }
         Err(error) => Err(Error::io(dest, error)),
     }
+}
+
+fn abort_stage(root: &Path, stage_id: Uuid, apple_sync: AppleSync) -> Result<()> {
+    let stage_dir = root.join(STAGE_DIR);
+    let stage_path = stage_dir.join(stage_id.simple().to_string());
+    match fs::remove_file(&stage_path) {
+        Ok(()) => sync_directory(&stage_dir, apple_sync).map_err(|error| Error::io(&stage_dir, error)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(Error::io(&stage_path, error)),
+    }
+}
+
+fn fork_stage_id(token: &ForkUploadToken, namespace: &NamespaceId) -> Result<Uuid> {
+    token.verify_namespace(namespace)?;
+    reject_hidden(token.key())?;
+    Uuid::from_slice(token.opaque()).map_err(|_| Error::Task("invalid filesystem fork handle".into()))
 }
 
 fn read_meta(path: &Path, key: &ObjectKey) -> Result<BlobMeta> {
@@ -672,20 +689,7 @@ impl BlobStore for FsBlobStore {
         let root = Arc::clone(&self.root);
         let apple_sync = self.apple_sync;
         let ctx = ReadContext::foreground();
-        self.io
-            .run(&ctx, move || {
-                let stage_path = root.join(STAGE_DIR).join(payload.stage_id.simple().to_string());
-                match fs::remove_file(&stage_path) {
-                    Ok(()) => {
-                        sync_directory(&root.join(STAGE_DIR), apple_sync)
-                            .map_err(|error| Error::io(&root.join(STAGE_DIR), error))?;
-                        Ok(())
-                    }
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                    Err(error) => Err(Error::io(&stage_path, error)),
-                }
-            })
-            .await
+        self.io.run(&ctx, move || abort_stage(&root, payload.stage_id, apple_sync)).await
     }
 
     async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> {
@@ -708,6 +712,57 @@ impl BlobStore for FsBlobStore {
                 }
             })
             .await
+    }
+
+    async fn allocate_fork(&self, key: &ObjectKey, id: ForkUploadId, _size: u64) -> Result<ForkUploadToken> {
+        reject_hidden(key)?;
+        let stage_id = Uuid::new_v4();
+        let root = Arc::clone(&self.root);
+        let apple_sync = self.apple_sync;
+        self.io.run(&ReadContext::foreground(), move || {
+            write_stage_file(&root, stage_id, &[], apple_sync)?;
+            Ok(())
+        }).await?;
+        Ok(ForkUploadToken::mint(id, self.namespace.clone(), key.clone(), stage_id.as_bytes().to_vec()))
+    }
+
+    async fn transfer_fork(
+        &self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject,
+    ) -> Result<CreateOutcome> {
+        let stage_id = fork_stage_id(token, &self.namespace)?;
+        let root = Arc::clone(&self.root);
+        let key = token.key().clone();
+        let apple_sync = self.apple_sync;
+        self.io.run(&ReadContext::foreground(), move || {
+            let stage_path = root.join(STAGE_DIR).join(stage_id.simple().to_string());
+            // Opening an existing file cannot recreate the path after cancellation unlinks it.
+            let mut stage = fs::OpenOptions::new().read(true).write(true).truncate(true).open(&stage_path)
+                .map_err(|error| Error::io(&stage_path, error))?;
+            match payload {
+                StagePayload::Bytes(bytes) => stage.write_all(&bytes).map_err(|error| Error::io(&stage_path, error))?,
+                StagePayload::File(source) => {
+                    let mut source_file = File::open(&source).map_err(|error| Error::io(&source, error))?;
+                    std::io::copy(&mut source_file, &mut stage).map_err(|error| Error::io(&stage_path, error))?;
+                }
+            }
+            stage.seek(SeekFrom::Start(0)).map_err(|error| Error::io(&stage_path, error))?;
+            let (digest, size) = reader_sha256(&mut stage, &stage_path)?;
+            expected.check(&key, digest, size)?;
+            sync_file(&stage, apple_sync).map_err(|error| Error::io(&stage_path, error))?;
+            if link_create_only(&root, &stage_path, &root.join(key.as_str()), apple_sync)? {
+                Ok(CreateOutcome::Created(tag_for_digest(&digest)))
+            } else {
+                Ok(CreateOutcome::Occupied)
+            }
+        }).await
+    }
+
+    async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkCancellation> {
+        let stage_id = fork_stage_id(token, &self.namespace)?;
+        let root = Arc::clone(&self.root);
+        let apple_sync = self.apple_sync;
+        self.io.run(&ReadContext::foreground(), move || abort_stage(&root, stage_id, apple_sync)).await?;
+        Ok(ForkCancellation::Fenced)
     }
 }
 

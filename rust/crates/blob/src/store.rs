@@ -11,7 +11,7 @@ use crate::{
     namespace::NamespaceId,
     object::{
         BlobMeta, ChildPage, ChildRequest, CreateOutcome, EraseOutcome, ListContinuation, ListPage, ReplaceOutcome,
-        StagePayload, UploadToken,
+        ExpectedObject, ForkCancellation, ForkUploadId, ForkUploadToken, StagePayload, UploadToken,
     },
 };
 
@@ -81,6 +81,23 @@ pub trait BlobStore: Send + Sync {
 
     /// Checks whether the staged attempt identified by `token` completed, returning the stored metadata if so.
     async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>>;
+
+    /// Allocates a handle for an admitted fork upload without sending payload.
+    async fn allocate_fork(&self, _key: &ObjectKey, _id: ForkUploadId, _size: u64) -> Result<ForkUploadToken> {
+        Err(Error::Unsupported("This provider offers no fork upload allocation".into()))
+    }
+
+    /// Transfers and completes the payload using the exact handle attached to the fork register.
+    async fn transfer_fork(
+        &self, _token: &ForkUploadToken, _payload: StagePayload, _expected: ExpectedObject,
+    ) -> Result<CreateOutcome> {
+        Err(Error::Unsupported("This provider offers no fork upload transfer".into()))
+    }
+
+    /// Cancels the exact attached handle and reports the strength of the resulting fence.
+    async fn cancel_fork(&self, _token: &ForkUploadToken) -> Result<ForkCancellation> {
+        Err(Error::Unsupported("This provider offers no fork upload cancellation".into()))
+    }
 }
 
 #[async_trait]
@@ -151,6 +168,20 @@ impl<B: BlobStore + ?Sized> BlobStore for std::sync::Arc<B> {
 
     async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> {
         (**self).completed(token).await
+    }
+
+    async fn allocate_fork(&self, key: &ObjectKey, id: ForkUploadId, size: u64) -> Result<ForkUploadToken> {
+        (**self).allocate_fork(key, id, size).await
+    }
+
+    async fn transfer_fork(
+        &self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject,
+    ) -> Result<CreateOutcome> {
+        (**self).transfer_fork(token, payload, expected).await
+    }
+
+    async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkCancellation> {
+        (**self).cancel_fork(token).await
     }
 }
 

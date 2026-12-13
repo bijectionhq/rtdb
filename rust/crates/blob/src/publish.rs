@@ -77,7 +77,7 @@ pub async fn publish_staged(
     }
 }
 
-async fn verify_occupied(
+pub(crate) async fn verify_occupied(
     store: &dyn BlobStore,
     key: &ObjectKey,
     expected_digest: [u8; 32],

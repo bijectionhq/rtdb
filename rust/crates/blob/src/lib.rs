@@ -28,7 +28,7 @@ pub use namespace::NamespaceId;
 pub use logkeeper_proto::{Tag, TaggedObject};
 pub use object::{
     BlobMeta, ChildCursor, ChildPage, ChildRequest, ChildTail, CreateOutcome, EraseOutcome, ExpectedObject, FrameRange, ListContinuation, ListPage,
-    ReplaceOutcome, StagePayload, UploadToken, digest_mismatch, file_sha256, reader_sha256,
+    ForkCancellation, ForkUploadId, ForkUploadToken, ReplaceOutcome, StagePayload, UploadToken, digest_mismatch, file_sha256, reader_sha256,
     sha256, strong_entity_tag, wrong_size,
 };
 pub use profile::{

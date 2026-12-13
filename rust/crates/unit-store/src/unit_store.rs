@@ -11,7 +11,7 @@
 //! keyring that opened them (DEC-E6).
 
 use std::{ops::Range, path::Path, sync::Arc, time::Duration};
-use crate::publication::{TagOrigin, UploadTag, WriterEpoch};
+use crate::publication::UploadTag;
 
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -421,16 +421,10 @@ impl UnitStore {
     /// holds an object, which the caller compares as a retry.
     async fn store(&self, unit: SealedUnit) -> Result<Option<StoredUnit>> {
         let key = unit.name.key();
-        let keyring = unit.stored.sealed.map(|s| s.seal.ring());
-        let origin = self
-            .sealing
-            .as_ref()
-            .and_then(|s| s.tag.as_ref())
-            .map_or(TagOrigin::Writer { epoch: WriterEpoch::GENESIS }, UploadTag::origin);
         let staging = self.fork_staging.as_ref().map_or(UploadStaging::Plain, UploadStaging::Fork);
         let written = match &unit.body {
-            SealedBody::Bytes(sealed) => self.inner.put_sealed(key, sealed.clone(), origin, keyring, staging).await,
-            SealedBody::File(sealed) => self.inner.put_sealed_file(key, sealed.path(), origin, keyring, staging).await,
+            SealedBody::Bytes(sealed) => self.inner.put_sealed(key, sealed.clone(), staging).await,
+            SealedBody::File(sealed) => self.inner.put_sealed_file(key, sealed.path(), staging).await,
         };
         match written {
             Ok(()) => Ok(Some(unit.stored)),
@@ -1142,47 +1136,27 @@ struct ProviderBackend {
 }
 
 impl ProviderBackend {
-    async fn put_sealed(&self, key: &ObjectKey, bytes: Bytes, origin: TagOrigin, keyring: Option<KeyringId>, staging: UploadStaging<'_>) -> Result<()> {
+    async fn put_sealed(&self, key: &ObjectKey, bytes: Bytes, staging: UploadStaging<'_>) -> Result<()> {
         match staging {
             UploadStaging::Plain => {
                 let _ = self.units.publish(key, bytes).await?;
                 Ok(())
             }
             UploadStaging::Fork(fork) => {
-                let _ = crate::publication::publish_fork_staged_bytes(
-                    &self.units,
-                    &self.immutable,
-                    fork.child().0,
-                    origin,
-                    keyring,
-                    key,
-                    bytes,
-                    fork,
-                )
-                .await?;
+                crate::publication::publish_fork_staged_bytes(&self.units, key, bytes, fork).await?;
                 Ok(())
             }
         }
     }
 
-    async fn put_sealed_file(&self, key: &ObjectKey, source: &Path, origin: TagOrigin, keyring: Option<KeyringId>, staging: UploadStaging<'_>) -> Result<()> {
+    async fn put_sealed_file(&self, key: &ObjectKey, source: &Path, staging: UploadStaging<'_>) -> Result<()> {
         match staging {
             UploadStaging::Plain => {
                 let _ = self.units.publish_file(key, source).await?;
                 Ok(())
             }
             UploadStaging::Fork(fork) => {
-                let _ = crate::publication::publish_fork_staged_file(
-                    &self.units,
-                    &self.immutable,
-                    fork.child().0,
-                    origin,
-                    keyring,
-                    key,
-                    source,
-                    fork,
-                )
-                .await?;
+                crate::publication::publish_fork_staged_file(&self.units, key, source, fork).await?;
                 Ok(())
             }
         }
@@ -1307,24 +1281,27 @@ impl ProviderBackend {
     }
 
     async fn settle_fork_upload(&self, upload: &ForkUpload) -> Result<UploadOutcome> {
-        let rtdb_store::fork_upload::ForkUploadFence::Intent(intent_key) = &upload.fence else {
-            return Err(Error::Closed(format!(
-                "The provider cannot settle a non-intent fork upload at {}",
-                upload.key
-            )));
+        let rtdb_store::fork_upload::ForkUploadFence::Attached(token) = &upload.fence else {
+            return Ok(UploadOutcome::Abandoned);
         };
+        if self.units.cancel_fork(&upload.key, upload.id, token).await? != rtdb_blob::ForkCancellation::Fenced {
+            return Ok(UploadOutcome::Pending);
+        }
         let ctx = ReadContext::foreground();
-        let intent = crate::publication::read_intent(&self.immutable, intent_key, &ctx).await?;
-        if intent.key != upload.key || intent.size != upload.length || intent.digest != upload.digest {
-            return Err(Error::CorruptUnit {
-                key: upload.key.to_string(),
-                reason: format!("fork upload intent {intent_key} does not match staged upload"),
-            });
+        let meta = match self.units.head(&upload.key, &ctx).await {
+            Ok(meta) => meta,
+            Err(Error::MissingObject(_)) => return Ok(UploadOutcome::Abandoned),
+            Err(error) => return Err(error),
+        };
+        let expected = rtdb_blob::ExpectedObject { sha256: upload.digest, length: Some(upload.length) };
+        match meta.sha256 {
+            Some(digest) => expected.check(&upload.key, digest, meta.size)?,
+            None => {
+                let bytes = self.units.read(&upload.key, None, &ctx).await?;
+                expected.check(&upload.key, sha256(&bytes), bytes.len() as u64)?;
+            }
         }
-        match crate::publication::settle_intent(&intent, &self.units, &ctx).await? {
-            crate::publication::Settlement::Written => Ok(UploadOutcome::Written),
-            crate::publication::Settlement::Abandoned => Ok(UploadOutcome::Abandoned),
-        }
+        Ok(UploadOutcome::Written)
     }
 
     async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {

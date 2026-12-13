@@ -37,7 +37,8 @@ use sha2::{Digest, Sha256};
 use logkeeper_net::{Continuation, ListError, S3Objects, list_page};
 use logkeeper_proto::{Condition, Objects as _, RegisterError, TaggedObject};
 use rtdb_blob::{
-    BlobMeta, BlobRetirement, BlobStore, ChildCursor, ChildPage, ChildRequest, ChildTail, CreateOutcome, Durability, EraseOutcome, Holds, IoRegion,
+    BlobMeta, BlobRetirement, BlobStore, ChildCursor, ChildPage, ChildRequest, ChildTail, CreateOutcome, Durability, EraseOutcome,
+    ExpectedObject, ForkCancellation, ForkUploadId, ForkUploadToken, Holds, IoRegion,
     ListContinuation, ListPage, Locality, NamespaceId, ObjectKey, OpenedProvider, ProviderProfile,
     ReadContext, ReplaceOutcome, RetentionHolds, RetirementHandle, StageExpiry, StagePayload,
     StorageRoot, Tag, UploadToken, VersionEntry, VersionInventory, VersionPage, Versioning,
@@ -681,64 +682,8 @@ impl BlobStore for S3BlobStore {
         let ctx = ReadContext::foreground();
         self.io
             .run_async(&ctx, async move {
-                let created = client
-                    .create_multipart_upload()
-                    .bucket(&bucket)
-                    .key(physical.as_str())
-                    .checksum_algorithm(ChecksumAlgorithm::Sha256)
-                    .send()
-                    .await
-                    .map_err(|error| map_sdk_error(&key_owned, error))?;
-                let upload_id = created.upload_id().map(str::to_owned).ok_or_else(|| Error::Remote {
-                    key: key_owned.to_string(),
-                    message: "CreateMultipartUpload returned no upload ID".into(),
-                })?;
-
-                let upload_result: Result<(Vec<(i32, String)>, [u8; 32], u64)> = async {
-                    let mut parts = Vec::new();
-                    let mut hasher = Sha256::new();
-                    let mut total_size = 0u64;
-                    match payload {
-                        StagePayload::Bytes(bytes) => {
-                            hasher.update(&bytes);
-                            total_size = bytes.len() as u64;
-                            if bytes.is_empty() {
-                                let part = upload_one_part(&client, &bucket, &physical, &key_owned, &upload_id, 1, Bytes::new()).await?;
-                                parts.push((1, part));
-                            } else {
-                                for (idx, chunk) in bytes.chunks(MULTIPART_PART_BYTES).enumerate() {
-                                    let part_no = i32::try_from(idx + 1).map_err(|_| Error::Task("too many multipart parts".into()))?;
-                                    let etag = upload_one_part(&client, &bucket, &physical, &key_owned, &upload_id, part_no, bytes.slice_ref(chunk)).await?;
-                                    parts.push((part_no, etag));
-                                }
-                            }
-                        }
-                        StagePayload::File(path) => {
-                            let mut file = File::open(&path).map_err(|error| Error::io(&path, error))?;
-                            let mut buf = vec![0u8; MULTIPART_PART_BYTES];
-                            let mut part_no = 1i32;
-                            loop {
-                                let read = read_full_chunk(&mut file, &mut buf).map_err(|error| Error::io(&path, error))?;
-                                if read == 0 {
-                                    if parts.is_empty() {
-                                        let etag = upload_one_part(&client, &bucket, &physical, &key_owned, &upload_id, 1, Bytes::new()).await?;
-                                        parts.push((1, etag));
-                                    }
-                                    break;
-                                }
-                                hasher.update(&buf[..read]);
-                                total_size += read as u64;
-                                let etag = upload_one_part(&client, &bucket, &physical, &key_owned, &upload_id, part_no, Bytes::copy_from_slice(&buf[..read])).await?;
-                                parts.push((part_no, etag));
-                                part_no = part_no.checked_add(1).ok_or_else(|| Error::Task("too many multipart parts".into()))?;
-                            }
-                        }
-                    }
-                    let digest: [u8; 32] = hasher.finalize().into();
-                    Ok((parts, digest, total_size))
-                }
-                .await;
-
+                let upload_id = allocate_multipart(&client, &bucket, &physical, &key_owned).await?;
+                let upload_result = upload_parts(&client, &bucket, &physical, &key_owned, &upload_id, payload).await;
                 match upload_result {
                     Ok((parts, digest, size)) => {
                         let opaque = serde_json::to_vec(&S3UploadTokenPayload {
@@ -773,28 +718,7 @@ impl BlobStore for S3BlobStore {
         let ctx = ReadContext::foreground();
         self.io
             .run_async(&ctx, async move {
-                let completed_parts: Vec<CompletedPart> = payload
-                    .parts
-                    .into_iter()
-                    .map(|(n, etag)| CompletedPart::builder().part_number(n).e_tag(etag).build())
-                    .collect();
-                let multipart = CompletedMultipartUpload::builder()
-                    .set_parts(Some(completed_parts))
-                    .build();
-                match client
-                    .complete_multipart_upload()
-                    .bucket(&bucket)
-                    .key(physical.as_str())
-                    .upload_id(&payload.upload_id)
-                    .if_none_match("*")
-                    .multipart_upload(multipart)
-                    .send()
-                    .await
-                {
-                    Ok(out) => Ok(CreateOutcome::Created(require_strong_etag(&key_owned, out.e_tag())?)),
-                    Err(error) if is_precondition_failed(&error) => Ok(CreateOutcome::Occupied),
-                    Err(error) => Err(map_sdk_error(&key_owned, error)),
-                }
+                complete_multipart(&client, &bucket, &physical, &key_owned, &payload.upload_id, payload.parts).await
             })
             .await
     }
@@ -829,6 +753,148 @@ impl BlobStore for S3BlobStore {
             None => sha256(&self.read(token.key(), None, &ctx).await?),
         };
         Ok((observed == payload.digest).then_some(meta))
+    }
+
+    async fn allocate_fork(&self, key: &ObjectKey, id: ForkUploadId, _size: u64) -> Result<ForkUploadToken> {
+        let physical = self.physical_key(key)?;
+        let client = self.client.clone();
+        let bucket = self.bucket.clone();
+        let key = key.clone();
+        let namespace = self.namespace.clone();
+        let ctx = ReadContext::foreground();
+        self.io.run_async(&ctx, async move {
+            let upload_id = allocate_multipart(&client, &bucket, &physical, &key).await
+                .map_err(|_| fork_multipart_error(&key, "fork multipart allocation did not return a usable reply"))?;
+            if upload_id.is_empty() {
+                return Err(fork_multipart_error(&key, "fork multipart allocation returned an empty upload ID"));
+            }
+            Ok(ForkUploadToken::mint(id, namespace, key, upload_id.into_bytes()))
+        }).await
+    }
+
+    async fn transfer_fork(
+        &self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject,
+    ) -> Result<CreateOutcome> {
+        let upload_id = fork_multipart_id(token, &self.namespace)?.to_owned();
+        let key = token.key().clone();
+        let physical = self.physical_key(&key)?;
+        let client = self.client.clone();
+        let bucket = self.bucket.clone();
+        let ctx = ReadContext::foreground();
+        self.io.run_async(&ctx, async move {
+            let (parts, digest, size) = upload_parts(&client, &bucket, &physical, &key, &upload_id, payload)
+                .await.map_err(|_| fork_multipart_error(&key, "fork multipart transfer did not return a usable reply"))?;
+            expected.check(&key, digest, size)?;
+            complete_multipart(&client, &bucket, &physical, &key, &upload_id, parts)
+                .await.map_err(|_| fork_multipart_error(&key, "fork multipart completion did not return a usable reply"))
+        }).await
+    }
+
+    async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkCancellation> {
+        let upload_id = fork_multipart_id(token, &self.namespace)?.to_owned();
+        let key = token.key().clone();
+        let physical = self.physical_key(&key)?;
+        let client = self.client.clone();
+        let bucket = self.bucket.clone();
+        let ctx = ReadContext::foreground();
+        self.io.run_async(&ctx, async move {
+            abort_multipart(&client, &bucket, &physical, &key, &upload_id)
+                .await.map_err(|_| fork_multipart_error(&key, "fork multipart cancellation did not return a usable reply"))
+        }).await?;
+        // An abort reply alone cannot rule out in-flight parts or completion.
+        Ok(ForkCancellation::Unconfirmed)
+    }
+}
+
+fn fork_multipart_id<'a>(token: &'a ForkUploadToken, namespace: &NamespaceId) -> Result<&'a str> {
+    token.verify_namespace(namespace)?;
+    std::str::from_utf8(token.opaque()).ok().filter(|id| !id.is_empty())
+        .ok_or_else(|| fork_multipart_error(token.key(), "invalid fork multipart handle"))
+}
+
+fn fork_multipart_error(key: &ObjectKey, message: &str) -> Error {
+    Error::Remote { key: key.to_string(), message: message.to_owned() }
+}
+
+async fn allocate_multipart(client: &Client, bucket: &str, physical: &ObjectKey, key: &ObjectKey) -> Result<String> {
+    let created = client.create_multipart_upload()
+        .bucket(bucket)
+        .key(physical.as_str())
+        .checksum_algorithm(ChecksumAlgorithm::Sha256)
+        .send().await.map_err(|error| map_sdk_error(key, error))?;
+    created.upload_id().map(str::to_owned)
+        .ok_or_else(|| fork_multipart_error(key, "CreateMultipartUpload returned no upload ID"))
+}
+
+async fn upload_parts(
+    client: &Client, bucket: &str, physical: &ObjectKey, key: &ObjectKey, upload_id: &str, payload: StagePayload,
+) -> Result<(Vec<(i32, String)>, [u8; 32], u64)> {
+    let mut parts = Vec::new();
+    let mut hasher = Sha256::new();
+    let mut total_size = 0u64;
+    match payload {
+        StagePayload::Bytes(bytes) => {
+            hasher.update(&bytes);
+            total_size = bytes.len() as u64;
+            if bytes.is_empty() {
+                let part = upload_one_part(client, bucket, physical, key, upload_id, 1, Bytes::new()).await?;
+                parts.push((1, part));
+            } else {
+                for (idx, chunk) in bytes.chunks(MULTIPART_PART_BYTES).enumerate() {
+                    let part_no = i32::try_from(idx + 1).map_err(|_| Error::Task("too many multipart parts".into()))?;
+                    let etag = upload_one_part(client, bucket, physical, key, upload_id, part_no, bytes.slice_ref(chunk)).await?;
+                    parts.push((part_no, etag));
+                }
+            }
+        }
+        StagePayload::File(path) => {
+            let mut file = File::open(&path).map_err(|error| Error::io(&path, error))?;
+            let mut buf = vec![0u8; MULTIPART_PART_BYTES];
+            let mut part_no = 1i32;
+            loop {
+                let read = read_full_chunk(&mut file, &mut buf).map_err(|error| Error::io(&path, error))?;
+                if read == 0 {
+                    if parts.is_empty() {
+                        let etag = upload_one_part(client, bucket, physical, key, upload_id, 1, Bytes::new()).await?;
+                        parts.push((1, etag));
+                    }
+                    break;
+                }
+                hasher.update(&buf[..read]);
+                total_size += read as u64;
+                let etag = upload_one_part(client, bucket, physical, key, upload_id, part_no, Bytes::copy_from_slice(&buf[..read])).await?;
+                parts.push((part_no, etag));
+                part_no = part_no.checked_add(1).ok_or_else(|| Error::Task("too many multipart parts".into()))?;
+            }
+        }
+    }
+    let digest: [u8; 32] = hasher.finalize().into();
+    Ok((parts, digest, total_size))
+}
+
+async fn complete_multipart(
+    client: &Client, bucket: &str, physical: &ObjectKey, key: &ObjectKey, upload_id: &str, parts: Vec<(i32, String)>,
+) -> Result<CreateOutcome> {
+    let completed_parts: Vec<CompletedPart> = parts
+        .into_iter()
+        .map(|(n, etag)| CompletedPart::builder().part_number(n).e_tag(etag).build())
+        .collect();
+    let multipart = CompletedMultipartUpload::builder()
+        .set_parts(Some(completed_parts))
+        .build();
+    match client
+        .complete_multipart_upload()
+        .bucket(bucket)
+        .key(physical.as_str())
+        .upload_id(upload_id)
+        .if_none_match("*")
+        .multipart_upload(multipart)
+        .send()
+        .await
+    {
+        Ok(out) => Ok(CreateOutcome::Created(require_strong_etag(key, out.e_tag())?)),
+        Err(error) if is_precondition_failed(&error) => Ok(CreateOutcome::Occupied),
+        Err(error) => Err(map_sdk_error(key, error)),
     }
 }
 
@@ -1226,6 +1292,114 @@ fn aws_date_to_timestamp(dt: &AwsDateTime) -> Option<Timestamp> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct ForkTestCredentials;
+
+    #[async_trait]
+    impl S3CredentialPort for ForkTestCredentials {
+        async fn credential(&self) -> rtdb_value::error::Result<crate::credential_port::S3Credential> {
+            Ok(crate::credential_port::S3Credential {
+                access_key_id: "fixture".into(),
+                secret_access_key: "test-secret".into(),
+                session_token: None,
+                expires_at: None,
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn fork_allocation_sends_no_s3_upload_part() {
+        use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
+        use rtdb_net::{Acceptance, MemoryNetwork, NetAddress, Network};
+        use rtdb_outbound::{HttpClient, Infrastructure, InfrastructureEndpoint, NonZeroTimeout, TrustAnchors};
+        use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let host = "s3.example";
+        let mut ca_params = CertificateParams::default();
+        ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        let ca_key = KeyPair::generate().unwrap();
+        let ca = ca_params.self_signed(&ca_key).unwrap();
+        let issuer = Issuer::new(ca_params, ca_key);
+        let key = KeyPair::generate().unwrap();
+        let leaf = CertificateParams::new(vec![host.into()]).unwrap().signed_by(&key, &issuer).unwrap();
+        let tls = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
+            .with_safe_default_protocol_versions().unwrap().with_no_client_auth()
+            .with_single_cert(vec![leaf.der().clone()], PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key.serialize_der()))).unwrap();
+        let acceptance = Acceptance::Tls(Arc::new(tls));
+        let network = Arc::new(MemoryNetwork::new(rtdb_effects::system::monotonic()));
+        let mut listener = network.bind(NetAddress::memory("s3.example:443")).await.unwrap();
+        let origin = format!("https://{host}");
+        let anchors = TrustAnchors::new(vec![ca.der().as_ref().to_vec()]).unwrap();
+        let endpoint = InfrastructureEndpoint::new(&origin, Some(anchors)).unwrap();
+        let grant = Infrastructure::new(network, vec![endpoint], None).unwrap();
+        let http = AwsHttpClient::new(
+            HttpClient::new(grant, rtdb_budget::memory::MemoryBudget::new(1 << 20)),
+            NonZeroTimeout::from_secs(5).unwrap(), NonZeroUsize::new(1 << 20).unwrap(),
+        );
+        let parts = AtomicUsize::new(0);
+        let serve = async {
+            let mut connection = listener.accept().await.unwrap()
+                .secure_server(&acceptance, Duration::from_secs(5)).await.unwrap();
+            let replies = [
+                ("HEAD /test-bucket", "", ""),
+                ("GET /test-bucket?versioning", "", "<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>"),
+                ("GET /test-bucket?object-lock", "", "<ObjectLockConfiguration><ObjectLockEnabled>Enabled</ObjectLockEnabled></ObjectLockConfiguration>"),
+                ("GET /test-bucket?lifecycle", "", concat!(
+                    "<LifecycleConfiguration><Rule><ID>abort</ID><Filter><Prefix></Prefix></Filter><Status>Enabled</Status>",
+                    "<AbortIncompleteMultipartUpload><DaysAfterInitiation>1</DaysAfterInitiation>",
+                    "</AbortIncompleteMultipartUpload></Rule></LifecycleConfiguration>",
+                )),
+                ("POST /test-bucket/fork?uploads", "", "<InitiateMultipartUploadResult><UploadId>fixture-upload</UploadId></InitiateMultipartUploadResult>"),
+                ("PUT /test-bucket/fork?", "ETag: \"fixture-part\"\r\n", ""),
+                ("POST /test-bucket/fork?uploadId=fixture-upload", "", "<CompleteMultipartUploadResult><ETag>\"fixture-unit\"</ETag></CompleteMultipartUploadResult>"),
+            ];
+            for (method_and_path, headers, body) in replies {
+                let mut head = Vec::new();
+                while !head.ends_with(b"\r\n\r\n") { head.push(connection.read_u8().await.unwrap()); }
+                let head = String::from_utf8(head).unwrap();
+                let request = head.lines().next().unwrap().replace("/?", "?");
+                assert!(request.starts_with(method_and_path), "{request}");
+                let size = head.lines().find_map(|line| {
+                    line.to_ascii_lowercase().strip_prefix("content-length:")?.trim().parse::<usize>().ok()
+                }).unwrap_or(0);
+                let mut input = vec![0; size];
+                connection.read_exact(&mut input).await.unwrap();
+                if request.starts_with("PUT ") {
+                    assert!(request.contains("partNumber=1") && request.contains("uploadId=fixture-upload"));
+                    assert_eq!(input, b"data");
+                    parts.fetch_add(1, Ordering::SeqCst);
+                }
+                if method_and_path.contains("?uploads") { assert!(input.is_empty()); }
+                if method_and_path.contains("?uploadId=") {
+                    assert!(head.to_ascii_lowercase().contains("\r\nif-none-match: *\r\n"));
+                    assert!(String::from_utf8(input).unwrap().contains("fixture-part"));
+                }
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\n{headers}Content-Type: application/xml\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                );
+                connection.write_all(response.as_bytes()).await.unwrap();
+            }
+        };
+        let exercise = async {
+            let mut config = S3Config::new("test-bucket");
+            config.region = Some("us-east-1".into());
+            config.endpoint = Some(origin);
+            let (store, _) = open_probed(&config, http, Arc::new(ForkTestCredentials), IoRegion::new()).await.unwrap();
+            let key = ObjectKey::new("fork").unwrap();
+            let id = ForkUploadId("00000000-0000-0000-0000-000000000001".parse().unwrap());
+            let token = store.allocate_fork(&key, id, 4).await.unwrap();
+            assert_eq!(parts.load(Ordering::SeqCst), 0);
+            assert_eq!(token.opaque(), b"fixture-upload");
+            let expected = ExpectedObject { sha256: sha256(b"data"), length: Some(4) };
+            let result = store.transfer_fork(&token, StagePayload::Bytes(Bytes::from_static(b"data")), expected).await.unwrap();
+            assert!(matches!(result, CreateOutcome::Created(_)));
+            assert_eq!(parts.load(Ordering::SeqCst), 1);
+        };
+        tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
+    }
 
     #[test]
     fn terminal_child_listing_echoes_must_match_the_request() {

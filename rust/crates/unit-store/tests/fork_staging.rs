@@ -1,11 +1,17 @@
-use std::sync::Arc;
+use std::{
+    io::Write,
+    ops::Range,
+    sync::{Arc, Mutex, OnceLock, atomic::{AtomicBool, AtomicUsize, Ordering}},
+};
 
 use bytes::Bytes;
 use rtdb_blob::{
-    BlobStore as _, ReadContext, StagePayload, StorageRoot,
-    error::Error,
+    BlobMeta, BlobStore, CreateOutcome, ExpectedObject, ForkCancellation, ForkUploadId, ForkUploadToken,
+    ListContinuation, ListPage, NamespaceId, ReadContext, ReplaceOutcome, StagePayload, StorageRoot, Tag, UploadToken,
+    error::{Error, Result},
     key::ObjectKey,
     memory::MemoryBlobStore,
+    probe::Probe,
     sha256,
 };
 use rtdb_keys::names::LineageId;
@@ -19,21 +25,59 @@ use rtdb_store::{
     register::{Db, RegisterStore},
 };
 use rtdb_unit_store::{
-    publication::{
-        Submission, TagOrigin, UploadIntent, UploadTag, WriterEpoch, intents_prefix, read_intent, write_intent,
-    },
+    publication::{UploadTag, WriterEpoch, intents_prefix},
     unit_name::UnitName,
     unit_store::{PlaintextTier, UnitStore},
 };
+use tokio::sync::Notify;
 use uuid::Uuid;
 
 const LINEAGE: LineageId = LineageId([9; 16]);
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Scenario {
+    AttachRefused,
+    Closed,
+    LostAttachReply,
+    Success,
+    LostPayloadReply,
+}
+
 #[tokio::test]
-async fn provider_fork_staging_records_intent_admits_completes_and_resolves_sealed_unit() {
+async fn fork_payload_waits_for_durable_intent_and_admission() {
+    for file in [false, true] {
+        for scenario in [
+            Scenario::AttachRefused, Scenario::Closed, Scenario::LostAttachReply,
+            Scenario::Success, Scenario::LostPayloadReply,
+        ] {
+            check_first_payload(file, scenario).await;
+        }
+    }
+}
+
+async fn check_first_payload(file: bool, scenario: Scenario) {
     let blob = MemoryBlobStore::new("ns-fork-staging");
+    let probe = Probe::new();
+    let mut recording = None;
     let root = StorageRoot::parse("data/test-domain").unwrap();
-    let (opened, _) = blob.open_with_retirement(&root).unwrap();
+    let (opened, _) = blob.open_decorated(&root, |inner| {
+        let provider = Arc::new(RecordingProvider {
+            inner: probe.decorate(inner),
+            scenario,
+            attempt: OnceLock::new(),
+            allocated: Notify::new(),
+            release_allocation: Notify::new(),
+            transferring: Notify::new(),
+            release_transfer: Notify::new(),
+            payload_calls: AtomicUsize::new(0),
+            lost_attach: AtomicBool::new(false),
+            token: Mutex::new(None),
+            expected: Mutex::new(None),
+        });
+        recording = Some(provider.clone());
+        provider
+    }).unwrap();
+    let provider = recording.unwrap();
     let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).await.unwrap();
     let (units, spaces) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
 
@@ -41,38 +85,188 @@ async fn provider_fork_staging_records_intent_admits_completes_and_resolves_seal
     let child = Uuid::from_u128(0x1111);
     let attempt = Uuid::from_u128(0x2222);
     let staging = ForkStaging::new(&registers, "test-domain", Db(child)).unwrap();
-    let prepared = staging.prepare(attempt, 100).await.unwrap();
+    let prepared = staging.prepare(attempt, 50).await.unwrap();
     let writer = staging.start(prepared).await.unwrap();
+    assert!(provider.attempt.set((staging.clone(), attempt)).is_ok());
 
     let key = ObjectKey::new("~objects/00000000-0000-0000-0000-000000001111/u0").unwrap();
     let name = UnitName::new(key.clone()).unwrap();
     let plaintext = Bytes::from_static(b"fork-staged-sealed-unit");
+    let mut source = tempfile::NamedTempFile::new().unwrap();
+    source.write_all(&plaintext).unwrap();
 
     let fork_units = units.clone().confined_to(LINEAGE).with_fork_staging(writer.clone());
-    let tag_store = Arc::new(units.with_fork_staging(writer.clone()));
-    let tag = UploadTag::writer(tag_store, child, WriterEpoch::GENESIS);
+    let tag = UploadTag::writer(Arc::new(units.clone()), child, WriterEpoch::GENESIS);
     let (_keys, publication) = fork_units.publication(tag);
-    let stored = publication.put_unit(&name, &FIXED, plaintext.clone()).await.unwrap();
-    assert_eq!(stored.length, plaintext.len() as u64);
+    let write = async {
+        if file {
+            publication.put_unit_file(&name, &FIXED, source.path()).await
+        } else {
+            publication.put_unit(&name, &FIXED, plaintext.clone()).await
+        }
+    };
+    let control = async {
+        provider.allocated.notified().await;
+        let token = provider.token.lock().unwrap().clone().unwrap();
+        let phase = staging.observe(attempt).await.unwrap().unwrap().value;
+        let ForkStagingPhase::Writing { uploads, .. } = phase else { panic!("attempt is closed"); };
+        let unarmed = uploads.get(&token.id()).unwrap();
+        assert_eq!(uploads.len(), 1);
+        assert_eq!(unarmed.key, key);
+        assert_eq!(unarmed.fence, ForkUploadFence::Unarmed);
+        assert_eq!(provider.payload_calls.load(Ordering::SeqCst), 0);
+        match scenario {
+            Scenario::AttachRefused => probe.fail_next_write("/fork-staging/"),
+            Scenario::Closed => {
+                staging.close_expired(attempt, 51).await.unwrap();
+                staging.drain(attempt, &units).await.unwrap();
+            }
+            Scenario::LostAttachReply => provider.lost_attach.store(true, Ordering::SeqCst),
+            Scenario::Success | Scenario::LostPayloadReply => {}
+        }
+        provider.release_allocation.notify_one();
 
-    // The upload resolved cleanly so the staging attempt can finish.
-    writer.finish().await.unwrap();
-    assert_eq!(staging.observe(attempt).await.unwrap().unwrap().value, ForkStagingPhase::Finished);
-
-    // An UploadIntent was recorded in ImmutableSpace for the child database at GENESIS epoch.
+        if matches!(scenario, Scenario::AttachRefused | Scenario::Closed) { return; }
+        provider.transferring.notified().await;
+        let phase = staging.observe(attempt).await.unwrap().unwrap().value;
+        let ForkStagingPhase::Writing { uploads, .. } = phase else { panic!("attempt is closed"); };
+        let armed = uploads.get(&token.id()).unwrap();
+        let expected = provider.expected.lock().unwrap().unwrap();
+        assert_eq!(expected.length, Some(armed.length));
+        assert_eq!(expected.sha256, armed.digest);
+        assert_eq!(armed, &ForkUpload { fence: ForkUploadFence::Attached(token), ..unarmed.clone() });
+        assert_eq!(provider.payload_calls.load(Ordering::SeqCst), 0);
+        provider.release_transfer.notify_one();
+    };
+    let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        tokio::join!(write, control)
+    }).await.unwrap();
     let ctx = ReadContext::foreground();
+    match scenario {
+        Scenario::AttachRefused | Scenario::Closed => {
+            assert!(result.is_err());
+            assert_eq!(provider.payload_calls.load(Ordering::SeqCst), 0);
+            if scenario == Scenario::AttachRefused {
+                assert_eq!(probe.failures(), 1);
+                staging.close_expired(attempt, 51).await.unwrap();
+                staging.drain(attempt, &units).await.unwrap();
+            }
+        }
+        Scenario::LostPayloadReply => {
+            assert!(result.is_err());
+            assert_eq!(provider.payload_calls.load(Ordering::SeqCst), 1);
+            staging.close_expired(attempt, 51).await.unwrap();
+            let phase = staging.observe(attempt).await.unwrap().unwrap().value;
+            let ForkStagingPhase::Draining { uploads } = phase else { panic!("attempt is open"); };
+            let token = provider.token.lock().unwrap().clone().unwrap();
+            assert_eq!(uploads[&token.id()].fence, ForkUploadFence::Attached(token));
+            staging.drain(attempt, &units).await.unwrap();
+            assert_eq!(units.read_object(&key, ObjectRead::Whole).await.unwrap(), plaintext);
+        }
+        Scenario::Success | Scenario::LostAttachReply => {
+            let stored = result.unwrap();
+            assert_eq!(stored.length, plaintext.len() as u64);
+            assert_eq!(provider.payload_calls.load(Ordering::SeqCst), 1);
+            assert!(!provider.lost_attach.load(Ordering::SeqCst));
+            writer.finish().await.unwrap();
+            assert_eq!(units.read_object(&key, ObjectRead::Whole).await.unwrap(), plaintext);
+        }
+    }
+    assert_eq!(staging.observe(attempt).await.unwrap().unwrap().value, ForkStagingPhase::Finished);
     let intents = spaces.immutable.list_all(Some(&intents_prefix(child).unwrap()), &ctx).await.unwrap();
-    assert_eq!(intents.len(), 1);
-    let intent = read_intent(&spaces.immutable, &intents[0].key, &ctx).await.unwrap();
-    assert_eq!(intent.database, child);
-    assert_eq!(intent.origin, TagOrigin::Writer { epoch: WriterEpoch::GENESIS });
-    assert_eq!(intent.key, key);
-    assert_eq!(intent.digest, stored.sha256);
-    assert!(intent.keyring.is_some());
-    assert!(matches!(intent.submission, Submission::Staged(_)));
+    assert!(intents.is_empty());
+}
 
-    // The sealed unit reads back through UnitStore to the original plaintext.
-    assert_eq!(units.read_object(&key, ObjectRead::Whole).await.unwrap(), plaintext);
+struct RecordingProvider {
+    inner: Arc<dyn BlobStore>,
+    scenario: Scenario,
+    attempt: OnceLock<(ForkStaging, Uuid)>,
+    allocated: Notify,
+    release_allocation: Notify,
+    transferring: Notify,
+    release_transfer: Notify,
+    payload_calls: AtomicUsize,
+    lost_attach: AtomicBool,
+    token: Mutex<Option<ForkUploadToken>>,
+    expected: Mutex<Option<ExpectedObject>>,
+}
+
+#[async_trait::async_trait]
+impl BlobStore for RecordingProvider {
+    fn namespace(&self) -> &NamespaceId { self.inner.namespace() }
+
+    async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {
+        self.inner.create(key, bytes).await
+    }
+
+    async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> {
+        let out = self.inner.replace(key, tag, bytes).await?;
+        if key.as_str().contains("/fork-staging/") && self.lost_attach.swap(false, Ordering::SeqCst) {
+            assert!(matches!(out, ReplaceOutcome::Replaced(_)));
+            return Err(Error::Remote { key: key.to_string(), message: "lost attach reply".into() });
+        }
+        Ok(out)
+    }
+
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
+        self.inner.delete_tagged(key, tag).await
+    }
+
+    async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>, ctx: &ReadContext) -> Result<Bytes> {
+        self.inner.read(key, range, ctx).await
+    }
+
+    async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta> {
+        self.inner.head(key, ctx).await
+    }
+
+    async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Option<(Bytes, Tag)>> {
+        self.inner.get_tagged(key, ctx).await
+    }
+
+    async fn list_page(&self, prefix: Option<&ObjectKey>, cursor: Option<&ListContinuation>, limit: usize, ctx: &ReadContext) -> Result<ListPage> {
+        self.inner.list_page(prefix, cursor, limit, ctx).await
+    }
+
+    async fn stage(&self, _: &ObjectKey, _: StagePayload) -> Result<UploadToken> {
+        self.payload_calls.fetch_add(1, Ordering::SeqCst);
+        panic!("fork publication called ordinary payload staging")
+    }
+
+    async fn complete(&self, _: &UploadToken) -> Result<CreateOutcome> { unreachable!() }
+    async fn abort(&self, _: &UploadToken) -> Result<()> { unreachable!() }
+    async fn completed(&self, _: &UploadToken) -> Result<Option<BlobMeta>> { unreachable!() }
+
+    async fn allocate_fork(&self, key: &ObjectKey, id: ForkUploadId, size: u64) -> Result<ForkUploadToken> {
+        let (staging, attempt) = self.attempt.get().unwrap();
+        let phase = staging.observe(*attempt).await.unwrap().unwrap().value;
+        let ForkStagingPhase::Writing { uploads, .. } = phase else { panic!("attempt is closed"); };
+        let upload = &uploads[&id];
+        assert_eq!(key.as_str().strip_prefix("data/test-domain/units/"), Some(upload.key.as_str()));
+        assert_eq!(upload.length, size);
+        assert_eq!(upload.fence, ForkUploadFence::Unarmed);
+        let token = self.inner.allocate_fork(key, id, size).await?;
+        *self.token.lock().unwrap() = Some(token.clone());
+        self.allocated.notify_one();
+        self.release_allocation.notified().await;
+        Ok(token)
+    }
+
+    async fn transfer_fork(&self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject) -> Result<CreateOutcome> {
+        *self.expected.lock().unwrap() = Some(expected);
+        self.transferring.notify_one();
+        self.release_transfer.notified().await;
+        self.payload_calls.fetch_add(1, Ordering::SeqCst);
+        let receipt = self.inner.transfer_fork(token, payload, expected).await?;
+        if self.scenario == Scenario::LostPayloadReply {
+            return Err(Error::Remote { key: token.key().to_string(), message: "lost payload reply".into() });
+        }
+        Ok(receipt)
+    }
+
+    async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkCancellation> {
+        self.inner.cancel_fork(token).await
+    }
 }
 
 #[tokio::test]
@@ -90,30 +284,19 @@ async fn provider_fork_staging_drain_fences_abandoned_upload_and_refuses_post_cl
     let prepared = staging.prepare(attempt, 50).await.unwrap();
     let writer = staging.start(prepared).await.unwrap();
 
-    // Simulate a writer that staged a unit, recorded its intent, admitted it to fork staging,
-    // and crashed before calling complete_staged.
     let abandoned_key = ObjectKey::new("~objects/00000000-0000-0000-0000-000000003333/abandoned").unwrap();
     let full_abandoned = ObjectKey::new(format!("data/test-domain/units/{abandoned_key}")).unwrap();
     let raw_bytes = Bytes::from_static(b"never-completed-sealed-bytes");
-    let token = blob.stage(&full_abandoned, StagePayload::Bytes(raw_bytes.clone())).await.unwrap();
-    let intent = UploadIntent {
-        database: child,
-        origin: TagOrigin::Writer { epoch: WriterEpoch::GENESIS },
-        keyring: None,
-        key: abandoned_key.clone(),
-        digest: sha256(&raw_bytes),
-        size: raw_bytes.len() as u64,
-        submission: Submission::Staged(token.clone()),
-    };
-    let intent_key = write_intent(&spaces.immutable, &intent).await.unwrap();
     let upload = ForkUpload {
-        id: Uuid::from_u128(0x5555),
+        id: ForkUploadId(Uuid::from_u128(0x5555)),
         key: abandoned_key.clone(),
         length: raw_bytes.len() as u64,
         digest: sha256(&raw_bytes),
-        fence: ForkUploadFence::Intent(intent_key),
+        fence: ForkUploadFence::Unarmed,
     };
     writer.admit(&upload).await.unwrap();
+    let token = blob.allocate_fork(&full_abandoned, upload.id, upload.length).await.unwrap();
+    writer.attach(&upload, token.clone()).await.unwrap();
 
     // Close expired admission and verify a late unit write is refused without landing bytes.
     staging.close_expired(attempt, 51).await.unwrap();
@@ -134,11 +317,10 @@ async fn provider_fork_staging_drain_fences_abandoned_upload_and_refuses_post_cl
         Err(Error::MissingObject(_))
     ));
 
-    // Drain settles the abandoned upload through UnitStore::settle_fork_upload -> settle_intent.
     staging.drain(attempt, &units).await.unwrap();
     assert_eq!(staging.observe(attempt).await.unwrap().unwrap().value, ForkStagingPhase::Finished);
 
-    // Because drain fenced the staged token via abort(), completing it afterwards MUST fail.
-    assert!(blob.complete(&token).await.is_err());
+    let expected = ExpectedObject { sha256: upload.digest, length: Some(upload.length) };
+    assert!(blob.transfer_fork(&token, StagePayload::Bytes(raw_bytes), expected).await.is_err());
     assert!(matches!(blob.head(&full_abandoned, &ctx).await, Err(Error::MissingObject(_))));
 }

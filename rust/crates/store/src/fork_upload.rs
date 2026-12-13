@@ -4,22 +4,19 @@
 pub mod staging;
 
 use serde::{Deserialize, Serialize};
-use uuid::Uuid;
 
-use rtdb_blob::{error::Result, key::ObjectKey};
+use rtdb_blob::{ForkUploadId, ForkUploadToken, error::Result, key::ObjectKey};
 
-/// How a store fences an in-flight fork-staging upload before drain can trust absence (Pass L §3.2).
+/// Only an attached upload may send payload.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ForkUploadFence {
-    /// Local filesystem store: kernel lock keyed by `ForkUpload::id`.
-    LocalLock,
-    /// Cloud provider leaf: create-only `UploadIntent` object key in `ImmutableSpace`.
-    Intent(#[serde(with = "object_key")] ObjectKey),
+    Unarmed,
+    Attached(ForkUploadToken),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ForkUpload {
-    pub id: Uuid,
+    pub id: ForkUploadId,
     #[serde(with = "object_key")]
     pub key: ObjectKey,
     pub length: u64,
@@ -44,6 +41,7 @@ mod object_key {
 pub enum UploadOutcome {
     Written,
     Abandoned,
+    Pending,
 }
 
 /// The store that fences and settles the uploads of a closed fork-staging attempt, so drain can trust what each left.

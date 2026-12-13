@@ -23,7 +23,7 @@ use crate::{
     namespace::NamespaceId,
     object::{
         BlobMeta, ChildCursor, ChildPage, ChildRequest, ChildTail, CreateOutcome, EraseOutcome, ListContinuation, ListPage, ReplaceOutcome,
-        StagePayload, UploadToken, sha256,
+        ExpectedObject, ForkCancellation, ForkUploadId, ForkUploadToken, StagePayload, UploadToken, sha256,
     },
     profile::{
         Durability, Holds, Locality, ProviderProfile, RetentionHolds, StageExpiry, VersionEntry,
@@ -51,6 +51,7 @@ struct StagedEntry {
 struct State {
     objects: BTreeMap<ObjectKey, StoredEntry>,
     staged: HashMap<Uuid, StagedEntry>,
+    fork_allocations: HashMap<Uuid, ObjectKey>,
     now: i64,
 }
 
@@ -373,6 +374,45 @@ impl BlobStore for MemoryBlobStore {
             return Ok(None);
         }
         Ok(state.objects.get(&staged.key).map(|entry| self.meta_of(&staged.key, entry)))
+    }
+
+    async fn allocate_fork(&self, key: &ObjectKey, id: ForkUploadId, _size: u64) -> Result<ForkUploadToken> {
+        let allocation = Uuid::new_v4();
+        self.state.lock().fork_allocations.insert(allocation, key.clone());
+        Ok(ForkUploadToken::mint(id, self.namespace.clone(), key.clone(), allocation.as_bytes().to_vec()))
+    }
+
+    async fn transfer_fork(
+        &self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject,
+    ) -> Result<CreateOutcome> {
+        token.verify_namespace(&self.namespace)?;
+        let allocation = Uuid::from_slice(token.opaque())
+            .map_err(|_| Error::Task("invalid memory fork handle".into()))?;
+        let key = token.key();
+        let bytes = payload.into_verified_bytes(key, expected).await?;
+        let mut state = self.state.lock();
+        if state.fork_allocations.get(&allocation) != Some(key) {
+            return Err(Error::Closed("fork upload was cancelled or consumed".into()));
+        }
+        state.fork_allocations.remove(&allocation);
+        if state.objects.contains_key(key) {
+            return Ok(CreateOutcome::Occupied);
+        }
+        let (tag, version_id) = self.mint_tag();
+        state.objects.insert(key.clone(), StoredEntry { bytes, tag: tag.clone(), version_id, hold_until: None });
+        Ok(CreateOutcome::Created(tag))
+    }
+
+    async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkCancellation> {
+        token.verify_namespace(&self.namespace)?;
+        let allocation = Uuid::from_slice(token.opaque())
+            .map_err(|_| Error::Task("invalid memory fork handle".into()))?;
+        let mut state = self.state.lock();
+        if let Some(key) = state.fork_allocations.get(&allocation) {
+            if key != token.key() { return Err(Error::InvalidKey(token.key().to_string())); }
+            state.fork_allocations.remove(&allocation);
+        }
+        Ok(ForkCancellation::Fenced)
     }
 }
 
