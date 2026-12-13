@@ -9552,7 +9552,7 @@ class ShellTests(unittest.TestCase):
             ("the captured head routes read places through the shard runtime",
              "self.0.meta.placed_decide().read_shards(places)", "BTreeSet::from([ShardId::HOME])"),
             ("an unbounded read touches home and every shard holding a range, a bounded read every owner of each place",
-             "None => std::iter::once(ShardId::HOME)", "None => std::iter::empty()"),
+             "None => self.range_holders(),", "None => BTreeSet::from([ShardId::HOME]),"),
             ("point access names each iid's place for a table placed by a column, Home for a table placed at home",
              "let places = if locality_column.is_none() {", "let places = if true {"),
             ("the places of a statement are none where any scanned table's keys are unbounded",
@@ -13112,7 +13112,7 @@ class ShellTests(unittest.TestCase):
              "pub fn owner_at(&self, place: rtdb_value::id::Place, at: u64) -> Result<Owner> {"))
         self.check_forbidden_replacements(
             shell, "no production site asks a Place for its owner: a row asks by its cell, a place by owners_at or sole_owner_at",
-            "let shard = self.ranges.owner(place.anchor_cell()).shard;",
+            "let shard = self.owner_shard(place.anchor_cell());",
             ("let shard = self.ranges.owner(Place::Home).shard;",
              "let shard = self.ranges.owner_at(Place::At([0; 4]), 0).unwrap().shard;"))
 
@@ -20178,7 +20178,7 @@ class ShellTests(unittest.TestCase):
             ("a write is anchored at its first place, at home when home owns it",
              "let anchor = if shard == ShardId::HOME { Place::Home } else { place };", "let anchor = Place::Home;"),
             ("a write is anchored at its first place, at home when home owns it",
-             "let shard = self.ranges.owner(place.anchor_cell()).shard;", "let shard = ShardId::HOME;"),
+             "let shard = self.owner_shard(place.anchor_cell());", "let shard = ShardId::HOME;"),
             ("the anchor chooses only the request's place and the claim is sealed from the evidence alone",
              ".and_then(|parts| parts.write_anchor(self.places.as_ref()))", ".and_then(|_| None)"),
             ("the captured write routes its first place through the shard runtime",
@@ -22695,8 +22695,9 @@ class ShellTests(unittest.TestCase):
              "self.head = head.meta.head_codec().fold_owner_tables(head, Version(position));", ("self.head = head;",)),
             ("the first Place's trail leaf commits to the tables placed before it (R79 §3.1)",
              "with_placed_tables(head.placed_table_oids(), version);", ("with_placed_tables(Default::default(), version);",)),
-            ("a database never placed folds no placed tables (R79 CR8)",
-             "    if placement.mark_fold_state().placed_from() == 0 {\n        return head;", ("    if false {\n        return head;",)),
+            ("the aligned codec leaves applied tables unchanged (R79 CR8)",
+             "fn fold_owner_tables(&self, head: crate::head::HeadState, _at: Version) -> crate::head::HeadState { head }",
+             ("fn fold_owner_tables(&self, head: crate::head::HeadState, _at: Version) -> crate::head::HeadState { unreachable!() }",)),
             ("a raised history floor prunes the Mark fold in the fold of home's own record, so every replay prunes alike (R79 §3.1, CR6)",
              "return Ok(extension.prune_below(next, Version(floor), Version(history_floor)));", ("return Ok(next);",)),
             ("the N = 1 structural law refuses a PLACED or HEADER_CONTROL header written through today's writer (R79 CR8)",
