@@ -82,6 +82,7 @@ impl ClosedFixture {
             predecessor: Predecessor::Empty,
             members: (1..=3).map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("euw1-az{id}")).unwrap() }).collect(),
             masking_base: Lsn(0), nonce: 1,
+            last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS), time_floor: 0,
         };
         let segment = SegmentRef::new(genesis.clone());
         let records = (1..=CHUNK_RECORDS + 1).map(|at| logkeeper_testkit::sealed_fixture(false, &at.to_be_bytes())).collect::<Vec<_>>();

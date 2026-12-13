@@ -1319,7 +1319,7 @@ mod tests {
 
     #[test]
     fn the_new_frame_refuses_the_previous_plaintext_entry() {
-        let bytes = encode_entry(7, &[], b"record");
+        let bytes = encode_entry(7, &[], b"record").unwrap();
         assert_eq!(unframe(&bytes).unwrap_err().code.name, "rtdb.log/record-opening");
     }
 

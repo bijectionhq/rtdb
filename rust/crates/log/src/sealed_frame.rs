@@ -508,8 +508,9 @@ pub(crate) mod tests {
     async fn a_signed_frame_binds_its_version_to_its_own_log_position() {
         let signer = Signer::generate().unwrap();
         let genesis = test_genesis(&signer, Lsn(1));
+        let segment = genesis.id();
         let opening = |text: &[u8]| FrameOpening {
-            header: FrameHeader::Continuing(ContinuingHeader { segment: genesis.id(), idle_rounds: Vec::new(),
+            header: FrameHeader::Continuing(ContinuingHeader { segment, idle_rounds: Vec::new(),
                 tenancy: None,
                 time: ContinuingTime::Untimed,
                 coordinates: FrameCoordinates::aligned(20),
