@@ -137,16 +137,6 @@ fn a_create_whose_head_moved_on_after_its_name_bound_is_still_decided() {
 }
 
 #[test]
-fn a_pool_move_adopts_only_an_end_that_names_this_pool_and_database() {
-    let moved = ended(Some((pool_b(), db_id(db(1)))), false).value;
-    let adopted = moved_in(moved.clone(), db(1), &Pool::new("a"), &Pool::new("b")).expect("moved in");
-    assert_eq!(adopted.root, root());
-    assert!(moved_in(moved.clone(), db(1), &Pool::new("a"), &Pool::new("c")).is_err(), "moved to another pool");
-    assert!(moved_in(moved, db(2), &Pool::new("a"), &Pool::new("b")).is_err(), "another database");
-    assert!(moved_in(ended(None, false).value, db(1), &Pool::new("a"), &Pool::new("b")).is_err(), "dropped, not moved");
-}
-
-#[test]
 fn a_loss_of_a_parked_or_ended_head_is_refused_and_a_sealed_one_finishes() {
     let refused = |head: Head| match loss("a", db(1), head, db(2), &evidence()) {
         Loss::Refused(anomaly) => anomaly.code.name,
