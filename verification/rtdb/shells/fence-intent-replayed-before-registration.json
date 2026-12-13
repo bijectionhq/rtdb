@@ -5,7 +5,7 @@
         "rust/crates/shard/src/write/agreement.rs"
       ],
       "require": {
-        "A FenceIntent opens only from an untimed placed Control header": "Record::Shard\\(ShardRecord::FenceIntent \\{ \\.\\. \\}\\) => \\{\\s*if !\\(next\\.placed && on_control && next\\.time == PlacedTime::Untimed && next\\.commitment\\.is_none\\(\\)\\)"
+        "A FenceIntent opens only from an untimed placed Control header": "ShardRecord::FenceIntent \\{ \\.\\. \\} => \\{\\s*if !\\(next\\.placed && on_control && next\\.time == PlacedTime::Untimed && next\\.commitment\\.is_none\\(\\)\\)"
       }
     },
     {

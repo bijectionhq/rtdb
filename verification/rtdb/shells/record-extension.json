@@ -33,6 +33,14 @@
       "require": {
         "an uninstalled record refuses without a corruption verdict": "else if error.code == rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED \\{\\s*Some\\(Self::Record\\)\\s*\\}[\\s\\S]*?Some\\(kind\\) => SegmentLogError::Extension \\{ at, kind \\},[\\s\\S]*?match protection\\.open\\(at, &frame\\.opening, &record\\.plain_commit, frame\\.ciphertext\\)\\.await \\{\\s*Ok\\(plain\\) => Ok\\(plain\\),\\s*Err\\(error\\) if error\\.is\\(&Kind::Fault\\(FaultKind::PlainCommitment\\)\\) => Err\\(self\\.commitment_fault\\(segment, at, batch\\.seal\\)\\.await\\),\\s*Err\\(error\\) if error.category\\(\\) == AnomalyCategory::Unavailable => Err\\(SegmentLogError::Unavailable\\),\\s*Err\\(error\\) => Err\\(ExtensionKind::from_opening_error\\(error, at\\)\\),"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/write/agreement.rs"
+      ],
+      "require": {
+        "the agreement gives the base the original extension after positioned admission": "Self::Extension \\{ opaque, \\.\\. \\} => OpenedBody::Extension\\(opaque\\),[\\s\\S]*?ContinuingBody::Extension\\(opaque\\) => opaque,[\\s\\S]*?let operation = open_extension\\(&opaque\\)\\?;[\\s\\S]*?Ok\\(PlacedBody::Extension \\{ opaque, operation \\}\\)"
+      }
     }
   ]
 }

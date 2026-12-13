@@ -14,7 +14,7 @@
         "rust/crates/shard/src/write/agreement.rs"
       ],
       "require": {
-        "The protected and plain decoders both validate the Void header at the recorded position": "Record::Shard\\(operation\\s+@\\s+ShardRecord::Xact\\s+\\{\\s+outcome:\\s+XactOutcome::Void,\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+\\{\\s+if\\s+!agrees_with_shard_header\\(operation,\\s+next,\\s+at\\)\\s+\\{[\\s\\S]*?fn\\s+decode_body\\(\\&self,\\s+at:\\s+Lsn,\\s+header:\\s+\\&FrameHeader,\\s+bytes:\\s+\\&\\[u8\\]\\)\\s+\\->\\s+Result<OpenedBody>\\s+\\{\\s+strict_body\\(bytes,\\s+header,\\s+at\\)\\s+\\}[\\s\\S]*?let\\s+body\\s+=\\s+open_placed_body\\(\\&framed\\.record,\\s+\\&next,\\s+at,\\s+\\|operation\\|\\s+\\{[\\s\\S]*?PlacedRecordFacts\\.open\\(operation\\)[\\s\\S]*?Some\\(next\\)\\s+=>\\s+decode_placed_body\\(bytes,\\s+\\&next,\\s+at\\),"
+        "The protected and plain decoders both validate the Void header at the recorded position": "operation\\s+@\\s+ShardRecord::Xact\\s+\\{\\s+outcome:\\s+XactOutcome::Void,\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+if\\s+!agrees_with_shard_header\\(operation,\\s+next,\\s+at\\)\\s+\\{[\\s\\S]*?fn\\s+decode_body\\(\\&self,\\s+at:\\s+Lsn,\\s+header:\\s+\\&FrameHeader,\\s+bytes:\\s+\\&\\[u8\\]\\)\\s+\\->\\s+Result<OpenedBody>\\s+\\{\\s+strict_body\\(bytes,\\s+header,\\s+at\\)\\s+\\}[\\s\\S]*?let\\s+body\\s+=\\s+open_placed_body\\(\\&framed\\.record,\\s+\\&next,\\s+at,\\s+\\|operation\\|\\s+\\{[\\s\\S]*?PlacedRecordFacts\\.open\\(operation\\)[\\s\\S]*?Some\\(next\\)\\s+=>\\s+decode_placed_body\\(bytes,\\s+\\&next,\\s+at\\)\\.map\\(PlacedBody::into_opened\\),"
       }
     },
     {

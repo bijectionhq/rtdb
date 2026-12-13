@@ -719,9 +719,8 @@ pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
         let (_, body) = rtdb_tx::log_entry::payload_body(payload.plaintext(), header, lsn)?;
         match body {
             OpenedBody::Reservation(_, _) => broken.push(format!("frame at {position}: a dedicated turn on a Shared database")),
-            OpenedBody::Shard(shard) => {
-                let kind = shard.name();
-                broken.push(format!("frame at {position}: a {kind} record at N = 1"));
+            OpenedBody::Extension(_) => {
+                broken.push(format!("frame at {position}: an extension record at N = 1"));
             }
             OpenedBody::Sections(sections) => {
                 for family in PLACED_ONLY {

@@ -21053,6 +21053,11 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("reservation-order" if law.startswith("the old outer") else "record-extension",
                                              law, original, mutants)
+        self.check_rejected_replacements(
+            "record-extension", "the agreement gives the base the original extension after positioned admission",
+            "Self::Extension { opaque, .. } => OpenedBody::Extension(opaque),",
+            ("Self::Extension { .. } => OpenedBody::Extension(Operation::Beacon),",),
+        )
         self.check_forbidden_replacements(
             "record-extension", "the shared operation family cannot select the placed runtime",
             "PLACED_HEAD_SNAPSHOT_NAME | PLACEMENT_TRAIL_NAME", ('PLACED_HEAD_SNAPSHOT_NAME | PLACEMENT_TRAIL_NAME | "rtdb.format.ShardOperation"',),
@@ -30422,8 +30427,8 @@ class ShellTests(unittest.TestCase):
     def test_r87_loss_batch_records_require_placed_control(self):
         self.check_rejected_replacements(
             "loss-batch-control-wire", "The roster and outcomes open only as untimed placed Control",
-            "if next.placed && on_control && next.time == ContinuingTime::Untimed && next.commitment.is_none())",
-            ("if next.placed && next.time == ContinuingTime::Untimed && next.commitment.is_none())",),
+            "if !(next.placed && on_control && next.time == PlacedTime::Untimed && next.commitment.is_none())",
+            ("if !(next.placed && next.time == PlacedTime::Untimed && next.commitment.is_none())",),
             occurrences=2,
         )
 
@@ -30567,12 +30572,10 @@ class ShellTests(unittest.TestCase):
         shell = "fence-intent-replayed-before-registration"
         for law, original, mutants in (
             ("A FenceIntent opens only from an untimed placed Control header",
-             "Record::Shard(ShardRecord::FenceIntent { .. }) => {\n"
-             "                    if !matches!(header, FrameHeader::Continuing(next)\n"
-             "                        if next.placed && on_control && next.time == ContinuingTime::Untimed && next.commitment.is_none())",
-             ("Record::Shard(ShardRecord::FenceIntent { .. }) => {\n"
-              "                    if !matches!(header, FrameHeader::Continuing(next)\n"
-              "                        if next.placed && next.time == ContinuingTime::Untimed && next.commitment.is_none())",)),
+             "ShardRecord::FenceIntent { .. } => {\n"
+             "            if !(next.placed && on_control && next.time == PlacedTime::Untimed && next.commitment.is_none())",
+             ("ShardRecord::FenceIntent { .. } => {\n"
+              "            if !(next.placed && next.time == PlacedTime::Untimed && next.commitment.is_none())",)),
             ("The current epoch stops registering once its intent folds",
              "&& !self.has_fence_intent(shard, epoch)", ("&& true",)),
             ("The segment fold does not index a barred epoch",
@@ -30910,8 +30913,8 @@ class ShellTests(unittest.TestCase):
              ("return next.time == ContinuingTime::Committed(*time) && next.commitment.is_none();",
               "return next.coordinates.stream == FrameStream::Home && next.commitment.is_none();")),
             ("The decoder requires the checked marker envelope",
-             "Record::Shard(operation @ ShardRecord::CutoverChecked { .. }) => {\n                    if !matches!(header, FrameHeader::Continuing(next) if agrees_with_shard_header(operation, next, at))",
-             ("Record::Shard(ShardRecord::CutoverChecked { .. }) => {\n                    if false",)),
+             "operation @ ShardRecord::CutoverChecked { .. } => {\n            if !agrees_with_shard_header(operation, next, at)",
+             ("ShardRecord::CutoverChecked { .. } => {\n            if false",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -30978,8 +30981,8 @@ class ShellTests(unittest.TestCase):
              "next.coordinates.version(at).is_ok_and(|version| version.0 > decision)",
              ("next.coordinates.version(at).is_ok_and(|version| version.0 >= decision)",)),
             ("The protected and plain decoders both validate the Void header at the recorded position",
-             "Record::Shard(operation @ ShardRecord::Xact { outcome: XactOutcome::Void, .. }) => {",
-             ("Record::Shard(operation @ ShardRecord::Xact { outcome: XactOutcome::Refuse, .. }) => {",)),
+             "operation @ ShardRecord::Xact { outcome: XactOutcome::Void, .. } => {",
+             ("operation @ ShardRecord::Xact { outcome: XactOutcome::Refuse, .. } => {",)),
             ("Only a committed coordinator decision folds a share",
              "Self::Xact { v, outcome: XactOutcome::Commit, coordinator, writes, .. } => writes.iter()",
              ("Self::Xact { v, coordinator, writes, .. } => writes.iter()",)),

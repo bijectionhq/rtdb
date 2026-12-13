@@ -5,7 +5,7 @@
         "rust/crates/shard/src/write/agreement.rs"
       ],
       "require": {
-        "The decoder requires the checked marker envelope": "Record::Shard\\(operation @ ShardRecord::CutoverChecked \\{ \\.\\. \\}\\) => \\{\\s*if !agrees_with_shard_header\\(operation, next, at\\)"
+        "The decoder requires the checked marker envelope": "operation @ ShardRecord::CutoverChecked \\{ \\.\\. \\} => \\{\\s*if !agrees_with_shard_header\\(operation, next, at\\)"
       }
     },
     {

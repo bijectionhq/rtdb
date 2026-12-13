@@ -1,7 +1,7 @@
 //! The transaction's records as its log carries them: each [`Record`] encoded into a log entry, and classified masking or not.
 //! The log band frames the bytes (`SegmentLog::frame`); what a record means is the writer's.
 
-use rtdb_format::log_record::{AlignedRecordFacts, Record as Operation, RecordCodec, RecordFacts, RecordProjection, ContinuingRecord as Record, record_projection, reservation::ReservationRecord, shard::{ShareRef, ShardRecord}};
+use rtdb_format::log_record::{AlignedRecordFacts, Record as Operation, RecordCodec, RecordFacts, RecordProjection, ContinuingRecord as Record, record_projection, reservation::ReservationRecord, shard::ShareRef};
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, Entry, PreparedFrame, commitment::StoredFrame, opened_charge}};
 use logkeeper_contract::Lsn;
 use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameStream, HeaderInput};
@@ -91,7 +91,7 @@ pub enum OpenedBody {
     },
     Sections(HistoryEntry),
     Reservation(ReservationRecord, HistoryEntry),
-    Shard(ShardRecord),
+    Extension(Operation),
 }
 
 /// A database log read and written in the writer's records.
@@ -191,23 +191,16 @@ impl RecordLog for SegmentLog {
         if !created_header_matches(self.database, at, framed.epoch, &header)? {
             return Err(invalid_genesis());
         }
-        let body = if header.birth().is_some() {
-            decode_body(&framed.record, &header, at)?
+        let (record, fork, sections) = if header.birth().is_some() {
+            match decode_body(&framed.record, &header, at)? {
+                OpenedBody::Created(sections) | OpenedBody::EmptyLoss(_, sections) => (Record::Beacon, None, sections),
+                OpenedBody::Forked { genesis, sections, .. } => (Record::Beacon, Some(genesis), sections),
+                OpenedBody::Sections(_) | OpenedBody::Reservation(_, _) | OpenedBody::Extension(_) => return Err(invalid_genesis()),
+            }
         } else {
             // The protection has admitted the plaintext under the signed header.
             let (record, sections) = decode_continuing_with(&framed.record, self.record_codec())?;
-            match record {
-                Record::Reservation(record) => OpenedBody::Reservation(record, sections),
-                Record::Shard(operation) => OpenedBody::Shard(operation),
-                Record::Beacon => OpenedBody::Sections(sections),
-            }
-        };
-        let (record, fork, sections) = match body {
-            OpenedBody::Reservation(record, sections) => (Record::Reservation(record), None, sections),
-            OpenedBody::Shard(operation) => (Record::Shard(operation), None, HistoryEntry::default()),
-            OpenedBody::Sections(sections) => (Record::Beacon, None, sections),
-            OpenedBody::Created(sections) | OpenedBody::EmptyLoss(_, sections) => (Record::Beacon, None, sections),
-            OpenedBody::Forked { genesis, sections, .. } => (Record::Beacon, Some(genesis), sections),
+            (record, None, sections)
         };
         check_idle_witness(&header, at, &framed.witnessed, &record, &sections)?;
         Ok(Entry { epoch: framed.epoch, record, witnessed: framed.witnessed, fork, sections, coordinates })

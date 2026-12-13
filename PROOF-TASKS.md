@@ -6022,3 +6022,9 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: the shard runtime applies Place at the admitted version without advancing the transaction cut, preserves the first trail leaf's placed table set and retains the giver's root until adoption.
 - maps-to: SHARD-v2 R60 P1 §3 and R79 §3.1.
 - mutation-controls: skip the first placement's table seed, recount the retiring giver, or apply Place at the transaction cut rather than its frame version.
+
+- status: todo
+- files: `rust/crates/shard/src/write/agreement.rs`, `rust/crates/tx/src/log_entry.rs`
+- obligation: the protected and positioned readers open an operation with the same signed controls and return the admitted opaque bytes across the base boundary.
+- maps-to: SHARD decision 16, R87 X.11 and XT-TIME, R79 §3.1.
+- mutation-controls: return synthesized extension bytes, skip the positioned check or admit an uninstalled record.

@@ -1,7 +1,7 @@
 //! Agreement between a shard stream's signed header and its opened record.
 
 use logkeeper_contract::Lsn;
-use rtdb_format::log_record::{ContinuingRecord as Record, RecordCodec, shard::{ShardRecord, XactOutcome}};
+use rtdb_format::log_record::{ContinuingRecord as Record, Record as Operation, RecordCodec, shard::{ShardRecord, XactOutcome}};
 use rtdb_history::frame_header::{
     ContinuingTime, FrameCoordinates, FrameHeader, FrameStream, ControlCommitment, RestoredControlFields,
 };
@@ -137,36 +137,52 @@ fn shard_control(operation: &ShardRecord) -> Option<rtdb_history::frame_header::
     }
 }
 
+#[derive(Debug)]
+enum PlacedBody {
+    Base(OpenedBody),
+    Extension { opaque: Operation, operation: ShardRecord },
+}
+
+impl PlacedBody {
+    fn into_opened(self) -> OpenedBody {
+        match self {
+            Self::Base(body) => body,
+            Self::Extension { opaque, .. } => OpenedBody::Extension(opaque),
+        }
+    }
+}
+
 /// Admits a continuing payload under the coordinates authenticated by the shard codec.
-fn decode_placed_body(bytes: &[u8], next: &PlacedFrameHeader, at: Lsn) -> Result<OpenedBody> {
+fn decode_placed_body(bytes: &[u8], next: &PlacedFrameHeader, at: Lsn) -> Result<PlacedBody> {
     open_placed_body(bytes, next, at, |operation| PlacedRecordFacts.open(operation))
 }
 
 fn open_placed_body(
     bytes: &[u8], next: &PlacedFrameHeader, at: Lsn,
-    open_extension: impl FnOnce(&rtdb_format::log_record::Record) -> Result<ShardRecord>,
-) -> Result<OpenedBody> {
-    use rtdb_history::Entry;
-    let (record, sections) = match decode_continuing_body(bytes)? {
-        ContinuingBody::Sections(sections) => (Record::Beacon, sections),
-        ContinuingBody::Reservation(edit, sections) => (Record::Reservation(edit), sections),
-        ContinuingBody::Extension(operation) => (Record::Shard(open_extension(&operation)?), Entry::default()),
-    };
+    open_extension: impl FnOnce(&Operation) -> Result<ShardRecord>,
+) -> Result<PlacedBody> {
     let on_control = next.coordinates.stream == FrameStream::Control;
-    match &record {
-        Record::Shard(operation @ ShardRecord::Held { .. }) => {
+    let opaque = match decode_continuing_body(bytes)? {
+        ContinuingBody::Extension(opaque) => opaque,
+        _ if on_control => return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "Control requires a placement-control record")),
+        ContinuingBody::Sections(sections) => return Ok(PlacedBody::Base(OpenedBody::Sections(sections))),
+        ContinuingBody::Reservation(edit, sections) => return Ok(PlacedBody::Base(OpenedBody::Reservation(edit, sections))),
+    };
+    let operation = open_extension(&opaque)?;
+    match &operation {
+        operation @ ShardRecord::Held { .. } => {
             if !agrees_with_shard_header(operation, next, at) {
                 return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
                     "A Held requires a timed, placed data frame below its transaction version"));
             }
         }
-        Record::Shard(operation @ ShardRecord::CutoverChecked { .. }) => {
+        operation @ ShardRecord::CutoverChecked { .. } => {
             if !agrees_with_shard_header(operation, next, at) {
                 return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
                     "A CutoverChecked requires its signed time on Home data"));
             }
         }
-        Record::Shard(operation @ ShardRecord::Copy { .. })
+        operation @ ShardRecord::Copy { .. }
             if next.time != PlacedTime::Untimed =>
         {
             if !agrees_with_shard_header(operation, next, at) {
@@ -174,33 +190,33 @@ fn open_placed_body(
                     "A timed terminal requires a placed data frame above the coordinator's decision"));
             }
         }
-        Record::Shard(operation @ ShardRecord::Xact { outcome: XactOutcome::Void, .. }) => {
+        operation @ ShardRecord::Xact { outcome: XactOutcome::Void, .. } => {
             if !agrees_with_shard_header(operation, next, at) {
                 return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
                     "An Xact Void requires its coordinator's placed data stream above the decision slot"));
             }
         }
-        Record::Shard(ShardRecord::FenceIntent { .. }) => {
+        ShardRecord::FenceIntent { .. } => {
             if !(next.placed && on_control && next.time == PlacedTime::Untimed && next.commitment.is_none())
             {
                 return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
                     "A FenceIntent requires an untimed, placed Control frame"));
             }
         }
-        Record::Shard(ShardRecord::LossBatch { .. } | ShardRecord::LossOwnerDecided { .. }) => {
+        ShardRecord::LossBatch { .. } | ShardRecord::LossOwnerDecided { .. } => {
             if !(next.placed && on_control && next.time == PlacedTime::Untimed && next.commitment.is_none())
             {
                 return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
                     "A loss batch or outcome requires an untimed, placed Control frame"));
             }
         }
-        Record::Shard(operation) if on_control && operation.is_control_entry() => {
+        operation if on_control && operation.is_control_entry() => {
             if !agrees_with_shard_header(operation, next, at)
             {
                 return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "The Control header disagrees with its record"));
             }
         }
-        Record::Shard(ShardRecord::Lease { .. } | ShardRecord::Mark { tenure_from: Some(_), .. }) => {
+        ShardRecord::Lease { .. } | ShardRecord::Mark { tenure_from: Some(_), .. } => {
             return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "A Lease or explicit Mark tenure requires Control"));
         }
         _ if on_control => {
@@ -208,11 +224,7 @@ fn open_placed_body(
         }
         _ => {}
     }
-    Ok(match record {
-        Record::Reservation(record) => OpenedBody::Reservation(record, sections),
-        Record::Shard(operation) => OpenedBody::Shard(operation),
-        Record::Beacon => OpenedBody::Sections(sections),
-    })
+    Ok(PlacedBody::Extension { opaque, operation })
 }
 
 fn placed_time(time: ContinuingTime) -> Result<PlacedTime> {
@@ -285,23 +297,23 @@ impl FrameAgreement for PlacedAgreement {
             })
         })?;
         let agrees = match &body {
-            OpenedBody::Sections(sections) => match restored_control_fields(at, next.coordinates, sections)? {
+            PlacedBody::Base(OpenedBody::Sections(sections)) => match restored_control_fields(at, next.coordinates, sections)? {
                 Some(fields) => next.coordinates.stream == FrameStream::Home && next.time == PlacedTime::Untimed
                     && next.commitment == Some(PlacedCommitment::Restore(payload.restore_digest(&fields)?)),
                 None => next.time == placed_time(sections_time(sections)?)? && next.commitment.is_none(),
             },
-            OpenedBody::Reservation(_, sections) => next.time == placed_time(sections_time(sections)?)? && next.commitment.is_none(),
-            OpenedBody::Shard(operation) => agrees_with_shard_header(operation, &next, at),
+            PlacedBody::Base(OpenedBody::Reservation(_, sections)) => next.time == placed_time(sections_time(sections)?)? && next.commitment.is_none(),
+            PlacedBody::Extension { operation, .. } => agrees_with_shard_header(operation, &next, at),
             _ => false,
         };
         if !agrees { return Err(rtdb_writer::record_protection::invalid_opening()); }
-        Ok(body)
+        Ok(body.into_opened())
     }
 }
 
 pub(crate) fn strict_body(bytes: &[u8], header: &FrameHeader, at: Lsn) -> Result<OpenedBody> {
     match placed_header(header)? {
-        Some(next) => decode_placed_body(bytes, &next, at),
+        Some(next) => decode_placed_body(bytes, &next, at).map(PlacedBody::into_opened),
         None => rtdb_tx::log_entry::decode_body(bytes, header, at),
     }
 }
@@ -428,7 +440,11 @@ mod tests {
             decode_placed_body(&bytes, &header, Lsn(1))
         };
         assert!(matches!(decode(FrameStream::Control, true, PlacedTime::Untimed).unwrap(),
-            OpenedBody::Shard(ShardRecord::FenceIntent { epoch: 7, .. })));
+            PlacedBody::Extension { operation: ShardRecord::FenceIntent { epoch: 7, .. }, .. }));
+        let ContinuingBody::Extension(expected) = decode_continuing_body(&bytes).unwrap() else { panic!("fence extension") };
+        let body = decode(FrameStream::Control, true, PlacedTime::Untimed).unwrap().into_opened();
+        assert!(matches!(body, OpenedBody::Extension(opaque) if opaque == expected));
+
         for (stream, placed, time) in [
             (FrameStream::Home, true, PlacedTime::Untimed),
             (FrameStream::Control, false, PlacedTime::Untimed),
@@ -455,7 +471,7 @@ mod tests {
             decode_placed_body(&bytes, &header, Lsn(1))
         };
         assert!(matches!(decode(FrameStream::Control, true, PlacedTime::Untimed).unwrap(),
-            OpenedBody::Shard(record) if record == decision));
+            PlacedBody::Extension { operation: record, .. } if record == decision));
         for (stream, placed, time) in [
             (FrameStream::Home, true, PlacedTime::Untimed),
             (FrameStream::Control, false, PlacedTime::Untimed),
@@ -480,7 +496,7 @@ mod tests {
         };
         for placed in [true, false] {
             assert!(matches!(decode(FrameStream::Home, placed, PlacedTime::Committed(time)).unwrap(),
-                OpenedBody::Shard(ShardRecord::CutoverChecked { time: observed }) if observed == time));
+                PlacedBody::Extension { operation: ShardRecord::CutoverChecked { time: observed }, .. } if observed == time));
         }
         for (stream, placed, header_time) in [
             (FrameStream::Home, true, PlacedTime::Untimed),
@@ -505,7 +521,7 @@ mod tests {
         });
         let lease_bytes = encode_continuing_with(&lease, &HistoryEntry::default(), &rtdb_shard_proof::PlacedRecordFacts).unwrap();
         assert!(matches!(decode_placed_body(&lease_bytes, &header(FrameStream::Control, None), Lsn(1)).unwrap(),
-            OpenedBody::Shard(ShardRecord::Lease { .. })));
+            PlacedBody::Extension { operation: ShardRecord::Lease { .. }, .. }));
         assert!(decode_placed_body(&lease_bytes, &header(FrameStream::Home, None), Lsn(1)).is_err());
 
         let mark = Record::Shard(ShardRecord::Mark {
@@ -542,7 +558,7 @@ mod tests {
         for stream in [FrameStream::Home, owner] {
             let header = header(stream, true, time, None);
             let agrees = |at| agrees_with_shard_header(&held, &header, Lsn(at));
-            assert!(matches!(decode_placed_body(&bytes, &header, Lsn(5)).unwrap(), OpenedBody::Shard(operation) if operation == held));
+            assert!(matches!(decode_placed_body(&bytes, &header, Lsn(5)).unwrap(), PlacedBody::Extension { operation, .. } if operation == held));
             assert!(agrees(5));
             for at in [6, 7] {
                 assert_eq!(decode_placed_body(&bytes, &header, Lsn(at)).unwrap_err().code, rtdb_log::errors::LOG_CORRUPTED);
@@ -581,7 +597,7 @@ mod tests {
         let control = FrameCoordinates { stream: FrameStream::Control, ..coordinates };
         assert_eq!(placed_xact_time(&record, true, coordinates, term_at, Some(time)).unwrap(), Some(committed));
         assert!(matches!(decode_placed_body(&bytes, &header(coordinates, true, committed), term_at).unwrap(),
-            OpenedBody::Shard(ShardRecord::Copy { v: 10, .. })));
+            PlacedBody::Extension { operation: ShardRecord::Copy { v: 10, .. }, .. }));
         for (coordinates, placed, at, header_time) in [
             (coordinates, true, Lsn(7), committed),
             (coordinates, false, term_at, committed),
@@ -619,7 +635,7 @@ mod tests {
                 digest: [0; 32], placed, commitment: commitment.clone(),
             };
             assert!(matches!(decode_placed_body(&bytes, &header(stream, true), Lsn(8)).unwrap(),
-                OpenedBody::Shard(operation) if operation.share_of().is_none()));
+                PlacedBody::Extension { operation, .. } if operation.share_of().is_none()));
             for (header, lsn) in [
                 (header(stream, true), Lsn(7)),
                 (header(wrong_stream, true), Lsn(8)),

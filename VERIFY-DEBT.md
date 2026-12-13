@@ -5825,3 +5825,7 @@ Rust regressions are written and remain unrun under resume item 31.
 ## Record-family Place application
 
 - Run `cargo test --locked -p rtdb-shard --lib multi::replay`, `cargo test --locked -p rtdb-shard --lib the_first_split_scans_then_places`, `cargo test --locked -p rtdb-shard --test placed_head`, and `cargo test --locked -p rtdb-fold-persisted --lib a_single_log_checkpoints_a_reservation_without_a_placement`.
+
+## Record-family opaque frame agreement
+
+- Run `cargo test --locked -p rtdb-shard --lib write::agreement`, `cargo test --locked -p rtdb-writer --lib pipeline::tests::differential`, and `cargo test --locked -p rtdb-log --lib an_uninstalled_record_refuses_after_the_seal_and_does_not_authorise_puncture`.

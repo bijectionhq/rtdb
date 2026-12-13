@@ -13,7 +13,7 @@
         "rust/crates/shard/src/write/agreement.rs"
       ],
       "require": {
-        "CONTROL appears only on Mark and Xact frames and commits to the record (R79 §3.1)": "fn agrees_with_shard_header\\([\\s\\S]*?&&\\s+next\\.commitment\\s+==\\s+shard_control\\(operation\\)\\.map\\(PlacedCommitment::Control\\)\\s*\\}[\\s\\S]*?ShardRecord::Mark\\s+\\{\\s+fold,\\s+\\.\\.\\s+\\}\\s+=>\\s+Some\\(ControlCommitment\\s+\\{\\s+kind:\\s+ControlKind::Mark,\\s+digest:\\s+\\*fold\\s+\\}\\),[\\s\\S]*?ShardRecord::Xact\\s+\\{[\\s\\S]*?kind:\\s+ControlKind::Xact,[\\s\\S]*?_\\s+=>\\s+None,\\s*\\}[\\s\\S]*?OpenedBody::Shard\\(operation\\) => agrees_with_shard_header\\(operation, &next, at\\),"
+        "CONTROL appears only on Mark and Xact frames and commits to the record (R79 §3.1)": "fn agrees_with_shard_header\\([\\s\\S]*?&&\\s+next\\.commitment\\s+==\\s+shard_control\\(operation\\)\\.map\\(PlacedCommitment::Control\\)\\s*\\}[\\s\\S]*?ShardRecord::Mark\\s+\\{\\s+fold,\\s+\\.\\.\\s+\\}\\s+=>\\s+Some\\(ControlCommitment\\s+\\{\\s+kind:\\s+ControlKind::Mark,\\s+digest:\\s+\\*fold\\s+\\}\\),[\\s\\S]*?ShardRecord::Xact\\s+\\{[\\s\\S]*?kind:\\s+ControlKind::Xact,[\\s\\S]*?_\\s+=>\\s+None,\\s*\\}[\\s\\S]*?PlacedBody::Extension \\{ operation, \\.\\. \\} => agrees_with_shard_header\\(operation, &next, at\\),"
       }
     },
     {
