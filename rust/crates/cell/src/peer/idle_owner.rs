@@ -190,7 +190,7 @@ mod tests {
     fn only_a_same_pool_unseated_opening_can_reach_owner_time() {
         let own = PoolAddress::new("cell-a", "pool-a").unwrap();
         let member = Certified {
-            node: rtdb_identity::NodeId::new(uuid::Uuid::from_u128(1)).unwrap(),
+            node: rtdb_value::names::NodeId::new(uuid::Uuid::from_u128(1)).unwrap(),
             scope: own.clone(),
             role: PoolRole::Member,
             not_after: std::time::SystemTime::UNIX_EPOCH,
