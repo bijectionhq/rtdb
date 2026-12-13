@@ -1130,7 +1130,7 @@ mod tests {
         let entry = Entry {
             tables: vec![(docs, 1)], t_e: Timestamp(30), erase_by: Timestamp(40), scope: vec![*issuer.as_bytes()],
             inflight_micros: 3_600_000_000, units: Vec::new(), resolves: Vec::new(),
-            kept_totals: BTreeSet::new(),
+            kept_totals: BTreeSet::new(), purged_generations: Default::default(),
             custody_edep: None, bulk_closure: None,
         };
         let mut bytes = Vec::new();
