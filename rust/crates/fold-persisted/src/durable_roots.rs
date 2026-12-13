@@ -35,6 +35,7 @@ use logkeeper_contract::{
     Checkpoint, Digest32, DurablePoint, EMPTY_CHAIN, Head, Lsn, Next, RootBasis, SegmentId, chain_fold_leaves, root_digest,
 };
 use rtdb_log::{Witnessed, fork_child};
+use rtdb_value::schema::Schema as _;
 use {rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_value::hash::Digest, crate::catalog::publish::RootPublish};
 use uuid::Uuid;
 
