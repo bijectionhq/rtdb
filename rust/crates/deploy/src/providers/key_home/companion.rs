@@ -34,6 +34,7 @@ fn object_error(error: RegisterError) -> Anomaly {
             "The key bucket write has an unknown outcome",
         ),
         RegisterError::Failed(message) => posture_error(message),
+        RegisterError::Refused { code, detail } => posture_error(format!("{code}: {detail}")),
     }
 }
 

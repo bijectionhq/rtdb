@@ -620,6 +620,11 @@ impl Seat {
                 // this writer turn with its uncertainty intact so a later recovery or loss act can run.
                 Err(error @ WriteError::Unknown(Unknown { cause: UnknownCause::Keepers }))
                     if sealed_without_capability.is_empty() => return self.observed(Err(error)),
+                // A definite judge refusal ends this roll. The seat has no capability to recover here.
+                Err(error @ WriteError::Definite(Refusal::JudgeRefused { .. })) => {
+                    stand.mark_fenced();
+                    return Err(error);
+                }
                 Err(WriteError::Unknown(_) | WriteError::Definite(Refusal::Unreachable | Refusal::Busy)) => tokio::task::yield_now().await,
                 Err(error) => return self.observed(Err(error)),
             }
@@ -770,6 +775,93 @@ mod tests {
             Sealed::Hot { writer, .. } => (world, log, writer),
             Sealed::Settled(head) => panic!("a wake returns the writer, not {head:?}"),
         }
+    }
+
+    async fn placed_head_for_uninstalled_reader(
+        receiver: u8,
+    ) -> (DatabaseLog, logkeeper_contract::Versioned<Head>, Arc<logkeeper_testkit::CountingRegisters>) {
+        use bytes::Bytes;
+        use logkeeper::{KeeperSet, Log, LogConfig, MemoryRegisters};
+        use logkeeper_contract::{Record, Scope};
+        use logkeeper_testkit::{CountingRegisters, MemoryKeepers, MemorySegmentKeys};
+        use rtdb_history::frame_header::{FrameHeader, FrameOpening};
+
+        let scope = Scope { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
+        let quiet = Duration::from_secs(1);
+        let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(scope.cell.clone()).unwrap();
+        let store = Arc::new(MemoryRegisters::new());
+        let keys = Arc::new(MemorySegmentKeys::new());
+        let open = |node: u8| {
+            let judge = Arc::new(crate::scoped_head::ScopedHeadRegisters::new(store.clone()));
+            let attempts = CountingRegisters::new(judge.clone());
+            let log = Arc::new(Log::new(
+                keepers.port([node; 32], NodeId(node.into()), scope.cell.clone(), scope.pool.clone()),
+                attempts.clone(), keys.clone(), KeeperSet::new(keepers.members()), scope.cell.clone(),
+                scope.pool.clone(), LogConfig::new(quiet), keepers.identities(), Arc::new(NoRoots),
+            ).unwrap());
+            judge.bind_log(&log, scope.clone(), Some(|_| Ok(None)));
+            let db = crate::PoolLog::new(log, keepers.identities(), crate::CellLimits::TEST_DEFAULT, scope.clone())
+                .with_scoped_heads(judge).database(uuid::Uuid::from_u128(51));
+            (db, attempts)
+        };
+        let (source, _) = open(1);
+        let created = source.create(Bytes::new()).await.unwrap();
+        let Sealed::Hot { head, writer } = source.seal(
+            created.version, Next::Hot { checkpoint: None, last_allowed: None },
+        ).await.unwrap() else { panic!("expected the original writer") };
+        let mut bytes = vec![10, 0x81];
+        bytes.extend(writer.segment().id.0.to_be_bytes());
+        bytes.extend([7; 32]);
+        bytes.push(1);
+        bytes.extend(29_i64.to_be_bytes());
+        let header = FrameHeader::decode(&bytes).unwrap();
+        assert!(header.requires_extension());
+        let opening = FrameOpening { header, record_leaf: [9; 32] };
+        let commitment = opening.commitment().unwrap();
+        let stored = crate::segment_log::commitment::StoredFrame { opening, ciphertext: b"record" }.encode().unwrap();
+        writer.send(Lsn(1), vec![Record::plain(stored, commitment)]).unwrap().await.unwrap();
+        drop(writer);
+        keepers.drop_beacons(3);
+
+        let (db, attempts) = open(receiver);
+        (db, head, attempts)
+    }
+
+    fn assert_frame_extension_refused(error: WriteError) {
+        let WriteError::Definite(Refusal::JudgeRefused { code, detail }) = &error else {
+            panic!("expected a definite judge refusal, got {error:?}");
+        };
+        assert_eq!(code, "FRAME_EXTENSION_UNSUPPORTED");
+        assert!(!detail.is_empty());
+        let anomaly = crate::write_error(error);
+        assert_eq!(anomaly.code, rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED);
+        assert_eq!(anomaly.retry(), rtdb_value::error::Retry::Never);
+        assert_eq!(anomaly.effect(), rtdb_value::error::OutcomeEffect::NotApplied);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn takeover_of_an_uninstalled_placed_frame_refuses_after_one_put() {
+        let (db, head, attempts) = placed_head_for_uninstalled_reader(2).await;
+        let error = db.seal(head.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap_err();
+        assert_frame_extension_refused(error);
+        assert_eq!(attempts.counts.get("put"), 1);
+        assert_eq!(db.head().await.unwrap(), head);
+    }
+
+    #[tokio::test]
+    async fn roll_recovery_stops_at_the_first_judge_refusal() {
+        let (db, head, attempts) = placed_head_for_uninstalled_reader(1).await;
+        let segment = head.value.segment().unwrap();
+        let from = segment.id;
+        let seat = Seat::reading(segment, Vec::new(), MonotonicInstant::now)
+            .with_scoped_heads(db.scoped_heads.clone());
+        let _ = seat.observed::<()>(Err(WriteError::unknown(UnknownCause::Append)));
+        let error = tokio::time::timeout(Duration::from_secs(10), seat.recover_append(&db, from, head.version.0))
+            .await.expect("the roll must stop on the judge refusal").unwrap_err();
+        assert_frame_extension_refused(error);
+        assert!(seat.stand().fence_seen());
+        assert_eq!(attempts.counts.get("put"), 1);
+        assert_eq!(db.head().await.unwrap(), head);
     }
 
     fn record() -> Vec<Record> { vec![Record::plain(bytes::Bytes::from_static(b"x"), [0; 32])] }

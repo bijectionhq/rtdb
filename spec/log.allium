@@ -8,7 +8,7 @@
 -- In-process memory media pin keeper signing keys generated for that cell and reuse them across keeper restarts within the cell.
 -- In-process memory media supply regional AWS Availability Zone IDs for keeper placement and segment genesis members.
 -- A keeper scope refusal maps to permission denied, and a writer that observes it withdraws its seat.
--- Logkeeper admits contract 0.13.0 with log format 24, head tag v23, retired-unborn tag v2, keeper segment wire 0xD9, keeper store version 4 and directory delta LKVIEW05.
+-- Logkeeper admits contract 0.14.0 with log format 24, head tag v23, retired-unborn tag v2, keeper segment wire 0xD9, keeper store version 4 and directory delta LKVIEW05.
 -- Each data pool carries the storage domain assigned by the cell's create-only PoolDomain registry.
 -- Data pool names are cell-unique and exclude control, ingress and keepers.
 -- Keepers and control have distinct certificate roles.
@@ -66,6 +66,9 @@
 -- HC3 seals a Control Mark's line time in its continuing header.
 -- Head publication opens the predecessor records and their commitments through the cut certified by the quorum fence.
 -- A busy certification step resumes with the same fenced prefix and arguments until the opening settles or recovery is cancelled.
+-- A definite refusal of the cut judge ends the takeover after the refused conditional put and leaves the published head unchanged.
+-- A reader without the placed frame interpreter receives JudgeRefused with FRAME_EXTENSION_UNSUPPORTED after authenticating the frame.
+-- Recovery without a writer capability ends its roll on JudgeRefused and returns that refusal to its caller.
 -- Ordinary readers continue to use the published head.
 -- A sealed Control Mark contributes no batch time when recovering the recorded cut.
 -- Seal packs open frames in physical order without comparing the times of Home and Control.

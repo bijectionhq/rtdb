@@ -7,6 +7,7 @@ use logkeeper_proto::{CasOutcome, settle};
 use rtdb_history::frame_facts::{AlignedFacts, FenceTime, FrameFacts, LineKind, LinePosition};
 use rtdb_history::lineage::RestoreMark;
 use rtdb_value::coord::Version;
+use rtdb_value::error::{Anomaly, AnomalyCategory};
 use crate::{sealed_frame::{SealedBirth, SealedFrame, SealedRestore}, writer_seal::WriterSeal};
 use uuid::Uuid;
 
@@ -116,7 +117,8 @@ impl<'a> PendingRestore<'a> {
 pub(crate) fn read_error(error: RegisterError) -> Refusal {
     match error {
         RegisterError::Busy | RegisterError::Lost => Refusal::Busy,
-        _ => Refusal::Unreachable,
+        RegisterError::Refused { code, detail } => Refusal::JudgeRefused { code, detail },
+        RegisterError::Ambiguous | RegisterError::Failed(_) => Refusal::Unreachable,
     }
 }
 
@@ -1119,6 +1121,18 @@ fn unreadable(error: Refusal) -> RegisterError {
     RegisterError::Failed(format!("Cannot record the fenced head cut: {error:?}"))
 }
 
+fn cut_refusal(error: Anomaly) -> RegisterError {
+    let category = error.category();
+    let detail = error.message.unwrap_or_default();
+    match category {
+        AnomalyCategory::Busy => RegisterError::Busy,
+        AnomalyCategory::Unavailable | AnomalyCategory::Interrupted => RegisterError::Failed(detail),
+        AnomalyCategory::Incorrect | AnomalyCategory::Unsupported | AnomalyCategory::NotFound
+        | AnomalyCategory::Forbidden | AnomalyCategory::Conflict | AnomalyCategory::Fault =>
+            RegisterError::Refused { code: crate::refusal::judge_code(&error.code).to_owned(), detail },
+    }
+}
+
 /// A Busy certificate step retains its progress in the borrowed prefix.
 async fn resume_certification<T, F>(mut step: impl FnMut() -> F) -> Result<T, Refusal>
 where
@@ -1288,10 +1302,7 @@ impl Objects for ScopedHeadRegisters {
             } else {
                 bytes
             };
-            let cut = self.cut(&next, before.as_ref()).await.map_err(|error| {
-                // The pinned Logkeeper Objects port has no typed evidence refusal yet.
-                RegisterError::Failed(error.code.name.to_owned())
-            })?;
+            let cut = self.cut(&next, before.as_ref()).await.map_err(cut_refusal)?;
             if let Some((turn, prior)) = turn.zip(prior.as_deref()) {
                 if let Some(pending) = PendingRestore::decode(prior) {
                     let base = pending.base(&next.db).ok_or_else(malformed)?;
@@ -1375,6 +1386,21 @@ mod tests {
         let recovered = resume_certification(|| std::future::ready(steps.next().unwrap())).await;
         assert!(matches!(recovered, Ok(Lsn(17))));
         assert!(steps.next().is_none());
+    }
+
+    #[test]
+    fn cut_judgment_preserves_definite_validation_and_transient_reads() {
+        let invalid = Anomaly::from_code(crate::errors::RECORD_OPENING, "Invalid fenced opening");
+        let refused = cut_refusal(invalid.clone());
+        assert_eq!(refused, RegisterError::Refused {
+            code: crate::errors::RECORD_OPENING.name.to_owned(),
+            detail: "Invalid fenced opening".to_owned(),
+        });
+        let refusal = read_error(refused);
+        assert_eq!(crate::log_anomaly(refusal.clone()), invalid);
+        assert_eq!(crate::segment_log::segment_log_error(crate::segment_log::log_error(refusal)), invalid);
+        assert_eq!(cut_refusal(crate::log_error(Refusal::Busy)), RegisterError::Busy);
+        assert_eq!(read_error(cut_refusal(crate::log_error(Refusal::Unreachable))), Refusal::Unreachable);
     }
 
     #[test]

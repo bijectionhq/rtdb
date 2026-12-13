@@ -2,7 +2,31 @@
 
 use logkeeper_contract::{EndCause, Head, Refusal, WriteError};
 use crate::DatabaseLog;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Code, Result};
+
+const FRAME_EXTENSION_UNSUPPORTED: &str = "FRAME_EXTENSION_UNSUPPORTED";
+
+pub(crate) fn judge_code(code: &Code) -> &'static str {
+    if *code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED {
+        FRAME_EXTENSION_UNSUPPORTED
+    } else {
+        code.name
+    }
+}
+
+pub(crate) fn judge_anomaly(code: &str, detail: String) -> Anomaly {
+    use crate::errors::{FENCE_CERTIFICATE, LOG_CORRUPTED, LOG_MALFORMED_REQUEST, LOG_SCOPE, RECORD_OPENING, REFUSED_FAULT};
+    use rtdb_history::errors::{FRAME_HEADER, VERSION_UNMAPPED};
+
+    let codes = [FENCE_CERTIFICATE, LOG_CORRUPTED, LOG_MALFORMED_REQUEST, LOG_SCOPE, RECORD_OPENING, FRAME_HEADER, VERSION_UNMAPPED];
+    if code == FRAME_EXTENSION_UNSUPPORTED {
+        return Anomaly::from_code(rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED, detail);
+    }
+    match codes.into_iter().find(|known| known.name == code) {
+        Some(known) => Anomaly::from_code(known, detail),
+        None => Anomaly::from_code(REFUSED_FAULT, format!("{code}: {detail}")),
+    }
+}
 
 pub fn fence_refused() -> Anomaly {
     Anomaly::from_code(crate::errors::FENCE_CERTIFICATE, "A head's root basis does not admit the end and chain it records")
@@ -37,6 +61,7 @@ pub fn log_error(error: Refusal) -> Anomaly {
         Refusal::FormatUnsupported | Refusal::Corrupted | Refusal::ChainMismatch { .. } | Refusal::InvalidFence
         | Refusal::InvalidBasis | Refusal::ForkParent | Refusal::Exhausted | Refusal::Equivocated { .. } => crate::errors::REFUSED_FAULT,
         Refusal::Unreachable | Refusal::Uncommitted { .. } | Refusal::RootUnavailable => crate::errors::REFUSED_UNAVAILABLE,
+        Refusal::JudgeRefused { code, detail } => return judge_anomaly(code, detail.clone()),
     };
     Anomaly::from_code(code, format!("{error:?}"))
 }
@@ -103,6 +128,7 @@ pub fn log_anomaly(error: Refusal) -> Anomaly {
         Refusal::Trimmed { .. } => Anomaly::from_code(crate::errors::HISTORY_WINDOW, "The read is below what the log retains; its records are in the root a trim was covered by"),
         Refusal::CursorExpired { .. } => Anomaly::from_code(crate::errors::CURSOR_EXPIRED, "The log feed cursor is below the retained floor"),
         Refusal::MemoTooLarge { .. } | Refusal::SegmentKeyConflict | Refusal::InvalidSegmentKey => crate::log_error(error),
+        Refusal::JudgeRefused { code, detail } => judge_anomaly(&code, detail),
         Refusal::Gap { .. } | Refusal::Full | Refusal::Punctured | Refusal::TooLarge { .. } | Refusal::Unreachable
         | Refusal::Uncommitted { .. } => {
             Anomaly::from_code(crate::errors::LOG_UNAVAILABLE, "The log did not answer")

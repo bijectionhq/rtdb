@@ -92,7 +92,7 @@
         "rust/crates/log/src/scoped_head.rs"
       ],
       "require": {
-        "a moved cut retains its time and digest from the checked source observation": "let\\ \\(head,\\ epoch,\\ cut,\\ _,\\ last_seal\\)\\ =\\ visible\\(bytes,\\ turn\\.as_ref\\(\\)\\)\\?;[\\s\\S]*?if\\ !self\\.move_admitted\\(\\&next\\.db,\\ head\\.version\\)\\ \\{\\ return\\ Err\\(RegisterError::Lost\\);\\ \\}[\\s\\S]*?let\\ cut\\ =\\ self\\.cut\\(\\&next,\\ before\\.as_ref\\(\\)\\)\\.await\\.map_err\\(\\|error\\| \\{[\\s\\S]*?\\}\\)\\?;[\\s\\S]*?self\\.write_head\\(key,\\ encode_with_birth\\(epoch,\\ cut,\\ \\&bytes,\\ birth,\\ next\\.version\\),\\ condition\\)\\.await"
+        "a moved cut retains its time and digest from the checked source observation": "let\\ \\(head,\\ epoch,\\ cut,\\ _,\\ last_seal\\)\\ =\\ visible\\(bytes,\\ turn\\.as_ref\\(\\)\\)\\?;[\\s\\S]*?if\\ !self\\.move_admitted\\(\\&next\\.db,\\ head\\.version\\)\\ \\{\\ return\\ Err\\(RegisterError::Lost\\);\\ \\}[\\s\\S]*?let\\ cut\\ =\\ self\\.cut\\(\\&next,\\ before\\.as_ref\\(\\)\\)\\.await\\.map_err\\(cut_refusal\\)\\?;[\\s\\S]*?self\\.write_head\\(key,\\ encode_with_birth\\(epoch,\\ cut,\\ \\&bytes,\\ birth,\\ next\\.version\\),\\ condition\\)\\.await"
       }
     },
     {

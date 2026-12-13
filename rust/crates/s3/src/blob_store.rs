@@ -430,6 +430,7 @@ fn conditional_error(key: &ObjectKey, error: RegisterError) -> Error {
         RegisterError::Ambiguous => Error::Remote { key: key.to_string(), message: "The S3 conditional write has an unknown outcome".into() },
         RegisterError::Lost => Error::Remote { key: key.to_string(), message: "The S3 precondition failed".into() },
         RegisterError::Failed(message) => Error::Remote { key: key.to_string(), message },
+        RegisterError::Refused { code, detail } => Error::Task(format!("{key}: {code}: {detail}")),
     }
 }
 

@@ -9,7 +9,7 @@ Spec: [log.allium](../../spec/log.allium) · Lean namespace: `RTDB.Log` · Crate
 The history checkpoint binder checks the database, epoch, cut and chain, while native fence evidence verifies the bound checkpoint against trusted keeper identities.
 Seal pack headers, archive ranges and page cursors carry `Lsn` across the log, unit store, writer and lifecycle ports.
 The pack decoder derives object byte ranges from those LSNs and the encoded opening index.
-The Logkeeper pin admits log format 23, segment wire version `0xDA`, and keeper store version 3.
+The Logkeeper pin admits contract 0.14.0, log format 24, segment wire version `0xD9` and keeper store version 4.
 Every genesis and segment header commits to its storage domain.
 Each node holds one Logkeeper client whose pool identity carries the domain from its `PoolDomain` record.
 The domain is also the key home's scope and is immutable for a database.
@@ -24,6 +24,10 @@ Hosted discovery is initialized with regional Availability Zone IDs, so it reads
 The fence verifier counts only replies whose certified zone matches the corresponding genesis member.
 Legacy AZ-name rosters cannot be opened as hosted segments or validated from archived fence replies.
 An ambiguous scoped head write is accepted on exact readback of its stored bytes, including RTDB's annex and operation metadata.
+The fenced-cut judge reports a definite validation failure as `RegisterError::Refused` before publishing the replacement.
+Logkeeper returns `WriteError::Definite(Refusal::JudgeRefused)` with its code and detail after the first refused put.
+A verified placed frame requiring an uninstalled interpreter returns `FRAME_EXTENSION_UNSUPPORTED`, mapped to RTDB's existing `rtdb/frame-extension-unsupported` anomaly.
+Append recovery without a writer capability returns the typed refusal and closes the roll attempt.
 RTDB's in-process keeper set models each placement zone as an AWS Availability Zone ID and carries it into the segment's genesis members.
 Genesis, append, beacon and prefix trim require the authenticated owning pool.
 Segment queries, reads, descriptions, plaintext commitments, fences, repairs and covered drops may cross pools in the same cell and storage domain.

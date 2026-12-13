@@ -111,6 +111,8 @@ pub enum SegmentLogError {
     Unavailable,
     /// The keeper definitely refused the request as malformed.
     Malformed,
+    /// The head CAS judge refused publication before writing.
+    JudgeRefused { code: String, detail: String },
     /// A sealed frame requires the selected stream interpreter.
     Extension { at: Lsn },
     /// Served data failed verification.
@@ -1073,6 +1075,7 @@ pub fn log_error(error: Refusal) -> SegmentLogError {
         Refusal::Full => SegmentLogError::Full,
         Refusal::PastEnd { last_allowed, end } => SegmentLogError::PastEnd { last_allowed, end },
         Refusal::Malformed => SegmentLogError::Malformed,
+        Refusal::JudgeRefused { code, detail } => SegmentLogError::JudgeRefused { code, detail },
         Refusal::Corrupted | Refusal::InvalidSegmentKey => SegmentLogError::Corrupted,
         Refusal::Equivocated { held, sent } => SegmentLogError::Equivocated { held: held.map(|held| *held), sent: *sent },
         Refusal::NotSilent { .. }
@@ -1253,6 +1256,7 @@ pub fn log_record_regressed(at: Lsn) -> Anomaly {
 pub fn segment_log_error(error: SegmentLogError) -> Anomaly {
     let code = match error {
         SegmentLogError::Extension { .. } => return rtdb_history::frame_header::extension_unsupported(),
+        SegmentLogError::JudgeRefused { code, detail } => return crate::refusal::judge_anomaly(&code, detail),
         SegmentLogError::Fenced | SegmentLogError::Unauthorized => crate::errors::WRITER_FENCED,
         SegmentLogError::NotInScope => crate::errors::LOG_SCOPE,
         SegmentLogError::PastEnd { .. } => crate::errors::REFUSED_CONFLICT,
