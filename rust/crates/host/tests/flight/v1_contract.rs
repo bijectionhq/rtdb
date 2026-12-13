@@ -2245,7 +2245,6 @@ async fn all_label_native_receipts_are_private_to_the_authenticated_principal() 
 #[tokio::test]
 async fn a_labelled_principals_tx_status_finds_its_own_write() {
     use rtdb_auth::{LabelCoverage, Method, MethodRule, PasswordHash, PolicyGrant};
-    use rtdb_tx::transact::ReceiptMatch;
     use rtdb_value::{error::{ConflictKind, Kind}, id::Place, labels::{LabelScope, ReaderScope}};
 
     let labels = LabelScope { read: [b"team".to_vec()].into(), write: [b"team".to_vec()].into() };
@@ -2310,8 +2309,7 @@ async fn a_labelled_principals_tx_status_finds_its_own_write() {
     let namespace = principal.receipt_namespace_for(
         running.database_id(DEFAULT_DATABASE), serving.placed().feed_key().unwrap(), &LabelCoverage::Only(labels),
     ).into_bytes();
-    let seat = running.seat(DEFAULT_DATABASE);
-    let raw = seat.maintenance().anchored_receipt(&key, Some(namespace), Place::Home, ReceiptMatch::Key).await.unwrap();
+    let raw = serving.placed().tx_status_at(&key, Some(namespace), Place::Home).await.unwrap();
     assert_eq!(raw.system_time.0, status.system_time_micros);
     running.stop().await;
 }
