@@ -14,6 +14,18 @@ fn packaged_tzdb_decodes_without_jvm_and_rejects_truncated_records() {
     assert!(tzdb::decode(&vec![0; tzdb::MAX_BYTES + 1]).is_err());
 }
 
+#[test]
+fn tzdb_refuses_unknown_alias_targets_and_trailing_bytes() {
+    let bytes = include_bytes!("../data/tzdb/2026e.dat");
+    let mut invalid_alias = bytes.to_vec();
+    invalid_alias[bytes.len() - 2..].copy_from_slice(&u16::MAX.to_be_bytes());
+    assert_eq!(tzdb::decode(&invalid_alias).unwrap_err(), "Unknown TZDB alias region index");
+
+    let mut trailing = bytes.to_vec();
+    trailing.push(0);
+    assert_eq!(tzdb::decode(&trailing).unwrap_err(), "Trailing TZDB data");
+}
+
 fn fixture(times: &[i64],offsets: &[i32]) -> Vec<u8> {
     assert_eq!(offsets.len(),times.len() + 1);
     let mut rules = vec![1];

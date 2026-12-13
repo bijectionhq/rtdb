@@ -123,6 +123,7 @@ fn checked_local_transition(second: i64, offset: i32) -> Result<(), String> {
 
 /// Decodes OpenJDK's TZDB format version 1 from at most one MiB.
 /// Returns the last version's complete region mapping and validated transition records.
+/// Each version's alias table is validated before accepting the input.
 /// Malformed lengths, identifiers, offsets and transition encodings return a diagnostic string.
 /// Both local endpoints of each wall transition must fit Java LocalDateTime's calendar range.
 pub fn decode(bytes: &[u8]) -> Result<Database, String> {
@@ -152,6 +153,17 @@ pub fn decode(bytes: &[u8]) -> Result<Database, String> {
         }
     }
     if zones.is_empty() { return Err("TZDB version contains no zones".into()); }
+    for _ in 0..versions {
+        let aliases = reader.count(regions.len())?;
+        for _ in 0..aliases {
+            let alias = reader.short()?;
+            let target = reader.short()?;
+            if alias >= regions.len() || target >= regions.len() {
+                return Err("Unknown TZDB alias region index".into());
+            }
+        }
+    }
+    if reader.position != bytes.len() { return Err("Trailing TZDB data".into()); }
     let zones = zones.into_iter().map(|(name, rules)| Zone { name, rules }).collect();
     Ok(Database { version, zones, rules })
 }
