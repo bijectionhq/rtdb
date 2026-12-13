@@ -12,7 +12,7 @@ use rtdb_fold_persisted::{
 use rtdb_history::{
     fork_filter::ForkFilter, frame_header::FrameCoordinates,
 };
-use rtdb_log::{AppliedWatch, DatabaseLog, log_error, scoped_head::HeadObservation, sealed_frame::SealedFrame};
+use rtdb_log::{AppliedWatch, DatabaseLog, log_error, scoped_head::HeadObservation, sealed_frame::{SealedFrame, SignedHomeBoundary}};
 use rtdb_store::fork_upload::staging::WritingForkStaging;
 use rtdb_tx::{floor::FloorRaise, transact::{FencePremises, GuardedWrite, Receipt, ReceiptMatch}};
 use rtdb_typed::{
@@ -309,7 +309,7 @@ pub trait LifecyclePipeline: Send + Sync {
 pub trait FloorFrameRead: Send + Sync {
     async fn floor_frame(
         &self, log: &DatabaseLog, head: &HeadObservation, archive: Option<&Archive<'_>>, version: Version,
-    ) -> Result<Option<SealedFrame>>;
+    ) -> Result<Option<SignedHomeBoundary>>;
 }
 
 /// The seal-only reader also serves evidence endpoints that open no database.
@@ -319,7 +319,7 @@ pub struct VerifiedFloorFrames;
 impl FloorFrameRead for VerifiedFloorFrames {
     async fn floor_frame(
         &self, log: &DatabaseLog, head: &HeadObservation, archive: Option<&Archive<'_>>, version: Version,
-    ) -> Result<Option<SealedFrame>> {
+    ) -> Result<Option<SignedHomeBoundary>> {
         search_floor_frame(log, head, archive, version).await
     }
 }
@@ -449,7 +449,7 @@ impl ReadPipeline for BasePipeline {
 impl FloorFrameRead for BasePipeline {
     async fn floor_frame(
         &self, log: &DatabaseLog, head: &HeadObservation, archive: Option<&Archive<'_>>, version: Version,
-    ) -> Result<Option<SealedFrame>> {
+    ) -> Result<Option<SignedHomeBoundary>> {
         VerifiedFloorFrames.floor_frame(log, head, archive, version).await
     }
 }
@@ -492,7 +492,7 @@ async fn aligned_fork_stream(log: &DatabaseLog, head: &Head) -> Result<FrameCoor
 /// The already installed fact registry interprets each seal-verified frame arm.
 async fn search_floor_frame(
     log: &DatabaseLog, head: &HeadObservation, archive: Option<&Archive<'_>>, version: Version,
-) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
+) -> Result<Option<SignedHomeBoundary>> {
     let value = &head.head.value;
     let mut through = value.recorded();
     if let Head::Hot { genesis, .. } = value {
@@ -503,13 +503,12 @@ async fn search_floor_frame(
         if let Some(frame) = rtdb_log::sealed_frame::find_line_frame(log.database().into(), version, Lsn(1), through, log.facts(), |at| {
             live_frame(log, head, at)
         }).await? {
-            return Ok(Some(frame.into_frame()));
+            return Ok(Some(frame));
         }
     }
     match archive {
         Some(archive) => Ok(archive.signed_floor(version, through, log.facts()).await?
-            .filter(|boundary| boundary.frame().witness.genesis.db.same_database(&log.db))
-            .map(rtdb_log::sealed_frame::SignedHomeBoundary::into_frame)),
+            .filter(|boundary| boundary.frame().witness.genesis.db.same_database(&log.db))),
         None => Ok(None),
     }
 }

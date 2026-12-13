@@ -6605,3 +6605,6 @@ Rust regressions and the new static mutation control are written and remain unru
   Exercise a valid Home proof at unequal logical and physical coordinates and reject the wrong database, position and version.
 - Recheck adoption and archive retirement with `cargo test --locked -p rtdb-host --features hosted --test cell` for the move that preserves its floor and `cargo test --locked -p rtdb-erasure --lib a_collection_receipt_requires_the_physical_prefix_under_its_version`.
 - Recheck original receipt evidence and retry through park and rewind with `cargo test --locked -p rtdb-writer --lib cold_park_archives_exact_evidence_before_the_head_is_sealed` and `cargo test --locked -p rtdb-writer --lib an_exact_restore_cut_below_the_history_floor_is_retired`.
+
+- Updated and unrun: `cargo test --locked -p rtdb-host --features hosted --test cell a_pool_move_creates_the_destination_with_the_committed_floor`.
+  Check the adopted boundary's version and physical LSN against the original signed proof.

@@ -143,8 +143,6 @@ impl SignedHomeBoundary {
     pub fn position(&self) -> Lsn { self.at }
 
     pub fn frame(&self) -> &SealedFrame { &self.frame }
-
-    pub fn into_frame(self) -> SealedFrame { self.frame }
 }
 
 /// Finds an authenticated home version in a physical range of retained frames.

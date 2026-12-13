@@ -52,11 +52,14 @@ pub(crate) fn floor_evidence(
 ) -> rtdb_value::error::Result<proto::RestorableFloor> {
     use proto::restorable_floor::Evidence;
     let (position, time_micros, evidence, exact_frame) = match floor {
-        FloorEvidence::Exact { floor, frame } => (
-            floor.position, floor.time_micros,
-            Evidence::Exact(seal_evidence(&frame.witness.genesis, frame.witness.seal.as_ref(), proto::SealKind::Exact)),
-            Some(frame_evidence(&frame.frame)?),
-        ),
+        FloorEvidence::Exact { floor, boundary } => {
+            let frame = boundary.frame();
+            (
+                boundary.cut().position(), floor.time_micros,
+                Evidence::Exact(seal_evidence(&frame.witness.genesis, frame.witness.seal.as_ref(), proto::SealKind::Exact)),
+                Some(frame_evidence(&frame.frame)?),
+            )
+        }
         FloorEvidence::Genesis(segment) => {
             let genesis = segment.map_or_else(proto::GenesisStart::default, |id| proto::GenesisStart {
                 segment_id: Bytes::copy_from_slice(&id.0.to_be_bytes()),

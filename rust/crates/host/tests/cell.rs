@@ -1035,11 +1035,13 @@ async fn a_pool_move_creates_the_destination_with_the_committed_floor() {
     assert!(adopted.head.version.0 > raised.version.0);
     assert_eq!(adopted.head.annex, raised.annex);
     let observed = second.head_evidence(db).await.unwrap();
-    let ConfirmedKind::Parked { restorable_floor: FloorEvidence::Exact { floor: reported, frame }, .. } = observed.kind
+    let ConfirmedKind::Parked { restorable_floor: FloorEvidence::Exact { floor: reported, boundary }, .. } = observed.kind
         else { panic!("Heads reports the raised floor"); };
     assert_eq!(reported, floor);
-    assert_eq!(frame.position().unwrap(), Lsn(position));
-    assert_eq!(frame.line(&rtdb_history::frame_facts::AlignedFacts).unwrap().version, rtdb_value::coord::Version(position));
+    assert_eq!(boundary.position(), Lsn(position));
+    assert_eq!(boundary.cut().version(), rtdb_value::coord::Version(position));
+    assert_eq!(boundary.frame().position().unwrap(), boundary.position());
+    assert_eq!(boundary.frame().line(&rtdb_history::frame_facts::AlignedFacts).unwrap().version, boundary.cut().version());
     first.kill().await;
     second.kill().await;
 }

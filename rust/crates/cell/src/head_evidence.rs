@@ -11,7 +11,7 @@ use crate::records::{ControlRecords, LossStage, NamedRecord, ParkedSeal};
 use crate::records::NameRecord;
 use {
     rtdb_value::error::{Anomaly, Result},
-    rtdb_log::{fence_backed::FenceBacked, sealed_frame::{SealedBirth, SealedFrame}, writer_seal::WriterSeal},
+    rtdb_log::{fence_backed::FenceBacked, sealed_frame::{SealedBirth, SignedHomeBoundary}, writer_seal::WriterSeal},
 };
 
 use crate::seal_history::SealHistory;
@@ -23,7 +23,7 @@ pub enum ParkedEvidence {
 }
 
 pub enum FloorEvidence {
-    Exact { floor: RestorableFloor, frame: SealedFrame },
+    Exact { floor: RestorableFloor, boundary: SignedHomeBoundary },
     Genesis(Option<SegmentId>),
     Fork(SealedBirth),
 }
@@ -38,8 +38,8 @@ pub(crate) async fn restorable_floor(
     let floor = RestorableFloor::from_head(&head.head).map_err(log_error)?;
     let value = &head.head.value;
     if floor.position > 0 {
-        let frame = exact_floor_frame(&VerifiedFloorFrames, log, head, history, Version(floor.position)).await?;
-        return Ok(FloorEvidence::Exact { floor, frame });
+        let boundary = exact_floor_frame(&VerifiedFloorFrames, log, head, history, Version(floor.position)).await?;
+        return Ok(FloorEvidence::Exact { floor, boundary });
     }
     if let Some(birth) = head.fork_birth(&log.db).map_err(log_error)? {
         return Ok(FloorEvidence::Fork(birth));
@@ -102,7 +102,7 @@ pub(crate) async fn restorable_floor(
 pub(crate) async fn exact_floor_frame(
     read: &(impl FloorFrameRead + ?Sized),
     log: &DatabaseLog, head: &HeadObservation, history: Option<&SealHistory>, version: Version,
-) -> Result<SealedFrame> {
+) -> Result<SignedHomeBoundary> {
     let archive = history.map(|history| history.archive(log));
     read.floor_frame(log, head, archive.as_ref(), version).await?
         .ok_or_else(floor_unavailable)

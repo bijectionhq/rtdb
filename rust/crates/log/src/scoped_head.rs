@@ -10,7 +10,7 @@ use rtdb_history::frame_facts::{AlignedFacts, FenceTime, FrameFacts};
 use rtdb_history::lineage::RestoreMark;
 use rtdb_value::coord::{Cut, Version};
 use rtdb_value::error::Anomaly;
-use crate::{sealed_frame::{SealedBirth, SealedFrame, SealedRestore}, writer_seal::WriterSeal};
+use crate::{sealed_frame::{SealedBirth, SealedRestore, SignedHomeBoundary}, writer_seal::WriterSeal};
 use uuid::Uuid;
 
 use crate::deadline::{RowDeadlineRoots, decided_row_deadline_roots, terminal_end};
@@ -247,7 +247,7 @@ impl HeadObservation {
     /// Revalidates the parked head whose complete envelope the move CAS will preserve.
     pub fn verify_move_evidence(
         &self, source: &DbRef, inherited_version: Option<Version>, origin: Option<BirthOrigin>,
-        floor_frame: Option<&SealedFrame>,
+        floor_frame: Option<&SignedHomeBoundary>,
     ) -> rtdb_value::error::Result<()> {
         let invalid = || crate::log_error(Refusal::InvalidBasis);
         let corrupted = || crate::log_error(Refusal::Corrupted);
@@ -263,9 +263,13 @@ impl HeadObservation {
         let annex = HeadAnnex::decode(&self.head.annex).ok_or_else(corrupted)?;
         match floor_frame {
             None if annex.floor.position == 0 => {}
-            Some(frame) if annex.floor.position > 0 => {
-                let at = frame.position().map_err(|_| invalid())?;
+            Some(boundary) if annex.floor.position > 0 => {
+                let at = boundary.position();
                 let cut = Cut::new(source.db.0.to_be_bytes(), annex.floor.position);
+                if cut != boundary.cut() {
+                    return Err(invalid());
+                }
+                let frame = boundary.frame();
                 frame.require_home_cut(cut, at, self.facts()).map_err(|error| {
                     if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED { error } else { invalid() }
                 })?;
