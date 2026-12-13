@@ -60,9 +60,17 @@ pub(super) struct FenceDrain {
 
 impl super::WriterCore {
     pub(super) async fn authorize_escrow_issuer(&self, request: GuardedWrite, head: &DbHead) -> Result<GuardedWrite> {
-        if !request.requires_escrow_issuer() {
+        if !request.opens_escrow_issuer() {
             return Ok(request);
         }
+        match self.open_escrow_issuer(head).await {
+            Ok(opening) => request.with_escrow_issuer(opening),
+            Err(_) if request.allows_escrow_holder_release() => Ok(request),
+            Err(error) => Err(error),
+        }
+    }
+
+    async fn open_escrow_issuer(&self, head: &DbHead) -> Result<FounderOpening> {
         use sha2::{Digest, Sha256};
 
         let reader = self.options.founder_authority.as_ref().ok_or_else(registers_unavailable)?;
@@ -83,7 +91,7 @@ impl super::WriterCore {
         seat.log.advance_founder_revision(epoch, founder, rtdb_log::head_annex::FounderRevision {
             revision: authority.entry_revision(), body_digest: Sha256::digest(authority.canonical_body()).into(),
         }).await?;
-        request.with_escrow_issuer(opening)
+        Ok(opening)
     }
 
     /// The counter must still match when an approval from the cell store reaches the ordered append.

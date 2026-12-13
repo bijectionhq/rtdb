@@ -495,8 +495,21 @@ impl GuardedWrite {
         })
     }
 
+    pub fn allows_escrow_holder_release(&self) -> bool {
+        self.adapter.as_ref().is_some_and(|adapter| {
+            adapter.visibility.bound_authority() == rtdb_value::labels::BoundAuthority::EscrowRelease
+                && adapter.submit.external_escrow().is_some_and(|order| {
+                    matches!(order.movement().request.action, rtdb_typed::escrow::Action::Release(_))
+                })
+        })
+    }
+
+    pub fn opens_escrow_issuer(&self) -> bool {
+        self.requires_escrow_issuer() || self.allows_escrow_holder_release()
+    }
+
     pub fn with_escrow_issuer(mut self, opening: crate::founder_authority::FounderOpening) -> Result<Self> {
-        if !self.requires_escrow_issuer() { return Err(invalid_record()); }
+        if !self.opens_escrow_issuer() { return Err(invalid_record()); }
         self.adapter.as_mut().ok_or_else(invalid_record)?.escrow_issuer = Some(opening);
         Ok(self)
     }

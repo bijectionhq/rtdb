@@ -772,9 +772,11 @@ pub(super) fn external<V: Predecessor>(
     let invalid = || Refusal::ExternalEscrow(Denied::Invalid);
     let unauthorized = || Refusal::ExternalEscrow(Denied::Unauthorized);
     let action = movement.request.action;
-    let current_issuer = view.visibility.bound_authority() == BoundAuthority::Write
+    let authority = view.visibility.bound_authority();
+    let may_release = authority == BoundAuthority::EscrowRelease && matches!(action, Action::Release(_));
+    let current_issuer = (authority == BoundAuthority::Write || may_release)
         && view.view.escrow_issuer() == Some(principal);
-    let holder = view.visibility.bound_authority() == BoundAuthority::EscrowHold;
+    let holder = authority == BoundAuthority::EscrowHold || may_release;
     match action {
         Action::Issue { .. } | Action::SettleCapacity { .. }
             if !current_issuer || principal != movement.request.account.issuer => return Err(unauthorized()),
@@ -790,6 +792,9 @@ pub(super) fn external<V: Predecessor>(
         Action::Release(_) | Action::SettleCapacity { .. } | Action::AbandonCharge(_) => None,
     };
     let defined = view.definition(&key.table)?.ok_or_else(invalid)?;
+    if !bound::valid_group(&defined.def, &movement.bound) {
+        return Err(invalid());
+    }
     let (_, total) = bound::bounded(&defined.def)
         .find(|(index, total)| *index == key.index.as_str() && total.scope.len() == movement.bound.scope.len())
         .ok_or_else(invalid)?;

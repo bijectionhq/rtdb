@@ -5680,3 +5680,8 @@ Runtime, placement, admission, loss and replay regressions listed in the design 
 - Exercise the hosted path from a signed founder birth designation through Issue, a hold-only Redeem and its Exact recovery, and a normal writer handoff.
 - Exercise a restored historical issuer opening against the original writer epoch and the current head-annex floor after the historical revision fold is mounted.
 - The one-time runtime golden capture above still requires the writer test harness and remains deferred under implementation-only item 31.
+
+## P9 issuer and holder Release
+
+- Run `cargo test --locked -p rtdb-tx --lib external_escrow_movement_requires_the_current_issuer_or_the_exact_holder` and `cargo test --locked -p rtdb-adapter-server --lib holder_receipt_recovery_removes_private_capacity_evidence`.
+- Exercise a dual-grant Release after rotation with a different recorded charge holder, after a failed founder read with the exact charge holder, and on an Exact retry under the original holder principal.

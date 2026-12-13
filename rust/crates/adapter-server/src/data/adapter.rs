@@ -1008,7 +1008,8 @@ impl WriteCall {
         let turn = order.turn?;
         let visibility = self.principal.decision_visibility(self.database.name());
         let authority = self.submit_bound_authority(&submit, visibility.bound_authority())?;
-        let holder = authority == rtdb_value::labels::BoundAuthority::EscrowHold;
+        let holder = matches!(authority,
+            rtdb_value::labels::BoundAuthority::EscrowHold | rtdb_value::labels::BoundAuthority::EscrowRelease);
         if submit.names_external_escrow().is_some()
             && (basis_generation.is_some() || turn.attempt.is_some() || order.reserve_dedicated_turn_before.is_some())
         {
@@ -1066,6 +1067,7 @@ impl WriteCall {
             .map(|(capability, birth_key)| capability.holds_escrow_for(self.database_id().0, birth_key, self.wall.now()))
             .transpose().map_err(|error| refusal_of(&error))?.unwrap_or(false);
         match order.movement().request.action {
+            Action::Release(_) if holds && authority == BoundAuthority::Write => Ok(BoundAuthority::EscrowRelease),
             Action::Redeem { .. } | Action::Release(_) if holds => Ok(BoundAuthority::EscrowHold),
             Action::Issue { .. } | Action::SettleCapacity { .. } | Action::Release(_)
                 if authority == BoundAuthority::Write => Ok(BoundAuthority::Write),

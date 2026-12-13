@@ -306,6 +306,9 @@ rule CommitTransaction {
 -- A new Issue or Redeem at a placed predecessor is refused.
 -- Release identifies the original charge by its declaration generation, account, claim, incarnation and reservation identity.
 -- A Release admitted for the exact holder or current issuer uses the exact Held charge and credits it at most once.
+-- A Release with both grants can settle as the current issuer after its signed opening verifies.
+-- When no issuer opening is available, a caller with both grants can still settle as the exact holder under the matching block grant.
+-- A Release that carries holder authority uses holder disclosure on its reply.
 -- A linked charge can refund only with removal of the same original reservation or with an absent reservation at or past its exclusive expiry.
 -- A different version at the same address supplies no evidence for a refund.
 -- Released and Abandoned charge records preserve exact prior settlements.

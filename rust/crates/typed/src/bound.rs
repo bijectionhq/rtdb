@@ -166,7 +166,7 @@ pub fn require_fit_authority(submit: &Submit, authority: BoundAuthority) -> Resu
     let admitted = match authority {
         BoundAuthority::Write => true,
         BoundAuthority::EscrowHold => matches!(submit.external_escrow(), Some(crate::escrow::Order::Reservation { .. })),
-        BoundAuthority::None => false,
+        BoundAuthority::None | BoundAuthority::EscrowRelease => false,
     };
     if !admitted {
         return Err(Refusal::ExternalEscrow(crate::escrow::Refusal::Unauthorized).at(SubmitSite::Condition));

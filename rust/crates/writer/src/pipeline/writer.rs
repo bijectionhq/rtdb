@@ -277,7 +277,7 @@ impl Work {
 
     fn batchable(&self) -> bool {
         !self.request.uses_erasure() && !self.request.validates_only() && self.request.turn().is_none()
-            && !self.request.requires_escrow_issuer()
+            && !self.request.opens_escrow_issuer()
             && !self.request.adapter_submit().is_some_and(|(_, submit)| submit.has_reaction_edits()
                 || submit.has_issued_fence_writes())
     }
@@ -1601,7 +1601,7 @@ impl WriteView<'_> {
 
     async fn retry_receipt(&self, request: &GuardedWrite, scope: Option<ScopedTransact<'_>>) -> Result<Option<Receipt>> {
         self.database.require_locally_clear()?;
-        if request.adapter_submit().is_some() && !request.requires_escrow_issuer() {
+        if request.adapter_submit().is_some() && !request.opens_escrow_issuer() {
             return Ok(None);
         }
         if self.database.seat.health.prefix().is_none() {

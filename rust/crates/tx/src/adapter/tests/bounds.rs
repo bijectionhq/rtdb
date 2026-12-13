@@ -610,7 +610,7 @@ fn a_failed_reclaim_records_only_escrow_and_the_next_denial_reads_only_the_paren
 fn external_escrow_movement_requires_the_current_issuer_or_the_exact_holder() {
     use std::num::NonZeroU64;
     use rtdb_typed::{
-        escrow::{AccountId, Action, Movement, Receipt, Refusal as Denied, Request, fence_owner},
+        escrow::{AccountId, Action, ChargeRef, Movement, Receipt, Refusal as Denied, Request, fence_owner},
         fence::{FenceClaim, FenceId, FenceIncarnation, FenceKey, FenceLineage, FenceNamespace},
         judge::SubmitJudge,
     };
@@ -660,6 +660,19 @@ fn external_escrow_movement_requires_the_current_issuer_or_the_exact_holder() {
     let parent = moved(writes).0.unwrap();
     assert_eq!(parent.external.spent(), Some(2));
     assert_eq!(parent.external.granted(), Some(7));
+    with_parent(&mut predecessor, &bound.bound_key(), &parent);
+    let release = Action::Release(ChargeRef { reservation, original_claim: claim, original_incarnation: incarnation });
+    let replacement = [9; 32];
+    predecessor.escrow_issuer = None;
+    assert_eq!(judge(&predecessor, BoundAuthority::EscrowRelease, replacement, release),
+        Err(Refusal::ExternalEscrow(Denied::Unauthorized)));
+    let Resolution::Append(holder_release) = judge(&predecessor, BoundAuthority::EscrowRelease, holder, release).unwrap()
+        else { panic!("matching holder settles without an issuer opening") };
+    assert_eq!(holder_release.escrow(), Some(Receipt::Released { reservation, returned: 2 }));
+    predecessor.escrow_issuer = Some(replacement);
+    let Resolution::Append(issuer_release) = judge(&predecessor, BoundAuthority::EscrowRelease, replacement, release).unwrap()
+        else { panic!("current issuer settles the original issuer's charge") };
+    assert_eq!(issuer_release.escrow(), holder_release.escrow());
 }
 
 #[test]

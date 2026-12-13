@@ -114,7 +114,7 @@ pub(in crate::transact) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_
             let escrow = escrow_order.is_some();
             match (escrow_order, frame.escrow()) {
                 (Some(order), Some(result)) if *branch == adapter::Branch::Primary
-                    && escrow_matches(&order, result, writes, cut, principal, due, &adapter.fences) => {}
+                    && escrow_matches(&order, result, writes, cut, principal, tx.escrow_issuer.is_some(), due, &adapter.fences) => {}
                 (Some(rtdb_typed::escrow::Order::Reservation { fit, .. }), None)
                     if *branch == adapter::Branch::Alternative && !fit_denials.is_empty()
                         && writes.iter().all(|write| bound_write(write, &fit.bound_key().id())) => {}
@@ -738,7 +738,7 @@ fn check_binding_writes(
 fn escrow_matches(
     order: &rtdb_typed::escrow::Order<'_>, result: rtdb_typed::escrow::Receipt,
     writes: &[adapter::Write], cut: Cut, principal: &[u8; 32],
-    due: Option<Timestamp>, fences: &super::super::FencePremises,
+    current_issuer: bool, due: Option<Timestamp>, fences: &super::super::FencePremises,
 ) -> bool {
     use rtdb_budget::escrow::tenure::ChargeState;
     use rtdb_typed::{bound, escrow::{Action, Order, Receipt}};
@@ -823,10 +823,17 @@ fn escrow_matches(
                     && parent.external.charge(key, reservation).is_some_and(|charge|
                         charge.holder == *principal && charge.units == units && charge.state == ChargeState::Held
                             && charge.reservation.is_some() == matches!(order, Order::Reservation { .. }))),
-        (Action::Release(reference), Receipt::Released { reservation, returned }) => reference.reservation == reservation
-            && parent.external.charge(&movement.key_for_owner(reference.owner()), reservation).is_some_and(|charge|
-                matches!(charge.state, ChargeState::Released { at } if at <= cut.system_time.0
-                    && (returned == 0 || (returned == charge.units && at == cut.system_time.0)))),
+        (Action::Release(reference), Receipt::Released { reservation, returned }) => {
+            let block_key = movement.key_for_owner(reference.owner());
+            reference.reservation == reservation && parent.external.charge(&block_key, reservation).is_some_and(|charge| {
+                let authority = current_issuer || due.is_some() || (charge.holder == *principal
+                    && parent.external.block(&block_key).is_some_and(|block| {
+                        block.grant.block == block_key && block.grant.holder == *principal
+                    }));
+                authority && matches!(charge.state, ChargeState::Released { at } if at <= cut.system_time.0
+                    && (returned == 0 || (returned == charge.units && at == cut.system_time.0)))
+            })
+        }
         (Action::SettleCapacity { units }, Receipt::CapacitySettled { fits }) => {
             use rtdb_budget::escrow::bound::Mode;
             issuer && units != 0 && fits == (units <= parent.free)

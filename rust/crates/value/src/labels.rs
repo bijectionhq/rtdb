@@ -49,6 +49,8 @@ pub enum BoundAuthority {
     None,
     Write,
     EscrowHold,
+    /// Both grants were proved for a Release. The ordered charge decides which grant can settle it.
+    EscrowRelease,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

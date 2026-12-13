@@ -19195,6 +19195,20 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("external-escrow-authenticated-tenure", law, original, mutants)
 
+    def test_a_dual_release_keeps_holder_authority_and_disclosure(self):
+        shell = "external-escrow-authenticated-tenure"
+        for law, original, mutants in (
+            ("only a dual grant Release can proceed to the holder judge without the issuer opening",
+             "Err(_) if request.allows_escrow_holder_release() => Ok(request),",
+             ("Err(_) => Ok(request),", "Err(_) if false => Ok(request),")),
+            ("holder and dual grant Release share the same redaction after ordering or retry",
+             "rtdb_value::labels::BoundAuthority::EscrowHold | rtdb_value::labels::BoundAuthority::EscrowRelease",
+             ("rtdb_value::labels::BoundAuthority::EscrowHold",)),
+            ("holder and dual grant Release share the same redaction after ordering or retry",
+             "return Ok(redact_holder_result(reply));", ("return Ok(reply);",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_canonical_escrow_recovery_rejects_receipt_substitution(self):
         for law, original, mutants in (
             ("successor redemption recovery opens the original receipt without entering Submit ordering",
@@ -19361,8 +19375,11 @@ class ShellTests(unittest.TestCase):
              "deadline.0 != binding.deadline || deadline > cut.system_time",
              ("deadline > cut.system_time", "deadline.0 != binding.deadline")),
             ("replay binds a release receipt to the original exact charge and its terminal credit",
-             ".charge(&movement.key_for_owner(reference.owner()), reservation)",
-             (".charge(&movement.key_for_owner(reference.owner()), [0; 32])",)),
+             "parent.external.charge(&block_key, reservation).is_some_and(|charge| {",
+             ("parent.external.charge(&block_key, [0; 32]).is_some_and(|charge| {",)),
+            ("replay binds a release receipt to the original exact charge and its terminal credit",
+             "block.grant.block == block_key && block.grant.holder == *principal",
+             ("block.grant.block == block_key", "block.grant.holder == *principal")),
             ("replay binds a release receipt to the original exact charge and its terminal credit",
              "returned == charge.units && at == cut.system_time.0",
              ("returned == charge.units", "at == cut.system_time.0")),

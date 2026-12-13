@@ -336,7 +336,7 @@ impl TransactState {
             let Some(stored) = find_receipt_at(reads, request.anchor, &request.key, namespace)? else {
                 return Ok(None);
             };
-            if request.requires_escrow_issuer() {
+            if request.opens_escrow_issuer() {
                 use super::adapter_resolve::{adapter_receipt_retention, answer, receipt_expired};
                 use rtdb_typed::submit::{Evidence, Refusal};
 

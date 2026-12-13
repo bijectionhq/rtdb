@@ -48,7 +48,18 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
         .filter(|term| term.database == view.cut.basis.database_id()
             && counter_epoch.is_some_and(|epoch| term.writer_epoch.get() == epoch.0))
         .map(|term| term.principal);
-    if stored.is_none() && request.requires_escrow_issuer() && escrow_issuer != Some(*principal) {
+    let names_wrong_issuer = submit.external_escrow().is_some_and(|order| {
+        use rtdb_typed::{escrow::Action, fence::FenceNamespace};
+
+        let request = order.movement().request;
+        match request.action {
+            Action::Issue { fence, .. } => request.account.issuer != *principal
+                || fence.namespace != FenceNamespace::of_principal(*principal),
+            Action::SettleCapacity { .. } => request.account.issuer != *principal,
+            Action::Redeem { .. } | Action::Release(_) | Action::AbandonCharge(_) => false,
+        }
+    });
+    if stored.is_none() && request.requires_escrow_issuer() && (escrow_issuer != Some(*principal) || names_wrong_issuer) {
         return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(
             Refusal::ExternalEscrow(rtdb_typed::escrow::Refusal::Unauthorized),
         ))));
@@ -248,7 +259,11 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
         None
     };
     let frame = batch.encode()?;
-    let escrow_issuer = batch.escrow().and(adapter.escrow_issuer.clone());
+    let escrow_issuer = if escrow_issuer == Some(*principal) && batch.escrow().is_some() {
+        adapter.escrow_issuer.clone()
+    } else {
+        None
+    };
     let evidence = SubmitFrame::decode(&frame)?.evidence(adapter::batch_digest(&frame));
     // The tables the head places by their keys' places; a table this batch defines placed is placed from its define on.
     let placed = |table: &TableRef| view.head.snapshot().placement(table).placed_by_key_place();
